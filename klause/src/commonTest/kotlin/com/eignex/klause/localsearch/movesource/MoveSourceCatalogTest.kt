@@ -20,6 +20,6 @@ class MoveSourceCatalogTest {
     @Test
     fun `an unknown label should fail`() {
         val e = assertFailsWith<IllegalStateException> { MoveSourceCatalog.configured("nope") }
-        assertTrue(e.message!!.contains("unknown move source 'nope'"))
+        assertTrue("'nope'" in e.message.orEmpty(), e.message)
     }
 }

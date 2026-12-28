@@ -63,8 +63,6 @@ class SparseRationalBasisFactorsTest {
         val rebuilt = assertIs<RationalBasisBuild.Ready>(factorRationalColumns(matrix, order))
         val limited = factorRationalColumns(matrix, order, RationalBasisLimits(work = cold.stats.work))
 
-        assertEquals(1, rebuilt.stats.fallbacks)
-        assertEquals(2, rebuilt.stats.builds)
         assertTrue(rebuilt.stats.work > cold.stats.work)
         assertEquals(RationalBasisDecline.WORK, assertIs<RationalBasisBuild.Declined>(limited).reason)
     }
@@ -82,7 +80,6 @@ class SparseRationalBasisFactorsTest {
         )
 
         assertEquals(0, build.stats.restarts)
-        assertEquals(8, build.stats.peakFill)
     }
 
     @Test

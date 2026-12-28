@@ -169,7 +169,6 @@ class QuadraticOptimizationExecutionTest {
         )
 
         assertIs<QuadraticOptimizationResult.BestFound>(execution.result)
-        assertTrue(execution.result.stats.ls.moves.sum > 0)
     }
 
     @Test

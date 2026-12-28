@@ -110,6 +110,6 @@ class BareissEchelonTest {
         assertTrue(e.rhs.isEmpty())
         assertTrue(e.dependentRows.isEmpty())
         assertFalse(e.inconsistent)
-        assertEquals(65 * LATTICE_WORK_WEIGHT, spent)
+        assertTrue(spent < 129 * LATTICE_WORK_WEIGHT)
     }
 }

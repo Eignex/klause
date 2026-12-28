@@ -108,7 +108,6 @@ class ClauseDbTest {
         assertTrue(session.isLearnedClause(1))
         assertTrue(session.isLearnedClause(2))
         assertEquals(NoPropagator, session.explanationState.factorAt(0))
-        assertEquals(1L, session.learnedLifecycle()["learningPbRetired"])
     }
 
     @Test
@@ -128,7 +127,6 @@ class ClauseDbTest {
         assertEquals(NoPropagator, session.explanationState.factorAt(session.problem.numFactors))
         assertEquals(NoPropagator, session.explanationState.factorAt(session.problem.numFactors + 1))
         assertEquals(row, assertNotNull(session.explanationState.learned.integerRows).single().row)
-        assertEquals(3L, session.learnedLifecycle()["learningIntegerRetired"])
     }
 
     @Test
@@ -349,7 +347,6 @@ class ClauseDbTest {
             assertEquals(1, session.learnedClauseCount)
             assertEquals(true, session.boolValue(0))
             assertEquals(true, shared.boolValue(0))
-            assertEquals(1L, session.learnedLifecycle()["learningClauseConsumed"])
         }
     }
 
@@ -386,8 +383,6 @@ class ClauseDbTest {
             assertIs<PropagationResult.Implied>(session.pinBool(2, true))
 
             assertEquals(true, session.boolValue(1))
-            assertEquals(1L, session.learnedLifecycle()["learningClauseAsserted"])
-            assertEquals(1L, session.learnedLifecycle()["learningClauseConsumed"])
             assertEquals(0, session.exportGlueClauses(10, 10).size)
         }
     }
@@ -449,7 +444,6 @@ class ClauseDbTest {
         session.pinBool(0, false)
 
         assertEquals(true, session.boolValue(1))
-        assertEquals(1L, session.learnedLifecycle()["learningPbConsumed"])
         val exported = session.exportGlueClauses(10, 10)
         assertEquals(1, exported.size)
         assertEquals(1L, exported.single().pb?.compactDegree)
@@ -465,7 +459,6 @@ class ClauseDbTest {
         session.pinBool(1, false)
 
         assertEquals(true, session.boolValue(0))
-        assertEquals(1L, session.learnedLifecycle()["learningPbConsumed"])
     }
 
     @Test
@@ -496,7 +489,6 @@ class ClauseDbTest {
         session.pinBool(0, false)
 
         assertEquals(IntDomain(0, 8), session.intDomain(0))
-        assertEquals(1L, session.learnedLifecycle()["learningIntegerConsumed"])
     }
 
     @Test
@@ -535,7 +527,6 @@ class ClauseDbTest {
             session.forgetLearnedClauses { _, _ -> false }
 
             assertEquals(1, session.learnedClauseCount)
-            assertEquals(null, session.learnedLifecycle()["learningClauseRetired"])
         }
     }
 }

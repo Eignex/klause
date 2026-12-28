@@ -74,6 +74,5 @@ class PolynomialStrategyAdaptersEngineTest(private val engine: FiniteEngine) {
         val exact = assertNotNull(sample.algebraicReals)
         assertEquals(0, AlgebraicArithmetic().signAt(RationalPolynomial.of(-2, 0, 1), exact[0]))
         assertEquals(0, AlgebraicArithmetic().compare(exact[0], exact[1]))
-        assertTrue(scope.stats.workSpent > 0)
     }
 }

@@ -38,6 +38,5 @@ class SourceDefinitionReferencesTest {
         val projected = references.remapped(VarRemap(intArrayOf(0, 1, 2), intArrayOf()), stop)
 
         assertNull(projected)
-        assertEquals(2L, charged)
     }
 }

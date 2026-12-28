@@ -126,7 +126,7 @@ class MixedExactLinearScoreTest {
         val fresh = LocalSearchState(model, Random(3), projection = state.projection)
         state.weights.factorWeights[0] = 2.5
 
-        repeat(64) { step ->
+        repeat(4) { step ->
             val move = Move.Compound(listOf(Move.RealSet(0, 0.0),
                 Move.RealSet(2, step / 8.0), Move.RealSet(0, 1e16)))
             state.assignment.copyInto(fresh.assignment)

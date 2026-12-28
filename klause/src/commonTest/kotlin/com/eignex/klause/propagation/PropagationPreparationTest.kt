@@ -141,7 +141,6 @@ class PropagationPreparationTest {
 
         val forward = assertIs<PropagationResult.Implied>(session.pinBool(0, true))
 
-        assertEquals(1L, session.preparationStatistics()["propagationMixedClauseSessions"])
         assertEquals(true, forward.boolValueOrNull(1))
         assertEquals(false, forward.boolValueOrNull(2))
         assertEquals(true, forward.boolValueOrNull(3))
@@ -222,7 +221,6 @@ class PropagationPreparationTest {
 
         assertTrue(conflict.conflictFactors.contains(problem.numFactors - 1))
         assertIs<ConflictAnalyzer.AnalysisResult.LearnedConstraint>(conflict.learnedClause)
-        assertEquals(1L, session.learnedLifecycle()["learningAnalysisFactorSeeds"])
     }
 
     private fun mixedBooleanProblem(): Problem = Problem(5, 0, emptyArray(), arrayOf(

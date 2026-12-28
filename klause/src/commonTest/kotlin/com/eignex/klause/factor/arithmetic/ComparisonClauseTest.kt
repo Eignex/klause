@@ -347,33 +347,22 @@ class ComparisonClauseTest {
 
     @Test
     fun `comparison clause reasons should cover forced and falsified alternatives`() {
-        val rng = Random(0xCC10)
-        repeat(2) { iter ->
-            val n = 3
-            val vars = (0 until n).shuffled(rng)
-            val ops = Array(n) { LinearOp.entries[rng.nextInt(LinearOp.entries.size)] }
-            val consts = LongArray(n) { 1L + rng.nextInt(2) }
-            val problem = intProblem(
-                ComparisonClause(
-                    vars = vars.toIntArray(),
-                    ops = ops,
-                    consts = consts,
-                ),
-                *Array(n) { IntDomain(0, 3) },
-            )
-            val outcome = PropagationReasonOracle.assertReasonsImply(problem, "comparison-clause#$iter") { state ->
-                (0 until if (iter % 2 == 0) 2 else 3).all { term ->
-                    val falseValue = when (ops[term]) {
-                        LinearOp.LE -> consts[term] + 1
-                        LinearOp.GE -> consts[term] - 1
-                        LinearOp.EQ -> (consts[term] + 1) % 4
-                        LinearOp.NE -> consts[term]
-                    }
-                    state.setInt(vars[term], falseValue)
-                }
+        val vars = intArrayOf(2, 0, 3, 1)
+        val falseValues = longArrayOf(2, 2, 1, 1)
+        val problem = intProblem(
+            ComparisonClause(
+                vars = vars,
+                ops = arrayOf(LinearOp.LE, LinearOp.EQ, LinearOp.NE, LinearOp.GE),
+                consts = longArrayOf(1, 1, 1, 2),
+            ),
+            *Array(4) { IntDomain(0, 3) },
+        )
+        for ((falsified, expected) in listOf(3 to Outcome.DEDUCTION, 4 to Outcome.CONFLICT)) {
+            val outcome = PropagationReasonOracle.assertReasonsImply(problem, "$falsified falsified") { state ->
+                (0 until falsified).all { term -> state.setInt(vars[term], falseValues[term]) }
             }
 
-            assertEquals(if (iter % 2 == 0) Outcome.DEDUCTION else Outcome.CONFLICT, outcome)
+            assertEquals(expected, outcome)
         }
     }
 }

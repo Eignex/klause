@@ -27,7 +27,6 @@ import com.eignex.klause.propagation.rootPropagatedState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -99,9 +98,11 @@ class ElementPropagatorTest {
             IntDomain(0, 1), IntDomain(0, 4), IntDomain(0, 4),
         )
 
-        PropagationReasonOracle.assertReasonsImply(problem, "element selected cell alias") { state ->
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "element selected cell alias") { state ->
             state.tightenIntMin(0, 1) && state.excludeIntValue(1, 1) && state.excludeIntValue(1, 3)
         }
+
+        assertEquals(Outcome.DEDUCTION, outcome)
     }
 
     @Test
@@ -198,29 +199,20 @@ class ElementPropagatorTest {
 
     @Test
     fun `constant-array element deductions should be implied by their reasons under carved holes`() {
-        val rng = Random(0xE1E0)
-        repeat(6) { iter ->
-            val problem = intProblem(
-                Element(
-                    idx = 0,
-                    result = 1,
-                    arr = LongArray(4) { rng.nextInt(5).toLong() },
-                    arrIsVars = false,
-                    indexOffset = 0,
-                ),
-                IntDomain(0, 3), IntDomain(0, 4),
-            )
-            PropagationReasonOracle.assertReasonsImply(problem, "element-const#$iter") { state ->
-                (0 until 3).all {
-                    val v = rng.nextInt(2)
-                    when (rng.nextInt(3)) {
-                        0 -> state.excludeIntValue(v, rng.nextInt(5).toLong())
-                        1 -> state.tightenIntMin(v, rng.nextInt(3).toLong())
-                        else -> state.tightenIntMax(v, 1L + rng.nextInt(4))
-                    }
-                }
-            }
+        val problem = intProblem(
+            Element(idx = 0, result = 1, arr = longArrayOf(0, 2, 4, 2), arrIsVars = false, indexOffset = 0),
+            IntDomain(0, 3), IntDomain(0, 4),
+        )
+
+        val deduction = PropagationReasonOracle.assertReasonsImply(problem, "carved result") { state ->
+            state.excludeIntValue(1, 2) && state.tightenIntMin(0, 1)
         }
+        val conflict = PropagationReasonOracle.assertReasonsImply(problem, "unsupported result") { state ->
+            state.excludeIntValue(1, 0) && state.tightenIntMax(0, 0)
+        }
+
+        assertEquals(Outcome.DEDUCTION, deduction)
+        assertEquals(Outcome.CONFLICT, conflict)
     }
 
     @Test
@@ -277,27 +269,21 @@ class ElementPropagatorTest {
 
     @Test
     fun `variable-array element reasons should cover selection and support filtering`() {
-        val rng = Random(0xE1E1)
-        repeat(4) { iter ->
-            val problem = intProblem(
-                Element(idx = 0, result = 1, arr = longArrayOf(2, 3, 4), arrIsVars = true, indexOffset = 0),
-                *Array(5) { if (it == 0) IntDomain(0, 2) else IntDomain(0, 3) },
-            )
-            val selected = rng.nextInt(3)
-            val value = rng.nextInt(4).toLong()
-            val other = (value + 1) % 4
-            val outcome = PropagationReasonOracle.assertReasonsImply(problem, "element-var#$iter") { state ->
-                if (iter % 4 < 2) {
-                    state.setInt(0, selected.toLong()) && state.setInt(2 + selected, value) &&
-                        (iter % 2 == 0 || state.setInt(1, other))
-                } else {
-                    state.setInt(1, value) && (0 until 3).all { cell ->
-                        state.setInt(2 + cell, if (iter % 2 == 0 && cell == selected) value else other)
-                    }
-                }
+        val problem = intProblem(
+            Element(idx = 0, result = 1, arr = longArrayOf(2, 3, 4), arrIsVars = true, indexOffset = 0),
+            *Array(5) { if (it == 0) IntDomain(0, 2) else IntDomain(0, 3) },
+        )
+        for ((supported, expected) in listOf(true to Outcome.DEDUCTION, false to Outcome.CONFLICT)) {
+            val selection = PropagationReasonOracle.assertReasonsImply(problem, "selection $supported") { state ->
+                state.setInt(0, 1) && state.setInt(3, 2) && (supported || state.setInt(1, 3))
+            }
+            val support = PropagationReasonOracle.assertReasonsImply(problem, "support $supported") { state ->
+                state.setInt(1, 2) && state.setInt(2, 3) && state.setInt(3, if (supported) 2 else 3) &&
+                    state.setInt(4, 3)
             }
 
-            assertEquals(if (iter % 2 == 0) Outcome.DEDUCTION else Outcome.CONFLICT, outcome)
+            assertEquals(expected, selection)
+            assertEquals(expected, support)
         }
     }
 

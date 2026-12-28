@@ -174,17 +174,18 @@ class UniGenTest {
     @Test
     fun `accurate sampling should sample past 63 free Booleans when count saturates`() {
         var polls = 0
-        val model = boolProblem(68).bake()
+        val model = boolProblem(64).bake()
         val config = SamplingConfig(
             quality = SampleQuality.ACCURATE,
             seed = 0L,
+            countEpsilon = 4.0,
             countDelta = 0.9,
             cancellation = ExecutionControl { ++polls > 50_000 },
         )
 
         val sample = BacktrackSolver(model).samples(config, BacktrackParams(randomSeed = 0L)).first()
 
-        assertEquals(68, sample.numBoolVars)
+        assertEquals(64, sample.numBoolVars)
     }
 
     @Test

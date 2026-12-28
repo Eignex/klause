@@ -20,7 +20,6 @@ import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -481,26 +480,21 @@ class DiffnPropagatorTest {
 
     @Test
     fun `diffn reasons should cover separation and overlap conflicts`() {
-        val rng = Random(0xD1FF)
-        repeat(2) { iter ->
-            val rects = 3
-            val problem = intProblem(
-                Diffn(
-                    xs = IntArray(rects) { 2 * it },
-                    ys = IntArray(rects) { 2 * it + 1 },
-                    widths = LongArray(rects) { 1L + rng.nextInt(2) },
-                    heights = LongArray(rects) { 1L + rng.nextInt(2) },
-                ),
-                *Array(2 * rects) { IntDomain(0, 3) },
-            )
-            val (first, second) = (0 until rects).shuffled(rng)
-            val x = rng.nextInt(4).toLong()
-            val outcome = PropagationReasonOracle.assertReasonsImply(problem, "diffn#$iter") { state ->
-                state.setInt(2 * first, x) && state.setInt(2 * first + 1, 0) &&
-                    state.setInt(2 * second, x) && (iter % 2 == 0 || state.setInt(2 * second + 1, 0))
+        val problem = intProblem(
+            Diffn(
+                xs = intArrayOf(0, 2, 4),
+                ys = intArrayOf(1, 3, 5),
+                widths = longArrayOf(1, 2, 2),
+                heights = longArrayOf(2, 1, 1),
+            ),
+            *Array(6) { IntDomain(0, 3) },
+        )
+        for ((overlap, expected) in listOf(false to Outcome.DEDUCTION, true to Outcome.CONFLICT)) {
+            val outcome = PropagationReasonOracle.assertReasonsImply(problem, "overlap=$overlap") { state ->
+                state.setInt(0, 1) && state.setInt(1, 0) && state.setInt(4, 1) && (!overlap || state.setInt(5, 0))
             }
 
-            assertEquals(if (iter % 2 == 0) Outcome.DEDUCTION else Outcome.CONFLICT, outcome)
+            assertEquals(expected, outcome)
         }
     }
 

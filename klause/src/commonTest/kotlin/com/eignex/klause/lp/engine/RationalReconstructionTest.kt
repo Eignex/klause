@@ -5,8 +5,10 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.shl
+import com.eignex.util.numbers.times
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -48,17 +50,15 @@ class RationalReconstructionTest {
     }
 
     @Test
-    fun `vector reconstruction should restart when its common denominator leaves Long`() {
+    fun `vector reconstruction should recover a common denominator that leaves Long`() {
         val values = listOf(
             4_294_967_291L,
             4_294_967_279L,
         ).map { BigFraction.of(BIG_ONE, bigIntOf(it)) }
-        val meter = ReconstructionMeter()
 
-        val result = reconstructExactVector(values, BIG_ONE shl 80, meter)
+        val result = reconstructExactVector(values, BIG_ONE shl 80, ReconstructionMeter())
 
         assertEquals(values, result)
-        assertEquals(1, meter.vectorRestarts)
     }
 
     @Test
@@ -72,16 +72,14 @@ class RationalReconstructionTest {
 
     @Test
     fun `common denominator overflow should restart before declining the whole vector`() {
-        val values = listOf(
-            4_294_967_291L,
-            4_294_967_279L,
-        ).map { BigFraction.of(BIG_ONE, bigIntOf(it)) }
+        val denominators = listOf(4_294_967_291L, 4_294_967_279L).map { bigIntOf(it) }
+        val values = denominators.map { BigFraction.of(BIG_ONE, it) }
         val meter = ReconstructionMeter()
 
         val result = reconstructExactVector(values, bigIntOf(Long.MAX_VALUE), meter)
 
         assertNull(result)
-        assertEquals(1, meter.vectorRestarts)
+        assertEquals(denominators[0] * denominators[1], assertNotNull(meter.vectorRejection).commonDenominator)
     }
 
     @Test

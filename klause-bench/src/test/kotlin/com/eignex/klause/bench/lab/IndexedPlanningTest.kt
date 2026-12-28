@@ -25,6 +25,7 @@ import com.eignex.lab.bench.BenchInputRoot
 import com.eignex.lab.bench.BenchRequest
 import com.github.luben.zstd.ZstdOutputStreamNoFinalizer
 import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.assertDoesNotThrow
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.NullSource
 import org.junit.jupiter.params.provider.ValueSource
@@ -319,11 +320,10 @@ class IndexedPlanningTest {
             CorpusIndex(collection.id, listOf(CorpusIndex.Entry("model.opb", sha256("model"), 5))),
         )
 
-        val failure = assertFailsWith<IllegalArgumentException> {
+        assertFailsWith<IllegalArgumentException> {
             withProperties(cache, declared = true) { ProblemKind.isCop(opb("model.opb")) }
         }
 
-        assertTrue("${collection.id}/model.opb" in failure.message.orEmpty())
         assertFalse(File(cache, collection.id).exists())
     }
 
@@ -1034,7 +1034,9 @@ class IndexedPlanningTest {
             )
             val context = BenchContext(cache.toPath(), corpusDirectory = corpus.toPath())
 
-            LabInputs.verify(BenchCase("hyphen", inputs = inputs), context, cacheDirectory = null)
+            assertDoesNotThrow {
+                LabInputs.verify(BenchCase("hyphen", inputs = inputs), context, cacheDirectory = null)
+            }
         }
 
     private fun opb(path: String) = ProblemRef(

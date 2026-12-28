@@ -223,10 +223,10 @@ class OpenSourcePreparationTest {
     @Test
     fun `source refutation should be terminal for the open route`() {
         val model = refutable()
+        val params = TheoryParams(openWorkLimit = 0, maxDecisions = 0, maxLeaves = 0)
 
-        val result = OpenTheoryEngine(model, model.sourceRoute()).solve()
+        val result = OpenTheoryEngine(model, model.sourceRoute()).solve(params)
 
         assertIs<OpenTheoryResult.Unsat>(result)
-        assertEquals(true, result.stats.presolve?.infeasible)
     }
 }

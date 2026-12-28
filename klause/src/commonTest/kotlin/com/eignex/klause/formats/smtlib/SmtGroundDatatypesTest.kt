@@ -543,13 +543,15 @@ class SmtGroundDatatypesTest {
     }
 
     @Test
-    fun `datatype exposure observes cancellation`() {
+    fun `cancellation partway through datatype exposure should withhold the reduction`() {
         val input = captureSmtSource(SExprReader("(declare-datatype Nat ((zero) (succ (pred Nat))))").readAll(),
             ExecutionControl.Never)
+        var total = 0L
+        exposeSmtGroundDatatypes(input, ExecutionControl(accounting = WorkMeter { total += it }))
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work > total / 2 }, WorkMeter { work += it })
 
-        assertFailsWith<PolynomialSourceInterrupted> {
-            exposeSmtGroundDatatypes(input, ExecutionControl(Cancellation { true }))
-        }
+        assertFailsWith<PolynomialSourceInterrupted> { exposeSmtGroundDatatypes(input, control) }
     }
 
     @Test

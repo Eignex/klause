@@ -67,20 +67,19 @@ class LinearTest {
 
     @Test
     fun `greater-equal canonicalisation should preserve exact signed word endpoints`() {
-        for (coefficient in listOf(Long.MIN_VALUE, Long.MIN_VALUE + 2, -2L, 2L)) {
-            for (bound in listOf(Long.MIN_VALUE, Long.MIN_VALUE + 2, -3L, 0L, 3L)) {
-                val row = Linear(longArrayOf(coefficient), intArrayOf(0), LinearOp.GE, bound)
+        for ((coefficient, bound, wide) in listOf(
+            Triple(Long.MIN_VALUE, 3L, true),
+            Triple(2L, Long.MIN_VALUE, true),
+            Triple(Long.MIN_VALUE + 2, Long.MIN_VALUE + 2, false),
+            Triple(-2L, 0L, false),
+        )) {
+            val row = Linear(longArrayOf(coefficient), intArrayOf(0), LinearOp.GE, bound)
 
-                val constants = checkNotNull(row.integralConstants)
-                assertEquals(LinearOp.LE, row.op)
-                assertEquals(-bigIntOf(coefficient), constants.exactCoeff(0))
-                assertEquals(-bigIntOf(bound), constants.exactBound)
-                if (coefficient == Long.MIN_VALUE || bound == Long.MIN_VALUE) {
-                    assertIs<WideConstants>(constants)
-                } else {
-                    assertIs<IntegerConstants>(constants)
-                }
-            }
+            val constants = checkNotNull(row.integralConstants)
+            assertEquals(LinearOp.LE, row.op)
+            assertEquals(-bigIntOf(coefficient), constants.exactCoeff(0))
+            assertEquals(-bigIntOf(bound), constants.exactBound)
+            if (wide) assertIs<WideConstants>(constants) else assertIs<IntegerConstants>(constants)
         }
     }
 

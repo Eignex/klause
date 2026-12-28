@@ -173,10 +173,7 @@ class QfNraSolverRepairTest {
                             algebraic.rational(value),
                         ),
                     )
-                    assertEquals(1L, result.stats.dyadicBases)
                 }
-                assertEquals(2L, invocation.queries)
-                assertEquals(2L, invocation.stats.dyadicBases)
             }
         }
     }
@@ -206,7 +203,6 @@ class QfNraSolverRepairTest {
         }
 
         val stats = work.snapshot()
-        assertEquals(1L, stats.dyadicAttempts)
         assertEquals(0L, stats.dyadicBases)
         assertEquals(0L, stats.coupledWorkDeclines)
         assertEquals(0L, stats.dyadicPreExtractionDeclines)

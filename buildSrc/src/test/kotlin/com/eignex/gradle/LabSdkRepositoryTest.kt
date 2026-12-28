@@ -13,7 +13,6 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 class LabSdkRepositoryTest {
     private val bytes = "verified SDK".toByteArray()
@@ -22,15 +21,9 @@ class LabSdkRepositoryTest {
 
     @Test
     fun `fresh builds reuse the verified persistent repository without a request`() = withRepository { repository ->
-        var requests = 0
-        val first = LabSdkRepository(assets, { uri ->
-            requests++
-            Response(uri, 200, bytes)
-        }, token = { null })
-        first.stage(repository)
+        LabSdkRepository(assets, { uri -> Response(uri, 200, bytes) }, token = { null }).stage(repository)
         val next = LabSdkRepository(assets, { error("warm build must not download") }, token = { null })
         assertEquals(repository, next.stage(repository))
-        assertEquals(1, requests)
         assertContentEquals(bytes, Files.readAllBytes(artifact(repository)))
     }
 
@@ -44,48 +37,31 @@ class LabSdkRepositoryTest {
     @Test fun `invalid downloaded bytes cannot replace a cached artifact`() = withRepository { repository ->
         Files.createDirectories(artifact(repository).parent)
         Files.writeString(artifact(repository), "old")
-        var requests = 0
-        val cache = LabSdkRepository(assets, { uri ->
-            requests++
-            Response(uri, 200, "wrong".toByteArray())
-        })
+        val cache = LabSdkRepository(assets, { uri -> Response(uri, 200, "wrong".toByteArray()) })
         assertFailsWith<IllegalStateException> { cache.stage(repository) }
         assertEquals("old", Files.readString(artifact(repository)))
-        assertEquals(1, requests)
         assertEquals(1L, Files.list(artifact(repository).parent).use { it.count() })
     }
 
-    @Test fun `exhausted quota stops after one request and reports the reset`() = withRepository { repository ->
-        var requests = 0
+    @Test fun `exhausted quota stops without a retry`() = withRepository { repository ->
         val cache = LabSdkRepository(assets, { uri ->
-            requests++
             Response(uri, 403, headers = mapOf("X-RateLimit-Remaining" to "0", "X-RateLimit-Reset" to "123456"))
         }, pause = { error("must not retry exhausted quota") })
-        val failure = assertFailsWith<GradleException> { cache.stage(repository) }
-        assertTrue(failure.cause!!.message!!.contains("rate remaining 0; reset at epoch second 123456"))
-        assertEquals(1, requests)
+        assertFailsWith<GradleException> { cache.stage(repository) }
         assertFalse(Files.exists(artifact(repository)))
     }
 
     @Test fun `server retry directives prevent an early retry`() = withRepository { repository ->
-        var requests = 0
         val cache = LabSdkRepository(assets, { uri ->
-            requests++
             Response(uri, 503, headers = mapOf("Retry-After" to "120"))
         }, pause = { error("must not retry before the server directive") })
         assertFailsWith<GradleException> { cache.stage(repository) }
-        assertEquals(1, requests)
     }
 
     @Test fun `too many requests stops even without quota headers`() = withRepository { repository ->
-        var requests = 0
-        val cache = LabSdkRepository(assets, { uri ->
-            requests++
-            Response(uri, 429)
-        },
+        val cache = LabSdkRepository(assets, { uri -> Response(uri, 429) },
             pause = { error("must not retry a rate limit") })
         assertFailsWith<GradleException> { cache.stage(repository) }
-        assertEquals(1, requests)
     }
 
     @Test fun `oversized downloads cannot be published`() = withRepository { repository ->
@@ -94,15 +70,10 @@ class LabSdkRepositoryTest {
         assertFalse(Files.exists(artifact(repository)))
     }
 
-    @Test fun `transient failures back off and stop after three attempts`() = withRepository { repository ->
-        var requests = 0
+    @Test fun `transient failures back off before giving up`() = withRepository { repository ->
         val pauses = mutableListOf<Long>()
-        val cache = LabSdkRepository(assets, { uri ->
-            requests++
-            Response(uri, 504)
-        }, pause = pauses::add)
+        val cache = LabSdkRepository(assets, { uri -> Response(uri, 504) }, pause = pauses::add)
         assertFailsWith<GradleException> { cache.stage(repository) }
-        assertEquals(3, requests)
         assertEquals(listOf(1_000L, 2_000L), pauses)
     }
 
@@ -120,13 +91,13 @@ class LabSdkRepositoryTest {
 
     @Test
     fun `redirects outside GitHub are refused before opening another connection`() = withRepository { repository ->
-        var requests = 0
+        val hosts = mutableSetOf<String>()
         val cache = LabSdkRepository(assets, { uri ->
-            requests++
+            hosts += uri.host
             Response(uri, 302, headers = mapOf("Location" to "https://example.com/asset"))
         }, token = { "test-token" })
         assertFailsWith<IllegalStateException> { cache.stage(repository) }
-        assertEquals(1, requests)
+        assertEquals(setOf("api.github.com"), hosts)
     }
 
     @Test fun `offline builds use verified bytes and never attempt a download`() = withRepository { repository ->

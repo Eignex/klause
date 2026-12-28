@@ -93,7 +93,9 @@ class LabSelectionsTest {
     @Test
     fun `committed recipes use the repository manifest and supported request controls`() {
         Files.list(Path.of("lab/recipes")).use { files ->
-            files.filter { it.toString().endsWith(".json") }.forEach { file ->
+            val recipes = files.filter { it.toString().endsWith(".json") }.toList()
+            assertTrue(recipes.isNotEmpty())
+            for (file in recipes) {
                 val recipe = BenchProtocol.json.parseToJsonElement(Files.readString(file)).jsonObject
                 val bench = recipe.getValue("bench").jsonObject
                 val parameters = bench.getValue("request").jsonObject.getValue("parameters").jsonObject

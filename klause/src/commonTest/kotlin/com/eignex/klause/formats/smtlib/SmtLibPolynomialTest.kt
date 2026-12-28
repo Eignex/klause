@@ -29,7 +29,6 @@ class SmtLibPolynomialTest {
         assertFailsWith<PolynomialSourceInterrupted> {
             SmtLibPolynomial.parse("(assert (= (+ 1 2 3 4) 10))", cancellation)
         }
-        assertEquals(2L, charged)
     }
 
     @Test

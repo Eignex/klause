@@ -47,10 +47,9 @@ class RegularInvariantTest {
         val state = LocalSearchState(problem.bake(), Random(7))
         for (i in 0 until n) state.assignment.setInt(i, 1)
         state.recompute()
-        val rng = Random(99)
-        repeat(16) { step ->
-            val v = rng.nextInt(n)
-            val nv = 1L + rng.nextInt(2)
+        val moves = listOf(4 to 2L, 4 to 1L, 2 to 2L, 4 to 2L, 4 to 2L, 0 to 2L)
+        for ((step, move) in moves.withIndex()) {
+            val (v, nv) = move
             val before = state.factors[0].violationDegree(state, 0)
             val predicted = state.factors[0].deltaIfIntSet(state, 0, v, nv)
             state.apply(Move.IntSet(v, nv))

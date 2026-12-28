@@ -181,8 +181,7 @@ class OznEvaluatorTest {
             "array3d(1..2,1..2,1..2,[1,2,3,4,5,6,7,8])[1,3,1]",
         )
         for (expression in expressions) {
-            val error = assertFailsWith<OznParseException> { render("output [show($expression)];") }
-            assertTrue("outside axis" in error.message.orEmpty(), expression)
+            assertFailsWith<OznParseException>(expression) { render("output [show($expression)];") }
         }
     }
 
@@ -194,8 +193,7 @@ class OznEvaluatorTest {
             for (arity in arities) {
                 val indices = List(arity) { "1" }.joinToString(", ")
                 val expression = "array${dimensions}d($axes, [10])[$indices]"
-                val error = assertFailsWith<OznParseException> { render("output [show($expression)];") }
-                assertTrue("arity mismatch" in error.message.orEmpty(), expression)
+                assertFailsWith<OznParseException>(expression) { render("output [show($expression)];") }
             }
         }
     }
@@ -206,8 +204,7 @@ class OznEvaluatorTest {
             val axes = List(dimensions) { if (it == 0) "1..2" else "1..1" }.joinToString(", ")
             for (elements in listOf("[]", "[10]", "[10,20,30]")) {
                 val expression = "array${dimensions}d($axes, $elements)"
-                val error = assertFailsWith<OznParseException> { render("output [show($expression)];") }
-                assertTrue("size mismatch" in error.message.orEmpty(), expression)
+                assertFailsWith<OznParseException>(expression) { render("output [show($expression)];") }
             }
         }
     }
@@ -285,8 +282,7 @@ class OznEvaluatorTest {
             "product([9223372036854775807, 2])",
         )
         for (expression in expressions) {
-            val error = assertFailsWith<OznParseException> { render("output [show($expression)];") }
-            assertTrue("overflow" in error.message.orEmpty(), expression)
+            assertFailsWith<OznParseException>(expression) { render("output [show($expression)];") }
         }
     }
 

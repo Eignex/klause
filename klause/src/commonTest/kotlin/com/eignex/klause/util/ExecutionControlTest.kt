@@ -15,7 +15,6 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
-import kotlin.time.TimeSource
 
 class ExecutionControlTest {
     private fun observedStop(observations: MutableList<Int>, id: Int) = ExecutionControl {
@@ -162,9 +161,8 @@ class ExecutionControlTest {
     @Test
     fun `adjacent monotonic deadlines should stop before following predicates`() {
         for (reverse in listOf(false, true)) {
-            val now = TimeSource.Monotonic.markNow()
-            val future = ExecutionControl.until(now + 10.minutes)
-            val expired = ExecutionControl.until(now - 10.minutes)
+            val future = ExecutionControl.after(10.minutes)
+            val expired = ExecutionControl.after((-10).minutes)
             val clocks = if (reverse) expired or future else future or expired
             val visited = ArrayList<Int>()
             val token = (
@@ -186,15 +184,12 @@ class ExecutionControlTest {
     @Test
     fun `adjacent monotonic deadlines should retain the earliest deadline snapshot`() {
         for (reverse in listOf(false, true)) {
-            val now = TimeSource.Monotonic.markNow()
-            val early = now + 1.minutes
-            val late = now + 2.minutes
-            val first = ExecutionControl.until(if (reverse) late else early)
-            val second = ExecutionControl.until(if (reverse) early else late)
+            val early = ExecutionControl.after(1.minutes)
+            val late = ExecutionControl.after(2.minutes)
 
-            val token = first or second
+            val token = if (reverse) late or early else early or late
 
-            assertEquals(early, token.deadline())
+            assertEquals(early.deadline(), token.deadline())
         }
     }
 
@@ -333,7 +328,7 @@ class ExecutionControlTest {
 
     @Test
     fun `predicate token should report its current deadline`() {
-        val first = TimeSource.Monotonic.markNow() + 1.hours
+        val first = TestTimeSource().markNow() + 1.hours
         var current: ComparableTimeMark = first
         val token = cancelledWhen({ current }) { false }
 

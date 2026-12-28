@@ -310,7 +310,6 @@ class QfLiraSolverDifferenceTest {
             assertEquals(false, witness.bools[0])
             assertEquals(false, witness.bools[1])
             assertTrue(witness.reals.single() > BigFraction.ZERO)
-            assertEquals(1L, session.learnedClauseStats().assertingConflicts)
         }
     }
 

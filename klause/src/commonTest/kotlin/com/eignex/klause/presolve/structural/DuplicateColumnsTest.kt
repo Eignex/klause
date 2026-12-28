@@ -56,22 +56,22 @@ class DuplicateColumnsTest {
             // Interrupt during matrix load.
             forms = 0
             val loadToken = ExecutionControl { forms >= 3 }
-            val loaded = if (source) {
-                PresolveMatrixCodec.load(problem, control = loadToken, foldSingleVar = false)
-            } else {
-                PresolveMatrixCodec.loadFinite(problem, control = loadToken, foldSingleVar = false)
-            }
-            if (loaded != null) {
-                val loadRes = DuplicateColumns.mergeOnMatrix(
-                    loaded, loaded.newCursor(), emptySet(), isFinite = !source, control = loadToken,
-                )
-                assertFalse(loadRes.changed, "load $source")
-                assertTrue(loadRes.interrupted, "load $source")
+            val loaded = assertNotNull(
                 if (source) {
-                    assertFalse(loaded.columns.hasIntUpper(0))
+                    PresolveMatrixCodec.load(problem, control = loadToken, foldSingleVar = false)
                 } else {
-                    assertEquals(2L, loaded.columns.intUpper(0))
-                }
+                    PresolveMatrixCodec.loadFinite(problem, control = loadToken, foldSingleVar = false)
+                },
+            )
+            val loadRes = DuplicateColumns.mergeOnMatrix(
+                loaded, loaded.newCursor(), emptySet(), isFinite = !source, control = loadToken,
+            )
+            assertFalse(loadRes.changed, "load $source")
+            assertTrue(loadRes.interrupted, "load $source")
+            if (source) {
+                assertFalse(loaded.columns.hasIntUpper(0))
+            } else {
+                assertEquals(2L, loaded.columns.intUpper(0))
             }
 
             // Interrupt during merge scan / rewrite transaction.

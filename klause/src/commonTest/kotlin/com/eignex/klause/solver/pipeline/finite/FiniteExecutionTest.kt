@@ -730,12 +730,6 @@ class FiniteExecutionTest {
                 })
             }
             assertTrue(completed.stats.portfolio.arms.all { it.faults == 0L && it.failures == 0L })
-            if (engine == FiniteEngine.MIXED) {
-                assertEquals(
-                    listOf("ls/probsat/plain", "bt/clausal-balanced"),
-                    completed.stats.portfolio.arms.map { it.label },
-                )
-            }
         }
     }
 

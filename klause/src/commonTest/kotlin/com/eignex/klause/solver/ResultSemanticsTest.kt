@@ -77,10 +77,8 @@ class ResultSemanticsTest {
 
         val results = verdicts.map { it.withSourceSemantics(semantics) }
 
-        for (result in results) {
-            assertSame(semantics, result.semantics)
-            result.assignment?.let { assertSame(point, it) }
-        }
+        for (result in results) assertSame(semantics, result.semantics)
+        assertEquals(verdicts.map { it.assignment }, results.map { it.assignment })
     }
 
     @Test

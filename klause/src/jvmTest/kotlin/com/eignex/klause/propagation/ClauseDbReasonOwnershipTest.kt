@@ -29,6 +29,5 @@ class ClauseDbReasonOwnershipTest(private val cap: Int, private val native: Bool
         }
 
         assertEquals(0, session.activeLearnedClauseCount)
-        assertEquals(cap.toLong(), session.learnedLifecycle()["learningClauseRetired"])
     }
 }

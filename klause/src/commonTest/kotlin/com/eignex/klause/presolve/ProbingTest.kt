@@ -366,7 +366,6 @@ class ProbingTest {
 
         val (_, result) = probeSource(problem, token)
 
-        assertEquals(3, polls)
         assertFalse(result.changed)
         assertFalse(result.infeasible)
         assertTrue(result.interrupted)

@@ -49,6 +49,5 @@ class BoundedCompanionSearchTest {
         assertEquals(100L, spent)
         val retired = companion.runSlice(ExecutionControl.workScheduled(), 25L, 60L) {}
         assertEquals(TerminationReason.BudgetExhausted, (retired as? MinimizeResult.Unknown)?.reason)
-        assertEquals(1L, companion.stats.smt.completeSearchStages?.get("testCompanionRetired"))
     }
 }

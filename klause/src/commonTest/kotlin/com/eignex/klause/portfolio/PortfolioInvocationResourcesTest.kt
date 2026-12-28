@@ -84,24 +84,21 @@ class PortfolioInvocationResourcesTest {
     fun `source cleanup should preserve failures while releasing every worker slot`() {
         val resources = PortfolioInvocationResources(2, 2, 1, ExecutionControl.Never, null)
         val closed = mutableListOf<Int>()
-        resources.slots[0].own(
-            AutoCloseable {
-                closed += 0
-                throw IllegalStateException("first slot")
-            },
-        )
-        resources.slots[1].own(
-            AutoCloseable {
-                closed += 1
-                throw IllegalStateException("second slot")
-            },
-        )
+        val failures = List(2) { IllegalStateException("slot $it") }
+        for (slot in 0..1) {
+            resources.slots[slot].own(
+                AutoCloseable {
+                    closed += slot
+                    throw failures[slot]
+                },
+            )
+        }
 
         val failure = assertFailsWith<IllegalStateException> { resources.close() }
         resources.close()
 
         assertEquals(listOf(1, 0), closed)
-        assertEquals("second slot", failure.message)
-        assertEquals("first slot", failure.suppressedExceptions.single().message)
+        assertSame(failures[1], failure)
+        assertSame(failures[0], failure.suppressedExceptions.single())
     }
 }

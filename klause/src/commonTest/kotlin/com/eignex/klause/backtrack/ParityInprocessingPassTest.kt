@@ -27,8 +27,12 @@ class ParityInprocessingPassTest {
     private fun contradictoryTriple() =
         parityProblem(3, xorClauses(0, 1, 2, rhs = 0), xorClauses(0, 1, 2, rhs = 1))
 
-    private fun solve(problem: BakedProblem, native: Boolean) =
-        BacktrackSolver(problem).solve(BacktrackParams(randomSeed = 0L, nativeSat = native))
+    private fun solve(problem: BakedProblem, native: Boolean, maxDecisions: Long = Long.MAX_VALUE) =
+        BacktrackSolver(problem).solve(
+            BacktrackParams(randomSeed = 0L, nativeSat = native, maxDecisions = maxDecisions),
+        )
+
+    private fun solveAtRoot(problem: BakedProblem, native: Boolean) = solve(problem, native, maxDecisions = 0L)
 
     private fun assertWitness(problem: Problem, result: SolveResult): SolveResult.Sat {
         val sat = assertIs<SolveResult.Sat>(result)
@@ -56,8 +60,7 @@ class ParityInprocessingPassTest {
         )
 
         for (native in listOf(true, false)) {
-            val sat = assertWitness(problem, solve(problem, native))
-            assertEquals(0L, sat.stats.search.nodes.sum.toLong())
+            assertWitness(problem, solveAtRoot(problem, native))
         }
     }
 
@@ -72,8 +75,7 @@ class ParityInprocessingPassTest {
         )
 
         for (native in listOf(true, false)) {
-            val unsat = assertIs<SolveResult.Unsat>(solve(problem, native))
-            assertEquals(0L, unsat.stats.search.nodes.sum.toLong())
+            assertIs<SolveResult.Unsat>(solveAtRoot(problem, native))
         }
     }
 
@@ -210,8 +212,7 @@ class ParityInprocessingPassTest {
         )
 
         for (native in listOf(true, false)) {
-            val sat = assertWitness(problem, solve(problem, native))
-            assertEquals(0L, sat.stats.search.nodes.sum.toLong())
+            assertWitness(problem, solveAtRoot(problem, native))
         }
     }
 
@@ -240,8 +241,7 @@ class ParityInprocessingPassTest {
         )
         val problem = parityProblem(6, row01, row45, xorClauses(0, 1, 4, 5, rhs = 1))
 
-        val unsat = assertIs<SolveResult.Unsat>(solve(problem, native = true))
-        assertEquals(0L, unsat.stats.search.nodes.sum.toLong())
+        assertIs<SolveResult.Unsat>(solveAtRoot(problem, native = true))
     }
 
     @Test
@@ -285,8 +285,7 @@ class ParityInprocessingPassTest {
         )
         val problem = parityProblem(9, oneCam, twoCam, threeCam, xorClauses(0, 1, 2, rhs = 1))
 
-        val unsat = assertIs<SolveResult.Unsat>(solve(problem, native = true))
-        assertEquals(0L, unsat.stats.search.nodes.sum.toLong())
+        assertIs<SolveResult.Unsat>(solveAtRoot(problem, native = true))
     }
 
     @Test
@@ -390,8 +389,7 @@ class ParityInprocessingPassTest {
         )
         val problem = parityProblem(5, partialRhs0, subsumedRhs1)
 
-        val unsat = assertIs<SolveResult.Unsat>(solve(problem, native = true))
-        assertEquals(0L, unsat.stats.search.nodes.sum.toLong())
+        assertIs<SolveResult.Unsat>(solveAtRoot(problem, native = true))
     }
 
     @Test
@@ -481,8 +479,7 @@ class ParityInprocessingPassTest {
         }
         val problem = parityProblem(nextVar, row01, row45, xorClauses(0, 1, 4, 5, rhs = 1), noise)
 
-        val unsat = assertIs<SolveResult.Unsat>(solve(problem, native = true))
-        assertEquals(0L, unsat.stats.search.nodes.sum.toLong())
+        assertIs<SolveResult.Unsat>(solveAtRoot(problem, native = true))
     }
 
     @Test

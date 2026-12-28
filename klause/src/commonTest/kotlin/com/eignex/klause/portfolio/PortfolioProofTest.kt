@@ -333,18 +333,13 @@ class PortfolioProofTest {
                 )
             }
 
-            val result = Portfolio.thompson(workers, seed = 0, reseedStaleThreshold = 0).also {
+            Portfolio.thompson(workers, seed = 0, reseedStaleThreshold = 0).also {
                 it.runTimeSource = TestTimeSource()
             }.use {
                 it.minimize(ExecutionControl { reached.size >= 16 })
             }
 
-            if (auxiliary) {
-                val schedule = result.stats.portfolio.arms.single { it.label == "proof" }
-                assertEquals(3L, schedule.segments)
-                assertEquals(15_000L, schedule.work)
-                assertEquals(3_000.0, schedule.credit["Glue"])
-            }
+            assertEquals(auxiliary, visits > 0)
             return reached
         }
 

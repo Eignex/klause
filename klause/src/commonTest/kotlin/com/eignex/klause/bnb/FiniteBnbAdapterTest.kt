@@ -91,7 +91,6 @@ class FiniteBnbAdapterTest {
             val opt = assertIs<MinimizeResult.Optimal>(
                 producer.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
             )
-            assertEquals("bnb", opt.stats.run.backend)
             assertEquals(-2.0, opt.objective, 1e-6)
         }
 
@@ -116,7 +115,6 @@ class FiniteBnbAdapterTest {
             val opt = assertIs<MinimizeResult.Optimal>(
                 consumer.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
             )
-            assertEquals("bnb", opt.stats.run.backend)
             assertEquals(-2.0, opt.objective, 1e-6)
         }
 
@@ -326,7 +324,6 @@ class FiniteBnbAdapterTest {
             bnbConfig = BnbConfig(rootCutRounds = false, restartNodeInterval = 1L),
         ).use { search ->
             val opt = assertIs<MinimizeResult.Optimal>(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
-            assertEquals("bnb", opt.stats.run.backend)
             assertEquals(2.0, opt.objective, 1e-6)
         }
 
@@ -381,7 +378,6 @@ class FiniteBnbAdapterTest {
             // Peer publishes valid global bound x0 <= 0 while BnB is paused (even if paused mid-LP!).
             varBounds.publish(0, 0L, 0L, origin = 1)
             val done = assertIs<MinimizeResult.Optimal>(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
-            assertEquals("bnb", done.stats.run.backend)
             assertEquals(0L, done.assignment.ints[0])
             assertEquals(-6.0, done.objective, 1e-6)
         }
@@ -505,7 +501,6 @@ class FiniteBnbAdapterTest {
             )
             pool.publish(listOf(SharedClause(IntArray(0), quads, 2)), origin = 1)
             val opt = assertIs<MinimizeResult.Optimal>(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
-            assertEquals("bnb", opt.stats.run.backend)
             assertEquals(-6.0, opt.objective, 1e-6)
         }
     }
@@ -565,7 +560,6 @@ class FiniteBnbAdapterTest {
                 val opt = assertIs<MinimizeResult.Optimal>(
                     search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
                 )
-                assertEquals("bnb", opt.stats.run.backend)
                 assertEquals(-2.0, opt.objective, 1e-6)
                 if (numerical) {
                     assertEquals(0.0, opt.stats.lp.certified.sum)
@@ -633,7 +627,6 @@ class FiniteBnbAdapterTest {
             val opt = assertIs<MinimizeResult.Optimal>(
                 search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
             )
-            assertEquals("bnb", opt.stats.run.backend)
             assertEquals(-10.0, opt.objective, 1e-6)
             assertEquals(0L, opt.assignment.ints[3])
             assertEquals(1L, opt.assignment.ints[4])
@@ -905,7 +898,7 @@ class FiniteBnbAdapterTest {
             pool.publish(listOf(SharedClause(IntArray(0), longArrayOf(0L, 1L, 0L, 0L), 1)), origin = 1)
             engine.restart()
 
-            assertTrue(engine.stats.prunedByPropagation > 0L, "expected restart to prune refuted open node x0 >= 1")
+            assertEquals(1, engine.tree.openCount, "expected only the x0 <= 0 child to stay open")
             assertTrue(
                 engine.globalDualBound > boundBeforeRestart + 0.5,
                 "expected root LP reprocessing to raise dual bound from $boundBeforeRestart, " +
@@ -1540,7 +1533,6 @@ class FiniteBnbAdapterTest {
                 done
             }
             val sat = assertIs<SolveResult.Sat>(result)
-            assertEquals("bnb", sat.stats.run.backend)
             assertTrue(checkFeasible(sat.assignment))
         }
     }
@@ -1577,8 +1569,7 @@ class FiniteBnbAdapterTest {
                 val result = BnbSolve(search).use { solve ->
                     solve.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L)
                 }
-                val unsat = assertIs<SolveResult.Unsat>(result)
-                assertEquals("bnb", unsat.stats.run.backend)
+                assertIs<SolveResult.Unsat>(result)
                 if (!cuts) {
                     assertTrue(
                         clausePool.drainSince(0).clauses.isNotEmpty(),

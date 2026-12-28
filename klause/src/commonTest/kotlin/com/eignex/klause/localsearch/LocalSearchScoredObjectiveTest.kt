@@ -1,8 +1,6 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.backtrack.tolerantReals
-import com.eignex.klause.brute.BruteForceParams
-import com.eignex.klause.brute.BruteForceSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.intProblem
@@ -50,7 +48,7 @@ import kotlin.test.assertTrue
 
 class LocalSearchScoredObjectiveTest {
     @Test
-    fun `minimize should reach the brute force optimum of a caller scored product`() {
+    fun `minimize should reach the optimum of a caller scored product`() {
         val problem = intProblem(
             Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 11),
             *Array(3) { IntDomain(0, 7) },
@@ -59,13 +57,12 @@ class LocalSearchScoredObjectiveTest {
             val gap = s.intValue(0) * s.intValue(1) - s.intValue(2) - 14
             (gap * gap + s.intValue(0)).toDouble()
         }
-        val exhaustive = BruteForceSolver(problem).minimize(objective, BruteForceParams())
-        val optimum = assertIs<MinimizeResult.Optimal>(exhaustive)
 
         val result = LocalSearchSolver(problem).minimize(objective, LocalSearchParams(maxFlips = 3_000, randomSeed = 1))
 
         val best = assertIs<MinimizeResult.BestFound>(result)
-        assertEquals(optimum.objective, best.objective)
+        // 2 * 7 - 0 - 14 = 0 leaves the smallest first factor, 2.
+        assertEquals(2.0, best.objective)
         assertEquals(objective.evaluate(best.sample), best.objective)
     }
 

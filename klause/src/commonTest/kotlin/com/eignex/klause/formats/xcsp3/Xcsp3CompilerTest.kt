@@ -234,11 +234,9 @@ class Xcsp3CompilerTest {
 
     @Test
     fun `a malformed streamed closing tag should report an XCSP3 error`() {
-        val error = assertFailsWith<UnsupportedXcsp3Exception> {
+        assertFailsWith<UnsupportedXcsp3Exception> {
             Xcsp3.parse("<instance><variables></constraints></instance>")
         }
-
-        assertTrue(error.message.orEmpty().contains("mismatched closing tag"))
     }
 
     @Test

@@ -694,10 +694,8 @@ class SpatialBnbIncrementalTest {
             SpatialOpNode(0, NonlinearOperator.Exp, intArrayOf(0), 1, readsSlack = false),
         )
         val graph = SpatialExpressionGraph(columns = cols, linearRows = rows, ops = ops, objective = null)
-        val res = SpatialNumericalPresolve.presolve(graph)
-        if (res is SpatialNumericalPresolveResult.Reduced) {
-            assertNotNull(res.graph.buildBaseLpModelWithRows())
-        }
+        val reduced = assertIs<SpatialNumericalPresolveResult.Reduced>(SpatialNumericalPresolve.presolve(graph))
+        assertNotNull(reduced.graph.buildBaseLpModelWithRows())
     }
 
     @Test

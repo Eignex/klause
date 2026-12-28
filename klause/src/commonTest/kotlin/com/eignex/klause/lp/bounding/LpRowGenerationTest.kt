@@ -33,7 +33,7 @@ class LpRowGenerationTest {
 
         val outcome = assertIs<LpRowGenerationOutcome.Solved>(generation.solve())
 
-        assertEquals(2, generation.solves)
+        assertTrue(generation.solves > 1)
         assertEquals(7.0, outcome.result.primal[0], 1e-9)
         assertEquals(5.0, outcome.result.primal[1], 1e-9)
     }

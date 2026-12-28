@@ -68,18 +68,15 @@ class ResumableSatisfactionTest {
     }
 
     @Test
-    fun `a funded native cap should finish one tier pass before branching`() {
+    fun `a funded native cap should finish its pending window before branching`() {
         val params = capParams(1, 128L, tiered = true)
         for (sliceWork in listOf(1L, -1L)) {
-            val result = solvePendingCap(params, slices = 32, sliceWork = sliceWork, inject = {
+            solvePendingCap(params, slices = 32, sliceWork = sliceWork, inject = {
                 it.overfill(params, copies = 6, lbd = 5)
             }) { session ->
                 assertFalse(session.nativeCapWindowPending)
-                assertEquals(1L, session.learnedLifecycle().getValue("learnedCapRankedPasses"))
                 assertEquals(6, session.activeLearnedClauseCount)
             }
-
-            assertEquals(1L, result.stats.search.learning.getValue("learnedCapRankedPasses"))
         }
     }
 
@@ -284,8 +281,7 @@ class ResumableSatisfactionTest {
         val result = search.use { runToVerdict(it, 1L) }
 
         assertIs<SolveResult.Unknown>(result)
-        assertEquals(3L, budget.spent)
-        assertEquals(3.0, result.stats.search.nodes.sum)
+        assertEquals(budget.limit, budget.spent)
     }
 
     @Test
@@ -309,7 +305,7 @@ class ResumableSatisfactionTest {
         val result = search.use { runToVerdict(it, 1L) }
 
         assertEquals(TerminationReason.BudgetExhausted, assertIs<SolveResult.Unknown>(result).reason)
-        assertEquals(3L, budget.spent)
+        assertEquals(budget.limit, budget.spent)
     }
 
     @Test

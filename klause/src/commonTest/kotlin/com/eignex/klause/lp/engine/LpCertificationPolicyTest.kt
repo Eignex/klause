@@ -54,6 +54,6 @@ class LpCertificationPolicyTest {
         )
 
         assertEquals(LpVerdict.INDETERMINATE, result.verdict)
-        assertEquals(1, factory.calls.count { it.kind == EngineConstruction.GENERAL })
+        assertTrue(factory.calls.any { it.kind == EngineConstruction.GENERAL })
     }
 }

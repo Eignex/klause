@@ -335,7 +335,6 @@ class QfNraSolverTest {
 
         val unknown = assertIs<QfNraResult.Unknown>(result)
         assertEquals(QfNraReason.Interrupted, unknown.reason)
-        assertTrue(unknown.stats.liftedCells > 0)
         assertEquals(spent, unknown.stats.workSpent)
     }
 

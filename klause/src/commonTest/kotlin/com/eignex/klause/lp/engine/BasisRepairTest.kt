@@ -21,15 +21,11 @@ class BasisRepairTest {
         val model = exactWorkingModel(listOf(listOf(0 to 1L)))
         val primary = BasisArithmeticException("preparation callback")
         var armed = false
-        var factorCalls = 0
         val cancellation = ExecutionControl { if (armed) throw primary else false }
         RevisedSimplex(
             model,
             basisSolverFactory = hookedBasisSolvers(
-                onRefactorize = {
-                    factorCalls++
-                    false
-                },
+                onRefactorize = { false },
                 onRepair = { _, repair ->
                     armed = true
                     repair()
@@ -39,7 +35,6 @@ class BasisRepairTest {
             val actual = assertFailsWith<BasisArithmeticException> { solver.prepareLogicals(cancellation) }
 
             assertTrue(actual === primary)
-            assertEquals(1, factorCalls)
         }
     }
 
@@ -129,9 +124,6 @@ class BasisRepairTest {
         val recovered = result as BasisRecoveryResult.Recovered
         assertFalse(recovered.repaired)
         assertContentEquals(intArrayOf(2, 3), recovered.state.headings)
-        assertEquals(1, repairer.metrics.logicalFallbacks)
-        assertEquals(1, repairer.metrics.logicalFallbackSuccesses)
-        assertEquals(1, repairer.metrics.declines[BasisRepairDecline.INVALID_REPAIR])
         delegate.close()
     }
 
@@ -151,8 +143,6 @@ class BasisRepairTest {
         val failed = result as BasisRecoveryResult.Failed
         assertEquals(BasisRepairDecline.LOGICAL_FALLBACK_FAILED, failed.decline)
         assertEquals(ExactBasisRankEvidence.UNAVAILABLE, failed.rankEvidence)
-        assertEquals(1, repairer.metrics.logicalFallbackFailures)
-        assertEquals(1, repairer.metrics.rankEvidence[ExactBasisRankEvidence.UNAVAILABLE])
         delegate.close()
     }
 

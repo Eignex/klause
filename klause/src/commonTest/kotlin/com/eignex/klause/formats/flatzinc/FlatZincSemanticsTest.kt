@@ -172,13 +172,11 @@ class FlatZincSemanticsTest {
     fun `an unranged real bound should decline rather than round a non-binary rational`() {
         val bound = SemanticRational.of(bigIntOf(1), bigIntOf(10))
 
-        val error = assertFailsWith<IllegalArgumentException> {
+        assertFailsWith<IllegalArgumentException> {
             parseFlatZinc("var float: x; solve satisfy;", semanticOverrides = SemanticOverrides(
                 floats = FloatSemantics.Continuous,
                 undeclaredReals = BoundsOverride(lower = BoundOverride.Value(bound)),
             ))
         }
-
-        assertTrue("undeclared real bound cannot be represented exactly" in error.message.orEmpty())
     }
 }

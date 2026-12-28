@@ -17,7 +17,6 @@ import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -28,25 +27,22 @@ class DisjunctivePropagatorTest {
 
     @Test
     fun `disjunctive deductions over optional tasks should be implied by their reasons`() {
-        val rng = Random(0xD15)
-        repeat(2) { iter ->
-            val n = 3
-            val problem = intProblem(
-                Array(n) { IntDomain(0, 6) },
-                Cumulative.unary(
-                    starts = IntArray(n) { it },
-                    durations = LongArray(n) { 2L + rng.nextInt(2) },
-                    presents = IntArray(n) { Lit.make(it, true) },
-                ),
-                numBoolVars = n,
-            )
-            val (first, second) = (0 until n).shuffled(rng)
-            val outcome = PropagationReasonOracle.assertReasonsImply(problem, "disjunctive#$iter") { state ->
-                state.pinBool(first, true) && state.pinBool(second, true) && state.setInt(first, 0) &&
-                    (iter % 2 == 0 || state.setInt(second, 0))
+        val problem = intProblem(
+            Array(3) { IntDomain(0, 6) },
+            Cumulative.unary(
+                starts = intArrayOf(0, 1, 2),
+                durations = longArrayOf(2, 3, 2),
+                presents = IntArray(3) { Lit.make(it, true) },
+            ),
+            numBoolVars = 3,
+        )
+        for ((overlap, expected) in listOf(false to Outcome.DEDUCTION, true to Outcome.CONFLICT)) {
+            val outcome = PropagationReasonOracle.assertReasonsImply(problem, "overlap=$overlap") { state ->
+                state.pinBool(0, true) && state.pinBool(2, true) && state.setInt(0, 0) &&
+                    (!overlap || state.setInt(2, 0))
             }
 
-            assertEquals(if (iter % 2 == 0) Outcome.DEDUCTION else Outcome.CONFLICT, outcome)
+            assertEquals(expected, outcome)
         }
     }
 

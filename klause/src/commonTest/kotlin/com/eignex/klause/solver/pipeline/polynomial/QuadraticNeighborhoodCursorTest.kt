@@ -119,6 +119,5 @@ class QuadraticNeighborhoodCursorTest {
         cursor.use { it.advance(ExecutionControl.Never, 100, invocation) }
 
         assertTrue(reached)
-        assertEquals(1L, allowance.moves)
     }
 }

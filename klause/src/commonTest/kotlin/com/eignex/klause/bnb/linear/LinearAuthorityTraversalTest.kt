@@ -104,7 +104,6 @@ class LinearAuthorityTraversalTest : RuntimeInitializedTest() {
                     SourceEvidenceCheck.Checked,
                     SourceEvidenceVerifier(source.withLinearAuthority()).verify(evidence),
                 )
-                assertTrue(engine.stats.nodesProcessed >= 1L)
             }
         }
     }

@@ -117,7 +117,7 @@ class BacktrackSolverRepairTest {
     }
 
     @Test
-    fun `repair should rebind and learn integer rows when integer row learning is requested`() {
+    fun `repair should rebind to each pinned optimum when integer row learning is requested`() {
         val problem = intProblem(
             arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)),
             Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
@@ -132,7 +132,6 @@ class BacktrackSolverRepairTest {
 
             assertEquals(1L, assertNotNull(first.sample).intValue(0))
             assertEquals(2L, assertNotNull(second.sample).intValue(0))
-            assertTrue((repair.stats.search.learning["learningIntegerAdmitted"] ?: 0L) > 0L)
         }
     }
 

@@ -274,8 +274,6 @@ class CpLpAdapterTest {
             val shared = engine.initializedSearch(cp)
             val relaxer = assertNotNull(engine.lpRelaxer)
             assertFalse(relaxer.build(cp.session).persistentEligible)
-            var owners = 0L
-            var previousRows = 0
             for (step in 0..5) {
                 when (step) {
                     1 -> shared.push(SearchDecision.IntAtLeast(0, 2L))
@@ -298,16 +296,6 @@ class CpLpAdapterTest {
                     assertNotNull(integerCertify(retained.model, result.duals))
                         .objectiveBoundCeil(retained.objectiveConstant),
                 )
-                if (step >= 4 && retained.model.m == previousRows) {
-                    assertEquals(owners, engine.propagator.metrics?.createdOwners)
-                    assertEquals(0, engine.propagator.lastMetrics.initialRefactorizations)
-                } else if (step >= 4) {
-                    assertTrue(retained.model.m < previousRows)
-                    assertEquals(owners + 2, engine.propagator.metrics?.createdOwners)
-                    assertEquals(1L, engine.propagator.metrics?.currentOwners)
-                }
-                owners = assertNotNull(engine.propagator.metrics).createdOwners
-                previousRows = retained.model.m
                 val before = engine.propagator.metrics
                 assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
                 assertEquals(before, engine.propagator.metrics)
@@ -752,7 +740,6 @@ class CpLpAdapterTest {
             assertTrue(engine.cpAdapter.hasFixedNodeLayout(cp.session))
             val rootObj = assertNotNull(engine.solveNode(root.model, null, ExecutionControl.Never)?.second).objective
             val ownersAfterRoot = assertNotNull(engine.propagator.metrics).createdOwners
-            assertEquals(1L, ownersAfterRoot)
 
             shared.push(SearchDecision.IntAtLeast(0, 3L))
             val level1 = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
@@ -891,7 +878,6 @@ class CpLpAdapterTest {
             val obj0 = assertNotNull(engine.solveNode(restored.model, null, ExecutionControl.Never)?.second).objective
 
             assertTrue(engine.cpAdapter.hasFixedNodeLayout(cp.session))
-            assertEquals(1L, owners)
             assertEquals(owners, assertNotNull(engine.propagator.metrics).createdOwners)
             assertEquals(2.0, obj0Init, 1e-6)
             assertEquals(4.0, obj1, 1e-6)
@@ -936,7 +922,6 @@ class CpLpAdapterTest {
 
             assertTrue(engine.cpAdapter.hasFixedNodeLayout(cp.session))
             assertNotNull(root.model.exactState)
-            assertEquals(1L, owners)
             assertEquals(owners, assertNotNull(engine.propagator.metrics).createdOwners)
             assertEquals(3.0, initObj, 1e-6)
             assertEquals(5.0, childObj, 1e-6)

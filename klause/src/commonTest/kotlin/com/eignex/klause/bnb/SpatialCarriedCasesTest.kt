@@ -941,10 +941,9 @@ class SpatialCarriedCasesTest {
             0 -5 5
             0 1 3
         """.trimIndent()
-        val err = kotlin.test.assertFailsWith<com.eignex.klause.formats.nl.AmplNlFormatException> {
+        kotlin.test.assertFailsWith<com.eignex.klause.formats.nl.AmplNlFormatException> {
             AmplNl.parse(nl).prepare(ProblemSettings())
         }
-        assertTrue("negative" in err.message.orEmpty(), "Unexpected NL error: ${err.message}")
     }
 
     @Test

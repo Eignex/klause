@@ -112,8 +112,6 @@ class SeparableObjectiveViewTest {
         assertEquals(3, authority.singleIntObjective()?.varId)
         assertTrue(view.objective.intCoefficients.take(3).all { it == 1L })
         assertFalse(CoreGuidedSearch.eligible(problem, authority))
-        assertEquals(2L, result.stats.coreGuided.cores)
-        assertEquals(2, result.stats.coreGuided.largestCore)
         assertEquals(2.0, floors.last())
         assertEquals(2L, original.evaluateLong(prepared.reconstruct(result.sample)))
         assertEquals(problem.numBoolVars, result.sample.numBoolVars)
@@ -168,7 +166,6 @@ class SeparableObjectiveViewTest {
 
         assertEquals(original, objective)
         assertEquals(listOf(3.0, 6.0), floors)
-        assertEquals(2L, result.stats.coreGuided.cores)
         assertEquals(6L, original.evaluateLong(prepared.reconstruct(result.sample)))
     }
 

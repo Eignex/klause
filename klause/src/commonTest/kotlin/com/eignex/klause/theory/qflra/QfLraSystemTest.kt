@@ -306,10 +306,8 @@ class QfLraSystemTest {
     fun `a declined source batch should publish no bounds witnesses or row completions`() {
         var armed = false
         var stopped = false
-        var spent = 0L
         LpPropagator(object : LpSearchPolicy {}, cancellation = ExecutionControl { stopped }, onEdit = {
             if (armed) {
-                spent += it
                 stopped = true
             }
         }).use { lp ->
@@ -329,7 +327,6 @@ class QfLraSystemTest {
             assertSame(before, lp.state)
             assertTrue(committed.isEmpty())
             assertEquals(SearchAtomPremise.Unavailable, lp.boundPremise(0))
-            assertEquals(4L, spent)
             armed = false
             stopped = false
             assertTrue(system.assertComparisons(comparisons, ExecutionControl.Never, committed::add))
@@ -516,13 +513,11 @@ class QfLraSystemTest {
                 assertTrue(lp.atLevel(1))
                 val plain = row(if (upper) listOf(1) else listOf(-1), if (upper) 3 else -3)
                 assertTrue(system.assertRow(plain, axiom))
-                val edits = assertNotNull(lp.metrics).editAttempts
                 val strict = ExactRationalInequality(plain.columns, plain.coefficients, plain.rhs, strict = true)
 
                 assertTrue(system.assertRow(strict, axiom))
                 assertTrue(system.assertRow(plain, axiom))
 
-                assertEquals(edits + 1, assertNotNull(lp.metrics).editAttempts)
                 assertTrue(assertNotNull(lp.state?.activeSide(0, upper)).side.strict)
                 assertTrue(lp.atLevel(0))
                 assertNull(lp.state?.activeSide(0, upper))

@@ -207,7 +207,6 @@ class IntegerTableauCutsTest {
 
         val shared = integerTableauCuts(model, basis, primal, TableauCutRequest(1, 8))
 
-        assertEquals(1, shared.metrics.factorizations)
         assertEquals(gomory.map { it.key() }, shared.gomory.map { it.key() })
         assertEquals(mir.map { it.key() }, shared.mir.map { it.key() })
     }

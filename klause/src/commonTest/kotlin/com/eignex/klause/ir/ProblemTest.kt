@@ -36,7 +36,8 @@ class ProblemTest {
             )
         }
 
-        assertTrue(error.message!!.contains("factor 0 references Boolean variable 1"))
+        assertTrue("factor 0" in error.message.orEmpty(), error.message)
+        assertTrue("variable 1" in error.message.orEmpty(), error.message)
     }
 
     @Test
@@ -50,7 +51,8 @@ class ProblemTest {
             )
         }
 
-        assertTrue(error.message!!.contains("factor 0 references integer variable 1"))
+        assertTrue("factor 0" in error.message.orEmpty(), error.message)
+        assertTrue("variable 1" in error.message.orEmpty(), error.message)
     }
 
     @Test

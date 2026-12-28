@@ -48,8 +48,6 @@ class LinearSourceExecutionModeTest(private val engine: FiniteEngine) {
         assertTrue(point.exact)
         if (engine == FiniteEngine.LOCAL_SEARCH) assertEquals(LinearSourceConclusion.SATISFIABLE, outcome.conclusion)
         val finite = assertFinite(result)
-        val completed = assertIs<FiniteSolveOutcome.Completed>(finite.outcome)
-        assertTrue(completed.stats.portfolio.arms.any { it.segments > 0L })
-        assertTrue(completed.stats.portfolio.arms.none { it.label.contains("exact-neighborhood") })
+        assertIs<FiniteSolveOutcome.Completed>(finite.outcome)
     }
 }

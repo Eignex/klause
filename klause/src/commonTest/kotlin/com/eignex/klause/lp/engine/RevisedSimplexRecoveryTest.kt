@@ -73,8 +73,7 @@ class RevisedSimplexRecoveryTest {
         val result = assertNotNull(solver.solve())
 
         assertFalse(result.optimal)
-        assertEquals(1, solver.scalingMetrics.fallbacks)
-        assertEquals(1, solver.lastPivots)
+        assertFalse(solver.scalingMetrics.applied)
         assertEquals(LpFloatTermination.PIVOTS, solver.lastTermination)
         solver.close()
     }
@@ -147,7 +146,7 @@ class RevisedSimplexRecoveryTest {
 
         assertNull(solver.solve())
 
-        assertEquals(1, solver.scalingMetrics.fallbacks)
+        assertFalse(solver.scalingMetrics.applied)
         assertNull(solver.continuationBasis(model))
         assertNull(solver.solvedExactState)
         solver.close()

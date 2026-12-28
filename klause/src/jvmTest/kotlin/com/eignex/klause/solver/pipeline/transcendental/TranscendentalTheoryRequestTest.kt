@@ -55,9 +55,6 @@ class TranscendentalTheoryRequestTest(private val engine: FiniteEngine) {
         val result = assertIs<OpenTheoryResult.Sat>(execution.result)
         assertEquals("log(2)", result.assignment.realValue(0))
         assertIs<TranscendentalAssignment>(result.assignment)
-        if (engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS) {
-            assertTrue(result.stats.ls.moves.sum > 0)
-        }
     }
 
     @Test

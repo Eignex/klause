@@ -355,8 +355,8 @@ class ComparisonClauseFoldTest {
                 val b0Active = restored.bools[0] == positive
                 val b1Active = restored.bools[1]
                 assertTrue(b0Active || b1Active)
-                if (b0Active) assertTrue(restored.ints[0] <= 1L)
-                if (b1Active) assertEquals(2L, restored.ints[1])
+                assertTrue(!b0Active || restored.ints[0] <= 1L)
+                assertTrue(!b1Active || restored.ints[1] == 2L)
             }
         }
     }

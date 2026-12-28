@@ -45,15 +45,13 @@ class SourceExecutionPolicyTest {
     }
 
     @Test
-    fun `native formula sources should explain unavailable individual reductions`() {
+    fun `native formula sources should reject unavailable individual reductions`() {
         val invocation = prepareSource(admitSmt("(declare-const x Int) (assert (= (* x x) 2))").source)
 
-        val failure = assertFailsWith<PipelineConfigException> {
+        assertFailsWith<PipelineConfigException> {
             SourceExecutionRequest(invocation, ExecutionOptions(),
                 presolveConfig = PresolveConfig.parse("off,+probe-open"))
         }
-
-        assertTrue("canonical factor model" in assertNotNull(failure.message))
     }
 
     @Test

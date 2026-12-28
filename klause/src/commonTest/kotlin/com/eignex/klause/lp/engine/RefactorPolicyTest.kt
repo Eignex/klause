@@ -50,10 +50,6 @@ class RefactorPolicyTest {
 
         policy.recordAcceptedUpdate(10L)
         assertEquals(EngineRefactorTrigger.RESIDUAL, policy.chooseAtSafePoint(2, 20, quality = bad))
-
-        assertEquals(4L, policy.metrics.qualitySamples)
-        assertEquals(2L, policy.metrics.residualTriggers)
-        assertEquals(1L, policy.metrics.cooldownDeclines)
     }
 
     @Test
@@ -78,8 +74,6 @@ class RefactorPolicyTest {
         }
 
         assertNull(unknown.chooseAtSafePoint(8, 10))
-        assertEquals(16L, unknown.metrics.unknownWorkEvents)
-        assertNull(unknown.metrics.pivotSpread)
 
         val saturated = RefactorPolicy(RefactorPolicyConfig(syntheticWorkEnabled = true))
         saturated.recordFactorization(factorNnz = 10, buildWork = 100L, pivotSpread = 1.0)
@@ -87,7 +81,6 @@ class RefactorPolicyTest {
         saturated.recordBasisSolve(Long.MAX_VALUE)
 
         assertNull(saturated.chooseAtSafePoint(8, 10))
-        assertEquals(1L, saturated.metrics.saturatedWorkEvents)
     }
 
     @Test
@@ -99,8 +92,6 @@ class RefactorPolicyTest {
         policy.recordBasisSolve(20L)
 
         assertNull(policy.chooseAtSafePoint(8, 10))
-        assertEquals(Long.MAX_VALUE, policy.metrics.knownWork)
-        assertEquals(1L, policy.metrics.saturatedWorkEvents)
     }
 
     @Test

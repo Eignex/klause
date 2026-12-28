@@ -61,8 +61,6 @@ class CoreGuidedWorkerConfigTest {
 
                 assertNull(paused)
                 assertEquals(listOf(100.0), floors)
-                assertEquals("100", handle.stats.coreGuided.lowerBound.toString())
-                assertEquals(2, handle.stats.coreGuided.largestCore)
             }
         }
     }

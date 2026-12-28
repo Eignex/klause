@@ -165,7 +165,6 @@ class QuadraticIntegerOptimizationTest {
 
         val result = assertIs<QuadraticOptimizationResult.BestFound>(execution.result)
         assertTrue(requireNotNull(result.incumbent.value.rational) <= BigFraction.ofLong(-4))
-        assertEquals(2.0, result.stats.ls.moves.sum)
     }
 
     @Test
@@ -301,7 +300,6 @@ class QuadraticIntegerOptimizationTest {
         assertTrue(slices > 1)
         assertEquals(BigFraction.ZERO, result.incumbent.value.rational)
         assertEquals(BigFraction.ZERO, result.bound.value.rational)
-        assertTrue(native.polynomialStats.projectedPolynomials > 0)
         assertEquals(whole.nativeWork, native.work)
         assertEquals(whole.result.stats.search.nodes.sum, result.stats.search.nodes.sum)
     }

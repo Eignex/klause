@@ -15,7 +15,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
+import kotlin.time.TestTimeSource
 
 class PresolveBudgetTest {
     @Test
@@ -153,7 +153,7 @@ class PresolveBudgetTest {
     @Test
     fun `stop observation should forward the deadline meter and ordered predicates`() {
         val budget = PresolveBudget(100)
-        val deadline = TimeSource.Monotonic.markNow() + 10.seconds
+        val deadline = TestTimeSource().markNow() + 10.seconds
         var work = 0L
         var laterCalls = 0
         val meter = WorkMeter { work += it }

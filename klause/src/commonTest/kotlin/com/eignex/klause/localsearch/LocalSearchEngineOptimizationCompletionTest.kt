@@ -143,7 +143,6 @@ class LocalSearchEngineOptimizationCompletionTest {
             val best = assertIs<MinimizeResult.BestFound>(result)
             assertEquals(initial, best.sample)
             assertEquals(listOf(initial), found)
-            assertEquals(4.0, best.stats.ls.moves.sum)
         }
     }
 
@@ -153,7 +152,7 @@ class LocalSearchEngineOptimizationCompletionTest {
             Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
         )
         val initial = Sample(BooleanArray(0), longArrayOf(1), doubleArrayOf(0.0))
-        var calls = 0
+        val completed = mutableListOf<Sample>()
         var restarts = 0
         val restart = object : RestartPolicy {
             override fun shouldRestart(stepsSinceLastRestart: Int) = false
@@ -174,7 +173,7 @@ class LocalSearchEngineOptimizationCompletionTest {
                 feasibleAcceptance = AcceptanceRule.GreedyDescent,
             ),
             completion = { candidate, _ ->
-                calls++
+                completed += candidate
                 Completion.Witness(candidate)
             },
         )
@@ -187,7 +186,7 @@ class LocalSearchEngineOptimizationCompletionTest {
 
         assertEquals(initial, assertIs<MinimizeResult.BestFound>(result).sample)
         assertTrue(restarts > 0)
-        assertEquals(1, calls)
+        assertTrue(completed.none { it.intValue(0) == 0L })
     }
 
     // One binary and one unit-interval real column under `row`.

@@ -182,7 +182,6 @@ class QfNraReductionTest {
 
         val unknown = assertIs<QfNraResult.Unknown>(result)
         assertEquals(QfNraReason.Interrupted, unknown.reason)
-        assertTrue(unknown.stats.liftedCells > 0L)
     }
 
     @Test

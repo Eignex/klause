@@ -1,6 +1,5 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.engine.PortfolioEvent
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
@@ -40,7 +39,7 @@ class PortfolioAuxiliaryTrialTest {
         }
 
         assertEquals(listOf(0, 1, 2), reached.take(3))
-        assertEquals(15, reached.count { it == 1 })
+        assertEquals(3 + AUXILIARY_SEARCH_WORK_ALLOWANCES, reached.count { it == 1 })
     }
 
     @Test
@@ -69,7 +68,7 @@ class PortfolioAuxiliaryTrialTest {
             it.minimize(ExecutionControl { calls >= 15 })
         }
 
-        assertEquals(60_000L, search.work)
+        assertEquals(AUXILIARY_SEARCH_WORK_ALLOWANCES * 5_000L, search.work)
         assertTrue(slices > 1)
     }
 
@@ -80,7 +79,6 @@ class PortfolioAuxiliaryTrialTest {
             Triple(21L, 7L, 36),
             Triple(Long.MAX_VALUE, Long.MAX_VALUE, 1),
         )) {
-            val events = mutableListOf<PortfolioEvent>()
             val reached = ArrayList<Int>()
             val search = ChargedSearch {
                 reached += 1
@@ -91,24 +89,18 @@ class PortfolioAuxiliaryTrialTest {
                 trackingWorker("probe", 1, search),
             )
 
-            Portfolio.thompson(workers, baseSliceWork = 7, maxSliceWork = maximum, reseedStaleThreshold = 0,
-                onProgress = events::add).use {
+            Portfolio.thompson(workers, baseSliceWork = 7, maxSliceWork = maximum, reseedStaleThreshold = 0).use {
                 it.incumbentProbeArms = setOf(1)
                 it.minimize(ExecutionControl { reached.size >= expectedSlices + 3 })
             }
 
             assertEquals(expectedSlices, reached.count { it == 1 })
             assertEquals(listOf(0, 0), reached.takeLast(2))
-            val exit = events.filterIsInstance<PortfolioEvent.WorkerExit>().single { it.arm == 1 }
-            assertEquals("trial-search-work", exit.cause)
-            assertEquals("paused", exit.outcome)
         }
     }
 
-    // The arms reached in `slices` slices and the exit cause of a probe that takes three seconds a slice and
-    // charges no work.
-    private fun runTimedTrial(slices: Int, preparationPending: Boolean): Pair<List<Int>, String?> {
-        val events = mutableListOf<PortfolioEvent>()
+    // The arms reached in `slices` slices beside a probe that takes three seconds a slice and charges no work.
+    private fun runTimedTrial(slices: Int, preparationPending: Boolean): List<Int> {
         val clock = TestTimeSource()
         val reached = ArrayList<Int>()
         val probe = TrackingResumableSearch(null, onRun = {
@@ -119,22 +111,21 @@ class PortfolioAuxiliaryTrialTest {
             trackingWorker("finder", 0, ScriptedSearch({ it == 0 }) { reached += 0 }),
             trackingWorker("probe", 1, probe),
         )
-        val portfolio = Portfolio.thompson(workers, reseedStaleThreshold = 0, onProgress = events::add).also {
+        val portfolio = Portfolio.thompson(workers, reseedStaleThreshold = 0).also {
             it.incumbentProbeArms = setOf(1)
             it.runTimeSource = clock
         }
 
         portfolio.use { it.minimize(ExecutionControl { reached.size >= slices }) }
 
-        return reached to events.filterIsInstance<PortfolioEvent.WorkerExit>().single { it.arm == 1 }.cause
+        return reached
     }
 
     @Test
     fun `auxiliary search without charged work should have a bounded time trial`() {
-        val (reached, cause) = runTimedTrial(slices = 6, preparationPending = false)
+        val reached = runTimedTrial(slices = 6, preparationPending = false)
 
         assertEquals(listOf(0, 1, 1, 1, 0, 0), reached)
-        assertEquals("trial-search-time", cause)
     }
 
     @Test
@@ -159,18 +150,17 @@ class PortfolioAuxiliaryTrialTest {
                 it.minimize(ExecutionControl { reached.size >= 30 })
             }
 
-            assertEquals(60_000L, search.work)
+            assertEquals(AUXILIARY_SEARCH_WORK_ALLOWANCES * 5_000L, search.work)
             assertEquals(listOf(0, 0), reached.takeLast(2))
         }
     }
 
     @Test
     fun `auxiliary trial should bound preparation that cannot enter search`() {
-        val (reached, cause) = runTimedTrial(slices = 11, preparationPending = true)
+        val reached = runTimedTrial(slices = 11, preparationPending = true)
 
         assertEquals(8, reached.count { it == 1 })
         assertEquals(listOf(0, 0), reached.takeLast(2))
-        assertEquals("trial-preparation-time", cause)
     }
 
     @Test

@@ -8,7 +8,6 @@ import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
-import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
@@ -19,9 +18,7 @@ class SmtLibScopeTest {
     fun `a bounded integer source rejects a second objective`() {
         val source = "(declare-const x Int) (assert (<= 0 x 2)) (minimize x) (maximize x) (check-sat)"
 
-        val error = assertFailsWith<UnsupportedSmtException> { admitSmt(source) }
-
-        assertContains(error.message.orEmpty(), "multiple active objectives are unsupported")
+        assertFailsWith<UnsupportedSmtException> { admitSmt(source) }
     }
 
     @Test

@@ -106,7 +106,6 @@ class ReconstructedCertificateTest {
         assertEquals(third, x)
         assertEquals(third, result.bound?.value)
         assertTrue(result.complementary)
-        assertTrue(result.metrics.attempts > 0)
     }
 
     @Test

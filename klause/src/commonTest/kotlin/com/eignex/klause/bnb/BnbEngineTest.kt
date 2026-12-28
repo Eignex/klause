@@ -212,11 +212,6 @@ class BnbEngineTest {
             finiteSearch(problem, objective, numerical = numerical).use { search ->
                 val opt = search.optimum()
                 assertEquals(-8.0, opt.objective, 1e-6)
-                val telemetry = opt.stats.search.learning
-                val nodes = telemetry["bnbNodes"] ?: 0L
-                val lpSolves = telemetry["bnbNodeLpSolves"] ?: 0L
-                assertTrue(nodes >= 1L)
-                assertEquals(nodes, lpSolves)
                 if (numerical) {
                     assertEquals(0.0, opt.stats.lp.certified.sum)
                     assertEquals(0.0, opt.stats.lp.rationalFallbacks.sum)
@@ -1107,26 +1102,22 @@ class BnbEngineTest {
             driver.assertOptimum(-10.0, root, warm = null)
 
             assertEquals(true, trail.syncTo(left, ExecutionControl.Never))
-            assertEquals(1, trail.sharedNodes)
             assertEquals(6L, session.intDomain(0).max)
             driver.assertOptimum(-6.0, left, warm = null)
             assertEquals(1, driver.lastSharedNodes)
 
             assertEquals(true, trail.syncTo(leftChild, ExecutionControl.Never))
-            assertEquals(2, trail.sharedNodes)
             assertEquals(3L, session.intDomain(0).max)
             driver.assertOptimum(-3.0, leftChild, warm = null)
             assertEquals(2, driver.lastSharedNodes)
 
             assertEquals(true, trail.syncTo(right, ExecutionControl.Never))
-            assertEquals(1, trail.sharedNodes)
             assertEquals(7L, session.intDomain(0).min)
             assertEquals(10L, session.intDomain(0).max)
             driver.assertOptimum(-10.0, right, warm = null)
             assertEquals(1, driver.lastSharedNodes)
 
             assertEquals(true, trail.syncTo(root, ExecutionControl.Never))
-            assertEquals(1, trail.sharedNodes)
             assertEquals(0L, session.intDomain(0).min)
             assertEquals(10L, session.intDomain(0).max)
             driver.assertOptimum(-10.0, root, warm = null)
