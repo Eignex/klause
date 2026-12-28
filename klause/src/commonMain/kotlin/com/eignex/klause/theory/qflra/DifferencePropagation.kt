@@ -13,6 +13,31 @@ import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 
+// Items grouped by the literal that guards them, in source order. The unguarded ones are in always.
+private class GuardIndex(val always: IntArray, val start: IntArray, val items: IntArray) {
+    inline fun forEach(guard: Int, visit: (Int) -> Unit) {
+        if (guard !in 0 until start.size - 1) return
+        for (position in start[guard] until start[guard + 1]) visit(items[position])
+    }
+
+    companion object {
+        inline fun of(count: Int, literals: Int, guardOf: (Int) -> Int): GuardIndex {
+            val start = IntArray(literals + 1)
+            for (item in 0 until count) guardOf(item).let { if (it != DifferenceEdge.ALWAYS) start[it + 1]++ }
+            for (literal in 0 until literals) start[literal + 1] += start[literal]
+            val items = IntArray(start[literals])
+            val always = IntArray(count - items.size)
+            val cursor = start.copyOf()
+            var unguarded = 0
+            for (item in 0 until count) {
+                val guard = guardOf(item)
+                if (guard == DifferenceEdge.ALWAYS) always[unguarded++] = item else items[cursor[guard]++] = item
+            }
+            return GuardIndex(always, start, items)
+        }
+    }
+}
+
 // Incremental difference-logic propagator discharging conflicts, guard implications and exact witnesses of pure
 // integer and pure real difference problems without constructing or pivoting a dual simplex tableau.
 @Suppress("LongParameterList")
@@ -20,13 +45,9 @@ internal class DifferencePropagation private constructor(
     private val fragment: DifferenceSystem<*>,
     private val engine: DifferenceEngine,
     private val guards: DifferenceGuards?,
-    private val alwaysEdges: IntArray,
-    private val guardEdgeStart: IntArray,
-    private val guardEdge: IntArray,
+    private val edges: GuardIndex,
     private val registeredEdges: IntArray,
-    private val alwaysDisequalities: IntArray,
-    private val guardDiseqStart: IntArray,
-    private val guardDiseq: IntArray,
+    private val disequalities: GuardIndex,
     private val diseqSource: IntArray,
     private val diseqTarget: IntArray,
     private val diseqScaledBounds: LongArray?,
@@ -72,11 +93,11 @@ internal class DifferencePropagation private constructor(
         changed = false
         var diseqAdded = false
         if (!alwaysActivated) {
-            for (edge in alwaysEdges) {
+            for (edge in edges.always) {
                 if (localStop.stoppedAfter()) return ComponentResult.Indeterminate
                 activate(edge, level = 0, localStop)?.let { return it }
             }
-            for (d in alwaysDisequalities) {
+            for (d in disequalities.always) {
                 activeDiseq.add(d)
                 activeDiseqLevels.add(0)
                 diseqAdded = true
@@ -90,19 +111,11 @@ internal class DifferencePropagation private constructor(
             val truth = bools[variable] == LIRA_TRUE
             val level = boolLevels[variable]
             val lit = Lit.make(variable, truth)
-            if (lit in 0 until guardEdgeStart.size - 1) {
-                val from = guardEdgeStart[lit]
-                val to = guardEdgeStart[lit + 1]
-                for (pos in from until to) {
-                    activate(guardEdge[pos], level, localStop)?.let { return it }
-                }
-                val dFrom = guardDiseqStart[lit]
-                val dTo = guardDiseqStart[lit + 1]
-                for (pos in dFrom until dTo) {
-                    activeDiseq.add(guardDiseq[pos])
-                    activeDiseqLevels.add(level)
-                    diseqAdded = true
-                }
+            edges.forEach(lit) { edge -> activate(edge, level, localStop)?.let { return it } }
+            disequalities.forEach(lit) { disequality ->
+                activeDiseq.add(disequality)
+                activeDiseqLevels.add(level)
+                diseqAdded = true
             }
             processedTrailPos++
         }
@@ -149,26 +162,16 @@ internal class DifferencePropagation private constructor(
         }
     }
 
-    private fun markEntailedComplement(refutedEdge: Int, negGuard: Int) {
-        if (negGuard !in 0 until guardEdgeStart.size - 1) return
-        val from = guardEdgeStart[negGuard]
-        val to = guardEdgeStart[negGuard + 1]
-        for (pos in from until to) {
-            val edge = guardEdge[pos]
-            if (engine.isExactComplement(refutedEdge, edge)) entailedEdges[edge] = entailedStamp
-        }
+    private fun markEntailedComplement(refutedEdge: Int, negGuard: Int) = edges.forEach(negGuard) { edge ->
+        if (engine.isExactComplement(refutedEdge, edge)) entailedEdges[edge] = entailedStamp
     }
 
     private fun markEntailedDiseqComplement(diseqIdx: Int, negGuard: Int) {
-        if (negGuard !in 0 until guardEdgeStart.size - 1) return
         val s = diseqSource[diseqIdx]
         val t = diseqTarget[diseqIdx]
         val bound = fragment.disequalities[diseqIdx].bound
-        val from = guardEdgeStart[negGuard]
-        val to = guardEdgeStart[negGuard + 1]
-        for (pos in from until to) {
-            val edge = guardEdge[pos]
-            if (engine.strict[edge]) continue
+        edges.forEach(negGuard) { edge ->
+            if (engine.strict[edge]) return@forEach
             val weight = fragment.exactBound(edge)
             val forward = engine.source[edge] == s && engine.target[edge] == t && weight == bound
             val backward = engine.source[edge] == t && engine.target[edge] == s && weight == bound.negated()
@@ -260,22 +263,14 @@ internal class DifferencePropagation private constructor(
             prior: DifferencePropagation? = null,
         ): DifferencePropagation? {
             val litCount = numBools * 2
-            val guardEdgeCounts = IntArray(litCount)
             val registeredEdges = IntArrayList()
-            var alwaysEdgeCount = 0
             for (index in fragment.edges.indices) {
                 if (stop.stoppedAfter()) return null
                 val guard = fragment.edges[index].guard
-                if (guard == DifferenceEdge.ALWAYS) {
-                    alwaysEdgeCount++
-                } else {
-                    if (Lit.variable(guard) !in 0 until numBools) return null
-                    guardEdgeCounts[guard]++
-                    if (Lit.variable(guard) >= sourceBools) registeredEdges.add(index)
-                }
+                if (guard == DifferenceEdge.ALWAYS) continue
+                if (Lit.variable(guard) !in 0 until numBools) return null
+                if (Lit.variable(guard) >= sourceBools) registeredEdges.add(index)
             }
-            val guardDiseqCounts = IntArray(litCount)
-            var alwaysDiseqCount = 0
             val diseqSource = IntArray(fragment.disequalities.size)
             val diseqTarget = IntArray(fragment.disequalities.size)
             for (i in fragment.disequalities.indices) {
@@ -287,12 +282,7 @@ internal class DifferencePropagation private constructor(
                 diseqSource[i] = s
                 diseqTarget[i] = t
                 val guard = d.guard
-                if (guard == DifferenceEdge.ALWAYS) {
-                    alwaysDiseqCount++
-                } else {
-                    if (Lit.variable(guard) !in 0 until numBools) return null
-                    guardDiseqCounts[guard]++
-                }
+                if (guard != DifferenceEdge.ALWAYS && Lit.variable(guard) !in 0 until numBools) return null
             }
             val scale = fragment.longScale(stop)
             if (stop()) return null
@@ -301,33 +291,9 @@ internal class DifferencePropagation private constructor(
                 fragment, engine, scale, diseqSource, diseqTarget, numBools, stop,
             )
             if (stop()) return null
-            val alwaysEdges = IntArray(alwaysEdgeCount)
-            val guardEdgeStart = IntArray(litCount + 1)
-            for (lit in 0 until litCount) guardEdgeStart[lit + 1] = guardEdgeStart[lit] + guardEdgeCounts[lit]
-            val guardEdge = IntArray(guardEdgeStart[litCount])
-            val edgeCursor = guardEdgeStart.copyOf()
-            var alwaysEdgeWrite = 0
-            for (i in fragment.edges.indices) {
-                val guard = fragment.edges[i].guard
-                if (guard == DifferenceEdge.ALWAYS) {
-                    alwaysEdges[alwaysEdgeWrite++] = i
-                } else {
-                    guardEdge[edgeCursor[guard]++] = i
-                }
-            }
-            val alwaysDisequalities = IntArray(alwaysDiseqCount)
-            val guardDiseqStart = IntArray(litCount + 1)
-            for (lit in 0 until litCount) guardDiseqStart[lit + 1] = guardDiseqStart[lit] + guardDiseqCounts[lit]
-            val guardDiseq = IntArray(guardDiseqStart[litCount])
-            val diseqCursor = guardDiseqStart.copyOf()
-            var alwaysDiseqWrite = 0
-            for (i in fragment.disequalities.indices) {
-                val guard = fragment.disequalities[i].guard
-                if (guard == DifferenceEdge.ALWAYS) {
-                    alwaysDisequalities[alwaysDiseqWrite++] = i
-                } else {
-                    guardDiseq[diseqCursor[guard]++] = i
-                }
+            val edges = GuardIndex.of(fragment.edges.size, litCount) { fragment.edges[it].guard }
+            val disequalities = GuardIndex.of(fragment.disequalities.size, litCount) {
+                fragment.disequalities[it].guard
             }
             stop.charge((fragment.edges.size + fragment.disequalities.size).toLong() * 4L + litCount)
             return if (stop()) {
@@ -337,13 +303,9 @@ internal class DifferencePropagation private constructor(
                     fragment = fragment,
                     engine = engine,
                     guards = guards,
-                    alwaysEdges = alwaysEdges,
-                    guardEdgeStart = guardEdgeStart,
-                    guardEdge = guardEdge,
+                    edges = edges,
                     registeredEdges = registeredEdges.toIntArray(),
-                    alwaysDisequalities = alwaysDisequalities,
-                    guardDiseqStart = guardDiseqStart,
-                    guardDiseq = guardDiseq,
+                    disequalities = disequalities,
                     diseqSource = diseqSource,
                     diseqTarget = diseqTarget,
                     diseqScaledBounds = scale?.disequalityBounds,
