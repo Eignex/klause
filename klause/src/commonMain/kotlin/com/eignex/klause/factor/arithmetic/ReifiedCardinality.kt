@@ -2,7 +2,6 @@ package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.ReifiedFactor
 import com.eignex.klause.factor.bool.internals.CountedLiterals
-import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.litVars
 import com.eignex.klause.ir.BoolVars
 import com.eignex.klause.ir.Factor
@@ -14,7 +13,6 @@ import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.materializeKey
-import com.eignex.klause.localsearch.LocalSearchState
 
 /**
  * `auxBoolVar ↔ ([min] ≤ #true [literals] ≤ [max])`. Created by the compiler when a
@@ -62,14 +60,4 @@ class ReifiedCardinality internal constructor(
         sink.int(max)
         counted.emitKey(sink)
     }
-
-    override fun holdsNow(state: LocalSearchState, factorId: Int): Boolean {
-        val sum = state.longPayload[factorId]
-        return sum >= min && sum <= max
-    }
-
-    override fun residualNow(state: LocalSearchState, factorId: Int, softCap: Int): Int =
-        compressViolation(countDistance(state.longPayload[factorId]), softCap)
-
-    private fun countDistance(n: Long): Long = (if (n < min) min - n else 0L) + (if (n > max) n - max else 0L)
 }

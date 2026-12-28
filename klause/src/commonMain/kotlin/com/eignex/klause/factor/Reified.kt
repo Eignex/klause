@@ -11,7 +11,6 @@ import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.localsearch.BuiltInScoringProjectionProvider
-import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -86,10 +85,4 @@ class Reified(
             )
         }
     }
-
-    override fun holdsNow(state: LocalSearchState, factorId: Int): Boolean =
-        (state.factors[factorId] as ReifiedInvariant).bodyHoldsNow(state, factorId)
-
-    override fun residualNow(state: LocalSearchState, factorId: Int, softCap: Int): Int =
-        (state.factors[factorId] as ReifiedInvariant).bodyResidualNow(state, factorId, softCap)
 }

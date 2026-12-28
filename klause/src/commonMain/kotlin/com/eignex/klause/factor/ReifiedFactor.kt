@@ -1,17 +1,10 @@
 package com.eignex.klause.factor
 
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.localsearch.LocalSearchState
 
 /** Reification contract `auxBoolVar ↔ (body predicate)`. */
 interface ReifiedFactor : Factor {
 
     /** The reifying Boolean variable, true iff the body predicate holds. */
     val auxBoolVar: Int
-
-    /** Whether the body predicate holds for the current assignment at [factorId]. */
-    fun holdsNow(state: LocalSearchState, factorId: Int): Boolean
-
-    /** Violation magnitude of the body predicate at [factorId], capped at [softCap]; 0 when it holds. */
-    fun residualNow(state: LocalSearchState, factorId: Int, softCap: Int): Int
 }
