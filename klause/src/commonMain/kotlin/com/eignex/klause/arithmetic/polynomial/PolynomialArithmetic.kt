@@ -148,8 +148,14 @@ internal class PolynomialArithmetic(
     fun multiply(left: Polynomial, right: Polynomial): Polynomial = execution.operation {
         step()
         if (left.isZero || right.isZero) return@operation Polynomial.ZERO
-        if (left.isOne) return@operation right
-        if (right.isOne) return@operation left
+        if (left.isOne) {
+            repeat(right.termCount) { step() }
+            return@operation right
+        }
+        if (right.isOne) {
+            repeat(left.termCount) { step() }
+            return@operation left
+        }
         val leftMap = left.rawCoefficients
         val rightMap = right.rawCoefficients
         val merged = LinkedHashMap<Monomial, BigFraction>()
@@ -207,10 +213,12 @@ internal class PolynomialArithmetic(
             return@sequence
         }
         if (left.isOne) {
+            repeat(right.termCount) { step() }
             yield(right)
             return@sequence
         }
         if (right.isOne) {
+            repeat(left.termCount) { step() }
             yield(left)
             return@sequence
         }

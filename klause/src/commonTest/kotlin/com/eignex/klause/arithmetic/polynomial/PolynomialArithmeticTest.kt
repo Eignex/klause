@@ -2,6 +2,7 @@ package com.eignex.klause.arithmetic.polynomial
 
 import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.Cancellation
+import com.eignex.klause.util.DENSE_COEFFICIENT_SLOTS
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -527,7 +528,7 @@ class PolynomialArithmeticTest {
 
     @Test
     fun `sum of polynomials should match pairwise addition and cancel opposing terms`() {
-        val wide = arithmetic.power(x, 1_000)
+        val wide = arithmetic.power(x, DENSE_COEFFICIENT_SLOTS)
         val operands = listOf(
             wide,
             y,
