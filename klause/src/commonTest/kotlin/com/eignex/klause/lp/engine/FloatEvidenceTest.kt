@@ -515,10 +515,23 @@ class FloatEvidenceTest {
         RevisedSimplex(model).use { simplex ->
             val sol = assertNotNull(simplex.solve())
             assertTrue(sol.optimal)
-            val cert = assertNotNull(FloatDeductionCertificate.of(model, sol.duals))
+            var chargedWork = 0L
+            val cert = assertNotNull(
+                FloatDeductionCertificate.of(model, sol.duals, onWork = { chargedWork += it }),
+            )
+            assertTrue(chargedWork > 0L)
             assertTrue(cert.lowerBound.isFinite())
             assertTrue(cert.lowerBound >= sol.objective - 1e-5)
             assertTrue(cert.lowerBound <= sol.objective + 1e-6)
+            var exhaustedWork = 0L
+            val stopped = FloatDeductionCertificate.of(
+                model,
+                sol.duals,
+                cancellation = ExecutionControl { exhaustedWork >= 1L },
+                onWork = { exhaustedWork += it },
+            )
+            assertNull(stopped)
+            assertTrue(exhaustedWork > 0L)
         }
     }
 }

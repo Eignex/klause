@@ -6,7 +6,6 @@ import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.PollStride
 import com.eignex.klause.util.UNIT_ROUNDOFF
-import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.addExactOrNull
@@ -789,16 +788,24 @@ internal class FloatDeductionCertificate private constructor(
             node: FloatNodeView = FloatNodeView(model),
             feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
             cancellation: ExecutionControl = node.cancellation,
+            onWork: ((Long) -> Unit)? = null,
         ): FloatDeductionCertificate? {
             val timer = LpPhaseTimer(observer, LpSolvePhase.NODE_DEDUCTION)
             val declined = arrayOf("INPUT")
             var repairWork = 0L
+            val chargeWork: (Long) -> Unit = { work ->
+                if (work > 0L) {
+                    repairWork += work
+                    cancellation.charge(work)
+                    onWork?.invoke(work)
+                }
+            }
             val certificate = if (node.finite) {
                 build(
                     node.evidence, node.rows, y, declined, retainDeductions = true,
                     feasibilityTolerance = feasibilityTolerance,
                     cancellation = cancellation,
-                    onWork = { work -> repairWork += work },
+                    onWork = chargeWork,
                 ) { checkedModel, duals, dualScale, reduced, sides, citedRows, lowerBound, continuousBound ->
                     FloatDeductionCertificate(
                         checkedModel, duals, dualScale, checkNotNull(reduced), checkNotNull(sides),
@@ -863,65 +870,69 @@ internal class FloatDeductionCertificate private constructor(
             onWork: ((Long) -> Unit)?,
             finish: (LpModel, DoubleArray, Double, DoubleArray?, ByteArray?, BooleanArray?, Double, Double) -> T,
         ): T? {
-            if (cancellation.pollStop()) {
-                declined[0] = "CANCELLED"
-                return null
+            fun chargeAndStopped(work: Long): Boolean {
+                if (work > 0L) onWork?.invoke(work)
+                if (cancellation()) {
+                    declined[0] = "CANCELLED"
+                    return true
+                }
+                return false
             }
+            if (chargeAndStopped(0L)) return null
             val hurtIfDeltaPos = IntArray(view.m)
             val hurtIfDeltaNeg = IntArray(view.m)
             val openColList = IntArrayList()
-            var setupWork = view.n.toLong()
+            var setupWork = 0L
             for (j in 0 until view.n) {
+                setupWork++
                 val openBelow = !view.lower(j).isFinite()
                 val openAbove = !view.upper(j).isFinite()
-                if (!openBelow && !openAbove) continue
-                if (openBelow != openAbove) openColList.add(j)
-                view.forEachInColumn(j) { row, a ->
-                    setupWork++
-                    if (a == 0.0 || !a.isFinite()) return@forEachInColumn
-                    if (openAbove) {
-                        if (a > 0.0) hurtIfDeltaPos[row]++ else hurtIfDeltaNeg[row]++
-                    }
-                    if (openBelow) {
-                        if (a < 0.0) hurtIfDeltaPos[row]++ else hurtIfDeltaNeg[row]++
+                if (openBelow || openAbove) {
+                    if (openBelow != openAbove) openColList.add(j)
+                    view.forEachInColumn(j) { row, a ->
+                        setupWork++
+                        if (a == 0.0 || !a.isFinite()) return@forEachInColumn
+                        if (openAbove) {
+                            if (a > 0.0) hurtIfDeltaPos[row]++ else hurtIfDeltaNeg[row]++
+                        }
+                        if (openBelow) {
+                            if (a < 0.0) hurtIfDeltaPos[row]++ else hurtIfDeltaNeg[row]++
+                        }
                     }
                 }
+                if (setupWork >= FLOAT_DUAL_REPAIR_POLL_BATCH) {
+                    if (chargeAndStopped(setupWork)) return null
+                    setupWork = 0L
+                }
             }
-            onWork?.invoke(setupWork)
+            if (chargeAndStopped(setupWork)) return null
             val openCount = openColList.size
             if (openCount == 0) return null
+            val colPtr = view.model.doubleView?.colPtr ?: view.model.csc.colPtr
             val nudged = initialDuals.copyOf()
             val rowDirection = ByteArray(view.m)
             var converged = false
             for (pass in 0 until openCount) {
-                if (cancellation.pollStop()) {
-                    declined[0] = "CANCELLED"
-                    return null
-                }
+                if (chargeAndStopped(0L)) return null
                 var changed = false
                 var passWork = 0L
-                var pollCountdown = FLOAT_DUAL_REPAIR_POLL_BATCH
                 val forward = pass and 1 == 0
                 for (step in 0 until openCount) {
-                    passWork++
-                    pollCountdown--
-                    if (pollCountdown <= 0) {
-                        onWork?.invoke(passWork)
-                        passWork = 0L
-                        pollCountdown = FLOAT_DUAL_REPAIR_POLL_BATCH
-                        if (cancellation.pollStop()) {
-                            declined[0] = "CANCELLED"
-                            return null
-                        }
-                    }
                     val j = openColList[if (forward) step else openCount - 1 - step]
+                    passWork += (colPtr[j + 1] - colPtr[j]).toLong() + 1L
                     val openAbove = view.lower(j).isFinite() && !view.upper(j).isFinite()
                     val openBelow = !openAbove
                     val (d, error) = reducedCost(view, nudged, j, trackUnderflow = true, objectiveScale = 1.0)
                     if (!d.isFinite() || !error.isFinite()) return null
-                    if (openAbove && d > error) continue
-                    if (openBelow && d < -error) continue
-                    if (rows.value.impliedBy(j, lowSide = openBelow) != null) continue
+                    if ((openAbove && d > error) || (openBelow && d < -error) ||
+                        rows.value.impliedBy(j, lowSide = openBelow) != null
+                    ) {
+                        if (passWork >= FLOAT_DUAL_REPAIR_POLL_BATCH) {
+                            if (chargeAndStopped(passWork)) return null
+                            passWork = 0L
+                        }
+                        continue
+                    }
                     val target = maxOf(OPEN_COLUMN_NUDGE_FACTOR * error, OPEN_DUAL_MIN_TARGET)
                     val need = if (openAbove) target - d else target + d
                     val maxNeed = openDualNudgeCap(feasibilityTolerance, target)
@@ -973,18 +984,19 @@ internal class FloatDeductionCertificate private constructor(
                     nudged[bestRow] += bestDelta
                     rowDirection[bestRow] = bestDir
                     changed = true
+                    if (passWork >= FLOAT_DUAL_REPAIR_POLL_BATCH) {
+                        if (chargeAndStopped(passWork)) return null
+                        passWork = 0L
+                    }
                 }
-                if (passWork > 0L) onWork?.invoke(passWork)
+                if (chargeAndStopped(passWork)) return null
                 if (!changed) {
                     if (pass == 0) return null
                     converged = true
                     break
                 }
             }
-            if (!converged && cancellation.pollStop()) {
-                declined[0] = "CANCELLED"
-                return null
-            }
+            if (!converged && chargeAndStopped(0L)) return null
             return buildWithScale(
                 view, rows, nudged, 1.0, scale, declined, retainDeductions, feasibilityTolerance, finish,
             )

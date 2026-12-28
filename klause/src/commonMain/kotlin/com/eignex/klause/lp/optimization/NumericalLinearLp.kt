@@ -307,6 +307,7 @@ internal class NumericalLinearLp(
                 FloatDeductionCertificate.of(
                     working, duals, feasibilityTolerance = budget.context.feasibilityTolerance,
                     cancellation = cancellation,
+                    onWork = { repairWork -> meter.reserve(repairWork, 0L, matrix = false) },
                 )?.let { working to it }
             }
         } catch (_: LpProjectionStop) {

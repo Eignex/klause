@@ -632,6 +632,7 @@ internal fun LpEngine.sparseSafePrune(
         FloatDeductionCertificate.of(
             boundRel.model, boundRes.duals, sink.lp.certificationObserver(LpRoute.NODE), it,
             feasibilityTolerance = solveContext.feasibilityTolerance,
+            onWork = { work -> noteNodeOverhead(work) },
         )
     }
     numerical?.let { hints?.recordNumericalObjectiveBound(boundRel, it.lowerBound) }
@@ -642,6 +643,7 @@ internal fun LpEngine.sparseSafePrune(
             val node = checkNotNull(nodeView)
             FloatDeductionCertificate.of(
                 boundRel.model, duals, node = node, feasibilityTolerance = solveContext.feasibilityTolerance,
+                onWork = { work -> noteNodeOverhead(work) },
             )
                 ?.let(additionalCertificates::add)
         }
@@ -892,6 +894,7 @@ internal fun LpEngine.sparseCertifiedPrune(
             relaxation.model, result.duals, sink.lp.certificationObserver(LpRoute.NODE),
             feasibilityTolerance = solveContext.feasibilityTolerance,
             cancellation = cancellation,
+            onWork = { work -> noteNodeOverhead(work) },
         ) ?: return LpNodeOutcome(false, null)
         val pruneBound = numericalPruneBound(cert, relaxation.objectiveConstant, bound)
             ?: return LpNodeOutcome(false, null)
@@ -993,6 +996,7 @@ internal fun LpEngine.objectiveLowerBound(
 ): Double? = if (numericalDeductions) {
     FloatDeductionCertificate.of(
         model, duals, observer, feasibilityTolerance = solveContext.feasibilityTolerance,
+        onWork = { work -> noteNodeOverhead(work) },
     )?.roundedLowerBound
 } else {
     certifiedTightObjectiveLowerBound(
