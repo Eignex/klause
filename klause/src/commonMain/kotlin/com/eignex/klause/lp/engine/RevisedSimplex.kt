@@ -1679,7 +1679,7 @@ internal class RevisedSimplex(
     }
 
     private fun resetSolveState(warmAttempted: Boolean) {
-        refactorPolicy.startSolve()
+        refactorPolicy.startSolve(m, n)
         factorCopyFailed = false
         progressTrace?.let { progressTrace = SimplexProgressTrace(it.profile) }
         solveStarted = true

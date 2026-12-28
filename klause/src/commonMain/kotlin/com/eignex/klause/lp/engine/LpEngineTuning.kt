@@ -48,8 +48,13 @@ internal const val COMPACT_AUTHORITY_SCALAR_RADIUS: Int = 8
 internal const val REFACTOR_RESIDUAL_SAMPLE_INTERVAL: Int = 8
 internal const val REFACTOR_MAX_RESIDUAL_BACKOFF_LEVEL: Int = 3
 
-// A 160-update chain reduced pivots on long root LPs. Rebuild here only if one solve made all
-// the updates, so short warm starts can still amortize a rebuild across nodes.
+// With at least three structural columns per basis row, the cost of pricing dominates the
+// smaller basis rebuild. Shortening these chains cut root pivots in a fixed-work MIP comparison.
+// Narrower matrices lost proofs at the shorter interval and keep the ordinary update cap.
+internal const val WIDE_LP_COLUMNS_PER_ROW: Int = 3
+
+// Rebuild after this many consecutive updates in one wide solve. At 160, long root LPs needed
+// fewer pivots while short warm starts could still amortize a rebuild across nodes.
 internal const val SINGLE_SOLVE_REFACTOR_UPDATES: Int = 160
 
 // Work-flush and cancellation-poll batch during open-column dual repair in `FloatDeductionCertificate`; matches the
