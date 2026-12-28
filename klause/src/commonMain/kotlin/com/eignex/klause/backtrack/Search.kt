@@ -6,7 +6,6 @@ import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.ConflictAnalyzer
-import com.eignex.klause.propagation.CpBranching
 import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.propagation.LeafColumns
 import com.eignex.klause.propagation.PropagationProblem
@@ -14,7 +13,6 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.RetainedBooleanClause
 import com.eignex.klause.propagation.VarKind
-import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.projectSeedCore
 import com.eignex.klause.propagation.projectTreeCore
 import com.eignex.klause.result.UnsatCore
@@ -44,7 +42,6 @@ import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.solver.search.SearchStopCause
 import com.eignex.klause.stats.SolveStatsSink
-import com.eignex.klause.stats.ValueOrderingStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.runAll
@@ -124,6 +121,8 @@ internal sealed interface SearchOutcome {
         val stopCause: SearchStopCause? = null,
     ) : SearchOutcome
     data class BudgetCapped(val stopCause: SearchStopCause? = null) : SearchOutcome
+
+    val refutes: Boolean get() = this is Exhausted && !indeterminate
 }
 
 // How a pausable traversal meets its slice boundary: whether a fired cancellation ends the slice rather than the
@@ -165,19 +164,20 @@ internal class CpSatisfactionTraversal(
     private val resources = SearchInvocationResources()
     private val lpResources = ArrayList<LpSearchResource>()
     private var activeSink: SolveStatsSink? = sink
-    private var propagationWorkBase = 0L
-    private var propagationNanosBase = 0L
-    private var learningBase: Map<String, Long> = emptyMap()
-    private var valueOrderingBase: ValueOrderingStats = ValueOrderingStats()
     private var rootInitializationInterrupted = false
-    private val cp = CpSearchComponent(
-        (preparedSession ?: params.propagationSession(
-            problem, projection, propagationCancellation, retainedRootClauses,
-        )).also { it.configureLearning(params, problem) },
-        branching = CpBranching.None,
-    ).also {
+    private val finite = FiniteTraversal(
+        problem,
+        params,
+        preparedSession
+            ?: params.propagationSession(problem, projection, propagationCancellation, retainedRootClauses),
+    )
+    private val cp = finite.cp.also {
         resources.own(AutoCloseable { it.releaseRetainedState() })
-        attachStatsSink(it, sink, isInitialQuery = true)
+        sink?.search?.noteInprocessing(
+            if (it.session.usesNativeSat) "propagationNativeSatSessions" else "propagationGeneralSessions",
+            1L,
+        )
+        finite.reportTo(sink, firstQuery = true)
     }
     private val traversal = CpSatisfactionTraversalPolicy(
         cp,
@@ -194,70 +194,20 @@ internal class CpSatisfactionTraversal(
     private val completion: BacktrackCompletion
     private var run: SearchRun? = null
     private var sharedSession: SearchSession? = null
-    private var learningSession: SearchSession? = null
     private val executionControls: SearchExecutionControlAdapter
     private var rootLp: LpFeasibilityComponent? = null
     private var rootPrepared = false
     private var initialization: Iterator<ComponentResult?>? = null
     private var deferredRoot = false
-
-    // The verdict the root reached before any search, handed out by the first next().
     private var currentAssumptions = params.assumptions
     private val assumptionBinder = RepairAssumptionBinder()
     private var boundNativeLevel = 0
-    private var baseRootOutcome: SearchOutcome? = null
-    private var rootOutcome: SearchOutcome? = null
     private var seedConflict: PropagationResult.Unsat? = null
-    val hasRootOutcome: Boolean get() = rootOutcome != null
-    val preparationPending: Boolean get() = sharedSession != null && run == null && rootOutcome == null
+    val hasRootOutcome: Boolean get() = finite.rootOutcome != null
+    val preparationPending: Boolean get() = sharedSession != null && run == null && finite.rootOutcome == null
     val isBaseRootUnsat: Boolean
-        get() = (baseRootOutcome as? SearchOutcome.Exhausted)?.indeterminate == false || cp.session.isUnsatAtRoot
+        get() = finite.baseRootOutcome?.refutes == true || cp.session.isUnsatAtRoot
     private var closed = false
-
-    private fun attachStatsSink(component: CpSearchComponent, statsSink: SolveStatsSink?, isInitialQuery: Boolean) {
-        component.conflictStats = statsSink?.ca
-        statsSink?.search?.let { search ->
-            if (isInitialQuery) {
-                search.noteInprocessing(
-                    if (component.session.usesNativeSat) "propagationNativeSatSessions"
-                    else "propagationGeneralSessions",
-                    1L,
-                )
-            }
-            val workBase = propagationWorkBase
-            val nanosBase = propagationNanosBase
-            val learnBase = learningBase
-            val orderingBase = valueOrderingBase
-            search.propagationWork = { (component.session.work - workBase).coerceAtLeast(0L) }
-            search.learning = {
-                deltaMap(component.session.learnedLifecycle() + component.session.preparationStatistics(), learnBase)
-            }
-            search.valueOrdering = { deltaValueOrdering(component.session.valueOrdering.snapshot(), orderingBase) }
-            search.rootPropagationWork = { if (isInitialQuery) component.session.rootWork else 0L }
-            search.propagationNanos = { (component.session.propagationNanos - nanosBase).coerceAtLeast(0L) }
-            search.rootPropagationNanos = { if (isInitialQuery) component.session.rootPropagationNanos else 0L }
-        }
-    }
-
-    private fun deltaValueOrdering(current: ValueOrderingStats, base: ValueOrderingStats): ValueOrderingStats =
-        ValueOrderingStats(
-            supportOrders = (current.supportOrders - base.supportOrders).coerceAtLeast(0L),
-            probeOrders = (current.probeOrders - base.probeOrders).coerceAtLeast(0L),
-            probes = (current.probes - base.probes).coerceAtLeast(0L),
-            refutations = (current.refutations - base.refutations).coerceAtLeast(0L),
-            probeWork = (current.probeWork - base.probeWork).coerceAtLeast(0L),
-            cappedOrders = (current.cappedOrders - base.cappedOrders).coerceAtLeast(0L),
-        )
-
-    private fun deltaMap(current: Map<String, Long>, base: Map<String, Long>): Map<String, Long> {
-        if (base.isEmpty()) return current
-        val out = LinkedHashMap<String, Long>(current.size)
-        for ((key, value) in current) {
-            val delta = value - (base[key] ?: 0L)
-            if (delta != 0L) out[key] = delta
-        }
-        return out
-    }
 
     init {
         try {
@@ -292,7 +242,6 @@ internal class CpSatisfactionTraversal(
             components += params.componentFactory?.invoke().orEmpty()
             components.forEach(resources::ownComponent)
             resources.own(AutoCloseable { params.clauseExchange?.onSearchClose(cp.session) })
-            cp.bindPeers(problem, components)
             deferredRoot = deferredInitialization &&
                 (preparedSession != null || components.any { it is PreparingSearchComponent })
             val sharedCancellation = if (deferredRoot) cancelledWhen({
@@ -303,33 +252,23 @@ internal class CpSatisfactionTraversal(
                 if (run == null) propagationCancellation() else params.cancellation()
             } else params.cancellation
             executionControls = SearchExecutionControlAdapter(sharedCancellation, traversal.executionAccounting)
-            val session = params.openFiniteSession(
-                problem, components, traversal.brancher, rebindable, executionControls,
-            )
-            learningSession = session
+            val session = finite.open(components, traversal.brancher, rebindable, executionControls)
             val seed = preparedSeed ?: cp.session.seed(params.assumptions)
-            cp.rebase()
-            rootOutcome = if (seed is PropagationResult.Unsat || cp.session.isUnsatAtRoot) {
-                val core = (problem.baked as? PropagationResult.Unsat)?.let(::coreOf)
-                if (coreProjection != null) seedConflict = seed as? PropagationResult.Unsat
-                val touched = (seed as? PropagationResult.Unsat)?.conflictLevels ?: emptyIntArray()
-                SearchOutcome.Exhausted(core, touched)
-            } else {
-                null
-            }
-            if (rootOutcome == null) {
+            finite.settleSeed(seed)
+            if (coreProjection != null) seedConflict = seed as? PropagationResult.Unsat
+            if (finite.rootOutcome == null) {
                 if (deferredRoot || lp?.preparesRoot == true) {
                     sharedSession = session
                 } else {
-                    rootOutcome = initializedOutcome(session.initialize()) {
+                    finite.settleRoot(session.initialize()) {
                         val cause = session.executionControls.stopCause
                         if (isInterruptedStop(cause)) rootInitializationInterrupted = true
                         SearchOutcome.Exhausted(indeterminate = true, stopCause = cause)
                     }
-                    if (rootOutcome == null) run = session.openRun(problem.numBoolVars, traversal)
+                    if (finite.rootOutcome == null) run = session.openRun(problem.numBoolVars, traversal)
                 }
             }
-            baseRootOutcome = rootOutcome
+            finite.baseRootOutcome = finite.rootOutcome
         } catch (failure: Throwable) {
             closeAfter(failure)
             throw failure
@@ -359,7 +298,7 @@ internal class CpSatisfactionTraversal(
     }
 
     fun retainPartition(literal: Int): Boolean {
-        check(rebindable && !closed && run != null && sharedSession == null && rootOutcome == null)
+        check(rebindable && !closed && run != null && sharedSession == null && finite.rootOutcome == null)
         require(!traversal.retainedRoot && splitLiteral() == literal)
         if (!checkNotNull(run).retainBooleanRoot(literal)) return false
         traversal.retainedRoot = true
@@ -369,7 +308,7 @@ internal class CpSatisfactionTraversal(
     val canAddIncrementalClauses: Boolean
         get() = rebindable && !closed && cp.session.usesNativeSat &&
             problem.numIntVars == 0 && problem.numRealVars == 0 &&
-            learningSession?.hasDynamicBooleanNamespace == true
+            finite.session.hasDynamicBooleanNamespace
 
     fun withholdClauseExports() {
         cp.session.withholdsExports = true
@@ -378,13 +317,13 @@ internal class CpSatisfactionTraversal(
     fun prepareIncrementalExtension(newNumBoolVars: Int): Boolean {
         check(canAddIncrementalClauses)
         if (!completePendingRootPreparation()) return false
-        val session = checkNotNull(learningSession)
+        val session = finite.session
         assumptionBinder.prepare(cp, session, emptyList(), rootLp?.engine, withholdsExports = false)
         if (cp.session.fixpointCancelled) return false
         cp.session.growBoolVars(newNumBoolVars)
         traversal.brancher.onBoolVarsGrown(newNumBoolVars)
         currentAssumptions = params.assumptions
-        rootOutcome = null
+        finite.rootOutcome = null
         boundNativeLevel = cp.session.decisionLevel
         run?.resetAtCurrentLevel()
         return true
@@ -392,13 +331,13 @@ internal class CpSatisfactionTraversal(
 
     fun addIncrementalClause(literals: IntArray): Boolean {
         check(canAddIncrementalClauses)
-        if (baseRootOutcome != null || cp.session.isUnsatAtRoot) return true
-        val session = checkNotNull(learningSession)
+        if (finite.baseRootOutcome != null || cp.session.isUnsatAtRoot) return true
+        val session = finite.session
         check(session.decisionLevel == 0)
         return when (val result = cp.session.addIncrementalRootClause(literals)) {
             is PropagationResult.Unsat -> {
                 if (cp.session.fixpointCancelled) return false
-                baseRootOutcome = SearchOutcome.Exhausted()
+                finite.baseRootOutcome = SearchOutcome.Exhausted()
                 true
             }
             is PropagationResult.Implied -> {
@@ -408,14 +347,14 @@ internal class CpSatisfactionTraversal(
                 if (cp.session.fixpointCancelled) return false
                 when (imported) {
                     is ComponentResult.Conflict -> {
-                        baseRootOutcome = SearchOutcome.Exhausted()
+                        finite.baseRootOutcome = SearchOutcome.Exhausted()
                         true
                     }
                     ComponentResult.Indeterminate -> false
                     ComponentResult.Consistent -> when (session.propagate()) {
                         ComponentResult.Consistent -> !cp.session.fixpointCancelled
                         is ComponentResult.Conflict -> {
-                            baseRootOutcome = SearchOutcome.Exhausted()
+                            finite.baseRootOutcome = SearchOutcome.Exhausted()
                             true
                         }
                         ComponentResult.Indeterminate -> false
@@ -436,30 +375,30 @@ internal class CpSatisfactionTraversal(
         validateAssumptions(assumptions)
         applyQueryBindings(queryParams, querySink)
         if (!completePendingRootPreparation()) {
-            if (rootOutcome is SearchOutcome.BudgetCapped && slice?.pauses() == true) {
+            if (finite.rootOutcome is SearchOutcome.BudgetCapped && slice?.pauses() == true) {
                 rootInitializationInterrupted = false
-                rootOutcome = null
+                finite.rootOutcome = null
                 return false
             }
             return true
         }
-        val session = checkNotNull(learningSession)
+        val session = finite.session
         currentAssumptions = assumptions
         val outcome = when {
-            baseRootOutcome != null || cp.session.isUnsatAtRoot -> rootUnsatOutcome()
+            finite.baseRootOutcome != null || cp.session.isUnsatAtRoot -> rootUnsatOutcome()
             params.cancellation() -> SearchOutcome.BudgetCapped(executionControls.stopCause)
             else -> bindAssumptions(session, assumptions, runClauseExchange)
         }
         if (outcome is SearchOutcome.BudgetCapped && slice?.pauses() == true) {
-            rootOutcome = null
+            finite.rootOutcome = null
             boundNativeLevel = cp.session.decisionLevel
             run?.resetAtCurrentLevel()
             return false
         }
-        rootOutcome = outcome
+        finite.rootOutcome = outcome
         boundNativeLevel = cp.session.decisionLevel
         run?.resetAtCurrentLevel()
-        if (run == null && rootOutcome == null) {
+        if (run == null && finite.rootOutcome == null) {
             run = session.openRun(cp.session.numBoolVars, traversal, session.decisionLevel).also {
                 it.fixedCancellationCadence = fixedCancellationCadence
             }
@@ -470,11 +409,7 @@ internal class CpSatisfactionTraversal(
     private fun applyQueryBindings(queryParams: BacktrackParams?, querySink: SolveStatsSink?) {
         if (querySink !== activeSink) {
             activeSink = querySink
-            propagationWorkBase = cp.session.work
-            propagationNanosBase = cp.session.propagationNanos
-            learningBase = cp.session.learnedLifecycle() + cp.session.preparationStatistics()
-            valueOrderingBase = cp.session.valueOrdering.snapshot()
-            attachStatsSink(cp, querySink, isInitialQuery = false)
+            finite.reportTo(querySink, firstQuery = false)
             rootLp?.updateSink(querySink)
             completion.updateSink(querySink)
         }
@@ -489,47 +424,33 @@ internal class CpSatisfactionTraversal(
     private fun prepareRootLp() {
         if (rootPrepared) return
         rootPrepared = true
-        if (rootLp?.prepareRoot() == true) rootOutcome = SearchOutcome.Exhausted()
+        if (rootLp?.prepareRoot() == true) finite.rootOutcome = SearchOutcome.Exhausted()
         cp.rebase()
     }
-
-    private inline fun initializedOutcome(result: ComponentResult, undecided: () -> SearchOutcome): SearchOutcome? =
-        when (result) {
-            ComponentResult.Consistent -> {
-                params.clauseExchange?.onSearchStart(cp.session)
-                null
-            }
-            is ComponentResult.Conflict -> SearchOutcome.Exhausted()
-            ComponentResult.Indeterminate -> undecided()
-        }
 
     private fun completePendingRootPreparation(): Boolean {
         val pending = sharedSession ?: return true
         check(!deferredRoot) { "conditioned search requires completed root preparation" }
         prepareRootLp()
-        if (rootOutcome == null) {
+        if (finite.rootOutcome == null) {
             if (isInterruptedStop(executionControls.stopCause)) {
                 rootInitializationInterrupted = true
-                rootOutcome = SearchOutcome.BudgetCapped(executionControls.stopCause)
+                finite.rootOutcome = SearchOutcome.BudgetCapped(executionControls.stopCause)
                 return false
             }
-            rootOutcome = initializedOutcome(pending.initialize(), ::indeterminateOutcome)
+            finite.settleRoot(pending.initialize(), ::indeterminateOutcome)
         }
-        if (rootOutcome is SearchOutcome.BudgetCapped) {
+        if (finite.rootOutcome is SearchOutcome.BudgetCapped) {
             rootInitializationInterrupted = true
             return false
         }
         sharedSession = null
-        baseRootOutcome = rootOutcome
+        finite.baseRootOutcome = finite.rootOutcome
         return true
     }
 
     private fun rootUnsatOutcome(): SearchOutcome =
-        if ((baseRootOutcome as? SearchOutcome.Exhausted)?.indeterminate == true) {
-            checkNotNull(baseRootOutcome)
-        } else {
-            SearchOutcome.Exhausted(core = (problem.baked as? PropagationResult.Unsat)?.let(::coreOf))
-        }
+        finite.baseRootOutcome?.takeUnless { it.refutes } ?: finite.bakedRefutation()
 
     private fun isInterruptedStop(cause: SearchStopCause?): Boolean =
         params.cancellation() || cause == SearchStopCause.Cancelled || cause == SearchStopCause.Timeout
@@ -571,7 +492,7 @@ internal class CpSatisfactionTraversal(
         if (cp.session.fixpointCancelled) return SearchOutcome.BudgetCapped(executionControls.stopCause)
         if (traversal.drainLpNogoods()) {
             return if (session.decisionLevel == 0) {
-                SearchOutcome.Exhausted().also { baseRootOutcome = it }
+                SearchOutcome.Exhausted().also { finite.baseRootOutcome = it }
             } else {
                 SearchOutcome.Exhausted(touchedAssumptionLevels = allTouched)
             }
@@ -579,7 +500,7 @@ internal class CpSatisfactionTraversal(
         return if (session.decisionLevel == 0) {
             when (propagateUnitsAtCurrentLevel(session)) {
                 ComponentResult.Consistent -> null
-                is ComponentResult.Conflict -> SearchOutcome.Exhausted().also { baseRootOutcome = it }
+                is ComponentResult.Conflict -> SearchOutcome.Exhausted().also { finite.baseRootOutcome = it }
                 ComponentResult.Indeterminate -> indeterminateOutcome()
             }
         } else {
@@ -635,7 +556,7 @@ internal class CpSatisfactionTraversal(
         }
         is ComponentResult.Conflict -> {
             if (conflictIndex < 0 && session.decisionLevel == 0) {
-                SearchOutcome.Exhausted().also { baseRootOutcome = it }
+                SearchOutcome.Exhausted().also { finite.baseRootOutcome = it }
             } else if (conflictIndex >= 0 && assumptions.deductions.isEmpty &&
                 conflictIndex < assumptions.numBools + assumptions.numInts
             ) {
@@ -656,16 +577,10 @@ internal class CpSatisfactionTraversal(
         check(!closed) { "traversal is closed" }
         sharedSession?.let { session ->
             prepareRootLp()
-            if (rootOutcome == null) {
+            if (finite.rootOutcome == null) {
                 if (params.cancellation() && slice?.pauses() == true) return null
                 val result = if (deferredRoot) {
-                    val pending = initialization ?: session.prepareInitialization { component, context ->
-                        when (component) {
-                            is CpSearchComponent -> component.prepareInitialization(context)
-                            is PreparingSearchComponent -> component.prepareInitialization(context)
-                            else -> sequence { yield(component.initialize(context)) }.iterator()
-                        }
-                    }.also { initialization = it }
+                    val pending = initialization ?: finite.prepareInitialization().also { initialization = it }
                     var initialized: ComponentResult? = null
                     while (initialized == null) {
                         if (params.cancellation() && slice?.pauses() == true) return null
@@ -674,20 +589,20 @@ internal class CpSatisfactionTraversal(
                     initialization = null
                     initialized
                 } else session.initialize()
-                rootOutcome = initializedOutcome(result) {
+                finite.settleRoot(result) {
                     SearchOutcome.Exhausted(indeterminate = true, stopCause = session.executionControls.stopCause)
                 }
-                if (rootOutcome == null) {
+                if (finite.rootOutcome == null) {
                     run = session.openRun(problem.numBoolVars, traversal).also {
                         it.fixedCancellationCadence = fixedCancellationCadence
                     }
                 }
             }
             sharedSession = null
-            if (rootOutcome == null && params.cancellation() && slice?.pauses() == true) return null
+            if (finite.rootOutcome == null && params.cancellation() && slice?.pauses() == true) return null
         }
-        rootOutcome?.let { outcome ->
-            rootOutcome = null
+        finite.rootOutcome?.let { outcome ->
+            finite.rootOutcome = null
             val seed = seedConflict
             seedConflict = null
             var result = outcome
@@ -725,7 +640,7 @@ internal class CpSatisfactionTraversal(
                 if (rootContradiction) {
                     onCompletedQuery?.invoke(cp.session, true)
                     finishQuery()
-                    return SearchOutcome.Exhausted().also { baseRootOutcome = it }
+                    return SearchOutcome.Exhausted().also { finite.baseRootOutcome = it }
                 }
                 val total = currentAssumptions.numBools + currentAssumptions.numInts +
                     (if (traversal.retainedRoot) 1 else 0)
@@ -740,7 +655,7 @@ internal class CpSatisfactionTraversal(
             }
 
             SearchRunEvent.Indeterminate.Component -> {
-                val cause = run?.componentStop?.stopCause ?: learningSession?.executionControls?.stopCause
+                val cause = run?.componentStop?.stopCause ?: finite.session.executionControls.stopCause
                 finishQuery()
                 SearchOutcome.Exhausted(indeterminate = true, stopCause = cause)
             }
@@ -749,7 +664,7 @@ internal class CpSatisfactionTraversal(
                 if (!traversal.clauseExchangeEnded) params.clauseExchange?.onSearchPause(cp.session)
                 null
             } else {
-                val cause = learningSession?.executionControls?.stopCause
+                val cause = finite.session.executionControls.stopCause
                 finishQuery()
                 SearchOutcome.BudgetCapped(cause)
             }
@@ -757,7 +672,7 @@ internal class CpSatisfactionTraversal(
             SearchRunEvent.Indeterminate.Budget,
             SearchRunEvent.Indeterminate.Cancelled,
             -> {
-                val cause = learningSession?.executionControls?.stopCause
+                val cause = finite.session.executionControls.stopCause
                 finishQuery()
                 SearchOutcome.BudgetCapped(cause)
             }
@@ -786,8 +701,7 @@ internal class CpSatisfactionTraversal(
         try {
             closeResources()
         } finally {
-            learningSession?.releaseLearning()
-            learningSession = null
+            finite.releaseLearning()
             traversal.releaseRetainedState()
         }
     }
