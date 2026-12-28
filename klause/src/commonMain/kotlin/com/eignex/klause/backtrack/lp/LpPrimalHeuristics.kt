@@ -34,6 +34,7 @@ import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.lp.relaxation.SessionDomains
+import com.eignex.klause.lp.relaxation.modelUnder
 import com.eignex.klause.lp.relaxation.withModel
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
@@ -639,18 +640,7 @@ private fun LpEngine.preparePumpObjective(
                 }
             }
         }
-        val columns = IntArray(model.n) { it }
-        val coefficients = LongArray(model.n) { column ->
-            val variable = base.colVarId[column]
-            when {
-                base.colIsBool[column] && base.boolColOf[variable] == column ->
-                    objective.boolWeightValues.getOrElse(variable) { 0L }
-                !base.colIsBool[column] && base.intColOf[variable] == column ->
-                    objective.intCoefficientValues.getOrElse(variable) { 0L }
-                else -> 0L
-            }
-        }
-        val rebound = model.withRowObjective(columns, coefficients)
+        val rebound = base.modelUnder(objective)
         if (cancellation()) {
             outcome = "CANCELLED"
             return null

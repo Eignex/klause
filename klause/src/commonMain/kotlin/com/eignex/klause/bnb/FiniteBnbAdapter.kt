@@ -86,6 +86,7 @@ import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.LpExplanation
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.floatReals
+import com.eignex.klause.lp.relaxation.modelUnder
 import com.eignex.klause.lp.relaxation.withCompactedModel
 import com.eignex.klause.lp.relaxation.withModel
 import com.eignex.klause.propagation.BakedProblem
@@ -2027,7 +2028,6 @@ internal class FiniteBnbAdapter(
             baseModel.n == 0 || stop()
         ) return null
         val pumpStop = stop.shorten(primalTuning.pumpSliceFraction)
-        val cols = IntArray(baseModel.n) { it }
         return runFeasibilityPump(
             problem = problem,
             initialRelaxation = baseRelaxation,
@@ -2038,9 +2038,7 @@ internal class FiniteBnbAdapter(
             randomSeed = params.randomSeed ?: 0L,
             integralityTolerance = integralityTolerance,
             stop = pumpStop,
-            solveDistanceLp = { distance, stepStop ->
-                solvePumpDistanceLp(baseModel, cols, distance, stepStop)
-            },
+            solveDistanceLp = ::solvePumpDistanceLp,
             tryPinAndAccept = { rel, intTarget, boolTarget, stepStop ->
                 inPoppedProbe(stepStop) {
                     val leaf = pinTowardLp(
@@ -2061,25 +2059,12 @@ internal class FiniteBnbAdapter(
     }
 
     private fun solvePumpDistanceLp(
-        baseModel: LpModel,
-        cols: IntArray,
         distance: LinearObjective,
         stop: ExecutionControl,
     ): Pair<LpRelaxation, DoubleArray>? {
         if (stop()) return null
-        val coeffs = LongArray(baseModel.n) { col ->
-            val v = baseRelaxation.colVarId[col]
-            when {
-                v < 0 || baseRelaxation.colRealId[col] >= 0 -> 0L
-                baseRelaxation.colIsBool[col] && baseRelaxation.boolColOf[v] == col ->
-                    distance.boolWeightValues.getOrElse(v) { 0L }
-                !baseRelaxation.colIsBool[col] && baseRelaxation.intColOf[v] == col ->
-                    distance.intCoefficientValues.getOrElse(v) { 0L }
-                else -> 0L
-            }
-        }
         val rebound = try {
-            baseModel.withRowObjective(cols, coeffs)
+            baseRelaxation.modelUnder(distance)
         } catch (_: CheckedLongOverflowException) {
             return null
         }
