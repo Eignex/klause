@@ -1,6 +1,5 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.global.internals.countPresentOccurrences
 import com.eignex.klause.factor.global.internals.proposeRandomSwaps
@@ -246,7 +245,7 @@ internal class AllDifferentInvariant(
         if (occupant == -1) return
         val d = state.rootDomains[occupant]
         val targets = ValueSample(ALL_DIFFERENT_REPAIR_TARGETS, state.rng)
-        d.forEachCandidate(state.rng, state.tuning.wideDomainDraws, DEFAULT_DOMAIN_WALK_CAP) { target ->
+        d.forEachCandidate(state) { target ->
             if (target != value && s.counts.getOrDefault(target, 0) == 0) targets.offer(target)
         }
         if (targets.propose(state, occupant, sink)) return

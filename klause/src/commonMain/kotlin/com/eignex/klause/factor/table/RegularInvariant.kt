@@ -1,7 +1,9 @@
 package com.eignex.klause.factor.table
 
+import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.table.internals.positionsByVariable
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
@@ -135,11 +137,11 @@ internal class RegularInvariant(
         val path = IntArray(seq.size + 1)
         path[0] = q0
         for (i in seq.indices) {
+            state.checkScoringWork()
             val s = state.assignment.intValue(seq[i])
             val next = regularDelta(transitions, numStates, alphabetSize, path[i], s)
             if (next == 0) {
-                val d = state.rootDomains[seq[i]]
-                d.forEachCandidate(state.rng, state.tuning.wideDomainDraws) { sym ->
+                forEachAlphabetCandidate(state, state.rootDomains[seq[i]]) { sym ->
                     if (sym != s && regularDelta(transitions, numStates, alphabetSize, path[i], sym) != 0) {
                         sink.addChannelingIntSet(state, seq[i], sym)
                     }
@@ -151,11 +153,44 @@ internal class RegularInvariant(
         if (path[seq.size] !in acceptingSet) {
             val last = seq.size - 1
             val curLast = state.assignment.intValue(seq[last])
-            val d = state.rootDomains[seq[last]]
-            d.forEachCandidate(state.rng, state.tuning.wideDomainDraws) { sym ->
+            forEachAlphabetCandidate(state, state.rootDomains[seq[last]]) { sym ->
                 val target = regularDelta(transitions, numStates, alphabetSize, path[last], sym)
                 if (sym != curLast && target in acceptingSet) sink.addChannelingIntSet(state, seq[last], sym)
             }
+        }
+    }
+
+    // Only symbols in `1..alphabetSize` have transitions, so restrict wide domains to that range.
+    private inline fun forEachAlphabetCandidate(
+        state: LocalSearchState,
+        domain: IntDomain,
+        action: (Long) -> Unit,
+    ) {
+        val lo = maxOf(domain.min, 1L)
+        val hi = minOf(domain.max, alphabetSize.toLong())
+        if (lo > hi) return
+        val rangeCount = hi - lo + 1L
+        if (domain.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) != null && domain.valueCount <= rangeCount) {
+            domain.forEachCandidate(state) { sym -> if (sym in lo..hi) action(sym) }
+            return
+        }
+        if (rangeCount <= DEFAULT_DOMAIN_WALK_CAP) {
+            var sym = lo
+            while (sym <= hi) {
+                state.checkScoringWork()
+                if (sym in domain) action(sym)
+                sym++
+            }
+            return
+        }
+        state.checkScoringWork()
+        if (lo in domain) action(lo)
+        state.checkScoringWork()
+        if (hi in domain) action(hi)
+        repeat(state.tuning.wideDomainDraws) {
+            state.checkScoringWork()
+            val candidate = domain.clamp(state.rng.nextLong(lo, hi + 1L))
+            if (candidate in lo..hi) action(candidate)
         }
     }
 
@@ -178,6 +213,7 @@ internal class RegularInvariant(
             var pick = -1
             var seen = 0
             for (s in 1..alphabetSize) {
+                state.checkScoringWork()
                 if (s.toLong() == cur || s.toLong() !in d ||
                     regularDelta(transitions, numStates, alphabetSize, q, s.toLong()) != nq
                 ) {

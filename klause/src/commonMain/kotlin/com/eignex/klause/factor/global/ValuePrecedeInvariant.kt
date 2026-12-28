@@ -45,10 +45,12 @@ internal class ValuePrecedeInvariant(private val s: Long, private val t: Long, p
     override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         if (xs.isEmpty()) return
         attemptMoves(GLOBAL_STRUCTURED_MOVE_CAP, GLOBAL_MOVE_ATTEMPT_STRIDE) {
+            state.checkScoringWork()
             val i = state.rng.nextInt(xs.size)
             val v = state.assignment.intValue(xs[i])
-            val pick = state.rootDomains[xs[i]].randomCandidate(state.rng, state.tuning.wideDomainDraws) { w ->
-                w != v && (w == s || (w != t && v != s))
+            if (v == s) return@attemptMoves false
+            val pick = state.rootDomains[xs[i]].randomCandidate(state) { w ->
+                w != v && (w == s || w != t)
             }
             sink.addChannelingIntSet(state, xs[i], pick ?: return@attemptMoves false)
             true
@@ -62,7 +64,7 @@ internal class ValuePrecedeInvariant(private val s: Long, private val t: Long, p
                 if (state.assignment.intValue(v) == t) return false
                 continue
             }
-            val pick = state.rootDomains[v].firstCandidate(state.rng, state.tuning.wideDomainDraws) { it != t }
+            val pick = state.rootDomains[v].firstCandidate(state) { it != t }
             state.assignment.setInt(v, pick ?: return false)
         }
         return true

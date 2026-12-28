@@ -210,7 +210,7 @@ internal class GlobalCardinalityInvariant(
             for (k in 0 until slack.size) if (slack[k] in d) targets.offer(slack[k])
             if (targets.propose(state, xs[i], sink)) continue
             val fallback = outsideCoverValue(state, d)
-                ?: d.firstCandidate(state.rng, state.tuning.wideDomainDraws) { it != coverVal }
+                ?: d.firstCandidate(state) { it != coverVal }
             if (fallback != null) sink.addChannelingIntSet(state, xs[i], fallback)
         }
     }
@@ -223,7 +223,7 @@ internal class GlobalCardinalityInvariant(
     // An open cover leaves values outside it uncounted, so they absorb a holder without any bound.
     private fun outsideCoverValue(state: LocalSearchState, d: IntDomain): Long? {
         if (closed) return null
-        return d.firstCandidate(state.rng, state.tuning.wideDomainDraws) { !coverIndexByValue.containsKey(it) }
+        return d.firstCandidate(state) { !coverIndexByValue.containsKey(it) }
     }
 
     override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) = proposeRandomSwaps(

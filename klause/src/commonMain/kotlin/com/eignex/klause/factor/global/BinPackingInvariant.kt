@@ -1,6 +1,5 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.violationChange
 import com.eignex.klause.localsearch.Invariant
@@ -241,13 +240,11 @@ internal class BinPackingInvariant(
             val cur = state.assignment.intValue(v)
             if (bp == null || tracker == null) {
                 state.rootDomains[v]
-                    .randomCandidate(state.rng, state.tuning.wideDomainDraws, DEFAULT_DOMAIN_WALK_CAP) { it != cur }
+                    .randomCandidate(state) { it != cur }
                     ?.let { sink.addChannelingIntSet(state, v, it) }
             } else if (bp.loadOf(cur) > capacity) {
                 tracker.reset(varSizes.getOrDefault(v, 0L))
-                state.rootDomains[v].forEachCandidate(
-                    state.rng, state.tuning.wideDomainDraws, DEFAULT_DOMAIN_WALK_CAP,
-                ) { candidate ->
+                state.rootDomains[v].forEachCandidate(state) { candidate ->
                     if (candidate != cur) tracker.observe(candidate, bp.loadOf(candidate), state.rng)
                 }
                 tracker.emit(state, v, sink)

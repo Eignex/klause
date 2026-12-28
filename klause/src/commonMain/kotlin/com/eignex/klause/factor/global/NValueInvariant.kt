@@ -3,6 +3,7 @@ package com.eignex.klause.factor.global
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.global.internals.countPresentOccurrences
 import com.eignex.klause.factor.violationChange
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.floorOrNull
@@ -140,9 +141,7 @@ internal class NValueInvariant(
             }
         }
         if (needDecrease) {
-            proposeFirst(state, sink, { it !in exceptValues && s.counts.getOrDefault(it, 0) <= 1 }) {
-                it in exceptValues || s.counts.getOrDefault(it, 0) > 0
-            }
+            proposeDecrease(state, s, sink)
             if (state.violated.size == 1) {
                 eliminationMoves.propose(state, factorId, s.distinctCount, sink, allowRepairChain = false)
             }
@@ -157,18 +156,65 @@ internal class NValueInvariant(
         enters: (Long) -> Boolean,
     ) {
         for (i in xs.indices) {
+            state.checkScoringWork()
             if (!presentNvInvFn(state, i)) continue
             val cur = state.assignment.intValue(xs[i])
             if (!leaves(cur)) continue
-            val pick = state.rootDomains[xs[i]]
-                .firstCandidate(state.rng, state.tuning.wideDomainDraws) { it != cur && enters(it) }
+            val pick = state.rootDomains[xs[i]].firstCandidate(state) { it != cur && enters(it) }
             if (pick != null) sink.addChannelingIntSet(state, xs[i], pick)
         }
+    }
+
+    // Decreasing the distinct count targets an already-present or excepted value, so check those sets directly
+    // rather than scanning a wide integer domain.
+    private fun proposeDecrease(state: LocalSearchState, s: NValueState, sink: MoveSink) {
+        for (i in xs.indices) {
+            state.checkScoringWork()
+            if (!presentNvInvFn(state, i)) continue
+            val cur = state.assignment.intValue(xs[i])
+            if (cur in exceptValues || s.counts.getOrDefault(cur, 0) > 1) continue
+            val pick = firstOccupiedOrExcept(state, s, state.rootDomains[xs[i]], cur)
+            if (pick != null) sink.addChannelingIntSet(state, xs[i], pick)
+        }
+    }
+
+    private fun firstOccupiedOrExcept(state: LocalSearchState, s: NValueState, dom: IntDomain, cur: Long): Long? {
+        for (v in exceptValues) {
+            state.checkScoringWork()
+            if (v != cur && v in dom) return v
+        }
+        s.counts.forEach { v, _ ->
+            state.checkScoringWork()
+            if (v != cur && v in dom) return v
+        }
+        return null
+    }
+
+    private fun randomOccupiedOrExcept(
+        state: LocalSearchState,
+        s: NValueState,
+        dom: IntDomain,
+        variable: Int,
+        cur: Long,
+    ): Long? {
+        var pick: Long? = null
+        var seen = 0
+        fun consider(w: Long) {
+            state.checkScoringWork()
+            if (w == cur || w !in dom) return
+            if (variable == n && nvDegree(s.distinctCount, w) != 0L) return
+            seen++
+            if (state.rng.nextInt(seen) == 0) pick = w
+        }
+        for (w in exceptValues) consider(w)
+        s.counts.forEach { w, _ -> if (w !in exceptValues) consider(w) }
+        return pick
     }
 
     override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         val s = state.refPayload[factorId] as NValueState
         attemptMoves(GLOBAL_STRUCTURED_MOVE_CAP, GLOBAL_MOVE_ATTEMPT_STRIDE) {
+            state.checkScoringWork()
             val i = state.rng.nextInt(xs.size)
             if (!presentNvInvFn(state, i)) return@attemptMoves false
             val v = state.assignment.intValue(xs[i])
@@ -176,9 +222,14 @@ internal class NValueInvariant(
             for (j in xs.indices) if (xs[j] == xs[i] && presentNvInvFn(state, j)) occ++
             val cv = s.counts.getOrDefault(v, 0)
             val vDies = v !in exceptValues && cv - occ == 0
-            val pick = state.rootDomains[xs[i]].randomCandidate(state.rng, state.tuning.wideDomainDraws) { w ->
-                w != v && vDies == (w !in exceptValues && s.counts.getOrDefault(w, 0) == 0) &&
-                    (xs[i] != n || nvDegree(s.distinctCount, w) == 0L)
+            val dom = state.rootDomains[xs[i]]
+            val pick = if (vDies) {
+                dom.randomCandidate(state) { w ->
+                    w != v && w !in exceptValues && s.counts.getOrDefault(w, 0) == 0 &&
+                        (xs[i] != n || nvDegree(s.distinctCount, w) == 0L)
+                }
+            } else {
+                randomOccupiedOrExcept(state, s, dom, xs[i], v)
             }
             sink.addChannelingIntSet(state, xs[i], pick ?: return@attemptMoves false)
             true
