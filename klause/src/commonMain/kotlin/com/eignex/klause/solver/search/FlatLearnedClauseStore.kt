@@ -501,7 +501,7 @@ internal class FlatLearnedClauseStore(
         return outcome
     }
 
-    fun propagate(falsified: Int, host: ClauseWatchHost): ComponentResult {
+    fun propagate(falsified: Int, host: ClauseWatchHost, trail: SearchTrail): ComponentResult {
         val meter = activeMeter()
         meter?.charge(1L)
         val watching = watchesOf(falsified) ?: return ComponentResult.Consistent
@@ -515,14 +515,14 @@ internal class FlatLearnedClauseStore(
             meter?.charge(1L)
             watchVisits++
             val blocker = watchBlocker(entry)
-            val blockerTruth = host.truth(blocker)
-            if (blockerTruth == true) {
+            val blockerTruth = trail.literalTruth(blocker)
+            if (blockerTruth == 1) {
                 watching[target++] = entry
                 continue
             }
             if (watchIsBinary(entry)) {
                 watching[target++] = entry
-                outcome = if (blockerTruth == false) conflict(id, host) else imply(id, blocker, host)
+                outcome = if (blockerTruth == 0) conflict(id, host) else imply(id, blocker, host)
                 if (outcome !is ComponentResult.Consistent) break
                 continue
             }
@@ -533,15 +533,15 @@ internal class FlatLearnedClauseStore(
                 literalPool[start + 1] = falsified
             }
             val other = literalPool[start]
-            val otherTruth = if (other == blocker) blockerTruth else host.truth(other)
-            if (otherTruth == true) {
+            val otherTruth = if (other == blocker) blockerTruth else trail.literalTruth(other)
+            if (otherTruth == 1) {
                 watching[target++] = packWatch(other, id, binary = false)
                 continue
             }
             var replacement = -1
             for (pos in start + 2 until end) {
                 meter?.charge(1L)
-                if (host.truth(literalPool[pos]) != false) {
+                if (!trail.isFalseLiteral(literalPool[pos])) {
                     replacement = pos
                     break
                 }
@@ -554,7 +554,7 @@ internal class FlatLearnedClauseStore(
                 continue
             }
             watching[target++] = packWatch(other, id, binary = false)
-            outcome = if (otherTruth == false) conflict(id, host) else imply(id, other, host)
+            outcome = if (otherTruth == 0) conflict(id, host) else imply(id, other, host)
             if (outcome !is ComponentResult.Consistent) break
         }
         while (source < watching.size) watching[target++] = watching[source++]

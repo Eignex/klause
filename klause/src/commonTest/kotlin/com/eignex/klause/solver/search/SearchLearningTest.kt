@@ -2,7 +2,6 @@ package com.eignex.klause.solver.search
 
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.util.collections.IntArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -18,7 +17,7 @@ class SearchLearningTest {
         val host = SearchSession(emptyList())
         host.push(SearchDecision.Bool(0))
         repeat(3) { learning.learn(intArrayOf(0, (it + 1) * 2), host) }
-        assertIs<ComponentResult.Consistent>(learning.propagate(host, IntArrayList()))
+        assertIs<ComponentResult.Consistent>(learning.propagate(host, SearchTrail()))
         repeat(cap) { learning.learn(intArrayOf((it + 4) * 2), host) }
 
         repeat(40) {
@@ -37,12 +36,12 @@ class SearchLearningTest {
             reclamationWork = 512L))
         val host = SearchSession(emptyList())
         repeat(10) { learning.learn(intArrayOf(it * 4, it * 4 + 2), host) }
-        learning.propagate(host, IntArrayList())
+        learning.propagate(host, SearchTrail())
 
         repeat(20) {
             learning.onRestart()
             learning.learn(intArrayOf((it + 10) * 4, (it + 10) * 4 + 2), host)
-            learning.propagate(host, IntArrayList())
+            learning.propagate(host, SearchTrail())
         }
         val duringGrowth = learning.snapshot().dropped
         repeat(128) { learning.onRestart() }
@@ -73,7 +72,7 @@ class SearchLearningTest {
             reclamationWork = 512L))
         val host = SearchSession(emptyList())
         repeat(8) { learning.learn(intArrayOf(it * 4, it * 4 + 2), host) }
-        learning.propagate(host, IntArrayList())
+        learning.propagate(host, SearchTrail())
 
         learning.onRestart({ learning.size < 8 })
         val partial = learning.size
@@ -285,7 +284,7 @@ class SearchLearningTest {
         val learning = SearchLearning(params)
         val host = SearchSession(emptyList())
         repeat(cap + excess) { learning.learn(intArrayOf(it * 4, it * 4 + 2), host) }
-        assertIs<ComponentResult.Consistent>(learning.propagate(host, IntArrayList()))
+        assertIs<ComponentResult.Consistent>(learning.propagate(host, SearchTrail()))
 
         repeat(excess / 10) {
             var charged = 0L
@@ -418,14 +417,14 @@ class SearchLearningTest {
         val host = SearchSession(emptyList())
         learning.learn(intArrayOf(0, 2), host)
         learning.learn(intArrayOf(4, 6), host)
-        assertIs<ComponentResult.Consistent>(learning.propagate(host, IntArrayList()))
+        assertIs<ComponentResult.Consistent>(learning.propagate(host, SearchTrail()))
         assertIs<ComponentResult.Consistent>(host.push(SearchDecision.Bool(8)))
         assertIs<ComponentResult.Consistent>(host.push(SearchDecision.Bool(10)))
         for (i in 0 until 1200) {
             val base = (i + 10) * 4
             learning.learn(intArrayOf(9, 11, base, base + 2), host)
         }
-        assertIs<ComponentResult.Consistent>(learning.propagate(host, IntArrayList()))
+        assertIs<ComponentResult.Consistent>(learning.propagate(host, SearchTrail()))
         host.popTo(0)
 
         repeat(200) {
@@ -476,7 +475,7 @@ class SearchLearningTest {
         val learning = SearchLearning(SearchLearnedDbParams())
         val host = SearchSession(emptyList())
         learning.learn(intArrayOf(0, 2), host)
-        assertIs<ComponentResult.Consistent>(learning.propagate(host, IntArrayList()))
+        assertIs<ComponentResult.Consistent>(learning.propagate(host, SearchTrail()))
 
         repeat(15) { round ->
             learning.beginBindingScope()
@@ -484,7 +483,7 @@ class SearchLearningTest {
                 val base = (round * 100 + i + 4) * 2
                 learning.learn(intArrayOf(base, base + 2), host)
             }
-            assertIs<ComponentResult.Consistent>(learning.propagate(host, IntArrayList()))
+            assertIs<ComponentResult.Consistent>(learning.propagate(host, SearchTrail()))
             learning.endBindingScope()
         }
 

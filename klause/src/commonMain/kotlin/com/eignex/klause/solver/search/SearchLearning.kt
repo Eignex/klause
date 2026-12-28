@@ -293,7 +293,7 @@ internal class SearchLearning(
     fun unassignedPermanentLiteral(host: ClauseWatchHost): Int =
         if (!store.hasPermanent) -1 else store.unassignedPermanentLiteral(host)
 
-    fun propagate(host: ClauseWatchHost, boolTrail: IntArrayList): ComponentResult {
+    fun propagate(host: ClauseWatchHost, trail: SearchTrail): ComponentResult {
         while (pendingAttachHead < pendingAttach.size) {
             val id = pendingAttach[pendingAttachHead]
             if (store.isRetired(id) || !store.isPendingAttach(id)) {
@@ -348,8 +348,9 @@ internal class SearchLearning(
                 return result
             }
         }
+        val boolTrail = trail.boolTrail
         while (propagatedTrail < boolTrail.size) {
-            val result = store.propagate(boolTrail[propagatedTrail++] xor 1, host)
+            val result = store.propagate(boolTrail[propagatedTrail++] xor 1, host, trail)
             if (result !is ComponentResult.Consistent) {
                 propagatedTrail--
                 return result

@@ -1322,12 +1322,12 @@ class SearchSession(
 
     private fun propagateLearnedClauses(): ComponentResult {
         conflictOwner = null
-        return learning.propagate(this, trail.boolTrail)
+        return learning.propagate(this, trail)
     }
 
     override fun truth(literal: Int): Boolean? {
-        val value = trail.rawBoolValue(literal ushr 1)
-        return if (value == UNASSIGNED) null else value != (literal and 1)
+        val value = trail.literalTruth(literal)
+        return if (value == UNASSIGNED) null else value == 1
     }
 
     override fun levelOf(literal: Int): Int = trail.levelOf(literal)
