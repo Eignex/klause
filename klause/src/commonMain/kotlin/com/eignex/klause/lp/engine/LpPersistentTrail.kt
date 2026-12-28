@@ -619,7 +619,7 @@ internal class LpScopeMarks private constructor(
         if (this === other) return true
         if (other !is LpScopeMarks || size != other.size) return false
         var left = this
-        var right = other
+        var right: LpScopeMarks = other
         while (left !== right) {
             if (left.value != right.value) return false
             left = checkNotNull(left.prev)
