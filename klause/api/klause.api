@@ -12302,48 +12302,6 @@ public abstract interface class com/eignex/klause/solver/open/OpenTheoryAssignme
 	public abstract fun realValue (I)Ljava/lang/String;
 }
 
-public final class com/eignex/klause/solver/open/OpenTheoryAssignment$Difference : com/eignex/klause/solver/open/OpenTheoryAssignment {
-	public fun <init> (Lcom/eignex/klause/solution/Sample;)V
-	public fun boolValue (I)Z
-	public final fun component1 ()Lcom/eignex/klause/solution/Sample;
-	public final fun copy (Lcom/eignex/klause/solution/Sample;)Lcom/eignex/klause/solver/open/OpenTheoryAssignment$Difference;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/open/OpenTheoryAssignment$Difference;Lcom/eignex/klause/solution/Sample;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/OpenTheoryAssignment$Difference;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getSample ()Lcom/eignex/klause/solution/Sample;
-	public fun hashCode ()I
-	public fun intValue (I)Ljava/lang/String;
-	public fun realValue (I)Ljava/lang/String;
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/open/OpenTheoryAssignment$ExactLira : com/eignex/klause/solver/open/OpenTheoryAssignment {
-	public fun <init> (Lcom/eignex/klause/theory/qflra/ExactLiraAssignment;)V
-	public fun boolValue (I)Z
-	public final fun component1 ()Lcom/eignex/klause/theory/qflra/ExactLiraAssignment;
-	public final fun copy (Lcom/eignex/klause/theory/qflra/ExactLiraAssignment;)Lcom/eignex/klause/solver/open/OpenTheoryAssignment$ExactLira;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/open/OpenTheoryAssignment$ExactLira;Lcom/eignex/klause/theory/qflra/ExactLiraAssignment;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/OpenTheoryAssignment$ExactLira;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getAssignment ()Lcom/eignex/klause/theory/qflra/ExactLiraAssignment;
-	public fun hashCode ()I
-	public fun intValue (I)Ljava/lang/String;
-	public fun realValue (I)Ljava/lang/String;
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/open/OpenTheoryAssignment$ExactLra : com/eignex/klause/solver/open/OpenTheoryAssignment {
-	public fun <init> (Lcom/eignex/klause/theory/qflra/ExactLraAssignment;)V
-	public fun boolValue (I)Z
-	public final fun component1 ()Lcom/eignex/klause/theory/qflra/ExactLraAssignment;
-	public final fun copy (Lcom/eignex/klause/theory/qflra/ExactLraAssignment;)Lcom/eignex/klause/solver/open/OpenTheoryAssignment$ExactLra;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/open/OpenTheoryAssignment$ExactLra;Lcom/eignex/klause/theory/qflra/ExactLraAssignment;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/OpenTheoryAssignment$ExactLra;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getAssignment ()Lcom/eignex/klause/theory/qflra/ExactLraAssignment;
-	public fun hashCode ()I
-	public fun intValue (I)Ljava/lang/String;
-	public fun realValue (I)Ljava/lang/String;
-	public fun toString ()Ljava/lang/String;
-}
-
 public final class com/eignex/klause/solver/open/OpenTheoryAssignment$ExactNra : com/eignex/klause/solver/open/OpenTheoryAssignment {
 	public fun <init> (Lcom/eignex/klause/theory/qfnra/ExactNraAssignment;)V
 	public fun boolValue (I)Z
@@ -13564,6 +13522,20 @@ public final class com/eignex/klause/solver/search/HeuristicBooleanBranching : c
 public final class com/eignex/klause/solver/search/HintedBooleanBranching : com/eignex/klause/solver/search/BooleanBranching {
 	public fun <init> (Lcom/eignex/klause/solver/search/BooleanBranching;Lcom/eignex/klause/solver/search/SearchCandidateHints;)V
 	public fun alternatives (Lcom/eignex/klause/solver/search/SearchContext;)Ljava/util/List;
+}
+
+public abstract class com/eignex/klause/solver/search/LiteralSplitComponent : com/eignex/klause/solver/search/NonAssertingComponent, com/eignex/klause/solver/search/SearchBranchProposal, com/eignex/klause/solver/search/SearchBrancher {
+	public final fun assert (Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public fun check (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentCheck;
+	public fun contributeModel (Lcom/eignex/klause/solver/search/SearchModel;Lcom/eignex/klause/solver/search/SearchContext;)V
+	public final fun getBranchKind ()Lcom/eignex/klause/solver/search/SearchBranchKind;
+	public fun getRetainsOwnExplanations ()Z
+	public fun initialize (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public fun nextBranch (Lcom/eignex/klause/solver/search/SearchContext;)Ljava/util/List;
+	public fun onRestart (Lcom/eignex/klause/solver/search/SearchContext;)V
+	public fun propagate (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public fun reasonFor (I)Lcom/eignex/klause/solver/search/SearchExplanation;
+	public fun retract (I)V
 }
 
 public final class com/eignex/klause/solver/search/RegisteredTheoryDecision : com/eignex/klause/solver/search/SearchTheoryDecision {
@@ -16735,19 +16707,13 @@ public final class com/eignex/klause/theory/euf/DatatypeTheoryComponent : com/ei
 	public final fun snapshotModel ()Lcom/eignex/klause/theory/euf/DatatypeModelSnapshot;
 }
 
-public final class com/eignex/klause/theory/euf/EqualitySharingComponent : com/eignex/klause/solver/search/NonAssertingComponent, com/eignex/klause/solver/search/SearchBranchProposal, com/eignex/klause/solver/search/SearchBrancher, com/eignex/klause/solver/search/SearchComponent {
+public final class com/eignex/klause/theory/euf/EqualitySharingComponent : com/eignex/klause/solver/search/LiteralSplitComponent {
 	public fun <init> (Lcom/eignex/klause/theory/euf/CongruenceClosureComponent;Lcom/eignex/klause/theory/qflra/IncrementalLiraComponent;)V
-	public fun assert (Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public fun check (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentCheck;
-	public fun contributeModel (Lcom/eignex/klause/solver/search/SearchModel;Lcom/eignex/klause/solver/search/SearchContext;)V
 	public final fun equalityLiteral (Lcom/eignex/klause/solver/search/SearchContext;II)Ljava/lang/Integer;
-	public fun getBranchKind ()Lcom/eignex/klause/solver/search/SearchBranchKind;
-	public fun getRetainsOwnExplanations ()Z
 	public fun initialize (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
-	public fun nextBranch (Lcom/eignex/klause/solver/search/SearchContext;)Ljava/util/List;
 	public fun onRestart (Lcom/eignex/klause/solver/search/SearchContext;)V
 	public fun propagate (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
-	public fun reasonFor (I)Lcom/eignex/klause/solver/search/SearchExplanation;
 	public fun retract (I)V
 	public final fun shareIntTerm (II)V
 	public final fun shareRealTerm (II)V
@@ -16786,7 +16752,6 @@ public final class com/eignex/klause/theory/qflra/ExactLiraSearchComponent : com
 	public fun contributeModel (Lcom/eignex/klause/solver/search/SearchModel;Lcom/eignex/klause/solver/search/SearchContext;)V
 	public final fun getAssignmentKey ()Lcom/eignex/klause/solver/search/SearchModelKey;
 	public fun getBranchKind ()Lcom/eignex/klause/solver/search/SearchBranchKind;
-	public final fun getRealAssignmentKey ()Lcom/eignex/klause/solver/search/SearchModelKey;
 	public fun getRetainsOwnExplanations ()Z
 	public fun initialize (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public fun nextBranch (Lcom/eignex/klause/solver/search/SearchContext;)Ljava/util/List;
@@ -16795,20 +16760,6 @@ public final class com/eignex/klause/theory/qflra/ExactLiraSearchComponent : com
 	public fun reasonFor (I)Lcom/eignex/klause/solver/search/SearchExplanation;
 	public fun retract (I)V
 	public fun shareSourcePredicates (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
-}
-
-public final class com/eignex/klause/theory/qflra/ExactLraAssignment {
-	public fun <init> ([ZLjava/util/List;)V
-	public final fun boolValue (I)Z
-	public final fun component1 ()[Z
-	public final fun component2 ()Ljava/util/List;
-	public final fun copy ([ZLjava/util/List;)Lcom/eignex/klause/theory/qflra/ExactLraAssignment;
-	public static synthetic fun copy$default (Lcom/eignex/klause/theory/qflra/ExactLraAssignment;[ZLjava/util/List;ILjava/lang/Object;)Lcom/eignex/klause/theory/qflra/ExactLraAssignment;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getBools ()[Z
-	public final fun getReals ()Ljava/util/List;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/eignex/klause/theory/qflra/IncrementalLiraComponent : com/eignex/klause/solver/search/SearchBranchProposal, com/eignex/klause/solver/search/SearchBrancher, com/eignex/klause/solver/search/SearchComponent, java/lang/AutoCloseable {

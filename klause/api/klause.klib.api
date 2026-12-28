@@ -4888,54 +4888,6 @@ sealed interface com.eignex.klause.solver.open/OpenTheoryAssignment { // com.eig
     abstract fun intValue(kotlin/Int): kotlin/String // com.eignex.klause.solver.open/OpenTheoryAssignment.intValue|intValue(kotlin.Int){}[0]
     abstract fun realValue(kotlin/Int): kotlin/String // com.eignex.klause.solver.open/OpenTheoryAssignment.realValue|realValue(kotlin.Int){}[0]
 
-    final class Difference : com.eignex.klause.solver.open/OpenTheoryAssignment { // com.eignex.klause.solver.open/OpenTheoryAssignment.Difference|null[0]
-        constructor <init>(com.eignex.klause.solution/Sample) // com.eignex.klause.solver.open/OpenTheoryAssignment.Difference.<init>|<init>(com.eignex.klause.solution.Sample){}[0]
-
-        final val sample // com.eignex.klause.solver.open/OpenTheoryAssignment.Difference.sample|{}sample[0]
-            final fun <get-sample>(): com.eignex.klause.solution/Sample // com.eignex.klause.solver.open/OpenTheoryAssignment.Difference.sample.<get-sample>|<get-sample>(){}[0]
-
-        final fun boolValue(kotlin/Int): kotlin/Boolean // com.eignex.klause.solver.open/OpenTheoryAssignment.Difference.boolValue|boolValue(kotlin.Int){}[0]
-        final fun component1(): com.eignex.klause.solution/Sample // com.eignex.klause.solver.open/OpenTheoryAssignment.Difference.component1|component1(){}[0]
-        final fun copy(com.eignex.klause.solution/Sample = ...): com.eignex.klause.solver.open/OpenTheoryAssignment.Difference // com.eignex.klause.solver.open/OpenTheoryAssignment.Difference.copy|copy(com.eignex.klause.solution.Sample){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.open/OpenTheoryAssignment.Difference.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.open/OpenTheoryAssignment.Difference.hashCode|hashCode(){}[0]
-        final fun intValue(kotlin/Int): kotlin/String // com.eignex.klause.solver.open/OpenTheoryAssignment.Difference.intValue|intValue(kotlin.Int){}[0]
-        final fun realValue(kotlin/Int): kotlin/String // com.eignex.klause.solver.open/OpenTheoryAssignment.Difference.realValue|realValue(kotlin.Int){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.solver.open/OpenTheoryAssignment.Difference.toString|toString(){}[0]
-    }
-
-    final class ExactLira : com.eignex.klause.solver.open/OpenTheoryAssignment { // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLira|null[0]
-        constructor <init>(com.eignex.klause.theory.qflra/ExactLiraAssignment) // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLira.<init>|<init>(com.eignex.klause.theory.qflra.ExactLiraAssignment){}[0]
-
-        final val assignment // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLira.assignment|{}assignment[0]
-            final fun <get-assignment>(): com.eignex.klause.theory.qflra/ExactLiraAssignment // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLira.assignment.<get-assignment>|<get-assignment>(){}[0]
-
-        final fun boolValue(kotlin/Int): kotlin/Boolean // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLira.boolValue|boolValue(kotlin.Int){}[0]
-        final fun component1(): com.eignex.klause.theory.qflra/ExactLiraAssignment // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLira.component1|component1(){}[0]
-        final fun copy(com.eignex.klause.theory.qflra/ExactLiraAssignment = ...): com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLira // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLira.copy|copy(com.eignex.klause.theory.qflra.ExactLiraAssignment){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLira.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLira.hashCode|hashCode(){}[0]
-        final fun intValue(kotlin/Int): kotlin/String // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLira.intValue|intValue(kotlin.Int){}[0]
-        final fun realValue(kotlin/Int): kotlin/String // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLira.realValue|realValue(kotlin.Int){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLira.toString|toString(){}[0]
-    }
-
-    final class ExactLra : com.eignex.klause.solver.open/OpenTheoryAssignment { // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLra|null[0]
-        constructor <init>(com.eignex.klause.theory.qflra/ExactLraAssignment) // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLra.<init>|<init>(com.eignex.klause.theory.qflra.ExactLraAssignment){}[0]
-
-        final val assignment // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLra.assignment|{}assignment[0]
-            final fun <get-assignment>(): com.eignex.klause.theory.qflra/ExactLraAssignment // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLra.assignment.<get-assignment>|<get-assignment>(){}[0]
-
-        final fun boolValue(kotlin/Int): kotlin/Boolean // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLra.boolValue|boolValue(kotlin.Int){}[0]
-        final fun component1(): com.eignex.klause.theory.qflra/ExactLraAssignment // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLra.component1|component1(){}[0]
-        final fun copy(com.eignex.klause.theory.qflra/ExactLraAssignment = ...): com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLra // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLra.copy|copy(com.eignex.klause.theory.qflra.ExactLraAssignment){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLra.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLra.hashCode|hashCode(){}[0]
-        final fun intValue(kotlin/Int): kotlin/String // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLra.intValue|intValue(kotlin.Int){}[0]
-        final fun realValue(kotlin/Int): kotlin/String // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLra.realValue|realValue(kotlin.Int){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLra.toString|toString(){}[0]
-    }
-
     final class ExactNra : com.eignex.klause.solver.open/OpenTheoryAssignment { // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactNra|null[0]
         constructor <init>(com.eignex.klause.theory.qfnra/ExactNraAssignment) // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactNra.<init>|<init>(com.eignex.klause.theory.qfnra.ExactNraAssignment){}[0]
 
@@ -6301,6 +6253,15 @@ abstract class com.eignex.klause.solution/VariablePins { // com.eignex.klause.so
     final fun intValueOrNull(kotlin/Int): kotlin/Long? // com.eignex.klause.solution/VariablePins.intValueOrNull|intValueOrNull(kotlin.Int){}[0]
     final inline fun forEachBool(kotlin/Function2<kotlin/Int, kotlin/Boolean, kotlin/Unit>) // com.eignex.klause.solution/VariablePins.forEachBool|forEachBool(kotlin.Function2<kotlin.Int,kotlin.Boolean,kotlin.Unit>){}[0]
     final inline fun forEachInt(kotlin/Function2<kotlin/Int, kotlin/Long, kotlin/Unit>) // com.eignex.klause.solution/VariablePins.forEachInt|forEachInt(kotlin.Function2<kotlin.Int,kotlin.Long,kotlin.Unit>){}[0]
+}
+
+abstract class com.eignex.klause.solver.search/LiteralSplitComponent : com.eignex.klause.solver.search/NonAssertingComponent, com.eignex.klause.solver.search/SearchBranchProposal, com.eignex.klause.solver.search/SearchBrancher { // com.eignex.klause.solver.search/LiteralSplitComponent|null[0]
+    final val branchKind // com.eignex.klause.solver.search/LiteralSplitComponent.branchKind|{}branchKind[0]
+        final fun <get-branchKind>(): com.eignex.klause.solver.search/SearchBranchKind // com.eignex.klause.solver.search/LiteralSplitComponent.branchKind.<get-branchKind>|<get-branchKind>(){}[0]
+
+    final fun assert(com.eignex.klause.solver.search/SearchDecision, com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.solver.search/LiteralSplitComponent.assert|assert(com.eignex.klause.solver.search.SearchDecision;com.eignex.klause.solver.search.SearchContext){}[0]
+    open fun nextBranch(com.eignex.klause.solver.search/SearchContext): kotlin.collections/List<com.eignex.klause.solver.search/SearchDecision>? // com.eignex.klause.solver.search/LiteralSplitComponent.nextBranch|nextBranch(com.eignex.klause.solver.search.SearchContext){}[0]
+    open fun retract(kotlin/Int) // com.eignex.klause.solver.search/LiteralSplitComponent.retract|retract(kotlin.Int){}[0]
 }
 
 final class <#A: com.eignex.klause.ir/Factor, #B: kotlin/Any> com.eignex.klause.factor.codec/FactorCodec { // com.eignex.klause.factor.codec/FactorCodec|null[0]
@@ -17684,16 +17645,12 @@ final class com.eignex.klause.theory.euf/DatatypeTheoryComponent : com.eignex.kl
     final fun snapshotModel(): com.eignex.klause.theory.euf/DatatypeModelSnapshot // com.eignex.klause.theory.euf/DatatypeTheoryComponent.snapshotModel|snapshotModel(){}[0]
 }
 
-final class com.eignex.klause.theory.euf/EqualitySharingComponent : com.eignex.klause.solver.search/NonAssertingComponent, com.eignex.klause.solver.search/SearchBranchProposal, com.eignex.klause.solver.search/SearchBrancher, com.eignex.klause.solver.search/SearchComponent { // com.eignex.klause.theory.euf/EqualitySharingComponent|null[0]
+final class com.eignex.klause.theory.euf/EqualitySharingComponent : com.eignex.klause.solver.search/LiteralSplitComponent { // com.eignex.klause.theory.euf/EqualitySharingComponent|null[0]
     constructor <init>(com.eignex.klause.theory.euf/CongruenceClosureComponent, com.eignex.klause.theory.qflra/IncrementalLiraComponent) // com.eignex.klause.theory.euf/EqualitySharingComponent.<init>|<init>(com.eignex.klause.theory.euf.CongruenceClosureComponent;com.eignex.klause.theory.qflra.IncrementalLiraComponent){}[0]
-
-    final val branchKind // com.eignex.klause.theory.euf/EqualitySharingComponent.branchKind|{}branchKind[0]
-        final fun <get-branchKind>(): com.eignex.klause.solver.search/SearchBranchKind // com.eignex.klause.theory.euf/EqualitySharingComponent.branchKind.<get-branchKind>|<get-branchKind>(){}[0]
 
     final fun check(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentCheck // com.eignex.klause.theory.euf/EqualitySharingComponent.check|check(com.eignex.klause.solver.search.SearchContext){}[0]
     final fun equalityLiteral(com.eignex.klause.solver.search/SearchContext, kotlin/Int, kotlin/Int): kotlin/Int? // com.eignex.klause.theory.euf/EqualitySharingComponent.equalityLiteral|equalityLiteral(com.eignex.klause.solver.search.SearchContext;kotlin.Int;kotlin.Int){}[0]
     final fun initialize(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.euf/EqualitySharingComponent.initialize|initialize(com.eignex.klause.solver.search.SearchContext){}[0]
-    final fun nextBranch(com.eignex.klause.solver.search/SearchContext): kotlin.collections/List<com.eignex.klause.solver.search/SearchDecision>? // com.eignex.klause.theory.euf/EqualitySharingComponent.nextBranch|nextBranch(com.eignex.klause.solver.search.SearchContext){}[0]
     final fun onRestart(com.eignex.klause.solver.search/SearchContext) // com.eignex.klause.theory.euf/EqualitySharingComponent.onRestart|onRestart(com.eignex.klause.solver.search.SearchContext){}[0]
     final fun propagate(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.euf/EqualitySharingComponent.propagate|propagate(com.eignex.klause.solver.search.SearchContext){}[0]
     final fun retract(kotlin/Int) // com.eignex.klause.theory.euf/EqualitySharingComponent.retract|retract(kotlin.Int){}[0]
@@ -17730,8 +17687,6 @@ final class com.eignex.klause.theory.qflra/ExactLiraSearchComponent : com.eignex
         final fun <get-assignmentKey>(): com.eignex.klause.solver.search/SearchModelKey<com.eignex.klause.theory.qflra/ExactLiraAssignment> // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.assignmentKey.<get-assignmentKey>|<get-assignmentKey>(){}[0]
     final val branchKind // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.branchKind|{}branchKind[0]
         final fun <get-branchKind>(): com.eignex.klause.solver.search/SearchBranchKind // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.branchKind.<get-branchKind>|<get-branchKind>(){}[0]
-    final val realAssignmentKey // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.realAssignmentKey|{}realAssignmentKey[0]
-        final fun <get-realAssignmentKey>(): com.eignex.klause.solver.search/SearchModelKey<com.eignex.klause.theory.qflra/ExactLraAssignment> // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.realAssignmentKey.<get-realAssignmentKey>|<get-realAssignmentKey>(){}[0]
 
     final fun assert(com.eignex.klause.solver.search/SearchDecision, com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.assert|assert(com.eignex.klause.solver.search.SearchDecision;com.eignex.klause.solver.search.SearchContext){}[0]
     final fun check(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentCheck // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.check|check(com.eignex.klause.solver.search.SearchContext){}[0]
@@ -17744,23 +17699,6 @@ final class com.eignex.klause.theory.qflra/ExactLiraSearchComponent : com.eignex
     final fun propagate(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.propagate|propagate(com.eignex.klause.solver.search.SearchContext){}[0]
     final fun retract(kotlin/Int) // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.retract|retract(kotlin.Int){}[0]
     final fun shareSourcePredicates(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.shareSourcePredicates|shareSourcePredicates(com.eignex.klause.solver.search.SearchContext){}[0]
-}
-
-final class com.eignex.klause.theory.qflra/ExactLraAssignment { // com.eignex.klause.theory.qflra/ExactLraAssignment|null[0]
-    constructor <init>(kotlin/BooleanArray, kotlin.collections/List<com.eignex.util.numbers/BigFraction>) // com.eignex.klause.theory.qflra/ExactLraAssignment.<init>|<init>(kotlin.BooleanArray;kotlin.collections.List<com.eignex.util.numbers.BigFraction>){}[0]
-
-    final val bools // com.eignex.klause.theory.qflra/ExactLraAssignment.bools|{}bools[0]
-        final fun <get-bools>(): kotlin/BooleanArray // com.eignex.klause.theory.qflra/ExactLraAssignment.bools.<get-bools>|<get-bools>(){}[0]
-    final val reals // com.eignex.klause.theory.qflra/ExactLraAssignment.reals|{}reals[0]
-        final fun <get-reals>(): kotlin.collections/List<com.eignex.util.numbers/BigFraction> // com.eignex.klause.theory.qflra/ExactLraAssignment.reals.<get-reals>|<get-reals>(){}[0]
-
-    final fun boolValue(kotlin/Int): kotlin/Boolean // com.eignex.klause.theory.qflra/ExactLraAssignment.boolValue|boolValue(kotlin.Int){}[0]
-    final fun component1(): kotlin/BooleanArray // com.eignex.klause.theory.qflra/ExactLraAssignment.component1|component1(){}[0]
-    final fun component2(): kotlin.collections/List<com.eignex.util.numbers/BigFraction> // com.eignex.klause.theory.qflra/ExactLraAssignment.component2|component2(){}[0]
-    final fun copy(kotlin/BooleanArray = ..., kotlin.collections/List<com.eignex.util.numbers/BigFraction> = ...): com.eignex.klause.theory.qflra/ExactLraAssignment // com.eignex.klause.theory.qflra/ExactLraAssignment.copy|copy(kotlin.BooleanArray;kotlin.collections.List<com.eignex.util.numbers.BigFraction>){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.theory.qflra/ExactLraAssignment.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.theory.qflra/ExactLraAssignment.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.theory.qflra/ExactLraAssignment.toString|toString(){}[0]
 }
 
 final class com.eignex.klause.theory.qflra/IncrementalLiraComponent : com.eignex.klause.solver.search/SearchBranchProposal, com.eignex.klause.solver.search/SearchBrancher, com.eignex.klause.solver.search/SearchComponent, kotlin/AutoCloseable { // com.eignex.klause.theory.qflra/IncrementalLiraComponent|null[0]
