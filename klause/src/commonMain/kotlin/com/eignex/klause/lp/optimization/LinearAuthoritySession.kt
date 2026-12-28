@@ -312,7 +312,7 @@ internal class LinearAuthoritySession(
                 split,
                 iterationLimit,
                 active,
-                nextWitness = { 0L },
+                nextWitness = { current.state.assertionWitnessCeiling + 1L },
                 warmBasis = { basis },
                 workAllowance = {
                     val funding = budget.funding
