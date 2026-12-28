@@ -24,7 +24,7 @@ import com.eignex.klause.lp.engine.minusProductUp
 import com.eignex.klause.lp.engine.mixedIntegerTableauCuts
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SparseLongRow
-import com.eignex.klause.util.TWO_POW_63
+import com.eignex.klause.util.exactLongOrNull
 import com.eignex.klause.util.sortedNonzeroRowColumns
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
@@ -377,12 +377,8 @@ internal object ModelCutSeparator {
         return if (n != Long.MIN_VALUE && abs(n) <= limit) n else null
     }
 
-    // Strict `< 2^63` excludes both `Double` saturation to `Long.MAX_VALUE` and `Long.MIN_VALUE`.
-    private fun exactDoubleLong(value: Double, limit: Long): Long? {
-        if (!value.isFinite() || value != floor(value) || abs(value) >= TWO_POW_63) return null
-        val l = value.toLong()
-        return if (abs(l) <= limit) l else null
-    }
+    private fun exactDoubleLong(value: Double, limit: Long): Long? =
+        exactLongOrNull(value)?.takeIf { abs(it) <= limit }
 
     // Standard c-MIR separation (Marchand & Wolsey, Oper. Res. 2001):
     // Given sum a_j x_j <= b, shift each variable to nonnegative z_j = x_j - l_j (or u_j - x_j)

@@ -50,3 +50,7 @@ internal fun Double.isAtMost(bound: Long): Boolean = this < TWO_POW_63 && ceil(t
 
 // Whether `this >= bound`, where converting [bound] to binary64 could round it past this value.
 internal fun Double.isAtLeast(bound: Long): Boolean = this >= -TWO_POW_63 && floor(this).toLong() >= bound
+
+// The integer `value` holds, or null when it holds none strictly between `-2⁶³` and `2⁶³`.
+internal fun exactLongOrNull(value: Double): Long? =
+    if (!value.isFinite() || value != floor(value) || abs(value) >= TWO_POW_63) null else value.toLong()

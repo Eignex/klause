@@ -12,14 +12,12 @@ import com.eignex.klause.lp.statesBinary
 import com.eignex.klause.lp.statesLowerBoundAtLeast
 import com.eignex.klause.lp.statesUpperBound
 import com.eignex.klause.util.SparseLongRow
-import com.eignex.klause.util.TWO_POW_63
+import com.eignex.klause.util.exactLongOrNull
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.subExact
-import kotlin.math.abs
 import kotlin.math.ceil
-import kotlin.math.floor
 
 // `FlowCover` cuts over the integer-coefficient linear factors of the problem, globally valid.
 internal class FlowCoverSeparator : CutSeparator {
@@ -251,10 +249,5 @@ internal class FlowCoverSeparator : CutSeparator {
         Cut(row, Relation.LE, rhs, global = true, family = CutFamily.FLOW_COVER)
     } catch (_: CheckedLongOverflowException) {
         null
-    }
-
-    private fun exactLongOrNull(value: Double): Long? {
-        if (!value.isFinite() || value != floor(value) || abs(value) >= TWO_POW_63) return null
-        return value.toLong()
     }
 }
