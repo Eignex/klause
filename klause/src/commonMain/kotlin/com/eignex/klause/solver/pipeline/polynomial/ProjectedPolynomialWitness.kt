@@ -5,15 +5,14 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
-import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.theory.qfnra.QfNraParams
@@ -32,10 +31,9 @@ internal fun prepareProjectedPolynomialWitness(
     point: Sample,
     cancellation: ExecutionControl,
     limits: PolynomialLimits,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    tuning: EngineTuning = EngineTuning.DEFAULT,
 ): RetainedArithmeticCursor<SourceEvidenceCheck> = prepareWitnessCheck(
-    "projected polynomial", cancellation, limits, bnbTuning, lpEngineTuning,
+    "projected polynomial", cancellation, limits, tuning,
 ) { scope ->
     if (point.numBoolVars != source.sourceBoolCount || point.numIntVars != 0 ||
         point.numRealVars != source.sourceRealCount
@@ -52,8 +50,7 @@ internal fun prepareProjectedPolynomialWitness(
 internal class PolynomialWitnessScope(
     val cancellation: ExecutionControl,
     val limits: PolynomialLimits,
-    val bnbTuning: BnbTuning,
-    val lpEngineTuning: LpEngineTuning,
+    val tuning: EngineTuning,
     val own: (AutoCloseable?) -> Unit,
 ) {
     val arithmetic = PolynomialArithmetic(cancellation, limits)
@@ -63,13 +60,12 @@ internal fun prepareWitnessCheck(
     subject: String,
     cancellation: ExecutionControl,
     limits: PolynomialLimits,
-    bnbTuning: BnbTuning,
-    lpEngineTuning: LpEngineTuning,
+    tuning: EngineTuning,
     decide: suspend SequenceScope<SourceEvidenceCheck?>.(PolynomialWitnessScope) -> SourceEvidenceCheck,
 ): RetainedArithmeticCursor<SourceEvidenceCheck> = RetainedArithmeticCursor { own ->
     sequence {
         val verdict = try {
-            val scope = PolynomialWitnessScope(cancellation, limits, bnbTuning, lpEngineTuning, own)
+            val scope = PolynomialWitnessScope(cancellation, limits, tuning, own)
             scope.arithmetic.step()
             decide(scope)
         } catch (_: PolynomialInterrupted) {
@@ -124,7 +120,7 @@ internal suspend fun SequenceScope<SourceEvidenceCheck?>.checkProjectedPolynomia
         PolynomialRealFormula.And(terms), boolCount, realCount,
         QfNraParams(
             cancellation = scope.cancellation, polynomialLimits = scope.limits,
-            bnbTuning = scope.bnbTuning, lpEngineTuning = scope.lpEngineTuning,
+            bnbTuning = scope.tuning.bnb, lpEngineTuning = scope.tuning.lpEngine,
         ),
         PolynomialCondition(bools, fixed, fixed),
     )

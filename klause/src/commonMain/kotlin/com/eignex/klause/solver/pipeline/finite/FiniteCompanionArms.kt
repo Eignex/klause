@@ -1,9 +1,7 @@
 package com.eignex.klause.solver.pipeline.finite
 
-import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.evidence.SourceEvidence
-import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.CompanionRole
 import com.eignex.klause.portfolio.PortfolioArmFactory
@@ -25,6 +23,7 @@ import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration.Companion.milliseconds
@@ -38,8 +37,7 @@ internal class FiniteCompanionControls(
     val params: TheoryParams? = null,
     val onJointRepair: ((String, Long, JointRepairObservation) -> Unit)? = null,
     val numericalRepairCheck: NumericalRepairValidation? = null,
-    val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    val lpTuning: LpTuning = LpTuning.DEFAULT,
+    val tuning: EngineTuning = EngineTuning.DEFAULT,
 )
 
 // Admission, construction, arm order, preparation telemetry and scheduler shares of the companions; the finite
@@ -117,8 +115,7 @@ internal class FiniteCompanionArms private constructor(
                     onComparison = comparison,
                     onObservation = observation,
                     reproducible = scenario.reproducible,
-                    bnbTuning = controls.bnbTuning,
-                    lpTuning = controls.lpTuning)
+                    tuning = controls.tuning)
             } else null
             val companions = preparation?.companions
             eligibility?.let { reportAdmission(it, companions, onEvent) }
@@ -185,8 +182,7 @@ private class NumericalRepairArm(
             val repair = NumericalJointRepair(model, objective, limits, validation.accept,
                 maximumSliceInstructions = maximumSliceInstructions,
                 leafToleranceModel = validation.leafToleranceModel,
-                bnbTuning = controls.bnbTuning,
-                lpTuning = controls.lpTuning) {
+                tuning = controls.tuning) {
                 incumbents.exchange.current()?.assignment
             }
             val label = FiniteCompanionArms.JOINT_REPAIR

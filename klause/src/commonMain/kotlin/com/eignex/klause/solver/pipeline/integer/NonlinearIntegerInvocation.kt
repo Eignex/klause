@@ -1,10 +1,6 @@
 package com.eignex.klause.solver.pipeline.integer
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
-import com.eignex.klause.backtrack.BacktrackTuning
-import com.eignex.klause.bnb.BnbTuning
-import com.eignex.klause.lp.LpTuning
-import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.family
@@ -44,6 +40,7 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.plan.sourceSemantics
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.PreparedFactorQuadratic
 import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.numericalProjection
@@ -95,16 +92,14 @@ internal fun OpenTheoryPipeline.execute(
     engine: FiniteEngine,
     cores: Int,
     arithmetic: SourceArithmetic,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    lpTuning: LpTuning = LpTuning.DEFAULT,
+    tuning: EngineTuning = EngineTuning.DEFAULT,
 ): PolynomialTheoryExecution {
     require(cores > 0)
     val projection = (request.preparedPlan.execution as? PreparedExecution.NonlinearInteger)?.projection
     if (arithmetic == SourceArithmetic.NUMERICAL) {
         val numerical = request.numericalProjection
         val result = if (numerical != null && !engine.pureLocalSearch) {
-            executeNumericalNonlinearInteger(numerical, params, bnbTuning, lpTuning)
+            executeNumericalNonlinearInteger(numerical, params, tuning)
         } else {
             PolynomialTheoryExecution(OpenTheoryResult.Unknown(TerminationReason.Unsupported, SolveStats.EMPTY),
                 PolynomialTheoryStats())
@@ -112,18 +107,14 @@ internal fun OpenTheoryPipeline.execute(
         return result.withSourceSemantics(request.preparedPlan.sourceSemantics)
     }
     if (projection?.finiteOwnership != null) {
-        return executeFiniteNonlinearInteger(
-            request, projection, params, engine, bnbTuning, backtrackTuning, lpTuning,
-        )
+        return executeFiniteNonlinearInteger(request, projection, params, engine, tuning)
             .withSourceSemantics(request.preparedPlan.sourceSemantics)
     }
     fun run(scope: ExecutionScope?): PolynomialTheoryExecution =
         if (engine == FiniteEngine.MIXED || (engine.isWitnessOnly && cores > 1)) {
-            NonlinearIntegerPortfolio(request, params, cores, engine, bnbTuning, lpTuning.engine).execute(scope)
+            NonlinearIntegerPortfolio(request, params, cores, engine, tuning).execute(scope)
         } else {
-            NonlinearIntegerInvocation(
-                request, params, engine, bnbTuning = bnbTuning, lpEngineTuning = lpTuning.engine, scope = scope,
-            ).execute()
+            NonlinearIntegerInvocation(request, params, engine, tuning = tuning, scope = scope).execute()
         }
 
     val execution = if (cores > 1 && !engine.isWitnessOnly) executionScope(cores, ::run) else run(null)
@@ -138,14 +129,13 @@ internal fun NonlinearIntegerTheoryRequest.optimizeNumerically(
     engine: FiniteEngine,
     onAccepted: ((SourceIncumbentPublication) -> Unit)?,
     factorQuadratic: PreparedFactorQuadratic? = null,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    lpTuning: LpTuning = LpTuning.DEFAULT,
+    tuning: EngineTuning = EngineTuning.DEFAULT,
 ): OpenTheoryExecution = if (engine.pureLocalSearch) {
     incompleteOpenExecution(objective, TerminationReason.Unsupported)
         .withSourceSemantics(preparedPlan.sourceSemantics)
 } else {
     optimizeNumericalNonlinearInteger(
-        projection, params, objective, maximize, onAccepted, factorQuadratic, bnbTuning, lpTuning,
+        projection, params, objective, maximize, onAccepted, factorQuadratic, tuning,
     )
 }
 
@@ -158,8 +148,7 @@ internal class NonlinearIntegerInvocation(
         ModelIdentity.of(request.problem),
         sourceAssumptions = params.polynomial.strategy.assumptions,
     ),
-    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val tuning: EngineTuning = EngineTuning.DEFAULT,
     private val scope: ExecutionScope? = null,
 ) : ExactNeighborhoodCompletion {
     private val source = request.problem
@@ -333,8 +322,7 @@ internal class NonlinearIntegerInvocation(
             if (declined != null && resource == null) resource = declined
             searchStats = progress
         },
-        bnbTuning = bnbTuning,
-        lpEngineTuning = lpEngineTuning,
+        tuning = tuning,
     )
 
     override fun check(condition: ExactNeighborhoodCondition, cancellation: ExecutionControl): ExactNeighborhoodResult =
@@ -384,8 +372,8 @@ internal class NonlinearIntegerInvocation(
                 arithmetic = QfNraParams(
                     stop or cancellation, remaining,
                     PolynomialLimits(polynomial.maximumDenseCoefficients, polynomial.maximumMatrixCells),
-                    bnbTuning = bnbTuning,
-                    lpEngineTuning = lpEngineTuning,
+                    bnbTuning = tuning.bnb,
+                    lpEngineTuning = tuning.lpEngine,
                 ),
                 maximumCandidates = cap,
                 strategy = if (source.integerCoordinates.count {

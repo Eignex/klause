@@ -9,13 +9,12 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.quadratic.QuadraticControl
 import com.eignex.klause.arithmetic.quadratic.QuadraticInterrupted
 import com.eignex.klause.arithmetic.quadratic.QuadraticStop
-import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
-import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
 import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.theory.qfnra.PolynomialBooleanCondition
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialIntegerRecession
@@ -52,8 +51,7 @@ internal class QuadraticSourceRelaxation(
     private val numericCount: Int,
     private val params: PolynomialTheoryParams,
     private val native: QuadraticNativeScope,
-    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val tuning: EngineTuning = EngineTuning.DEFAULT,
 ) {
     private val limits = PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells)
     private var operation: ExecutionControl = ExecutionControl.Never
@@ -91,8 +89,7 @@ internal class QuadraticSourceRelaxation(
     ): RetainedArithmeticCursor<QuadraticRelaxationResult> = boundQuadraticCondition(
         formula, objective, boolCount, numericCount, proposed, limits, native,
         JoinedStop(native.polynomial) { cancellation }, JoinedStop(native.numerical) { cancellation }, pointFixings,
-        bnbTuning = bnbTuning,
-        lpEngineTuning = lpEngineTuning,
+        tuning = tuning,
     ) { result, _, _ -> result }
 }
 
@@ -129,8 +126,7 @@ internal fun <R : Any> boundQuadraticCondition(
     polynomial: ExecutionControl,
     numerical: ExecutionControl,
     pointFixings: PolynomialPointFixings,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    tuning: EngineTuning = EngineTuning.DEFAULT,
     conclude: (result: QuadraticRelaxationResult, searched: Boolean, AlgebraicArithmetic) -> R,
 ): RetainedArithmeticCursor<R> = RetainedArithmeticCursor { own ->
     sequence {
@@ -173,7 +169,7 @@ internal fun <R : Any> boundQuadraticCondition(
                 val image = preparePolynomialObjectiveImage(
                     formula, objective, boolCount, numericCount,
                     QfNraParams(
-                        polynomial, polynomialLimits = limits, bnbTuning = bnbTuning, lpEngineTuning = lpEngineTuning,
+                        polynomial, polynomialLimits = limits, bnbTuning = tuning.bnb, lpEngineTuning = tuning.lpEngine,
                     ),
                     condition,
                 )

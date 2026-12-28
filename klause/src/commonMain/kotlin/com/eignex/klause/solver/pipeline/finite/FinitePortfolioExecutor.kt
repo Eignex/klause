@@ -1,11 +1,8 @@
 package com.eignex.klause.solver.pipeline.finite
 
-import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.backtrack.PooledGuidanceObservation
-import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.WeightedClauseSource
-import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpRootPointObservation
@@ -51,6 +48,7 @@ import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.validation.finiteWitnessVerifier
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
@@ -87,10 +85,7 @@ internal fun FinitePipeline.portfolioExecutor(
     onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
     weightedSource: WeightedClauseSource? = null,
     scorer: ObjectiveScorer? = null,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
-    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    lpTuning: LpTuning = LpTuning.DEFAULT,
+    tuning: EngineTuning = EngineTuning.DEFAULT,
 ): PortfolioInvocation {
     require(scenario.diagnosticWorkLimit == null || problem.numRealVars == 0) {
         "portfolio-work requires a finite Boolean/integer source without numerical companions"
@@ -107,8 +102,7 @@ internal fun FinitePipeline.portfolioExecutor(
         FiniteCompanionControls(params = numericalCompanions?.params,
             onJointRepair = onJointRepair,
             numericalRepairCheck = numericalCompanions?.numericalRepairCheck,
-            bnbTuning = bnbTuning,
-            lpTuning = lpTuning),
+            tuning = tuning),
         cancellation, onEvent)
     val finiteFactories = PortfolioBuilder.factories(
         problem, scenario, objective, null, null, onEvent,
@@ -120,10 +114,10 @@ internal fun FinitePipeline.portfolioExecutor(
         weightedSource = weightedSource,
         weightedCancellation = cancellation,
         scorer = scorer,
-        bnbTuning = bnbTuning,
-        localSearchTuning = localSearchTuning,
-        backtrackTuning = backtrackTuning,
-        lpTuning = lpTuning,
+        bnbTuning = tuning.bnb,
+        localSearchTuning = tuning.localSearch,
+        backtrackTuning = tuning.backtrack,
+        lpTuning = tuning.lp,
     ).map { factory ->
         PortfolioArmFactory(preparedPlan, factory.armId, factory.family, binding = { worker ->
             SourceWorkerBinding(
@@ -175,7 +169,7 @@ internal fun FinitePipeline.portfolioExecutor(
     ) { workers ->
         val arms = workers.map { it.backtrackArm }
         val facts = finiteProblemFacts(
-            problem, profile, scenario.lpCeiling, objective, weightedSource, scorer, lpTuning,
+            problem, profile, scenario.lpCeiling, objective, weightedSource, scorer, tuning.lp,
         )
         val wholeRun = clausalProofShares(scenario, profile, arms).orElse {
             maxSatCoreShares(scenario, profile, workers).orElse {

@@ -1,7 +1,5 @@
 package com.eignex.klause.solver.pipeline.transcendental
 
-import com.eignex.klause.backtrack.BacktrackTuning
-import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SearchInitializationCancelled
 import com.eignex.klause.evidence.SourceValue
@@ -14,8 +12,6 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
-import com.eignex.klause.localsearch.LocalSearchTuning
-import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
@@ -43,6 +39,7 @@ import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.stats.RunStats
 import com.eignex.klause.stats.SolveStats
@@ -84,10 +81,7 @@ internal fun optimizeTranscendental(
     engine: FiniteEngine,
     onAccepted: ((SourceIncumbentPublication) -> Unit)?,
     validate: ((TranscendentalAssignment, ExecutionControl) -> TerminationReason?)? = null,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
-    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    tuning: EngineTuning = EngineTuning.DEFAULT,
 ): TranscendentalOptimizationExecution {
     val plan = request.preparedPlan
     val semantics = request.problem.semantics
@@ -118,10 +112,7 @@ internal fun optimizeTranscendental(
             params,
             traversal,
             composition = completion,
-            bnbTuning = bnbTuning,
-            localSearchTuning = localSearchTuning,
-            backtrackTuning = backtrackTuning,
-            lpEngineTuning = lpEngineTuning,
+            tuning = tuning,
         ).use { worker ->
             TranscendentalDescent(worker, params, objective, sense, publication, validate).use { descent ->
                 val result = requireNotNull(descent.advance(ExecutionControl.Never, Long.MAX_VALUE, -1L))

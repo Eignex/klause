@@ -1,16 +1,15 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.backtrack.CpSatisfactionTraversal
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.backtrack.SliceBudget
 import com.eignex.klause.backtrack.TraversalSlice
 import com.eignex.klause.backtrack.searchWork
-import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RetainedArithmeticCursor
@@ -21,8 +20,7 @@ internal class QuadraticTraversalCursor(
     params: BacktrackParams,
     private val sink: SolveStatsSink,
     private val nativeWork: () -> Long,
-    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    tuning: EngineTuning = EngineTuning.DEFAULT,
     private val complete: (Sample, ExecutionControl) -> RetainedArithmeticCursor<QuadraticBranchResult>,
 ) : AutoCloseable {
     private val lifetime = params.cancellation
@@ -44,13 +42,13 @@ internal class QuadraticTraversalCursor(
         params.copy(cancellation = cancelledWhen({
             listOfNotNull(global.deadline(), slice.deadline).minOrNull()
         }) { global() || slice.expired() }),
-        sink, LpSolveContext.Production.copy(tuning = lpEngineTuning),
+        sink, LpSolveContext.Production.copy(tuning = tuning.lpEngine),
         propagationCancellation = ExecutionControl { global() },
         slice = TraversalSlice(pauses = { !global() }, beforeBranch = {
             slice.charge()
             slice.workExpired()
         }),
-        tuning = backtrackTuning,
+        tuning = tuning.backtrack,
     )
     val work: Long get() = slice.spent()
     val isDone: Boolean get() = terminal != null

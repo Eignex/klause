@@ -1,11 +1,8 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
-import com.eignex.klause.backtrack.BacktrackTuning
-import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticVariable
-import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.PolynomialTheoryRequest
 import com.eignex.klause.solver.open.QuadraticIncumbentPublication
@@ -17,6 +14,7 @@ import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.stats.SolveStats
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -29,15 +27,13 @@ internal fun OpenTheoryPipeline.minimize(
     sense: ObjectiveSense = ObjectiveSense.MINIMIZE,
     cores: Int = 1,
     onAccepted: ((QuadraticIncumbentPublication) -> Unit)? = null,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    tuning: EngineTuning = EngineTuning.DEFAULT,
 ): QuadraticOptimizationExecution {
     require(cores > 0)
     val native = QuadraticNativeScope(params, concurrent = cores > 1 && engine != FiniteEngine.FIXED)
     var acceptedSource: ReconstructedPolynomialIncumbent? = null
     val publication = QuadraticPublicationObserver { accepted ->
-        request.reconstructSource(accepted.incumbent, params, native.polynomial, bnbTuning, lpEngineTuning)
+        request.reconstructSource(accepted.incumbent, params, native.polynomial, tuning)
             ?.let { point ->
                 val source = if (point === accepted.incumbent) accepted else accepted.copy(incumbent = point)
                 acceptedSource = ReconstructedPolynomialIncumbent(accepted.incumbent.sample, source)
@@ -61,13 +57,13 @@ internal fun OpenTheoryPipeline.minimize(
             }
             result = try {
                 QuadraticStrategyAdapters(request, model, objective, sense, params, native, engine, cores,
-                    publication, bnbTuning, backtrackTuning, lpEngineTuning).execute()
+                    publication, tuning).execute()
             } catch (_: CancellationException) {
                 QuadraticOptimizationResult.Unknown(null, native.reason(), sense, SolveStats.EMPTY)
             }
         }
         QuadraticOptimizationExecution(
-            request.publishSource(result, params, native.polynomial, acceptedSource, bnbTuning, lpEngineTuning),
+            request.publishSource(result, params, native.polynomial, acceptedSource, tuning),
             native.polynomialStats, native.numericalWork, native.work,
             if (result is QuadraticOptimizationResult.Unknown || result is QuadraticOptimizationResult.BestFound) {
                 native.declinedResource

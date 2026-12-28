@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.neighborhood
 
 import com.eignex.klause.backtrack.LP_WORK_PER_NODE
-import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.linear.LinearAuthorityInvocation
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCondition
@@ -13,7 +12,6 @@ import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.evidence.rationalBound
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.SparseSourceLpPolicy
@@ -27,6 +25,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheorySolveState
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.search.SearchInvocationResources
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -67,8 +66,7 @@ internal class JointLinearRepair(
     private val observeExternalIncumbents: Boolean = false,
     private val onComparison: ((JointRepairComparison) -> Unit)? = null,
     onObservation: ((JointRepairObservation) -> Unit)? = null,
-    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    private val lpTuning: LpTuning = LpTuning.DEFAULT,
+    private val tuning: EngineTuning = EngineTuning.DEFAULT,
 ) : ExactNeighborhoodCompletion, AutoCloseable {
     private class CheckedCenter(val sample: Sample, val value: BigFraction?)
 
@@ -76,7 +74,7 @@ internal class JointLinearRepair(
     private val state = OpenTheorySolveState(params)
     private val funding = SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit)
     private val budget = SourceLpBudget(maxOperations = params.sourceLpOperations,
-        onWork = state.smt::observeSourceLp, funding = funding, lpTuning = lpTuning)
+        onWork = state.smt::observeSourceLp, funding = funding, lpTuning = tuning.lp)
     private val stages = linkedMapOf<String, Long>()
     private val observation = onObservation?.let { JointRepairObservationCapture(budget, stop, it) }
     private var proposalSequence = 0L
@@ -87,7 +85,7 @@ internal class JointLinearRepair(
     private var conditionSequence = 0L
     private var importedCenter: Sample? = null
     private val effectiveGuidancePolicy: SparseSourceLpPolicy =
-        guidancePolicy ?: SparseSourceLpPolicy(quantum = lpTuning.sourceLpWorkQuantum)
+        guidancePolicy ?: SparseSourceLpPolicy(quantum = tuning.lp.sourceLpWorkQuantum)
     private val authority = LinearAuthority(budget, onLpShape = { shape ->
         if (shape.sparse) observe(shape.phase?.let { "jointRepairLpPhase_$it" } ?: "jointRepairLpNoPhase")
         if (!shape.admitted) observe("jointRepairLpDeclinedAttempts")
@@ -280,7 +278,7 @@ internal class JointLinearRepair(
             }
         }
         if (rootPoint == null) {
-            funding.grant(lpTuning.sourceLpWorkQuantum)
+            funding.grant(tuning.lp.sourceLpWorkQuantum)
             if (!rootStarted) {
                 if (!state.work.theoryCheck()) return false
                 rootStarted = true
@@ -392,9 +390,9 @@ internal class JointLinearRepair(
                 boundOrdered = boundOrdered, guidance = true, funding = funding,
                 useSourceGap = false,
                 observeExternalIncumbents = observeExternalIncumbents,
-                solveContext = { LpSolveContext.Production.copy(tuning = lpTuning.engine) },
-                bnbTuning = bnbTuning,
-                lpTuning = lpTuning)
+                solveContext = { LpSolveContext.Production.copy(tuning = tuning.lp.engine) },
+                bnbTuning = tuning.bnb,
+                lpTuning = tuning.lp)
             val freed = model.numIntVars - pinnedIntegers
             queryFreedIntegers = freed
             stages["jointRepairMaxFreedIntegers"] = maxOf(stages["jointRepairMaxFreedIntegers"] ?: 0L, freed.toLong())
