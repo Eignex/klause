@@ -185,7 +185,7 @@ private class ReconstructionVerifier(
     }
 }
 
-private fun classifyPointRejection(column: Int, structuralColumns: Int, strictEndpoint: Boolean): LpPointRejection =
+internal fun classifyPointRejection(column: Int, structuralColumns: Int, strictEndpoint: Boolean): LpPointRejection =
     if (strictEndpoint) {
         if (column < structuralColumns) {
             LpPointRejection.STRICT_COLUMN_ENDPOINT
@@ -332,9 +332,11 @@ private class ReconstructionRun(
         meter.step()
         val b = a.bounds[j]
         return when (status) {
-            VarStatus.AT_LOWER -> b.lower?.number?.value
-            VarStatus.AT_UPPER -> b.upper?.number?.value
-            VarStatus.FIXED -> if (b.fixed) b.lower?.number?.value else null
+            VarStatus.AT_LOWER -> b.lower?.takeUnless { compactPoint && it.strict }?.number?.value
+            VarStatus.AT_UPPER -> b.upper?.takeUnless { compactPoint && it.strict }?.number?.value
+            VarStatus.FIXED -> if (b.fixed) {
+                b.lower?.takeUnless { compactPoint && (it.strict || b.upper?.strict == true) }?.number?.value
+            } else null
             VarStatus.FREE -> if (b.lower == null && b.upper == null) BigFraction.ZERO else null
             VarStatus.BASIC -> null
         }

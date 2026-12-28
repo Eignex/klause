@@ -32,6 +32,17 @@ internal class LpScopedSolver(
     private val queryOwner = context.onQuery?.let { Any() }
     private var querySequence = 0L
     private val continuationCache = LpExactContinuationCache()
+    private val retainedFeasibilityBackoff = ExponentialAttemptBackoff(
+        context.tuning.retainedFeasibilityBackoffThreshold,
+        context.tuning.retainedFeasibilityBackoffInitial,
+        context.tuning.retainedFeasibilityBackoffMax,
+    )
+    private var retainedBackoffTableau: Any? = null
+    private val strictEndpointBasisBackoff = ExponentialAttemptBackoff(
+        context.tuning.strictEndpointBasisBackoffThreshold,
+        context.tuning.strictEndpointBasisBackoffInitial,
+        context.tuning.strictEndpointBasisBackoffMax,
+    )
     private val checkedResults = LpCounterResults()
     internal val refinementCache = LpRefinementCache()
     internal val pointRecoveryCache = LpRefinementCache()
@@ -335,23 +346,36 @@ internal class LpScopedSolver(
         certifyBoundConflict(state, token, context.certificationPolicy, observer, claim)?.let {
             return if (token()) null else settledWithoutFloat(it)
         }
-        val tryRetained = warm == null && pendingFloat == null && !context.numericalDeductions &&
+        val activeContinuation = continuationCache.continuation
+        if (activeContinuation !== retainedBackoffTableau) {
+            retainedBackoffTableau = activeContinuation
+            retainedFeasibilityBackoff.reset()
+        }
+        val retainedEligible = warm == null && pendingFloat == null && !context.numericalDeductions &&
             context.certificationPolicy === ProductionLpCertificationPolicy &&
             (claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION) &&
-            continuationCache.continuation?.canRebind == true
+            activeContinuation?.canRebind == true
+        val tryRetained = retainedEligible && retainedFeasibilityBackoff.shouldAttempt()
+        if (retainedEligible && !tryRetained) retainedFeasibilityBackoff.recordSkipped()
         val observation = observer?.takeIf { tryRetained && it !is LpClaimObservation }
             ?.let { LpClaimObservation(claim, it) }
         val proofObserver = observation ?: observer
         if (tryRetained) {
             val current = state
-            tryRetainedFeasibility(token, continuationLimits, fullContinuation, proofObserver, claim)?.let {
+            val attempt = tryRetainedFeasibility(token, continuationLimits, fullContinuation, proofObserver, claim)
+            val retained = attempt.result
+            if (retained != null) {
                 val marginOk = strictMarginColumn < 0 ||
-                    it.verdict == LpVerdict.INFEASIBLE ||
-                    it.exactPrimal?.getOrNull(strictMarginColumn)?.signum() == 1
+                    retained.verdict == LpVerdict.INFEASIBLE ||
+                    retained.exactPrimal?.getOrNull(strictMarginColumn)?.signum() == 1
                 if (marginOk) {
-                    observation?.finish(it)
-                    return if (token() || state !== current) null else settledWithoutFloat(it)
+                    retainedFeasibilityBackoff.recordAccepted()
+                    observation?.finish(retained)
+                    return if (token() || state !== current) null else settledWithoutFloat(retained)
                 }
+                if (!token()) retainedFeasibilityBackoff.recordDeclined()
+            } else if (attempt.attempted && !token()) {
+                retainedFeasibilityBackoff.recordDeclined()
             }
             if (token()) {
                 observation?.finish("CANCELLED")
@@ -399,6 +423,7 @@ internal class LpScopedSolver(
             boundTarget = if (escalatedMarginBound) boundTarget ?: BigFraction.ZERO else boundTarget,
             allowBoundReconstruction = allowBoundReconstruction,
             tuning = context.tuning,
+            strictEndpointBasisBackoff = strictEndpointBasisBackoff,
         )
         observation?.finish(certified, certified.certificationReused)
         if (token()) return null
@@ -475,6 +500,7 @@ internal class LpScopedSolver(
             basisLimits = context.basisLimits.fundedFor(certWork),
             boundTarget = BigFraction.ZERO,
             tuning = context.tuning,
+            strictEndpointBasisBackoff = strictEndpointBasisBackoff,
         )
         if (token()) {
             clearPartialCache()
@@ -628,13 +654,15 @@ internal class LpScopedSolver(
         }
     }
 
+    private class RetainedFeasibilityAttempt(val attempted: Boolean, val result: CertifiedLpResult?)
+
     private fun tryRetainedFeasibility(
         token: ExecutionControl,
         limits: ExactContinuationLimits,
         fullEffort: Boolean,
         observer: LpCertificationObserver?,
         claim: LpClaim,
-    ): CertifiedLpResult? {
+    ): RetainedFeasibilityAttempt {
         val current = state
         val remaining = continuationCache.remaining(limits)
         val allowance = token.admission?.quotaRemaining?.coerceAtLeast(0L) ?: Long.MAX_VALUE
@@ -642,7 +670,14 @@ internal class LpScopedSolver(
             maxWork = saturatedAdd(continuationCache.usedWork, minOf(remaining.maxWork, allowance) / 4L),
             maxAllocation = saturatedAdd(continuationCache.usedAllocation, remaining.maxAllocation / 4L),
         )
-        val continued = continueRetainedExactLp(current, continuationCache, token, offered, fullEffort) ?: return null
+        val continued = continueRetainedExactLp(
+            current,
+            continuationCache,
+            token,
+            offered,
+            fullEffort,
+            allowStrict = true,
+        ) ?: return RetainedFeasibilityAttempt(attempted = false, result = null)
         if (observer == null) {
             token.charge(continued.metrics.work)
         } else {
@@ -660,9 +695,15 @@ internal class LpScopedSolver(
             continued.metrics.elapsedNs,
             continued.metrics.work,
         ))
-        if (!accepted) return null
-        return CertifiedLpResult(null, null, witness, null, conflict, false, { null },
-            conflictSupport = continued.support.takeIf { conflict != null }, continuation = continued.metrics)
+        if (!accepted) return RetainedFeasibilityAttempt(attempted = true, result = null)
+        return RetainedFeasibilityAttempt(
+            attempted = true,
+            result = CertifiedLpResult(
+                null, null, witness, null, conflict, false, { null },
+                conflictSupport = continued.support.takeIf { conflict != null },
+                continuation = continued.metrics,
+            ),
+        )
     }
 
     fun directionalCosts(
@@ -1444,6 +1485,9 @@ internal class LpScopedSolver(
         discardFloatProgress()
         closed = true
         continuationCache.clear()
+        retainedBackoffTableau = null
+        retainedFeasibilityBackoff.reset()
+        strictEndpointBasisBackoff.reset()
         checkedResults.declineStorage()
         clearPartialCache()
         clearDirectDualCache()

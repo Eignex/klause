@@ -385,6 +385,7 @@ internal fun certifyLpResult(
     boundTarget: BigFraction? = null,
     allowBoundReconstruction: Boolean = true,
     tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    strictEndpointBasisBackoff: ExponentialAttemptBackoff? = null,
 ): CertifiedLpResult {
     require(certificationGrant == null ||
         (observer != null && (claim == LpClaim.ATTAINED_OPTIMUM || claim == LpClaim.FEASIBLE_COMPLETION)))
@@ -401,7 +402,7 @@ internal fun certifyLpResult(
             model, solver, result, cancellation, observation, policy, counterResults, continuationCache,
             continuationLimits.fundedFor(certWork, cache = continuationCache), fullContinuation, refinement,
             sparsePointRecovery, claim, pairing, effectiveLimits, basisLimits.fundedFor(certWork), certificationGrant,
-            boundTarget, allowBoundReconstruction, tuning,
+            boundTarget, allowBoundReconstruction, tuning, strictEndpointBasisBackoff,
         )
         completed = true
         if (observer !is LpClaimObservation) observation?.finish(certified, certified.certificationReused)
@@ -430,8 +431,10 @@ private fun certifyLpResultWithin(
     boundTarget: BigFraction?,
     allowBoundReconstruction: Boolean = true,
     tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    strictEndpointBasisBackoff: ExponentialAttemptBackoff? = null,
 ): CertifiedLpResult {
     val meteredProofs = certificationGrant != null
+    val feasibleOnly = claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION
     val continueFeasibility = !meteredProofs || claim == LpClaim.FEASIBLE_COMPLETION
     var capturedTarget: LpContinuationTarget? = null
     var settledTarget = false
@@ -521,6 +524,7 @@ private fun certifyLpResultWithin(
                 continuationGrant(),
                 fullEffort = fullContinuation,
                 targetMetrics = continuationTarget().metrics,
+                allowStrict = feasibleOnly,
             )
             pairing?.observe(continued, LpContinuationSite.EARLY, result != null)
             reportContinuation(continued.metrics)
@@ -589,6 +593,7 @@ private fun certifyLpResultWithin(
     var chargedElapsed = Duration.ZERO
     fun directElapsed(): Duration =
         (certificationStarted?.elapsedNow() ?: Duration.ZERO) - (pointRecovery?.elapsed ?: Duration.ZERO)
+    var skipStrictBasisCheck = false
     fun refine() {
         if (refinement == null || state == null || stopped()) return
         if (result == null && continueFeasibility) {
@@ -617,6 +622,7 @@ private fun certifyLpResultWithin(
             claim = claim,
             grant = remainingGrant(),
             tuning = tuning,
+            skipStrictBasisCheck = skipStrictBasisCheck,
         )
         refined = recovered
         refinementMetrics = refinementMetrics?.plus(recovered.metrics) ?: recovered.metrics
@@ -731,13 +737,21 @@ private fun certifyLpResultWithin(
         numericalWitness = point
         witness = policy.acceptNullable(LpCertifier.EXACT_POINT, point)
     }
+    val strictBasisBackoff = strictEndpointBasisBackoff?.takeIf {
+        feasibleOnly && result != null && policy === ProductionLpCertificationPolicy
+    }
+    if (strictBasisBackoff != null && reconstruction?.pointRejection?.isStrictEndpoint == true &&
+        !strictBasisBackoff.shouldAttempt()
+    ) {
+        skipStrictBasisCheck = true
+    }
     if (result != null && claim.needsMore(numericalBound, numericalWitness) &&
         !stopped()
     ) {
         refine()
     }
     val sourceBasisUnchecked = refined == null || (!refined.sourceBasisChecked && refined.sourceSingularBasis == null)
-    if (result != null && sourceBasisUnchecked &&
+    if (result != null && sourceBasisUnchecked && conflict == null && !withheldConflict && !skipStrictBasisCheck &&
         claim.needsMore(bound, witness) && !stopped()
     ) {
         val checked = verifyExactBasis(
@@ -746,7 +760,7 @@ private fun certifyLpResultWithin(
             cache = solver.exactBasisCache ?: ExactBasisCache(),
             cancellation = cancellation,
             observer = observer,
-            primalOnly = claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION,
+            primalOnly = feasibleOnly,
             limits = basisGrant(),
         )
         exactBasis = checked
@@ -762,7 +776,18 @@ private fun certifyLpResultWithin(
         val stronger = policy.acceptNullable(LpCertifier.RATIONAL, basisBound)
         if (stronger != null && (bound == null || stronger.value > requireNotNull(bound).value)) bound = stronger
     }
-    if (!meteredProofs && result != null && witness == null && !pointAttempted && !withheldWitness && !stopped()) {
+    if (strictBasisBackoff != null && !stopped()) {
+        val basisWitness = (refined?.witnessUsesBasis == true && refined.witness != null) || exactBasis?.witness != null
+        val basisRejection = exactBasis?.pointRejection ?: refined?.sourceBasisPointRejection
+        when {
+            skipStrictBasisCheck -> strictBasisBackoff.recordSkipped()
+            basisWitness -> strictBasisBackoff.recordAccepted()
+            basisRejection?.isStrictEndpoint == true -> strictBasisBackoff.recordDeclined()
+        }
+    }
+    if (!meteredProofs && result != null && witness == null && !pointAttempted && !withheldWitness &&
+        conflict == null && !withheldConflict && !stopped()
+    ) {
         val point = exactPointWitness(model, result.primal, observer, tuning = tuning)
         numericalWitness = point ?: numericalWitness
         witness = policy.acceptNullable(LpCertifier.EXACT_POINT, point)
@@ -852,6 +877,7 @@ private fun certifyLpResultWithin(
             continuationGrant(),
             fullEffort = fullContinuation,
             targetMetrics = continuationTarget().metrics,
+            allowStrict = feasibleOnly,
         )
         pairing?.observe(continued, LpContinuationSite.LATE, result != null)
         reportContinuation(continued.metrics)
