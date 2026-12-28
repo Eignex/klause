@@ -11,7 +11,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
-import com.eignex.util.numbers.BigFraction
 
 internal fun LinearSourceExtension.Logical.auxiliaryBooleans(): Int = nodes.sumOf { node ->
     when (node) {
@@ -49,9 +48,7 @@ internal fun LinearSourceExtension.Logical.lower(
                 val affine = node.difference
                 if (stop.stoppedAfter(affine.terms.size.toLong())) return false
                 val references = affine.terms.map { columns[it.column] }.toIntArray()
-                val coefficients = affine.terms.map {
-                    BigFraction.of(it.coefficient.numerator, it.coefficient.denominator)
-                }
+                val coefficients = affine.terms.map { it.coefficient.fraction() }
                 fun reify(op: LinearOp, strict: Boolean): Int {
                     val boolean = nextBoolean()
                     val lit = Lit.make(boolean, true)
@@ -77,7 +74,7 @@ internal fun LinearSourceExtension.Logical.lower(
                 val operands = node.operands.map { operand ->
                     if (stop.stoppedAfter(operand.terms.size.toLong() + 1L)) return false
                     AllDifferent.Operand(operand.terms.map { columns[it.column] }.toIntArray(),
-                        operand.terms.map { BigFraction.of(it.coefficient.numerator, it.coefficient.denominator) },
+                        operand.terms.map { it.coefficient.fraction() },
                         operand.constant)
                 }
                 val boolean = nextBoolean()

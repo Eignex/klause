@@ -75,8 +75,8 @@ internal fun capturedSourceSlack(
     rowExponent: Int = 0,
 ): BigFraction {
     if (policy == null || policy.isExact) return BigFraction.ZERO
-    val absolute = absoluteRowSlack(BigFraction.of(policy.absolute.numerator, policy.absolute.denominator), rowExponent)
-    val relative = BigFraction.of(policy.relative.numerator, policy.relative.denominator)
+    val absolute = absoluteRowSlack(policy.absolute.fraction(), rowExponent)
+    val relative = policy.relative.fraction()
     val boundMagnitude = bound.magnitude()
     val scale = if (boundMagnitude > magnitude) boundMagnitude else magnitude
     val scaled = relative * scale
@@ -95,8 +95,8 @@ internal fun withinOptimalityGap(
     val difference = (value - optimum).magnitude()
     if (difference.isZero) return true
     if (policy == null || policy.isExact) return false
-    val absolute = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator)
-    val relative = BigFraction.of(policy.relative.numerator, policy.relative.denominator)
+    val absolute = policy.absolute.fraction()
+    val relative = policy.relative.fraction()
     return difference <= absolute || difference <= relative * scale.magnitude()
 }
 
