@@ -11,7 +11,11 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.mirrored
+import com.eignex.klause.lowering.LinRelation
+import com.eignex.klause.lowering.columns
 import com.eignex.klause.lowering.constRelationHolds
+import com.eignex.klause.lowering.linearDomain
 import com.eignex.klause.lowering.postContradiction
 import com.eignex.klause.lowering.reifyExactRealLinear
 import com.eignex.klause.lowering.reifyRealLinear
@@ -44,8 +48,6 @@ import com.eignex.klause.model.IntColumn
 import com.eignex.klause.model.IntCompare
 import com.eignex.klause.model.IntExpr
 import com.eignex.klause.model.IntLit
-import com.eignex.klause.model.IntScale
-import com.eignex.klause.model.IntSum
 import com.eignex.klause.model.InverseChannel
 import com.eignex.klause.model.LexExpr
 import com.eignex.klause.model.MddExpr
@@ -73,10 +75,7 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntIntMap
-import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
@@ -233,7 +232,7 @@ internal fun Lowering.assertTable(t: TableConstraint) {
         return
     }
     // Keep the comparison decomposition when any term reads an open integer (Table/ConflictTable have no
-    // enforcing theory encoder) or is an affine expression whose materialized bounds exceed 32-bit Int.
+    // enforcing theory encoder) or is an affine expression whose bounds leave 64 bits.
     for (k in 0 until varPos.size) {
         if (!canMaterializeFiniteIntTerm(lifted[varPos[k]])) {
             assertExpr(expandTableLifted(lifted, t.tuples, t.negative))
@@ -305,87 +304,9 @@ private fun expandTableLifted(lifted: List<IntExpr>, rawTuples: List<List<Int>>,
     }
 }
 
-private val INT_MIN_BIG = bigIntOf(Int.MIN_VALUE.toLong())
-private val INT_MAX_BIG = bigIntOf(Int.MAX_VALUE.toLong())
-
 internal fun Lowering.canMaterializeFiniteIntTerm(expr: IntExpr): Boolean {
-    if (expr is IntColumn) return !problemBuilder.isOpen(expr.id)
-    if (exactAffineRange(expr) == null) return false
-    val aff = affineFormFitsInt(expr) ?: return false
-    // `materializeIntVar` negates the canonical form in 32-bit Int via `subtract(0, aff)`.
-    return aff.constant != Int.MIN_VALUE && aff.coeffs.values.all { it != Int.MIN_VALUE }
-}
-
-@Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
-private fun Lowering.exactAffineRange(expr: IntExpr): Pair<BigInt, BigInt>? = when (expr) {
-    is IntLit -> bigIntOf(expr.value.toLong()).let { it to it }
-    is IntColumn -> if (problemBuilder.isOpen(expr.id)) null else intDomains[expr.id].let {
-        bigIntOf(it.min) to bigIntOf(it.max)
-    }
-    is IntScale -> exactAffineRange(expr.child)?.let { (lo, hi) ->
-        val c = bigIntOf(expr.coeff.toLong())
-        val scaledLo = if (expr.coeff >= 0) lo * c else hi * c
-        val scaledHi = if (expr.coeff >= 0) hi * c else lo * c
-        if (scaledLo < INT_MIN_BIG || scaledHi > INT_MAX_BIG) null else scaledLo to scaledHi
-    }
-    is IntSum -> {
-        var lo = BIG_ZERO
-        var hi = BIG_ZERO
-        var valid = true
-        for (ch in expr.children) {
-            val childRange = exactAffineRange(ch)
-            if (childRange == null) {
-                valid = false
-                break
-            }
-            lo += childRange.first
-            hi += childRange.second
-        }
-        if (valid && lo >= INT_MIN_BIG && hi <= INT_MAX_BIG) lo to hi else null
-    }
-    else -> null
-}
-
-// Mirrors `affine(expr)` without throwing so native materialization only runs when every canonical coefficient and
-// constant fits in 32-bit Int.
-@Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
-private fun affineFormFitsInt(expr: IntExpr): Affine? {
-    val intRange = Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()
-    return when (expr) {
-        is IntColumn -> Affine(mapOf(expr.id to 1), 0)
-        is IntLit -> Affine(emptyMap(), expr.value)
-        is IntScale -> {
-            val inner = affineFormFitsInt(expr.child) ?: return null
-            val c = expr.coeff.toLong()
-            val coeffs = HashMap<Int, Int>(inner.coeffs.size)
-            for ((k, v) in inner.coeffs) {
-                val p = v.toLong() * c
-                if (p !in intRange) return null
-                coeffs[k] = p.toInt()
-            }
-            val constant = inner.constant.toLong() * c
-            if (constant !in intRange) return null
-            Affine(coeffs, constant.toInt())
-        }
-        is IntSum -> {
-            val coeffs = HashMap<Int, Long>()
-            var constant = 0L
-            for (ch in expr.children) {
-                val inner = affineFormFitsInt(ch) ?: return null
-                constant += inner.constant.toLong()
-                for ((k, v) in inner.coeffs) coeffs[k] = (coeffs[k] ?: 0L) + v.toLong()
-            }
-            if (constant !in intRange) return null
-            val narrowed = HashMap<Int, Int>(coeffs.size)
-            for ((k, v) in coeffs) {
-                if (v == 0L) continue
-                if (v !in intRange) return null
-                narrowed[k] = v.toInt()
-            }
-            Affine(narrowed, constant.toInt())
-        }
-        else -> null
-    }
+    val form = affine(expr)
+    return form.columns.none(problemBuilder::isOpen) && linearDomain(form, intDomains) != null
 }
 
 internal fun Lowering.assertCardinality(children: List<BoolExpr>, min: Int, max: Int) {
@@ -640,57 +561,36 @@ internal fun Lowering.assertRegular(expr: RegularExpr) {
 }
 
 internal fun Lowering.assertIntCompare(expr: IntCompare) {
-    val (op, normBound) = normalize(expr.op, 0L)
-    val combined = subtractForComparison(affine(lift(expr.left)), affine(lift(expr.right)))
-    val coeffs = combined.coeffs
-    val bound = normBound - combined.constant
-    emitTopLevelCmp(coeffs, op, bound)
+    val (row, op) = comparisonRow(expr)
+    when (row) {
+        is LinRelation.LongRel -> when (row.vars.size) {
+            0 -> if (!constRelationHolds(op, row.bound)) factors.postContradiction(newBoolVar())
+            1 -> emitSingleVar(row.vars[0], row.coeffs[0], op, row.bound)
+            else -> emitRow(row.coeffs, row.vars, op, row.bound)
+        }
+        is LinRelation.WideRel -> when {
+            row.vars.isNotEmpty() -> factors += Linear(row.vars, row.coeffs, op, row.bound)
+            !constRelationHolds(op, row.bound) -> factors.postContradiction(newBoolVar())
+        }
+    }
 }
 
-internal fun Lowering.emitTopLevelCmp(coeffs: Map<Int, Long>, op: IntCmpOp, bound: Long) {
-    if (coeffs.isEmpty()) {
-        if (!constRelationHolds(op.toLinearOp(), bound)) {
-            factors.postContradiction(newBoolVar())
-        }
-        return
-    }
-    if (coeffs.size == 1) {
-        val (id, c) = coeffs.entries.first()
-        emitSingleVar(id, c, op, bound)
-        return
-    }
-    val (varIds, coeffArr) = coeffsToArrays(coeffs)
-    if (op == IntCmpOp.NE) {
+private fun Lowering.emitRow(coeffs: LongArray, varIds: IntArray, op: LinearOp, bound: Long) {
+    if (op == LinearOp.NE) {
         // aux ↔ Σ = bound; assert ¬aux.
         val aux = newBoolVar()
-        factors += Linear.reified(Lit.make(aux, true), coeffArr, varIds, LinearOp.EQ, bound)
+        factors += Linear.reified(Lit.make(aux, true), coeffs, varIds, LinearOp.EQ, bound)
         factors += Clause(intArrayOf(Lit.make(aux, positive = false)))
     } else {
-        factors += Linear(coeffArr, varIds, op.toLinearOp(), bound)
+        factors += Linear(coeffs, varIds, op, bound)
     }
 }
 
-internal fun Lowering.emitSingleVar(varId: Int, coeff: Long, op: IntCmpOp, bound: Long) {
+private fun Lowering.emitSingleVar(varId: Int, coeff: Long, op: LinearOp, bound: Long) {
     // For c ≠ ±1 a Linear factor avoids dividing the bound by c.
-    factors += if (coeff == -1L) {
-        Linear(longArrayOf(1L), intArrayOf(varId), op.mirrored().toLinearOp(), -bound)
+    factors += if (coeff == -1L && bound != Long.MIN_VALUE) {
+        Linear(longArrayOf(1L), intArrayOf(varId), op.mirrored(), -bound)
     } else {
-        Linear(longArrayOf(coeff), intArrayOf(varId), op.toLinearOp(), bound)
+        Linear(longArrayOf(coeff), intArrayOf(varId), op, bound)
     }
-}
-
-// `-x op b ⟺ x mirrored(op) -b`.
-internal fun IntCmpOp.mirrored(): IntCmpOp = when (this) {
-    IntCmpOp.LE -> IntCmpOp.GE
-    IntCmpOp.GE -> IntCmpOp.LE
-    IntCmpOp.EQ, IntCmpOp.NE -> this
-    IntCmpOp.LT, IntCmpOp.GT -> error("normalized away")
-}
-
-internal fun IntCmpOp.toLinearOp(): LinearOp = when (this) {
-    IntCmpOp.LE -> LinearOp.LE
-    IntCmpOp.GE -> LinearOp.GE
-    IntCmpOp.EQ -> LinearOp.EQ
-    IntCmpOp.NE -> LinearOp.NE
-    IntCmpOp.LT, IntCmpOp.GT -> error("normalized away")
 }

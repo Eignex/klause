@@ -39,6 +39,7 @@ import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.schema.abs
 import com.eignex.klause.schema.div
 import com.eignex.klause.schema.eq
+import com.eignex.klause.schema.gt
 import com.eignex.klause.schema.iff
 import com.eignex.klause.schema.le
 import com.eignex.klause.schema.ne
@@ -55,7 +56,6 @@ import com.eignex.skema.SchemaDef
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -98,13 +98,12 @@ class CompilerLiftTest {
     }
 
     @Test
-    fun `materialization should retain checked schema negation limits`() {
-        for (expression in listOf(IntLit(Int.MIN_VALUE), IntScale(Int.MIN_VALUE, IntRef("x")))) {
-            val lowering = Lowering(ProblemSettings(), schemaSemantics.resolve())
-            lowering.bindIntName("x", lowering.newIntVar(IntDomain(0, 0)))
+    fun `materialization should keep a constant at the signed 32 bit limit`() {
+        val lowering = Lowering(ProblemSettings(), schemaSemantics.resolve())
 
-            assertFailsWith<IllegalArgumentException> { lowering.materializeIntVar(lowering.lift(expression)) }
-        }
+        val result = lowering.materializeIntVar(IntLit(Int.MIN_VALUE))
+
+        assertEquals(IntDomain(Int.MIN_VALUE.toLong(), Int.MIN_VALUE.toLong()), lowering.intDomains[result])
     }
 
     @Test
@@ -146,13 +145,17 @@ class CompilerLiftTest {
     }
 
     @Test
-    fun `mul product domain overflow should fail at compile time`() {
+    fun `a product beyond 32 bits should keep its exact value`() {
         class S : VariableSchema() {
-            val x by intVar(min = 0, max = 100_000)
-            val y by intVar(min = 0, max = 100_000)
-            val cap by constraint { (x * y) le 1 }
+            val x by intVar(min = 99_999, max = 100_000)
+            val y by intVar(min = 99_999, max = 100_000)
+            val floor by constraint { (2 * (x * y)) gt 1_999_999_999 }
         }
-        assertFails { S().compile() }
+        val compiled = S().compile()
+
+        val product = compiled.problem.factors.filterIsInstance<Product>().single().result
+
+        assertEquals(IntDomain(99_999L * 99_999L, 100_000L * 100_000L), compiled.problem.intDomainOrNull(product))
     }
 
     @Test
@@ -183,7 +186,7 @@ class CompilerLiftTest {
         }
         val sum = IntSum(listOf(IntRef("x"), IntRef("y"), IntRef("z")))
 
-        val domain = lowering.domainOf(lowering.lift(sum))
+        val domain = lowering.domainOf(affine(lowering.lift(sum)))
 
         assertEquals(IntDomain(1, 1), domain)
     }

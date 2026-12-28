@@ -15,12 +15,15 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.ceilingOrNull
+import com.eignex.klause.ir.mirrored
 import com.eignex.klause.lowering.CnfLowering
 import com.eignex.klause.lowering.ImpliedFactors
+import com.eignex.klause.lowering.LinRelation
 import com.eignex.klause.lowering.ProblemBuilder
 import com.eignex.klause.lowering.SetLayout
 import com.eignex.klause.lowering.channelBoolTo01
 import com.eignex.klause.lowering.constRelationHolds
+import com.eignex.klause.lowering.reifyLinear
 import com.eignex.klause.lowering.reifyRealLinear
 import com.eignex.klause.lowering.tseitinAnd
 import com.eignex.klause.lowering.tseitinIff
@@ -52,7 +55,6 @@ import com.eignex.klause.model.GccExprOpt
 import com.eignex.klause.model.Iff
 import com.eignex.klause.model.Implies
 import com.eignex.klause.model.IncreasingExpr
-import com.eignex.klause.model.IntCmpOp
 import com.eignex.klause.model.IntCompare
 import com.eignex.klause.model.IntDomainSpec
 import com.eignex.klause.model.IntExpr
@@ -343,38 +345,33 @@ internal class Lowering(
     }
 
     fun reifyIntCompare(expr: IntCompare): Int {
-        val (op, normBound) = normalize(expr.op, 0L)
-        val combined = subtractForComparison(affine(lift(expr.left)), affine(lift(expr.right)))
-        val coeffs = combined.coeffs
-        val bound = normBound - combined.constant
-        if (coeffs.isEmpty()) return if (constRelationHolds(op.toLinearOp(), bound)) trueLit() else falseLit()
-        if (coeffs.size == 1) {
-            val (id, c) = coeffs.entries.first()
-            return reifySingleVar(id, c, op, bound)
+        val (row, op) = comparisonRow(expr)
+        return when (row) {
+            is LinRelation.WideRel -> reifyLinear(row.coeffs, row.vars, op, row.bound)
+            is LinRelation.LongRel -> when (row.vars.size) {
+                0 -> if (constRelationHolds(op, row.bound)) trueLit() else falseLit()
+                1 -> reifySingleVar(row.vars[0], row.coeffs[0], op, row.bound)
+                else -> reifyRow(row.coeffs, row.vars, op, row.bound)
+            }
         }
-        val (varIds, coeffArr) = coeffsToArrays(coeffs)
-        return reifyRow(coeffArr, varIds, op, bound)
     }
 
     // A disequality is the negation of the reified equality.
-    private fun reifyRow(coeffs: LongArray, varIds: IntArray, op: IntCmpOp, bound: Long): Int {
+    private fun reifyRow(coeffs: LongArray, varIds: IntArray, op: LinearOp, bound: Long): Int {
         val aux = newBoolVar()
-        val negated = op == IntCmpOp.NE
-        val rowOp = if (negated) LinearOp.EQ else op.toLinearOp()
-        factors += Linear.reified(Lit.make(aux, true), coeffs, varIds, rowOp, bound)
+        val negated = op == LinearOp.NE
+        factors += Linear.reified(Lit.make(aux, true), coeffs, varIds, if (negated) LinearOp.EQ else op, bound)
         return Lit.make(aux, positive = !negated)
     }
 
-    internal fun reifySingleVar(varId: Int, coeff: Long, op: IntCmpOp, bound: Long): Int {
+    internal fun reifySingleVar(varId: Int, coeff: Long, op: LinearOp, bound: Long): Int {
         // Normalize so the var has unit coefficient when possible; else fall back to a reified Linear.
-        val (effectiveOp, effectiveBound) = when (coeff) {
-            1L -> op to bound
-            -1L -> op.mirrored() to -bound
-            else -> return reifyRow(longArrayOf(coeff), intArrayOf(varId), op, bound)
-        }
+        val negated = coeff == -1L && bound != Long.MIN_VALUE
+        if (coeff != 1L && !negated) return reifyRow(longArrayOf(coeff), intArrayOf(varId), op, bound)
         val aux = newBoolVar()
         factors += Linear.reified(
-            Lit.make(aux, true), longArrayOf(1L), intArrayOf(varId), effectiveOp.toLinearOp(), effectiveBound,
+            Lit.make(aux, true), longArrayOf(1L), intArrayOf(varId),
+            if (negated) op.mirrored() else op, if (negated) -bound else bound,
         )
         return Lit.make(aux, positive = true)
     }
@@ -390,16 +387,7 @@ internal class Lowering(
         else -> Not(expr)
     }
 
-    fun normalize(op: IntCmpOp, bound: Long): Pair<IntCmpOp, Long> = when (op) {
-        IntCmpOp.LT -> IntCmpOp.LE to (bound - 1L)
-        IntCmpOp.GT -> IntCmpOp.GE to (bound + 1L)
-        else -> op to bound
-    }
-
     fun intVarOf(name: String): Int = intVarIdByName[name] ?: error("Unknown int/float variable '$name'")
-
-    fun describeInt(id: Int): String =
-        intVarIdByName.entries.firstOrNull { it.value == id }?.key ?: "auxiliary integer"
 
     internal fun nominalLabelId(label: String): Int =
         nominalSetLabelIds.getOrPut(label) { nominalSetLabelIds.size }

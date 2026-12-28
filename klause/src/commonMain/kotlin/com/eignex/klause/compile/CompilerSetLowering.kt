@@ -356,11 +356,11 @@ private fun Lowering.reifySetInLiteral(elem: IntExpr, set: SetLiteral): Int {
         }
         val runLit = when {
             dom.min >= lo && dom.max <= hi -> return trueLit()
-            lo == hi -> reifySingleVar(x, 1, IntCmpOp.EQ, lo)
-            dom.min >= lo -> reifySingleVar(x, 1, IntCmpOp.LE, hi)
-            dom.max <= hi -> reifySingleVar(x, 1, IntCmpOp.GE, lo)
+            lo == hi -> reifySingleVar(x, 1, LinearOp.EQ, lo)
+            dom.min >= lo -> reifySingleVar(x, 1, LinearOp.LE, hi)
+            dom.max <= hi -> reifySingleVar(x, 1, LinearOp.GE, lo)
             else -> tseitinAnd(
-                listOf(reifySingleVar(x, 1, IntCmpOp.GE, lo), reifySingleVar(x, 1, IntCmpOp.LE, hi)),
+                listOf(reifySingleVar(x, 1, LinearOp.GE, lo), reifySingleVar(x, 1, LinearOp.LE, hi)),
             )
         }
         runLits.add(runLit)
@@ -401,7 +401,7 @@ internal fun Lowering.reifySetIn(expr: SetIn): Int {
         val v = liveValues[0]
         val indLit = Lit.make(liveBoolIds[0], positive = true)
         if (dom.min == v && dom.max == v) return indLit
-        return tseitinAnd(listOf(reifySingleVar(x, 1, IntCmpOp.EQ, v), indLit))
+        return tseitinAnd(listOf(reifySingleVar(x, 1, LinearOp.EQ, v), indLit))
     }
     val first = liveValues[0]
     val last = liveValues[k - 1]
@@ -417,7 +417,7 @@ internal fun Lowering.reifySetIn(expr: SetIn): Int {
     val branchLits = List(k) { i ->
         tseitinAnd(
             listOf(
-                reifySingleVar(x, 1, IntCmpOp.EQ, liveValues[i]),
+                reifySingleVar(x, 1, LinearOp.EQ, liveValues[i]),
                 Lit.make(liveBoolIds[i], positive = true),
             ),
         )
