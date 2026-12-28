@@ -216,11 +216,13 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
     }
 
     private fun qualifiedConstant(selected: SExpr) {
-        val binding = identifierName(selected)?.let(::visible)
-        val macro = binding?.macro
+        if (selected !is SExpr.Atom) return schedule(selected)
+        val name = polynomialSymbol(selected.text)
+        val bound = lookup(name)
+        if (bound != null) return push(bound)
+        val macro = visible(name)?.macro
         if (macro != null) return callNullary(macro)
-        push(binding?.value ?: if (selected is SExpr.Atom) atom(polynomialSymbol(selected.text))
-        else literalTerm(selected))
+        push(atom(name))
     }
 
     private fun applyOperator(head: SExpr, arguments: List<SExpr>) {

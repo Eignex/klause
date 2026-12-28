@@ -628,6 +628,27 @@ class SmtGroundDatatypesTest {
         assertEquals(SmtValue.BitVector("00000001"), fValue.entries.single().second)
     }
 
+    @Test
+    fun `qualified identifier inside let shadows datatype macro and constructor`() {
+        assertSolves<OpenTheoryResult.Sat>(
+            """
+            (declare-datatype Tag ((a) (b)))
+            (define-fun c () Int 7)
+            (assert (let ((c 5)) (= (as c Int) 5)))
+            (assert (let ((a 5)) (= (as a Int) 5)))
+            """.trimIndent(),
+            unseeded,
+        )
+        assertSolves<OpenTheoryResult.Unsat>(
+            """
+            (declare-datatype Tag ((a) (b)))
+            (define-fun c () Int 7)
+            (assert (let ((c 5)) (= (as c Int) 7)))
+            """.trimIndent(),
+            unseeded,
+        )
+    }
+
     private fun <T> retained(parsed: SmtLibProblem, assignment: OpenTheoryAssignment,
         action: (SmtModelValues) -> T): T = withSmtModelValues(parsed, assignment::boolValue, assignment::intValue,
         { assignment.smtRealValue(it, ExecutionControl.Never) }, ExecutionControl.Never,

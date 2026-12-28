@@ -204,4 +204,54 @@ class SmtLibScopeTest {
             admitSmt("(set-logic QF_UF) (declare-const and Bool) (assert and)")
         }
     }
+
+    @Test
+    fun `qualified identifier inside let shadows declared constant in both sat and unsat directions`() {
+        val satScript = """
+            (set-logic QF_LIA)
+            (declare-const c Int)
+            (assert (let ((c 5)) (= (as c Int) 5)))
+            (assert (= c 7))
+            (check-sat)
+        """.trimIndent()
+        val unsatScript = """
+            (set-logic QF_LIA)
+            (declare-const c Int)
+            (assert (let ((c 5)) (= (as c Int) 7)))
+            (assert (= c 7))
+            (check-sat)
+        """.trimIndent()
+
+        val satProblem = admitSmt(satScript)
+        val satResult = assertIs<OpenTheoryResult.Sat>(satProblem.solveSource())
+        assertEquals("7", satResult.assignment.intValue(satProblem.intVarNames.getValue("c")))
+        assertIs<OpenTheoryResult.Unsat>(admitSmt(unsatScript).solveSource())
+
+        val satReplies = ArrayList<String>()
+        SmtLibSession.forIncremental(
+            fallbackSolve = { error("unexpected fallback") },
+            respond = satReplies::add,
+        ).use { it.execute(SExprReader(satScript)) }
+        val unsatReplies = ArrayList<String>()
+        SmtLibSession.forIncremental(
+            fallbackSolve = { error("unexpected fallback") },
+            respond = unsatReplies::add,
+        ).use { it.execute(SExprReader(unsatScript)) }
+
+        assertEquals(listOf("sat"), satReplies)
+        assertEquals(listOf("unsat"), unsatReplies)
+    }
+
+    @Test
+    fun `qualified identifier resolves unbound let binding and rejects mismatched local sort`() {
+        val localOnly = admitSmt("(set-logic QF_LIA) (assert (let ((c 5)) (= (as c Int) 5)))")
+        assertIs<OpenTheoryResult.Sat>(localOnly.solveSource())
+
+        assertFailsWith<UnsupportedSmtException> {
+            admitSmt("(set-logic QF_LIA) (declare-const c Int) (assert (let ((c true)) (= (as c Int) 5)))")
+        }
+        assertFailsWith<UnsupportedSmtException> {
+            admitSmt("(set-logic QF_LIA) (assert (let ((|1| 5)) (= (as 1 Int) 5)))")
+        }
+    }
 }

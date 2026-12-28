@@ -108,8 +108,14 @@ private class SmtArithmeticReducer(private val input: SmtReduction, cancellation
     private fun term(node: SExpr.Atom, value: SExpr): Term = Term(value, atomIds.getOrPut(node.text) { nextNode++ })
 
     override fun application(node: SExpr.SList) {
-        if ((unqualified(node.items.first()) as? SExpr.Atom)?.text == "ite") conditional(node)
-        else withOperands(node.items.drop(1)) { push(combine(node, it)) }
+        val first = node.items.first()
+        if ((first as? SExpr.Atom)?.text == "as" && node.items.size == 3) {
+            schedule(node.items[1])
+        } else if ((unqualified(first) as? SExpr.Atom)?.text == "ite") {
+            conditional(node)
+        } else {
+            withOperands(node.items.drop(1)) { push(combine(node, it)) }
+        }
     }
 
     private fun conditional(node: SExpr.SList) = withOperands(listOf(node.items[1])) { (condition) ->

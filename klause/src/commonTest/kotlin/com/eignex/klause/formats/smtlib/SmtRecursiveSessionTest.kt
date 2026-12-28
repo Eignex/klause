@@ -181,6 +181,29 @@ class SmtRecursiveSessionTest {
         assertEquals("sat", result.status)
     }
 
+    @Test
+    fun `recursive substitution resolves qualified parameters and let bindings`() {
+        val satSource = """
+            (declare-const c Int)
+            (define-fun-rec sum ((x Int)) Int (ite (<= x 0) 0 (+ (as x Int) (sum (- x 1)))))
+            (assert (= (sum 3) 6))
+            (assert (let ((c 5)) (= (as c Int) 5)))
+            (assert (= c 7))
+            (check-sat)
+        """.trimIndent()
+        val unsatSource = """
+            (declare-const c Int)
+            (define-fun-rec sum ((x Int)) Int (ite (<= x 0) 0 (+ (as x Int) (sum (- x 1)))))
+            (assert (= (sum 3) 6))
+            (assert (let ((c 5)) (= (as c Int) 7)))
+            (assert (= c 7))
+            (check-sat)
+        """.trimIndent()
+
+        assertEquals("sat", solveSmtRecursiveSession(satSource, ::solve).status)
+        assertEquals("unsat", solveSmtRecursiveSession(unsatSource, ::solve).status)
+    }
+
     // Stands in for a solve that needs [required] nodes, or never ends on its own.
     private fun SmtSessionSnapshot.spendShare(required: Long = Long.MAX_VALUE): SmtSessionResult? {
         val budget = requireNotNull(nodeBudget(null))

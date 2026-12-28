@@ -360,4 +360,15 @@ class SmtFixedModelTest {
         assertTrue(rendered.length < 1_000)
         assertEquals("true", model.evaluate(equality))
     }
+
+    @Test
+    fun `qualified identifier evaluates local let binding over declared constant and definition`() {
+        val declParsed = SmtLib.parse("(declare-const c Int) (assert (= c 7))")
+        val declModel = declParsed.reconstructSessionModel(Sample(booleanArrayOf(), longArrayOf(7L)))
+        val defParsed = SmtLib.parse("(define-fun c () Int 7)")
+        val defModel = defParsed.reconstructSessionModel(Sample(booleanArrayOf(), longArrayOf()))
+
+        assertEquals("5", declModel.evaluate(SExprReader("(let ((c 5)) (as c Int))").readAll().single()))
+        assertEquals("5", defModel.evaluate(SExprReader("(let ((c 5)) (as c Int))").readAll().single()))
+    }
 }
