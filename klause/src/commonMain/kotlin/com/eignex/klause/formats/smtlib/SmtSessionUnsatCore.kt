@@ -42,7 +42,7 @@ internal fun topLevelAssertionName(term: SExpr): String? {
 internal fun containsPartialLog(expression: SExpr): Boolean {
     listOf(expression).forEachNode({}) {
         val head = (it as? SExpr.SList)?.items?.firstOrNull() as? SExpr.Atom
-        if (head?.text?.let(::smtSessionSymbol) == "log") return true
+        if (head?.text?.let(::smtSymbol) == "log") return true
     }
     return false
 }

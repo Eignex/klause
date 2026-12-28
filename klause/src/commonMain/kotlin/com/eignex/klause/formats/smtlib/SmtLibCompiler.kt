@@ -232,7 +232,7 @@ internal object Compiler {
         }
 
         internal fun hasDeclarationSemantics(name: String): Boolean =
-            semanticDeclarations == null || polynomialSymbol(name) in semanticDeclarations
+            semanticDeclarations == null || smtSymbol(name) in semanticDeclarations
 
         private fun requireFreshName(name: String) {
             if (name in boolNames || name in intNames || name in realNames || name in macros) {

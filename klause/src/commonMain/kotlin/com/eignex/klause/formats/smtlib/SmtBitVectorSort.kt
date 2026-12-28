@@ -3,7 +3,7 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 
 internal fun smtBitVectorBuiltinSort(head: SExpr, arguments: List<SmtSort>): SmtSort? = when (head) {
-    is SExpr.Atom -> smtBitVectorOperatorSort(polynomialSymbol(head.text), arguments)
+    is SExpr.Atom -> smtBitVectorOperatorSort(smtSymbol(head.text), arguments)
     is SExpr.SList -> smtIndexedBitVectorSort(head, arguments)
 }
 
@@ -44,7 +44,7 @@ internal fun smtBitVectorOperatorSort(operator: String, arguments: List<SmtSort>
 
 internal fun smtIndexedBitVectorSort(indexed: SExpr.SList, arguments: List<SmtSort>): SmtSort? {
     if (indexed.headText != "_") return null
-    val operator = (indexed.items.getOrNull(1) as? SExpr.Atom)?.text?.let(::polynomialSymbol) ?: return null
+    val operator = (indexed.items.getOrNull(1) as? SExpr.Atom)?.text?.let(::smtSymbol) ?: return null
     val indices = indexed.items.drop(2).map {
         val text = (it as? SExpr.Atom)?.text ?: return null
         if (text.isEmpty() || text.any { digit -> digit !in '0'..'9' }) return null

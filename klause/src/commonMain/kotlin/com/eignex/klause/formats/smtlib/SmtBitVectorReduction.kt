@@ -27,9 +27,9 @@ internal fun reduceSmtBitVectors(commands: List<SExpr>, cancellation: ExecutionC
 internal fun lowerSmtBitVectors(source: SmtReduction, cancellation: ExecutionControl): SmtReduction {
     val lowered = reduceSmtBitVectors(source.commands, cancellation)
     val recipes = lowered.bitNames.mapValues { SmtReconstruction.Bits(it.value) }
-        .mapKeys { polynomialSymbol(it.key) }
+        .mapKeys { smtSymbol(it.key) }
     val bindings = source.bindings.map { binding ->
-        val recipe = recipes[polynomialSymbol(binding.key)]
+        val recipe = recipes[smtSymbol(binding.key)]
         if (recipe == null) binding else binding.copy(reconstruction = recipe)
     }
     val bvChecks = if (lowered.checks.isEmpty()) emptyList() else listOf(
@@ -185,7 +185,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
         source.forEachNode({ cancellation.polynomialSourceCheckpoint(1) }) { expression ->
             when (expression) {
                 is SExpr.Atom -> {
-                    val symbol = polynomialSymbol(expression.text)
+                    val symbol = smtSymbol(expression.text)
                     if (symbol.startsWith(BV_PREFIX)) reserved.add(symbol)
                     if (symbol == "log") hasLog = true
                     if (expression.text == "let") hasLet = true
@@ -193,7 +193,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
                         expression.text.startsWith("#x")) active = true
                 }
                 is SExpr.SList -> if (head(expression) == "_" && (expression.items.getOrNull(1) as? SExpr.Atom)
-                        ?.text?.let(::polynomialSymbol)?.startsWith("bv") == true) active = true
+                        ?.text?.let(::smtSymbol)?.startsWith("bv") == true) active = true
             }
         }
         if (!active) return SmtBitVectorReduction(source, emptyMap())
@@ -212,13 +212,13 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
                 "minimize", "maximize" -> {
                     if (command.items.size != 2) smtUnsupported("malformed SMT expression command")
                     val value = evaluate(command.items[1])
-                    output.add(form(head(command)!!, scalar(value)))
+                    output.add(smtForm(head(command)!!, scalar(value)))
                 }
                 "check-sat-assuming" -> {
                     val assumptions = command.items.getOrNull(1) as? SExpr.SList
                         ?: smtUnsupported("malformed check-sat-assuming")
                     val reduced = assumptions.items.map { scalar(evaluate(it)) }
-                    output.add(form("check-sat-assuming", SExpr.SList(reduced)))
+                    output.add(smtForm("check-sat-assuming", SExpr.SList(reduced)))
                 }
                 else -> output.add(command)
             }
@@ -264,7 +264,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
                         if (premiseGuards.isEmpty()) {
                             output.add(form1(atomAssert, eq))
                         } else {
-                            output.add(form1(atomAssert, form("=>", *(premiseGuards + eq).toTypedArray())))
+                            output.add(form1(atomAssert, smtForm("=>", *(premiseGuards + eq).toTypedArray())))
                         }
                         return
                     }
@@ -298,7 +298,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
 
     private fun declaration(command: SExpr.SList, function: Boolean) {
         val name = symbol(command.items.getOrNull(1))
-        val key = polynomialSymbol(name)
+        val key = smtSymbol(name)
         if (key in bindings) smtUnsupported("duplicate declaration '$name'")
         val sortNode = command.items.getOrNull(if (function) 3 else 2) ?: smtUnsupported("missing declaration sort")
         if (function) {
@@ -329,14 +329,14 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
     }
 
     private fun definition(command: SExpr.SList, constant: Boolean) {
-        val name = polynomialSymbol(symbol(command.items.getOrNull(1)))
+        val name = smtSymbol(symbol(command.items.getOrNull(1)))
         if (name in bindings) smtUnsupported("duplicate definition '$name'")
         val parameters = if (constant) emptyList() else {
             val parameters = command.items.getOrNull(2) as? SExpr.SList ?: smtUnsupported("missing parameters")
             parameters.items.map { parameter ->
                 val pair = parameter as? SExpr.SList ?: smtUnsupported("malformed parameter")
                 if (pair.items.size != 2) smtUnsupported("malformed parameter")
-                polynomialSymbol(symbol(pair.items[0])) to type(pair.items[1])
+                smtSymbol(symbol(pair.items[0])) to type(pair.items[1])
             }
         }
         if (parameters.map { it.first }.toSet().size != parameters.size) smtUnsupported("duplicate parameter")
@@ -413,7 +413,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
         if (!hasLog) return result
         if (head(expression) != "ite" || result !is Value.Bits) return retainDomains(result, arguments, false)
         val branches = arguments.drop(1).map { retainDomains(bool(one), listOf(it), false) }
-        return retainDomains(result, listOf(Value.Scalar(form("ite", scalar(arguments[0]),
+        return retainDomains(result, listOf(Value.Scalar(smtForm("ite", scalar(arguments[0]),
             scalar(branches[0]), scalar(branches[1])), boolType)), true)
     }
 
@@ -478,7 +478,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
             else arguments.getOrNull(1)?.type as? Type.Scalar ?: smtUnsupported("malformed ite")
             else -> if (arguments.any { it.type == realType }) realType else intType
         }
-        return Value.Scalar(form(operator, *args.toTypedArray()), resultType)
+        return Value.Scalar(smtForm(operator, *args.toTypedArray()), resultType)
     }
 
     private fun bitVectorOperation(operator: String, arguments: List<Value>): Value {
@@ -525,7 +525,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
 
     private fun indexedOperation(indexed: SExpr.SList, arguments: List<Value>): Value {
         if (head(indexed) != "_") smtUnsupported("malformed indexed operator")
-        val operator = polynomialSymbol(symbol(indexed.items.getOrNull(1)))
+        val operator = smtSymbol(symbol(indexed.items.getOrNull(1)))
         val rawIndices = indexed.items.drop(2)
         arity(arguments, 1)
         if (operator == "divisible") {
@@ -548,8 +548,8 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
             repeat(indices[0]) { bits.add(fresh("Bool")) }
             val modulus = atom((BIG_ONE shl indices[0]).toString())
             val quotient = fresh("Int")
-            output.add(form("assert", form("=", scalar(argument),
-                form("+", integerValue(bits, false), form("*", modulus, quotient)))))
+            output.add(smtForm("assert", smtForm("=", scalar(argument),
+                smtForm("+", integerValue(bits, false), smtForm("*", modulus, quotient)))))
             return Value.Bits(bits).also { record(operator, indices, listOf(argument), it) }
         }
         val value = bits(arguments[0])
@@ -629,7 +629,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
 
     private fun indexedLiteral(expression: SExpr.SList): Value {
         if (expression.items.size != 3) smtUnsupported("invalid indexed bitvector literal")
-        val numeral = polynomialSymbol(symbol(expression.items[1]))
+        val numeral = smtSymbol(symbol(expression.items[1]))
         if (!numeral.startsWith("bv")) smtUnsupported("unknown indexed constant")
         val digits = numeral.drop(2)
         if (digits.isEmpty() || digits.any { it !in '0'..'9' }) smtUnsupported("invalid bitvector numeral")
@@ -646,10 +646,10 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
     }
 
     private fun type(expression: SExpr): Type = when (expression) {
-        is SExpr.Atom -> Type.Scalar(polynomialSymbol(expression.text))
+        is SExpr.Atom -> Type.Scalar(smtSymbol(expression.text))
         is SExpr.SList -> {
             if (expression.items.size != 3 || head(expression) != "_" ||
-                polynomialSymbol(symbol(expression.items[1])) != "BitVec") {
+                smtSymbol(symbol(expression.items[1])) != "BitVec") {
                 smtUnsupported("non-scalar sort must be reduced before bitvectors")
             }
             val width = index(expression.items[2])
@@ -742,7 +742,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
             val first = node.items.firstOrNull()
             if (head(node) == "log" ||
                 (first is SExpr.SList && head(first) == "as" &&
-                    (first.items.getOrNull(1) as? SExpr.Atom)?.text?.let(::polynomialSymbol) == "log")
+                    (first.items.getOrNull(1) as? SExpr.Atom)?.text?.let(::smtSymbol) == "log")
             ) return true
         }
         return false
@@ -850,7 +850,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
         (expression as? SExpr.Atom)?.text ?: smtUnsupported("expected symbol")
 
     private fun head(expression: SExpr): String? =
-        ((expression as? SExpr.SList)?.items?.firstOrNull() as? SExpr.Atom)?.text?.let(::polynomialSymbol)
+        ((expression as? SExpr.SList)?.items?.firstOrNull() as? SExpr.Atom)?.text?.let(::smtSymbol)
 
     private fun atom(text: String): SExpr.Atom = SExpr.Atom(text)
 
@@ -860,9 +860,6 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
 
     private fun form3(operator: SExpr, a: SExpr, b: SExpr, c: SExpr): SExpr.SList =
         SExpr.SList(Form4(operator, a, b, c))
-
-    private fun form(operator: String, vararg arguments: SExpr): SExpr.SList =
-        SExpr.SList(listOf(atom(operator)) + arguments)
 
     private companion object {
         const val BV_PREFIX = "@klause.bv."

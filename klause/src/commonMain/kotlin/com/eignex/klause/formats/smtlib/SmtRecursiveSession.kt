@@ -74,7 +74,7 @@ internal fun solveSmtRecursiveCommands(
         for (command in commands) {
             when (command.headText) {
                 "define-fun-rec", "define-funs-rec" -> smtRecursiveFields(command).mapTo(forms) {
-                    byName.getValue(smtSessionSymbol((it[0] as SExpr.Atom).text))
+                    byName.getValue(smtSymbol((it[0] as SExpr.Atom).text))
                 }
                 "check-sat", "get-model", "get-value" -> Unit
                 else -> forms += command
@@ -199,14 +199,14 @@ internal fun solveSmtRecursiveCommands(
     fun candidateTerms(relaxation: SmtSessionResult): List<List<SExpr>> {
         val relaxedDefinitions = relaxation.model?.let {
             (SExprReader(it.render()).readAll().single() as SExpr.SList).items.map { it as SExpr.SList }
-        }.orEmpty().associateBy { smtSessionSymbol((it.items[1] as SExpr.Atom).text) }
+        }.orEmpty().associateBy { smtSymbol((it.items[1] as SExpr.Atom).text) }
         return definitions.map { definition ->
             val relaxed = relaxedDefinitions[definition.name]
             val proposed = if (relaxed != null) {
                 val formalPairs = (relaxed.items[2] as SExpr.SList).items.map { it as SExpr.SList }
-                val formals = formalPairs.map { smtSessionSymbol((it.items[0] as SExpr.Atom).text) }
+                val formals = formalPairs.map { smtSymbol((it.items[0] as SExpr.Atom).text) }
                 val formalSorts = formalPairs.associate {
-                    smtSessionSymbol((it.items[0] as SExpr.Atom).text) to sourceScope.sourceSort(it.items[1])
+                    smtSymbol((it.items[0] as SExpr.Atom).text) to sourceScope.sourceSort(it.items[1])
                 }
                 substitute(
                     relaxed.items[4],
@@ -302,7 +302,7 @@ private fun interpretationTuples(candidates: List<List<SExpr>>): Sequence<List<S
     }
 
 private inline fun forEachSymbol(root: SExpr, cancellation: ExecutionControl, action: (String) -> Unit) =
-    listOf(root).forEachAtom({ cancellation.polynomialSourceCheckpoint(1) }) { action(smtSessionSymbol(it.text)) }
+    listOf(root).forEachAtom({ cancellation.polynomialSourceCheckpoint(1) }) { action(smtSymbol(it.text)) }
 
 // Without proven termination the source equations do not determine these functions, so the response states the
 // interpretation that was checked.
@@ -325,7 +325,7 @@ private fun interpretingDefinitions(
 ): List<SExpr> {
     val source = normalizeSmtSourceCommands(commands, SmtLibScope(cancellation), cancellation).map { it as SExpr.SList }
     val sortParameters = source.filter { it.headText == "declare-sort-parameter" }
-        .map { smtSessionSymbol((it.items[1] as SExpr.Atom).text) }.toSet()
+        .map { smtSymbol((it.items[1] as SExpr.Atom).text) }.toSet()
     val needed = names.toMutableSet()
     val definitions = ArrayDeque<SExpr>()
     for (command in source.asReversed()) {
@@ -336,7 +336,7 @@ private fun interpretingDefinitions(
                 SExpr.SList(emptyList()), command.items[2], command.items[3]))
             else -> continue
         }
-        if (smtSessionSymbol((definition.items[1] as SExpr.Atom).text) !in needed) continue
+        if (smtSymbol((definition.items[1] as SExpr.Atom).text) !in needed) continue
         var polymorphic = false
         for (part in definition.items.subList(2, 4)) {
             forEachSymbol(part, cancellation) { if (it in sortParameters) polymorphic = true }
@@ -364,8 +364,8 @@ private fun recursiveCalls(
         cancellation.polynomialSourceCheckpoint(1)
         val (term, guards) = work.removeLast()
         when (term) {
-            is SExpr.Atom -> if (smtSessionSymbol(term.text) in names) {
-                calls += RecursiveCall(smtSessionSymbol(term.text), emptyList(), guards)
+            is SExpr.Atom -> if (smtSymbol(term.text) in names) {
+                calls += RecursiveCall(smtSymbol(term.text), emptyList(), guards)
             }
             is SExpr.SList -> {
                 val head = term.headText.orEmpty()
@@ -407,7 +407,7 @@ private fun recursiveCalls(
                         val qualified = identifier as? SExpr.SList
                         val rawName = if (head == "as") (term.items[1] as? SExpr.Atom)?.text
                         else if (qualified?.headText == "as") (qualified.items[1] as? SExpr.Atom)?.text else head
-                        val name = rawName?.let(::smtSessionSymbol)
+                        val name = rawName?.let(::smtSymbol)
                         if (name != null && name in names) {
                             val arguments = if (head == "as") emptyList() else term.items.drop(1)
                             calls += RecursiveCall(name, arguments, guards)
@@ -422,28 +422,28 @@ private fun recursiveCalls(
 }
 
 private fun containsRecName(term: SExpr, names: Set<String>): Boolean {
-    listOf(term).forEachAtom({}) { if (smtSessionSymbol(it.text) in names) return true }
+    listOf(term).forEachAtom({}) { if (smtSymbol(it.text) in names) return true }
     return false
 }
 
 private data class RecursiveDefinition(val fields: List<SExpr>) {
     val rawName: SExpr.Atom get() = fields[0] as SExpr.Atom
-    val name: String get() = smtSessionSymbol(rawName.text)
+    val name: String get() = smtSymbol(rawName.text)
     val parameters: List<Pair<String, SExpr>> get() = (fields[1] as SExpr.SList).items.map {
         val pair = it as SExpr.SList
-        smtSessionSymbol((pair.items[0] as SExpr.Atom).text) to pair.items[1]
+        smtSymbol((pair.items[0] as SExpr.Atom).text) to pair.items[1]
     }
     val sort: SExpr get() = fields[2]
     val body: SExpr get() = fields[3]
     fun bind(arguments: List<SExpr>): Map<String, SExpr> = parameters.map { it.first }.zip(arguments).toMap()
     fun parameterTerm(name: String): SExpr.Atom = (fields[1] as SExpr.SList).items.first {
-        smtSessionSymbol(((it as SExpr.SList).items[0] as SExpr.Atom).text) == name
+        smtSymbol(((it as SExpr.SList).items[0] as SExpr.Atom).text) == name
     }.let { (it as SExpr.SList).items[0] as SExpr.Atom }
     fun define(candidate: SExpr): SExpr.SList =
         smtForm("define-fun", fields.take(3) + candidate)
     fun candidates(recursiveNames: Set<String>): List<SExpr> {
         val values = ArrayList<SExpr>()
-        val scalar = (sort as? SExpr.Atom)?.text?.let(::smtSessionSymbol)
+        val scalar = (sort as? SExpr.Atom)?.text?.let(::smtSymbol)
         when (scalar) {
             "Bool" -> values += listOf(SExpr.Atom("false"), SExpr.Atom("true"))
             "Int", "Real" -> values += listOf(SExpr.Atom("0"), SExpr.Atom("1"), smtForm("-", SExpr.Atom("1")))
@@ -461,7 +461,7 @@ private data class RecursiveDefinition(val fields: List<SExpr>) {
         while (work.isNotEmpty()) {
             val term = work.removeLast()
             if (term is SExpr.SList) {
-                if (smtSessionSymbol(term.headText.orEmpty()) == "ite") {
+                if (smtSymbol(term.headText.orEmpty()) == "ite") {
                     values += term.items[2]
                     values += term.items[3]
                 }
@@ -488,7 +488,7 @@ private fun substituteRecTerm(
     val values = ArrayDeque<SExpr>()
     val symbols = HashSet<String>(constructors)
     (listOf(root) + replacements.values)
-        .forEachAtom({ cancellation.polynomialSourceCheckpoint(1) }) { symbols += smtSessionSymbol(it.text) }
+        .forEachAtom({ cancellation.polynomialSourceCheckpoint(1) }) { symbols += smtSymbol(it.text) }
     var nextName = 0
     fun fresh() = SExpr.Atom(generateSequence { "klause-recursive-bound-${nextName++}" }.first(symbols::add))
     work += RecursiveSubstitutionFrame.Evaluate(root, replacements)
@@ -496,10 +496,10 @@ private fun substituteRecTerm(
         cancellation.polynomialSourceCheckpoint(1)
         when (val frame = work.removeLast()) {
             is RecursiveSubstitutionFrame.Evaluate -> when (val term = frame.term) {
-                is SExpr.Atom -> values += frame.environment[smtSessionSymbol(term.text)] ?: term
+                is SExpr.Atom -> values += frame.environment[smtSymbol(term.text)] ?: term
                 is SExpr.SList -> if (term.headText == "let") {
                     val bindings = (term.items[1] as SExpr.SList).items.map { it as SExpr.SList }
-                    val names = bindings.map { smtSessionSymbol((it.items[0] as SExpr.Atom).text) }
+                    val names = bindings.map { smtSymbol((it.items[0] as SExpr.Atom).text) }
                     work += RecursiveSubstitutionFrame.Let(names, term.items[2], frame.environment)
                     for (binding in bindings.asReversed()) {
                         work += RecursiveSubstitutionFrame.Evaluate(binding.items[1], frame.environment)
@@ -514,9 +514,9 @@ private fun substituteRecTerm(
                         val pattern = case.items[0]
                         val renamed = smtPatternVariables(pattern, scrutineeConstructors).associateWith { fresh() }
                         val newPattern = when (pattern) {
-                            is SExpr.Atom -> renamed[smtSessionSymbol(pattern.text)] ?: pattern
+                            is SExpr.Atom -> renamed[smtSymbol(pattern.text)] ?: pattern
                             is SExpr.SList -> SExpr.SList(listOf(pattern.items[0]) + pattern.items.drop(1).map {
-                                renamed.getValue(smtSessionSymbol((it as SExpr.Atom).text))
+                                renamed.getValue(smtSymbol((it as SExpr.Atom).text))
                             })
                         }
                         work += RecursiveSubstitutionFrame.Combine(2)
@@ -528,7 +528,7 @@ private fun substituteRecTerm(
                 } else if (term.headText == "as" && term.items.size == 3) {
                     val selected = term.items[1]
                     val replacement = (selected as? SExpr.Atom)?.takeIf { sourceScope.literalSort(it.text) == null }
-                        ?.let { frame.environment[smtSessionSymbol(it.text)] }
+                        ?.let { frame.environment[smtSymbol(it.text)] }
                     values += replacement ?: term
                 } else if (term.headText == "_") {
                     values += term

@@ -35,7 +35,7 @@ internal fun SmtDatatypes.cardinality(sort: SmtSort, cap: Int, cancellation: Exe
 internal fun smtUnobservedSelectorInterpretation(registry: SmtDatatypes, name: String, argumentSort: SmtSort,
     resultSort: SmtSort, values: SmtModelValues): SmtValue.Function? {
     val current = registry.snapshot(values.cancellation, values::checkpoint)
-    val operator = current.resolve(polynomialSymbol(name), listOf(argumentSort), resultSort) ?: return null
+    val operator = current.resolve(smtSymbol(name), listOf(argumentSort), resultSort) ?: return null
     if (operator.selector == null) return null
     val default = SmtDatatypeTermGenerator(current, 1, values).values(resultSort).first()
     return SmtValue.Function(listOf(argumentSort), emptyList(), default)
@@ -95,7 +95,7 @@ internal fun finishSmtGroundDatatypes(input: SmtReduction, cancellation: Executi
     val context = SmtDatatypeModelContext(state, coordinates.toList(), groups)
     val usedNames = HashSet<String>()
     (input.commands + input.original?.commands.orEmpty())
-        .forEachAtom({ cancellation.polynomialSourceCheckpoint(1) }) { usedNames += polynomialSymbol(it.text) }
+        .forEachAtom({ cancellation.polynomialSourceCheckpoint(1) }) { usedNames += smtSymbol(it.text) }
     val recipes = LinkedHashMap<String, SmtReconstruction>()
     var nextTable = 0
     for (group in coordinates.groupBy { groups.getValue(it.sort) }.values) {

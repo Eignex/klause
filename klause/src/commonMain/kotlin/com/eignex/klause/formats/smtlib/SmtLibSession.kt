@@ -777,8 +777,6 @@ class SmtLibSession private constructor(
     }
 }
 
-internal fun smtSessionSymbol(text: String): String =
-    if (text.startsWith('|') && text.endsWith('|')) text.drop(1).dropLast(1) else text
 internal fun smtSessionError(message: String): String = "(error ${smtSessionString(message)})"
 
 /** Render an S-expression without changing quoted symbols or string contents. */
@@ -894,7 +892,7 @@ private fun shareTermDag(root: SExpr): SExpr {
         opaque.addLast(opaqueRoot)
         while (opaque.isNotEmpty()) {
             when (val cur = opaque.removeLast()) {
-                is SExpr.Atom -> usedSymbols.add(smtSessionSymbol(cur.text))
+                is SExpr.Atom -> usedSymbols.add(smtSymbol(cur.text))
                 is SExpr.SList -> if (seenOpaque.add(SmtExpressionIdentity(cur))) {
                     for (item in cur.items) opaque.addLast(item)
                 }
@@ -906,7 +904,7 @@ private fun shareTermDag(root: SExpr): SExpr {
     stack.addLast(root)
     while (stack.isNotEmpty()) {
         when (val node = stack.removeLast()) {
-            is SExpr.Atom -> usedSymbols.add(smtSessionSymbol(node.text))
+            is SExpr.Atom -> usedSymbols.add(smtSymbol(node.text))
             is SExpr.SList -> {
                 val id = SmtExpressionIdentity(node)
                 val prev = counts[id] ?: 0

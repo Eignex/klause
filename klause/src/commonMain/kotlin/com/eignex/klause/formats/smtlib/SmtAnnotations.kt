@@ -190,7 +190,7 @@ private fun annotationCommandExprSorts(
                         null
                     }
                 } ?: continue
-                localSorts[smtSessionSymbol(name)] = sort
+                localSorts[smtSymbol(name)] = sort
             }
             command.items.getOrNull(4)?.let { safeAnnotationTermSort(scope, it, localSorts, exprSorts) }
         }
@@ -248,7 +248,7 @@ private fun annotationSingleBindingName(expression: SExpr?): String? {
     if (bindings.size != 1) return null
     val binding = bindings[0] as? SExpr.SList ?: return null
     val name = binding.headText ?: return null
-    return smtSessionSymbol(name)
+    return smtSymbol(name)
 }
 
 private fun annotationBindingNames(expression: SExpr?): Set<String> {
@@ -256,11 +256,11 @@ private fun annotationBindingNames(expression: SExpr?): Set<String> {
     if (bindings.size == 1) {
         val binding = bindings[0] as? SExpr.SList ?: return emptySet()
         val name = binding.headText ?: return emptySet()
-        return setOf(smtSessionSymbol(name))
+        return setOf(smtSymbol(name))
     }
     return bindings.mapNotNull {
         val name = it.headText
-        name?.let(::smtSessionSymbol)
+        name?.let(::smtSymbol)
     }.toSet()
 }
 
@@ -292,13 +292,13 @@ private fun freeAnnotationSymbols(
         }
         when (node) {
             is SExpr.Atom -> if (scope.literalSort(node.text) == null) {
-                smtSessionSymbol(node.text).takeUnless { it in bound }?.let(symbols::add)
+                smtSymbol(node.text).takeUnless { it in bound }?.let(symbols::add)
             }
             is SExpr.SList -> {
                 val head = node.headText
                 if (head == "let" && node.items.size == 3) {
                     val bindings = (node.items[1] as? SExpr.SList)?.items.orEmpty().mapNotNull { it as? SExpr.SList }
-                    val names = bindings.mapNotNull { it.headText?.let(::smtSessionSymbol) }.toSet()
+                    val names = bindings.mapNotNull { it.headText?.let(::smtSymbol) }.toSet()
                     work += AnnotationFrame(node.items[2], false, names)
                     for (binding in bindings.asReversed()) {
                         binding.items.getOrNull(1)?.let { work += annotationVisit(it) }
@@ -334,8 +334,8 @@ private fun freeAnnotationSymbols(
 private fun annotationVisit(node: SExpr): Any = if (node is SExpr.Atom) node else AnnotationFrame(node, false)
 
 internal fun smtPatternVariables(pattern: SExpr, constructors: Set<String>): Set<String> = when (pattern) {
-    is SExpr.Atom -> setOf(smtSessionSymbol(pattern.text)).filterNot { it in constructors }.toSet()
+    is SExpr.Atom -> setOf(smtSymbol(pattern.text)).filterNot { it in constructors }.toSet()
     is SExpr.SList -> pattern.items.drop(1).mapNotNull {
-        (it as? SExpr.Atom)?.text?.let(::smtSessionSymbol)
+        (it as? SExpr.Atom)?.text?.let(::smtSymbol)
     }.toSet()
 }
