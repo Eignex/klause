@@ -157,6 +157,7 @@ internal class LubySearchRestart(private val base: Long) : SearchRestartPolicy {
     private var perRunBudget = Long.MAX_VALUE
 
     override fun beginRun() {
+        // Saturate instead of overflowing on a large lubyIdx.
         val limit = lubyN(lubyIdx)
         perRunBudget = if (limit > Long.MAX_VALUE / base) Long.MAX_VALUE else limit * base
     }
