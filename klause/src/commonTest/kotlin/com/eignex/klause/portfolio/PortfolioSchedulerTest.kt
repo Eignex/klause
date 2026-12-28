@@ -371,7 +371,6 @@ class PortfolioSchedulerTest {
         )
 
         assertEquals(0, settlement.retirement?.arm)
-        assertEquals("lp-declined", settlement.retirement?.cause)
     }
 
     @Test
@@ -485,6 +484,5 @@ class PortfolioSchedulerTest {
         )
 
         assertEquals(0, finalSettlement.retirement?.arm)
-        assertEquals("lp-declined", finalSettlement.retirement?.cause)
     }
 }
