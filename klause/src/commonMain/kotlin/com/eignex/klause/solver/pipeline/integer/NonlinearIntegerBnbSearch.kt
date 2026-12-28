@@ -67,6 +67,7 @@ import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.theory.qfnra.QfNraStats
 import com.eignex.klause.theory.qfnra.QfNraWork
 import com.eignex.klause.theory.qfnra.followedBy
+import com.eignex.klause.theory.qfnra.tighten
 import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
@@ -633,11 +634,11 @@ private class NonlinearIntegerBnbAdapter(
         var tightened = false
         for ((coord, bound) in cheap.lower) {
             arithmetic.step()
-            if (lower.raise(coord, BigFraction.of(bound, BIG_ONE))) tightened = true
+            if (lower.tighten(coord, BigFraction.of(bound, BIG_ONE), upper = false)) tightened = true
         }
         for ((coord, bound) in cheap.upper) {
             arithmetic.step()
-            if (upper.reduce(coord, BigFraction.of(bound, BIG_ONE))) tightened = true
+            if (upper.tighten(coord, BigFraction.of(bound, BIG_ONE), upper = true)) tightened = true
         }
         if (!tightened) return null
         if (!adoptBounds(node, state, lower, upper)) return state.refute()
@@ -745,8 +746,8 @@ private class NonlinearIntegerBnbAdapter(
                 var tightened = false
                 for (id in source.integerCoordinates) {
                     arithmetic.step()
-                    bounds.lower[id]?.let { if (lower.raise(id, it.ceil())) tightened = true }
-                    bounds.upper[id]?.let { if (upper.reduce(id, it.floor())) tightened = true }
+                    bounds.lower[id]?.let { if (lower.tighten(id, it.ceil(), upper = false)) tightened = true }
+                    bounds.upper[id]?.let { if (upper.tighten(id, it.floor(), upper = true)) tightened = true }
                 }
                 if (tightened) {
                     if (!adoptBounds(node, state, lower, upper)) return state.refute()
@@ -1420,18 +1421,6 @@ private fun PolynomialCondition.tightenLower(coord: Int, value: BigFraction): Po
 
 private fun PolynomialCondition.fixed(coord: Int, value: BigFraction): PolynomialCondition =
     tightenLower(coord, value).tightenUpper(coord, value)
-
-private fun MutableMap<Int, BigFraction>.raise(coord: Int, value: BigFraction): Boolean {
-    if (this[coord]?.let { value > it } == false) return false
-    this[coord] = value
-    return true
-}
-
-private fun MutableMap<Int, BigFraction>.reduce(coord: Int, value: BigFraction): Boolean {
-    if (this[coord]?.let { value < it } == false) return false
-    this[coord] = value
-    return true
-}
 
 private fun PolynomialCondition.roundIntegerBounds(
     integerCoordinates: List<Int>,

@@ -884,11 +884,7 @@ internal class ExactPolynomialTighteningCursor(
                     return@sequence
                 }
                 if (bound != null) {
-                    if (isUpper) {
-                        if (upper[variable]?.let { prev -> bound < prev } != false) upper[variable] = bound
-                    } else {
-                        if (lower[variable]?.let { prev -> bound > prev } != false) lower[variable] = bound
-                    }
+                    (if (isUpper) upper else lower).tighten(variable, bound, isUpper)
                 }
                 yield(null)
             }

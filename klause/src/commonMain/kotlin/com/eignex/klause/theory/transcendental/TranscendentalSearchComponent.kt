@@ -20,6 +20,7 @@ import com.eignex.klause.solver.search.SearchTheoryDecision
 import com.eignex.klause.solver.search.completedSearchSample
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.theory.qfnra.PolynomialCondition
+import com.eignex.klause.theory.qfnra.tighten
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -248,28 +249,16 @@ internal class TranscendentalSearchComponent(
         val strictUpper = root.upperStrict.toMutableSet()
         for ((id, coordinate) in finiteIntegers) {
             context.intLowerBound(id)?.let { value ->
-                val bound = BigFraction.ofLong(value)
-                if (lower[coordinate]?.let { bound > it } != false) {
-                    lower[coordinate] = bound
-                    strictLower.remove(coordinate)
-                }
+                if (lower.tighten(coordinate, BigFraction.ofLong(value), upper = false)) strictLower.remove(coordinate)
             }
             context.intUpperBound(id)?.let { value ->
-                val bound = BigFraction.ofLong(value)
-                if (upper[coordinate]?.let { bound < it } != false) {
-                    upper[coordinate] = bound
-                    strictUpper.remove(coordinate)
-                }
+                if (upper.tighten(coordinate, BigFraction.ofLong(value), upper = true)) strictUpper.remove(coordinate)
             }
         }
         for ((_, entry) in decisions) {
             val split = entry.second
             if (split.atMost) {
-                val old = upper[split.coordinate]
-                if (old == null || split.boundary < old) {
-                    upper[split.coordinate] = split.boundary
-                    strictUpper.remove(split.coordinate)
-                }
+                if (upper.tighten(split.coordinate, split.boundary, upper = true)) strictUpper.remove(split.coordinate)
             } else {
                 val old = lower[split.coordinate]
                 if (old == null || split.boundary >= old) {

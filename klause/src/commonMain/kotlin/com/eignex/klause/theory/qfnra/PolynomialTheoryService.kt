@@ -77,6 +77,14 @@ internal class PolynomialCondition(
     }
 }
 
+// Keeps the tighter of the stored bound and [value], and answers whether the stored one moved.
+internal fun MutableMap<Int, BigFraction>.tighten(id: Int, value: BigFraction, upper: Boolean): Boolean {
+    val old = this[id]
+    if (old != null && if (upper) value >= old else value <= old) return false
+    this[id] = value
+    return true
+}
+
 internal class PolynomialTheoryService private constructor(
     val boolCount: Int,
     val realCount: Int,
