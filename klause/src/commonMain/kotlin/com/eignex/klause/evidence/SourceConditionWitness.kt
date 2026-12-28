@@ -12,14 +12,21 @@ import com.eignex.util.numbers.BigFraction
 
 internal fun SourceCondition.checkWitness(
     sample: Sample, cancellation: ExecutionControl = ExecutionControl.Never,
+): SourceEvidenceCheck = algebraicCheck(cancellation, "source invocation") { checkWitness(sample, it) }
+
+// Runs [action] over fresh exact arithmetic, polled before and after, and names what stopped it.
+internal inline fun algebraicCheck(
+    cancellation: ExecutionControl,
+    subject: String,
+    action: (AlgebraicArithmetic) -> SourceEvidenceCheck,
 ): SourceEvidenceCheck = try {
     val arithmetic = AlgebraicArithmetic(PolynomialArithmetic(cancellation))
     arithmetic.arithmetic.step()
-    checkWitness(sample, arithmetic).also { arithmetic.arithmetic.step() }
+    action(arithmetic).also { arithmetic.arithmetic.step() }
 } catch (_: PolynomialInterrupted) {
-    SourceEvidenceCheck.Unavailable("source invocation check cancelled")
+    SourceEvidenceCheck.Unavailable("$subject check cancelled")
 } catch (_: PolynomialResourceLimit) {
-    SourceEvidenceCheck.Unavailable("source invocation arithmetic allowance exhausted")
+    SourceEvidenceCheck.Unavailable("$subject arithmetic allowance exhausted")
 }
 
 internal fun SourceCondition.checkWitness(
@@ -31,26 +38,17 @@ internal fun SourceCondition.checkWitness(
             return SourceEvidenceCheck.Rejected("witness disagrees with invocation Boolean pins")
         }
     }
-    for ((coordinate, value) in lower) {
+    forEachNumericBound { coordinate, value, upper ->
         arithmetic.arithmetic.step()
         if (!sample.declares(coordinate)) {
             return SourceEvidenceCheck.Rejected("invocation references an undeclared witness coordinate")
         }
         val actual = sample.at(coordinate, arithmetic)
             ?: return SourceEvidenceCheck.Unavailable("invocation bound requires exact real coordinates")
-        if (arithmetic.compare(actual, arithmetic.rational(value)) < 0) {
-            return SourceEvidenceCheck.Rejected("witness violates an invocation lower bound")
-        }
-    }
-    for ((coordinate, value) in upper) {
-        arithmetic.arithmetic.step()
-        if (!sample.declares(coordinate)) {
-            return SourceEvidenceCheck.Rejected("invocation references an undeclared witness coordinate")
-        }
-        val actual = sample.at(coordinate, arithmetic)
-            ?: return SourceEvidenceCheck.Unavailable("invocation bound requires exact real coordinates")
-        if (arithmetic.compare(actual, arithmetic.rational(value)) > 0) {
-            return SourceEvidenceCheck.Rejected("witness violates an invocation upper bound")
+        val comparison = arithmetic.compare(actual, arithmetic.rational(value))
+        if (if (upper) comparison > 0 else comparison < 0) {
+            val side = if (upper) "upper" else "lower"
+            return SourceEvidenceCheck.Rejected("witness violates an invocation $side bound")
         }
     }
     return SourceEvidenceCheck.Checked
@@ -62,7 +60,7 @@ private fun Sample.declares(coordinate: SourceCoordinate): Boolean = when (coord
     SourceCoordinate.Kind.Real -> coordinate.id in 0 until numRealVars
 }
 
-private fun Sample.at(coordinate: SourceCoordinate, arithmetic: AlgebraicArithmetic): AlgebraicReal? =
+internal fun Sample.at(coordinate: SourceCoordinate, arithmetic: AlgebraicArithmetic): AlgebraicReal? =
     when (coordinate.kind) {
         SourceCoordinate.Kind.Boolean -> arithmetic.rational(
             if (boolValue(coordinate.id)) BigFraction.ONE
