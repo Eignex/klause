@@ -1608,6 +1608,11 @@ class PropagationSession private constructor(
     /** Admission keys issued so far; each learned row takes the next one, so this counts admissions. */
     internal val learnedAdmissions: Long get() = retainedState?.nextLearnedAdmissionKey ?: 0L
 
+    // Admissions since the last cap pass over the learned store finished; unbounded before the first.
+    internal val learnedAdmissionsSincePass: Long
+        get() = retainedState?.takeIf { it.learnedCapPassAdmissions >= 0L }
+            ?.let { it.nextLearnedAdmissionKey - it.learnedCapPassAdmissions } ?: Long.MAX_VALUE
+
     /** Admission key bound below which every own row was offered to the last glue export. */
     internal val exportedLearnedAdmissions: Long get() = retainedState?.exportedLearnedAdmissions ?: 0L
 
@@ -1642,7 +1647,6 @@ class PropagationSession private constructor(
         maxScratchBytes: Long,
         cancelled: () -> Boolean,
         canDrop: (Int) -> Boolean = { true },
-        nativePolicy: NativeCapConfiguration? = null,
         polling: StopPolling? = null,
         references: LearnedReferenceScope? = null,
         retiredPerMille: Int = 0,
@@ -1655,7 +1659,7 @@ class PropagationSession private constructor(
         ) return 0
         val polled = cleanupCancellation(cancelled, polling)
         val retired = state.nativeEngine?.maintainCapWindow(cap, maxWork, maxScratchBytes, polled, canDrop, keep,
-            nativePolicy, retiredPerMille) ?: state.maintainGeneralCapWindow(cap, maxWork, maxScratchBytes, polled,
+            retiredPerMille) ?: state.maintainGeneralCapWindow(cap, maxWork, maxScratchBytes, polled,
             canDrop, keep, references, retiredPerMille)
         if (retired > 0) learnedClauseRevision++
         return retired

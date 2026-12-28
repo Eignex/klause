@@ -67,10 +67,6 @@ internal class LearnedCapRanking(private val candidates: IntArrayList) {
         retirementRevision++
     }
 
-    fun completedIndexedPass() {
-        passes++
-    }
-
     // `retiredPerMille` asks a pass that starts here to retire that share of its idle rows, the rows `keep` declines,
     // besides holding the cap. A continuation keeps the share its pass started with.
     fun advance(

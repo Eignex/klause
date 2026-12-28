@@ -40,7 +40,7 @@ internal fun PropagationState.maintainGeneralCapWindow(
         // Completed row transactions retain their handles; each resumed row rechecks its current owners.
         false
     }
-    if (!completed) learned.capPreparationDefers++
+    if (completed) learnedCapPassAdmissions = nextLearnedAdmissionKey else learned.capPreparationDefers++
     return learned.retiredCount - retiredBefore
 }
 

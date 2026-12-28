@@ -152,11 +152,10 @@ class LearnedReclamationTest {
     fun `reclamation of a grown store should retain a branch reason through sibling undo`() {
         for (native in listOf(false, true)) {
             val session = clauseSession(3, Clause(intArrayOf(4, 5)), nativeSat = native)
-            val policy = if (native) NativeCapConfiguration(false, 2, 6) else null
             repeat(4000) { session.addLearnedClause(Clause(intArrayOf(4, 5)), 4) }
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
             repeat(40) {
-                session.maintainCapWindow(1, 65_536L, 1_048_576L, { false }, nativePolicy = policy) { it == 4000 }
+                session.maintainCapWindow(1, 65_536L, 1_048_576L, { false }) { it == 4000 }
             }
             assertEquals(1, session.activeLearnedClauseCount)
             session.pinBool(0, false)
@@ -307,12 +306,11 @@ class LearnedReclamationTest {
     fun `growing retirement should keep a live root reason usable after sibling undo on both stores`() {
         for (native in listOf(false, true)) {
             val session = clauseSession(6, Clause(intArrayOf(8, 10)), Clause(intArrayOf(1)), nativeSat = native)
-            val policy = if (native) NativeCapConfiguration(false, 2, 6) else null
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
             val reason = assertNotNull(session.boolReasonClause(1)).toList()
             repeat(4000) { session.addLearnedClause(Clause(intArrayOf(4, 6)), 9) }
 
-            repeat(40) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }, nativePolicy = policy) { false } }
+            repeat(40) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false } }
             repeat(40) { session.compactLearnedClauses(65_536L, 1_048_576L, { false }) { _, _ -> true } }
             val finished = cleanupFinished(session)
             session.pinBool(2, false)
@@ -329,17 +327,16 @@ class LearnedReclamationTest {
     fun `a pending root assertion should survive growing cap windows on both stores`() {
         for (native in listOf(false, true)) {
             val session = clauseSession(6, Clause(intArrayOf(8, 10)), Clause(intArrayOf(1)), nativeSat = native)
-            val policy = if (native) NativeCapConfiguration(false, 2, 6) else null
             repeat(4000) { session.addLearnedClause(Clause(intArrayOf(4, 6)), 9) }
             session.tryImportClause(SharedClause(intArrayOf(0, 2), longArrayOf(), 2), origin = 7)
 
-            repeat(40) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }, nativePolicy = policy) { false } }
+            repeat(40) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false } }
             repeat(40) { session.compactLearnedClauses(65_536L, 1_048_576L, { false }) { _, _ -> true } }
             val pending = session.activeLearnedClauseCount
             session.pinBool(4, false)
             val published = session.boolValue(1)
             session.popLast()
-            repeat(40) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }, nativePolicy = policy) { false } }
+            repeat(40) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false } }
             repeat(40) { session.compactLearnedClauses(65_536L, 1_048_576L, { false }) { _, _ -> true } }
             val finished = cleanupFinished(session)
             val active = session.activeLearnedClauseCount
@@ -359,9 +356,8 @@ class LearnedReclamationTest {
     fun `cancelled cleanup of a grown store should resume to completion on both stores`() {
         for (native in listOf(false, true)) {
             val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = native)
-            val policy = if (native) NativeCapConfiguration(false, 2, 6) else null
             repeat(4000) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
-            repeat(40) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }, nativePolicy = policy) { false } }
+            repeat(40) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false } }
             val generation = session.learnedRetirementGeneration
             val stopAt = session.work + 4L
 
@@ -380,9 +376,8 @@ class LearnedReclamationTest {
     fun `a reseed retracting a decision mid cleanup should still release a grown store on both stores`() {
         for (native in listOf(false, true)) {
             val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = native)
-            val policy = if (native) NativeCapConfiguration(false, 2, 6) else null
             repeat(4000) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
-            repeat(40) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }, nativePolicy = policy) { false } }
+            repeat(40) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false } }
             session.compactLearnedClauses(65_536L, 1_048_576L, { false }) { _, _ -> true }
             session.pinBool(4, false)
 
