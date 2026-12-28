@@ -28,7 +28,6 @@ internal fun solveCapturedSource(
     output: OutputProtocol,
     publication: ArithmeticPublication,
     controls: SourceExecutionRequest,
-    budgetSpent: (Boolean) -> Boolean,
 ) {
     if (controls.prepareOnly) {
         val preparation = SourceSetup.execute(controls).evidence as NativeEvidence.Preparation
@@ -59,7 +58,8 @@ internal fun solveCapturedSource(
     )
     val statement = exactSourceStatement(result, rendering.render)
     reportResult(
-        statement, output, publication, context.clock, context.statistics, solvable.routingLpStats, budgetSpent,
+        statement, output, publication, context.clock, context.statistics, solvable.routingLpStats,
+        context::budgetSpent,
     )
     logPreparationWork(context, controls.presolveBudget)
 }

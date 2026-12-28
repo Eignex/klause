@@ -138,12 +138,8 @@ internal class StructuredOutput(
     private fun recordSolution(rendered: String, objective: String?) {
         if (objective != null) latestObjective = objective
         if (outputFormat == OutputFormat.STATUS) return
-        if (enumerate && !optimize) {
-            recorded += RecordedSolution(rendered, objective)
-        } else {
-            recorded.clear()
-            recorded += RecordedSolution(rendered, objective)
-        }
+        if (!enumerate || optimize) recorded.clear()
+        recorded += RecordedSolution(rendered, objective)
     }
 
     private fun reasonFor(finalVerdict: Verdict): String? = when (finalVerdict) {
@@ -222,22 +218,10 @@ internal class StructuredOutput(
         }
         if (finalVerdict.hasWitness && recorded.isNotEmpty()) {
             if (enumerate && !optimize) {
-                val items = recorded.map { sol ->
-                    val parsed = parseWitness(sol.rendered)
-                    val entryFields = mutableListOf<Pair<String, String>>()
-                    if (parsed.assignments.isNotEmpty()) {
-                        entryFields += "assignment" to jsonAssignment(parsed.assignments, indent = 6)
-                    }
-                    parsed.rawText?.let { entryFields += "output" to jsonString(it) }
-                    jsonObject(entryFields, indent = 4)
-                }
+                val items = recorded.map { jsonObject(witnessFields(it, indent = 6), indent = 4) }
                 fields += "solutions" to jsonArray(items, indent = 2)
             } else {
-                val parsed = parseWitness(recorded.last().rendered)
-                if (parsed.assignments.isNotEmpty()) {
-                    fields += "assignment" to jsonAssignment(parsed.assignments, indent = 2)
-                }
-                parsed.rawText?.let { fields += "output" to jsonString(it) }
+                fields += witnessFields(recorded.last(), indent = 2)
             }
         }
         collectedStats?.let { stats ->
@@ -245,6 +229,12 @@ internal class StructuredOutput(
             fields += "statistics" to jsonObject(statFields, indent = 2)
         }
         return jsonObject(fields, indent = 0)
+    }
+
+    private fun witnessFields(solution: RecordedSolution, indent: Int): List<Pair<String, String>> = buildList {
+        val parsed = parseWitness(solution.rendered)
+        if (parsed.assignments.isNotEmpty()) add("assignment" to jsonAssignment(parsed.assignments, indent))
+        parsed.rawText?.let { add("output" to jsonString(it)) }
     }
 }
 

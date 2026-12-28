@@ -16,6 +16,8 @@ import com.eignex.klause.cli.output.arithmeticObjectiveText
 import com.eignex.klause.cli.output.objectiveBoundFields
 import com.eignex.klause.cli.output.parseFlatZincWitness
 import com.eignex.klause.cli.output.softVerdictCause
+import com.eignex.klause.cli.output.sourcePolicyFields
+import com.eignex.klause.cli.output.sourcePolicyText
 import com.eignex.klause.cli.output.unattainedStatus
 import com.eignex.klause.cli.readInputText
 import com.eignex.klause.cli.stats.RunTimes
@@ -157,21 +159,13 @@ internal class MiniZincOutput(
     private val declarationScopeCovered = sourceSemantics?.coversDeclaredRanges() == true
 
     override fun begin(optimize: Boolean, maximize: Boolean) {
-        if (integerScopeChanged) {
-            val bounds = checkNotNull(sourceSemantics?.effective?.undeclaredIntegers)
-            println(
-                "% klause-source-semantics: unbounded-int-lo=${bounds.lower ?: "open"} " +
-                    "unbounded-int-hi=${bounds.upper ?: "open"}",
-            )
-        }
-        if (realScopeChanged) {
-            val bounds = checkNotNull(sourceSemantics?.effective?.undeclaredReals)
-            val lower = bounds.lower?.let { BigFraction.of(it.numerator, it.denominator).toString() } ?: "open"
-            val upper = bounds.upper?.let { BigFraction.of(it.numerator, it.denominator).toString() } ?: "open"
-            println(
-                "% klause-source-semantics: unbounded-real-lo=$lower unbounded-real-hi=$upper",
-            )
-        }
+        if (integerScopeChanged) announceBounds("unbounded-int-")
+        if (realScopeChanged) announceBounds("unbounded-real-")
+    }
+
+    private fun announceBounds(prefix: String) {
+        val bounds = sourcePolicyFields(checkNotNull(sourceSemantics)).filter { (key) -> key.startsWith(prefix) }
+        println("% klause-source-semantics: ${sourcePolicyText(bounds)}")
     }
 
     override fun onVerdictContext(context: VerdictContext) {

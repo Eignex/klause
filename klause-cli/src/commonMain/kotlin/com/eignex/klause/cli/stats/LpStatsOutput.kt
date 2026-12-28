@@ -207,26 +207,20 @@ private fun appendRouteSolveStats(out: MutableList<Pair<String, String>>, name: 
 }
 
 private fun appendCertifierStats(out: MutableList<Pair<String, String>>, name: String, stats: LpCertifierStats) {
-    out += "lp${name}Attempts" to "${stats.attempts.sum.toLong()}"
-    out += "lp${name}Successes" to "${stats.successes.sum.toLong()}"
-    out += "lp${name}Declines" to "${stats.declines.sum.toLong()}"
-    if (stats.attempts.sum > 0.0) out += "lp${name}SuccessRate" to round4(stats.successes.sum / stats.attempts.sum)
-    appendRouteCertifierStats(out, name, "Node", stats.node)
-    appendRouteCertifierStats(out, name, "Standalone", stats.standalone)
-    appendRouteCertifierStats(out, name, "Component", stats.component)
-    appendRouteCertifierStats(out, name, "Root", stats.root)
+    appendRouteCertifierStats(out, name, LpCertifierRouteStats(stats.attempts, stats.successes, stats.declines))
+    appendRouteCertifierStats(out, "${name}Node", stats.node)
+    appendRouteCertifierStats(out, "${name}Standalone", stats.standalone)
+    appendRouteCertifierStats(out, "${name}Component", stats.component)
+    appendRouteCertifierStats(out, "${name}Root", stats.root)
 }
 
 private fun appendRouteCertifierStats(
     out: MutableList<Pair<String, String>>,
-    certifier: String,
-    route: String,
+    name: String,
     stats: LpCertifierRouteStats,
 ) {
-    out += "lp${certifier}${route}Attempts" to "${stats.attempts.sum.toLong()}"
-    out += "lp${certifier}${route}Successes" to "${stats.successes.sum.toLong()}"
-    out += "lp${certifier}${route}Declines" to "${stats.declines.sum.toLong()}"
-    if (stats.attempts.sum > 0.0) {
-        out += "lp${certifier}${route}SuccessRate" to round4(stats.successes.sum / stats.attempts.sum)
-    }
+    out += "lp${name}Attempts" to "${stats.attempts.sum.toLong()}"
+    out += "lp${name}Successes" to "${stats.successes.sum.toLong()}"
+    out += "lp${name}Declines" to "${stats.declines.sum.toLong()}"
+    if (stats.attempts.sum > 0.0) out += "lp${name}SuccessRate" to round4(stats.successes.sum / stats.attempts.sum)
 }
