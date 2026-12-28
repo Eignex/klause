@@ -481,7 +481,6 @@ internal class PolynomialBooleanPropagation(
 
     private fun enterLevel(decision: SearchDecision) {
         trail.enter(decision)
-        learning.onEnterLevel()
     }
 
     private fun assignInternal(node: Int, value: Int, kind: Byte, clauseId: Int) {

@@ -43,11 +43,14 @@ internal class FlatLearnedClauseStore(
     private val unitClauses = IntArrayList()
     private val freeClauseIds = IntArrayList()
 
-    // Permanent non-unit clauses with a trail-synchronized cursor so unassignedPermanentLiteral is amortized O(1).
+    // Permanent non-unit clauses with a witness-level-tracked cursor so unassignedPermanentLiteral is amortized O(1).
+    // Root-satisfied clauses leave the active scan list; non-root witnesses push strict prefix maxima of their
+    // witness level onto the rewind stack so backtracking rewinds only to the first affected clause.
     private val permanentClauses = IntArrayList()
     private val permanentWitness = IntArrayList()
     private var permanentCursor = 0
-    private val permanentCursorAtLevel = IntArrayList().apply { add(0) }
+    private val permanentRewindLevel = IntArrayList()
+    private val permanentRewindCursor = IntArrayList()
 
     // Reusable scratch for O(k) LBD recomputation and clause equality checks.
     private var lbdStamps = IntArray(0)
@@ -255,16 +258,14 @@ internal class FlatLearnedClauseStore(
 
     fun beginUseWindow(): Long = useEpoch++
 
-    fun onEnterLevel() {
-        permanentCursorAtLevel.add(permanentCursor)
-    }
-
     fun onRetraction(decisionLevel: Int) {
-        if (decisionLevel + 1 < permanentCursorAtLevel.size) {
-            val saved = permanentCursorAtLevel[decisionLevel + 1]
-            if (saved < permanentCursor) permanentCursor = saved
-            permanentCursorAtLevel.truncateTo(decisionLevel + 1)
+        var top = permanentRewindLevel.size - 1
+        while (top >= 0 && permanentRewindLevel[top] > decisionLevel) {
+            permanentCursor = permanentRewindCursor[top]
+            top--
         }
+        permanentRewindLevel.truncateTo(top + 1)
+        permanentRewindCursor.truncateTo(top + 1)
     }
 
     fun isProtected(id: Int): Boolean = isRetired(id) || isPermanent(id) || clauseLength[id] == 1 ||
@@ -318,7 +319,8 @@ internal class FlatLearnedClauseStore(
         permanentClauses.clear()
         permanentWitness.clear()
         permanentCursor = 0
-        for (i in 0 until permanentCursorAtLevel.size) permanentCursorAtLevel[i] = 0
+        permanentRewindLevel.clear()
+        permanentRewindCursor.clear()
         freeClauseIds.clear()
         for (i in denseWatches.indices) denseWatches[i]?.clear()
         sparseWatches?.clear()
@@ -585,64 +587,103 @@ internal class FlatLearnedClauseStore(
         return if (level0 > level1) level0 else 0
     }
 
-    // Amortized O(1) scan of unsatisfied permanent lemmas using a trail-synchronized cursor and per-clause witness.
-    fun unassignedPermanentLiteral(host: ClauseWatchHost): Int {
+    // Amortized O(1) scan of unsatisfied permanent lemmas using a witness-level cursor and per-clause witness.
+    // Returns a literal >= 0, [PERMANENT_SCAN_NONE] when all are satisfied, or [PERMANENT_SCAN_CANCELLED] on stop.
+    fun unassignedPermanentLiteral(
+        host: ClauseWatchHost,
+        cancelled: () -> Boolean = { false },
+    ): Int {
         val meter = activeMeter()
         var scan = permanentCursor
-        val count = permanentClauses.size
+        var count = permanentClauses.size
+        var steps = 0
         while (scan < count) {
+            if ((steps++ and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return PERMANENT_SCAN_CANCELLED
+            meter?.charge(1L)
             val id = permanentClauses[scan]
             if (isRetired(id) || clauseLength[id] < 2) {
-                if (scan == permanentCursor) permanentCursor++
-                scan++
+                count = dropPermanentAt(scan, count)
                 continue
             }
-            val witness = permanentWitness[scan]
-            if (witness >= 0 && host.truth(witness) == true) {
-                if (scan == permanentCursor) permanentCursor++
-                scan++
+            val fastWitness = fastPermanentWitness(scan, id, host)
+            if (fastWitness >= 0) {
+                val level = host.levelOf(fastWitness)
+                if (level == 0) {
+                    count = dropPermanentAt(scan, count)
+                } else {
+                    permanentWitness[scan] = fastWitness
+                    advancePermanentCursor(scan, level)
+                    scan++
+                }
                 continue
             }
             val start = clauseStart[id]
             val end = start + clauseLength[id]
-            val l0 = literalPool[start]
-            if (host.truth(l0) == true) {
-                permanentWitness[scan] = l0
-                if (scan == permanentCursor) permanentCursor++
-                scan++
-                continue
+            var witness = -1
+            var unassigned = when {
+                host.truth(literalPool[start]) == null -> literalPool[start]
+                host.truth(literalPool[start + 1]) == null -> literalPool[start + 1]
+                else -> -1
             }
-            val l1 = literalPool[start + 1]
-            if (host.truth(l1) == true) {
-                permanentWitness[scan] = l1
-                if (scan == permanentCursor) permanentCursor++
-                scan++
-                continue
-            }
-            var satisfied = false
-            var unassigned = -1
-            for (pos in start until end) {
+            for (pos in start + 2 until end) {
+                if ((steps++ and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return PERMANENT_SCAN_CANCELLED
                 meter?.charge(1L)
                 val lit = literalPool[pos]
                 when (host.truth(lit)) {
                     true -> {
-                        permanentWitness[scan] = lit
-                        satisfied = true
+                        witness = lit
                         break
                     }
                     null -> if (unassigned < 0) unassigned = lit
                     false -> Unit
                 }
             }
-            if (satisfied) {
-                if (scan == permanentCursor) permanentCursor++
-                scan++
+            if (witness >= 0) {
+                val level = host.levelOf(witness)
+                if (level == 0) {
+                    count = dropPermanentAt(scan, count)
+                } else {
+                    permanentWitness[scan] = witness
+                    advancePermanentCursor(scan, level)
+                    scan++
+                }
                 continue
             }
             if (unassigned >= 0) return unassigned
             scan++
         }
-        return -1
+        return PERMANENT_SCAN_NONE
+    }
+
+    private fun fastPermanentWitness(scan: Int, id: Int, host: ClauseWatchHost): Int {
+        val cached = permanentWitness[scan]
+        if (cached >= 0 && host.truth(cached) == true) return cached
+        val start = clauseStart[id]
+        val l0 = literalPool[start]
+        if (host.truth(l0) == true) return l0
+        val l1 = literalPool[start + 1]
+        return if (host.truth(l1) == true) l1 else -1
+    }
+
+    private fun dropPermanentAt(scan: Int, count: Int): Int {
+        val last = count - 1
+        if (scan != last) {
+            permanentClauses[scan] = permanentClauses[last]
+            permanentWitness[scan] = permanentWitness[last]
+        }
+        permanentClauses.truncateTo(last)
+        permanentWitness.truncateTo(last)
+        return last
+    }
+
+    private fun advancePermanentCursor(scan: Int, witnessLevel: Int) {
+        if (scan != permanentCursor) return
+        val top = permanentRewindLevel.size - 1
+        if (top < 0 || witnessLevel > permanentRewindLevel[top]) {
+            permanentRewindLevel.add(witnessLevel)
+            permanentRewindCursor.add(permanentCursor)
+        }
+        permanentCursor++
     }
 
     fun shouldReclaim(): Boolean = reclaimActive ||
@@ -989,35 +1030,38 @@ internal class FlatLearnedClauseStore(
         return mixed xor (mixed ushr 16)
     }
 
-    private companion object {
-        const val LITERAL_HEADER_INTS = 2
+    internal companion object {
+        const val PERMANENT_SCAN_NONE = -1
+        const val PERMANENT_SCAN_CANCELLED = Int.MIN_VALUE
 
-        const val TIER_CORE: Byte = 0
-        const val TIER_MID_USED: Byte = 1
-        const val TIER_MID_IDLE: Byte = 2
-        const val TIER_LOCAL: Byte = 3
+        private const val LITERAL_HEADER_INTS = 2
 
-        const val BAND_MID_USED = 0
-        const val BAND_MID_IDLE = 1
-        const val BAND_LOCAL = 2
-        const val NUM_BUCKETS = 3 * MAX_TRACKED_LBD
+        private const val TIER_CORE: Byte = 0
+        private const val TIER_MID_USED: Byte = 1
+        private const val TIER_MID_IDLE: Byte = 2
+        private const val TIER_LOCAL: Byte = 3
 
-        const val FLAG_RETIRED = 1
-        const val FLAG_PERMANENT = 2
-        const val FLAG_ATTACHED = 4
-        const val FLAG_PENDING_ATTACH = 8
-        const val FLAG_PENDING_RECHECK = 16
-        const val FLAG_ASSERTED = 32
-        const val FLAG_CONSUMED = 64
-        const val FLAG_FREED = 128
+        private const val BAND_MID_USED = 0
+        private const val BAND_MID_IDLE = 1
+        private const val BAND_LOCAL = 2
+        private const val NUM_BUCKETS = 3 * MAX_TRACKED_LBD
 
-        const val RECLAIM_IDLE = 0
-        const val RECLAIM_SWEEP_WATCHES = 1
-        const val RECLAIM_COLLECT_IDS = 2
-        const val RECLAIM_SLIDE_LITERALS = 3
+        private const val FLAG_RETIRED = 1
+        private const val FLAG_PERMANENT = 2
+        private const val FLAG_ATTACHED = 4
+        private const val FLAG_PENDING_ATTACH = 8
+        private const val FLAG_PENDING_RECHECK = 16
+        private const val FLAG_ASSERTED = 32
+        private const val FLAG_CONSUMED = 64
+        private const val FLAG_FREED = 128
 
-        const val EXISTING_BIT = Int.MIN_VALUE
-        const val CLAUSE_ID_MASK = Int.MAX_VALUE
+        private const val RECLAIM_IDLE = 0
+        private const val RECLAIM_SWEEP_WATCHES = 1
+        private const val RECLAIM_COLLECT_IDS = 2
+        private const val RECLAIM_SLIDE_LITERALS = 3
+
+        private const val EXISTING_BIT = Int.MIN_VALUE
+        private const val CLAUSE_ID_MASK = Int.MAX_VALUE
     }
 }
 

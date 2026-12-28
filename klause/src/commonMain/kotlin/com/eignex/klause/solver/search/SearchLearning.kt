@@ -72,10 +72,6 @@ internal class SearchLearning(
         if (asserting) assertingConflicts++ else nonAssertingConflicts++
     }
 
-    fun onEnterLevel() {
-        store.onEnterLevel()
-    }
-
     fun onReasonUsed(variable: Int, host: ClauseWatchHost) {
         val clauseId = reasonClauseOf(variable)
         if (clauseId >= 0) store.noteUsedInConflict(clauseId, host)
@@ -299,8 +295,14 @@ internal class SearchLearning(
         }
     }
 
-    fun unassignedPermanentLiteral(host: ClauseWatchHost): Int =
-        if (!store.hasPermanent) -1 else store.unassignedPermanentLiteral(host)
+    fun unassignedPermanentLiteral(
+        host: ClauseWatchHost,
+        cancelled: () -> Boolean = { false },
+    ): Int = if (!store.hasPermanent) {
+        FlatLearnedClauseStore.PERMANENT_SCAN_NONE
+    } else {
+        store.unassignedPermanentLiteral(host, cancelled)
+    }
 
     fun propagate(host: ClauseWatchHost, trail: SearchTrail): ComponentResult {
         while (pendingAttachHead < pendingAttach.size) {
