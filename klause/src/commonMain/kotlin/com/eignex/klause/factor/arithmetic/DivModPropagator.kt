@@ -8,13 +8,13 @@ import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.ceilDiv
 import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.div
+import com.eignex.util.numbers.floorDiv
 import com.eignex.util.numbers.maxOf
 import com.eignex.util.numbers.minOf
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 
@@ -69,12 +69,12 @@ internal class DivModPropagator(private val relation: DivMod) : Propagator {
         val exactQuotients = divisors.flatMap { value -> listOf(lowProduct to value, highProduct to value) }
         val lowerQ = maxOf(
             quotients.reduce { first, second -> minOf(first, second) },
-            exactQuotients.map { (product, value) -> divideBound(product, value, roundUp = true) }
+            exactQuotients.map { (product, value) -> ceilDiv(product, value) }
                 .reduce { first, second -> minOf(first, second) },
         )
         val upperQ = minOf(
             quotients.reduce { first, second -> maxOf(first, second) },
-            exactQuotients.map { (product, value) -> divideBound(product, value, roundUp = false) }
+            exactQuotients.map { (product, value) -> floorDiv(product, value) }
                 .reduce { first, second -> maxOf(first, second) },
         )
         if (!tighten(state, relation.quotient, lowerQ, upperQ, ::reason)) return false
@@ -110,8 +110,8 @@ internal class DivModPropagator(private val relation: DivMod) : Propagator {
             val low = bigIntOf(dividend.min) - bigIntOf(currentR.max)
             val high = bigIntOf(dividend.max) - bigIntOf(currentR.min)
             val denominator = bigIntOf(currentQ.min)
-            val lower = divideBound(if (currentQ.min > 0L) low else high, denominator, roundUp = true)
-            val upper = divideBound(if (currentQ.min > 0L) high else low, denominator, roundUp = false)
+            val lower = ceilDiv(if (currentQ.min > 0L) low else high, denominator)
+            val upper = floorDiv(if (currentQ.min > 0L) high else low, denominator)
             if (!tighten(state, divisor, lower, upper, reason)) return false
         }
         return true
@@ -137,18 +137,6 @@ internal class DivModPropagator(private val relation: DivMod) : Propagator {
             }
         }
         return supports.filter(state, reason, DIV_MOD_MAX_PAIRS)
-    }
-
-    private fun divideBound(numerator: BigInt, denominator: BigInt, roundUp: Boolean): BigInt {
-        val quotient = numerator / denominator
-        val remainder = numerator - quotient * denominator
-        if (remainder == BIG_ZERO) return quotient
-        val positive = numerator.signum() == denominator.signum()
-        return when {
-            roundUp && positive -> quotient + BIG_ONE
-            !roundUp && !positive -> quotient - BIG_ONE
-            else -> quotient
-        }
     }
 
     private fun tighten(state: PropagationState, variable: Int, lower: BigInt, upper: BigInt,
