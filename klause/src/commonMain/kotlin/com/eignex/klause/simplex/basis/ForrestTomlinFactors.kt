@@ -11,6 +11,7 @@ internal data class ForrestTomlinWork(
     val columnProducts: Long,
     val rowProducts: Long,
     val copiedEntries: Long,
+    val clearedSlices: Long,
     val upperEntries: Int,
     val transformEntries: Int,
 )
@@ -138,25 +139,21 @@ internal class ForrestTomlinFactors private constructor(
         columnProducts = 0L
         rowProducts = 0L
         copiedEntries = 0L
-        var published = false
         lastUpdateWork = null
         try {
-            published = prepareAndPublishUpdate(pivot, spike, precomputedColumn, tolerance)
-            return published
+            return prepareAndPublishUpdate(pivot, spike, precomputedColumn, tolerance)
         } catch (_: ArithmeticException) {
             return false
         } finally {
-            if (!published) {
-                lastUpdateWork = ForrestTomlinWork(
-                    columnProducts,
-                    rowProducts,
-                    copiedEntries,
-                    upperEntries,
-                    transformEntries,
-                )
-            }
-            rowEdits.clear()
-            columnEdits.clear()
+            val clearedSlices = rowEdits.clear() + columnEdits.clear()
+            lastUpdateWork = ForrestTomlinWork(
+                columnProducts,
+                rowProducts,
+                copiedEntries,
+                clearedSlices,
+                upperEntries,
+                transformEntries,
+            )
         }
     }
 
@@ -189,13 +186,6 @@ internal class ForrestTomlinFactors private constructor(
         stageColumnsWithSpike(pivot)
         val transform = ForrestTomlinRow(pivot, compact(multipliers))
         val entries = upperEntries + columnEdits.entryChange()
-        val report = ForrestTomlinWork(
-            columnProducts,
-            rowProducts,
-            copiedEntries,
-            entries,
-            transformEntries + transform.entries.count,
-        )
         // Forks share immutable slices and base CSC arrays, and own their override maps and orders.
         transforms.add(transform)
         columnEdits.publish()
@@ -206,8 +196,7 @@ internal class ForrestTomlinFactors private constructor(
         for (k in position until n) positions[nextOrder[k]] = k
         diagonal[pivot] = diag
         upperEntries = entries
-        transformEntries = report.transformEntries
-        lastUpdateWork = report
+        transformEntries += transform.entries.count
         return true
     }
 
@@ -327,9 +316,14 @@ internal class ForrestTomlinFactors private constructor(
             }
         }
 
-        fun clear() {
-            replacements.clear()
+        fun clear(): Long {
+            // A dense spike can leave a large table behind for every later sparse pivot.
+            var cleared = 0L
+            for (slot in 0 until touched.size) {
+                if (replacements.remove(touched[slot])) cleared++
+            }
             touched.clear()
+            return cleared
         }
     }
 
