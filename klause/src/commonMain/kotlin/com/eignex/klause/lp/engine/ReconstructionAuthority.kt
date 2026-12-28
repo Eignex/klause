@@ -226,11 +226,15 @@ internal class ReconstructionMeter(
     private fun admitIntegerBits(bits: Int) {
         maxBits = maxOf(maxBits, bits)
         if (bits > limits.maxBits) throw ReconstructionStop(ReconstructionDecline.BITS)
-        if (bits > 128) {
+        if (shortensPollInterval(bits)) {
             admittedUntil -= bits.toLong() / Long.SIZE_BITS
         }
-        storage(32L + (bits.toLong() + 7L) / 8L)
+        storage(integerBytes(bits))
     }
+
+    private fun shortensPollInterval(bits: Int): Boolean = bits > 128
+
+    private fun integerBytes(bits: Int): Long = 32L + (bits.toLong() + 7L) / 8L
 
     fun accountExportedInteger(value: Long) {
         step()
@@ -246,8 +250,21 @@ internal class ReconstructionMeter(
     }
 
     fun fraction(value: BigFraction): BigFraction {
-        integerBits(value.numeratorBitLength())
-        integerBits(value.denominatorBitLength())
+        val numerator = value.numeratorBitLength()
+        val denominator = value.denominatorBitLength()
+        val bits = maxOf(numerator, denominator)
+        val bytes = integerBytes(numerator) + integerBytes(denominator)
+        // Each integer costs one width check and one storage charge. Keep their order at any stop boundary.
+        if (admittedUntil - work >= 4L && !shortensPollInterval(bits) &&
+            bits <= limits.maxBits && bytes <= limits.maxAllocation - allocation
+        ) {
+            work += 4L
+            allocation += bytes
+            maxBits = maxOf(maxBits, bits)
+        } else {
+            integerBits(numerator)
+            integerBits(denominator)
+        }
         return value
     }
 
