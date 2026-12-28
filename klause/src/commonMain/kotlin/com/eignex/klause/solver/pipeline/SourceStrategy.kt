@@ -199,7 +199,7 @@ class SourceStrategy internal constructor(
                 ?: return MinimizeResult.Unknown(TerminationReason.RepresentationDeclined, stats)
         }
         val finite = (execution.evidence as NativeEvidence.Finite).result
-        val score = requireNotNull(finite.bestScore) { "a scored incumbent carries its score" }
+        val score = requireNotNull(finite.evidence.bestScore) { "a scored incumbent carries its score" }
         return if (scored.optimal) {
             val gapBound = (finite.outcome as? FiniteSolveOutcome.Completed)?.gapBound
             MinimizeResult.Optimal(sample, score, stats, gapBound = gapBound?.toDouble())

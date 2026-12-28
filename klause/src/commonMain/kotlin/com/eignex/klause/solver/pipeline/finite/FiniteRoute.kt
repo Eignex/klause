@@ -76,8 +76,8 @@ private fun FiniteSolveResult.sourceAnswer(invocation: PreparedSourceInvocation,
             SourceAnswer.Satisfied(OpenTheoryAssignment.Sampled(sample))
         } else SourceAnswer.Undecided()
     }
-    val bound = componentBound?.let { SourceBound(invocation.sourceValue(it), strict = false) }
-        ?: nativeObjectiveBound?.let {
+    val bound = evidence.componentBound?.let { SourceBound(invocation.sourceValue(it), strict = false) }
+        ?: evidence.nativeObjectiveBound?.let {
             SourceBound(invocation.sourceValue(it.value), (it.evidence.claim as? SourceClaim.Bound)?.strict == true)
         }
     val sample = completed.bestSample ?: return SourceAnswer.Undecided(bound)

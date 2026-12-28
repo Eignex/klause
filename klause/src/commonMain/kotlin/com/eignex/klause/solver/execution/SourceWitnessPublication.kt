@@ -84,6 +84,6 @@ internal class SourceWitnessPublication(
         }
         return FiniteSolveResult(result.preparation, result.preparationElapsed, FiniteSolveOutcome.Completed(
             verdict, completed?.stats ?: SolveStats.EMPTY, publications, kept, completed?.elapsedMs ?: 0L,
-        ).withTerminationReason(reason)).also { it.bindCompleteSearchAdmission(result.completeSearchAdmitted) }
+        ).withTerminationReason(reason), FiniteRunEvidence(result.completeSearchAdmitted))
     }
 }

@@ -11749,7 +11749,6 @@ public final class com/eignex/klause/solver/execution/FiniteSolveOutcome$Prepare
 }
 
 public final class com/eignex/klause/solver/execution/FiniteSolveResult {
-	public synthetic fun <init> (Lcom/eignex/klause/solver/execution/FinitePipelinePreparation;JLcom/eignex/klause/solver/execution/FiniteSolveOutcome;Lcom/eignex/klause/result/SolveResult;Lcom/eignex/klause/result/MinimizeResult;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (Lcom/eignex/klause/solver/execution/FinitePipelinePreparation;JLcom/eignex/klause/solver/execution/FiniteSolveOutcome;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getCompleteSearchAdmitted ()Ljava/lang/Boolean;
 	public final fun getOutcome ()Lcom/eignex/klause/solver/execution/FiniteSolveOutcome;

@@ -127,44 +127,36 @@ internal class FiniteSolveRequest(
 }
 
 /** The prepared model and terminal engine result of one finite solve. */
-class FiniteSolveResult(
+class FiniteSolveResult internal constructor(
     /** Canonical model preparation used for result qualification. */
     val preparation: FinitePipelinePreparation,
     /** Time spent preparing the canonical model and any private search view. */
     val preparationElapsed: Duration,
     /** Terminal result in source terms. */
     val outcome: FiniteSolveOutcome,
+    internal val evidence: FiniteRunEvidence,
 ) {
-    private var completeSearch: Boolean? = null
-
-    /** Whether the resolved working strategy admits a complete search arm; absent before strategy resolution. */
-    val completeSearchAdmitted: Boolean? get() = completeSearch
-
-    internal fun bindCompleteSearchAdmission(value: Boolean?) {
-        completeSearch = value
-    }
-
-    private var retainedSourceResult: SolveResult? = null
-    internal val nativeSourceResult: SolveResult? get() = retainedSourceResult
-    private var retainedSourceMinimum: MinimizeResult? = null
-    internal val nativeSourceMinimum: MinimizeResult? get() = retainedSourceMinimum
-    internal var nativeObjectiveBound: FiniteObjectiveBound? = null
-    internal var componentBound: BigFraction? = null
-
-    // The caller's own value of the outcome's best sample.
-    internal var bestScore: Double? = null
-
-    internal constructor(
+    /** A result that no engine run stands behind. */
+    constructor(
         preparation: FinitePipelinePreparation,
         preparationElapsed: Duration,
         outcome: FiniteSolveOutcome,
-        nativeSourceResult: SolveResult?,
-        nativeSourceMinimum: MinimizeResult? = null,
-    ) : this(preparation, preparationElapsed, outcome) {
-        retainedSourceResult = nativeSourceResult
-        retainedSourceMinimum = nativeSourceMinimum
-    }
+    ) : this(preparation, preparationElapsed, outcome, FiniteRunEvidence())
+
+    /** Whether the resolved working strategy admits a complete search arm; absent before strategy resolution. */
+    val completeSearchAdmitted: Boolean? get() = evidence.completeSearchAdmitted
 }
+
+// What the engines of a finite run establish beside its public outcome.
+internal data class FiniteRunEvidence(
+    val completeSearchAdmitted: Boolean? = null,
+    val nativeSourceResult: SolveResult? = null,
+    val nativeSourceMinimum: MinimizeResult? = null,
+    val nativeObjectiveBound: FiniteObjectiveBound? = null,
+    val componentBound: BigFraction? = null,
+    // The objective's own value of the outcome's best sample.
+    val bestScore: Double? = null,
+)
 
 /** Streaming hooks exposed by the finite solve facade. */
 class FiniteSolveCallbacks(
@@ -228,6 +220,15 @@ sealed class FiniteSolveOutcome {
         val terminationReason: TerminationReason? get() = recordedReason
 
         internal fun withTerminationReason(reason: TerminationReason?): Completed = apply { recordedReason = reason }
+
+        internal fun revised(
+            verdict: FiniteSolveVerdict = this.verdict,
+            stats: SolveStats = this.stats,
+            bestSample: Sample? = this.bestSample,
+            unboundedDirection: List<BigFraction>? = this.unboundedDirection,
+            gapBound: BigFraction? = this.gapBound,
+        ): Completed = Completed(verdict, stats, solutions, bestSample, elapsedMs, unboundedDirection, gapBound)
+            .withTerminationReason(terminationReason)
     }
 }
 
