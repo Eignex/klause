@@ -170,14 +170,7 @@ internal class OpenTheoryMinimizer(
         // In `openWork` units.
         val work: Long get() = state.work.spent
 
-        val stats: SolveStats
-            get() = verdict?.stats ?: SolveStats(
-                openTheory = state.work.snapshot(),
-                smt = state.smt.snapshot(),
-                openTheoryClauses = round?.clauseStats ?: state.clauseStats(null),
-                openHints = state.hints,
-                search = round?.progress ?: state.progress(null),
-            )
+        val stats: SolveStats get() = verdict?.stats ?: state.stats(round?.session)
 
         // Advances until a verdict, `global` firing, or the slice ending after `sliceWork` `openWork` units
         // (when non-negative) or `sliceMillis`. Returns null while the descent is paused.

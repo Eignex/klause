@@ -7,9 +7,8 @@ import com.eignex.klause.solver.search.SearchClauseExchange
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchNodeDisposition
 import com.eignex.klause.solver.search.SearchNodePolicy
-import com.eignex.klause.stats.OpenTheoryClauseStats
+import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.stats.PresolveStats
-import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl
@@ -54,18 +53,9 @@ internal class ResumableOpenTheory(
     // In `openWork` units.
     val work: Long get() = state.work.spent
 
-    val progress: SearchStats get() = state.progress(run?.session)
+    val session: SearchSession? get() = run?.session
 
-    val clauseStats: OpenTheoryClauseStats get() = state.clauseStats(run?.session)
-
-    val stats: SolveStats get() = verdict?.stats ?: SolveStats(
-        presolve = preparationStats,
-        openTheory = state.work.snapshot(),
-        smt = state.smt.snapshot(),
-        openTheoryClauses = clauseStats,
-        openHints = state.hints,
-        search = progress,
-    )
+    val stats: SolveStats get() = verdict?.stats ?: state.stats(session, SolveStats(presolve = preparationStats))
 
     // Advances until a verdict, `global` firing, or the slice ending after `sliceWork` `openWork` units (when
     // non-negative) or `sliceMillis`. Null while the search is paused.
