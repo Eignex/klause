@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.backtrack.BacktrackTuning
+import com.eignex.klause.backtrack.selector.isOpen
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -128,12 +129,7 @@ internal class LpCheckedDirectionalHistory(
         var best = baseline
         var available = false
         history.forEachCandidate({ !engine.params.cancellation() }) { candidate ->
-            if (candidate == baseline) return@forEachCandidate
-            val open = when (candidate) {
-                is VarRef.Bool -> session.needsBoolDecision(candidate.varId)
-                is VarRef.IntVar -> session.needsIntDecision(candidate.varId)
-            }
-            if (!open) return@forEachCandidate
+            if (candidate == baseline || !session.isOpen(candidate)) return@forEachCandidate
             val score = history.score(candidate, value(candidate))
             if (!score.isFinite()) return@forEachCandidate
             available = true

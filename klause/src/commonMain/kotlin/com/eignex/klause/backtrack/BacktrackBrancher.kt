@@ -8,6 +8,7 @@ import com.eignex.klause.backtrack.selector.RegressionVariableSelector
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.backtrack.selector.boundsMidpoint
+import com.eignex.klause.backtrack.selector.isOpen
 import com.eignex.klause.backtrack.selector.needsConflictFactors
 import com.eignex.klause.backtrack.selector.needsPropagationImplied
 import com.eignex.klause.backtrack.selector.primitiveUnassignOrNull
@@ -120,10 +121,10 @@ internal class BacktrackBrancher(
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
         val baseline = branching.pick(session)
-            ?.takeIf(::isOpen)
+            ?.takeIf(session::isOpen)
             ?: variables.pick(session, rng)
             ?: return null
-        val variable = if (hint == null) branching.refineVariable(session, baseline).takeIf(::isOpen) ?: baseline
+        val variable = if (hint == null) branching.refineVariable(session, baseline).takeIf(session::isOpen) ?: baseline
         else baseline
         branching.onBranch(variable)
         if (variable is VarRef.Bool && branching === BacktrackBranching.Selectors && hint == null) {
@@ -165,11 +166,6 @@ internal class BacktrackBrancher(
             SearchDecision.Bool(Lit.make(varId, first)),
             SearchDecision.Bool(Lit.make(varId, !first)),
         )
-    }
-
-    private fun isOpen(variable: VarRef): Boolean = when (variable) {
-        is VarRef.Bool -> session.needsBoolDecision(variable.varId)
-        is VarRef.IntVar -> session.needsIntDecision(variable.varId)
     }
 
     private fun hintedValue(variable: VarRef, point: Sample): Long? = when (variable) {
