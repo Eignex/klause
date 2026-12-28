@@ -4074,6 +4074,7 @@ public final class com/eignex/klause/formats/smtlib/SmtLibSession$Companion {
 	public static synthetic fun forIncremental$default (Lcom/eignex/klause/formats/smtlib/SmtLibSession$Companion;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/formats/smtlib/SmtCheckObserver;ILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtLibSession;
 	public final fun forSnapshots (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;Lcom/eignex/klause/formats/smtlib/SmtCheckObserver;)Lcom/eignex/klause/formats/smtlib/SmtLibSession;
 	public static synthetic fun forSnapshots$default (Lcom/eignex/klause/formats/smtlib/SmtLibSession$Companion;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;Lcom/eignex/klause/formats/smtlib/SmtCheckObserver;ILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtLibSession;
+	public final fun getIncrementalLogics ()Ljava/util/Set;
 }
 
 public final class com/eignex/klause/formats/smtlib/SmtLibSessionKt {
