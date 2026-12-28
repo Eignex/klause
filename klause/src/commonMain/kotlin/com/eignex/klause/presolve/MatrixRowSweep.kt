@@ -819,22 +819,7 @@ internal object MatrixRowSweep {
         val coeffs = source.coeffs
         val lo = source.lower
         val hi = source.upper
-        val lowerDivScale = source.lowerDivisor
-        val upperDivScale = source.upperDivisor
-        if (!lowerDivScale.isFinite() || lowerDivScale <= 0.0 || !upperDivScale.isFinite() || upperDivScale <= 0.0) {
-            return RowOutcome.Keep(row)
-        }
-        var maxAbsCoeff = 0.0
-        for (k in 0 until n) {
-            val ac = abs(coeffs[k])
-            if (!ac.isFinite() || ac == 0.0) return RowOutcome.Keep(row)
-            if (ac > maxAbsCoeff) maxAbsCoeff = ac
-        }
-        // Source row equilibration scales a(i)·x by a power of two 2^p(i) with 2^-p(i) up to 2 * max |c_k|.
-        val equilScale = maxOf(1.0, 2.0 * maxAbsCoeff)
-        val effLowerScale = maxOf(lowerDivScale, equilScale)
-        val effUpperScale = maxOf(upperDivScale, equilScale)
-        if (!effLowerScale.isFinite() || !effUpperScale.isFinite()) return RowOutcome.Keep(row)
+        val scales = source.sideScales() ?: return RowOutcome.Keep(row)
 
         val min = RowActivityEnd(n)
         val max = RowActivityEnd(n)
@@ -869,8 +854,8 @@ internal object MatrixRowSweep {
 
         val leastFeasible = min.outwardWithBoundSlack(gamma, sign = -1.0)
         val greatestFeasible = max.outwardWithBoundSlack(gamma, sign = 1.0)
-        val lowerSlack = maxOf(absTol * effLowerScale, relTol * abs(lo))
-        val upperSlack = maxOf(absTol * effUpperScale, relTol * abs(hi))
+        val lowerSlack = maxOf(absTol * scales.lower, relTol * abs(lo))
+        val upperSlack = maxOf(absTol * scales.upper, relTol * abs(hi))
         val lowerViolated = hasLo && canRefuteRel && if (row.lowerStrict) {
             greatestFeasible <= lo
         } else {
