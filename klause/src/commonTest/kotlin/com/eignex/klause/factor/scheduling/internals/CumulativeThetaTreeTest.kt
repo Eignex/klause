@@ -2,6 +2,7 @@ package com.eignex.klause.factor.scheduling.internals
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -39,5 +40,35 @@ class CumulativeThetaTreeTest {
         assertEquals(11L, t.envOfTheta())
         t.activate(1, est = 20L, taskEnergy = 1L)
         assertEquals(21L, t.envOfTheta())
+    }
+
+    @Test
+    fun `oversized task counts fail with illegal argument instead of overflowing backing arrays`() {
+        for (n in intArrayOf((1 shl 29) + 1, (1 shl 30) + 1)) {
+            assertFailsWith<IllegalArgumentException> { CumulativeThetaTree(n = n, capacity = 1L) }
+        }
+    }
+
+    @Test
+    fun `empty tree reports no envelope`() {
+        val tree = CumulativeThetaTree(n = 0, capacity = 1L)
+
+        assertEquals(CumulativeThetaTree.NO_ENV, tree.envOfTheta())
+    }
+
+    @Test
+    fun `trees of power and non power of two sizes compute exact envelopes`() {
+        val cases = listOf(
+            Triple(3L, listOf(4L to 5L), 17L),
+            Triple(2L, listOf(0L to 3L, 3L to 7L, 5L to 2L), 15L),
+            Triple(2L, listOf(0L to 1L, 2L to 5L, 4L to 4L, 6L to 1L), 14L),
+        )
+        for ((capacity, tasks, expected) in cases) {
+            val tree = CumulativeThetaTree(n = tasks.size, capacity = capacity)
+            for ((id, task) in tasks.withIndex()) {
+                tree.activate(id, est = task.first, taskEnergy = task.second)
+            }
+            assertEquals(expected, tree.envOfTheta())
+        }
     }
 }
