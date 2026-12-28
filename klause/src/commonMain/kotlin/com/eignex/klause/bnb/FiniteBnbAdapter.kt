@@ -95,6 +95,7 @@ import com.eignex.klause.propagation.ConflictAnalyzer
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
+import com.eignex.klause.propagation.clause
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentSubscription
@@ -972,8 +973,8 @@ internal class FiniteBnbAdapter(
 
     private fun recordCpConflict(unsat: PropagationResult.Unsat, step: BnbNode) {
         if (!canLearnFromNode(step)) return
-        val learned = extractClauseFromAnalysis(unsat.learnedClause ?: return) ?: return
-        enqueueLearnedClause(learned.first, learned.second, step)
+        val learned = unsat.learnedClause?.clause() ?: return
+        enqueueLearnedClause(learned.literals, learned.lbd, step)
     }
 
     private fun recordLpConflictClause(rawClause: IntArray, node: BnbNode) {
@@ -988,9 +989,9 @@ internal class FiniteBnbAdapter(
             ConflictAnalyzer.AnalysisResult.NotApplicable
         }
         if (session.fixpointCancelled) return
-        val learned = extractClauseFromAnalysis(analyzed)
+        val learned = analyzed.clause()
         if (learned != null) {
-            enqueueLearnedClause(learned.first, learned.second, node)
+            enqueueLearnedClause(learned.literals, learned.lbd, node)
             return
         }
         if (session.refutesRoot(rawClause)) {
@@ -999,15 +1000,6 @@ internal class FiniteBnbAdapter(
         }
         enqueueLearnedClause(rawClause, rawClause.size, node)
     }
-
-    private fun extractClauseFromAnalysis(result: ConflictAnalyzer.AnalysisResult): Pair<IntArray, Int>? =
-        when (result) {
-            is ConflictAnalyzer.AnalysisResult.Learned -> result.literals to result.lbd
-            is ConflictAnalyzer.AnalysisResult.LearnedPb -> result.fallbackClause?.let { it.literals to it.lbd }
-            is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow ->
-                result.fallbackClause.literals to result.fallbackClause.lbd
-            ConflictAnalyzer.AnalysisResult.NotApplicable -> null
-        }
 
     private fun enqueueLearnedClause(literals: IntArray, lbd: Int, node: BnbNode) {
         if (literals.isEmpty()) {
