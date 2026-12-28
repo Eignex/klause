@@ -88,13 +88,7 @@ internal object LinearSubSumAggregation {
         }
         val defIndexBySlot = MutableIntIntMap(definitions.size)
         for (i in definitions.indices) defIndexBySlot.put(definitions[i].defSlot, i)
-        val sweep = resume.begin(matrix, ints = true) {
-            val order = argsortBy(definitions.size) { a, b ->
-                val cmp = estimates[a].compareTo(estimates[b])
-                if (cmp != 0) cmp else definitions[a].defSlot.compareTo(definitions[b].defSlot)
-            }
-            IntArray(order.size) { definitions[order[it]].defSlot }
-        }
+        val sweep = resume.begin(matrix, ints = true) { cheapestFirst(estimates) { definitions[it].defSlot } }
 
         val rewritten = IntHashSet()
         val retainedDefinitions = IntHashSet()
@@ -127,6 +121,14 @@ internal object LinearSubSumAggregation {
             !work.stopped
         }
         return resume.end(matrix, cursor, sweep, completed)
+    }
+
+    private inline fun cheapestFirst(estimates: LongArray, slotAt: (Int) -> Int): IntArray {
+        val order = argsortBy(estimates.size) { a, b ->
+            val cmp = estimates[a].compareTo(estimates[b])
+            if (cmp != 0) cmp else slotAt(a).compareTo(slotAt(b))
+        }
+        return IntArray(order.size) { slotAt(order[it]) }
     }
 
     // --- Matrix-native row sparsification ---
@@ -178,13 +180,7 @@ internal object LinearSubSumAggregation {
         }
         val eqIndexBySlot = MutableIntIntMap(equalities.size)
         for (e in 0 until equalities.size) eqIndexBySlot.put(equalities[e], e)
-        val sweep = resume.begin(matrix, ints = true) {
-            val order = argsortBy(equalities.size) { a, b ->
-                val cmp = estimates[a].compareTo(estimates[b])
-                if (cmp != 0) cmp else equalities[a].compareTo(equalities[b])
-            }
-            IntArray(order.size) { equalities[order[it]] }
-        }
+        val sweep = resume.begin(matrix, ints = true) { cheapestFirst(estimates) { equalities[it] } }
 
         val rewritten = IntHashSet()
         val retained = IntHashSet()

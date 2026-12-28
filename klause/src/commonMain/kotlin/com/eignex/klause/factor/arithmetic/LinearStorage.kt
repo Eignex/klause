@@ -27,6 +27,7 @@ import com.eignex.klause.ir.forEachEqualTermGroup
 import com.eignex.klause.ir.intDigitCodes
 import com.eignex.klause.ir.isRange
 import com.eignex.klause.ir.mapBounds
+import com.eignex.klause.ir.positiveTerm
 import com.eignex.klause.ir.singleBound
 import com.eignex.klause.ir.singleRelation
 import com.eignex.klause.ir.singleStrict
@@ -586,17 +587,14 @@ private class NormalizedTerms(
 private fun normalizeExactTerms(refs: IntArray, coefficients: List<BigFraction>): NormalizedTerms {
     val n = refs.size
     var shift = BigFraction.ZERO
-    val canonical = IntArray(n)
+    val canonical = IntArray(n) { positiveTerm(refs[it]) }
     val rawCoeffs = ArrayList<BigFraction>(n)
     for (k in 0 until n) {
-        val ref = refs[k]
         val c = coefficients[k]
-        if (Term.isBool(ref) && !Lit.isPositive(Term.lit(ref))) {
-            canonical[k] = Term.ofLit(Lit.make(Lit.variable(Term.lit(ref)), true))
+        if (canonical[k] != refs[k]) {
             rawCoeffs.add(c.negated())
             shift += c
         } else {
-            canonical[k] = ref
             rawCoeffs.add(c)
         }
     }
