@@ -147,10 +147,6 @@ whole matrix at every step. The factors peel singleton columns in waves, switch 
 completion when the active kernel fills in, update as the basis changes and rebuild when
 they become too large or too inaccurate.
 
-During primal optimization, pricing scans columns in order. It records which columns
-have equal lower and upper bounds once per optimization phase, and checks membership
-in the current basis at each pivot.
-
 Much of the engineering goes into staying accurate. Rows and columns are scaled by powers
 of two, which changes no digits. Pivots that are too small are refused. When progress
 stalls on a degenerate corner, costs are perturbed slightly, and the perturbation is

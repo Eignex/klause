@@ -312,8 +312,6 @@ internal class PrimalSimplexPhases(
         val carryDuals = m > 1
         val useDevex = m >= tuning.primalDevexMinRows
         val primalWeights = if (useDevex) DoubleArray(numVars) { 1.0 } else null
-        // Bounds are stable for this optimization phase. Basis membership changes at every pivot.
-        val fixed = BooleanArray(numVars, model::fixed)
         val primalRef = if (useDevex) BooleanArray(numVars) { status[it] != VarStatus.BASIC } else null
         val devexResetCadence = maxOf(tuning.devexPrimalResetMinPivots, m)
         var devexPivots = 0
@@ -367,7 +365,7 @@ internal class PrimalSimplexPhases(
                 monitor.profiled(SimplexProfilePhase.PRICING) {
                     val products = operations.columnProducts(freshDuals)
                     for (j in 0 until numVars) {
-                        if (status[j] == VarStatus.BASIC || fixed[j]) continue
+                        if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
                         operations.chargeColumn(j)
                         reducedCosts[j] = numerical.costD(j) - products[j]
                     }
@@ -381,7 +379,7 @@ internal class PrimalSimplexPhases(
             monitor.sample(SimplexPhase.PRIMAL_OBJECTIVE, beta)
             monitor.profiled(SimplexProfilePhase.PRICING) {
                 for (j in 0 until numVars) {
-                    if (status[j] == VarStatus.BASIC || fixed[j]) continue
+                    if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
                     progressTrace?.let { it.pricedColumns++ }
                     if (!pricedFresh) work.add(1)
                     val dj = reducedCosts[j]
@@ -595,7 +593,7 @@ internal class PrimalSimplexPhases(
                 touchedCount = formPivotRow(epoch, pivotRow, rowPtr, rowCols, rowVals)
                 val advanced = monitor.profiled(SimplexProfilePhase.PRICING) {
                     advancePhaseTwoDuals(
-                        fixed, checkNotNull(currentDuals), reducedCosts, pivotRow, epoch, touchedCount, q, evicted,
+                        model, checkNotNull(currentDuals), reducedCosts, pivotRow, epoch, touchedCount, q, evicted,
                         spikePivot,
                     )
                 }
@@ -622,7 +620,7 @@ internal class PrimalSimplexPhases(
                     val entries = workspace.pivotRowEntries
                     for (t in 0 until touchedCount) {
                         val col = touched[t]
-                        if (col == q || col == evicted || status[col] == VarStatus.BASIC || fixed[col]) continue
+                        if (col == q || col == evicted || status[col] == VarStatus.BASIC || model.fixed(col)) continue
                         val ratio = entries[col] / spikePivot
                         val cand = (if (primalRef[col]) 1.0 else 0.0) + ratio * ratio * trueWeight
                         if (cand.isFinite() && cand > primalWeights[col]) primalWeights[col] = cand
@@ -729,7 +727,7 @@ internal class PrimalSimplexPhases(
     // y' = y + step * rho with step = d(entering) / (rho * A(entering)), keeping reduced costs in sync.
     @Suppress("LongParameterList", "ReturnCount")
     private fun advancePhaseTwoDuals(
-        fixed: BooleanArray,
+        model: LpModel,
         duals: DoubleArray,
         reducedCosts: DoubleArray,
         pivotRow: IndexedVector,
@@ -759,7 +757,7 @@ internal class PrimalSimplexPhases(
         val touched = workspace.touchedColumns
         for (t in 0 until touchedCount) {
             val column = touched[t]
-            if (column == leaving || column == entering || fixed[column]) continue
+            if (column == leaving || column == entering || model.fixed(column)) continue
             val change = step * entries[column]
             if (!change.isFinite()) return false
             if (status[column] == VarStatus.BASIC) {
