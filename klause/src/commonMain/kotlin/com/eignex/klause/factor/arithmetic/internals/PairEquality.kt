@@ -10,8 +10,8 @@ import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.LAZY_PAYLOAD
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.ReasonLiterals
-import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.checkFiniteWork
+import com.eignex.klause.propagation.currentBoundLiteral
 import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.inDomainAt
 import com.eignex.klause.propagation.lazyReasonSlots
@@ -420,8 +420,8 @@ internal class PairEquality(
         val rootY = state.rootDomains[y]
         val cited = ReasonLiterals()
         if (extraLit != null) cited.add(extraLit)
-        fun citeX(upper: Boolean) = cited.add(state.boundLiteral(x, upper, dx))
-        fun citeY(upper: Boolean) = cited.add(state.boundLiteral(y, upper, dy))
+        fun citeX(upper: Boolean) = cited.add(state.currentBoundLiteral(x, upper, dx))
+        fun citeY(upper: Boolean) = cited.add(state.currentBoundLiteral(y, upper, dy))
 
         // With equal signs the least x follows the greatest y.
         val yLoAtRoot = if (sameSign) dy.max >= rootY.max else dy.min <= rootY.min

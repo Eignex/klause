@@ -5,8 +5,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
-import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.boundReason
+import com.eignex.klause.propagation.currentBoundLiteral
 import com.eignex.util.collections.IntArrayList
 
 internal class ArrayMinMaxPropagator(
@@ -114,7 +114,7 @@ internal class ArrayMinMaxPropagator(
     private fun bounds(state: PropagationState, vars: IntArray, upper: Boolean): IntArray? {
         val out = IntArrayList()
         for (v in vars) {
-            val literal = state.boundLiteral(v, upper)
+            val literal = state.currentBoundLiteral(v, upper)
             if (literal != Lit.NONE) out.add(literal)
         }
         return if (out.size == 0) null else out.toIntArray()

@@ -3,7 +3,7 @@ package com.eignex.klause.factor.arithmetic.internals
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.boundLiteral
+import com.eignex.klause.propagation.currentBoundLiteral
 import com.eignex.klause.util.linearRowExtrema
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ZERO
@@ -41,7 +41,7 @@ internal fun wideSideReason(
     premises?.forEach { out.add(it) }
     for (j in vars.indices) {
         if (j == excludeIdx || coeffs[j] == BIG_ZERO) continue
-        val lit = state.boundLiteral(vars[j], upper = useLo != (coeffs[j] > BIG_ZERO))
+        val lit = state.currentBoundLiteral(vars[j], upper = useLo != (coeffs[j] > BIG_ZERO))
         if (lit != Lit.NONE && !out.contains(lit)) out.add(lit)
     }
     return if (out.size == 0) null else out.toIntArray()
