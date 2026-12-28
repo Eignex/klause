@@ -22,18 +22,6 @@ fun VariableBranching<BranchingState>.asSelector(): VariableSelector = NeutralVa
 fun Vsids(decay: Double = 0.95, rescaleThreshold: Double = 1e100): VariableSelector =
     NeutralVsids(decay, rescaleThreshold).asSelector()
 
-private class CpBranchingState(private val session: PropagationSession) : BranchingState {
-    override val numBoolVars: Int get() = session.problem.numBoolVars
-
-    override val numIntVars: Int get() = session.problem.numIntVars
-
-    override fun needsBoolDecision(variable: Int): Boolean = session.needsBoolDecision(variable)
-
-    override fun needsIntDecision(variable: Int): Boolean = session.needsIntDecision(variable)
-}
-
-// The view is cached per session: a heuristic that keeps an order heap detects reuse by state identity,
-// so a fresh view each pick would look like a fresh solve.
 private class NeutralVariableSelector(private val branching: VariableBranching<BranchingState>) :
     VariableSelector,
     SelectorConfigKeyed,
@@ -41,10 +29,9 @@ private class NeutralVariableSelector(private val branching: VariableBranching<B
     PrimitiveUnassignSelector {
     private val vsids = branching as? NeutralVsids
     override fun configKey(): Any = (branching as? NeutralVsids)?.configKey() ?: branching
-    private var view: CpBranchingState? = null
-    private var viewOf: PropagationSession? = null
 
-    override fun pick(session: PropagationSession, rng: Random): VarRef? = branching.pick(viewFor(session), rng)
+    override fun pick(session: PropagationSession, rng: Random): VarRef? =
+        branching.pick(session.branchingState, rng)
 
     override fun fresh(): VariableSelector = NeutralVariableSelector(branching.fresh())
 
@@ -82,14 +69,5 @@ private class NeutralVariableSelector(private val branching: VariableBranching<B
     override fun onUnassignInt(varId: Int) {
         val v = vsids
         if (v != null) v.onUnassignInt(varId) else branching.onUnassign(VarRef.IntVar(varId))
-    }
-
-    private fun viewFor(session: PropagationSession): BranchingState {
-        val cached = view
-        if (cached != null && viewOf === session) return cached
-        return CpBranchingState(session).also {
-            view = it
-            viewOf = session
-        }
     }
 }
