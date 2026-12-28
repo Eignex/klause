@@ -271,13 +271,6 @@ internal class KotlinBasisSolver private constructor(
                 owner.retainedOrder,
             ) ?: return null
             val result = BasisRepair(repairedColumns, repairedUnits)
-            val installed = BasisSolveCache(final.factors, densityThreshold, reachWorkspace = reachWorkspace)
-            val installedColumns = repairedColumns.copyOf()
-            val installedUnits = repairedUnits.copyOf()
-            val installedOrder = SymbolicLu(
-                final.factors.symbolic.rowOrder.copyOf(),
-                final.factors.symbolic.columnOrder.copyOf(),
-            )
             charge(6L * n + cacheCopyUnits(final.factors))
             close()
             report = builds.report(true, final.report)
@@ -285,13 +278,7 @@ internal class KotlinBasisSolver private constructor(
                 report = builds.report(false)
                 return null
             }
-            cache = installed
-            columns = installedColumns
-            unitRows = installedUnits
-            retainedOrder = installedOrder
-            retainedOrderColumns = installedColumns.copyOf()
-            singular = false
-            generation++
+            install(final, repairedColumns, repairedUnits)
             return result
         }
 
