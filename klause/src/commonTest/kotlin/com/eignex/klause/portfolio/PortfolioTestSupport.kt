@@ -17,6 +17,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
@@ -351,3 +352,6 @@ internal class TickingTimeSource(private val tick: Duration = 1.milliseconds) :
         return nanos
     }
 }
+
+internal fun sharedPoolTestClause(id: Int, lbd: Int, len: Int = 2): SharedClause =
+    SharedClause(IntArray(len) { (id + it) * 2 }, LongArray(0), lbd = lbd)

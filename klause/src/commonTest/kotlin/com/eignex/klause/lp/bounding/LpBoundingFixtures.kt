@@ -46,3 +46,10 @@ internal fun triangleCover(): Problem = intProblem(
     Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
     Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
 )
+
+internal fun boundedLpEngineProblem(): Problem = intProblem(
+    Array(3) { IntDomain(0, 1) },
+    Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+    Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+    Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
+)

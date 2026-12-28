@@ -11,7 +11,7 @@
     <ID>StringShouldBeRawString:CorpusZipCollectionTest.kt:CorpusZipCollectionTest$"NAME NEOS\nROWS\n N OBJECTIVE\nENDATA\n"</ID>
     <ID>StringShouldBeRawString:GbdHashTest.kt:GbdHashTest$"c x\np cnf 2 2\n1 -2 0\n2 0\n"</ID>
     <ID>StringShouldBeRawString:IndexedPlanningTest.kt:IndexedPlanningTest$"(set-logic QF_LRA)\n(assert true)\n(check-sat)\n"</ID>
-    <ID>StringShouldBeRawString:IndexedPlanningTest.kt:IndexedPlanningTest$"set/family-b/three.cnf" to "p cnf 1 2\n1 0\n-1 0\n"</ID>
+    <ID>StringShouldBeRawString:IndexedPlanningTestSupport.kt:"set/family-b/three.cnf" to "p cnf 1 2\n1 0\n-1 0\n"</ID>
     <ID>StringShouldBeRawString:InstanceClassifierTest.kt:InstanceClassifierTest$"(set-logic ALL)\n(declare-const x Int)\n(assert (= (* x x) 2))\n(check-sat)"</ID>
     <ID>StringShouldBeRawString:InstanceClassifierTest.kt:InstanceClassifierTest$"(set-logic ALL)\n(declare-const x Int)\n(assert (= (^ x 3) 27))\n(check-sat)"</ID>
     <ID>StringShouldBeRawString:InstanceClassifierTest.kt:InstanceClassifierTest$"(set-logic ALL)\n(declare-const x Real)\n(assert (= (exp x) 2))\n(check-sat)"</ID>
