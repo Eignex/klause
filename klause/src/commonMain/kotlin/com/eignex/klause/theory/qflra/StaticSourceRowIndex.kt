@@ -206,27 +206,11 @@ internal class StaticSourceRowIndex(
             val prepared = preparedRows[index]
             operationAccounting?.charge(2L + prepared.booleans.size)
             if (lpStop.poll()) return false
-            val boolGuarded = boolGuardedByFactor[prepared.address.factor]
-            if (boolGuarded != null) {
-                if (index == boolGuarded.payloadPreparedIndex) {
-                    for (variable in prepared.booleans) counts[variable]++
-                    totalRefs += prepared.booleans.size
-                    for (litIdx in boolGuarded.activeLits.indices) {
-                        val variable = Lit.variable(boolGuarded.activeLits[litIdx])
-                        if (variable !in prepared.booleans && !isDuplicateGuardVar(boolGuarded.activeLits, litIdx)) {
-                            counts[variable]++
-                            totalRefs++
-                        }
-                    }
-                }
-                continue
+            forEachReference(index) { variable ->
+                counts[variable]++
+                totalRefs++
             }
-            for (variable in prepared.booleans) counts[variable]++
-            totalRefs += prepared.booleans.size
-            val indexGuarded = prepared.address.factor in indexGuardedByFactor
-            if (prepared.disjunction && !indexGuarded) {
-                recurringCount++
-            }
+            if (isRecurring(prepared)) recurringCount++
         }
         val starts = IntArray(numBools + 1)
         var nonEmptyBools = 0
@@ -244,24 +228,8 @@ internal class StaticSourceRowIndex(
         var recurringWrite = 0
         for (index in preparedRows.indices) {
             val prepared = preparedRows[index]
-            val boolGuarded = boolGuardedByFactor[prepared.address.factor]
-            if (boolGuarded != null) {
-                if (index == boolGuarded.payloadPreparedIndex) {
-                    for (variable in prepared.booleans) rows[counts[variable]++] = index
-                    for (litIdx in boolGuarded.activeLits.indices) {
-                        val variable = Lit.variable(boolGuarded.activeLits[litIdx])
-                        if (variable !in prepared.booleans && !isDuplicateGuardVar(boolGuarded.activeLits, litIdx)) {
-                            rows[counts[variable]++] = index
-                        }
-                    }
-                }
-                continue
-            }
-            for (variable in prepared.booleans) rows[counts[variable]++] = index
-            val indexGuarded = prepared.address.factor in indexGuardedByFactor
-            if (prepared.disjunction && !indexGuarded) {
-                recurring[recurringWrite++] = index
-            }
+            forEachReference(index) { variable -> rows[counts[variable]++] = index }
+            if (isRecurring(prepared)) recurring[recurringWrite++] = index
         }
         operationAccounting?.charge(preparedRows.size.toLong() + nonEmptyBools + recurringCount + 1L)
         if (lpStop.poll()) return false
@@ -271,6 +239,24 @@ internal class StaticSourceRowIndex(
         pendingSourceRows.all = true
         return true
     }
+
+    // The Booleans whose assignment can change row [index]. A Boolean-guarded factor is read through its payload row.
+    private inline fun forEachReference(index: Int, action: (Int) -> Unit) {
+        val prepared = preparedRows[index]
+        val lits = boolGuardedByFactor[prepared.address.factor]?.let {
+            if (index != it.payloadPreparedIndex) return
+            it.activeLits
+        }
+        for (variable in prepared.booleans) action(variable)
+        if (lits == null) return
+        for (position in lits.indices) {
+            val variable = Lit.variable(lits[position])
+            if (variable !in prepared.booleans && !isDuplicateGuardVar(lits, position)) action(variable)
+        }
+    }
+
+    private fun isRecurring(prepared: PreparedSourceRow): Boolean = prepared.disjunction &&
+        prepared.address.factor !in boolGuardedByFactor && prepared.address.factor !in indexGuardedByFactor
 
     fun sourceRowsToAssert(
         refreshRoot: Boolean,
