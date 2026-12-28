@@ -200,6 +200,108 @@ internal class LpColumnArray<T> private constructor(
             return node
         }
 
+        fun forEachDiffPair(
+            firstA: LpColumnArray<*>,
+            firstB: LpColumnArray<*>,
+            secondA: LpColumnArray<*>,
+            secondB: LpColumnArray<*>,
+            action: (Int) -> Boolean,
+        ): Boolean {
+            val size = firstA.size
+            require(size == firstB.size && size == secondA.size && size == secondB.size)
+            if (size == 0 || (firstA.root === firstB.root && secondA.root === secondB.root)) return true
+            return diffPairNodes(
+                firstA.root,
+                firstB.root,
+                secondA.root,
+                secondB.root,
+                firstA.rootShift,
+                0,
+                size,
+                action,
+            )
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        private fun diffSingleNodes(
+            a: Array<Any?>?,
+            b: Array<Any?>?,
+            shift: Int,
+            base: Int,
+            size: Int,
+            action: (Int) -> Boolean,
+        ): Boolean {
+            if (a === b) return true
+            val len = nodeLength(size, base, shift)
+            if (shift == 0) return diffSingleLeaf(a, b, base, len, action)
+            val childShift = shift - CHUNK_SHIFT
+            for (i in 0 until len) {
+                val childA = a?.get(i) as Array<Any?>?
+                val childB = b?.get(i) as Array<Any?>?
+                if (childA !== childB &&
+                    !diffSingleNodes(childA, childB, childShift, base + (i shl shift), size, action)
+                ) {
+                    return false
+                }
+            }
+            return true
+        }
+
+        private fun diffSingleLeaf(
+            a: Array<Any?>?,
+            b: Array<Any?>?,
+            base: Int,
+            len: Int,
+            action: (Int) -> Boolean,
+        ): Boolean {
+            if (a == null) {
+                val right = checkNotNull(b)
+                for (i in 0 until len) if (right[i] != null && !action(base + i)) return false
+            } else if (b == null) {
+                for (i in 0 until len) if (a[i] != null && !action(base + i)) return false
+            } else {
+                for (i in 0 until len) if (a[i] !== b[i] && !action(base + i)) return false
+            }
+            return true
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        private fun diffPairNodes(
+            a1: Array<Any?>?,
+            b1: Array<Any?>?,
+            a2: Array<Any?>?,
+            b2: Array<Any?>?,
+            shift: Int,
+            base: Int,
+            size: Int,
+            action: (Int) -> Boolean,
+        ): Boolean {
+            if (a1 === b1) return diffSingleNodes(a2, b2, shift, base, size, action)
+            if (a2 === b2) return diffSingleNodes(a1, b1, shift, base, size, action)
+            val len = nodeLength(size, base, shift)
+            if (shift == 0) {
+                for (i in 0 until len) {
+                    if ((a1?.get(i) !== b1?.get(i) || a2?.get(i) !== b2?.get(i)) && !action(base + i)) {
+                        return false
+                    }
+                }
+                return true
+            }
+            val childShift = shift - CHUNK_SHIFT
+            for (i in 0 until len) {
+                val cA1 = a1?.get(i) as Array<Any?>?
+                val cB1 = b1?.get(i) as Array<Any?>?
+                val cA2 = a2?.get(i) as Array<Any?>?
+                val cB2 = b2?.get(i) as Array<Any?>?
+                if ((cA1 !== cB1 || cA2 !== cB2) &&
+                    !diffPairNodes(cA1, cB1, cA2, cB2, childShift, base + (i shl shift), size, action)
+                ) {
+                    return false
+                }
+            }
+            return true
+        }
+
         @Suppress("UNCHECKED_CAST")
         private fun nodesEqual(a: Array<Any?>?, b: Array<Any?>?, shift: Int, base: Int, size: Int): Boolean {
             if (a === b) return true

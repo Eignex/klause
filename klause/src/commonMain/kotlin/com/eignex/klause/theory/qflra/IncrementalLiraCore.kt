@@ -1350,7 +1350,7 @@ internal class IncrementalLiraCore(
             return false
         }
         // A certified predecessor for this point covers unchanged sides, including reusable
-        // affine definitions. Without an adjacent-state token every bounded column needs checking.
+        // affine definitions. Only incompatible layout transitions need a full column scan.
         val changed = previousState?.let { state.checkChangedBounds(it, ::acceptsColumn) }
         if (changed == false) return recordFailure()
         if (changed == null) {
