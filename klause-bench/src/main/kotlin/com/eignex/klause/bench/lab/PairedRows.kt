@@ -79,7 +79,14 @@ internal object PairedRows {
         if (done.size < 2 || done.any { it.record == null }) return false
         return done.map {
             val r = requireNotNull(it.record)
-            listOf(r.feasible, r.proven, r.exactObjective, r.objective?.toBits(), r.optimalityBound)
+            listOf(
+                r.feasible,
+                r.proven,
+                r.exactObjective,
+                r.objective?.toBits(),
+                r.optimalityBound,
+                r.stats["optimizationStatus"] == "unbounded",
+            )
         }.distinct().size > 1
     }
 

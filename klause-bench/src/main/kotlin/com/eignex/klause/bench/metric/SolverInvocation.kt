@@ -490,6 +490,7 @@ internal object SolverInvocation {
                         UNBOUNDED -> {
                             stats["optimizationStatus"] = "unbounded"
                             markFeasible()
+                            proven = true
                         }
 
                         UNKNOWN, ERROR -> Unit
@@ -532,9 +533,10 @@ internal object SolverInvocation {
 
                         line == XCSP_UNKNOWN -> Unit
 
-                        line == SOURCE_UNBOUNDED && captureSourceObjectives -> {
+                        line == SOURCE_UNBOUNDED -> {
                             stats["optimizationStatus"] = "unbounded"
                             markFeasible()
+                            proven = true
                         }
 
                         line.startsWith(XCSP_OBJECTIVE_PREFIX) -> {
@@ -627,7 +629,7 @@ internal object SolverInvocation {
             timeToBestMs = timeToBestMs,
             timeToFirstFeasibleMs = timeToFirstFeasibleMs,
             proven = if (dialect == Dialect.SMT_LIB) {
-                unsat || (smtSat && exactObjective != null && stats["optimizationStatus"] == "optimal")
+                smtProven(unsat, smtSat, exactObjective, stats["optimizationStatus"])
             } else {
                 proven
             },
@@ -656,6 +658,11 @@ internal object SolverInvocation {
     }
 
     internal fun parsePbObjective(text: String): Double? = ExactObjective.parse(text)?.approximate()
+
+    private fun smtProven(unsat: Boolean, smtSat: Boolean, exactObjective: String?, status: String?): Boolean {
+        val provedOptimization = status == "unbounded" || (status == "optimal" && exactObjective != null)
+        return unsat || (smtSat && provedOptimization)
+    }
 
     private fun forEachOutputLine(reader: BufferedReader, dialect: Dialect, consume: (String, String) -> Unit) {
         if (dialect != Dialect.SMT_LIB) {
