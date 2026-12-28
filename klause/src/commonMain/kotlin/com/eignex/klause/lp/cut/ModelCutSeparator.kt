@@ -25,6 +25,7 @@ import com.eignex.klause.lp.engine.mixedIntegerTableauCuts
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.klause.util.TWO_POW_63
+import com.eignex.klause.util.sortedNonzeroRowColumns
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
@@ -649,9 +650,7 @@ internal object ModelCutSeparator {
                     alpha != null && cut.addShifted(row.cols[i], alpha, shiftUpper[i], boundVal[i])
                 }
                 if (!carried) continue
-                // An aggregated row arrives in hash order, while `cutCosine` merges by ascending column
-                // and `LpBoundTrail.append` refuses a row whose columns do not ascend.
-                cut.finish(efficacyFloor, globalBoundsOnly && row.global, sorted = false)?.let(out::add)
+                cut.finish(efficacyFloor, globalBoundsOnly && row.global)?.let(out::add)
             }
         }
     }
@@ -1016,24 +1015,17 @@ internal object ModelCutSeparator {
             }
             val exactRhs = er1 + lambda * er2
             if (!withinBitBudget(exactRhs, maxExactBits)) return
-            val aggCols = IntArrayList(map.size)
-            val aggExact = ArrayList<BigFraction>(map.size)
-            val aggVals = ArrayList<Double>(map.size)
-            for ((col, v) in map) {
-                if (v.isZero) continue
-                val d = v.toDouble()
-                if (!d.isFinite()) return
-                aggCols.add(col)
-                aggExact.add(v)
-                aggVals.add(d)
-            }
+            val aggCols = sortedNonzeroRowColumns(map, BigFraction::isZero)
             if (aggCols.isEmpty() || aggCols.size > tuning.modelCutMaxRowWidth) return
+            val aggExact = aggCols.map(map::getValue)
+            val aggVals = DoubleArray(aggCols.size) { aggExact[it].toDouble() }
+            if (aggVals.any { !it.isFinite() }) return
             val rhsD = exactRhs.toDouble()
             if (!rhsD.isFinite()) return
             val synthetic = RowData(
                 rowIndex = r1.rowIndex,
-                cols = aggCols.toIntArray(),
-                coeffs = DoubleArray(aggVals.size) { aggVals[it] },
+                cols = aggCols,
+                coeffs = aggVals,
                 rhs = rhsD,
                 rhsDown = rhsD,
                 slack = 0.0,
