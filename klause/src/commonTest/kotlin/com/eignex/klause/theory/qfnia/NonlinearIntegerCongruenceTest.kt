@@ -96,10 +96,15 @@ class NonlinearIntegerCongruenceTest {
         for (smt in cases) {
             assertTrue(refutes(smt), smt)
         }
+    }
+
+    @Test
+    fun `bounded disequalities should not refute satisfiable parity systems`() {
         val sat = "(declare-const b Int) (declare-const p Int) (declare-const d Int) " +
             "(declare-const qp Int) (declare-const qd Int) (declare-const rd Int) " +
             "(assert (and (= p (+ (* 2 qp) 1)) (= d (+ (* 2 qd) rd)) (>= rd 0) (<= rd 1) " +
             "(not (= rd 0)) (= (* b p) d)))"
+
         assertFalse(refutes(sat))
     }
 
