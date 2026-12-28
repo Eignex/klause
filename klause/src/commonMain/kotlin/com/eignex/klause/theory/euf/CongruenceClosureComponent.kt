@@ -57,8 +57,16 @@ class CongruenceClosureComponent : SearchComponent {
 
     // Distinct interpreted constants per group: if two distinct terms in the same group merge, conflict.
     private val distinctRepByGroup = MutableIntObjectMap<MutableIntIntMap>()
+    private val repDistinctCount = IntArrayList()
     private val lateDistinctConstants = ArrayList<LateDistinct>()
-    private val watchUndoStack = ArrayList<WatchUndo>()
+    private val watchUndoLevel = IntArrayList()
+    private val watchUndoKind = IntArrayList()
+    private val watchUndoA = IntArrayList()
+    private val watchUndoB = IntArrayList()
+    private val watchUndoC = IntArrayList()
+    private val watchUndoD = IntArrayList()
+    private val watchUndoE = IntArrayList()
+    private var pendingUnconditionalCount = 0
 
     private val pendingPropLits = IntArrayList()
     private val pendingPropA = IntArrayList()
@@ -132,7 +140,8 @@ class CongruenceClosureComponent : SearchComponent {
         val existing = groupMap.getOrDefault(rep, -1)
         if (existing < 0) {
             groupMap.put(rep, term)
-            if (level > 0) watchUndoStack.add(WatchUndo.DistinctIndex(level, group, rep))
+            repDistinctCount[rep] = repDistinctCount[rep] + 1
+            if (level > 0) pushWatchUndo(level, WATCH_UNDO_DISTINCT_INDEX, group, rep)
         } else if (existing != term) {
             val proof = cc.explainEquality(existing, term) ?: IntArray(0)
             pendingConflict = SearchExplanation(proof)
@@ -195,6 +204,7 @@ class CongruenceClosureComponent : SearchComponent {
     fun addUnconditionalEquality(lhs: Int, rhs: Int): Boolean {
         if (lhs !in 0 until cc.nodeCount || rhs !in 0 until cc.nodeCount) return false
         unconditionalEqualities.add(UnconditionalEdge(lhs, rhs, appliedLevel = -1))
+        pendingUnconditionalCount++
         context?.requestPropagation()
         return true
     }
@@ -305,53 +315,87 @@ class CongruenceClosureComponent : SearchComponent {
 
     override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
         this.context = context
-        if (context.cancelled()) return ComponentResult.Indeterminate
         if (decision !is SearchDecision.Bool) return ComponentResult.Consistent
+        val bucket = eqWatchesByBoolVar[decision.literal ushr 1] ?: return ComponentResult.Consistent
+        if (context.cancelled()) return ComponentResult.Indeterminate
         syncLevel(context.decisionLevel)
-        val conflict = applyBoolLiteral(decision.literal, context.decisionLevel)
+        val conflict = applyBoolLiteralBucket(bucket, decision.literal, context.decisionLevel)
         return if (conflict != null) ComponentResult.Conflict(conflict) else ComponentResult.Consistent
     }
 
     override fun retract(decisionLevel: Int) {
         pendingConflict = null
         clearPendingPropagations()
-        while (watchUndoStack.isNotEmpty() && watchUndoStack.last().level > decisionLevel) {
-            when (val undo = watchUndoStack.removeAt(watchUndoStack.lastIndex)) {
-                is WatchUndo.EqWatchIndex -> {
-                    if (undo.repR >= 0) eqWatchesByRep[undo.repR].truncateTo(eqWatchesByRep[undo.repR].size - 1)
-                    eqWatchesByRep[undo.repL].truncateTo(eqWatchesByRep[undo.repL].size - 1)
+        var top = watchUndoLevel.size - 1
+        while (top >= 0 && watchUndoLevel[top] > decisionLevel) {
+            when (watchUndoKind[top]) {
+                WATCH_UNDO_EQ_INDEX -> {
+                    val repR = watchUndoB[top]
+                    if (repR >= 0) eqWatchesByRep[repR].truncateTo(eqWatchesByRep[repR].size - 1)
+                    val repL = watchUndoA[top]
+                    eqWatchesByRep[repL].truncateTo(eqWatchesByRep[repL].size - 1)
                 }
 
-                is WatchUndo.EqWatchMerge -> eqWatchesByRep[undo.repB].truncateTo(undo.oldSizeB)
+                WATCH_UNDO_EQ_MERGE -> eqWatchesByRep[watchUndoA[top]].truncateTo(watchUndoB[top])
 
-                is WatchUndo.DiseqAdd -> {
-                    diseqsByRep[undo.repR].truncateTo(diseqsByRep[undo.repR].size - 1)
-                    diseqsByRep[undo.repL].truncateTo(diseqsByRep[undo.repL].size - 1)
+                WATCH_UNDO_DISEQ_ADD -> {
+                    val repR = watchUndoB[top]
+                    val repL = watchUndoA[top]
+                    diseqsByRep[repR].truncateTo(diseqsByRep[repR].size - 1)
+                    diseqsByRep[repL].truncateTo(diseqsByRep[repL].size - 1)
                 }
 
-                is WatchUndo.DiseqMerge -> diseqsByRep[undo.repB].truncateTo(undo.oldSizeB)
+                WATCH_UNDO_DISEQ_MERGE -> diseqsByRep[watchUndoA[top]].truncateTo(watchUndoB[top])
 
-                is WatchUndo.DistinctIndex -> distinctRepByGroup[undo.group]?.remove(undo.rep)
+                WATCH_UNDO_DISTINCT_INDEX -> {
+                    val group = watchUndoA[top]
+                    val rep = watchUndoB[top]
+                    distinctRepByGroup[group]?.remove(rep)
+                    repDistinctCount[rep] = repDistinctCount[rep] - 1
+                }
 
-                is WatchUndo.DistinctMove -> {
-                    val map = distinctRepByGroup[undo.group]
+                WATCH_UNDO_DISTINCT_MOVE -> {
+                    val group = watchUndoA[top]
+                    val repA = watchUndoB[top]
+                    val repB = watchUndoC[top]
+                    val movedTerm = watchUndoD[top]
+                    val previousValueB = watchUndoE[top]
+                    val map = distinctRepByGroup[group]
                     if (map != null) {
-                        if (undo.previousValueB < 0) {
-                            map.remove(undo.repB)
+                        if (previousValueB < 0) {
+                            map.remove(repB)
+                            repDistinctCount[repB] = repDistinctCount[repB] - 1
                         } else {
-                            map.put(undo.repB, undo.previousValueB)
+                            map.put(repB, previousValueB)
                         }
-                        map.put(undo.repA, undo.movedTerm)
+                        map.put(repA, movedTerm)
+                        repDistinctCount[repA] = repDistinctCount[repA] + 1
                     }
                 }
             }
+            top--
+        }
+        val newUndoSize = top + 1
+        if (newUndoSize < watchUndoLevel.size) {
+            watchUndoLevel.truncateTo(newUndoSize)
+            watchUndoKind.truncateTo(newUndoSize)
+            watchUndoA.truncateTo(newUndoSize)
+            watchUndoB.truncateTo(newUndoSize)
+            watchUndoC.truncateTo(newUndoSize)
+            watchUndoD.truncateTo(newUndoSize)
+            watchUndoE.truncateTo(newUndoSize)
         }
         while (activeDiseqs.isNotEmpty() && activeDiseqs.last().level > decisionLevel) {
             activeDiseqs.removeAt(activeDiseqs.lastIndex)
         }
         if (cc.currentLevel > decisionLevel) cc.retract(decisionLevel)
-        for (edge in unconditionalEqualities) {
-            if (edge.appliedLevel > decisionLevel) edge.appliedLevel = -1
+        if (unconditionalEqualities.isNotEmpty()) {
+            for (edge in unconditionalEqualities) {
+                if (edge.appliedLevel > decisionLevel) {
+                    edge.appliedLevel = -1
+                    pendingUnconditionalCount++
+                }
+            }
         }
         lateEqWatches.retractLate(decisionLevel) { late ->
             if (eqWatches[late.watchIndex].reified) indexEqWatchAtLevel(late.watchIndex, decisionLevel)
@@ -363,6 +407,11 @@ class CongruenceClosureComponent : SearchComponent {
 
     override fun propagate(context: SearchContext): ComponentResult {
         this.context = context
+        if (pendingConflict == null && !pendingLateRecheck && pendingUnconditionalCount == 0 &&
+            !cc.hasPendingMerges() && pendingPropLits.size == 0
+        ) {
+            return ComponentResult.Consistent
+        }
         if (context.cancelled()) return ComponentResult.Indeterminate
         takePendingConflict()?.let { return it }
         syncLevel(context.decisionLevel)
@@ -371,11 +420,14 @@ class CongruenceClosureComponent : SearchComponent {
             recheckAssignedEqWatches(context)
             takePendingConflict()?.let { return it }
         }
-        for (edge in unconditionalEqualities) {
-            if (edge.appliedLevel < 0) {
-                cc.enqueueEquality(edge.lhs, edge.rhs, CongruenceClosure.ROOT_REASON)
-                edge.appliedLevel = context.decisionLevel
+        if (pendingUnconditionalCount > 0) {
+            for (edge in unconditionalEqualities) {
+                if (edge.appliedLevel < 0) {
+                    cc.enqueueEquality(edge.lhs, edge.rhs, CongruenceClosure.ROOT_REASON)
+                    edge.appliedLevel = context.decisionLevel
+                }
             }
+            pendingUnconditionalCount = 0
         }
         while (cc.hasPendingMerges() || pendingPropLits.size > 0) {
             if (cc.hasPendingMerges()) {
@@ -399,6 +451,11 @@ class CongruenceClosureComponent : SearchComponent {
 
     override fun check(context: SearchContext): ComponentCheck {
         this.context = context
+        if (pendingConflict == null && !pendingLateRecheck && pendingUnconditionalCount == 0 &&
+            !cc.hasPendingMerges() && pendingPropLits.size == 0
+        ) {
+            return ComponentCheck.Feasible
+        }
         if (context.cancelled()) return ComponentCheck.Indeterminate
         return propagate(context).toCheck()
     }
@@ -411,6 +468,7 @@ class CongruenceClosureComponent : SearchComponent {
 
     private fun registerNodeMetadata(id: Int, sort: Int) {
         termSorts.add(sort)
+        repDistinctCount.add(0)
         eqWatchesByRep.add(IntArrayList(2))
         diseqsByRep.add(IntArrayList(2))
         check(termSorts.size == id + 1)
@@ -431,7 +489,7 @@ class CongruenceClosureComponent : SearchComponent {
         eqWatchesByRep[repL].add(watchIndex)
         if (repR != repL) eqWatchesByRep[repR].add(watchIndex)
         if (level > 0) {
-            watchUndoStack.add(WatchUndo.EqWatchIndex(level, repL, if (repR != repL) repR else -1))
+            pushWatchUndo(level, WATCH_UNDO_EQ_INDEX, repL, if (repR != repL) repR else -1)
         }
     }
 
@@ -490,70 +548,96 @@ class CongruenceClosureComponent : SearchComponent {
         val repR = cc.find(rhs)
         diseqsByRep[repL].add(index)
         diseqsByRep[repR].add(index)
-        watchUndoStack.add(WatchUndo.DiseqAdd(level, repL, repR))
+        pushWatchUndo(level, WATCH_UNDO_DISEQ_ADD, repL, repR)
         for (i in 0 until diseqListeners.size) diseqListeners[i](lhs, rhs, level)
         return null
     }
 
     private fun handleMerge(repA: Int, repB: Int, level: Int): Boolean {
-        // 1. Check distinct interpreted constants across all registered groups.
-        var distinctConflict = false
-        distinctRepByGroup.forEach { group, groupMap ->
-            if (distinctConflict) return@forEach
-            val termA = groupMap.getOrDefault(repA, -1)
-            if (termA >= 0) {
-                val termB = groupMap.getOrDefault(repB, -1)
-                if (termB >= 0 && termB != termA) {
-                    val proof = cc.explainEquality(termA, termB, ::chargeContext) ?: IntArray(0)
-                    pendingConflict = SearchExplanation(proof)
-                    distinctConflict = true
-                } else {
-                    groupMap.remove(repA)
-                    groupMap.put(repB, termA)
-                    watchUndoStack.add(WatchUndo.DistinctMove(level, group, repA, repB, termA, termB))
+        // 1. Check distinct interpreted constants only when the absorbed class holds at least one.
+        if (repDistinctCount[repA] > 0) {
+            var distinctConflict = false
+            distinctRepByGroup.forEach { group, groupMap ->
+                if (distinctConflict) return@forEach
+                val termA = groupMap.getOrDefault(repA, -1)
+                if (termA >= 0) {
+                    val termB = groupMap.getOrDefault(repB, -1)
+                    if (termB >= 0 && termB != termA) {
+                        val proof = cc.explainEquality(termA, termB, ::chargeContext) ?: IntArray(0)
+                        pendingConflict = SearchExplanation(proof)
+                        distinctConflict = true
+                    } else {
+                        groupMap.remove(repA)
+                        groupMap.put(repB, termA)
+                        repDistinctCount[repA] = repDistinctCount[repA] - 1
+                        if (termB < 0) repDistinctCount[repB] = repDistinctCount[repB] + 1
+                        pushWatchUndo(level, WATCH_UNDO_DISTINCT_MOVE, group, repA, repB, termA, termB)
+                    }
                 }
             }
+            if (distinctConflict) return false
         }
-        if (distinctConflict) return false
 
         // 2. Check active disequalities attached to the absorbed class.
         val diseqsA = diseqsByRep[repA]
-        val diseqsB = diseqsByRep[repB]
-        val oldDiseqSizeB = diseqsB.size
-        for (i in 0 until diseqsA.size) {
-            val idx = diseqsA[i]
-            val diseq = activeDiseqs[idx]
-            if (cc.areEqual(diseq.lhs, diseq.rhs)) {
-                pendingConflict = buildDiseqConflict(diseq.lhs, diseq.rhs, diseq.literal)
-                diseqsB.truncateTo(oldDiseqSizeB)
-                return false
+        if (diseqsA.size > 0) {
+            val diseqsB = diseqsByRep[repB]
+            val oldDiseqSizeB = diseqsB.size
+            for (i in 0 until diseqsA.size) {
+                val idx = diseqsA[i]
+                val diseq = activeDiseqs[idx]
+                if (cc.areEqual(diseq.lhs, diseq.rhs)) {
+                    pendingConflict = buildDiseqConflict(diseq.lhs, diseq.rhs, diseq.literal)
+                    diseqsB.truncateTo(oldDiseqSizeB)
+                    return false
+                }
+                diseqsB.add(idx)
             }
-            diseqsB.add(idx)
-        }
-        if (diseqsB.size != oldDiseqSizeB) {
-            watchUndoStack.add(WatchUndo.DiseqMerge(level, repB, oldDiseqSizeB))
+            if (diseqsB.size != oldDiseqSizeB) {
+                pushWatchUndo(level, WATCH_UNDO_DISEQ_MERGE, repB, oldDiseqSizeB)
+            }
         }
 
         // 3. Check watched equality literals attached to the absorbed class.
         val watchesA = eqWatchesByRep[repA]
-        val watchesB = eqWatchesByRep[repB]
-        val oldWatchSizeB = watchesB.size
-        for (i in 0 until watchesA.size) {
-            val idx = watchesA[i]
-            val watch = eqWatches[idx]
-            if (cc.areEqual(watch.lhs, watch.rhs)) {
-                queuePropagation(watch.literal, watch.lhs, watch.rhs)
-            } else {
-                watchesB.add(idx)
+        if (watchesA.size > 0) {
+            val watchesB = eqWatchesByRep[repB]
+            val oldWatchSizeB = watchesB.size
+            for (i in 0 until watchesA.size) {
+                val idx = watchesA[i]
+                val watch = eqWatches[idx]
+                if (cc.areEqual(watch.lhs, watch.rhs)) {
+                    queuePropagation(watch.literal, watch.lhs, watch.rhs)
+                } else {
+                    watchesB.add(idx)
+                }
             }
-        }
-        if (watchesB.size != oldWatchSizeB) {
-            watchUndoStack.add(WatchUndo.EqWatchMerge(level, repB, oldWatchSizeB))
+            if (watchesB.size != oldWatchSizeB) {
+                pushWatchUndo(level, WATCH_UNDO_EQ_MERGE, repB, oldWatchSizeB)
+            }
         }
 
         // 4. Notify peer components (equality sharing, arrays, etc.).
-        for (listener in mergeListeners) listener(repA, repB)
+        for (i in mergeListeners.indices) mergeListeners[i](repA, repB)
         return true
+    }
+
+    private fun pushWatchUndo(
+        level: Int,
+        kind: Int,
+        a: Int,
+        b: Int,
+        c: Int = 0,
+        d: Int = 0,
+        e: Int = 0,
+    ) {
+        watchUndoLevel.add(level)
+        watchUndoKind.add(kind)
+        watchUndoA.add(a)
+        watchUndoB.add(b)
+        watchUndoC.add(c)
+        watchUndoD.add(d)
+        watchUndoE.add(e)
     }
 
     private fun buildDiseqConflict(lhs: Int, rhs: Int, diseqLiteral: Int): SearchExplanation {
@@ -579,8 +663,12 @@ class CongruenceClosureComponent : SearchComponent {
 
     private fun applyBoolLiteral(literal: Int, level: Int): SearchExplanation? {
         val bucket = eqWatchesByBoolVar[literal ushr 1] ?: return null
-        for (watchIdx in bucket) {
-            val watch = eqWatches[watchIdx]
+        return applyBoolLiteralBucket(bucket, literal, level)
+    }
+
+    private fun applyBoolLiteralBucket(bucket: ArrayList<Int>, literal: Int, level: Int): SearchExplanation? {
+        for (i in bucket.indices) {
+            val watch = eqWatches[bucket[i]]
             if (literal == watch.literal) {
                 cc.enqueueEquality(watch.lhs, watch.rhs, watch.literal)
             } else if (watch.reified && literal == (watch.literal xor 1)) {
@@ -594,7 +682,7 @@ class CongruenceClosureComponent : SearchComponent {
     private fun drainPropagations(context: SearchContext): ComponentResult {
         var index = 0
         while (index < pendingPropLits.size) {
-            if (context.cancelled()) {
+            if ((index and EUF_CANCELLATION_POLL_MASK) == 0 && context.cancelled()) {
                 clearPendingPropagations()
                 return ComponentResult.Indeterminate
             }
@@ -658,27 +746,15 @@ class CongruenceClosureComponent : SearchComponent {
     private data class ActiveDiseq(val lhs: Int, val rhs: Int, val literal: Int, val level: Int)
     private class UnconditionalEdge(val lhs: Int, val rhs: Int, var appliedLevel: Int)
 
-    private sealed interface WatchUndo {
-        val level: Int
-
-        class EqWatchIndex(override val level: Int, val repL: Int, val repR: Int) : WatchUndo
-        class EqWatchMerge(override val level: Int, val repB: Int, val oldSizeB: Int) : WatchUndo
-        class DiseqAdd(override val level: Int, val repL: Int, val repR: Int) : WatchUndo
-        class DiseqMerge(override val level: Int, val repB: Int, val oldSizeB: Int) : WatchUndo
-        class DistinctIndex(override val level: Int, val group: Int, val rep: Int) : WatchUndo
-        class DistinctMove(
-            override val level: Int,
-            val group: Int,
-            val repA: Int,
-            val repB: Int,
-            val movedTerm: Int,
-            val previousValueB: Int,
-        ) : WatchUndo
-    }
-
     private companion object {
         const val FUNCTION_HEAD_SORT = -1
         const val PARTIAL_APP_SORT = -2
+        const val WATCH_UNDO_EQ_INDEX = 0
+        const val WATCH_UNDO_EQ_MERGE = 1
+        const val WATCH_UNDO_DISEQ_ADD = 2
+        const val WATCH_UNDO_DISEQ_MERGE = 3
+        const val WATCH_UNDO_DISTINCT_INDEX = 4
+        const val WATCH_UNDO_DISTINCT_MOVE = 5
     }
 }
 

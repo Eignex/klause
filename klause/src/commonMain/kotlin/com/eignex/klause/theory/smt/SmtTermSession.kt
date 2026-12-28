@@ -67,19 +67,22 @@ class SmtTermSession(
     private val cancellation: ExecutionControl = ExecutionControl.Never,
 ) : AutoCloseable {
     private var queryStop: ExecutionControl = ExecutionControl.Never
+    private var hasQueryStop: Boolean = false
+    private var hasQueryAccounting: Boolean = false
+    private val hasParentAccounting: Boolean = cancellation.accounting != null
     private var queryWorkLimit: Long = 0L
     private var queryWorkUsed: Long = 0L
     private var closed = false
 
     private val combinedControl = ExecutionControl(
         cancellationPredicate = {
-            cancellation() ||
-                queryStop() ||
-                (queryWorkLimit > 0L && queryWorkUsed >= queryWorkLimit)
+            (queryWorkLimit > 0L && queryWorkUsed >= queryWorkLimit) ||
+                cancellation() ||
+                (hasQueryStop && queryStop())
         },
         accounting = WorkMeter { units ->
-            cancellation.charge(units)
-            queryStop.charge(units)
+            if (hasParentAccounting) cancellation.charge(units)
+            if (hasQueryAccounting) queryStop.charge(units)
             if (queryWorkLimit > 0L) queryWorkUsed += units
         },
     )
@@ -1056,6 +1059,8 @@ class SmtTermSession(
             return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
         }
         queryStop = queryCancellation
+        hasQueryStop = queryCancellation !== ExecutionControl.Never
+        hasQueryAccounting = queryCancellation.accounting != null
         queryWorkLimit = workLimit
         queryWorkUsed = 0L
         try {
@@ -1195,6 +1200,8 @@ class SmtTermSession(
             }
         } finally {
             queryStop = ExecutionControl.Never
+            hasQueryStop = false
+            hasQueryAccounting = false
             queryWorkLimit = 0L
             queryWorkUsed = 0L
         }

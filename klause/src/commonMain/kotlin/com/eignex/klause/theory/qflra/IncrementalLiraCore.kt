@@ -68,6 +68,7 @@ import com.eignex.util.numbers.div
 import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.times
+import kotlin.math.abs
 
 internal enum class MarginPosition {
     // Structural column 0 is reserved for the strict-feasibility margin `e in [0, 1]`.
@@ -92,13 +93,20 @@ internal data class NormalizedLinearRelation(
     val rhs: BigFraction,
     val strict: Boolean,
     val allInteger: Boolean,
+    val integerReduced: Boolean = false,
 ) {
     fun complemented(): NormalizedLinearRelation = when (op) {
-        LinearOp.LE -> copy(op = LinearOp.GE, strict = !strict)
-        LinearOp.GE -> copy(op = LinearOp.LE, strict = !strict)
-        LinearOp.EQ -> copy(op = LinearOp.NE, strict = false)
-        LinearOp.NE -> copy(op = LinearOp.EQ, strict = false)
+        LinearOp.LE -> copy(op = LinearOp.GE, strict = !strict, integerReduced = false)
+        LinearOp.GE -> copy(op = LinearOp.LE, strict = !strict, integerReduced = false)
+        LinearOp.EQ -> copy(op = LinearOp.NE, strict = false, integerReduced = false)
+        LinearOp.NE -> copy(op = LinearOp.EQ, strict = false, integerReduced = false)
     }
+}
+
+internal sealed interface ReducedIntegerRelation {
+    data class Relation(val relation: NormalizedLinearRelation) : ReducedIntegerRelation
+    data object Tautology : ReducedIntegerRelation
+    data object Contradiction : ReducedIntegerRelation
 }
 
 internal data class ActiveDisequality(
@@ -168,6 +176,8 @@ internal class IncrementalLiraCore(
     val activeStrictCount: Int get() = activeStrictLevels.size
     val intBranchDepth: Int get() = intBranchLevels.size
     val activeDisequalities: List<ActiveDisequality> get() = activeDisequalityStack
+    val unconditionalRowCount: Int get() = unconditionalRows.size
+    val assertedCount: Int get() = assertedStack.size
 
     var installed: Boolean = false
         private set
@@ -208,6 +218,8 @@ internal class IncrementalLiraCore(
 
     private var checkedPoint: List<BigFraction>? = null
     private var checkedState: LpExactState? = null
+    private var checkedFloatPoint: DoubleArray? = null
+    private var checkedFloatState: LpExactState? = null
     private var pendingPointProof: PendingPointProof? = null
     private var definitionPoint = HashMap<Int, BigFraction>()
     private var sourcePoint = HashMap<ExactOrderedTerms, BigFraction>()
@@ -525,6 +537,8 @@ internal class IncrementalLiraCore(
         floatCandidate = null
         checkedPoint = null
         checkedState = null
+        checkedFloatPoint = null
+        checkedFloatState = null
         pendingPointProof = null
         definitionPoint = HashMap()
         sourcePoint = HashMap()
@@ -553,36 +567,88 @@ internal class IncrementalLiraCore(
     // Flush queued unconditional and trail-scoped relations into the LP.
     fun flushPending(context: SearchContext, gcdTightening: Boolean = true): ComponentResult {
         val level = context.decisionLevel
-        for (row in unconditionalRows) {
-            if (row.assertedDepth >= 0) continue
-            val result = applyRelationToLp(
-                row.relation,
-                SearchAtomPremise.All(emptyList()),
-                level,
+        val hasPendingUnconditional = unconditionalRows.any { it.assertedDepth < 0 }
+        if (!hasPendingUnconditional && flushedCount >= assertedStack.size) return ComponentResult.Consistent
+        val batch = ArrayList<LpPremisedBound>()
+        val pendingUnconditionals = ArrayList<UnconditionalRow>()
+        val pendingStrictLevels = IntArrayList()
+        var pendingFlushed = flushedCount
+        var committedDiseqSize = activeDisequalityStack.size
+        fun rollbackPending() {
+            while (activeDisequalityStack.size > committedDiseqSize) {
+                activeDisequalityStack.removeAt(activeDisequalityStack.lastIndex)
+            }
+        }
+        fun flushBatch(): Boolean {
+            if (batch.isNotEmpty()) {
+                val result = lp.assertBounds(batch)
+                batch.clear()
+                if (result is LpBoundBatchResult.Declined) {
+                    rollbackPending()
+                    return false
+                }
+            }
+            for (i in pendingUnconditionals.indices) pendingUnconditionals[i].assertedDepth = level
+            pendingUnconditionals.clear()
+            for (i in 0 until pendingStrictLevels.size) activeStrictLevels.add(pendingStrictLevels[i])
+            pendingStrictLevels.clear()
+            flushedCount = pendingFlushed
+            committedDiseqSize = activeDisequalityStack.size
+            dirty = true
+            return true
+        }
+        if (hasPendingUnconditional) {
+            for (row in unconditionalRows) {
+                if (row.assertedDepth >= 0) continue
+                val res = collectRelationBounds(
+                    row.relation,
+                    SearchAtomPremise.All(emptyList()),
+                    level,
+                    context,
+                    gcdTightening,
+                    batch,
+                    pendingStrictLevels,
+                    beforeDefinition = ::flushBatch,
+                )
+                if (res != null) {
+                    rollbackPending()
+                    return res
+                }
+                pendingUnconditionals.add(row)
+            }
+        }
+        while (pendingFlushed < assertedStack.size) {
+            val entry = assertedStack[pendingFlushed]
+            val res = collectRelationBounds(
+                entry.relation,
+                entry.premise,
+                entry.level,
                 context,
                 gcdTightening,
+                batch,
+                pendingStrictLevels,
+                beforeDefinition = ::flushBatch,
             )
-            if (result !is ComponentResult.Consistent) return result
-            row.assertedDepth = level
-            dirty = true
+            if (res != null) {
+                rollbackPending()
+                return res
+            }
+            pendingFlushed++
         }
-        while (flushedCount < assertedStack.size) {
-            val entry = assertedStack[flushedCount]
-            val result = applyRelationToLp(entry.relation, entry.premise, entry.level, context, gcdTightening)
-            if (result !is ComponentResult.Consistent) return result
-            flushedCount++
-            dirty = true
-        }
+        if (!flushBatch()) return ComponentResult.Indeterminate
         return ComponentResult.Consistent
     }
 
-    private fun applyRelationToLp(
+    private fun collectRelationBounds(
         relation: NormalizedLinearRelation,
         premise: SearchAtomPremise,
         level: Int,
         context: SearchContext,
         gcdTightening: Boolean,
-    ): ComponentResult {
+        out: ArrayList<LpPremisedBound>,
+        strictLevels: IntArrayList,
+        beforeDefinition: () -> Boolean,
+    ): ComponentResult? {
         if (relation.ordered.isEmpty()) {
             val holds = when (relation.op) {
                 LinearOp.LE -> if (relation.strict) BigFraction.ZERO < relation.rhs else BigFraction.ZERO <=
@@ -592,35 +658,63 @@ internal class IncrementalLiraCore(
                 LinearOp.EQ -> BigFraction.ZERO == relation.rhs
                 LinearOp.NE -> BigFraction.ZERO != relation.rhs
             }
-            return if (holds) ComponentResult.Consistent else ComponentResult.Conflict(context.explainAtoms(premise))
+            return if (holds) null else ComponentResult.Conflict(context.explainAtoms(premise))
         }
-        if (gcdTightening && relation.allInteger) {
-            return applyPureIntegerRelation(relation, premise, level, context)
-        }
-        return when (relation.op) {
-            LinearOp.LE ->
-                assertLinearSide(relation.ordered, upper = true, relation.rhs, relation.strict, premise, level)
-            LinearOp.GE ->
-                assertLinearSide(relation.ordered, upper = false, relation.rhs, relation.strict, premise, level)
-            LinearOp.EQ -> {
-                val first =
-                    assertLinearSide(relation.ordered, upper = true, relation.rhs, strict = false, premise, level)
-                if (first !is ComponentResult.Consistent) return first
-                assertLinearSide(relation.ordered, upper = false, relation.rhs, strict = false, premise, level)
+        val effective = if (gcdTightening && relation.allInteger && !relation.integerReduced) {
+            when (val reduced = reducePureInteger(relation)) {
+                is ReducedIntegerRelation.Relation -> reduced.relation
+                ReducedIntegerRelation.Tautology -> return null
+                ReducedIntegerRelation.Contradiction -> return ComponentResult.Conflict(context.explainAtoms(premise))
             }
+        } else {
+            relation
+        }
+        // At root depth 0, direct structural bounds can expose fixings to later multi-term relations.
+        if (lp.state?.depth == 0 && out.isNotEmpty() && effective.ordered.size > 1 && !beforeDefinition()) {
+            return ComponentResult.Indeterminate
+        }
+        return when (effective.op) {
+            LinearOp.LE -> {
+                val bounds = prepareBounds(
+                    effective.ordered, upper = true, effective.rhs, effective.strict, premise, beforeDefinition,
+                ) ?: return ComponentResult.Indeterminate
+                out.addAll(bounds)
+                if (effective.strict && usesStrictMargin) strictLevels.add(level)
+                null
+            }
+
+            LinearOp.GE -> {
+                val bounds = prepareBounds(
+                    effective.ordered, upper = false, effective.rhs, effective.strict, premise, beforeDefinition,
+                ) ?: return ComponentResult.Indeterminate
+                out.addAll(bounds)
+                if (effective.strict && usesStrictMargin) strictLevels.add(level)
+                null
+            }
+
+            LinearOp.EQ -> {
+                val upperBounds = prepareBounds(
+                    effective.ordered, upper = true, effective.rhs, strict = false, premise, beforeDefinition,
+                ) ?: return ComponentResult.Indeterminate
+                val lowerBounds = prepareBounds(
+                    effective.ordered, upper = false, effective.rhs, strict = false, premise, beforeDefinition,
+                ) ?: return ComponentResult.Indeterminate
+                out.addAll(upperBounds)
+                out.addAll(lowerBounds)
+                null
+            }
+
             LinearOp.NE -> {
-                activeDisequalityStack.add(ActiveDisequality(relation, premise, level))
-                ComponentResult.Consistent
+                activeDisequalityStack.add(ActiveDisequality(effective, premise, level))
+                null
             }
         }
     }
 
-    private fun applyPureIntegerRelation(
-        relation: NormalizedLinearRelation,
-        premise: SearchAtomPremise,
-        level: Int,
-        context: SearchContext,
-    ): ComponentResult {
+    fun reducePureInteger(relation: NormalizedLinearRelation): ReducedIntegerRelation {
+        if (!relation.allInteger || relation.ordered.isEmpty() || relation.integerReduced) {
+            return ReducedIntegerRelation.Relation(relation)
+        }
         val ordered = relation.ordered
         var lcmDen = BIG_ONE
         for (i in 0 until ordered.size) {
@@ -639,50 +733,49 @@ internal class IncrementalLiraCore(
             content = content.gcd(intCoeffs[i].abs())
         }
         val reducedCoeffs = List(intCoeffs.size) { (intCoeffs[it] / content).asFraction() }
-        val reducedOrdered = ExactOrderedTerms(ordered.columns, reducedCoeffs)
+        val reducedOrdered = canonicalTerms.intern(ExactOrderedTerms(ordered.columns, reducedCoeffs))
         val scaledRhs = relation.rhs * BigFraction.of(lcmDen, content)
         return when (relation.op) {
-            LinearOp.EQ -> {
-                if (!scaledRhs.isInteger) {
-                    return ComponentResult.Conflict(context.explainAtoms(premise))
-                }
-                val first = assertLinearSide(reducedOrdered, upper = true, scaledRhs, strict = false, premise, level)
-                if (first !is ComponentResult.Consistent) return first
-                assertLinearSide(reducedOrdered, upper = false, scaledRhs, strict = false, premise, level)
+            LinearOp.EQ -> if (!scaledRhs.isInteger) {
+                ReducedIntegerRelation.Contradiction
+            } else {
+                ReducedIntegerRelation.Relation(
+                    NormalizedLinearRelation(
+                        reducedOrdered, LinearOp.EQ, scaledRhs, strict = false, allInteger = true,
+                        integerReduced = true,
+                    ),
+                )
             }
 
-            LinearOp.NE -> {
-                if (!scaledRhs.isInteger) return ComponentResult.Consistent
-                val reducedRel =
-                    NormalizedLinearRelation(reducedOrdered, LinearOp.NE, scaledRhs, strict = false, allInteger = true)
-                activeDisequalityStack.add(ActiveDisequality(reducedRel, premise, level))
-                ComponentResult.Consistent
+            LinearOp.NE -> if (!scaledRhs.isInteger) {
+                ReducedIntegerRelation.Tautology
+            } else {
+                ReducedIntegerRelation.Relation(
+                    NormalizedLinearRelation(
+                        reducedOrdered, LinearOp.NE, scaledRhs, strict = false, allInteger = true,
+                        integerReduced = true,
+                    ),
+                )
             }
 
             LinearOp.LE -> {
                 val tight = if (relation.strict) scaledRhs.ceil() - BigFraction.ONE else scaledRhs.floor()
-                assertLinearSide(reducedOrdered, upper = true, tight, strict = false, premise, level)
+                ReducedIntegerRelation.Relation(
+                    NormalizedLinearRelation(
+                        reducedOrdered, LinearOp.LE, tight, strict = false, allInteger = true, integerReduced = true,
+                    ),
+                )
             }
 
             LinearOp.GE -> {
                 val tight = if (relation.strict) scaledRhs.floor() + BigFraction.ONE else scaledRhs.ceil()
-                assertLinearSide(reducedOrdered, upper = false, tight, strict = false, premise, level)
+                ReducedIntegerRelation.Relation(
+                    NormalizedLinearRelation(
+                        reducedOrdered, LinearOp.GE, tight, strict = false, allInteger = true, integerReduced = true,
+                    ),
+                )
             }
         }
-    }
-
-    private fun assertLinearSide(
-        ordered: ExactOrderedTerms,
-        upper: Boolean,
-        rhs: BigFraction,
-        strict: Boolean,
-        premise: SearchAtomPremise,
-        level: Int,
-    ): ComponentResult {
-        val bounds = prepareBounds(ordered, upper, rhs, strict, premise) ?: return ComponentResult.Indeterminate
-        if (lp.assertBounds(bounds) is LpBoundBatchResult.Declined) return ComponentResult.Indeterminate
-        if (strict && usesStrictMargin) activeStrictLevels.add(level)
-        return ComponentResult.Consistent
     }
 
     fun assertRow(row: ExactRationalInequality, premise: SearchAtomPremise): Boolean = assertTerms(
@@ -1163,6 +1256,91 @@ internal class IncrementalLiraCore(
             }
         }
         return accept()
+    }
+
+    // Partial-node fast path: checks whether a retained float LP primal still satisfies all active LP bounds.
+    fun acceptsFloatPoint(point: DoubleArray, stop: ExecutionControl): Boolean {
+        val state = lp.state ?: return false
+        if (point.size != structuralCount || state.conflict != null || stop()) return false
+        if (usesStrictMargin && activeStrictCount > 0) {
+            val margin = point[marginColumnIndex]
+            if (!margin.isFinite() || margin <= FLOAT_HINT_MIN_STRICT_MARGIN) return false
+        }
+        stop.charge(point.size.toLong())
+        if (point !== checkedFloatPoint) {
+            for (v in point) if (!v.isFinite()) return false
+            checkedFloatPoint = point
+            checkedFloatState = null
+        }
+        val previousState = checkedFloatState
+        if (state.model === previousState?.model) {
+            if (stop()) return false
+            checkedFloatState = state
+            return true
+        }
+        val previous = previousState?.model
+        val baseStructural = state.model.n
+        fun holds(column: Int, value: Double, absSum: Double): Boolean {
+            stop.charge(1L)
+            if (stop.pollStop() || !value.isFinite()) return false
+            val metadata = state.model.column(column)
+            if (previous != null && column < previous.numVars && metadata === previous.column(column)) return true
+            val bounds = metadata.bounds
+            bounds.lower?.let { side ->
+                val lo = side.number.value.toDouble()
+                if (!lo.isFinite()) return false
+                val scale = 1.0 + absSum + abs(lo)
+                val ok = if (side.strict) {
+                    value > lo + FLOAT_HINT_MIN_STRICT_MARGIN * scale
+                } else {
+                    value >= lo - FLOAT_HINT_INTEGER_TOLERANCE * scale
+                }
+                if (!ok) return false
+            }
+            bounds.upper?.let { side ->
+                val hi = side.number.value.toDouble()
+                if (!hi.isFinite()) return false
+                val scale = 1.0 + absSum + abs(hi)
+                val ok = if (side.strict) {
+                    value < hi - FLOAT_HINT_MIN_STRICT_MARGIN * scale
+                } else {
+                    value <= hi + FLOAT_HINT_INTEGER_TOLERANCE * scale
+                }
+                if (!ok) return false
+            }
+            return true
+        }
+        fun acceptsColumn(column: Int): Boolean {
+            if (column < baseStructural) return holds(column, point[column], abs(point[column]))
+            stop.charge(1L)
+            if (stop.pollStop()) return false
+            val metadata = state.model.column(column)
+            if (metadata.bounds.lower == null && metadata.bounds.upper == null) return true
+            if (previous != null && column < previous.numVars && metadata === previous.column(column)) return true
+            val rowIndex = column - baseStructural
+            val term = slackTermsByRowIndex.getOrNull(rowIndex) ?: return false
+            var sum = 0.0
+            var absSum = 0.0
+            for (i in 0 until term.size) {
+                val prod = term.coefficientAt(i).toDouble() * point[term.columnAt(i)]
+                if (!prod.isFinite()) return false
+                sum += prod
+                absSum += abs(prod)
+            }
+            if (!sum.isFinite() || !absSum.isFinite()) return false
+            return holds(column, sum, absSum)
+        }
+        val changed = previousState?.let { state.checkChangedBounds(it, ::acceptsColumn) }
+        if (changed == false) return false
+        if (changed == null) {
+            for (column in point.indices) if (!acceptsColumn(column)) return false
+            for (rowIndex in slackTermsByRowIndex.indices) {
+                if (!acceptsColumn(baseStructural + rowIndex)) return false
+            }
+        }
+        if (stop()) return false
+        checkedFloatState = state
+        return true
     }
 
     fun checkedPointSatisfies(

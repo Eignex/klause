@@ -50,15 +50,17 @@ class EqualitySharingComponent(
     private val lateSharedTerms = ArrayList<LateSharedTerm>()
 
     private val sharedEqLiterals = MutableLongIntMap()
+    private val arrangementByRep = MutableIntIntMap()
     private val pendingMerges = ArrayList<PendingSharedMerge>()
     private var pendingSplit: List<SearchDecision.Bool>? = null
     private var context: SearchContext? = null
 
     init {
         cc.addMergeListener { absorbedRep, survivingRep ->
+            if (repIntTerm.size == 0 && repRealTerm.size == 0) return@addMergeListener
             val level = context?.decisionLevel ?: 0
-            onClassMerge(absorbedRep, survivingRep, level, isInt = true)
-            onClassMerge(absorbedRep, survivingRep, level, isInt = false)
+            if (repIntTerm.size > 0) onClassMerge(absorbedRep, survivingRep, level, isInt = true)
+            if (repRealTerm.size > 0) onClassMerge(absorbedRep, survivingRep, level, isInt = false)
         }
         cc.addRetractListener { decisionLevel ->
             onCcRetract(decisionLevel)
@@ -121,6 +123,11 @@ class EqualitySharingComponent(
     }
 
     private fun onCcRetract(decisionLevel: Int) {
+        if (pendingMerges.isEmpty() && pendingSplit == null &&
+            repUndoStack.isEmpty() && lateSharedTerms.isEmpty()
+        ) {
+            return
+        }
         pendingMerges.clear()
         pendingSplit = null
         while (repUndoStack.isNotEmpty() && repUndoStack.last().level > decisionLevel) {
@@ -146,6 +153,7 @@ class EqualitySharingComponent(
 
     override fun propagate(context: SearchContext): ComponentResult {
         this.context = context
+        if (pendingMerges.isEmpty()) return ComponentResult.Consistent
         if (context.cancelled()) return ComponentResult.Indeterminate
         return drainPendingMerges(context)
     }
@@ -158,6 +166,9 @@ class EqualitySharingComponent(
 
     override fun check(context: SearchContext): ComponentCheck {
         this.context = context
+        if (sharedInts.size < 2 && sharedReals.size < 2 && pendingMerges.isEmpty()) {
+            return ComponentCheck.Feasible
+        }
         if (context.cancelled()) return ComponentCheck.Indeterminate
         val ccCheck = cc.check(context)
         if (ccCheck !is ComponentCheck.Feasible) return ccCheck
@@ -250,56 +261,127 @@ class EqualitySharingComponent(
         isInt: Boolean,
         valueOf: (Int) -> V?,
     ): ComponentCheck? {
-        if (shared.size < 2) return null
-        val byRep = HashMap<Int, SharedTerm>(shared.size * 2)
-        val byValue = HashMap<V, SharedTerm>(shared.size * 2)
-        for (entry in shared) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return ComponentCheck.Indeterminate
-            val value = valueOf(entry.liraVar) ?: return ComponentCheck.Indeterminate
-            val rep = cc.representative(entry.term)
-            val existingRep = byRep.put(rep, entry)
-            if (existingRep != null && valueOf(existingRep.liraVar) != value) {
-                // CC equates these two terms but LIRA's model gave them distinct values: propagate equality.
-                val eqLit = sharedEqualityLiteral(context, existingRep.term, entry.term, isInt)
-                    ?: return ComponentCheck.Indeterminate
-                val assigned = context.boolValue(eqLit ushr 1)
-                val positive = (eqLit and 1) == 0
-                if (assigned == positive) {
-                    context.requestPropagation()
-                    return ComponentCheck.Feasible
+        val count = shared.size
+        if (count < 2) return null
+        val byRep = arrangementByRep
+        byRep.clear()
+        val values = ArrayList<V>(count)
+        val byValue = HashMap<V, SharedTerm>(count * 2)
+        var propagatedAny = false
+        var splitTermA = -1
+        var splitTermB = -1
+        var charged = 0L
+        try {
+            for (i in 0 until count) {
+                charged++
+                if ((i and EUF_CANCELLATION_POLL_MASK) == 0) {
+                    context.executionControls.cancellation.charge(charged)
+                    charged = 0L
+                    if (context.cancelled()) return ComponentCheck.Indeterminate
                 }
-                val proof = cc.explainEquality(existingRep.term, entry.term) ?: return ComponentCheck.Indeterminate
-                return context.implyProven(eqLit, proof, falsified = assigned != null).toCheck()
-            }
-            val sameVal = byValue[value]
-            if (sameVal == null) {
-                byValue[value] = entry
-            } else if (!cc.areEqual(sameVal.term, entry.term)) {
-                // LIRA's model equates these two terms, but CC does not yet equate them.
-                val eqLit = sharedEqualityLiteral(context, sameVal.term, entry.term, isInt)
-                    ?: return ComponentCheck.Indeterminate
-                val boolVal = context.boolValue(eqLit ushr 1)
-                val positive = (eqLit and 1) == 0
-                if (boolVal == null) {
-                    if (cc.areDisequal(sameVal.term, entry.term)) {
-                        val proof = cc.explainDisequality(sameVal.term, entry.term)
-                            ?: return ComponentCheck.Indeterminate
-                        val diseqLit = eqLit xor 1
-                        return context.imply(diseqLit, SearchExplanation(proof + diseqLit)).toCheck()
+                val entry = shared[i]
+                val value = valueOf(entry.liraVar) ?: return ComponentCheck.Indeterminate
+                values.add(value)
+                val rep = cc.representative(entry.term)
+                val existingIdx = byRep.getOrDefault(rep, -1)
+                byRep.put(rep, i)
+                if (existingIdx >= 0 && values[existingIdx] != value) {
+                    propagateRepMismatch(context, shared[existingIdx].term, entry.term, isInt)?.let { return it }
+                    propagatedAny = true
+                }
+                val sameVal = byValue[value]
+                if (sameVal == null) {
+                    byValue[value] = entry
+                } else if (!cc.areEqual(sameVal.term, entry.term)) {
+                    when (val collision = handleValueCollision(context, sameVal.term, entry.term, isInt)) {
+                        CollisionOutcome.Propagated -> propagatedAny = true
+                        CollisionOutcome.NeedsSplit -> if (splitTermA < 0) {
+                            splitTermA = sameVal.term
+                            splitTermB = entry.term
+                        }
+                        CollisionOutcome.NoAction -> Unit
+                        is CollisionOutcome.Terminal -> return collision.check
                     }
-                    pendingSplit = listOf(SearchDecision.Bool(eqLit), SearchDecision.Bool(eqLit xor 1))
-                    context.requestPropagation()
-                    return ComponentCheck.Feasible
-                } else if (boolVal == positive) {
-                    // Equality is true on the trail but CC has not merged them yet; let propagation catch up.
-                    context.requestPropagation()
-                    return ComponentCheck.Feasible
                 }
-                // If boolVal == !positive (disequality is already asserted), LIRA's check will split/refute it.
             }
+        } finally {
+            if (charged > 0L) context.executionControls.cancellation.charge(charged)
+        }
+        if (propagatedAny) {
+            context.requestPropagation()
+            return ComponentCheck.Feasible
+        }
+        if (splitTermA >= 0) return enqueueArrangementSplit(context, splitTermA, splitTermB, isInt)
+        return null
+    }
+
+    private fun handleValueCollision(
+        context: SearchContext,
+        termA: Int,
+        termB: Int,
+        isInt: Boolean,
+    ): CollisionOutcome {
+        val existingLit = sharedEqLiterals.getOrDefault(CongruenceClosure.unorderedPair(termA, termB), -1)
+        val disequal = cc.areDisequal(termA, termB)
+        if (existingLit < 0 && !disequal) return CollisionOutcome.NeedsSplit
+        val eqLit = if (existingLit >= 0) {
+            existingLit
+        } else {
+            sharedEqualityLiteral(context, termA, termB, isInt)
+                ?: return CollisionOutcome.Terminal(ComponentCheck.Indeterminate)
+        }
+        val boolVal = context.boolValue(eqLit ushr 1)
+        val positive = (eqLit and 1) == 0
+        if (boolVal != null) {
+            return if (boolVal == positive) CollisionOutcome.Propagated else CollisionOutcome.NoAction
+        }
+        if (!disequal) return CollisionOutcome.NeedsSplit
+        val proof = cc.explainDisequality(termA, termB)
+            ?: return CollisionOutcome.Terminal(ComponentCheck.Indeterminate)
+        val diseqLit = eqLit xor 1
+        val res = context.imply(diseqLit, SearchExplanation(proof + diseqLit))
+        return if (res is ComponentResult.Consistent) {
+            CollisionOutcome.Propagated
+        } else {
+            CollisionOutcome.Terminal(res.toCheck())
+        }
+    }
+
+    private fun enqueueArrangementSplit(
+        context: SearchContext,
+        termA: Int,
+        termB: Int,
+        isInt: Boolean,
+    ): ComponentCheck? {
+        val eqLit = sharedEqualityLiteral(context, termA, termB, isInt) ?: return ComponentCheck.Indeterminate
+        val boolVal = context.boolValue(eqLit ushr 1)
+        val positive = (eqLit and 1) == 0
+        if (boolVal == null) {
+            pendingSplit = listOf(SearchDecision.Bool(eqLit), SearchDecision.Bool(eqLit xor 1))
+            context.requestPropagation()
+            return ComponentCheck.Feasible
+        }
+        if (boolVal == positive) {
+            context.requestPropagation()
+            return ComponentCheck.Feasible
         }
         return null
+    }
+
+    // Propagate a CC-entailed equality whose two terms received distinct values in LIRA; returns null when consistent.
+    private fun propagateRepMismatch(
+        context: SearchContext,
+        termA: Int,
+        termB: Int,
+        isInt: Boolean,
+    ): ComponentCheck? {
+        val eqLit = sharedEqualityLiteral(context, termA, termB, isInt) ?: return ComponentCheck.Indeterminate
+        val assigned = context.boolValue(eqLit ushr 1)
+        val positive = (eqLit and 1) == 0
+        if (assigned == positive) return null
+        val proof = cc.explainEquality(termA, termB) ?: return ComponentCheck.Indeterminate
+        val res = context.implyProven(eqLit, proof, falsified = assigned != null)
+        return if (res is ComponentResult.Consistent) null else res.toCheck()
     }
 
     private fun sharedEqualityLiteral(context: SearchContext, termA: Int, termB: Int, isInt: Boolean): Int? {
@@ -324,6 +406,13 @@ class EqualitySharingComponent(
         if (!cc.addEqualityLiteral(literal, termA, termB, reified = true)) return null
         sharedEqLiterals.put(key, literal)
         return literal
+    }
+
+    private sealed interface CollisionOutcome {
+        data object Propagated : CollisionOutcome
+        data object NeedsSplit : CollisionOutcome
+        data object NoAction : CollisionOutcome
+        class Terminal(val check: ComponentCheck) : CollisionOutcome
     }
 
     private data class SharedTerm(val term: Int, val liraVar: Int)
