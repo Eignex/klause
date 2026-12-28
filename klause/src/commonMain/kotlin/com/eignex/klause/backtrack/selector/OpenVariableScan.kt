@@ -4,6 +4,11 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.VarRef
 import kotlin.random.Random
 
+internal fun PropagationSession.isOpen(variable: VarRef): Boolean = when (variable) {
+    is VarRef.Bool -> needsBoolDecision(variable.varId)
+    is VarRef.IntVar -> needsIntDecision(variable.varId)
+}
+
 // Visits the variables that still need a decision, bools before ints. Null arrays stand for every variable in id
 // order; given arrays restrict the scan to their variables, in their order.
 internal inline fun PropagationSession.forEachOpenVariable(
