@@ -327,8 +327,8 @@ internal data class BnbConfig(
     // non-improving probes stops probing and picks the best candidate scored so far; exceeding
     // maxProbeIterationsPerSide stops that side's probe and uses its stopped dual bound or pseudocost estimate.
     val reliabilityThreshold: Int = 4,
-    val initialProbeIterations: Long = 1_000L,
-    val probeIterationRatio: Double = 0.25,
+    val initialProbeIterations: Long = 2_000L,
+    val probeIterationRatio: Double = 0.5,
     val maxProbeIterationsPerSide: Int = 50,
     val maxProbeCandidates: Int = 8,
     val probeLookahead: Int = 3,
