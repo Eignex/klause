@@ -924,7 +924,7 @@ class LpScopedSolverTest {
                     override val infeasibleRay: DoubleArray?
                         get() = if (injectZeroRay) DoubleArray(request.model.m) else null
                     override val infeasibleBasis: Basis? get() = null
-                    override fun solve(warm: Basis?, allowance: LpFloatAllowance?): FloatLpResult? = null
+                    override fun solve(warm: Basis?): FloatLpResult? = null
                     override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? = null
                     override fun continuationBasis(model: LpModel): Basis? =
                         if (model.m == 2 && model.n == 2) {
