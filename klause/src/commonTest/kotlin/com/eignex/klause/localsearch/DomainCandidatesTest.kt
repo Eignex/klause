@@ -39,15 +39,15 @@ class DomainCandidatesTest {
 
     @Test
     fun `firstCandidate should stop on the first accepted value`() {
-        var evaluations = 0
+        var steps = 0
 
-        val pick = IntDomain(0L, 1_000L).firstCandidate(Random(0)) { candidate ->
-            evaluations++
-            candidate != 0L
-        }
+        val pick = IntDomain(0L, 1_000L).firstCandidate(
+            Random(0),
+            onStep = { steps++ },
+        ) { candidate -> candidate != 0L }
 
         assertEquals(1L, pick)
-        assertEquals(2, evaluations)
+        assertEquals(2, steps)
     }
 
     @Test
