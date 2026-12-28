@@ -283,7 +283,7 @@ private inline fun MpsModel.captureExactRow(
     val terms = ArrayList<LinearSourceTerm>(row.indices.size)
     for (entry in row.indices.indices) {
         if (cancellation.stoppedAfter()) return null
-        val fraction = decimals[entry].fraction(checkpoint)
+        val fraction = decimals[entry].source.toFraction(checkpoint)
         val coefficient = coefficients.retained(fraction, variables[row.indices[entry]].name, row.name)
         if (coefficient == null) {
             onDrop()
@@ -323,10 +323,10 @@ private fun MpsModel.captureObjective(
     val terms = ArrayList<LinearSourceTerm>(original.indices.size)
     for (entry in original.indices.indices) {
         if (cancellation.stoppedAfter()) return null
-        val fraction = numbers.objectiveCoefficients[entry].fraction(checkpoint)
+        val fraction = numbers.objectiveCoefficients[entry].source.toFraction(checkpoint)
         terms += LinearSourceTerm(original.indices[entry], SemanticRational.fromFraction(fraction))
     }
-    val constant = numbers.objectiveConstant.fraction(checkpoint)
+    val constant = numbers.objectiveConstant.source.toFraction(checkpoint)
     return LinearSourceObjective(terms, SemanticRational.fromFraction(constant), sense)
 }
 
