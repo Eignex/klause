@@ -158,21 +158,20 @@ class LpPrimalHeuristicsSharedTest {
 
             val saved = session.decisionLevel
             val found = session.withProbeInvocation(ExecutionControl.Never) {
-                runLpDiving(
+                LpPrimalScope(
                     problem = problem,
                     session = session,
                     relaxation = relaxation,
-                    initialPrimal = initialPrimal,
-                    guide = null,
+                    objectiveConstant = 0.0,
+                    objectiveClosureTolerance = 1e-6,
                     integralityTolerance = 1e-6,
-                    maxSteps = 4,
-                    stepIterations = 20,
+                    tuning = LpPrimalTuning.DEFAULT,
                     stop = ExecutionControl.Never,
                     resolveLp = { _, _ ->
                         LpDiveStep.Optimal(FloatLpResult(basis, 2.0, DoubleArray(0), steppedPrimal, optimal = true))
                     },
                     completeLeaf = { snapshotDiscreteAssignment(session) },
-                )
+                ).runLpDiving(initialPrimal, guide = null, maxSteps = 4)
             }
             session.popToLevel(saved)
 
@@ -201,22 +200,21 @@ class LpPrimalHeuristicsSharedTest {
             var completedAfterInfeasible = false
             val saved = session.decisionLevel
             val aborted = session.withProbeInvocation(ExecutionControl.Never) {
-                runLpDiving(
+                LpPrimalScope(
                     problem = problem,
                     session = session,
                     relaxation = relaxation,
-                    initialPrimal = initialPrimal,
-                    guide = null,
+                    objectiveConstant = 0.0,
+                    objectiveClosureTolerance = 1e-6,
                     integralityTolerance = 1e-6,
-                    maxSteps = 4,
-                    stepIterations = 20,
+                    tuning = LpPrimalTuning.DEFAULT,
                     stop = ExecutionControl.Never,
                     resolveLp = { _, _ -> LpDiveStep.Infeasible },
                     completeLeaf = {
                         completedAfterInfeasible = true
                         snapshotDiscreteAssignment(session)
                     },
-                )
+                ).runLpDiving(initialPrimal, guide = null, maxSteps = 4)
             }
             session.popToLevel(saved)
 
@@ -253,16 +251,12 @@ class LpPrimalHeuristicsSharedTest {
 
             val saved = session.decisionLevel
             val improved = session.withProbeInvocation(ExecutionControl.Never) {
-                runLpRins(
+                LpPrimalScope(
                     problem = problem,
                     session = session,
                     relaxation = relaxation,
-                    primal = primal,
-                    guide = guide,
-                    cutoff = 5.0,
                     objectiveConstant = 0.0,
                     objectiveClosureTolerance = 1e-6,
-                    agreementTolerance = rinsAgreementTolerance(),
                     integralityTolerance = 1e-6,
                     tuning = LpPrimalTuning.DEFAULT,
                     stop = ExecutionControl.Never,
@@ -274,7 +268,7 @@ class LpPrimalHeuristicsSharedTest {
                         LpDiveStep.Optimal(FloatLpResult(basis, 3.0, DoubleArray(0), improvedPrimal, optimal = true))
                     },
                     completeLeaf = { snapshotDiscreteAssignment(session) },
-                )
+                ).runLpRins(primal, guide, cutoff = 5.0, rinsAgreementTolerance())
             }
             session.popToLevel(saved)
 
@@ -310,16 +304,12 @@ class LpPrimalHeuristicsSharedTest {
 
             val saved = session.decisionLevel
             val pruned = session.withProbeInvocation(ExecutionControl.Never) {
-                runLpRins(
+                LpPrimalScope(
                     problem = problem,
                     session = session,
                     relaxation = relaxation,
-                    primal = primal,
-                    guide = guide,
-                    cutoff = 3.0,
                     objectiveConstant = 0.0,
                     objectiveClosureTolerance = 1e-6,
-                    agreementTolerance = rinsAgreementTolerance(),
                     integralityTolerance = 1e-6,
                     tuning = LpPrimalTuning.DEFAULT,
                     stop = ExecutionControl.Never,
@@ -327,7 +317,7 @@ class LpPrimalHeuristicsSharedTest {
                         LpDiveStep.Optimal(FloatLpResult(basis, 3.0, DoubleArray(0), subPrimal, optimal = true))
                     },
                     completeLeaf = { snapshotDiscreteAssignment(session) },
-                )
+                ).runLpRins(primal, guide, cutoff = 3.0, rinsAgreementTolerance())
             }
             session.popToLevel(saved)
 
@@ -390,13 +380,10 @@ class LpPrimalHeuristicsSharedTest {
 
             val saved = session.decisionLevel
             val witness = session.withProbeInvocation(ExecutionControl.Never) {
-                runLpRens(
+                LpPrimalScope(
                     problem = problem,
                     session = session,
                     relaxation = relaxation,
-                    primal = primal,
-                    guide = null,
-                    cutoff = 5.0,
                     objectiveConstant = 0.0,
                     objectiveClosureTolerance = 1e-6,
                     integralityTolerance = 1e-6,
@@ -410,7 +397,7 @@ class LpPrimalHeuristicsSharedTest {
                         LpDiveStep.Optimal(FloatLpResult(basis, 3.0, DoubleArray(0), resolved, optimal = true))
                     },
                     completeLeaf = { snapshotDiscreteAssignment(session) },
-                )
+                ).runLpRens(primal, guide = null, cutoff = 5.0)
             }
             session.popToLevel(saved)
 
@@ -442,27 +429,23 @@ class LpPrimalHeuristicsSharedTest {
 
             val saved = session.decisionLevel
             val witness = session.withProbeInvocation(ExecutionControl.Never) {
-                runLocalBranching(
+                LpPrimalScope(
                     problem = problem,
                     session = session,
                     relaxation = relaxation,
-                    guide = guide,
-                    cutoff = 5.0,
                     objectiveConstant = 0.0,
                     objectiveClosureTolerance = 1e-6,
                     integralityTolerance = 1e-6,
                     tuning = tuning,
-                    rowId = 99L,
                     stop = ExecutionControl.Never,
-                    resolveWithRow = { row, _, _ ->
-                        capturedRhs = row.rhs.exactLong()
-                        LpDiveStep.Optimal(FloatLpResult(basis, 3.0, DoubleArray(0), improved, optimal = true))
-                    },
                     resolveLp = { _, _ ->
                         LpDiveStep.Optimal(FloatLpResult(basis, 3.0, DoubleArray(0), improved, optimal = true))
                     },
                     completeLeaf = { snapshotDiscreteAssignment(session) },
-                )
+                ).runLocalBranching(guide, cutoff = 5.0, rowId = 99L) { row, _, _ ->
+                    capturedRhs = row.rhs.exactLong()
+                    LpDiveStep.Optimal(FloatLpResult(basis, 3.0, DoubleArray(0), improved, optimal = true))
+                }
             }
             session.popToLevel(saved)
 
