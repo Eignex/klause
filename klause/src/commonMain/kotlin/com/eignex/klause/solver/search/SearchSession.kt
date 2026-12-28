@@ -840,6 +840,16 @@ class SearchSession(
     ): AssumptionSearchResult {
         check(bindingTop == 0) { "assumption solving requires no active repair binding" }
         var clauseToLearnAtRoot: IntArray? = null
+
+        fun refuted(coreClause: IntArray?, fallback: () -> IntArray): AssumptionSearchResult {
+            if (coreClause == null) {
+                return if (cancelled()) AssumptionSearchResult.Indeterminate
+                else AssumptionSearchResult.Unsatisfiable(fallback())
+            }
+            clauseToLearnAtRoot = coreClause
+            return AssumptionSearchResult.Unsatisfiable(IntArray(coreClause.size) { coreClause[it] xor 1 })
+        }
+
         val result: AssumptionSearchResult = try {
             popTo(0)
             when (propagate()) {
@@ -865,17 +875,9 @@ class SearchSession(
                     if ((lit xor 1) in assumptionSet) {
                         return AssumptionSearchResult.Unsatisfiable(intArrayOf(lit xor 1, lit))
                     }
-                    val coreClause = explainContradictedAssumption(lit, pushedAssumptions, assumptionSet)
-                    if (coreClause != null) {
-                        clauseToLearnAtRoot = coreClause
-                        val core = IntArray(coreClause.size) { coreClause[it] xor 1 }
-                        return AssumptionSearchResult.Unsatisfiable(core)
+                    return refuted(explainContradictedAssumption(lit, pushedAssumptions, assumptionSet)) {
+                        pushedAssumptions.toIntArray() + lit
                     }
-                    if (cancelled()) return AssumptionSearchResult.Indeterminate
-                    val fallback = IntArray(pushedAssumptions.size + 1)
-                    for (i in 0 until pushedAssumptions.size) fallback[i] = pushedAssumptions[i]
-                    fallback[pushedAssumptions.size] = lit
-                    return AssumptionSearchResult.Unsatisfiable(fallback)
                 }
                 when (val pushed = push(SearchDecision.Bool(lit))) {
                     ComponentResult.Consistent -> {
@@ -892,13 +894,7 @@ class SearchSession(
                             assumptionSet,
                             protectedLiteral = -1,
                         )
-                        if (coreClause != null) {
-                            clauseToLearnAtRoot = coreClause
-                            val core = IntArray(coreClause.size) { coreClause[it] xor 1 }
-                            return AssumptionSearchResult.Unsatisfiable(core)
-                        }
-                        if (cancelled()) return AssumptionSearchResult.Indeterminate
-                        return AssumptionSearchResult.Unsatisfiable(pushedAssumptions.toIntArray())
+                        return refuted(coreClause) { pushedAssumptions.toIntArray() }
                     }
                 }
             }
@@ -927,15 +923,7 @@ class SearchSession(
                     } else {
                         null
                     }
-                    if (coreClause != null) {
-                        clauseToLearnAtRoot = coreClause
-                        val core = IntArray(coreClause.size) { coreClause[it] xor 1 }
-                        AssumptionSearchResult.Unsatisfiable(core)
-                    } else if (cancelled()) {
-                        AssumptionSearchResult.Indeterminate
-                    } else {
-                        AssumptionSearchResult.Unsatisfiable(pushedAssumptions.toIntArray())
-                    }
+                    refuted(coreClause) { pushedAssumptions.toIntArray() }
                 }
             }
         } finally {
