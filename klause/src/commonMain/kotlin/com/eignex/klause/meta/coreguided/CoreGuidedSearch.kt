@@ -444,12 +444,11 @@ internal class CoreGuidedSearch(
             if (result == null) {
                 return stopIfExhausted()
             }
-            val decisionLimit = minOf(params.maxDecisions, params.maxInstructions ?: Long.MAX_VALUE)
             val decisions = saturatedAdd(
                 completedStats.search.nodes.sum.toLong(),
                 handle.stats.search.nodes.sum.toLong(),
             )
-            val quotaExhausted = params.nodeBudget?.allowance?.exhausted() == true || decisions >= decisionLimit
+            val quotaExhausted = params.nodeBudget?.allowance?.exhausted() == true || decisions >= params.decisionLimit
             val outerTimedOut = token.deadline()?.hasPassedNow() == true
             val outerStopped = token() || outerTimedOut
             val sliceTimeBounded = segment() || millis < Long.MAX_VALUE
@@ -977,10 +976,7 @@ internal class CoreGuidedSearch(
                 assumptions = requireNotNull(queryPins),
                 cancellation = token,
                 propagationCancelFloor = 0,
-                maxDecisions = (
-                    minOf(params.maxDecisions, params.maxInstructions ?: Long.MAX_VALUE) -
-                        completedStats.search.nodes.sum.toLong()
-                    ).coerceAtLeast(0L),
+                maxDecisions = (params.decisionLimit - completedStats.search.nodes.sum.toLong()).coerceAtLeast(0L),
                 clauseExchange = queryClauseExchange,
                 cutExchange = null,
                 objectiveBoundSupplier = null,
