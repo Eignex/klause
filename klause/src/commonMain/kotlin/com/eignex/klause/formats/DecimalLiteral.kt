@@ -417,33 +417,9 @@ internal fun parseSignedDecimalDouble(
     return if (parsed.isFinite() || (allowInfinite && !parsed.isNaN())) parsed else Double.NaN
 }
 
-private fun parseAsciiLongOrNull(text: CharSequence, start: Int, end: Int): Long? {
-    if (start >= end) return null
-    var i = start
-    var negative = false
-    when (text[i]) {
-        '-' -> {
-            negative = true
-            i++
-        }
-        '+' -> i++
-    }
-    if (i >= end) return null
-    val limit = if (negative) Long.MIN_VALUE else -Long.MAX_VALUE
-    val multmin = limit / 10L
-    var acc = 0L
-    while (i < end) {
-        val c = text[i]
-        if (c !in '0'..'9') return null
-        val digit = c - '0'
-        if (acc < multmin) return null
-        acc *= 10L
-        if (acc < limit + digit) return null
-        acc -= digit
-        i++
-    }
-    return if (negative) acc else -acc
-}
+private fun parseAsciiLongOrNull(text: CharSequence, start: Int, end: Int): Long? = scanLong(
+    start, end, charAt = { text[it] }, stoppedAt = { if (it != end) return null }, invalid = { return null },
+)
 
 internal fun parseUnsignedDecimal(token: String): ParsedDecimal? {
     val n = token.length

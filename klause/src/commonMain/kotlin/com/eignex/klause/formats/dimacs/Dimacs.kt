@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.dimacs
 
 import com.eignex.klause.formats.FormatException
+import com.eignex.klause.formats.scanLong
 import com.eignex.klause.formats.splitWhitespace
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SemanticOverrides
@@ -33,7 +34,6 @@ object Dimacs {
 
     // Hard-clause sentinel when `top` is absent in `.wcnf`.
     private const val HARD_WEIGHT_SENTINEL: Long = Long.MAX_VALUE
-    private const val INVALID_INT_TOKEN: Long = Long.MIN_VALUE
 
     private enum class Section { HEADER, BODY, TRAILER }
 
@@ -105,11 +105,7 @@ object Dimacs {
                     if (pos >= e) break
                     val tokStart = pos
                     while (pos < e && !isInlineSpace(buf[pos])) pos++
-                    val parsed = parseIntToken(buf, tokStart, pos)
-                    if (parsed == INVALID_INT_TOKEN) {
-                        dimacsError("Unparseable DIMACS token: '${buf.substring(tokStart, pos)}'")
-                    }
-                    val lit = parsed.toInt()
+                    val lit = parseLiteralToken(buf, tokStart, pos, "DIMACS literal")
                     if (lit == 0) {
                         if (inClause && !current.isEmpty()) {
                             clauses += current.toIntArray()
@@ -120,12 +116,6 @@ object Dimacs {
                         current.clear()
                         inClause = false
                     } else {
-                        if (lit == Int.MIN_VALUE) {
-                            dimacsError(
-                                "DIMACS literal index exceeds the supported 32-bit range: " +
-                                    "'${buf.substring(tokStart, pos)}'",
-                            )
-                        }
                         val v = (if (lit < 0) -lit else lit) - 1
                         dimacsRequire(v in 0 until numVars) {
                             "Literal $lit out of range [1, $numVars]"
@@ -256,19 +246,10 @@ object Dimacs {
                     if (pos >= e) break
                     val litStart = pos
                     while (pos < e && !isInlineSpace(buf[pos])) pos++
-                    val parsed = parseIntToken(buf, litStart, pos)
-                    if (parsed == INVALID_INT_TOKEN) {
-                        dimacsError("Unparseable wcnf literal: '${buf.substring(litStart, pos)}'")
-                    }
-                    val lit = parsed.toInt()
+                    val lit = parseLiteralToken(buf, litStart, pos, "wcnf literal")
                     if (lit == 0) {
                         terminated = true
                         break
-                    }
-                    if (lit == Int.MIN_VALUE) {
-                        dimacsError(
-                            "wcnf literal index exceeds the supported 32-bit range: '${buf.substring(litStart, pos)}'",
-                        )
                     }
                     val v = (if (lit < 0) -lit else lit) - 1
                     // Headerless files grow the variable count to fit; a header bounds it, as in CNF.
@@ -324,71 +305,24 @@ object Dimacs {
         start + 1 < end && buf[start] == 'p' && (buf[start + 1] == ' ' || buf[start + 1] == '\t')
 
     private fun parseWeightToken(buf: CharSequence, start: Int, end: Int): Long {
-        if (start >= end) dimacsError("Unparseable wcnf weight: ''")
-        var i = start
-        val first = buf[i]
-        if (first == '-') {
-            val token = buf.substring(start, end)
-            val weight = token.toLongOrNull() ?: dimacsError("Unparseable wcnf weight: '$token'")
-            dimacsRequire(weight >= 0L) { "DIMACS wcnf weight must be non-negative: $weight" }
-            return weight
-        }
-        if (first == '+') {
-            i++
-            if (i >= end) dimacsError("Unparseable wcnf weight: '${buf.substring(start, end)}'")
-        }
-        var value = 0L
-        val maxBeforeMul = Long.MAX_VALUE / 10L
-        while (i < end) {
-            val d = buf[i] - '0'
-            if (d !in 0..9 || value > maxBeforeMul) {
-                dimacsError("Unparseable wcnf weight: '${buf.substring(start, end)}'")
-            }
-            val shifted = value * 10L
-            if (shifted > Long.MAX_VALUE - d) {
-                dimacsError("Unparseable wcnf weight: '${buf.substring(start, end)}'")
-            }
-            value = shifted + d
-            i++
-        }
-        return value
+        val weight = parseToken(buf, start, end, "wcnf weight")
+        dimacsRequire(weight >= 0L) { "DIMACS wcnf weight must be non-negative: $weight" }
+        return weight
     }
 
-    // Returns the parsed 32-bit signed integer widened to Long, or INVALID_INT_TOKEN if malformed or out of Int range.
-    @Suppress("ReturnCount")
-    private fun parseIntToken(buf: CharSequence, start: Int, end: Int): Long {
-        if (start >= end) return INVALID_INT_TOKEN
-        var i = start
-        val first = buf[i]
-        val negative: Boolean
-        val limit: Int
-        when (first) {
-            '-' -> {
-                negative = true
-                limit = Int.MIN_VALUE
-                i++
-            }
-            '+' -> {
-                negative = false
-                limit = -Int.MAX_VALUE
-                i++
-            }
-            else -> {
-                negative = false
-                limit = -Int.MAX_VALUE
-            }
+    // Zero ends a clause.
+    private fun parseLiteralToken(buf: CharSequence, start: Int, end: Int, role: String): Int {
+        val literal = parseToken(buf, start, end, role)
+        dimacsRequire(literal in -Int.MAX_VALUE..Int.MAX_VALUE) {
+            "$role index exceeds the supported 32-bit range: '${buf.substring(start, end)}'"
         }
-        if (i >= end) return INVALID_INT_TOKEN
-        val multMin = limit / 10
-        var result = 0
-        while (i < end) {
-            val d = buf[i] - '0'
-            if (d !in 0..9 || result < multMin) return INVALID_INT_TOKEN
-            result *= 10
-            if (result < limit + d) return INVALID_INT_TOKEN
-            result -= d
-            i++
-        }
-        return if (negative) result.toLong() else (-result).toLong()
+        return literal.toInt()
+    }
+
+    private fun parseToken(buf: CharSequence, start: Int, end: Int, role: String): Long {
+        fun unparseable(): Nothing = dimacsError("Unparseable $role: '${buf.substring(start, end)}'")
+        return scanLong(
+            start, end, charAt = { buf[it] }, stoppedAt = { if (it != end) unparseable() }, invalid = { unparseable() },
+        )
     }
 }
