@@ -83,11 +83,7 @@ internal class ExactRealArithmetic(
         return value.expression.evaluate({ transcendental.step() }) { node, operands ->
             when (node) {
                 is ExactRealExpression.Algebraic -> scalar(node.value)
-                is ExactRealExpression.Root -> {
-                    val roots = algebraic.roots(node.definingPolynomial)
-                    if (node.rootIndex > roots.size) throw RealDomainInvalid()
-                    scalar(roots[node.rootIndex - 1])
-                }
+                is ExactRealExpression.Root -> scalar(rootOf(node))
                 ExactRealExpression.Pi -> pi()
                 is ExactRealExpression.Function -> function(node.function, operands.single())
                 is ExactRealExpression.Sum -> add(operands)
@@ -95,6 +91,12 @@ internal class ExactRealArithmetic(
                 is ExactRealExpression.Power -> power(operands.single(), node.exponent)
             }
         }
+    }
+
+    private fun rootOf(node: ExactRealExpression.Root): AlgebraicReal {
+        val roots = algebraic.roots(node.definingPolynomial)
+        if (node.rootIndex > roots.size) throw RealDomainInvalid()
+        return roots[node.rootIndex - 1]
     }
 
     fun function(function: ExactRealFunction, argument: ExactRealValue): ExactRealValue {
@@ -164,15 +166,9 @@ internal class ExactRealArithmetic(
                         }
                         if (integer.startsWith("-")) (4 - residue) % 4 else residue
                     }
-                    val value = if (function == ExactRealFunction.SIN) {
-                        when (quadrant) {
-                            1 -> 1L
-                            3 -> -1L
-                            else -> 0L
-                        }
-                    } else when (quadrant) {
-                        0 -> 1L
-                        2 -> -1L
+                    val value = when (if (function == ExactRealFunction.SIN) quadrant else (quadrant + 1) % 4) {
+                        1 -> 1L
+                        3 -> -1L
                         else -> 0L
                     }
                     return rational(BigFraction.ofLong(value))
@@ -325,85 +321,15 @@ internal class ExactRealArithmetic(
                     ExactRealFunction.SIN, ExactRealFunction.COS -> Unit
                 }
             }
-            val rightRational = currentRight.rational
-            if (first != null && rightRational != null) {
-                if (first.function == ExactRealFunction.EXP) {
-                    if (rightRational.signum() <= 0) return 1
-                    if (rightRational == BigFraction.ONE) {
-                        transcendental.step()
-                        currentLeft = ExactRealValue(first.argument)
-                        currentRight = rational(BigFraction.ZERO)
-                        continue
-                    }
-                }
-                if (first.function == ExactRealFunction.LOG && rightRational.isZero) {
-                    transcendental.step()
-                    currentLeft = ExactRealValue(first.argument)
-                    currentRight = rational(BigFraction.ONE)
-                    continue
-                }
-                if (rightRational.isZero) {
-                    val zeroArg = first.function.inverseCircularZeroArgument
-                    if (zeroArg != null) {
-                        transcendental.step()
-                        if (first.function == ExactRealFunction.ACOS) {
-                            currentLeft = rational(zeroArg)
-                            currentRight = ExactRealValue(first.argument)
-                        } else {
-                            currentLeft = ExactRealValue(first.argument)
-                            currentRight = rational(zeroArg)
-                        }
-                        continue
-                    }
-                }
-                if (first.function == ExactRealFunction.LOGISTIC) {
-                    if (rightRational.signum() <= 0) return 1
-                    if (rightRational >= BigFraction.ONE) return -1
-                    transcendental.step()
-                    currentLeft = ExactRealValue(first.argument)
-                    currentRight = requireNotNull(logisticArgument(rightRational))
-                    continue
-                }
-            }
-            val leftRational = currentLeft.rational
-            if (second != null && leftRational != null) {
-                if (second.function == ExactRealFunction.EXP) {
-                    if (leftRational.signum() <= 0) return -1
-                    if (leftRational == BigFraction.ONE) {
-                        transcendental.step()
-                        currentLeft = rational(BigFraction.ZERO)
-                        currentRight = ExactRealValue(second.argument)
-                        continue
-                    }
-                }
-                if (second.function == ExactRealFunction.LOG && leftRational.isZero) {
-                    transcendental.step()
-                    currentLeft = rational(BigFraction.ONE)
-                    currentRight = ExactRealValue(second.argument)
-                    continue
-                }
-                if (leftRational.isZero) {
-                    val zeroArg = second.function.inverseCircularZeroArgument
-                    if (zeroArg != null) {
-                        transcendental.step()
-                        if (second.function == ExactRealFunction.ACOS) {
-                            currentLeft = ExactRealValue(second.argument)
-                            currentRight = rational(zeroArg)
-                        } else {
-                            currentLeft = rational(zeroArg)
-                            currentRight = ExactRealValue(second.argument)
-                        }
-                        continue
-                    }
-                }
-                if (second.function == ExactRealFunction.LOGISTIC) {
-                    if (leftRational.signum() <= 0) return -1
-                    if (leftRational >= BigFraction.ONE) return 1
-                    transcendental.step()
-                    currentLeft = requireNotNull(logisticArgument(leftRational))
-                    currentRight = ExactRealValue(second.argument)
-                    continue
-                }
+            val node = first ?: second
+            val point = if (first != null) currentRight.rational else currentLeft.rational
+            if (node != null && point != null) {
+                val outside = signOutsideRange(node.function, point)
+                if (outside != 0) return if (first != null) outside else -outside
+                val (one, other) = argumentComparison(node, point) ?: break
+                currentLeft = if (first != null) one else other
+                currentRight = if (first != null) other else one
+                continue
             }
             break
         }
@@ -436,30 +362,41 @@ internal class ExactRealArithmetic(
         }
     }
 
+    // The sign of `function(x) - value` when `value` lies outside the function's range, and 0 otherwise.
+    private fun signOutsideRange(function: ExactRealFunction, value: BigFraction): Int = when {
+        function != ExactRealFunction.EXP && function != ExactRealFunction.LOGISTIC -> 0
+        value.signum() <= 0 -> 1
+        function == ExactRealFunction.LOGISTIC && value >= BigFraction.ONE -> -1
+        else -> 0
+    }
+
+    // Two values that compare as `node` does with `value`, where the inverse function has an exact value there.
+    private fun argumentComparison(
+        node: ExactRealExpression.Function,
+        value: BigFraction,
+    ): Pair<ExactRealValue, ExactRealValue>? {
+        val argument = ExactRealValue(node.argument)
+        if (node.function == ExactRealFunction.LOGISTIC) {
+            transcendental.step()
+            return argument to requireNotNull(logisticArgument(value))
+        }
+        val preimage = when {
+            node.function == ExactRealFunction.EXP -> BigFraction.ZERO.takeIf { value == BigFraction.ONE }
+            !value.isZero -> null
+            node.function == ExactRealFunction.LOG -> BigFraction.ONE
+            else -> node.function.inverseCircularZeroArgument
+        } ?: return null
+        transcendental.step()
+        return if (node.function == ExactRealFunction.ACOS) rational(preimage) to argument
+        else argument to rational(preimage)
+    }
+
     fun enclose(value: ExactRealValue, terms: Int): RationalEnclosure {
         val certifiedValue = if (value.certified) value else certify(value)
         return certifiedValue.expression.evaluate({ transcendental.step() }) { node, operands ->
             when (node) {
-                is ExactRealExpression.Algebraic -> {
-                    var refined = node.value
-                    var step = 0
-                    while (step++ < terms && refined.rational == null) {
-                        transcendental.step()
-                        refined = algebraic.refine(refined)
-                    }
-                    RationalEnclosure(refined.lowerBound, refined.upperBound)
-                }
-                is ExactRealExpression.Root -> {
-                    val roots = algebraic.roots(node.definingPolynomial)
-                    if (node.rootIndex > roots.size) throw RealDomainInvalid()
-                    var refined = roots[node.rootIndex - 1]
-                    var step = 0
-                    while (step++ < terms && refined.rational == null) {
-                        transcendental.step()
-                        refined = algebraic.refine(refined)
-                    }
-                    RationalEnclosure(refined.lowerBound, refined.upperBound)
-                }
+                is ExactRealExpression.Algebraic -> encloseRoot(node.value, terms)
+                is ExactRealExpression.Root -> encloseRoot(rootOf(node), terms)
                 ExactRealExpression.Pi -> transcendental.pi(terms)
                 is ExactRealExpression.Function -> {
                     val captured = operands.single()
@@ -490,6 +427,16 @@ internal class ExactRealArithmetic(
                 is ExactRealExpression.Power -> transcendental.power(operands.single(), node.exponent)
             }
         }
+    }
+
+    private fun encloseRoot(value: AlgebraicReal, terms: Int): RationalEnclosure {
+        var refined = value
+        var step = 0
+        while (step++ < terms && refined.rational == null) {
+            transcendental.step()
+            refined = algebraic.refine(refined)
+        }
+        return RationalEnclosure(refined.lowerBound, refined.upperBound)
     }
 
     // Outward dyadics keep a composed series from raising an earlier series' large denominators to new powers.
@@ -524,27 +471,16 @@ internal class ExactRealArithmetic(
         val groups = ArrayDeque<UnorderedMatch>()
         var first = left
         var second = right
-        fun nextAfterMatch(): Boolean {
+        fun nextPair(matched: Boolean): Boolean {
             while (groups.isNotEmpty()) {
                 val group = groups.last()
-                if (group.advance()) {
+                if (!matched || group.advance()) {
                     val candidate = group.nextCandidate()
-                    first = group.first[group.firstIndex]
-                    second = group.second[candidate]
-                    return true
-                }
-                groups.removeLast()
-            }
-            return false
-        }
-        fun nextAfterMismatch(): Boolean {
-            while (groups.isNotEmpty()) {
-                val group = groups.last()
-                val candidate = group.nextCandidate()
-                if (candidate >= 0) {
-                    first = group.first[group.firstIndex]
-                    second = group.second[candidate]
-                    return true
+                    if (candidate >= 0) {
+                        first = group.first[group.firstIndex]
+                        second = group.second[candidate]
+                        return true
+                    }
                 }
                 groups.removeLast()
             }
@@ -564,7 +500,7 @@ internal class ExactRealArithmetic(
             val currentFirst = first
             val currentSecond = second
             if (currentFirst === currentSecond) {
-                if (!nextAfterMatch()) return true
+                if (!nextPair(matched = true)) return true
                 continue
             }
             var descend = false
@@ -608,11 +544,7 @@ internal class ExactRealArithmetic(
                     } else false
             }
             if (descend) continue
-            if (matched) {
-                if (!nextAfterMatch()) return true
-            } else if (!nextAfterMismatch()) {
-                return false
-            }
+            if (!nextPair(matched)) return matched
         }
     }
 
