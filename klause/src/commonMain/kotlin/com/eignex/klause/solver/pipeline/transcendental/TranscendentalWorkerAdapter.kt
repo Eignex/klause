@@ -13,7 +13,6 @@ import com.eignex.klause.portfolio.family
 import com.eignex.klause.portfolio.labelPrefix
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solution.finiteIntegers
 import com.eignex.klause.solver.execution.TheoryTraversal
@@ -103,12 +102,7 @@ internal class TranscendentalWorkerAdapter(
     }
 
     private fun assumptions(): TranscendentalCondition {
-        val backend = when (engine) {
-            FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> params.strategy.backtrack.assumptions
-            FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS -> params.strategy.localSearch.assumptions
-            FiniteEngine.MIXED -> Assumptions.None
-        }
-        val pins = backend.mergedWith(params.strategy.assumptions)
+        val pins = params.strategy.assumptions(engine)
         val integers = pins.ints.map { (id, value) ->
             require(id in source.integerCoordinates.indices) { "integer assumption id out of range" }
             source.integerCoordinates[id] to BigFraction.ofLong(value)
@@ -420,10 +414,8 @@ internal class TranscendentalWorkerAdapter(
     internal fun reason(): TerminationReason = when {
         params.timeout() -> TerminationReason.Timeout
         params.cancellation() -> TerminationReason.Cancelled
-        (engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS) &&
-            params.strategy.localSearch.cancellation() -> TerminationReason.Cancelled
-        (engine == FiniteEngine.BACKTRACK || engine == FiniteEngine.FIXED || engine == FiniteEngine.MIXED) &&
-            params.strategy.backtrack.cancellation() -> TerminationReason.Cancelled
+        (if (engine.isWitnessOnly) params.strategy.localSearch.cancellation
+        else params.strategy.backtrack.cancellation)() -> TerminationReason.Cancelled
         else -> TerminationReason.BudgetExhausted
     }
 }

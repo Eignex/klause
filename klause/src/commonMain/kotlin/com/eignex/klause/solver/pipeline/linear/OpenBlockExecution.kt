@@ -82,7 +82,7 @@ internal fun solveOpenBlocks(
         if (stop() || selected.encodingDecline == EncoderDecline.RESOURCE) return null
         val blockObjective = if (hasObjective(block)) objective?.let(block::objective) else null
         if (selected.theoryPipeline == ProblemPipeline.FINITE_CP && blockObjective == null &&
-            engine != FiniteEngine.LOCAL_SEARCH && engine != FiniteEngine.ALNS
+            !engine.isWitnessOnly
         ) {
             val prepared = model.preparedWithComponents(selected)
             if (prepared.capabilities.admission(FiniteEngine.BACKTRACK, ExecutionOperation.SATISFY).runnable) {

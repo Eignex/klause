@@ -185,8 +185,8 @@ internal fun solveIndependentBlocks(
         nodeBudget = nodeBudget,
         maximumCandidates = maximumCandidates,
         maximumMoves = maximumMoves,
-        usesBacktrack = engine.usesBacktrack(),
-        usesLocalSearch = engine.usesLocalSearch(),
+        usesBacktrack = !engine.isWitnessOnly,
+        usesLocalSearch = engine.usesLocalSearch,
     )
     return PolynomialBlockRunner(
         model = model,
@@ -466,7 +466,7 @@ internal fun solveLinearBlock(
     val blockModel = block.selection.problem
     val result = when (ownership.theoryPipeline) {
         ProblemPipeline.FINITE_CP -> {
-            if (blockModel.numRealVars != 0 || engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS ||
+            if (blockModel.numRealVars != 0 || engine.isWitnessOnly ||
                 !finitePlan().capabilities.admission(FiniteEngine.BACKTRACK, ExecutionOperation.SATISFY).runnable
             ) {
                 return null
@@ -543,17 +543,11 @@ internal fun PolynomialTheoryParams.forBlock(share: BlockBudgetShare): Polynomia
     ),
 )
 
-internal fun FiniteEngine.usesBacktrack(): Boolean =
-    this == FiniteEngine.BACKTRACK || this == FiniteEngine.FIXED || this == FiniteEngine.MIXED
-
-internal fun FiniteEngine.usesLocalSearch(): Boolean =
-    this == FiniteEngine.LOCAL_SEARCH || this == FiniteEngine.ALNS || this == FiniteEngine.MIXED
-
 internal fun PolynomialTheoryParams.activeBacktrackCap(engine: FiniteEngine): Long =
-    if (engine.usesBacktrack()) strategy.backtrack.decisionLimit else Long.MAX_VALUE
+    if (engine.isWitnessOnly) Long.MAX_VALUE else strategy.backtrack.decisionLimit
 
 internal fun PolynomialTheoryParams.activeLocalSearchCap(engine: FiniteEngine): Long =
-    if (engine.usesLocalSearch()) strategy.localSearch.moveLimit else Long.MAX_VALUE
+    if (engine.usesLocalSearch) strategy.localSearch.moveLimit else Long.MAX_VALUE
 
 internal fun engineCancellation(
     params: PolynomialTheoryParams,
@@ -576,7 +570,7 @@ private fun blockTheoryParams(
     alnsIterations = params.strategy.alnsIterations,
     randomSeed = params.strategy.backtrack.randomSeed ?: params.strategy.localSearch.randomSeed ?: 0L,
     maxFlips = minOf(params.activeLocalSearchCap(engine), share.maximumMoves),
-    maxInstructions = if (engine.usesLocalSearch()) {
+    maxInstructions = if (engine.usesLocalSearch) {
         params.strategy.localSearch.maxInstructions?.let { minOf(it, share.maximumMoves) }
     } else {
         null

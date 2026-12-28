@@ -72,10 +72,7 @@ internal class NonlinearIntegerPortfolio(
         val strategy = polynomial.strategy
         val seed = if (engine == FiniteEngine.BACKTRACK) strategy.backtrack.randomSeed
         else strategy.localSearch.randomSeed
-        val budget = params.nodeBudget ?: when (engine) {
-            FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS -> strategy.localSearch.nodeBudget
-            else -> strategy.nodeBudget
-        }
+        val budget = params.nodeBudget ?: strategy.nodeBudget(engine)
         val invocation = PortfolioInvocation(plan, factories,
             // The complete arm splits its own frontier. Extra seats would repeat its root.
             PortfolioInvocationControls(

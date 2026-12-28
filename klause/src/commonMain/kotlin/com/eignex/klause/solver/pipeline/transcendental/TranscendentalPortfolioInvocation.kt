@@ -46,13 +46,7 @@ internal class TranscendentalPortfolioInvocation(
         val plan = request.preparedPlan
         val completion = (plan.execution as? PreparedExecution.Transcendental)?.completion
         val identity = ModelIdentity.of(request.problem)
-        val backend = when (engine) {
-            FiniteEngine.BACKTRACK -> params.strategy.backtrack.assumptions
-            FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS -> params.strategy.localSearch.assumptions
-            else -> Assumptions.None
-        }
-        val assumptions = backend.mergedWith(params.strategy.assumptions)
-        val binding = EngineInvocation(plan, identity, sourceAssumptions = assumptions)
+        val binding = EngineInvocation(plan, identity, sourceAssumptions = params.strategy.assumptions(engine))
         val scope = ArithmeticBudget(
             params.timeout.withAccounting(params.cancellation) or params.cancellation,
             params.maximumWork,
@@ -112,10 +106,10 @@ internal class TranscendentalPortfolioInvocation(
 
                 params.cancellation() -> TerminationReason.Cancelled
 
-                (engine == FiniteEngine.BACKTRACK || engine == FiniteEngine.MIXED) &&
+                !engine.isWitnessOnly &&
                     params.strategy.backtrack.cancellation() -> TerminationReason.Cancelled
 
-                engine in setOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS, FiniteEngine.MIXED) &&
+                engine.usesLocalSearch &&
                     params.strategy.localSearch.cancellation() -> TerminationReason.Cancelled
 
                 else -> TerminationReason.BudgetExhausted
