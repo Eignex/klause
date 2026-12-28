@@ -988,6 +988,34 @@ private fun fixedDoubleOrNull(ref: Int, columns: MatrixColumns): Double? = when 
     }
 }
 
+// Whether a row whose terms are all fixed holds, given its [activity] to within [error]. False beyond the slack of the
+// original row, true without any slack, null in between.
+internal fun fixedRowHolds(
+    row: MatrixRow,
+    source: MatrixRow.InDoubles,
+    activity: Double,
+    magnitude: Double,
+    error: Double,
+    maxAbsCoeff: Double,
+    columns: MatrixColumns,
+): Boolean? {
+    val equilScale = maxOf(1.0, 2.0 * maxAbsCoeff)
+    fun slack(bound: Double, divisor: Double): Double =
+        maxOf(columns.absTolerance * maxOf(divisor, equilScale), columns.relTolerance * maxOf(abs(bound), magnitude))
+    val lo = source.lower
+    val hi = source.upper
+    val least = activity - error
+    val greatest = activity + error
+    val belowLower = row.hasLower &&
+        if (row.lowerStrict) greatest <= lo else greatest < lo - slack(lo, source.lowerDivisor)
+    val aboveUpper = row.hasUpper &&
+        if (row.upperStrict) least >= hi else least > hi + slack(hi, source.upperDivisor)
+    if (belowLower || aboveUpper) return false
+    val nominal = (!row.hasLower || if (row.lowerStrict) least > lo else least >= lo) &&
+        (!row.hasUpper || if (row.upperStrict) greatest < hi else greatest <= hi)
+    return if (nominal) true else null
+}
+
 // Pure binary64 substitution for tolerance-relaxed rows: preserves row equilibration and relative
 // activity slack, evaluates all-fixed rows against pre-substitution slack, and never uses BigFraction.
 @Suppress("CyclomaticComplexMethod", "ReturnCount")
@@ -1053,34 +1081,16 @@ private fun substituteRelaxedRow(
             if (act.isFinite() && actMag.isFinite()) {
                 val exactIntSum = allExactIntTerms && actMag <= SAFE_INT_DOUBLE_LIMIT
                 val err = if (exactIntSum) 0.0 else gamma * actMag + RELAXED_ROUNDING_ERROR_FLOOR
-                val equilScale = maxOf(1.0, 2.0 * maxAbsAll)
-                val absTol = columns.absTolerance
-                val relTol = columns.relTolerance
-                val effLowerScale = maxOf(source.lowerDivisor, equilScale)
-                val effUpperScale = maxOf(source.upperDivisor, equilScale)
-                val lo = source.lower
-                val hi = source.upper
-                val lowerSlack = if (!base.hasLower || base.lowerStrict) 0.0 else {
-                    maxOf(absTol * effLowerScale, relTol * maxOf(abs(lo), actMag))
-                }
-                val upperSlack = if (!base.hasUpper || base.upperStrict) 0.0 else {
-                    maxOf(absTol * effUpperScale, relTol * maxOf(abs(hi), actMag))
-                }
-                val lowerViolated = base.hasLower && (
-                    if (base.lowerStrict) act + err <= lo else act + err < lo - lowerSlack
-                    )
-                val upperViolated = base.hasUpper && (
-                    if (base.upperStrict) act - err >= hi else act - err > hi + upperSlack
-                    )
-                if (lowerViolated || upperViolated) {
+                val holds = fixedRowHolds(base, source, act, actMag, err, maxAbsAll, columns)
+                if (holds == false) {
                     return MatrixRow.ofDouble(
                         refs = IntArray(0), coeffs = DoubleArray(0),
                         lower = 1.0, upper = -1.0, activator = nextActivator,
                     )
                 }
                 if (nextActivator == LinearRow.ALWAYS) {
-                    val strictLowerHolds = !base.hasLower || !base.lowerStrict || act - err > lo
-                    val strictUpperHolds = !base.hasUpper || !base.upperStrict || act + err < hi
+                    val strictLowerHolds = !base.hasLower || !base.lowerStrict || act - err > source.lower
+                    val strictUpperHolds = !base.hasUpper || !base.upperStrict || act + err < source.upper
                     if (strictLowerHolds && strictUpperHolds) {
                         return MatrixRow.ofDouble(
                             refs = IntArray(0), coeffs = DoubleArray(0),
@@ -1089,13 +1099,7 @@ private fun substituteRelaxedRow(
                     }
                     return if (!activatorChanged) base else base.withRefs(base.refs, nextActivator)
                 }
-                val nominalLowerHolds = !base.hasLower || (
-                    if (base.lowerStrict) act - err > lo else act - err >= lo
-                    )
-                val nominalUpperHolds = !base.hasUpper || (
-                    if (base.upperStrict) act + err < hi else act + err <= hi
-                    )
-                if (nominalLowerHolds && nominalUpperHolds) {
+                if (holds == true) {
                     return MatrixRow.ofDouble(
                         refs = IntArray(0), coeffs = DoubleArray(0),
                         lower = Double.NEGATIVE_INFINITY, upper = Double.POSITIVE_INFINITY,
