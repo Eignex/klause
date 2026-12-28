@@ -73,7 +73,7 @@ internal fun SourceRationalPower.permitsRecession(
     if (!direction[result].isZero) return false
     if (direction[input].isZero) return true
     // A reciprocal power along an increasing base tends to zero. The result band is an interval.
-    val absolute = tolerance?.absolute?.let { BigFraction.of(it.numerator, it.denominator) } ?: BigFraction.ZERO
+    val absolute = tolerance?.absolute?.fraction() ?: BigFraction.ZERO
     return exponent.signum() < 0 && values[result].magnitude() <= absolute
 }
 
