@@ -53,15 +53,6 @@ internal object SymmetryBreaking {
         (matrix.numBoolVars > 0 || matrix.numIntVars > 0) &&
             (matrix.numRealVars > 0 || (0 until matrix.numIntVars).any { !matrix.columns.isIntClosed(it) })
 
-    fun supportsObjectiveSymmetriesOnMatrix(
-        @Suppress("UNUSED_PARAMETER") matrix: PresolveMatrix,
-        objective: LinearObjective?,
-        solutionSetSensitive: Boolean,
-        modelBreaksSymmetry: Boolean,
-    ): Boolean =
-        objective != null && !solutionSetSensitive && !modelBreaksSymmetry &&
-            objective.realCoefficientValues.all { it.isFinite() }
-
     // Runs symmetry breaking (ordinary or objective-preserving) directly over PresolveMatrix, reading
     // active columns from matrix.occurrences and column state from matrix.columns, and ingesting newly
     // posted symmetry-breaking factors directly into the matrix without invalidating the session.
@@ -119,8 +110,6 @@ internal object SymmetryBreaking {
                 objectiveRealVars = objectiveRealVars,
                 objective = objective,
                 useObjectiveSymmetry = useObjectiveSymmetry,
-                solutionSetSensitive = solutionSetSensitive,
-                modelBreaksSymmetry = modelBreaksSymmetry,
                 control = scan,
             )
         }
@@ -136,8 +125,6 @@ internal object SymmetryBreaking {
         objectiveRealVars: Set<Int>,
         objective: LinearObjective?,
         useObjectiveSymmetry: Boolean,
-        solutionSetSensitive: Boolean,
-        modelBreaksSymmetry: Boolean,
         control: PresolveScan,
     ): SymmetryBreakingResult {
         // Build lightweight live-factor snapshot reusing unmodified factors/origins directly.
@@ -234,10 +221,8 @@ internal object SymmetryBreaking {
                 clips = clipped
             }
         } else {
-            val useObj = useObjectiveSymmetry &&
-                supportsObjectiveSymmetriesOnMatrix(matrix, objective, solutionSetSensitive, modelBreaksSymmetry)
-            if (useObj) {
-                val obj = requireNotNull(objective)
+            val obj = objective?.takeIf { useObjectiveSymmetry && it.realCoefficientValues.all(Double::isFinite) }
+            if (obj != null) {
                 val ints = obj.intCoefficientValues
                 val bools = obj.boolWeightValues
                 val reals = obj.realCoefficientValues
