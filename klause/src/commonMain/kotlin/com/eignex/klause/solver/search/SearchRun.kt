@@ -66,6 +66,7 @@ class SearchRun internal constructor(
     private var budgetInterrupted = false
     private val cancellationPoller = SearchCancellationPoller()
     internal var pauseBeforeDecision: () -> Boolean = { false }
+    internal var restartBeforeBranch: () -> Boolean = { false }
     internal var finishDecision: ((SearchContext) -> ComponentCheck)? = null
     internal var onChargedDecision: ((SearchDecision) -> Unit)? = null
     private var pendingAdvance = false
@@ -298,6 +299,7 @@ class SearchRun internal constructor(
 
         override fun evaluate(): SearchStep {
             if (pendingCheck) return checkLeaf()
+            if (session.decisionLevel > queryRoot && restartBeforeBranch()) return SearchStep.Restart
             when (val node = nodePolicy.beforeBranch(session)) {
                 SearchNodeDisposition.Expand -> Unit
                 SearchNodeDisposition.Prune -> {

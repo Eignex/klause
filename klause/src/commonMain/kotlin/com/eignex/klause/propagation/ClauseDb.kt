@@ -199,7 +199,7 @@ internal fun PropagationState.addLearnedIntegerRow(row: IntegerConflictRow, lbd:
         val offset = propagator.boolTermCount
         for (i in watches.indices) work += intEvents.subscribeLearnedRow(watches[i], factor, propagator, offset + i)
     }
-    if (row.guard != Lit.NONE) installLitWatch(row.guard xor 1, factor)
+    for (guard in row.guards) installLitWatch(guard xor 1, factor)
     return factor
 }
 
