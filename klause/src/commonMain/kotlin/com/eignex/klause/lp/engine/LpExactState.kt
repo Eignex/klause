@@ -292,11 +292,10 @@ internal class LpExactState private constructor(
             } else if (removedCount == 0 && addedCount == 1) {
                 val assertion = activeAssertions[shared]
                 val col = assertion.column
-                val touched = intArrayOf(col)
-                changedBounds = touched
                 val oldNode = if (assertion.upper) source.upper[col] else source.lower[col]
                 val newNode = oldNode.tighten(assertion, shared)
                 if (newNode === oldNode) {
+                    changedBounds = EMPTY_INT_ARRAY
                     lower = source.lower
                     upper = source.upper
                     cachedColumnTree = source.cachedColumnTree
@@ -308,6 +307,8 @@ internal class LpExactState private constructor(
                     inconsistentColumns = source.inconsistentColumns
                     deriveVectors(source, EMPTY_INT_ARRAY)
                 } else {
+                    val touched = intArrayOf(col)
+                    changedBounds = touched
                     lower = if (assertion.upper) source.lower else source.lower.with(col, newNode)
                     upper = if (assertion.upper) source.upper.with(col, newNode) else source.upper
                     val lowerSide = if (assertion.upper) source.lower[col]?.assertion?.side else newNode.assertion.side
@@ -328,7 +329,6 @@ internal class LpExactState private constructor(
                 }
             } else {
                 val touched = collectTouchedColumns(source.activeAssertions, activeAssertions, shared)
-                changedBounds = touched
                 val count = touched.size
                 val nextLower = arrayOfNulls<LpBoundNode?>(count)
                 val nextUpper = arrayOfNulls<LpBoundNode?>(count)
@@ -391,7 +391,8 @@ internal class LpExactState private constructor(
                 } else {
                     source.inconsistentColumns
                 }
-                deriveVectors(source, if (columnChanged) touched else EMPTY_INT_ARRAY)
+                changedBounds = if (columnChanged) touched else EMPTY_INT_ARRAY
+                deriveVectors(source, changedBounds)
             }
         }
         conflict = if (inconsistentColumns.isEmpty()) {
@@ -580,8 +581,92 @@ internal class LpExactState private constructor(
         rowRevision == other.rowRevision && rows.sameAuthority(other.rows)
 
     internal fun checkChangedBounds(previous: LpExactState, check: (Int) -> Boolean): Boolean? {
-        if (boundPredecessor !== previous.scalarIdentity) return null
-        for (column in changedBounds) if (!check(column)) return false
+        if (this === previous || model === previous.model) return true
+        if (boundPredecessor === previous.scalarIdentity) {
+            for (column in changedBounds) if (!check(column)) return false
+            return true
+        }
+        if (baseModel.sharesRegion(previous.baseModel) && rows === previous.rows) {
+            if (lower === previous.lower && upper === previous.upper) return true
+            return checkSameRegionBounds(previous, check)
+        }
+        if (baseModel.isRowAppendDescendantOf(previous.baseModel) && rows.isAppendDescendantOf(previous.rows)) {
+            return checkAppendedRegionBounds(previous, check)
+        }
+        return null
+    }
+
+    private fun checkSameRegionBounds(previous: LpExactState, check: (Int) -> Boolean): Boolean {
+        val prevTrail = previous.activeAssertions
+        val currTrail = activeAssertions
+        val shared = currTrail.sharedPrefix(prevTrail)
+        val removed = prevTrail.size - shared
+        val added = currTrail.size - shared
+        val delta = removed.toLong() + added.toLong()
+        if (delta == 0L) return true
+        if (delta == 1L) {
+            val column = if (added == 1) currTrail[shared].column else prevTrail[shared].column
+            return check(column)
+        }
+        if (delta == 2L) {
+            val first = if (added > 0) currTrail[shared].column else prevTrail[shared].column
+            val second = when {
+                added == 2 -> currTrail[shared + 1].column
+                added == 1 -> prevTrail[shared].column
+                else -> prevTrail[shared + 1].column
+            }
+            if (!check(first)) return false
+            return second == first || check(second)
+        }
+        return LpColumnArray.forEachDiffPair(lower, previous.lower, upper, previous.upper, check)
+    }
+
+    private fun checkAppendedRegionBounds(previous: LpExactState, check: (Int) -> Boolean): Boolean? {
+        val prevNumVars = previous.model.numVars
+        val currNumVars = model.numVars
+        val prevTrail = previous.activeAssertions
+        val currTrail = activeAssertions
+        val shared = currTrail.sharedPrefix(prevTrail)
+        val removed = prevTrail.size - shared
+        val added = currTrail.size - shared
+        val delta = removed.toLong() + added.toLong()
+        if (delta + (currNumVars - prevNumVars) >= currNumVars.toLong()) return null
+        if (delta == 1L) {
+            val column = if (added == 1) currTrail[shared].column else prevTrail[shared].column
+            if (!check(column)) return false
+            for (col in prevNumVars until currNumVars) {
+                if (col != column && !check(col)) return false
+            }
+            return true
+        }
+        if (delta == 2L) {
+            val first = if (added > 0) currTrail[shared].column else prevTrail[shared].column
+            val second = when {
+                added == 2 -> currTrail[shared + 1].column
+                added == 1 -> prevTrail[shared].column
+                else -> prevTrail[shared + 1].column
+            }
+            if (!check(first)) return false
+            if (second != first && !check(second)) return false
+            for (col in prevNumVars until currNumVars) {
+                if (col != first && col != second && !check(col)) return false
+            }
+            return true
+        }
+        val seen = if (delta > 0L) IntHashSet(delta.toInt()) else null
+        if (seen != null) {
+            for (index in shared until currTrail.size) {
+                val column = currTrail[index].column
+                if (seen.add(column) && !check(column)) return false
+            }
+            for (index in shared until prevTrail.size) {
+                val column = prevTrail[index].column
+                if (seen.add(column) && !check(column)) return false
+            }
+        }
+        for (col in prevNumVars until currNumVars) {
+            if ((seen == null || col !in seen) && !check(col)) return false
+        }
         return true
     }
 
