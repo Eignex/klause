@@ -581,15 +581,18 @@ class LocalSearchState private constructor(
      * indicator flips of reified single-var equalities, so the change is one move instead of a cascade of
      * violations. Returns a plain [Move.IntSet] when no sibling needs updating.
      */
-    fun synthesizeChannelingMove(intVar: Int, newValue: Long): Move {
+    fun synthesizeChannelingMove(intVar: Int, newValue: Long): Move =
+        channelingCompound(intVar, newValue) ?: Move.IntSet(intVar, newValue)
+
+    internal fun channelingCompound(intVar: Int, newValue: Long): Move.Compound? {
         val cur = assignment.intValue(intVar)
-        if (cur == newValue) return Move.IntSet(intVar, newValue)
+        if (cur == newValue) return null
         val sink = ChannelingSink(intVar, newValue)
         for (fid in projection.intOccurrences[intVar]) {
             factors[fid].contributeChanneling(this, fid, intVar, cur, newValue, sink)
         }
         sink.carryBinaryChannels(this, moveSink)
-        return sink.toMove()
+        return sink.compoundOrNull()
     }
 
     /** Net cost change if [move] were applied, without mutating state. */

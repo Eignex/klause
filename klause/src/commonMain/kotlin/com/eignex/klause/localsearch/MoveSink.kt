@@ -230,28 +230,22 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
             return
         }
         if (assumptions.isFrozenInt(varId)) return
-        val move = state.synthesizeChannelingMove(varId, newValue)
-        when (val m = move) {
-            is Move.IntSet -> addIntSet(varId, newValue)
-
-            is Move.Compound -> addCompound(m.parts)
-
-            is Move.BoolFlip -> addBoolFlip(m.varId)
-
-            is Move.RealSet -> addRealSet(m.varId, m.newValue)
-        }
-        addElementPreservingVariant(state, move)
+        val compound = state.channelingCompound(varId, newValue)
+        if (compound == null) addIntSet(varId, newValue) else addCompound(compound.parts)
+        addElementPreservingVariant(state) { compound ?: Move.IntSet(varId, newValue) }
     }
 
     internal fun addChannelingCompound(state: LocalSearchState, parts: List<Move>) {
         addCompound(parts)
         if (parts.isNotEmpty()) {
-            addElementPreservingVariant(state, if (parts.size == 1) parts[0] else Move.Compound(parts))
+            val move = if (parts.size == 1) parts[0] else Move.Compound(parts)
+            addElementPreservingVariant(state) { move }
         }
     }
 
-    private fun addElementPreservingVariant(state: LocalSearchState, move: Move) {
+    private inline fun addElementPreservingVariant(state: LocalSearchState, materialize: () -> Move) {
         if (elementPreservingProbes >= MAX_ELEMENT_PRESERVING_PROBES) return
+        val move = materialize()
         val parts = if (move is Move.Compound) move.parts else listOf(move)
         if (touchesFrozen(parts)) return
         val kept = withoutRedundantParts(parts)
