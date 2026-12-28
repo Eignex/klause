@@ -63,6 +63,7 @@ class SearchSession(
         meterSource = { this.executionControls.cancellation.accounting },
         preserveReason = { reasonFor(it) },
     )
+
     // Only the store guarantees the clause is attached and unit on the implied watch.
     private val learnedHost = object : ClauseWatchHost by this {
         override fun implied(clause: Int, literal: Int): ComponentResult =
