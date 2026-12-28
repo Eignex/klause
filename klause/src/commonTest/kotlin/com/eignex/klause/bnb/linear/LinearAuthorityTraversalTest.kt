@@ -256,6 +256,114 @@ class LinearAuthorityTraversalTest : RuntimeInitializedTest() {
         }
     }
 
+    @Test
+    fun `numerical unbounded certification should clear pending leaves despite open siblings`() {
+        val problem = Problem(
+            numBoolVars = 1,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = arrayOf(
+                Linear.real(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.LE, 0.0),
+                Linear.real(
+                    intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 10.0,
+                    reification = Linear.Reification.IMPLIED, activatorLit = Lit.make(0, true),
+                ),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+        )
+        val funding = SourceLpFunding(Long.MAX_VALUE, Long.MAX_VALUE).apply { grant(Long.MAX_VALUE) }
+        val model = assertNotNull(
+            NumericalLinearModel.capture(
+                problem = problem,
+                objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0)),
+                funding = funding,
+                stop = ExecutionControl.Never,
+                rangedIndicators = true,
+            ),
+        )
+        val budget = SourceLpBudget(funding = funding, solveContext = { LpSolveContext.finite(numerical = true) })
+        var standing: Pair<Sample, BigFraction>? = null
+        val search = NumericalLinearSearch(
+            source = model,
+            budget = budget,
+            tolerance = null,
+            accept = { _, _ -> true },
+            checkRay = { _, _, _ -> true },
+            publish = { sample, value ->
+                if (standing == null || value < standing!!.second) standing = sample to value
+            },
+        )
+        LinearAuthorityTraversal(
+            source = model.context,
+            budget = budget,
+            cancellation = ExecutionControl.Never,
+            onIncumbent = {},
+            incumbent = { standing },
+            numerical = search,
+        ).use { adapter ->
+            val terminal = BnbEngine(adapter).run(ExecutionControl.Never)
+
+            assertIs<BnbTerminal.Unbounded>(terminal)
+            assertEquals(0L, adapter.pendingLeaves)
+        }
+    }
+
+    @Test
+    fun `numerical satisfaction completion should clear pending leaves despite open siblings`() {
+        val problem = Problem(
+            numBoolVars = 1,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = arrayOf(
+                Linear.real(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.LE, 0.0),
+                Linear.real(
+                    intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 5.0,
+                    reification = Linear.Reification.IMPLIED, activatorLit = Lit.make(0, true),
+                ),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        )
+        val funding = SourceLpFunding(Long.MAX_VALUE, Long.MAX_VALUE).apply { grant(Long.MAX_VALUE) }
+        val model = assertNotNull(
+            NumericalLinearModel.capture(
+                problem = problem,
+                objective = null,
+                funding = funding,
+                stop = ExecutionControl.Never,
+                rangedIndicators = true,
+            ),
+        )
+        val budget = SourceLpBudget(funding = funding, solveContext = { LpSolveContext.finite(numerical = true) })
+        var standing: Pair<Sample, BigFraction>? = null
+        val search = NumericalLinearSearch(
+            source = model,
+            budget = budget,
+            tolerance = null,
+            accept = { _, _ -> true },
+            checkRay = { _, _, _ -> false },
+            publish = { sample, value ->
+                if (standing == null || value < standing!!.second) standing = sample to value
+            },
+        )
+        LinearAuthorityTraversal(
+            source = model.context,
+            budget = budget,
+            cancellation = ExecutionControl.Never,
+            onIncumbent = {},
+            incumbent = { standing },
+            numerical = search,
+        ).use { adapter ->
+            val terminal = BnbEngine(adapter).run(ExecutionControl.Never)
+
+            assertIs<BnbTerminal.Optimal>(terminal)
+            assertEquals(0L, adapter.pendingLeaves)
+        }
+    }
+
     private fun largeConditionTraversalFixture(allocationLimit: Long): Pair<SourceProofContext, SourceLpFunding> {
         val bool = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
         val reals = List(16_384) { SourceCoordinate(SourceCoordinate.Kind.Real, it) }

@@ -129,6 +129,10 @@ internal class LinearAuthorityTraversal(
 
     val pendingLeaves: Long get() = pending
 
+    fun clearPendingLeaves() {
+        pending = 0L
+    }
+
     var allocationStop: TerminationReason? = null
         private set
     var ray: SourceEvidence? = null
@@ -581,9 +585,11 @@ internal class LinearAuthorityTraversal(
         stop: ExecutionControl,
     ): Any? {
         numerical?.let { search ->
-            return search.confirmUnboundedForBnb(conditionOf(node), result, stop)
+            val confirmed = search.confirmUnboundedForBnb(conditionOf(node), result, stop)
+            if (confirmed != null) pending = 0L
+            return confirmed
         }
-        return ray
+        return ray?.also { pending = 0L }
     }
 
     override fun onUnboundedRelaxation(
@@ -708,7 +714,11 @@ internal class LinearAuthorityTraversal(
         return if (minimizes) standing else standing.negated()
     }
 
-    override fun isSatisfactionComplete(): Boolean = numerical?.satisfactionComplete == true
+    override fun isSatisfactionComplete(): Boolean {
+        if (numerical?.satisfactionComplete != true) return false
+        pending = 0L
+        return true
+    }
 
     override fun closesGap(
         incumbent: Double,

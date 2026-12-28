@@ -391,6 +391,9 @@ internal class LinearAuthorityInvocation(
         val stopped = if (cancelled) {
             if (params.timeout()) TerminationReason.Timeout else TerminationReason.Cancelled
         } else reason
+        if (stopped == TerminationReason.SearchExhausted) {
+            component.clearPendingLeaves()
+        }
         result = LinearInvocationResult(
             accepted, component.rootBound, incumbent, value, stopped, stats, gapClosed && !cancelled,
         )
