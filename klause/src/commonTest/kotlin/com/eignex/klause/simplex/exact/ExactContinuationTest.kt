@@ -385,6 +385,123 @@ class ExactContinuationTest {
         }
     }
 
+    @Test
+    fun `independent import pivots should solve within a quadratic work budget`() {
+        val m = 120
+        val two = BigFraction.ofLong(2)
+        val input = ExactContinuationInput(
+            List(m) { i -> listOf(i to if (i % 2 == 0) BigFraction.ONE else two) },
+            List(m) { i -> if (i % 2 == 0) BigFraction.ONE else two },
+            List(2 * m) { BigFraction.ZERO },
+            List(2 * m) { null },
+            List(m) { it },
+            List(m) { ContinuationStatus.BASIC } + List(m) { ContinuationStatus.LOWER },
+        )
+
+        val result = ExactContinuation(input).resume(ExactContinuationLimits(maxWork = 500_000L))
+
+        val values = assertNotNull(result.values)
+        assertEquals(List(m) { BigFraction.ONE }, values.take(m))
+        assertEquals(List(m) { BigFraction.ZERO }, values.drop(m))
+        assertEquals(List(m) { it }, result.headings)
+        assertNull(result.ray)
+    }
+
+    @Test
+    fun `independent feasibility pivots should solve within a quadratic work budget`() {
+        val m = 100
+        val input = ExactContinuationInput(
+            List(m) { listOf(it to BigFraction.ONE) },
+            List(m) { BigFraction.ONE },
+            List(2 * m) { BigFraction.ZERO },
+            List(m) { null } + List(m) { BigFraction.ZERO },
+            List(m) { m + it },
+            List(m) { ContinuationStatus.LOWER } + List(m) { ContinuationStatus.BASIC },
+        )
+
+        val result = ExactContinuation(input).resume(ExactContinuationLimits(maxWork = 500_000L))
+
+        val values = assertNotNull(result.values)
+        assertEquals(List(m) { BigFraction.ONE }, values.take(m))
+        assertEquals(List(m) { BigFraction.ZERO }, values.drop(m))
+        assertNull(result.ray)
+    }
+
+    @Test
+    fun `coupled import pivot should detect a conflict induced in another row`() {
+        val two = BigFraction.ofLong(2)
+        val input = ExactContinuationInput(
+            listOf(listOf(0 to two, 1 to BigFraction.ONE)),
+            listOf(BigFraction.ofLong(4), BigFraction.ONE),
+            listOf(BigFraction.ZERO, BigFraction.ZERO, BigFraction.ZERO),
+            listOf(two, BigFraction.ZERO, null),
+            listOf(0, 2),
+            listOf(ContinuationStatus.BASIC, ContinuationStatus.FIXED, ContinuationStatus.BASIC),
+        )
+
+        val result = ExactContinuation(input).resume()
+
+        assertNull(result.values)
+        assertEquals(listOf(BigFraction.of(1L, 2L), BigFraction.MINUS_ONE), assertNotNull(result.ray))
+    }
+
+    @Test
+    fun `coupled strict pivots and rebind should preserve exact equations and bounds`() {
+        val two = BigFraction.ofLong(2)
+        val three = BigFraction.ofLong(3)
+        val four = BigFraction.ofLong(4)
+        val five = BigFraction.ofLong(5)
+        val seven = BigFraction.ofLong(7)
+        val eleven = BigFraction.ofLong(11)
+        val columns = listOf(
+            listOf(0 to two, 1 to BigFraction.ONE),
+            listOf(0 to BigFraction.ONE, 1 to three),
+        )
+        val rhs = listOf(seven, eleven)
+        val initial = ExactContinuationInput(
+            columns,
+            rhs,
+            listOf(BigFraction.ONE, two, BigFraction.ZERO, BigFraction.ZERO),
+            listOf(null, five, null, BigFraction.ZERO),
+            listOf(0, 1),
+            listOf(
+                ContinuationStatus.BASIC,
+                ContinuationStatus.BASIC,
+                ContinuationStatus.LOWER,
+                ContinuationStatus.FIXED,
+            ),
+            lowerStrict = listOf(true, false, true, false),
+        )
+        val session = ExactContinuation(initial)
+
+        val first = session.resume()
+        val firstPoint = assertNotNull(first.values)
+        assertEquals(seven, two * firstPoint[0] + firstPoint[1] + firstPoint[2])
+        assertEquals(eleven, firstPoint[0] + three * firstPoint[1] + firstPoint[3])
+        assertTrue(firstPoint[0] > BigFraction.ONE)
+        assertTrue(firstPoint[1] >= two && firstPoint[1] <= five)
+        assertTrue(firstPoint[2] > BigFraction.ZERO)
+        assertEquals(BigFraction.ZERO, firstPoint[3])
+
+        val rebound = ExactContinuationInput(
+            columns,
+            rhs,
+            listOf(BigFraction.ofLong(-2), four, BigFraction.ZERO, BigFraction.ZERO),
+            listOf(null, five, null, BigFraction.ZERO),
+            initial.headings,
+            initial.statuses,
+            lowerStrict = listOf(false, false, true, false),
+        )
+        val second = session.resume(replacement = rebound)
+        val secondPoint = assertNotNull(second.values)
+        assertEquals(seven, two * secondPoint[0] + secondPoint[1] + secondPoint[2])
+        assertEquals(eleven, secondPoint[0] + three * secondPoint[1] + secondPoint[3])
+        assertTrue(secondPoint[0] >= BigFraction.ofLong(-2))
+        assertTrue(secondPoint[1] >= four && secondPoint[1] <= five)
+        assertTrue(secondPoint[2] > BigFraction.ZERO)
+        assertEquals(BigFraction.ZERO, secondPoint[3])
+    }
+
     private fun singleColumn(
         column: ContinuationStatus,
         logical: ContinuationStatus,
