@@ -378,3 +378,12 @@ internal class SnapshotValues<T>(values: List<T>) : AbstractList<T>() {
 
 internal fun <T> snapshotValues(values: List<T>): List<T> =
     if (values is SnapshotValues<*>) values else SnapshotValues(values)
+
+// The finite projection of [values], empty as soon as one of them leaves Long.
+internal fun finiteIntegers(values: List<BigInt>): LongArray =
+    if (values.all { it.fitsLong() }) LongArray(values.size) { values[it].toLongExact() } else longArrayOf()
+
+internal fun rationalSample(bools: BooleanArray, integers: List<BigInt>, reals: List<BigFraction>): Sample = Sample(
+    bools, finiteIntegers(integers), DoubleArray(reals.size) { reals[it].toDouble() },
+    exactReals = reals, exactInts = integers,
+)

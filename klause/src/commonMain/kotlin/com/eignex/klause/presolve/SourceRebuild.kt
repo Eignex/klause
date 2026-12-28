@@ -5,7 +5,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.holds
 import com.eignex.klause.solution.Sample
-import com.eignex.util.arrays.emptyLongArray
+import com.eignex.klause.solution.finiteIntegers
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -585,13 +585,8 @@ internal fun SourceRebuilds.asSampleLift(): ((Sample) -> Sample)? = if (isEmpty)
         }
         val ints = exact?.toTypedArray() ?: Array(original.numIntVars, original::exactIntValue)
         rebuildInto(bools, ints, reals, skipReals = !hasRealCoordinates)
-        val finite = if ((0 until sourceInts).all { ints[it].fitsLong() }) {
-            LongArray(sourceInts) { ints[it].toLongExact() }
-        } else {
-            emptyLongArray()
-        }
         val outBools = if (sourceBoolsEqual) bools else bools.copyOf(sourceBools)
         val outExactInts = ints.asList().take(sourceInts)
-        assemble(outBools, finite, outExactInts)
+        assemble(outBools, finiteIntegers(outExactInts), outExactInts)
     }
 }

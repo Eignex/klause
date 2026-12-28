@@ -19,13 +19,12 @@ import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpSolvePhase
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solution.rationalSample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.times
-import com.eignex.util.numbers.toLongExact
 
 internal data class LinearAuthorityResult(
     val evidence: SourceEvidence? = null,
@@ -589,10 +588,9 @@ private fun sample(source: SourceProofContext, coordinates: List<SourceCoordinat
     val integers = coordinates.indices.filter { coordinates[it].kind == SourceCoordinate.Kind.Integer }
         .map { point[it].num }
     val reals = coordinates.indices.filter { coordinates[it].kind == SourceCoordinate.Kind.Real }.map { point[it] }
-    return Sample(BooleanArray(source.coordinates.count { it.kind == SourceCoordinate.Kind.Boolean }) {
+    return rationalSample(BooleanArray(source.coordinates.count { it.kind == SourceCoordinate.Kind.Boolean }) {
         source.scope.condition.bools.getValue(it)
-    }, if (integers.all { it.fitsLong() }) LongArray(integers.size) { integers[it].toLongExact() } else longArrayOf(),
-        DoubleArray(reals.size) { reals[it].toDouble() }, exactReals = reals, exactInts = integers)
+    }, integers, reals)
 }
 
 internal fun LinearAuthorityResult.retainingBound(

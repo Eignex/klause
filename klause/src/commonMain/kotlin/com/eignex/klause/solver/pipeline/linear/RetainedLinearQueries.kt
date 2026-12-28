@@ -5,6 +5,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solution.rationalSample
 import com.eignex.klause.solver.execution.PlannedSearch
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
@@ -45,8 +46,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.toLongExact
 import kotlin.coroutines.cancellation.CancellationException
 
 internal class RetainedLinearQueries(
@@ -294,11 +293,8 @@ internal class RetainedLinearQueries(
     private fun AssembledSearchModel.sample(): Sample {
         val integers = List(model.numIntVars) { requireNotNull(valueOf(SearchExactIntValue(SourceIntId(it)))) }
         val reals = List(model.numRealVars) { requireNotNull(valueOf(SearchExactRealValue(SourceRealId(it)))) }
-        val finite = if (integers.all { it.fitsLong() }) LongArray(integers.size) { integers[it].toLongExact() }
-        else LongArray(0)
-        return Sample(BooleanArray(model.numBoolVars) { requireNotNull(valueOf(SearchBoolValue(it))) },
-            finite,
-            DoubleArray(reals.size) { reals[it].toDouble() }, exactReals = reals, exactInts = integers)
+        return rationalSample(BooleanArray(model.numBoolVars) { requireNotNull(valueOf(SearchBoolValue(it))) },
+            integers, reals)
     }
 
     private fun validate(condition: ExactNeighborhoodCondition) {
