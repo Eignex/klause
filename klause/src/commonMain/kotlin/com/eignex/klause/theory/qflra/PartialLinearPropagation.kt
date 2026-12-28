@@ -119,6 +119,7 @@ internal class PartialLinearPropagation(
         completeTraversalObserved: Boolean,
         smtStats: SmtStatsSink?,
         acceptDecision: (SearchDecision, SearchContext) -> ComponentResult,
+        onPublishedIntBound: (Int, Boolean) -> Unit = { _, _ -> },
     ): ComponentResult? {
         var visited = 0
         var deductions = 0
@@ -259,6 +260,7 @@ internal class PartialLinearPropagation(
                         completedGuarded = false
                         break
                     }
+                    onPublishedIntBound(guarded.intVar, guarded.value != lo)
                     indexDeductions++
                     if (affine != null) affineDeductions++
                 }

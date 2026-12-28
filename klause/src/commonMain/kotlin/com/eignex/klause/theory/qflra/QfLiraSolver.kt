@@ -18,13 +18,10 @@ import com.eignex.klause.lp.ExactOrderedTerms
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.asFraction
 import com.eignex.klause.lp.bounding.LpEffortProfile
-import com.eignex.klause.lp.bounding.LpPremisedBound
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
 import com.eignex.klause.lp.closeSourceLpOwners
 import com.eignex.klause.lp.engine.ExactBasisMetrics
-import com.eignex.klause.lp.engine.ExactLpNumber
-import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpCertificationObserver
@@ -198,6 +195,7 @@ class ExactLiraSearchComponent internal constructor(
     private val exactForms = preparedSource.exactForms
     private val preparedRows = preparedSource.preparedRows
     private val rowIndex = StaticSourceRowIndex(model, preparedRows, hasSourceDisjunctions)
+    private val publishedBounds = PublishedIntBounds(model.numIntVars)
     private var incrementalSourceRows = false
     private var assertedRootFixings: List<BigFraction?>? = null
     private var sourceRowVisits = 0L
@@ -1052,6 +1050,7 @@ class ExactLiraSearchComponent internal constructor(
                 if (integerDifference != null && publishedIntegerBoundLevel == null) {
                     publishedIntegerBoundLevel = context.decisionLevel
                 }
+                publishedBounds.mark(decision.variable, upper = true)
                 markChangedIntVar(decision.variable, context.decisionLevel)
                 node = node.copy(retainedReduction = null)
             }
@@ -1060,6 +1059,7 @@ class ExactLiraSearchComponent internal constructor(
                 if (integerDifference != null && publishedIntegerBoundLevel == null) {
                     publishedIntegerBoundLevel = context.decisionLevel
                 }
+                publishedBounds.mark(decision.variable, upper = false)
                 markChangedIntVar(decision.variable, context.decisionLevel)
                 node = node.copy(retainedReduction = null)
             }
@@ -1068,6 +1068,7 @@ class ExactLiraSearchComponent internal constructor(
                 if (integerDifference != null && publishedIntegerBoundLevel == null) {
                     publishedIntegerBoundLevel = context.decisionLevel
                 }
+                publishedBounds.markBoth(decision.variable)
                 markChangedIntVar(decision.variable, context.decisionLevel)
                 node = node.copy(retainedReduction = null)
             }
@@ -1100,7 +1101,10 @@ class ExactLiraSearchComponent internal constructor(
     private fun assertSourceWithin(context: SearchContext): Boolean {
         if (!installSource()) return false
         val currentDepth = lp.state?.depth ?: return false
-        if (currentDepth > context.decisionLevel && !lp.atLevel(context.decisionLevel, lpStop)) return false
+        if (currentDepth > context.decisionLevel) {
+            if (!lp.atLevel(context.decisionLevel, lpStop)) return false
+            publishedBounds.retract(context.decisionLevel)
+        }
         val baseDepth = lp.state?.depth ?: return false
         val rootFixings = if (incrementalSourceRows && context.decisionLevel == 0) {
             sourceRootFixings() ?: return false
@@ -1351,25 +1355,8 @@ class ExactLiraSearchComponent internal constructor(
         }
     }
 
-    private fun assertPublishedBounds(context: SearchContext): LpBoundBatchResult {
-        if (model.numIntVars == 0) return lp.assertBounds(emptyList())
-        val bounds = ArrayList<LpPremisedBound>()
-        for (integer in 0 until model.numIntVars) {
-            if (lpStop.poll()) return LpBoundBatchResult.Declined(0)
-            val column = model.numRealVars + integer
-            context.intLowerBound(integer)?.let { value ->
-                bounds += LpPremisedBound(
-                    column, false, ExactLpSide(ExactLpNumber.of(value)), context.intLowerBoundPremise(integer),
-                )
-            }
-            context.intUpperBound(integer)?.let { value ->
-                bounds += LpPremisedBound(
-                    column, true, ExactLpSide(ExactLpNumber.of(value)), context.intUpperBoundPremise(integer),
-                )
-            }
-        }
-        return lp.assertBounds(bounds)
-    }
+    private fun assertPublishedBounds(context: SearchContext): LpBoundBatchResult =
+        publishedBounds.assertPending(context, model.numRealVars, lp, lpStop)
 
     private fun relax(context: SearchContext): ComponentResult {
         beginOperation()
@@ -1474,6 +1461,7 @@ class ExactLiraSearchComponent internal constructor(
                 completeTraversalObserved = completeTraversalObserved,
                 smtStats = smtStats,
                 acceptDecision = ::accept,
+                onPublishedIntBound = publishedBounds::mark,
             )
             if (operationStop()) return ComponentResult.Indeterminate
             propagated?.let { return it }
@@ -2289,6 +2277,7 @@ class ExactLiraSearchComponent internal constructor(
 
     private fun retractSource(decisionLevel: Int) {
         publishedIntegerBoundLevel = publishedIntegerBoundLevel?.takeUnless { it > decisionLevel }
+        publishedBounds.retract(decisionLevel)
         while (!boolTrail.isEmpty()) {
             val variable = boolTrail.last()
             if (boolLevels[variable] <= decisionLevel) break
