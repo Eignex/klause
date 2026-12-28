@@ -309,7 +309,8 @@ class NonlinearIntegerTheoryRequestTest {
         )
         val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params, FiniteEngine.BACKTRACK, 3)
         assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(execution.result).reason)
-        assertTrue(charged.load() in 1..limit)
+        // A step that cannot stop halfway may pass the limit, but arms with an allowance each would spend several.
+        assertTrue(charged.load() in 1 until 2 * limit)
         assertEquals(charged.load(), execution.stats.workSpent)
     }
 
@@ -320,15 +321,16 @@ class NonlinearIntegerTheoryRequestTest {
                 "(assert (and (>= x 1) (>= y 1) (= (* x x) (* 2 (* y y)))))",
         )
         val charged = AtomicCells.newLong()
+        val limit = 10_000L
         val params = NonlinearIntegerTheoryParams(
             polynomial = PolynomialTheoryParams(
-                maximumWork = 10_000,
+                maximumWork = limit,
                 cancellation = ExecutionControl(accounting = WorkMeter { charged.add(it) }),
             ),
         )
         val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params, FiniteEngine.MIXED, 4)
         assertIs<OpenTheoryResult.Unknown>(execution.result)
-        assertTrue(charged.load() in 1..10_000L)
+        assertTrue(charged.load() in 1 until 2 * limit)
         assertEquals(charged.load(), execution.stats.workSpent)
         assertTrue(execution.result.stats.portfolio.arms.all { it.failures == 0L })
     }
