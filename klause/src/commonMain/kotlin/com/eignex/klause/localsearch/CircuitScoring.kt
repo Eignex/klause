@@ -103,86 +103,78 @@ internal class CircuitScoring(private val succ: IntArray, private val subcircuit
 
     private fun singleNodeCost(value: Long): Int = if (value == 0L) 0 else 1
 
-    private fun currentCost(ls: CircuitLsState): Int = if (!subcircuit) {
-        abs(ls.numCycles - 1) + (n - ls.nodesInCycles) + ls.numSelfLoops + ls.numOob
-    } else if (ls.numIncluded == 0) {
-        ls.numOob
+    private fun currentCost(ls: CircuitLsState): Int = if (subcircuit) {
+        cost(ls.numCycles, ls.nodesInCycles, ls.numIncluded, ls.numPointToExcluded, ls.numOob)
     } else {
-        abs(ls.numCycles - 1) + (ls.numIncluded - ls.nodesInCycles) + ls.numPointToExcluded + ls.numOob
+        cost(ls.numCycles, ls.nodesInCycles, n, ls.numSelfLoops, ls.numOob)
     }
 
+    // Violation of `nodes` nodes that must share one cycle, with `stray` arcs leaving it. No node needs no cycle.
+    private fun cost(cycles: Int, covered: Int, nodes: Int, stray: Int, oob: Int): Int =
+        if (nodes == 0) oob else abs(cycles - 1) + (nodes - covered) + stray + oob
+
+    private fun isOob(value: Long): Boolean = value < 0L || value >= n
+
+    private fun isArc(pos: Int, value: Long): Boolean = !isOob(value) && value != pos.toLong()
+
+    private fun isExcluded(ls: CircuitLsState, node: Int): Boolean =
+        !ls.included[node] && ls.raw[node] == node.toLong()
+
+    private fun change(from: Boolean, to: Boolean): Int = (if (to) 1 else 0) - (if (from) 1 else 0)
+
     private fun deltaCircuitCost(ls: CircuitLsState, pos: Int, oldVal: Long, newVal: Long): Int {
-        val oldOob = oldVal < 0L || oldVal >= n
-        val newOob = newVal < 0L || newVal >= n
-        val oldSelf = oldVal == pos.toLong()
-        val newSelf = newVal == pos.toLong()
-        val newNext = if (newOob || newSelf) -1 else newVal.toInt()
-        val numOob = ls.numOob + (if (newOob) 1 else 0) - (if (oldOob) 1 else 0)
-        val numSelfLoops = ls.numSelfLoops + (if (newSelf) 1 else 0) - (if (oldSelf) 1 else 0)
-        val (dCycles, dNodes) = simulateEdgeDelta(ls, pos, newNext)
-        return abs(ls.numCycles + dCycles - 1) + (n - (ls.nodesInCycles + dNodes)) + numSelfLoops + numOob
+        val numOob = ls.numOob + change(isOob(oldVal), isOob(newVal))
+        val numSelfLoops = ls.numSelfLoops + change(oldVal == pos.toLong(), newVal == pos.toLong())
+        val (dCycles, dNodes) = simulateEdgeDelta(ls, pos, if (isArc(pos, newVal)) newVal.toInt() else -1)
+        return cost(ls.numCycles + dCycles, ls.nodesInCycles + dNodes, n, numSelfLoops, numOob)
     }
 
     private fun applyCircuitEdge(state: LocalSearchState, ls: CircuitLsState, pos: Int, oldVal: Long, newVal: Long) {
-        val oldOob = oldVal < 0L || oldVal >= n
-        val newOob = newVal < 0L || newVal >= n
-        val oldSelf = oldVal == pos.toLong()
-        val newSelf = newVal == pos.toLong()
         ls.raw[pos] = newVal
-        ls.numOob += (if (newOob) 1 else 0) - (if (oldOob) 1 else 0)
-        ls.numSelfLoops += (if (newSelf) 1 else 0) - (if (oldSelf) 1 else 0)
-        val newNext = if (newOob || newSelf) -1 else newVal.toInt()
-        applySingleEdge(state, ls, pos, newNext)
+        ls.numOob += change(isOob(oldVal), isOob(newVal))
+        ls.numSelfLoops += change(oldVal == pos.toLong(), newVal == pos.toLong())
+        applySingleEdge(state, ls, pos, if (isArc(pos, newVal)) newVal.toInt() else -1)
     }
 
+    // Changing how a node with incoming arcs is excluded moves the arcs of its predecessors as well.
+    private fun movesPredecessors(ls: CircuitLsState, pos: Int, oldVal: Long, newVal: Long): Boolean =
+        ls.inIncludedCount[pos] > 0 && (isArc(pos, oldVal) != isArc(pos, newVal) ||
+            (oldVal == pos.toLong()) != (newVal == pos.toLong()))
+
     private fun deltaSubcircuitCost(ls: CircuitLsState, pos: Int, oldVal: Long, newVal: Long): Int {
-        val oldOob = oldVal < 0L || oldVal >= n
-        val newOob = newVal < 0L || newVal >= n
-        val oldSelf = oldVal == pos.toLong()
-        val newSelf = newVal == pos.toLong()
-        val oldInc = !oldOob && !oldSelf
-        val newInc = !newOob && !newSelf
-        if ((oldInc != newInc || oldSelf != newSelf) && ls.inIncludedCount[pos] > 0) {
-            return scanSubcircuitWithPosOverride(ls, pos, newVal)
-        }
-        val numOob = ls.numOob + (if (newOob) 1 else 0) - (if (oldOob) 1 else 0)
-        val numIncluded = ls.numIncluded + (if (newInc) 1 else 0) - (if (oldInc) 1 else 0)
+        if (movesPredecessors(ls, pos, oldVal, newVal)) return scanSubcircuitWithPosOverride(ls, pos, newVal)
+        val oldTarget = if (isArc(pos, oldVal)) oldVal.toInt() else -1
+        val newTarget = if (isArc(pos, newVal)) newVal.toInt() else -1
+        val numOob = ls.numOob + change(isOob(oldVal), isOob(newVal))
+        val numIncluded = ls.numIncluded + change(oldTarget >= 0, newTarget >= 0)
         if (numIncluded == 0) return numOob
-        val oldTarget = if (oldInc) oldVal.toInt() else -1
-        val newTarget = if (newInc) newVal.toInt() else -1
-        val oldPointsExcl = oldTarget >= 0 && !ls.included[oldTarget] && ls.raw[oldTarget] == oldTarget.toLong()
-        val newPointsExcl = newTarget >= 0 && !ls.included[newTarget] && ls.raw[newTarget] == newTarget.toLong()
-        val numPointToExcluded = ls.numPointToExcluded + (if (newPointsExcl) 1 else 0) - (if (oldPointsExcl) 1 else 0)
+        val numPointToExcluded = ls.numPointToExcluded + change(
+            oldTarget >= 0 && isExcluded(ls, oldTarget),
+            newTarget >= 0 && isExcluded(ls, newTarget),
+        )
         val newNext = if (newTarget >= 0 && ls.included[newTarget]) newTarget else -1
         val (dCycles, dNodes) = simulateEdgeDelta(ls, pos, newNext)
-        return abs(ls.numCycles + dCycles - 1) + (numIncluded - (ls.nodesInCycles + dNodes)) +
-            numPointToExcluded + numOob
+        return cost(ls.numCycles + dCycles, ls.nodesInCycles + dNodes, numIncluded, numPointToExcluded, numOob)
     }
 
     private fun applySubcircuitEdge(state: LocalSearchState, ls: CircuitLsState, pos: Int, oldVal: Long, newVal: Long) {
-        val oldOob = oldVal < 0L || oldVal >= n
-        val newOob = newVal < 0L || newVal >= n
-        val oldSelf = oldVal == pos.toLong()
-        val newSelf = newVal == pos.toLong()
-        val oldInc = !oldOob && !oldSelf
-        val newInc = !newOob && !newSelf
-        if ((oldInc != newInc || oldSelf != newSelf) && ls.inIncludedCount[pos] > 0) {
+        if (movesPredecessors(ls, pos, oldVal, newVal)) {
             rebuild(state, ls)
             return
         }
-        val oldTarget = if (oldInc) oldVal.toInt() else -1
-        val newTarget = if (newInc) newVal.toInt() else -1
+        val oldTarget = if (isArc(pos, oldVal)) oldVal.toInt() else -1
+        val newTarget = if (isArc(pos, newVal)) newVal.toInt() else -1
         if (oldTarget >= 0) {
             ls.inIncludedCount[oldTarget]--
-            if (!ls.included[oldTarget] && ls.raw[oldTarget] == oldTarget.toLong()) ls.numPointToExcluded--
+            if (isExcluded(ls, oldTarget)) ls.numPointToExcluded--
         }
         ls.raw[pos] = newVal
-        ls.included[pos] = newInc
-        ls.numOob += (if (newOob) 1 else 0) - (if (oldOob) 1 else 0)
-        ls.numIncluded += (if (newInc) 1 else 0) - (if (oldInc) 1 else 0)
+        ls.included[pos] = newTarget >= 0
+        ls.numOob += change(isOob(oldVal), isOob(newVal))
+        ls.numIncluded += change(oldTarget >= 0, newTarget >= 0)
         if (newTarget >= 0) {
             ls.inIncludedCount[newTarget]++
-            if (!ls.included[newTarget] && ls.raw[newTarget] == newTarget.toLong()) ls.numPointToExcluded++
+            if (isExcluded(ls, newTarget)) ls.numPointToExcluded++
         }
         val newNext = if (newTarget >= 0 && ls.included[newTarget]) newTarget else -1
         applySingleEdge(state, ls, pos, newNext)
@@ -250,19 +242,22 @@ internal class CircuitScoring(private val succ: IntArray, private val subcircuit
                     rebuild(state, ls)
                     return
                 }
-                val cid = ls.nextCycleId++
-                var w = pos
-                var p = 0
-                repeat(steps) {
-                    ls.cycleId[w] = cid
-                    ls.cyclePos[w] = p++
-                    ls.cycleLen[w] = steps
-                    w = ls.next[w]
-                }
-                ls.numCycles++
-                ls.nodesInCycles += steps
+                labelCycle(ls, pos, steps)
             }
         }
+    }
+
+    private fun labelCycle(ls: CircuitLsState, entry: Int, length: Int) {
+        val id = ls.nextCycleId++
+        var node = entry
+        for (position in 0 until length) {
+            ls.cycleId[node] = id
+            ls.cyclePos[node] = position
+            ls.cycleLen[node] = length
+            node = ls.next[node]
+        }
+        ls.numCycles++
+        ls.nodesInCycles += length
     }
 
     private fun rebuild(state: LocalSearchState, ls: CircuitLsState) {
@@ -273,39 +268,21 @@ internal class CircuitScoring(private val succ: IntArray, private val subcircuit
         ls.numIncluded = 0
         ls.numPointToExcluded = 0
         ls.nextCycleId = 1
-        if (!subcircuit) {
-            for (i in 0 until n) {
-                val s = state.assignment.intValue(succ[i])
-                ls.raw[i] = s
-                ls.cycleId[i] = -1
-                ls.cycleLen[i] = 0
-                if (s < 0L || s >= n) {
-                    ls.next[i] = -1
-                    ls.numOob++
-                } else if (s == i.toLong()) {
-                    ls.next[i] = -1
-                    ls.numSelfLoops++
-                } else {
-                    ls.next[i] = s.toInt()
-                }
+        for (i in 0 until n) {
+            val s = state.assignment.intValue(succ[i])
+            ls.raw[i] = s
+            ls.cycleId[i] = -1
+            ls.cycleLen[i] = 0
+            if (isOob(s)) ls.numOob++ else if (s == i.toLong()) ls.numSelfLoops++
+            if (!subcircuit) {
+                ls.next[i] = if (isArc(i, s)) s.toInt() else -1
+                continue
             }
-        } else {
-            for (i in 0 until n) {
-                val s = state.assignment.intValue(succ[i])
-                ls.raw[i] = s
-                ls.cycleId[i] = -1
-                ls.cycleLen[i] = 0
-                ls.inIncludedCount[i] = 0
-                if (s < 0L || s >= n) {
-                    ls.included[i] = false
-                    ls.numOob++
-                } else if (s != i.toLong()) {
-                    ls.included[i] = true
-                    ls.numIncluded++
-                } else {
-                    ls.included[i] = false
-                }
-            }
+            ls.inIncludedCount[i] = 0
+            ls.included[i] = isArc(i, s)
+            if (ls.included[i]) ls.numIncluded++
+        }
+        if (subcircuit) {
             for (i in 0 until n) {
                 if (!ls.included[i]) {
                     ls.next[i] = -1
@@ -321,10 +298,15 @@ internal class CircuitScoring(private val succ: IntArray, private val subcircuit
                 }
             }
         }
-        decomposeCycles(ls)
+        forEachCycle(ls, { ls.next[it] }) { entry, length -> labelCycle(ls, entry, length) }
     }
 
-    private fun decomposeCycles(ls: CircuitLsState) {
+    // Visits each cycle of the graph of `nextAt` once, by the node its walk closed on and its length.
+    private inline fun forEachCycle(
+        ls: CircuitLsState,
+        nextAt: (Int) -> Int,
+        onCycle: (entry: Int, length: Int) -> Unit,
+    ) {
         val baseEpoch = advanceEpochBase(ls)
         val stamp = ls.stamp
         val enterStep = ls.enterStep
@@ -336,22 +318,9 @@ internal class CircuitScoring(private val succ: IntArray, private val subcircuit
             while (cur >= 0 && stamp[cur] <= baseEpoch) {
                 stamp[cur] = curEpoch
                 enterStep[cur] = step++
-                cur = ls.next[cur]
+                cur = nextAt(cur)
             }
-            if (cur >= 0 && stamp[cur] == curEpoch) {
-                val len = step - enterStep[cur]
-                val cid = ls.nextCycleId++
-                var u = cur
-                var p = 0
-                repeat(len) {
-                    ls.cycleId[u] = cid
-                    ls.cyclePos[u] = p++
-                    ls.cycleLen[u] = len
-                    u = ls.next[u]
-                }
-                ls.numCycles++
-                ls.nodesInCycles += len
-            }
+            if (cur >= 0 && stamp[cur] == curEpoch) onCycle(cur, step - enterStep[cur])
         }
     }
 
@@ -380,13 +349,12 @@ internal class CircuitScoring(private val succ: IntArray, private val subcircuit
         var numOob = 0
         for (i in 0 until n) {
             val s = rawAt(i)
-            if (s < 0L || s >= n) numOob++ else if (s == i.toLong()) numSelfLoops++
+            if (isOob(s)) numOob++ else if (s == i.toLong()) numSelfLoops++
         }
-        val (numCycles, nodesInCycles) = countCycles(ls) { cur ->
+        return scanCycles(ls, n, numSelfLoops, numOob) { cur ->
             val s = rawAt(cur)
-            if (s in 0L until n.toLong() && s != cur.toLong()) s.toInt() else -1
+            if (isArc(cur, s)) s.toInt() else -1
         }
-        return abs(numCycles - 1) + (n - nodesInCycles) + numSelfLoops + numOob
     }
 
     private inline fun scanSubcircuit(ls: CircuitLsState, rawAt: (Int) -> Long): Int {
@@ -394,50 +362,27 @@ internal class CircuitScoring(private val succ: IntArray, private val subcircuit
         var numIncluded = 0
         for (i in 0 until n) {
             val s = rawAt(i)
-            if (s < 0L || s >= n) numOob++ else if (s != i.toLong()) numIncluded++
+            if (isOob(s)) numOob++ else if (s != i.toLong()) numIncluded++
         }
         if (numIncluded == 0) return numOob
         var numPointToExcluded = 0
         for (i in 0 until n) {
             val s = rawAt(i)
-            if (s !in 0L until n.toLong() || s == i.toLong()) continue
-            val t = s.toInt()
-            if (rawAt(t) == t.toLong()) numPointToExcluded++
+            if (isArc(i, s) && rawAt(s.toInt()) == s) numPointToExcluded++
         }
-        val (numCycles, nodesInCycles) = countCycles(ls) { cur ->
+        return scanCycles(ls, numIncluded, numPointToExcluded, numOob) { cur ->
             val s = rawAt(cur)
-            if (s !in 0L until n.toLong() || s == cur.toLong()) {
-                -1
-            } else {
-                val t = s.toInt()
-                val st = rawAt(t)
-                if (st in 0L until n.toLong() && st != t.toLong()) t else -1
-            }
+            if (isArc(cur, s) && isArc(s.toInt(), rawAt(s.toInt()))) s.toInt() else -1
         }
-        return abs(numCycles - 1) + (numIncluded - nodesInCycles) + numPointToExcluded + numOob
     }
 
-    private inline fun countCycles(ls: CircuitLsState, nextAt: (Int) -> Int): Long {
-        val baseEpoch = advanceEpochBase(ls)
-        val stamp = ls.stamp
-        val enterStep = ls.enterStep
-        var numCycles = 0
-        var nodesInCycles = 0
-        for (start in 0 until n) {
-            if (stamp[start] > baseEpoch) continue
-            val curEpoch = ++ls.stampEpoch
-            var cur = start
-            var step = 0
-            while (cur >= 0 && stamp[cur] <= baseEpoch) {
-                stamp[cur] = curEpoch
-                enterStep[cur] = step++
-                cur = nextAt(cur)
-            }
-            if (cur >= 0 && stamp[cur] == curEpoch) {
-                numCycles++
-                nodesInCycles += step - enterStep[cur]
-            }
+    private inline fun scanCycles(ls: CircuitLsState, nodes: Int, stray: Int, oob: Int, nextAt: (Int) -> Int): Int {
+        var cycles = 0
+        var covered = 0
+        forEachCycle(ls, nextAt) { _, length ->
+            cycles++
+            covered += length
         }
-        return (numCycles.toLong() shl 32) or (nodesInCycles.toLong() and 0xFFFF_FFFFL)
+        return cost(cycles, covered, nodes, stray, oob)
     }
 }
