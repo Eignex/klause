@@ -15,10 +15,9 @@ internal class ElementResultRepair(
         }
         var added = 0
         val index = state.assignment.intValue(factor.idx)
-        if (factor.arrIsVars && index >= factor.indexOffset &&
-            index < factor.indexOffset.toLong() + factor.arr.size
-        ) {
-            val selected = factor.arr[(index - factor.indexOffset).toInt()].toInt()
+        val selectedPosition = factor.positionOrNone(index)
+        if (factor.arrIsVars && selectedPosition >= 0) {
+            val selected = factor.arr[selectedPosition].toInt()
             if (value in state.rootDomains[selected] && value != state.assignment.intValue(selected)) {
                 val nested = state.invariants?.elementResultDefinition(selected)
                 if (nested != null) {
@@ -35,8 +34,7 @@ internal class ElementResultRepair(
         val offset = state.rng.nextInt(factor.arr.size)
         for (i in 0 until minOf(factor.arr.size, ELEMENT_REPAIR_MAX_POSITIONS)) {
             val position = ((offset.toLong() + i) % factor.arr.size).toInt()
-            val entry = factor.arr[position]
-            val current = if (factor.arrIsVars) state.assignment.intValue(entry.toInt()) else entry
+            val current = factor.entry(position) { state.assignment.intValue(it) }
             val target = factor.indexOffset.toLong() + position
             if (current != value || target == index || target !in state.rootDomains[factor.idx]) continue
             val before = sink.size

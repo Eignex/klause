@@ -200,9 +200,9 @@ internal class NValueEliminationMoves(
     }
 
     private fun admitsSelectedValue(state: LocalSearchState, element: Element, index: Long, sink: MoveSink): Boolean {
-        val position = index - element.indexOffset
-        if (position < 0 || position >= element.arr.size) return false
-        val value = state.assignment.intValue(element.arr[position.toInt()].toInt())
+        val position = element.positionOrNone(index)
+        if (position < 0) return false
+        val value = state.assignment.intValue(element.arr[position].toInt())
         if (value !in state.rootDomains[element.result]) return false
         return (state.moveSink.allowsDefinedInt(element.result) && sink.allowsDefinedInt(element.result)) ||
             value == state.assignment.intValue(element.result)
