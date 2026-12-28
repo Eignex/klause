@@ -536,6 +536,10 @@ internal class LpExactState private constructor(
     fun activeSide(column: Int, upper: Boolean): LpBoundAssertion? =
         (if (upper) this.upper[column] else lower[column])?.assertion
 
+    // Carries the witness of the active assertion only when that assertion states `side`.
+    fun cite(column: Int, upper: Boolean, side: ExactLpSide): LpExactCitedSide =
+        LpExactCitedSide(column, upper, side, activeSide(column, upper)?.takeIf { it.side == side }?.witness)
+
     fun sameMatrix(other: LpExactState): Boolean = matrixRevision == other.matrixRevision &&
         baseModel.sameMatrix(other.baseModel) && rows.sameIdentities(other.rows)
 

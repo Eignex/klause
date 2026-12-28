@@ -434,8 +434,7 @@ internal class ReconstructionAuthority private constructor(
             meter.step()
             if (cited.column >= n) rows[cited.column - n] = true
             val side = requireNotNull(if (cited.upper) bounds[cited.column].upper else bounds[cited.column].lower)
-            val witness = state.activeSide(cited.column, cited.upper)?.takeIf { it.side == side }?.witness
-            LpExactCitedSide(cited.column, cited.upper, side, witness)
+            state.cite(cited.column, cited.upper, side)
         }
         return LpExactSupport(state, rows.indices.filter { rows[it] }.map { it to state.model.row(it) }, sides)
     }
