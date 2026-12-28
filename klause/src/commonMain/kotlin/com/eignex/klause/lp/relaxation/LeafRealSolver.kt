@@ -4,15 +4,24 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntDomains
+import com.eignex.klause.lp.engine.CertifiedLpResult
+import com.eignex.klause.lp.engine.ComponentLpSolverCapability
 import com.eignex.klause.lp.engine.LpBoundTrail
+import com.eignex.klause.lp.engine.LpBuilder
 import com.eignex.klause.lp.engine.LpClaim
+import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpRefinementLimits
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveCursor
+import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolveSession
 import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpVerdict
+import com.eignex.klause.lp.engine.Relation
+import com.eignex.klause.lp.engine.ResumableLpSolver
+import com.eignex.klause.lp.engine.Sense
+import com.eignex.klause.lp.engine.newLpSolver
 import com.eignex.klause.lp.engine.strongerThan
 import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
@@ -22,13 +31,16 @@ import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.solver.validation.floatingOptimumAcceptance
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
+import com.eignex.klause.solver.validation.unscaledOptimumAcceptance
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.theory.finiteLinearModel
 import com.eignex.klause.theory.unconditionalFiniteLinearModel
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MeasuredReal
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.runAll
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.saturatedAdd
@@ -230,13 +242,19 @@ internal class LeafRealSolver(
         } catch (_: LpAssemblyCancelled) {
             null
         } ?: return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
+        val accept = toleranceCheck.floatingOptimumAcceptance()
+        val unscaled = toleranceCheck.unscaledOptimumAcceptance()
+        var refused = false
         val certified = solvers.solve(
             relaxation.model,
             cancellation = cancellation,
             workLimit = workLimit,
             observer = sink?.certificationObserver(LpRoute.STANDALONE),
-            floatAccept = toleranceCheck.floatingOptimumAcceptance()?.let { check ->
-                { result -> check(sample.copy(reals = relaxation.floatReals(result.primal, problem))) }
+            floatAccept = accept?.let { check ->
+                { result ->
+                    check(sample.copy(reals = relaxation.floatReals(result.primal, problem)))
+                        .also { if (!it) refused = true }
+                }
             },
             floatOffset = relaxation.objectiveConstant.toDouble(),
             claim = if (objective == null) LpClaim.FEASIBLE_COMPLETION else LpClaim.ATTAINED_OPTIMUM,
@@ -249,6 +267,19 @@ internal class LeafRealSolver(
             val remaining = if (workLimit == 0L) null else (workLimit - solvers.lastSolveWork).coerceAtLeast(0L)
             val retry = openToleranceRetry(sample, cancellation, toleranceCheck, remaining)
             retry?.use { return (it.advance() as LpSolveStep.Completed).value }
+        }
+        val polishTarget = retryTargetForFloatLeaf(
+            certified, relaxation, problem, sample, accept, unscaled, refused, context.numericalDeductions,
+        )
+        if (polishTarget != null && !cancellation()) {
+            val remaining = if (workLimit == 0L) 0L else (workLimit - solvers.lastSolveWork).coerceAtLeast(0L)
+            if (workLimit == 0L || remaining > 0L) {
+                retryRefusedFloatLeaf(
+                    relaxation, problem, sample, polishTarget, cancellation, context, pricing, sink, remaining,
+                )?.let { retried ->
+                    return retried.checkedEncoding(encoded, sample, cancellation).also { it.observeConsumption(sink) }
+                }
+            }
         }
         return relaxation.leafResult(certified, problem, objective, sample, sink)
             .checkedEncoding(encoded, sample, cancellation)
@@ -280,12 +311,18 @@ internal class LeafRealSolver(
             } catch (_: LpAssemblyCancelled) {
                 null
             } ?: return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
+            val accept = toleranceCheck.floatingOptimumAcceptance()
+            val unscaled = toleranceCheck.unscaledOptimumAcceptance()
+            var refused = false
             val certified = await(solvers.openSolve(
                 relaxation.model,
                 cancellation = cancellation,
                 observer = sink?.certificationObserver(LpRoute.STANDALONE),
-                floatAccept = toleranceCheck.floatingOptimumAcceptance()?.let { check ->
-                    { result -> check(sample.copy(reals = relaxation.floatReals(result.primal, problem))) }
+                floatAccept = accept?.let { check ->
+                    { result ->
+                        check(sample.copy(reals = relaxation.floatReals(result.primal, problem)))
+                            .also { if (!it) refused = true }
+                    }
                 },
                 floatOffset = relaxation.objectiveConstant.toDouble(),
                 claim = if (objective == null) LpClaim.FEASIBLE_COMPLETION else LpClaim.ATTAINED_OPTIMUM,
@@ -297,6 +334,18 @@ internal class LeafRealSolver(
             if (certified.verdict == LpVerdict.INFEASIBLE) {
                 val retry = openToleranceRetry(sample, cancellation, toleranceCheck, workLimit = null)
                 if (retry != null) return@LpSolveCursor await(retry)
+            }
+            val polishTarget = retryTargetForFloatLeaf(
+                certified, relaxation, problem, sample, accept, unscaled, refused, context.numericalDeductions,
+            )
+            if (polishTarget != null && !cancellation()) {
+                await(openRetryRefusedFloatLeaf(
+                    relaxation, problem, sample, polishTarget, cancellation, context, pricing, sink,
+                ))?.let { retried ->
+                    val checked = retried.checkedEncoding(encoded, sample, cancellation)
+                    return@LpSolveCursor if (cancellation()) LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
+                    else checked.also { it.observeConsumption(sink) }
+                }
             }
             val result = relaxation.leafResult(certified, problem, objective, sample, sink)
                 .checkedEncoding(encoded, sample, cancellation)
@@ -406,4 +455,346 @@ internal class LeafRealSolver(
         closed = true
         release(true)
     }
+}
+
+private class ReducedFloatLeafModel(
+    val model: LpModel,
+    val sourceColumns: IntArray,
+    val fixedValues: DoubleArray,
+    val droppedCount: Int,
+)
+
+// Substitutes fixed discrete columns out of a leaf LP so inactive big-M coefficients no longer distort row scaling
+// when re-solving a refused numerical leaf optimum under a tighter simplex tolerance.
+private fun buildReducedFloatLeafModel(
+    model: LpModel,
+    cancellation: ExecutionControl,
+): ReducedFloatLeafModel? {
+    if (model.n == 0 || model.m == 0 || cancellation()) return null
+    val dropped = BooleanArray(model.n)
+    val fixedValues = DoubleArray(model.n)
+    val droppedCount = markFixedDiscreteColumns(model, dropped, fixedValues, cancellation) ?: return null
+    val kept = model.n - droppedCount
+    if (kept == 0) return null
+    val builder = LpBuilder()
+    val newCol = IntArray(model.n) { -1 }
+    val sourceColumns = IntArray(kept)
+    if (!addReducedColumns(model, dropped, builder, newCol, sourceColumns)) return null
+    val rows = collectReducedRows(model, dropped, fixedValues, newCol, cancellation) ?: return null
+    if (!emitReducedRows(model, rows, builder, cancellation)) return null
+    return ReducedFloatLeafModel(builder.build(Sense.MINIMIZE), sourceColumns, fixedValues, droppedCount)
+}
+
+private fun markFixedDiscreteColumns(
+    model: LpModel,
+    dropped: BooleanArray,
+    fixedValues: DoubleArray,
+    cancellation: ExecutionControl,
+): Int? {
+    var droppedCount = 0
+    for (j in 0 until model.n) {
+        if (cancellation.stoppedAfter()) return null
+        if (!model.colContinuous[j] && model.fixed(j) && model.loShiftD(j) == 0.0) {
+            val value = model.lowerD(j)
+            if (value.isFinite()) {
+                dropped[j] = true
+                fixedValues[j] = value
+                droppedCount++
+            }
+        }
+    }
+    return droppedCount
+}
+
+private fun addReducedColumns(
+    model: LpModel,
+    dropped: BooleanArray,
+    builder: LpBuilder,
+    newCol: IntArray,
+    sourceColumns: IntArray,
+): Boolean {
+    for (j in 0 until model.n) {
+        if (dropped[j]) continue
+        val lo = if (model.hasFiniteLower(j)) model.lowerD(j) else null
+        val hi = if (model.hasFiniteUpper(j)) model.upperD(j) else null
+        val cost = model.costD(j)
+        if ((lo != null && !lo.isFinite()) || (hi != null && !hi.isFinite()) || !cost.isFinite() ||
+            (lo != null && hi != null && lo > hi)
+        ) return false
+        val mapped = builder.addRealVar(lower = lo, upper = hi, cost = cost)
+        newCol[j] = mapped
+        sourceColumns[mapped] = j
+    }
+    return true
+}
+
+private class ReducedRowTable(
+    val rowStart: IntArray,
+    val rowCols: IntArray,
+    val rowVals: DoubleArray,
+    val fixedShift: Array<MeasuredReal.Sum?>,
+)
+
+private fun collectReducedRows(
+    model: LpModel,
+    dropped: BooleanArray,
+    fixedValues: DoubleArray,
+    newCol: IntArray,
+    cancellation: ExecutionControl,
+): ReducedRowTable? {
+    val rowCounts = IntArray(model.m)
+    val fixedShift = arrayOfNulls<MeasuredReal.Sum>(model.m)
+    var totalEntries = 0
+    for (j in 0 until model.n) {
+        if (cancellation.stoppedAfter()) return null
+        if (dropped[j]) {
+            val value = fixedValues[j]
+            if (value == 0.0) continue
+            val exactValue = MeasuredReal.exact(value)
+            model.forEachInColumnD(j) { row, coeff ->
+                if (coeff != 0.0) {
+                    val sum = fixedShift[row] ?: MeasuredReal.Sum().also { fixedShift[row] = it }
+                    sum.addProduct(coeff, exactValue)
+                }
+            }
+        } else {
+            model.forEachInColumnD(j) { row, coeff ->
+                if (coeff != 0.0) {
+                    if (!coeff.isFinite()) return null
+                    rowCounts[row]++
+                    totalEntries++
+                }
+            }
+        }
+    }
+    val rowStart = IntArray(model.m + 1)
+    for (i in 0 until model.m) rowStart[i + 1] = rowStart[i] + rowCounts[i]
+    val rowCursor = rowStart.copyOf()
+    val rowCols = IntArray(totalEntries)
+    val rowVals = DoubleArray(totalEntries)
+    for (j in 0 until model.n) {
+        val mapped = newCol[j]
+        if (mapped < 0) continue
+        if (cancellation.stoppedAfter()) return null
+        model.forEachInColumnD(j) { row, coeff ->
+            if (coeff != 0.0) {
+                val slot = rowCursor[row]++
+                rowCols[slot] = mapped
+                rowVals[slot] = coeff
+            }
+        }
+    }
+    return ReducedRowTable(rowStart, rowCols, rowVals, fixedShift)
+}
+
+private fun emitReducedRows(
+    model: LpModel,
+    rows: ReducedRowTable,
+    builder: LpBuilder,
+    cancellation: ExecutionControl,
+): Boolean {
+    for (i in 0 until model.m) {
+        val start = rows.rowStart[i]
+        val end = rows.rowStart[i + 1]
+        if (cancellation.stoppedAfter(1L + (end - start))) return false
+        if (start == end) continue
+        val sc = model.n + i
+        val hasLo = model.hasFiniteLower(sc)
+        val hasHi = model.hasFiniteUpper(sc)
+        if (!hasLo && !hasHi) continue
+        val rawRhs = model.rhsD(i)
+        if (!rawRhs.isFinite()) return false
+        val rhsMeasured = rows.fixedShift[i]?.let { MeasuredReal.exact(rawRhs) - it.total() }
+            ?: MeasuredReal.exact(rawRhs)
+        if (!rhsMeasured.isDecided) return false
+        if (!addReducedRow(model, sc, hasLo, hasHi, rhsMeasured,
+                rows.rowCols.copyOfRange(start, end), rows.rowVals.copyOfRange(start, end), builder)
+        ) return false
+    }
+    return true
+}
+
+@Suppress("LongParameterList")
+private fun addReducedRow(
+    model: LpModel,
+    slackCol: Int,
+    hasLo: Boolean,
+    hasHi: Boolean,
+    rhsMeasured: MeasuredReal,
+    cols: IntArray,
+    vals: DoubleArray,
+    builder: LpBuilder,
+): Boolean = when {
+    hasLo && hasHi -> {
+        val sLo = model.lowerD(slackCol)
+        val sHi = model.upperD(slackCol)
+        val upper = (rhsMeasured - MeasuredReal.exact(sLo)).value
+        when {
+            !sLo.isFinite() || !sHi.isFinite() || sLo > sHi || !upper.isFinite() -> false
+            sLo == sHi -> {
+                builder.addRealRow(cols, vals, Relation.EQ, upper)
+                true
+            }
+            else -> {
+                val lower = (rhsMeasured - MeasuredReal.exact(sHi)).value
+                if (!lower.isFinite() || lower > upper) false
+                else {
+                    builder.addRealRange(cols, vals, lower, upper, preserveFloatSides = false)
+                    true
+                }
+            }
+        }
+    }
+    hasLo -> {
+        val sLo = model.lowerD(slackCol)
+        val upper = (rhsMeasured - MeasuredReal.exact(sLo)).value
+        if (!sLo.isFinite() || !upper.isFinite()) false
+        else {
+            builder.addRealRow(cols, vals, Relation.LE, upper)
+            true
+        }
+    }
+    else -> {
+        val sHi = model.upperD(slackCol)
+        val lower = (rhsMeasured - MeasuredReal.exact(sHi)).value
+        if (!sHi.isFinite() || !lower.isFinite()) false
+        else {
+            builder.addRealRow(cols, vals, Relation.GE, lower)
+            true
+        }
+    }
+}
+
+// Returns the acceptance predicate for a reduced-model tighter-tolerance retry when either:
+// (1) a numerical leaf optimum only passed via scaled-row slack (failing `unscaled`), so polishing tries to find an
+//     unscaled-feasible point without withdrawing the scaled optimum if none exists, or
+// (2) source acceptance refused the first float optimum completely.
+@Suppress("LongParameterList")
+internal fun retryTargetForFloatLeaf(
+    certified: CertifiedLpResult,
+    relaxation: LpRelaxation,
+    problem: Problem,
+    sample: Sample,
+    accept: ((Sample) -> Boolean)?,
+    unscaled: ((Sample) -> Boolean)?,
+    refused: Boolean,
+    numericalDeductions: Boolean,
+): ((Sample) -> Boolean)? {
+    if (!numericalDeductions) return null
+    val floatOptimum = certified.floatOptimum
+    if (certified.verdict == LpVerdict.TOLERANCE_OPTIMUM && floatOptimum != null && unscaled != null) {
+        val candidate = sample.copy(reals = relaxation.floatReals(floatOptimum.primal, problem))
+        return if (!unscaled(candidate)) unscaled else null
+    }
+    if (refused && accept != null &&
+        (certified.verdict == LpVerdict.INDETERMINATE || certified.verdict == LpVerdict.CERTIFIED_BOUND)
+    ) {
+        return accept
+    }
+    return null
+}
+
+@Suppress("LongParameterList")
+internal fun retryRefusedFloatLeaf(
+    relaxation: LpRelaxation,
+    problem: Problem,
+    sample: Sample,
+    accept: (Sample) -> Boolean,
+    cancellation: ExecutionControl,
+    context: LpSolveContext,
+    pricing: LpPricingOptions,
+    sink: LpStatsSink?,
+    workLimit: Long = 0L,
+): LeafRealResult? {
+    val tightTol = leafRetryFeasibilityTolerance(context.feasibilityTolerance)
+    val reduced = buildReducedFloatLeafModel(relaxation.model, cancellation) ?: return null
+    if (reduced.droppedCount == 0 && tightTol >= context.feasibilityTolerance) return null
+    val observer = sink?.certificationObserver(LpRoute.STANDALONE)
+    val result = newLpSolver(
+        reduced.model,
+        cancellation = cancellation,
+        componentSplit = true,
+        factory = context.tunedEngineFactory,
+        pricing = pricing,
+        workLimit = workLimit,
+        numericalDeductions = true,
+        feasibilityTolerance = tightTol,
+        tuning = context.tuning,
+    ).use { solver ->
+        try {
+            solver.solve()
+        } finally {
+            observer?.observeSolve(solver.lastMetrics, solver is ComponentLpSolverCapability)
+        }
+    }
+    if (result == null || !result.optimal || cancellation()) return null
+    val fullPrimal = reduced.fixedValues.copyOf()
+    for (k in reduced.sourceColumns.indices) fullPrimal[reduced.sourceColumns[k]] = result.primal[k]
+    val reals = relaxation.floatReals(fullPrimal, problem)
+    return if (accept(sample.copy(reals = reals)) && !cancellation()) {
+        LeafRealResult(LpVerdict.TOLERANCE_OPTIMUM, reals)
+    } else null
+}
+
+@Suppress("LongParameterList")
+internal fun openRetryRefusedFloatLeaf(
+    relaxation: LpRelaxation,
+    problem: Problem,
+    sample: Sample,
+    accept: (Sample) -> Boolean,
+    cancellation: ExecutionControl,
+    context: LpSolveContext,
+    pricing: LpPricingOptions,
+    sink: LpStatsSink?,
+): LpSolveCursor<LeafRealResult?> = LpSolveCursor {
+    val tightTol = leafRetryFeasibilityTolerance(context.feasibilityTolerance)
+    val reduced = buildReducedFloatLeafModel(relaxation.model, cancellation) ?: return@LpSolveCursor null
+    if (reduced.droppedCount == 0 && tightTol >= context.feasibilityTolerance) return@LpSolveCursor null
+    val observer = sink?.certificationObserver(LpRoute.STANDALONE)
+    val result = newLpSolver(
+        reduced.model,
+        cancellation = cancellation,
+        componentSplit = true,
+        factory = context.tunedEngineFactory,
+        pricing = pricing,
+        workLimit = 0L,
+        numericalDeductions = true,
+        feasibilityTolerance = tightTol,
+        tuning = context.tuning,
+    ).use { solver ->
+        var reported = LpSolveMetrics()
+        fun report(finished: Boolean) {
+            val actual = solver.lastMetrics
+            val emitted = if (finished) actual else actual.copy(warmHits = 0)
+            val delta = emitted - reported
+            reported = emitted
+            observer?.observeSolveProgress(delta, solver is ComponentLpSolverCapability, finished)
+        }
+        try {
+            if (solver is ResumableLpSolver) {
+                solver.openSolve(null).use { numerical ->
+                    var step = numerical.advance(shouldPause = { shouldPause(solver.currentWork) })
+                    while (step is LpSolveStep.Paused) {
+                        report(finished = false)
+                        if (cancellation()) return@LpSolveCursor null
+                        checkpoint(solver.currentWork)
+                        if (cancellation()) return@LpSolveCursor null
+                        step = numerical.advance(shouldPause = { shouldPause(solver.currentWork) })
+                    }
+                    (step as LpSolveStep.Completed).value
+                }
+            } else {
+                solver.solve()
+            }
+        } finally {
+            report(finished = true)
+        }
+    }
+    if (result == null || !result.optimal || cancellation()) return@LpSolveCursor null
+    val fullPrimal = reduced.fixedValues.copyOf()
+    for (k in reduced.sourceColumns.indices) fullPrimal[reduced.sourceColumns[k]] = result.primal[k]
+    val reals = relaxation.floatReals(fullPrimal, problem)
+    if (accept(sample.copy(reals = reals)) && !cancellation()) {
+        LeafRealResult(LpVerdict.TOLERANCE_OPTIMUM, reals)
+    } else null
 }

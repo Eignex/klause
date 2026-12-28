@@ -13,6 +13,10 @@ internal class FiniteSourceAcceptance(
     val objective: ((Sample) -> BigFraction?)? = null,
     val leafToleranceModel: ((ExecutionControl) -> LeafToleranceModel?)? = null,
     val leafInteriorModel: ((ExecutionControl) -> LeafToleranceModel?)? = null,
+    // Stricter unscaled source check (every row within declared absolute tolerance, no scaled-row slack). Used to
+    // prefer unscaled-feasible leaf points over scaled-row drift without withdrawing accepted scaled optima when no
+    // unscaled binary64 point exists.
+    val unscaledAccept: ((Sample) -> Boolean)? = null,
 ) : (Sample) -> Boolean {
     override fun invoke(sample: Sample): Boolean = accepts(sample)
 }
@@ -81,3 +85,6 @@ internal fun ((Sample) -> Boolean)?.floatingOptimumAcceptance(): ((Sample) -> Bo
     val permitted = check.permitsToleranceOptimum()
     return { sample -> check(sample) && permitted }
 }
+
+internal fun ((Sample) -> Boolean)?.unscaledOptimumAcceptance(): ((Sample) -> Boolean)? =
+    (this as? FiniteSourceAcceptance)?.takeIf { it.permitsToleranceOptimum }?.unscaledAccept

@@ -516,6 +516,44 @@ class MpsModeTest {
     }
 
     @Test
+    fun `inactive big M rows should polish to unscaled declared feasibility tolerance`() {
+        val mps = """
+            NAME EGOUT_MINI
+            ROWS
+             N COST
+             E N1
+             E N2
+             E N3
+             L U1
+             L U2
+            COLUMNS
+             MARK 'MARKER' 'INTORG'
+             I1 COST 18.57 U1 -117.04
+             I2 COST 8.45 U2 -117.04
+             MARK 'MARKER' 'INTEND'
+             F1S COST 0.979 N1 1
+             F1 COST 0.034 N1 1
+             F1 N3 -1 U1 1
+             F2S COST 0.914 N2 1
+             F2 COST 0.016 N2 1
+             F2 N3 -1 U2 1
+            RHS
+             RHS N1 2.45
+             RHS N2 0.61
+            BOUNDS
+             UP B I1 1
+             UP B I2 1
+            ENDATA
+        """.trimIndent() + "\n"
+
+        val text = solveSource(".mps", mps, "-e", "cp", "-p", "1")
+
+        assertTrue("s OPTIMUM FOUND" in text.lines(), text)
+        assertTrue(text.lines().none { it.startsWith("c feasibilityRowScale=") }, text)
+        assertTrue(text.lines().none { it.startsWith("c warning:") }, text)
+    }
+
+    @Test
     fun `numerical CP and LS completion should retain the configured MPS source guarantee`() {
         val source = "ROWS\n N COST\n G R\nCOLUMNS\n X COST 1 R 3\nRHS\n RHS R 1\n" +
             "BOUNDS\n UP B X 1\nENDATA\n"

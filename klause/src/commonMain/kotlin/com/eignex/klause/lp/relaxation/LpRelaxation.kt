@@ -27,6 +27,7 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.floatingOptimumAcceptance
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
+import com.eignex.klause.solver.validation.unscaledOptimumAcceptance
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.LpStatsSink
@@ -272,14 +273,20 @@ internal fun leafRealFeasibility(
     val relaxation = CpToLpRelaxation(problem, objective, projections = null).build(SampleDomains(sample))
     // A single leaf LP on a continuous-heavy model can outlast the budget, so the solve honors cancellation;
     // a solve cut short returns INDETERMINATE, never an unsound verdict.
+    val accept = toleranceCheck.floatingOptimumAcceptance()
+    val unscaled = toleranceCheck.unscaledOptimumAcceptance()
+    var refused = false
     val certified = solveAndCertify(
         relaxation.model,
         cancellation = cancellation,
         observer = sink?.certificationObserver(LpRoute.STANDALONE),
         context = context,
         pricing = pricing,
-        floatAccept = toleranceCheck.floatingOptimumAcceptance()?.let { check ->
-            { result -> check(sample.copy(reals = relaxation.floatReals(result.primal, problem))) }
+        floatAccept = accept?.let { check ->
+            { result ->
+                check(sample.copy(reals = relaxation.floatReals(result.primal, problem)))
+                    .also { if (!it) refused = true }
+            }
         },
         floatOffset = relaxation.objectiveConstant.toDouble(),
         claim = if (objective == null) LpClaim.FEASIBLE_COMPLETION else LpClaim.ATTAINED_OPTIMUM,
@@ -290,6 +297,16 @@ internal fun leafRealFeasibility(
             { sample }, cancellation, context, pricing, sink,
         )
         retry?.use { return (it.advance() as LpSolveStep.Completed).value }
+    }
+    val polishTarget = retryTargetForFloatLeaf(
+        certified, relaxation, problem, sample, accept, unscaled, refused, context.numericalDeductions,
+    )
+    if (polishTarget != null && !cancellation()) {
+        retryRefusedFloatLeaf(
+            relaxation, problem, sample, polishTarget, cancellation, context, pricing, sink,
+        )?.let { retried ->
+            return retried.checkedEncoding(encoded, sample, cancellation).also { it.observeConsumption(sink) }
+        }
     }
     return relaxation.leafResult(certified, problem, objective, sample, sink)
         .checkedEncoding(encoded, sample, cancellation)
