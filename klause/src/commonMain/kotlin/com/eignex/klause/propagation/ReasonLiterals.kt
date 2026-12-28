@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -36,9 +37,8 @@ internal fun mergeReasons(first: IntArray?, second: IntArray?): IntArray? = when
     }
 }
 
-// The falsified literal of one current bound of `v`, or [Lit.NONE] for a root bound.
-internal fun PropagationState.boundLiteral(v: Int, upper: Boolean): Int {
-    val d = intDomains[v]
+// The falsified literal of one bound of `v` under `d`, or [Lit.NONE] for a root bound.
+internal fun PropagationState.boundLiteral(v: Int, upper: Boolean, d: IntDomain = intDomains[v]): Int {
     val root = rootDomains[v]
     return when {
         upper && d.max < root.max -> Lit.make(atomVarLe(v, d.max), false)
