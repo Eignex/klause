@@ -7,7 +7,6 @@ import com.eignex.klause.solver.search.NonAssertingBrancher
 import com.eignex.klause.solver.search.SearchBranchKind
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
-import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SourceBoundTerm
@@ -44,7 +43,7 @@ internal class IncrementalNonlinearComponent(
     private val boundLits = HashMap<BoundLitKey, Int>()
     private val planeLits = HashMap<PlaneLitKey, Int>()
     private val relationLits = HashMap<RelationLitKey, Int>()
-    private val pendingClauses = ArrayDeque<IntArray>()
+    private val pendingClauses = PendingLemmaQueue()
     private var pendingSplit: List<SearchDecision.Bool>? = null
     private var context: SearchContext? = null
     private var queryRefinements = 0
@@ -107,20 +106,7 @@ internal class IncrementalNonlinearComponent(
         return resultVar
     }
 
-    fun flushPendingClauses(ctx: SearchContext): ComponentResult {
-        while (pendingClauses.isNotEmpty()) {
-            val clause = pendingClauses.first()
-            when (val res = ctx.addLemma(SearchExplanation(clause))) {
-                ComponentResult.Consistent -> pendingClauses.removeFirst()
-                is ComponentResult.Conflict -> {
-                    pendingClauses.removeFirst()
-                    return res
-                }
-                ComponentResult.Indeterminate -> return ComponentResult.Indeterminate
-            }
-        }
-        return ComponentResult.Consistent
-    }
+    fun flushPendingClauses(ctx: SearchContext): ComponentResult = pendingClauses.flush(ctx)
 
     override fun initialize(context: SearchContext): ComponentResult {
         this.context = context
@@ -156,11 +142,8 @@ internal class IncrementalNonlinearComponent(
         this.context = context
         if (products.isEmpty() && pendingClauses.isEmpty()) return ComponentCheck.Feasible
         if (context.cancelled()) return ComponentCheck.Indeterminate
-        when (val flushed = flushPendingClauses(context)) {
-            ComponentResult.Consistent -> Unit
-            is ComponentResult.Conflict -> return ComponentCheck.Infeasible(flushed.explanation)
-            ComponentResult.Indeterminate -> return ComponentCheck.Indeterminate
-        }
+        val flushed = flushPendingClauses(context)
+        if (flushed !is ComponentResult.Consistent) return flushed.toCheck()
         if (products.isEmpty()) return ComponentCheck.Feasible
 
         val active = ArrayList<EvaluatedProduct>(products.size)
@@ -642,7 +625,7 @@ internal class IncrementalNonlinearComponent(
     }
 
     private fun enqueueClause(clause: IntArray) {
-        pendingClauses.addLast(clause)
+        pendingClauses.add(clause)
     }
 
     private fun leLit(context: SearchContext, varId: Int, isReal: Boolean, threshold: BigFraction): Int? =
