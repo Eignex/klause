@@ -191,8 +191,7 @@ internal class PolynomialBooleanPropagation(
             if (node !is FormulaNode.Atom) continue
             val atom = atoms[node.atom]
             if (atom.polynomial.mainVariable != null) continue
-            val sign = atom.polynomial.terms.firstOrNull()?.coefficient?.signum() ?: 0
-            if (!assign(index, if (atom.holds(sign)) TRUE else FALSE)) return false
+            if (!assign(index, if (atom.constantTruth()) TRUE else FALSE)) return false
         }
         return true
     }

@@ -1637,11 +1637,9 @@ private class SingleCellCadSolver(
             var activeCount = 0
             for ((atomId, truth) in region.atoms) {
                 arithmetic.step()
-                val rawAtom = formula.atoms[atomId]
-                val signed = if (truth) rawAtom else rawAtom.complemented()
+                val signed = formula.atoms[atomId].asserted(truth)
                 if (signed.polynomial.variables.isEmpty()) {
-                    val sign = signed.polynomial.terms.firstOrNull()?.coefficient?.signum() ?: 0
-                    if (!signed.holds(sign)) {
+                    if (!signed.constantTruth()) {
                         return SingleCellInit.Decided(PolynomialSingleCellSearch(null, intArrayOf(atomId)))
                     }
                     continue

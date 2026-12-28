@@ -1,6 +1,5 @@
 package com.eignex.klause.theory.qfnra
 
-import com.eignex.klause.arithmetic.polynomial.Monomial
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialRemainder
@@ -67,7 +66,7 @@ private fun prepareMergedConjunction(
         arithmetic.step()
         val polynomial = atom.polynomial
         if (polynomial.variables.isEmpty()) {
-            if (!atom.holds(polynomial.coefficient(Monomial.ONE).signum())) {
+            if (!atom.constantTruth()) {
                 arithmetic.step()
                 yield(PolynomialConjunction(emptyList(), true, true))
                 return@sequence
@@ -132,12 +131,13 @@ private fun prepareEqualityRemainders(
             continue
         }
         changed = true
+        val reduced = PolynomialAtom(polynomial, atom.relation)
         if (polynomial.variables.isEmpty()) {
-            if (!atom.holds(polynomial.coefficient(Monomial.ONE).signum())) {
+            if (!reduced.constantTruth()) {
                 yield(PolynomialConjunction(emptyList(), true, true))
                 return@sequence
             }
-        } else result.add(PolynomialAtom(polynomial, atom.relation))
+        } else result.add(reduced)
         yield(null)
     }
     yield(PolynomialConjunction(result, false, changed))
