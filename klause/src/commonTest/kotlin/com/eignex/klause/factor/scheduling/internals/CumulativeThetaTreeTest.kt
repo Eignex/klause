@@ -8,6 +8,64 @@ import kotlin.test.assertTrue
 
 class CumulativeThetaTreeTest {
     @Test
+    fun `a leaf below the long range loses to a representable envelope in either task order`() {
+        for (early in 0..1) {
+            val tree = CumulativeThetaTree(n = 2, capacity = 2)
+            tree.activate(early, est = Long.MIN_VALUE / 2 - 2, taskEnergy = 1L)
+            tree.activate(1 - early, est = 0L, taskEnergy = 1L)
+
+            assertEquals(1L, tree.envOfTheta())
+        }
+    }
+
+    @Test
+    fun `a hypothetical leaf below the long range loses without changing the tree`() {
+        for (early in 0..1) {
+            val tree = CumulativeThetaTree(n = 2, capacity = 2)
+            tree.activate(1 - early, est = 0L, taskEnergy = 1L)
+
+            assertEquals(1L, tree.envIfActivated(early, est = Long.MIN_VALUE / 2 - 2, taskEnergy = 1L))
+            assertFalse(tree.isActive(early))
+            assertEquals(1L, tree.envOfTheta())
+        }
+    }
+
+    @Test
+    fun `a hypothetical replacement can restore a wide envelope to the long range`() {
+        val tree = CumulativeThetaTree(n = 2, capacity = 2)
+        val start = Long.MIN_VALUE / 2 - 2
+        tree.activate(0, est = start, taskEnergy = 4L)
+        tree.activate(1, est = 0L, taskEnergy = 1L)
+
+        assertEquals(Long.MIN_VALUE + 1, tree.envIfActivated(1, est = start, taskEnergy = 1L))
+        assertEquals(1L, tree.envOfTheta())
+    }
+
+    @Test
+    fun `later energy can bring a leaf below the long range back into range`() {
+        val tree = CumulativeThetaTree(n = 2, capacity = 2)
+        val start = Long.MIN_VALUE / 2 - 2
+        tree.activate(0, est = start, taskEnergy = 1L)
+
+        assertEquals(Long.MIN_VALUE, tree.envOfTheta())
+        assertEquals(Long.MIN_VALUE + 2, tree.envIfActivated(1, est = start, taskEnergy = 5L))
+        tree.activate(1, est = start, taskEnergy = 5L)
+        assertEquals(Long.MIN_VALUE + 2, tree.envOfTheta())
+    }
+
+    @Test
+    fun `an overflowing combined envelope is clamped only until the excess task is removed`() {
+        val tree = CumulativeThetaTree(n = 2, capacity = 1)
+        tree.activate(0, est = 1L, taskEnergy = Long.MAX_VALUE - 1)
+
+        assertEquals(Long.MAX_VALUE, tree.envIfActivated(1, est = 1L, taskEnergy = 1L))
+        tree.activate(1, est = 1L, taskEnergy = 1L)
+        assertEquals(Long.MAX_VALUE, tree.envOfTheta())
+        tree.deactivate(0)
+        assertEquals(2L, tree.envOfTheta())
+    }
+
+    @Test
     fun `negative envelopes below sentinel should win over empty subtrees and stay active`() {
         val t = CumulativeThetaTree(n = 2, capacity = 1)
         t.activate(0, est = -5_000_000_000_000_000_000L, taskEnergy = 1L)
