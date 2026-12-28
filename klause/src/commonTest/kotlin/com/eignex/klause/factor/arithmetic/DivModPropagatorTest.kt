@@ -78,6 +78,23 @@ class DivModPropagatorTest {
     }
 
     @Test
+    fun `sparse operands should retain only dividends supported by the selected remainder`() {
+        val source = intProblem(
+            DivMod(0, 1, 2, 3),
+            intDomainFromSurvivors(longArrayOf(130, 131, 3250, 3251, 6500, 6501)),
+            intDomainFromSurvivors(longArrayOf(-65, 0, 65)),
+            intDomainFromSurvivors(longArrayOf(-100, -2, 2, 100)),
+            IntDomain(0, 1),
+        )
+        val session = PropagationSession(source)
+
+        assertIs<PropagationResult.Implied>(session.pinInt(3, 1))
+
+        assertEquals(intDomainFromSurvivors(longArrayOf(131, 6501)), session.intDomain(0))
+        assertEquals(intDomainFromSurvivors(longArrayOf(-65, 65)), session.intDomain(1))
+    }
+
+    @Test
     fun `sparse dividend buckets should preserve distant sibling values`() {
         val high = 1_000_000_000_000L
         val source = Problem(0, 3, arrayOf(
