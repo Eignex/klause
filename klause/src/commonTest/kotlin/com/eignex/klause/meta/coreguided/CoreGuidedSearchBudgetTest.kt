@@ -37,6 +37,26 @@ import kotlin.time.TestTimeSource
 
 class CoreGuidedSearchBudgetTest {
     @Test
+    fun `overlapping cores raise the bound before branching on unrelated variables`() {
+        val problem = boolProblem(
+            5,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(3, true), Lit.make(4, true))),
+        ).bake()
+        val budget = NodeBudget(1L)
+        val search = CoreGuidedSearch(
+            problem, LinearObjective(longArrayOf(1, 1, 1)),
+            inputOrderParams().copy(nodeBudget = budget), LpSolveContext.Production,
+        )
+
+        search.use { it.runSlice(ExecutionControl { budget.exhausted() }, Long.MAX_VALUE, -1L) {} }
+
+        assertEquals(BigFraction.ofLong(2L), search.lowerBound)
+    }
+
+    @Test
     fun `wide integer cost frontiers should exhaust their allowance without claiming attainment`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 1_000_000_000L) }, arrayOf(
             Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1_000_000_000L),
