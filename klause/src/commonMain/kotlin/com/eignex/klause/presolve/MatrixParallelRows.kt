@@ -468,51 +468,16 @@ internal class MatrixParallelRows {
         if (la.contentEquals(lb)) return true
         return when (la.size) {
             2 -> la[0] == lb[1] && la[1] == lb[0]
-            3 -> sameTriple(la[0], la[1], la[2], lb[0], lb[1], lb[2])
+            3 -> sameTriple(la, lb)
             else -> false
         }
     }
 
-    @Suppress("LongParameterList")
-    private fun sameTriple(x0: Int, x1: Int, x2: Int, y0: Int, y1: Int, y2: Int): Boolean {
-        var a0 = x0
-        var a1 = x1
-        var a2 = x2
-        if (a0 > a1) {
-            val t = a0
-            a0 = a1
-            a1 = t
-        }
-        if (a1 > a2) {
-            val t = a1
-            a1 = a2
-            a2 = t
-        }
-        if (a0 > a1) {
-            val t = a0
-            a0 = a1
-            a1 = t
-        }
-        var b0 = y0
-        var b1 = y1
-        var b2 = y2
-        if (b0 > b1) {
-            val t = b0
-            b0 = b1
-            b1 = t
-        }
-        if (b1 > b2) {
-            val t = b1
-            b1 = b2
-            b2 = t
-        }
-        if (b0 > b1) {
-            val t = b0
-            b0 = b1
-            b1 = t
-        }
-        return a0 == b0 && a1 == b1 && a2 == b2
-    }
+    // Equal extremes and equal wrapping sums leave the third literal equal as well.
+    private fun sameTriple(a: IntArray, b: IntArray): Boolean =
+        minOf(a[0], a[1], a[2]) == minOf(b[0], b[1], b[2]) &&
+            maxOf(a[0], a[1], a[2]) == maxOf(b[0], b[1], b[2]) &&
+            a[0] + a[1] + a[2] == b[0] + b[1] + b[2]
 
     private fun registerNonLinearP1(
         matrix: PresolveMatrix,
