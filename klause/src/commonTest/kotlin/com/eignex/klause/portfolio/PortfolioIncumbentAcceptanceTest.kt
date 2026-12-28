@@ -24,6 +24,7 @@ import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.validation.finiteWitnessVerifier
 import com.eignex.klause.util.ExecutionControl
@@ -143,7 +144,7 @@ class PortfolioIncumbentAcceptanceTest {
         val values = listOf(first, second, first)
         val incumbents = exactIncumbents(values)
         val worker = exactWorker(values)
-        val accepted = mutableListOf<AcceptedPortfolioIncumbent<BigFraction>>()
+        val accepted = mutableListOf<VerifiedIncumbent<Sample, BigFraction>>()
 
         Portfolio.thompson(listOf(worker)).use { portfolio ->
             portfolio.minimize(ExecutionControl.Never, null, incumbents, onAccepted = {

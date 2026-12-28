@@ -8,6 +8,8 @@ import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.withStats
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.stats.ProblemClass
@@ -203,7 +205,7 @@ internal class PortfolioInvocation(
         onImprovement: ((AttributedImprovement) -> Unit)?,
         incumbents: PortfolioIncumbents<V>,
         terminalCheck: PortfolioTerminalCheck? = null,
-        onAccepted: ((AcceptedPortfolioIncumbent<V>) -> Unit)? = null,
+        onAccepted: ((VerifiedIncumbent<Sample, V>) -> Unit)? = null,
     ): MinimizeResult = withPreparationStats(
         portfolio.minimize(stopWith(cancellation), onImprovement, incumbents, terminalCheck, onAccepted),
     )
