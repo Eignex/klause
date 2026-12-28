@@ -319,9 +319,10 @@ class ParityGateFoldingTest {
         masks: ByteArray,
         polarity: Int,
         posEmitted: BooleanArray = BooleanArray(masks.size),
+        groups: IntArray = IntArray(masks.size),
     ): List<Pair<Int, Int>> {
         val pairs = ArrayList<Pair<Int, Int>>()
-        index.forEachCompatiblePair(masks, masks.size, polarity, posEmitted) { i, j ->
+        index.forEachCompatiblePair(masks, masks.size, polarity, posEmitted, { groups[it] }) { i, j ->
             pairs.add(i to j)
         }
         return pairs
@@ -332,6 +333,7 @@ class ParityGateFoldingTest {
         val polarity: Int,
         val emittedIndex: Int,
         val expected: List<Pair<Int, Int>>,
+        val groups: IntArray = IntArray(masks.size),
     )
 
     @Test
@@ -358,10 +360,17 @@ class ParityGateFoldingTest {
                 emittedIndex = -1,
                 expected = listOf(2 to 3, 2 to 4, 2 to 5, 4 to 5, 4 to 6, 5 to 7),
             ),
+            PartialMaskCase(
+                masks = byteArrayOf(3, 3, 4, 4, 5, 6),
+                polarity = 3,
+                emittedIndex = -1,
+                expected = listOf(0 to 3, 0 to 4, 1 to 2, 1 to 5),
+                groups = intArrayOf(0, 1, 1, 0, 0, 1),
+            ),
         )
         for (case in cases) {
             val emitted = BooleanArray(case.masks.size) { it == case.emittedIndex }
-            val actual = collectCompatiblePairs(index, case.masks, case.polarity, emitted)
+            val actual = collectCompatiblePairs(index, case.masks, case.polarity, emitted, case.groups)
             assertEquals(case.expected, actual)
         }
     }
@@ -380,7 +389,7 @@ class ParityGateFoldingTest {
         val masks = byteArrayOf(3, 4, 5, 2)
         run {
             var count = 0
-            index.forEachCompatiblePair(masks, masks.size, 3, BooleanArray(masks.size)) { _, _ ->
+            index.forEachCompatiblePair(masks, masks.size, 3, BooleanArray(masks.size), { 0 }) { _, _ ->
                 if (++count == 1) return@run
             }
         }
@@ -388,6 +397,33 @@ class ParityGateFoldingTest {
         val actual = collectCompatiblePairs(index, masks, polarity = 3)
 
         assertEquals(listOf(0 to 1, 0 to 2, 2 to 3), actual)
+    }
+
+    @Test
+    fun `distinct non gate literals should leave enough work to prove root unsat`() {
+        val count = 1_000
+        val distractors = ArrayList<Clause>(2 * count + 4)
+        distractors.add(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))))
+        distractors.add(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(3, true))))
+        distractors.add(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(3, true))))
+        distractors.add(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(3, true))))
+        for (i in 0 until count) {
+            distractors.add(Clause(intArrayOf(Lit.make(0, true), Lit.make(4 + i, true))))
+            distractors.add(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(4 + count + i, true))))
+        }
+        val base = 4 + 2 * count
+        val problem = parityProblem(
+            base + 6,
+            distractors,
+            camouflagedRow(base, base + 1, base + 2, base + 3),
+            camouflagedRow(base + 4, base + 5, base + 2, base + 3),
+            xorClauses(base, base + 1, base + 4, base + 5, rhs = 1),
+        )
+        val session = PropagationSession(problem, nativeSat = true)
+
+        ParityInprocessingPass().run(session, BacktrackParams(randomSeed = 0L, inprocessingRootWork = 70_000L), null)
+
+        assertTrue(session.isUnsatAtRoot)
     }
 
     @Test
@@ -558,7 +594,7 @@ class ParityGateFoldingTest {
     }
 
     @Test
-    fun `tight root work budget during compatible union emission should stop without false unsat`() {
+    fun `tight root work budget during multi gate folding should stop without false unsat`() {
         val perSide = 350
         val baseA = 5
         val baseB = baseA + perSide
@@ -566,7 +602,6 @@ class ParityGateFoldingTest {
         val cleanClauses = ArrayList<Clause>(perSide * 2 + 11)
         cleanClauses.addAll(unionRequiredRhs0(0, 1, 2, 3, 4))
         for (i in 0 until perSide) {
-            // Mask 0x3 (+1) paired with mask 0x4 (~1 | +2) creates perSide^2 = 122,500 compatible pairs (~7,656 work).
             cleanClauses.add(Clause(intArrayOf(Lit.make(1, true), Lit.make(baseA + i, true), Lit.make(0, true))))
             cleanClauses.add(Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true), Lit.make(baseB + i, true))))
         }
