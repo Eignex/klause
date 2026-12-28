@@ -53,6 +53,7 @@ class ArrayTheoryComponent(
     private val sharedArgTermSet = IntHashSet()
     private val sharedArrayTermsBySort = MutableIntObjectMap<IntArrayList>()
     private val sharedArraySortIds = IntArrayList()
+
     // Shared-position arguments discovered while scanning applications before their sort is registered.
     private val pendingSharedArgsBySort = MutableIntObjectMap<IntArrayList>()
     private var indexedAppNodes = 0
