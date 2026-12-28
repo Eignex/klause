@@ -3,6 +3,9 @@ package com.eignex.klause.formats.flatzinc
 import com.eignex.klause.factor.arithmetic.RealFunction
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.lowering.assertDifference
+import com.eignex.klause.lowering.assertIntersection
+import com.eignex.klause.lowering.assertUnion
 
 internal fun FlatZincCompiler.processConstraint(c: FznConstraint) = when (c.name) {
     "bool_clause" -> emitBoolClause(c)
@@ -289,11 +292,11 @@ internal fun FlatZincCompiler.processConstraint(c: FznConstraint) = when (c.name
 
     "set_card", "fzn_set_card" -> emitSetCard(c)
 
-    "set_union", "fzn_set_union" -> emitSetUnion(c)
+    "set_union", "fzn_set_union" -> emitSetOperation(c) { s, t, u -> assertUnion(s, t, u) }
 
-    "set_intersect", "fzn_set_intersect" -> emitSetIntersect(c)
+    "set_intersect", "fzn_set_intersect" -> emitSetOperation(c) { s, t, u -> assertIntersection(s, t, u) }
 
-    "set_diff", "fzn_set_diff" -> emitSetDiff(c)
+    "set_diff", "fzn_set_diff" -> emitSetOperation(c) { s, t, u -> assertDifference(s, t, u) }
 
     "all_disjoint", "fzn_all_disjoint" -> emitAllDisjoint(c)
 
