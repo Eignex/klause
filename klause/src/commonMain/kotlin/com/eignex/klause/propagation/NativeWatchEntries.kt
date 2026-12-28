@@ -135,21 +135,26 @@ internal class NativeWatchEntries(initialSize: Int = 0, geometryOnly: Boolean = 
         }
     }
 
-    fun truncationWork(count: Int): Long = 1L + ((logicalPageSizes?.size ?: pages.size) - pageSlots(count)) * 8L
+    fun truncationWork(count: Int): Long {
+        require(count in 0..size)
+        return 1L + (pageSlots(size) - pageSlots(count)) * 8L
+    }
 
     fun truncateTo(count: Int) {
         require(count in 0..size)
+        val livePages = pageSlots(size)
+        val retainedPages = pageSlots(count)
         val geometry = logicalPageSizes
         if (geometry != null) {
-            for (index in pageSlots(count) until geometry.size) {
+            for (index in retainedPages until livePages) {
                 capacityWords -= geometry[index]
                 geometry[index] = 0
             }
             size = count
             return
         }
-        for (index in pageSlots(count) until pages.size) {
-            val page = pages[index] ?: continue
+        for (index in retainedPages until livePages) {
+            val page = checkNotNull(pages[index])
             capacityWords -= page.size
             pages[index] = null
         }
