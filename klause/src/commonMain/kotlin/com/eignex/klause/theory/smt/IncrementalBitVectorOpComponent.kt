@@ -47,7 +47,8 @@ internal enum class LazyBvOpKind(val commutative: Boolean, val predicate: Boolea
  * Avoids emitting quadratic permanent clause blowups during parsing for wide words by keeping
  * heavy operations abstract until a leaf candidate model is checked with exact [BigInt] bitvector
  * arithmetic. Spurious leaf models are refuted via sound CDCL conflict clauses, and entries that
- * repeatedly conflict are atomically bit-blasted on demand up to [SmtTuning.MAX_LAZY_BV_BLAST_CLAUSES].
+ * repeatedly conflict are bit-blasted on demand once accumulated conflict work funds their circuit
+ * size ([SmtTuning.LAZY_BV_BLAST_CLAUSES_PER_CONFLICT]).
  */
 internal class IncrementalBitVectorOpComponent(
     private val onBoolAllocated: (Int) -> Unit,
@@ -60,15 +61,17 @@ internal class IncrementalBitVectorOpComponent(
     private val entries = ArrayList<LazyOpEntry>()
     private val entryByKey = HashMap<OpKey, LazyOpEntry>()
     private val pendingClauses = ArrayDeque<IntArray>()
+    private var pendingBlast: PendingBlast? = null
     private var pendingSplit: List<SearchDecision.Bool>? = null
-    private var totalBlastedClauses = 0
+    private var totalBlastedClauses = 0L
+    private var totalViolations = 0L
     private var context: SearchContext? = null
 
     fun configure(trueLiteral: Int) {
         trueLit = trueLiteral
     }
 
-    fun hasPendingClauses(): Boolean = pendingClauses.isNotEmpty()
+    fun hasPendingClauses(): Boolean = pendingBlast != null || pendingClauses.isNotEmpty()
 
     fun registerOp(
         kind: LazyBvOpKind,
@@ -98,6 +101,12 @@ internal class IncrementalBitVectorOpComponent(
     }
 
     fun flushPendingClauses(ctx: SearchContext): ComponentResult {
+        if (pendingBlast != null) {
+            when (commitPendingBlast(ctx)) {
+                BlastOutcome.BLASTED, BlastOutcome.SKIPPED -> Unit
+                BlastOutcome.CANCELLED -> return ComponentResult.Indeterminate
+            }
+        }
         while (pendingClauses.isNotEmpty()) {
             val clause = pendingClauses.first()
             when (val res = ctx.addLemma(SearchExplanation(clause))) {
@@ -187,9 +196,8 @@ internal class IncrementalBitVectorOpComponent(
 
         if (!context.consumeCheck()) return ComponentCheck.Indeterminate
         entry.violationCount++
-        if (entry.violationCount >= SmtTuning.LAZY_BV_BLAST_THRESHOLD &&
-            totalBlastedClauses < SmtTuning.MAX_LAZY_BV_BLAST_CLAUSES
-        ) {
+        totalViolations++
+        if (entry.violationCount >= SmtTuning.LAZY_BV_BLAST_THRESHOLD) {
             when (blastEntry(context, entry)) {
                 BlastOutcome.BLASTED -> {
                     val flushed = flushPendingClauses(context)
@@ -268,15 +276,13 @@ internal class IncrementalBitVectorOpComponent(
     }
 
     private fun blastEntry(context: SearchContext, entry: LazyOpEntry): BlastOutcome {
-        val clauseBudgetRemaining = SmtTuning.MAX_LAZY_BV_BLAST_CLAUSES - totalBlastedClauses
-        if (clauseBudgetRemaining <= 0) return BlastOutcome.SKIPPED
         val lhsList = List(entry.lhs.size) { resolveRootLevel(context, entry.lhs[it]) }
         val rhsList = List(entry.rhs.size) { resolveRootLevel(context, entry.rhs[it]) }
-        if (estimateBlastClauses(entry.kind, lhsList, rhsList) > clauseBudgetRemaining.toLong()) {
-            return BlastOutcome.SKIPPED
-        }
+        val estimated = estimateBlastClauses(entry.kind, lhsList, rhsList)
+        val available = (earnedBlastClauseBudget() - totalBlastedClauses).coerceAtLeast(0L)
+        if (estimated > available) return BlastOutcome.SKIPPED
 
-        val state = BlastState(context, clauseBudgetRemaining)
+        val state = BlastState(context)
         val circuit = BitVectorCircuit(buildBlastGates(state))
         var pairedEntry: LazyOpEntry? = null
         try {
@@ -301,14 +307,63 @@ internal class IncrementalBitVectorOpComponent(
             }
             bindBitEquality(entry.result, outBits, state::emit)
         } catch (_: BlastAbort) {
-            return if (state.abortedByCancel) BlastOutcome.CANCELLED else BlastOutcome.SKIPPED
+            // Stage 1 allocates only virtual gate ids, so aborting leaves zero orphan session Booleans.
+            return BlastOutcome.CANCELLED
         }
 
-        entry.blasted = true
-        pairedEntry?.blasted = true
-        totalBlastedClauses += state.newClauses.size
-        for (clause in state.newClauses) pendingClauses.addLast(clause)
+        pendingBlast = PendingBlast(
+            entry = entry,
+            pairedEntry = pairedEntry,
+            tempGateCount = state.tempGateCount,
+            rawClauses = state.newClauses,
+            mappedLits = IntArray(state.tempGateCount),
+        )
+        return commitPendingBlast(context)
+    }
+
+    private fun commitPendingBlast(context: SearchContext): BlastOutcome {
+        val pending = pendingBlast ?: return BlastOutcome.BLASTED
+        while (pending.allocatedCount < pending.tempGateCount) {
+            val variable = context.allocateBoolean()
+            if (variable == null) {
+                if (context.cancelled()) return BlastOutcome.CANCELLED
+                // Atom registry exhausted without cancellation: fix already-allocated gates to false
+                // so they cannot become unconstrained decision variables.
+                for (i in 0 until pending.allocatedCount) {
+                    pendingClauses.addLast(intArrayOf(pending.mappedLits[i] xor 1))
+                }
+                pendingBlast = null
+                return BlastOutcome.SKIPPED
+            }
+            val realLit = variable shl 1
+            onBoolAllocated(realLit)
+            pending.mappedLits[pending.allocatedCount++] = realLit
+        }
+        val mapped = pending.mappedLits
+        for (clause in pending.rawClauses) {
+            for (i in clause.indices) {
+                val lit = clause[i]
+                if (lit < 0) {
+                    val idx = (lit xor Int.MIN_VALUE) ushr 1
+                    clause[i] = mapped[idx] or (lit and 1)
+                }
+            }
+            pendingClauses.addLast(clause)
+        }
+        pending.entry.blasted = true
+        pending.pairedEntry?.blasted = true
+        totalBlastedClauses += pending.rawClauses.size.toLong()
+        pendingBlast = null
         return BlastOutcome.BLASTED
+    }
+
+    private fun earnedBlastClauseBudget(): Long {
+        val perConflict = SmtTuning.LAZY_BV_BLAST_CLAUSES_PER_CONFLICT
+        return if (totalViolations >= Long.MAX_VALUE / perConflict) {
+            Long.MAX_VALUE
+        } else {
+            totalViolations * perConflict
+        }
     }
 
     private fun estimateBlastClauses(kind: LazyBvOpKind, lhs: List<Int>, rhs: List<Int>): Long {
@@ -334,10 +389,7 @@ internal class IncrementalBitVectorOpComponent(
 
         override fun step() {
             state.context.executionControls.cancellation.charge(1L)
-            if (state.context.cancelled()) {
-                state.abortedByCancel = true
-                throw BlastAbort()
-            }
+            if (state.context.cancelled()) throw BlastAbort()
         }
 
         override fun not(value: Int): Int {
@@ -352,7 +404,7 @@ internal class IncrementalBitVectorOpComponent(
                 left == one -> right
                 right == one || left == right -> left
                 else -> cachedGate(state.andCache, left, right) { a, b ->
-                    val g = state.allocGate(onBoolAllocated)
+                    val g = state.allocTempGate()
                     emitAndEquivalence(g, a, b, state::emit)
                     g
                 }
@@ -366,7 +418,7 @@ internal class IncrementalBitVectorOpComponent(
                 left == zero -> right
                 right == zero || left == right -> left
                 else -> cachedGate(state.orCache, left, right) { a, b ->
-                    val g = state.allocGate(onBoolAllocated)
+                    val g = state.allocTempGate()
                     state.emit(intArrayOf(g, a xor 1))
                     state.emit(intArrayOf(g, b xor 1))
                     state.emit(intArrayOf(g xor 1, a, b))
@@ -389,7 +441,7 @@ internal class IncrementalBitVectorOpComponent(
                     val posB = right and 1.inv()
                     val flip = (left xor right) and 1
                     cachedGate(state.xorCache, posA, posB) { a, b ->
-                        val g = state.allocGate(onBoolAllocated)
+                        val g = state.allocTempGate()
                         state.emit(intArrayOf(g xor 1, a, b))
                         state.emit(intArrayOf(g xor 1, a xor 1, b xor 1))
                         state.emit(intArrayOf(g, a xor 1, b))
@@ -413,7 +465,7 @@ internal class IncrementalBitVectorOpComponent(
                 no == one -> or(condition xor 1, yes)
                 no == zero -> and(condition, yes)
                 else -> {
-                    val g = state.allocGate(onBoolAllocated)
+                    val g = state.allocTempGate()
                     state.emit(intArrayOf(condition xor 1, yes xor 1, g))
                     state.emit(intArrayOf(condition xor 1, yes, g xor 1))
                     state.emit(intArrayOf(condition, no xor 1, g))
@@ -474,8 +526,8 @@ internal class IncrementalBitVectorOpComponent(
         val lo = minOf(left, right)
         val hi = maxOf(left, right)
         val key = (lo.toLong() shl Int.SIZE_BITS) or (hi.toLong() and LOW_INT_MASK)
-        val existing = cache.getOrDefault(key, -1)
-        if (existing >= 0) return existing
+        val existing = cache.getOrDefault(key, MISSING_GATE)
+        if (existing != MISSING_GATE) return existing
         val gate = build(lo, hi)
         cache.put(key, gate)
         return gate
@@ -529,29 +581,32 @@ internal class IncrementalBitVectorOpComponent(
 
     private class BlastState(
         val context: SearchContext,
-        private val clauseLimit: Int,
     ) {
         val newClauses = ArrayList<IntArray>()
         val andCache = MutableLongIntMap()
         val orCache = MutableLongIntMap()
         val xorCache = MutableLongIntMap()
-        var abortedByCancel = false
+        var tempGateCount = 0
+            private set
 
         fun emit(clause: IntArray) {
-            if (newClauses.size >= clauseLimit) throw BlastAbort()
             newClauses.add(clause)
         }
 
-        fun allocGate(onBoolAllocated: (Int) -> Unit): Int {
-            val v = context.allocateBoolean() ?: run {
-                abortedByCancel = true
-                throw BlastAbort()
-            }
-            val lit = v shl 1
-            onBoolAllocated(lit)
-            return lit
+        fun allocTempGate(): Int {
+            val index = tempGateCount++
+            return Int.MIN_VALUE or (index shl 1)
         }
     }
+
+    private class PendingBlast(
+        val entry: LazyOpEntry,
+        val pairedEntry: LazyOpEntry?,
+        val tempGateCount: Int,
+        val rawClauses: ArrayList<IntArray>,
+        val mappedLits: IntArray,
+        var allocatedCount: Int = 0,
+    )
 
     private class BlastAbort : RuntimeException()
 
@@ -570,6 +625,7 @@ internal class IncrementalBitVectorOpComponent(
 
     companion object {
         private const val LOW_INT_MASK = 0xFFFF_FFFFL
+        private const val MISSING_GATE = -1
         private const val OVERFLOW_BLAST_FACTOR = 4L
         private const val FULL_ADDER_CLAUSES_ESTIMATE = 17L
         private val BIG_TWO = bigIntOf(2L)

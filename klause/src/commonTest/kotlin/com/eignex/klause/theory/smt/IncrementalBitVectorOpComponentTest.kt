@@ -1,5 +1,7 @@
 package com.eignex.klause.theory.smt
 
+import com.eignex.klause.util.Cancellation
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.bigIntOf
@@ -100,6 +102,28 @@ class IncrementalBitVectorOpComponentTest {
             s.assertFormula(s.eq(prod, s.bvConst("0".repeat(28) + "1111")))
             val sat = assertIs<SmtTermCheckResult.Satisfiable>(s.checkSat())
             assertEquals("0".repeat(30) + "11", sat.model.bitVectorValue(y))
+            s.pop(1)
+        }
+    }
+
+    @Test
+    fun `interrupted lazy blast resumes cleanly and solves on follow-up query`() {
+        SmtTermSession().use { s ->
+            val sort = SmtTermSort.BitVector(32)
+            val x = s.declareConst("x", sort)
+            val y = s.declareConst("y", sort)
+            val prod = s.bvFromLiterals(s.registerLazyBvOp(LazyBvOpKind.MUL, s.bvLiterals(x), s.bvLiterals(y)))
+
+            s.push(1)
+            s.assertFormula(s.eq(x, s.bvConst("0".repeat(29) + "101")))
+            s.assertFormula(s.eq(prod, s.bvConst("0".repeat(21) + "10100000101")))
+
+            var polls = 0
+            val interrupted = s.checkSat(queryCancellation = ExecutionControl(Cancellation { ++polls > 1_000 }))
+            assertIs<SmtTermCheckResult.Unknown>(interrupted)
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(s.checkSat())
+            assertEquals("0".repeat(23) + "100000001", sat.model.bitVectorValue(y))
             s.pop(1)
         }
     }

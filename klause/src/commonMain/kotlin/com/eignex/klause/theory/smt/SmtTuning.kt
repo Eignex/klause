@@ -59,19 +59,22 @@ internal object SmtTuning {
 
     /**
      * Number of leaf-model point conflicts on one deferred bitvector operation before
-     * [IncrementalBitVectorOpComponent] bit-blasts that operation on demand. Lets unused or
-     * EUF-refuted wide operations emit zero permanent clauses while promoting genuinely
-     * constrained operations to full bit-level propagation.
+     * [IncrementalBitVectorOpComponent] considers bit-blasting that operation on demand. Lets
+     * unused or EUF-refuted wide operations emit zero permanent clauses while promoting genuinely
+     * constrained operations once conflict work funds their circuit size.
      */
     const val LAZY_BV_BLAST_THRESHOLD: Int = 8
 
     /**
-     * Cumulative permanent-clause cap for on-demand lazy bit-blasting inside one
-     * [SmtTermSession]. Prevents wide nonlinear bitvector scripts from emitting millions of
-     * permanent clauses; once reached, remaining deferred operations continue enforcing exact
-     * arbitrary-precision semantics through CDCL leaf conflict explanations.
+     * Deferred bit-blasting clause allowance earned per lazy bitvector leaf conflict. Funds
+     * on-demand bit-blasting from search work rather than a fixed session ceiling: 8 conflicts
+     * earn 65,536 clauses (immediately funding 32-bit operations), 9 conflicts fund 64-bit
+     * operations, and wider operations (such as 256-bit multiplications) remain eligible as soon
+     * as accumulated conflict work covers their estimated circuit size. Exceeding the currently
+     * earned allowance emits a sound CDCL conflict clause and accrues additional allowance for
+     * future promotion rather than permanently withholding bit-level propagation.
      */
-    const val MAX_LAZY_BV_BLAST_CLAUSES: Int = 500_000
+    const val LAZY_BV_BLAST_CLAUSES_PER_CONFLICT: Long = 8_192L
 }
 
 internal data class SmtProbeLimits(
