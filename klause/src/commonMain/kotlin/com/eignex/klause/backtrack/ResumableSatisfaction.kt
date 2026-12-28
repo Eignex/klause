@@ -133,54 +133,44 @@ internal class ResumableSatisfaction(
         traversal.withholdClauseExports()
     }
 
+    private inline fun <T> outsideSlices(cancellation: ExecutionControl, operation: () -> T): T = try {
+        globalToken = (lifetimeToken or cancellation).bindStopControl()
+        slice.begin(Long.MAX_VALUE, -1L)
+        operation()
+    } catch (failure: Throwable) {
+        closeAfter(failure)
+        throw failure
+    }
+
     internal fun prepareIncrementalExtension(newNumBoolVars: Int, cancellation: ExecutionControl): Boolean {
         check(canAddIncrementalClauses)
-        return try {
-            globalToken = (lifetimeToken or cancellation).bindStopControl()
-            slice.begin(Long.MAX_VALUE, -1L)
+        return outsideSlices(cancellation) {
             done = null
             rebindPending = false
             traversal.prepareIncrementalExtension(newNumBoolVars)
-        } catch (failure: Throwable) {
-            closeAfter(failure)
-            throw failure
         }
     }
 
     internal fun addIncrementalClause(literals: IntArray, cancellation: ExecutionControl): Boolean {
         check(canAddIncrementalClauses)
-        return try {
-            globalToken = (lifetimeToken or cancellation).bindStopControl()
-            slice.begin(Long.MAX_VALUE, -1L)
-            traversal.addIncrementalClause(literals)
-        } catch (failure: Throwable) {
-            closeAfter(failure)
-            throw failure
-        }
+        return outsideSlices(cancellation) { traversal.addIncrementalClause(literals) }
     }
 
     internal fun rebind(assumptions: Assumptions, cancellation: ExecutionControl): Boolean {
         check(rebindable && !closed)
-        return try {
-            globalToken = (lifetimeToken or cancellation).bindStopControl()
-            slice.begin(Long.MAX_VALUE, -1L)
+        return outsideSlices(cancellation) {
             done = null
             val bound = traversal.rebind(assumptions)
             rebindPending = !bound
             if (bound) this.assumptions = assumptions
             bound
-        } catch (failure: Throwable) {
-            closeAfter(failure)
-            throw failure
         }
     }
 
     // Zero-decision root propagation probe for core refinement without triggering clause-exchange traffic.
     internal fun probeAssumptions(assumptions: Assumptions, cancellation: ExecutionControl): SolveResult.Unsat? {
         check(rebindable && !closed)
-        try {
-            globalToken = (lifetimeToken or cancellation).bindStopControl()
-            slice.begin(Long.MAX_VALUE, -1L)
+        return outsideSlices(cancellation) {
             done = null
             val bound = traversal.rebind(assumptions, runClauseExchange = false)
             rebindPending = !bound
@@ -188,10 +178,7 @@ internal class ResumableSatisfaction(
             this.assumptions = assumptions
             if (!traversal.hasRootOutcome) return null
             val outcome = traversal.next() ?: return null
-            return solver.verdictOf(outcome, assumptions, sink, finish = false).also { done = it } as? SolveResult.Unsat
-        } catch (failure: Throwable) {
-            closeAfter(failure)
-            throw failure
+            solver.verdictOf(outcome, assumptions, sink, finish = false).also { done = it } as? SolveResult.Unsat
         }
     }
 
