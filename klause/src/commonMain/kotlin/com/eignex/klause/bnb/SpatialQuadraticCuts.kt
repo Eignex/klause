@@ -127,12 +127,7 @@ internal class SpatialQuadraticCuts private constructor(
             // 1. Identify globally binary canonical columns.
             val isBinary = BooleanArray(n)
             for (c in 0 until n) {
-                val spec = graph.columns[c]
-                val binary = spec.kind == BnbColumnKind.BOOLEAN ||
-                    (spec.kind == BnbColumnKind.INTEGER &&
-                        spec.exactLower != null && spec.exactUpper != null &&
-                        spec.exactLower >= BigFraction.ZERO && spec.exactUpper <= BigFraction.ONE)
-                if (binary) isBinary[canonical[c]] = true
+                if (graph.columns[c].isBinary) isBinary[canonical[c]] = true
             }
 
             // 2. Extract zero-slack bilinear products from `SpatialOpNode`s.

@@ -38,6 +38,11 @@ internal data class SpatialColumnSpec(
     val intVarId: Int = -1,
     val boolVarId: Int = -1,
 ) {
+    val isBinary: Boolean
+        get() = kind == BnbColumnKind.BOOLEAN ||
+            (kind == BnbColumnKind.INTEGER && exactLower != null && exactUpper != null &&
+                exactLower >= BigFraction.ZERO && exactUpper <= BigFraction.ONE)
+
     fun numericalBox(): RealBox = RealBox(lower, upper)
 
     fun exactBox(): ExactBox = ExactBox(exactLower, exactUpper)

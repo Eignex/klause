@@ -511,7 +511,7 @@ internal object SpatialBnbGraphBuilder {
                     val colB = termColumn(factor.bRef) ?: return SpatialBnbGraphResult.Unsupported
                     val colR = termColumn(factor.resultRef) ?: return SpatialBnbGraphResult.Unsupported
                     val opReadsSlack = origIdx in 0 until sourceFactorCount
-                    if (colA == colB && !opReadsSlack && isBinaryColumnSpec(columns[colA])) {
+                    if (colA == colB && !opReadsSlack && columns[colA].isBinary) {
                         linearRows += SpatialLinearRow(
                             columns = intArrayOf(colR, colA),
                             coefficients = doubleArrayOf(1.0, -1.0),
@@ -697,12 +697,6 @@ internal object SpatialBnbGraphBuilder {
     }
 
     private enum class BoundFoldOutcome { FOLDED, INFEASIBLE, RETAIN }
-
-    private fun isBinaryColumnSpec(spec: SpatialColumnSpec): Boolean =
-        spec.kind == BnbColumnKind.BOOLEAN ||
-            (spec.kind == BnbColumnKind.INTEGER &&
-                spec.exactLower != null && spec.exactUpper != null &&
-                spec.exactLower >= BigFraction.ZERO && spec.exactUpper <= BigFraction.ONE)
 
     // Null for a binary64 value without an exact reading.
     private fun Linear.exactCoefficientAt(index: Int): BigFraction? = when (val storage = storage) {
