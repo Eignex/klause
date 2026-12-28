@@ -3,7 +3,7 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 
-/** A definition expanded where it is used. Its body sees the globals bound before [visible], and its parameters. */
+// A definition expanded where it is used. Its body sees the globals bound before [visible], and its parameters.
 internal class SmtMacro<S>(
     val parameters: List<String>,
     val sorts: List<S>,
@@ -13,16 +13,16 @@ internal class SmtMacro<S>(
     val usage: SmtBindingUsage = SmtBindingUsage(BooleanArray(parameters.size), emptyMap()),
 )
 
-/** What a global name stands for. A client that binds anything else, such as a function, extends this. */
+// What a global name stands for. A client that binds anything else, such as a function, extends this.
 internal open class SmtBinding<T, S>(val value: T? = null, val macro: SmtMacro<S>? = null)
 
-/** Global names in declaration order. An earlier [size] stays a valid visibility cutoff, also for a redeclared name. */
+// Global names in declaration order. An earlier [size] stays a valid visibility cutoff, also for a redeclared name.
 internal class SmtBindings<T, S> {
     private class Entry<T, S>(val version: Int, val binding: SmtBinding<T, S>)
 
     private val entries = HashMap<String, Entry<T, S>>()
 
-    /** How many declarations were made, redeclarations included. */
+    // How many declarations were made, redeclarations included.
     var size = 0
         private set
 
@@ -38,13 +38,10 @@ internal class SmtBindings<T, S> {
         entries[name]?.takeIf { it.version < cutoff }?.binding
 }
 
-/**
- * Evaluates SMT-LIB terms to values of type [T] without recursion, however deeply they nest.
- *
- * The walk owns the work and value stacks, lexical scopes, `let` and macro expansion. A client supplies the atoms,
- * the operators and what sharing, coercion and definedness mean for its values. Work is last in, first out: whatever
- * an [application] schedules last runs first. Each piece of work costs one [step].
- */
+// Evaluates SMT-LIB terms to values of type [T] without recursion, however deeply they nest.
+// The walk owns the work and value stacks, lexical scopes, `let` and macro expansion. A client supplies the atoms,
+// the operators and what sharing, coercion and definedness mean for its values. Work is last in, first out: whatever
+// an [application] schedules last runs first. Each piece of work costs one [step].
 internal abstract class SmtTermWalk<T : Any, S>(
     protected val cancellation: ExecutionControl,
     protected val bindings: SmtBindings<T, S> = SmtBindings(),
@@ -59,10 +56,10 @@ internal abstract class SmtTermWalk<T : Any, S>(
         class Run(val action: () -> Unit, guard: SExpr?) : Work(guard)
     }
 
-    /** Whether any walked term may contain a `let`, whose bindings then need a sharing analysis. */
+    // Whether any walked term may contain a `let`, whose bindings then need a sharing analysis.
     protected var hasLet = false
 
-    /** The condition under which the current term is reached, or `null` when it always is. */
+    // The condition under which the current term is reached, or `null` when it always is.
     protected var guard: SExpr? = null
         private set
 
@@ -71,35 +68,35 @@ internal abstract class SmtTermWalk<T : Any, S>(
     private val nullaryMacros = HashMap<SmtMacro<S>, T>()
     private var scope = Scope<T>(0, SmtBindingUsage.EMPTY)
 
-    /** The value of a lexical literal, or `null` when [node] is a symbol. */
+    // The value of a lexical literal, or `null` when [node] is a symbol.
     protected abstract fun literal(node: SExpr.Atom): T?
 
-    /** The value of a symbol that neither a local, a global value nor a nullary macro binds. */
+    // The value of a symbol that neither a local, a global value nor a nullary macro binds.
     protected abstract fun unbound(node: SExpr.Atom): T
 
-    /** Schedules the work that evaluates any list other than `let` and `!`. */
+    // Schedules the work that evaluates any list other than `let` and `!`.
     protected abstract fun application(node: SExpr.SList)
 
-    /** Converts [value] to [sort], rejecting it when it cannot have that sort. */
-    protected abstract fun coerce(value: T, sort: S): T
+    // Converts [value] to [sort], rejecting it when it cannot have that sort.
+    protected open fun coerce(value: T, sort: S): T = value
 
-    /** Names a value that is about to be used more than once. */
+    // Names a value that is about to be used more than once.
     protected open fun share(value: T): T = value
 
     protected open fun cacheable(value: T): Boolean = true
 
-    /** Whether [retain] runs for each `let` and macro call. */
+    // Whether [retain] runs for each `let` and macro call.
     protected open val retainsDomains: Boolean get() = false
 
-    /** Keeps [value] undefined wherever one of the bound [arguments] is, even if the body never reads it. */
+    // Keeps [value] undefined wherever one of the bound [arguments] is, even if the body never reads it.
     protected open fun retain(value: T, arguments: List<T>): T = value
 
-    /** Observes cancellation between bound names, without charging work. */
+    // Observes cancellation between bound names, without charging work.
     protected open fun poll() = Unit
 
     protected fun step() = cancellation.polynomialSourceCheckpoint(stepUnits)
 
-    /** Evaluates [root] against the globals bound before [visible], with [locals] in scope. */
+    // Evaluates [root] against the globals bound before [visible], with [locals] in scope.
     fun evaluate(root: SExpr, visible: Int = bindings.size, locals: Map<String, T> = emptyMap()): T {
         work.clear()
         values.clear()
@@ -134,7 +131,7 @@ internal abstract class SmtTermWalk<T : Any, S>(
         work.addLast(Work.Run(action, guard))
     }
 
-    /** Evaluates [arguments] from left to right and hands their values to [action]. */
+    // Evaluates [arguments] from left to right and hands their values to [action].
     protected fun withOperands(arguments: List<SExpr>, action: (List<T>) -> Unit) {
         defer { action(pop(arguments.size)) }
         for (argument in arguments.asReversed()) schedule(argument)
@@ -166,7 +163,7 @@ internal abstract class SmtTermWalk<T : Any, S>(
         }
     }
 
-    /** Expands [macro] with [arguments] evaluated in the caller's scope. */
+    // Expands [macro] with [arguments] evaluated in the caller's scope.
     protected fun call(macro: SmtMacro<S>, arguments: List<SExpr>) {
         if (arguments.size != macro.parameters.size) smtUnsupported("wrong macro arity")
         withOperands(arguments) { evaluated ->
@@ -180,7 +177,7 @@ internal abstract class SmtTermWalk<T : Any, S>(
         }
     }
 
-    /** Expands a [macro] without parameters, once for all the uses that no guard restricts. */
+    // Expands a [macro] without parameters, once for all the uses that no guard restricts.
     protected fun callNullary(macro: SmtMacro<S>) {
         if (macro.parameters.isNotEmpty()) smtUnsupported("wrong macro arity")
         if (guard == null) {
@@ -194,13 +191,13 @@ internal abstract class SmtTermWalk<T : Any, S>(
         enter(macro)
     }
 
-    /** Binds [name] to a macro that sees every global bound so far. */
+    // Binds [name] to a macro that sees every global bound so far.
     protected fun define(name: String, parameters: List<String>, sorts: List<S>, result: S, body: SExpr) {
         bindings[name] = SmtBinding(macro = SmtMacro(parameters, sorts, result, body, bindings.size,
             usage(body, parameters)))
     }
 
-    /** Binds the name that a well-formed `define-fun` introduces. */
+    // Binds the name that a well-formed `define-fun` introduces.
     protected fun define(command: SExpr.SList, sort: (SExpr) -> S) {
         val parameters = (command.items[2] as SExpr.SList).items.map {
             poll()
@@ -210,7 +207,7 @@ internal abstract class SmtTermWalk<T : Any, S>(
             parameters.map { sort(it.items[1]) }, sort(command.items[3]), command.items[4])
     }
 
-    /** Every symbol of [commands], which also settles [hasLet]. */
+    // Every symbol of [commands], which also settles [hasLet].
     protected fun collectNames(commands: List<SExpr>): HashSet<String> {
         val names = HashSet<String>()
         commands.forEachAtom(::step) {
