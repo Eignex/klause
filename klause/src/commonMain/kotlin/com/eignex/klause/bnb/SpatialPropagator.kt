@@ -82,8 +82,7 @@ internal object SpatialPropagator {
                 if (guardedActivated[gIdx]) continue
                 val g = graph.guardedRows[gIdx]
                 if (g.activatorColumn != col) continue
-                val active = if (g.activeWhenTrue) boxes[col].lower >= 0.5 else boxes[col].upper <= 0.5
-                if (active) {
+                if (g.activeIn(boxes[col])) {
                     guardedActivated[gIdx] = true
                     liveGuarded.add(g.row)
                     for (rc in g.row.columns) enqueue(rc)

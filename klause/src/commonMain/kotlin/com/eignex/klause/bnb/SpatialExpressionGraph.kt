@@ -130,7 +130,12 @@ internal class SpatialGuardedRow(
     val activatorColumn: Int,
     val activeWhenTrue: Boolean,
     val row: SpatialLinearRow,
-)
+) {
+    // Whether the activator's whole box selects the row.
+    fun activeIn(box: RealBox): Boolean = if (activeWhenTrue) box.lower >= 0.5 else box.upper <= 0.5
+
+    fun activeAt(activator: Double): Boolean = if (activeWhenTrue) activator >= 0.5 else activator < 0.5
+}
 
 /**
  * Linear definition `x[targetColumn] = constant + sum_k coefficients[k] * x[columns[k]]` eliminated
