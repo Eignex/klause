@@ -4,6 +4,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.nextDown
+import kotlin.math.nextUp
 
 // Error-free transformations of binary64: Knuth's TwoSum (The Art of Computer Programming, Vol. 2, §4.2.2) and
 // Dekker's TwoProduct over a Veltkamp split (T. J. Dekker, A floating-point technique for extending the available
@@ -35,6 +36,40 @@ internal fun isExactSum(a: Double, b: Double, sum: Double): Boolean = sum == a +
 // Whether `a * b` is exactly [product]. False also outside the range of [productTail].
 internal fun isExactProduct(a: Double, b: Double, product: Double): Boolean =
     product == a * b && productTail(a, b, product) == 0.0
+
+// Bounds on `a + b` and `a * b` that round only when binary64 cannot hold the result. An infinite result stays
+// infinite in the direction of rounding and falls back to the largest finite magnitude against it.
+internal fun sumDown(a: Double, b: Double): Double {
+    val sum = a + b
+    return if (sumTail(a, b, sum) >= 0.0) sum else sum.nextDown()
+}
+
+internal fun sumUp(a: Double, b: Double): Double {
+    val sum = a + b
+    return if (sumTail(a, b, sum) <= 0.0) sum else sum.nextUp()
+}
+
+internal fun productDown(a: Double, b: Double): Double {
+    val product = a * b
+    return if (productTail(a, b, product) >= 0.0) product else product.nextDown()
+}
+
+internal fun productUp(a: Double, b: Double): Double {
+    val product = a * b
+    return if (productTail(a, b, product) <= 0.0) product else product.nextUp()
+}
+
+// Bounds on an integer that reached binary64 by rounding, which happens only from `2⁵³` on.
+internal fun Double.unroundedDown(): Double = if (abs(this) < MAX_EXACT_INTEGER_DOUBLE) this else nextDown()
+
+internal fun Double.unroundedUp(): Double = if (abs(this) < MAX_EXACT_INTEGER_DOUBLE) this else nextUp()
+
+// Bounds on the term `a * b` of a row whose coefficient [a] may be such an integer.
+internal fun termDown(a: Double, b: Double): Double =
+    productDown(if (b < 0.0) a.unroundedUp() else a.unroundedDown(), b)
+
+internal fun termUp(a: Double, b: Double): Double =
+    productUp(if (b < 0.0) a.unroundedDown() else a.unroundedUp(), b)
 
 // A lower bound on `a + b`, exact whenever binary64 holds the sum.
 internal fun sumDown(a: Double, b: Long): Double {
