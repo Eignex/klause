@@ -137,7 +137,7 @@ private val NO_CP_DIAGNOSTIC_BACKENDS: Set<String> = setOf("bnb", "spatial-bnb")
 // credit is the share of the pool's record removed, so matching the best so far earns nothing; it applies only before
 // the first feasible incumbent so lower violation cannot compete with objective improvements.
 internal class ProgressCredit(arms: Int) {
-    private val rootFixedSeen = DoubleArray(arms)
+    private var recordRootFixed = 0.0
     private val glueSeen = DoubleArray(arms)
     private var recordViolation = Double.POSITIVE_INFINITY
 
@@ -153,9 +153,9 @@ internal class ProgressCredit(arms: Int) {
             if (fixed.isFinite()) ledger.allow(arm, Signal.RootFixings) else ledger.suppress(arm, Signal.RootFixings)
             if (glue > 0.0) ledger.allow(arm, Signal.Glue) else ledger.suppress(arm, Signal.Glue)
         }
-        if (fixed > rootFixedSeen[arm]) {
-            ledger.credit(arm, Signal.RootFixings, fixed - rootFixedSeen[arm])
-            rootFixedSeen[arm] = fixed
+        if (fixed > recordRootFixed) {
+            ledger.credit(arm, Signal.RootFixings, fixed - recordRootFixed)
+            recordRootFixed = fixed
         }
         creditGrowth(ledger, arm, Signal.Glue, glue, glueSeen)
         if (!creditViolation) return

@@ -14,8 +14,11 @@ import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.ArmFault
 import com.eignex.klause.portfolio.BacktrackArm
+import com.eignex.klause.portfolio.CompanionRole
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
+import com.eignex.klause.portfolio.LINEAR_MIP_LP_SHARE
+import com.eignex.klause.portfolio.MAXSAT_CORE_SHARE
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioBuilder
 import com.eignex.klause.portfolio.PortfolioDiagnostics
@@ -28,6 +31,7 @@ import com.eignex.klause.portfolio.PortfolioInvocationPolicy
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PreparedSourceHints
+import com.eignex.klause.portfolio.ProblemFacts
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.binaryIntegers
 import com.eignex.klause.portfolio.continuousMajority
@@ -174,8 +178,28 @@ internal fun FinitePipeline.portfolioExecutor(
         objectiveBound = companionArms.objectiveBound,
     ) { workers ->
         val arms = workers.map { it.backtrackArm }
-        val proofShares = clausalProofShares(scenario, profile, arms)
-        val shares = if (proofShares.isEmpty()) {
+        val facts = when {
+            scorer != null -> ProblemFacts.ofScored(problem, profile, scenario.lpCeiling, lpTuning = lpTuning)
+            weightedSource == null -> ProblemFacts.of(problem, profile, scenario.lpCeiling, objective,
+                lpTuning = lpTuning)
+            else -> ProblemFacts.ofWeightedClauses(
+                problem, profile, scenario.lpCeiling, weightedSource.numSoftClauses > 0, null, lpTuning = lpTuning,
+            )
+        }
+        val wholeRun = clausalProofShares(scenario, profile, arms).orElse {
+            maxSatCoreShares(scenario, profile, workers).orElse {
+                linearMipLpShares(
+                    scenario,
+                    profile,
+                    facts,
+                    arms,
+                    problem.continuousMajority,
+                    problem.binaryIntegers,
+                    hasNumericalCompanion = workers.any { it.companionRole == CompanionRole.NumericalTraversal },
+                )
+            }
+        }
+        val finitePre = if (wholeRun.isEmpty()) {
             continuousLpShares(
                 scenario,
                 profile,
@@ -183,22 +207,28 @@ internal fun FinitePipeline.portfolioExecutor(
                 objective,
                 problem.continuousMajority,
                 problem.binaryIntegers,
-            )
+            ).orElse { booleanIncumbentShares(workers) }
         } else {
-            proofShares
+            DoubleArray(0)
         }
-        val finiteReserved = if (shares.isEmpty()) booleanIncumbentShares(workers) else shares
-        val reserved = companionArms.reserve(workers, finiteReserved)
+        val reservedPre = companionArms.reserve(workers, finitePre)
         val probes = if (scenario.engine == EngineMix.MIXED && scenario.kind == Kind.COP &&
-            scenario.btPool == null && scenario.lsPool == null && profile.realColumns && !scenario.explicitArms
+            scenario.btPool == null && scenario.lsPool == null && profile.realColumns &&
+            !facts.mixedIntegerLinear && !scenario.explicitArms
         ) {
             workers.indices.filter { arm -> arms[arm] == BacktrackArm.LpDefault }.toSet()
         } else {
             emptySet()
         }
         val probeWeights = companionArms.probeWeights(workers) ?: intArrayOf()
-        PortfolioInvocationPolicy(profile, reserved, reserveBeforeIncumbentOnly = true, probes = probes,
-            probeWeights = probeWeights)
+        PortfolioInvocationPolicy(
+            profile,
+            shares = wholeRun,
+            preIncumbentShares = reservedPre,
+            reserveBeforeIncumbentOnly = false,
+            probes = probes,
+            probeWeights = probeWeights,
+        )
     }
 }
 
@@ -252,3 +282,47 @@ internal fun continuousLpShares(
     // outweigh several cheap slices before it reaches a witness, so reserve time for that descent.
     return DoubleArray(arms.size).also { it[lp] = 0.5 }
 }
+
+internal fun maxSatCoreShares(
+    scenario: PortfolioScenario,
+    profile: ProblemProfile,
+    workers: List<PortfolioWorker>,
+): DoubleArray {
+    if (scenario.cores != 1 || scenario.kind != Kind.COP || scenario.engine != EngineMix.MIXED ||
+        profile.problemClass != ProblemClass.Sat || scenario.btPool != null || scenario.lsPool != null ||
+        scenario.btEdit != null || scenario.annotationArm != null
+    ) {
+        return DoubleArray(0)
+    }
+    val core = workers.indexOfFirst {
+        it.label == "bt/core-guided" && !it.auxiliaryProof && !it.improvementOnly
+    }
+    if (core < 0) return DoubleArray(0)
+    return DoubleArray(workers.size).also { it[core] = MAXSAT_CORE_SHARE }
+}
+
+@Suppress("LongParameterList")
+internal fun linearMipLpShares(
+    scenario: PortfolioScenario,
+    profile: ProblemProfile,
+    facts: ProblemFacts,
+    arms: List<BacktrackArm?>,
+    continuousMajority: Boolean = false,
+    binaryIntegers: Boolean = false,
+    hasNumericalCompanion: Boolean = false,
+): DoubleArray {
+    if (hasNumericalCompanion || scenario.kind != Kind.COP || scenario.engine != EngineMix.MIXED ||
+        profile.problemClass == ProblemClass.Sat || scenario.btPool != null || scenario.lsPool != null
+    ) {
+        return DoubleArray(0)
+    }
+    if (!facts.integerLinear && !facts.mixedIntegerLinear && !facts.pseudoBooleanLinear) return DoubleArray(0)
+    if (facts.mixedIntegerLinear && continuousMajority && !binaryIntegers) return DoubleArray(0)
+    if (!LpConfig.AUTO.cappedUnder(scenario.lpCeiling).resolved(LpTechnique.BOUNDING)) return DoubleArray(0)
+    val lp = arms.indexOf(BacktrackArm.LpDefault)
+    if (lp < 0) return DoubleArray(0)
+    return DoubleArray(arms.size).also { it[lp] = LINEAR_MIP_LP_SHARE }
+}
+
+private inline fun DoubleArray.orElse(fallback: () -> DoubleArray): DoubleArray =
+    if (isNotEmpty()) this else fallback()

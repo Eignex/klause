@@ -23,6 +23,7 @@ import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.CompanionRole
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
+import com.eignex.klause.portfolio.LINEAR_MIP_COP_DEFAULT_ARMS
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioIncumbents
 import com.eignex.klause.portfolio.PortfolioScenario
@@ -62,6 +63,10 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
+private fun isAutomaticCompanionArmCount(scenario: PortfolioScenario): Boolean =
+    scenario.arms == autoArms(scenario.cores) ||
+        (scenario.cores == 1 && scenario.arms == LINEAR_MIP_COP_DEFAULT_ARMS)
+
 internal fun finiteNumericalCompanionEligibility(
     problem: BakedProblem,
     scenario: PortfolioScenario,
@@ -81,7 +86,7 @@ internal fun finiteNumericalCompanionEligibility(
     val declines = buildList {
         if (scenario.kind != Kind.COP || objective == null) add("canonical-objective-required")
         if (scenario.engine != EngineMix.MIXED) add("mixed-pool-required")
-        if (scenario.explicitArms || scenario.arms != autoArms(scenario.cores) || scenario.btPool != null ||
+        if (scenario.explicitArms || !isAutomaticCompanionArmCount(scenario) || scenario.btPool != null ||
             scenario.lsPool != null || scenario.btEdit != null || scenario.annotationArm != null
         ) add("explicit-finite-recipe")
         if (problem.numIntVars == 0 || problem.numRealVars == 0 || problem.numBoolVars != 0) {
@@ -123,7 +128,7 @@ internal fun numericalJointRepairEligibility(
         if (scenario.kind != Kind.COP || objective == null) add("canonical-objective-required")
         if (scenario.engine != EngineMix.MIXED) add("mixed-pool-required")
         // An explicit recipe names its whole worker set.
-        if (scenario.explicitArms || scenario.arms != autoArms(scenario.cores) || scenario.btPool != null ||
+        if (scenario.explicitArms || !isAutomaticCompanionArmCount(scenario) || scenario.btPool != null ||
             scenario.lsPool != null || scenario.btEdit != null || scenario.annotationArm != null
         ) add("explicit-finite-recipe")
         // Without both parts there is no residual for the LP to complete.

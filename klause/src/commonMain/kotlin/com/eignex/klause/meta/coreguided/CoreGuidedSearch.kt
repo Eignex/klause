@@ -442,9 +442,13 @@ internal class CoreGuidedSearch(
                 handle.stats.search.nodes.sum.toLong(),
             )
             val quotaExhausted = params.nodeBudget?.allowance?.exhausted() == true || decisions >= decisionLimit
+            val sliceTimeBounded = segment() || millis < Long.MAX_VALUE
+            val sliceWorkBounded = allowance >= 0L && (work - start >= allowance || remaining == 0L)
             val paused = result is SolveResult.Unknown &&
-                (result.reason == TerminationReason.Cancelled || result.reason == TerminationReason.BudgetExhausted) &&
-                segment() && !token() && !quotaExhausted
+                ((result.reason == TerminationReason.Cancelled && sliceTimeBounded) ||
+                    (result.reason == TerminationReason.BudgetExhausted &&
+                        (sliceTimeBounded || sliceWorkBounded))) &&
+                !token() && !quotaExhausted
             val zeroDecisionQuery = result.stats.search.nodes.sum == queryStartNodes
             val refutationModel = if (result is SolveResult.Unsat &&
                 coreRefinement == CoreRefinementMode.AUTO && zeroDecisionQuery

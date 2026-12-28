@@ -1,5 +1,7 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
@@ -18,6 +20,7 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
+import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveLane
@@ -460,6 +463,32 @@ class PresolverTest {
             assertEquals(emptyList(), finite.passesFired)
             assertEquals(emptyMap(), budget.passCalls)
         }
+    }
+
+    @Test
+    fun `default clausal optimization should skip automatic variable elimination and preserve optimum`() {
+        val problem = boolProblem(
+            4,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(2, false), Lit.make(3, false))),
+        )
+        val objective = LinearObjective(boolWeights = longArrayOf(0, 1, 2, 3))
+
+        val satReduced = Presolver.runSource(problem, PresolveConfig.DEFAULT, PresolveContext())
+        val optReduced = Presolver.runSource(
+            problem,
+            PresolveConfig.DEFAULT,
+            PresolveContext.of(objective, false),
+        )
+        val optimal = assertIs<MinimizeResult.Optimal>(
+            BacktrackSolver(optReduced.problem.bake()).minimize(objective, BacktrackParams(randomSeed = 0L)),
+        )
+
+        assertTrue(satReduced.problem.factors.size < problem.factors.size)
+        assertEquals(problem.factors.size, optReduced.problem.factors.size)
+        assertEquals(2.0, optimal.objectiveValue)
     }
 
     @Test

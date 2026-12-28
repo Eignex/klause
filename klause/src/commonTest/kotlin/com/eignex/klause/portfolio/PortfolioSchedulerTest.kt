@@ -145,6 +145,57 @@ class PortfolioSchedulerTest {
     }
 
     @Test
+    fun `whole run shares should survive improvement while pre incumbent shares stop at first incumbent`() {
+        val arms = List(3) { SchedulingArm(ArmFamily.Backtrack, emptySet(), restartingSearch = true) }
+        val localRoster = SchedulingRoster(
+            arms,
+            Array(3) { ArmSnapshot(hasResumableSearch = true) },
+            BooleanArray(3),
+            BooleanArray(3),
+        )
+        val sharedSettings = SchedulerSettings(
+            limits,
+            TestTimeSource(),
+            lanes = 1,
+            workScheduled = true,
+            minShares = doubleArrayOf(0.5, 0.0, 0.0),
+            preIncumbentShares = doubleArrayOf(0.0, 0.4, 0.0),
+        )
+        val scheduler = PortfolioScheduler(localRoster, sharedSettings, fixedBandit(3, 2))
+        repeat(3) {
+            val probe = checkNotNull(scheduler.claim(0))
+            scheduler.settle(probe, null, newSearch = true, work = 10L, failed = false, initializationCancelled = false)
+            scheduler.finish(probe, 0)
+        }
+
+        val wholeRunBefore = checkNotNull(scheduler.claim(0))
+        assertEquals(0, wholeRunBefore.arm)
+        scheduler.settle(wholeRunBefore, null, newSearch = false, work = 20L, failed = false,
+            initializationCancelled = false)
+        scheduler.finish(wholeRunBefore, 0)
+        val preOwed = checkNotNull(scheduler.claim(0))
+        assertEquals(1, preOwed.arm)
+        scheduler.settle(preOwed, null, newSearch = false, work = 10L, failed = false,
+            initializationCancelled = false)
+        scheduler.finish(preOwed, 0)
+
+        scheduler.endFeasibilityCoverage()
+        scheduler.startImprovementPhase()
+        val banditFirst = checkNotNull(scheduler.claim(0))
+        assertEquals(2, banditFirst.arm)
+        scheduler.settle(banditFirst, null, newSearch = false, work = 40L, failed = false,
+            initializationCancelled = false)
+        scheduler.finish(banditFirst, 0)
+        val wholeRunAfter = checkNotNull(scheduler.claim(0))
+        assertEquals(0, wholeRunAfter.arm)
+        scheduler.settle(wholeRunAfter, null, newSearch = false, work = 40L, failed = false,
+            initializationCancelled = false)
+        scheduler.finish(wholeRunAfter, 0)
+        val preDropped = checkNotNull(scheduler.claim(0))
+        assertEquals(2, preDropped.arm)
+    }
+
+    @Test
     fun `parallel numerical branch choice should queue continuation for the LP arm`() {
         val arms = listOf(
             SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault),

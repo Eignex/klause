@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.LinearForm
@@ -48,7 +49,9 @@ internal class ProblemFacts(
     val continuousObjective: Boolean = false,
     val integerLinear: Boolean = false,
     val mixedIntegerLinear: Boolean = false,
+    val pseudoBooleanLinear: Boolean = false,
     val booleanObjective: Boolean = false,
+    val weightedClauses: Boolean = false,
     val binaryEqualityObjective: Boolean = false,
     val extensionalSupports: Boolean = false,
     val linearObjective: Boolean = true,
@@ -58,12 +61,19 @@ internal class ProblemFacts(
 ) {
     private val relaxations = HashMap<LpEmphasis, Boolean>()
 
+    val isLinearMip: Boolean
+        get() = profile.problemClass != ProblemClass.Sat &&
+            (integerLinear || mixedIntegerLinear || pseudoBooleanLinear) &&
+            offers(ArmNeed.Relaxation(LpEmphasis.DEFAULT))
+
     fun offers(need: ArmNeed): Boolean = when (need) {
         ArmNeed.PureBoolean -> profile.problemClass == ProblemClass.Sat ||
             profile.problemClass == ProblemClass.PseudoBoolean
         ArmNeed.Objective -> profile.optimizing
         ArmNeed.LinearObjective -> linearObjective
-        ArmNeed.BooleanObjective -> booleanObjective
+        ArmNeed.BooleanObjective -> weightedClauses ||
+            (booleanObjective && !((integerLinear || pseudoBooleanLinear) &&
+                offers(ArmNeed.Relaxation(LpEmphasis.DEFAULT))))
         ArmNeed.ExtensionalSupports -> extensionalSupports && !profile.optimizing &&
             profile.problemClass == ProblemClass.FiniteCp
         is ArmNeed.Relaxation -> relaxations.getOrPut(need.emphasis) { relaxation(need.emphasis) }
@@ -157,10 +167,18 @@ internal class ProblemFacts(
                             row.activator == LinearRow.ALWAYS && !row.strict
                         }
                     },
+                pseudoBooleanLinear = profile.problemClass == ProblemClass.PseudoBoolean &&
+                    problem.factors.any { it is PseudoBoolean && it.weights.any { w -> w > 1L || w < -1L } } &&
+                    problem.factors.all {
+                        it is SymmetryHandling || (it.linearForm as? LinearForm.Conjunction)?.rows?.let { rows ->
+                            rows.isNotEmpty() && rows.all(LinearRow::isLongUnconditional)
+                        } == true
+                    },
                 booleanObjective = weightedClauses || objective?.let {
                     CoreGuidedSearch.eligible(problem, it) &&
                         it.boolWeightValues.any { weight -> weight != 0L }
                 } == true,
+                weightedClauses = weightedClauses,
                 extensionalSupports = profile.problemClass == ProblemClass.FiniteCp && !profile.optimizing &&
                     problem.factors.any { factor ->
                         factor is Table && factor.hi == null && factor.arity in 2..32 && factor.numTuples <= 65_536 &&

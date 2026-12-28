@@ -1462,6 +1462,31 @@ class CoreGuidedSearchTest {
         numBoolVars = numBoolVars,
     )
 
+    @Test
+    fun `slice work boundary should pause core search instead of retiring it early`() {
+        val clauses = buildList {
+            for (i in 0 until 6) {
+                add(Clause(intArrayOf(Lit.make(i, true), Lit.make((i + 1) % 6, true))))
+            }
+        }
+        val problem = boolProblem(6, *clauses.toTypedArray()).bake()
+        val objective = LinearObjective(boolWeights = LongArray(6) { (it + 1).toLong() })
+        val search = CoreGuidedSearch(problem, objective, BacktrackParams(randomSeed = 0L), LpSolveContext.Production)
+
+        val terminal = search.use { handle ->
+            var result: MinimizeResult? = null
+            var slices = 0
+            while (result == null && slices < 200) {
+                result = handle.runSlice(ExecutionControl.Never, sliceMillis = 60_000L, sliceNodes = 2L) {}
+                slices++
+            }
+            result
+        }
+
+        val optimal = assertIs<MinimizeResult.Optimal>(terminal)
+        assertEquals(9.0, optimal.objectiveValue)
+    }
+
     private class ClockJumpOnDecision(private val clock: TestTimeSource) : SearchComponent {
         var interrupted = false
 

@@ -2,6 +2,7 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
+import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.intProblem
@@ -12,6 +13,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.bounding.LpConfig
+import com.eignex.klause.model.PbOp
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.propagation.bake
@@ -162,9 +164,27 @@ class ArmNeedsTest {
         )
 
         assertEquals(listOf("lp-default"), singleCore.map { it.label }.filter { it.startsWith("lp-") })
-        assertTrue(singleCore.any { it.label == "core-guided" })
+        assertFalse(singleCore.any { it.label == "core-guided" })
         assertEquals(listOf("lp-default", "lp-aggressive"), multiCore.map { it.label }.filter { it.startsWith("lp-") })
-        assertTrue(multiCore.any { it.label == "core-guided" })
+        assertFalse(multiCore.any { it.label == "core-guided" })
+        val noLp = ProblemFacts.of(model, problemProfileOf(model, true), LpConfig.OFF, prepared.objective)
+        assertTrue(noLp.offers(ArmNeed.BooleanObjective))
+    }
+
+    @Test
+    fun `linear pseudo Boolean models with LP bounding should decline core guided admission`() {
+        val model = Problem(
+            2, 0, emptyArray(),
+            listOf(PseudoBoolean(longArrayOf(2L, 3L), intArrayOf(Lit.make(0, true), Lit.make(1, true)), PbOp.GE, 3L)),
+        ).bake()
+        val objective = LinearObjective(boolWeights = longArrayOf(2L, 5L))
+
+        val withLp = ProblemFacts.of(model, problemProfileOf(model, true), LpConfig.AUTO, objective)
+        val withoutLp = ProblemFacts.of(model, problemProfileOf(model, true), LpConfig.OFF, objective)
+
+        assertTrue(withLp.isLinearMip)
+        assertFalse(withLp.offers(ArmNeed.BooleanObjective))
+        assertTrue(withoutLp.offers(ArmNeed.BooleanObjective))
     }
 
     @Test

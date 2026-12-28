@@ -79,11 +79,21 @@ internal const val CLAUSAL_INPROCESSING_COOLDOWN: Long = 500_000L
 // the curated CDCL presets so conflict-scheduled reductions prune idle clauses without disturbing traversal.
 internal const val ANNOTATION_MAX_LEARNED_CLAUSES: Int = CLAUSAL_MAX_LEARNED_CLAUSES
 
-// Single-core mixed satisfaction default pool sizes for Boolean classes: pure clausal uses one heuristic and
-// one CDCL arm; pseudo-Boolean keeps its four distinct roles (local search, PB cutting planes, LP refutation,
-// and pure CDCL) without spending budget on redundant rank-fill arms.
+// Single-core mixed default pool sizes: pure clausal satisfaction uses one heuristic and one CDCL arm;
+// pseudo-Boolean satisfaction keeps its four distinct roles without rank-fill arms; clausal optimization
+// keeps core-guided, CDCL learning, Boolean local search, and ALNS without rank-fill duplicates; linear
+// MIP optimization keeps LP branch-and-bound, one CDCL arm, two local-search heuristics, and ALNS without a
+// redundant second non-LP CDCL arm.
 internal const val CLAUSAL_CSP_DEFAULT_ARMS: Int = 2
 internal const val PB_CSP_DEFAULT_ARMS: Int = 4
+internal const val CLAUSAL_COP_DEFAULT_ARMS: Int = 4
+internal const val LINEAR_MIP_COP_DEFAULT_ARMS: Int = 5
+
+// Whole-run minimum schedule shares for primary proof arms on curated single-core mixed optimization models:
+// core-guided search on clausal optimization and LP branch-and-bound on linear MIPs, each retaining a 50%
+// proof floor before and after incumbent discovery while leaving 50% for incumbent search and improvement.
+internal const val MAXSAT_CORE_SHARE: Double = 0.5
+internal const val LINEAR_MIP_LP_SHARE: Double = 0.5
 
 // WCNF Boolean-cost sweep: models above this Boolean count skip the sweep and use ordinary local search.
 internal const val WCNF_SWEEP_MAX_BOOLS: Int = 1_000_000

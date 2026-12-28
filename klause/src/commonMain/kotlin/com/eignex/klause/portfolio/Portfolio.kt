@@ -157,6 +157,17 @@ class Portfolio(
     internal var nodeBudget: NodeBudget? = null
     internal var executionScope: ExecutionScope? = null
     internal var reserveBeforeIncumbentOnly: Boolean = false
+    internal var preIncumbentShares: DoubleArray = DoubleArray(0)
+        set(value) {
+            require(value.isEmpty() || value.size == workers.size) {
+                "preIncumbentShares must give every arm a share"
+            }
+            require(value.all { it >= 0.0 }) { "preIncumbentShares must be nonnegative" }
+            val combined = if (minShares.isEmpty()) value.sum()
+            else workers.indices.sumOf { minShares[it] + value.getOrElse(it) { 0.0 } }
+            require(combined <= 1.0) { "combined shares must be shares of one run" }
+            field = value.copyOf()
+        }
     internal var disjointBooleanProof: Boolean = false
     internal var disjointBooleanProbe: Boolean = false
     internal var automaticBooleanProof: Boolean = false
@@ -816,7 +827,13 @@ class Portfolio(
                     staleCredits[arm] = 0.0
                     return
                 }
-                if (work <= 0L || (handle as? ReseedGuard)?.canReseed == false || reseedStaleThreshold <= 0) return
+                // Rebuilding an LP-active handle discards its persistent basis, cut pool, effort ladder, and
+                // node-query funding, forcing duplicate root LP and primal-pump work.
+                if (work <= 0L || (handle as? ReseedGuard)?.canReseed == false ||
+                    handle.stats.lp.solves.sum > 0.0 || reseedStaleThreshold <= 0
+                ) {
+                    return
+                }
                 staleCredits[arm] += if (!claim.whole &&
                     (worker.family == ArmFamily.Backtrack || claim.turnCapped)
                 ) {
@@ -1200,6 +1217,7 @@ class Portfolio(
                     probeWork = minOf(baseSliceWork, probeSliceWork),
                 ),
                 runTimeSource, lanes, workScheduled, diagnostics, profile, phaseRetention, minShares,
+                preIncumbentShares = preIncumbentShares,
                 reserveBeforeIncumbentOnly = reserveBeforeIncumbentOnly,
                 reserveByNodeBudget = reserveByNodeBudget,
                 initialProbeWeights = initialProbeWeights,

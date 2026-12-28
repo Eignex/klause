@@ -429,7 +429,7 @@ class PortfolioBuilderTest {
 
         workers.useAll {
             assertEquals(
-                listOf("bt/satOptimized", "bt/lp-default", "bt/conflictDriven"),
+                listOf("bt/lp-default", "bt/satOptimized", "bt/conflictDriven"),
                 workers.filter { it.label.startsWith("bt/") }.map { it.label },
             )
             assertEquals(2, workers.count { it.family == ArmFamily.LocalSearch })

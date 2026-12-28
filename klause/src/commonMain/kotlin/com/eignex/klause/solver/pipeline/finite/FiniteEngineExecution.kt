@@ -26,16 +26,20 @@ import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.weighted.WeightedClauseRelaxation
 import com.eignex.klause.portfolio.ArmFault
+import com.eignex.klause.portfolio.ArmNeed
 import com.eignex.klause.portfolio.AttributedImprovement
 import com.eignex.klause.portfolio.BacktrackCatalog
+import com.eignex.klause.portfolio.CLAUSAL_COP_DEFAULT_ARMS
 import com.eignex.klause.portfolio.CLAUSAL_CSP_DEFAULT_ARMS
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.FiniteObjectiveBound
 import com.eignex.klause.portfolio.Kind
+import com.eignex.klause.portfolio.LINEAR_MIP_COP_DEFAULT_ARMS
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PB_CSP_DEFAULT_ARMS
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioScenario
+import com.eignex.klause.portfolio.ProblemFacts
 import com.eignex.klause.portfolio.ResumableBlockSearch
 import com.eignex.klause.portfolio.capLp
 import com.eignex.klause.portfolio.editing
@@ -693,20 +697,52 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
     if (!request.optimize && (request.allSolutions || (request.solutionCap ?: 1L) > 1L)) {
         return PreparedPortfolioExecution.Enumerate(plan.scenario)
     }
-    val profile = problemProfileOf(request.problem, request.optimize)
+    val weighted = request.preparedPlan.weightedClauses
+    val hardProfile = problemProfileOf(request.problem, request.optimize)
+    val profile = if (request.problem.numFactors == 0 && (weighted?.numSoftClauses ?: 0) > 0) {
+        hardProfile.copy(problemClass = ProblemClass.Sat)
+    } else hardProfile
+    val initialScenario = plan.scenario.copy(
+        numericalLp = request.lpSolveContext.numericalDeductions,
+        optimalityGap = request.optimalityGap,
+    )
+    val weightedScenario = weightedCoreDefaultScenario(
+        initialScenario, request.problem, request.objective, request.executionOptions, request.cancellation,
+    )
+    if (weightedScenario !== initialScenario) {
+        request.onPortfolioEvent?.invoke("portfolio", SearchEvent.WorkerAdmission("core-guided/weighted-default",
+            admitted = true, requirements = "bounded early trial with historical-reason refinement",
+            declines = emptyList(), selected = true))
+    }
     val baseScenario = clausalDefaultScenario(
-        plan.scenario.copy(numericalLp = request.lpSolveContext.numericalDeductions,
-            optimalityGap = request.optimalityGap),
+        weightedScenario,
         profile,
         request.defaultArms,
         explicitArms = request.executionOptions.explicitArms,
     )
-    val scenario = weightedCoreDefaultScenario(baseScenario, request.problem, request.objective,
-        request.executionOptions, request.cancellation)
-    if (scenario !== baseScenario) {
-        request.onPortfolioEvent?.invoke("portfolio", SearchEvent.WorkerAdmission("core-guided/weighted-default",
-            admitted = true, requirements = "bounded early trial with historical-reason refinement",
-            declines = emptyList(), selected = true))
+    val scenario = if (request.optimize && baseScenario.cores == 1 && baseScenario.engine == EngineMix.MIXED &&
+        !request.executionOptions.explicitArms && request.defaultArms == autoArms(1) &&
+        baseScenario.arms == request.defaultArms && baseScenario.btPool == null && baseScenario.lsPool == null &&
+        baseScenario.btEdit == null && baseScenario.annotationArm == null
+    ) {
+        val facts = when {
+            request.scorer != null -> ProblemFacts.ofScored(
+                request.problem, profile, baseScenario.lpCeiling, lpTuning = request.executionOptions.tuning.lp,
+            )
+            weighted == null -> ProblemFacts.of(
+                request.problem, profile, baseScenario.lpCeiling, request.objective,
+                lpTuning = request.executionOptions.tuning.lp,
+            )
+            else -> ProblemFacts.ofWeightedClauses(
+                request.problem, profile, baseScenario.lpCeiling, weighted.numSoftClauses > 0, null,
+                lpTuning = request.executionOptions.tuning.lp,
+            )
+        }
+        defaultOptimizationScenario(
+            baseScenario, profile, facts, request.defaultArms, explicitArms = request.executionOptions.explicitArms,
+        )
+    } else {
+        baseScenario
     }
     val executor = FinitePipeline.portfolioExecutor(
         request.problem,
@@ -813,6 +849,28 @@ internal fun clausalDefaultScenario(
     val arms = when (profile.problemClass) {
         ProblemClass.Sat -> CLAUSAL_CSP_DEFAULT_ARMS
         ProblemClass.PseudoBoolean -> PB_CSP_DEFAULT_ARMS
+        else -> return scenario
+    }
+    return scenario.copy(arms = arms)
+}
+
+internal fun defaultOptimizationScenario(
+    scenario: PortfolioScenario,
+    profile: ProblemProfile,
+    facts: ProblemFacts,
+    defaultArms: Int,
+    explicitArms: Boolean,
+): PortfolioScenario {
+    if (explicitArms || defaultArms != autoArms(1) || scenario.arms != defaultArms) return scenario
+    if (scenario.cores != 1 || scenario.kind != Kind.COP || scenario.engine != EngineMix.MIXED) return scenario
+    if (scenario.btPool != null || scenario.lsPool != null ||
+        scenario.btEdit != null || scenario.annotationArm != null
+    ) {
+        return scenario
+    }
+    val arms = when {
+        profile.problemClass == ProblemClass.Sat && facts.offers(ArmNeed.BooleanObjective) -> CLAUSAL_COP_DEFAULT_ARMS
+        facts.isLinearMip -> LINEAR_MIP_COP_DEFAULT_ARMS
         else -> return scenario
     }
     return scenario.copy(arms = arms)
