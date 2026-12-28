@@ -1,12 +1,5 @@
 package com.eignex.klause.localsearch
 
-// The assignment is already committed. Fuse payload updates with the exact degree to avoid discarded deltas.
-internal interface DegreeUpdatingInvariant : Invariant {
-    fun applyBoolFlipDegree(state: LocalSearchState, factorId: Int, boolVar: Int): Int
-
-    fun applyIntSetDegree(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int
-}
-
 // An invariant whose compressed violation degree carries a continuous fractional tie-breaker above the soft cap.
 // Allows primitive repair scoring to grade both degree and fractional deltas directly without apply-and-revert probes.
 internal interface RefinedViolationInvariant : Invariant {
