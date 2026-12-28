@@ -51,6 +51,20 @@ internal class PresolveScan(private val parent: ExecutionControl) :
         return (counter != null && counter.spent() >= end) || physical?.exhausted == true
     }
 
+    // Stops the scan when the quota cannot cover [work].
+    fun fitsOrStop(work: Long): Boolean {
+        if (fitsPresolveWork(work)) return true
+        stopped = true
+        return false
+    }
+
+    // False when the quota cannot cover [work], or the scan stops after charging it.
+    fun spend(work: Long): Boolean {
+        if (!fitsOrStop(work)) return false
+        charge(work)
+        return !poll()
+    }
+
     override fun close() {
         if (polling == null) isCancelled() else poll()
     }
