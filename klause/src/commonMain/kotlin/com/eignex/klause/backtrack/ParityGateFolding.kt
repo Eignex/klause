@@ -312,7 +312,7 @@ internal class ParityGateFolder(
         val occStart = litOccStart[u shl 1]
         val occEnd = litOccStart[(u shl 1) + 2]
         for (oi in occStart until occEnd) {
-            if (!budget.visit(1)) return false
+            if ((oi and 3) == 0 && !budget.visit(1)) return false
             val cid = litOcc[oi]
             val cStart = buffer.offsets[cid]
             val cEnd = buffer.offsets[cid + 1]
@@ -390,7 +390,7 @@ internal class ParityGateFolder(
         val stamp = nextStamp(initialClauseCount)
         collectPairClauses(lo, litOccStart, litOcc, stamp, touched)
         collectPairClauses(hi, litOccStart, litOcc, stamp, touched)
-        if (touched.size < 2) return null
+        if (touched.size < 3) return null
 
         if (!remTable.reset(touched.size, budget)) return null
         val remBuf = IntArray(maxWidth)
@@ -398,7 +398,7 @@ internal class ParityGateFolder(
         var anyPosBits = 0
         var minEntryLen = Int.MAX_VALUE
         for (i in 0 until touched.size) {
-            if (!budget.visit(1)) return null
+            if ((i and 3) == 0 && !budget.visit(1)) return null
             val cid = touched[i]
             val start = buffer.offsets[cid]
             val end = buffer.offsets[cid + 1]
@@ -1056,7 +1056,7 @@ internal class ParityGateFolder(
             }
             val target = maxOf(16, parityHighestPowerOfTwo(maxOf(16, expectedEntries * 2)) * 2)
             if (target > tableCapacity) {
-                if (!budget.visit(target)) return false
+                if (!budget.visit((target + 3) ushr 2)) return false
                 tableCapacity = target
                 slotToId = IntArray(target) { -1 }
             }
