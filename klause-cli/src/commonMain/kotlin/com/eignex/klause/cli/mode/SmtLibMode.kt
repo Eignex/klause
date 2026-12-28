@@ -535,7 +535,9 @@ private class SmtPrescanState {
         private val INCREMENTAL_COMMANDS = setOf("push", "pop", "reset", "reset-assertions")
         private val PURE_LINEAR_LOGICS = setOf(
             "ALL", "QF_LRA", "QF_LIA", "QF_LIRA", "QF_IDL", "QF_RDL",
+            "QF_NIA", "QF_NIRA",
             "QF_BV", "QF_BVLIA", "QF_BVLRA", "QF_BVLIRA", "QF_BVIDL", "QF_BVRDL",
+            "QF_BVNIA", "QF_BVNIRA",
         )
         private val LAZY_THEORY_LOGICS = setOf(
             "QF_UF", "QF_DT", "QF_UFDT", "QF_DTLIA", "QF_DTLRA", "QF_DTLIRA", "QF_DTIDL", "QF_DTRDL",
@@ -543,6 +545,13 @@ private class SmtPrescanState {
             "QF_AX", "QF_ADT", "QF_AUFDT", "QF_ALIA", "QF_ALRA", "QF_ALIRA",
             "QF_AUFLIA", "QF_AUFLRA", "QF_AUFLIRA", "QF_AUFDTLIA", "QF_AUFDTLRA", "QF_AUFDTLIRA",
             "QF_UFLIA", "QF_UFLRA", "QF_UFLIRA", "QF_UFIDL", "QF_UFRDL",
+            "QF_ANIA", "QF_ANRA", "QF_ANIRA",
+            "QF_DTNIA", "QF_DTNRA", "QF_DTNIRA",
+            "QF_ADTNIA", "QF_ADTNRA", "QF_ADTNIRA",
+            "QF_UFNIA", "QF_UFNRA", "QF_UFNIRA",
+            "QF_AUFNIA", "QF_AUFNRA", "QF_AUFNIRA",
+            "QF_UFDTNIA", "QF_UFDTNRA", "QF_UFDTNIRA",
+            "QF_AUFDTNIA", "QF_AUFDTNRA", "QF_AUFDTNIRA",
             "QF_ABV", "QF_UFBV", "QF_AUFBV",
             "QF_BVDT", "QF_DTBV", "QF_ABVDT", "QF_ADTBV",
             "QF_UFBVDT", "QF_UFDTBV", "QF_AUFBVDT", "QF_AUFDTBV",
@@ -555,6 +564,12 @@ private class SmtPrescanState {
             "QF_UFDTBVLIA", "QF_UFDTBVLRA", "QF_UFDTBVLIRA",
             "QF_AUFBVDTLIA", "QF_AUFBVDTLRA", "QF_AUFBVDTLIRA",
             "QF_AUFDTBVLIA", "QF_AUFDTBVLRA", "QF_AUFDTBVLIRA",
+            "QF_ABVNIA", "QF_ABVNIRA",
+            "QF_UFBVNIA", "QF_UFBVNIRA",
+            "QF_AUFBVNIA", "QF_AUFBVNIRA",
+            "QF_BVDTNIA", "QF_DTBVNIA", "QF_BVDTNIRA", "QF_DTBVNIRA",
+            "QF_UFBVDTNIA", "QF_UFDTBVNIA", "QF_UFBVDTNIRA", "QF_UFDTBVNIRA",
+            "QF_AUFBVDTNIA", "QF_AUFDTBVNIA", "QF_AUFBVDTNIRA", "QF_AUFDTBVNIRA",
         )
         private val INCREMENTAL_SUPPORTED_LOGICS = PURE_LINEAR_LOGICS + LAZY_THEORY_LOGICS
         private val START_MODE_ENDING_COMMANDS = setOf(

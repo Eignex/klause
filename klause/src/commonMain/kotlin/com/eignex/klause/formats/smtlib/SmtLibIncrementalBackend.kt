@@ -33,8 +33,8 @@ internal data class IncrementalCheckOutcome(
 
 /**
  * Thin S-expression adapter driving a persistent [SmtTermSession] for supported ground SMT-LIB
- * fragments (EUF, linear integer/real/mixed arithmetic, fixed-width bitvectors, extensional arrays,
- * and algebraic datatypes).
+ * fragments (EUF, exact linear and nonlinear integer/real arithmetic, fixed-width bitvectors,
+ * extensional arrays, and algebraic datatypes).
  *
  * Any command or term outside the live ground fragment disables the incremental backend for the
  * enclosing scope so [SmtLibSession] transparently falls back to its snapshot solver.
@@ -45,6 +45,11 @@ internal class SmtLibIncrementalBackend(
     private val termSession = SmtTermSession(cancellation)
     private var activeQueryStop: ExecutionControl = ExecutionControl.Never
     private val bitVectors = SmtIncrementalBitVectors(
+        termSession = termSession,
+        poll = { pollLowering(activeQueryStop) },
+        bail = ::bail,
+    )
+    private val arithmetic = SmtIncrementalArithmetic(
         termSession = termSession,
         poll = { pollLowering(activeQueryStop) },
         bail = ::bail,
@@ -106,8 +111,15 @@ internal class SmtLibIncrementalBackend(
         class FinishAdd(val arity: Int, val expectedSort: SmtTermSort?) : LowerWork
         class FinishNeg(val expectedSort: SmtTermSort?) : LowerWork
         class FinishSub(val arity: Int, val expectedSort: SmtTermSort?) : LowerWork
-        class FinishMul(val factor: BigFraction, val isReal: Boolean) : LowerWork
-        class FinishDiv(val reciprocal: BigFraction) : LowerWork
+        class FinishMul(val arity: Int, val expectedSort: SmtTermSort?) : LowerWork
+        class FinishDiv(val arity: Int) : LowerWork
+        class FinishIntDiv(val arity: Int, val expectedSort: SmtTermSort?) : LowerWork
+        class FinishIntMod(val expectedSort: SmtTermSort?) : LowerWork
+        class FinishAbs(val expectedSort: SmtTermSort?) : LowerWork
+        class FinishToInt(val expectedSort: SmtTermSort?) : LowerWork
+        data object FinishIsInt : LowerWork
+        class FinishDivisible(val divisorText: String) : LowerWork
+        class FinishPower(val operator: String, val expectedSort: SmtTermSort?) : LowerWork
         data object FinishToReal : LowerWork
         class FinishCompare(val head: String, val arity: Int) : LowerWork
         class EvalSelectIndex(val indexExpr: SExpr) : LowerWork
@@ -130,13 +142,6 @@ internal class SmtLibIncrementalBackend(
     private sealed interface RootAssertWork {
         class Visit(val expr: SExpr) : RootAssertWork
         class PopLocals(val names: List<String>) : RootAssertWork
-    }
-
-    private sealed interface ConstWork {
-        class Visit(val expr: SExpr) : ConstWork
-        data object Neg : ConstWork
-        data object Div : ConstWork
-        data object ToReal : ConstWork
     }
 
     private sealed interface ConvertWork {
@@ -192,6 +197,7 @@ internal class SmtLibIncrementalBackend(
         if (count <= 0) return
         if (isActive()) {
             termSession.push(count)
+            arithmetic.onPush(count)
             repeat(count) { frames.add(Frame()) }
         }
         logicalDepth += count
@@ -220,6 +226,7 @@ internal class SmtLibIncrementalBackend(
 
     private fun popFrame() {
         val popped = frames.removeAt(frames.lastIndex)
+        arithmetic.onPop(1)
         if (popped.datatypeNames.isNotEmpty()) {
             datatypes.removeDeclared(popped.datatypeNames)
         }
@@ -237,6 +244,7 @@ internal class SmtLibIncrementalBackend(
     fun onReset() {
         termSession.reset()
         bitVectors.reset()
+        arithmetic.reset()
         datatypes = SmtDatatypes(cancellation)
         termSortToSmtSort.clear()
         frames.clear()
@@ -724,6 +732,7 @@ internal class SmtLibIncrementalBackend(
                             } else {
                                 val (cl, cr) = alignArithmeticPair(left, right)
                                 termSession.assertFormula(termSession.eq(cl, cr))
+                                arithmetic.recordRootEquality(cl, cr)
                             }
                         }
 
@@ -882,44 +891,52 @@ internal class SmtLibIncrementalBackend(
 
                 "*" -> {
                     if (rawArgs.size < 2) bail()
-                    var isReal = targetSort == SmtTermSort.Real
-                    var constFactor = BigFraction.ONE
-                    var nonConstExpr: SExpr? = null
-                    for (raw in rawArgs) {
-                        val constant = tryEvalConstantRational(raw, queryStop)
-                        if (constant != null) {
-                            if (constant.second) isReal = true
-                            constFactor *= constant.first
-                        } else {
-                            if (nonConstExpr != null) bail()
-                            nonConstExpr = raw
-                        }
-                    }
-                    if (nonConstExpr == null) {
-                        val value = if (isReal) {
-                            termSession.realConst(constFactor)
-                        } else {
-                            if (!constFactor.isInteger) bail()
-                            termSession.intConst(constFactor.num)
-                        }
-                        results.addLast(value)
-                    } else {
-                        work.addLast(LowerWork.FinishMul(constFactor, isReal))
-                        work.addLast(LowerWork.Eval(nonConstExpr, null))
-                    }
+                    work.addLast(LowerWork.FinishMul(rawArgs.size, targetSort))
+                    for (i in rawArgs.indices.reversed()) work.addLast(LowerWork.Eval(rawArgs[i], targetSort))
                 }
 
                 "/" -> {
                     if (rawArgs.size < 2) bail()
-                    var divisor = BigFraction.ONE
-                    for (i in 1 until rawArgs.size) {
-                        val c = tryEvalConstantRational(rawArgs[i], queryStop) ?: bail()
-                        if (c.first == BigFraction.ZERO) bail()
-                        divisor *= c.first
-                    }
-                    val reciprocal = BigFraction.of(divisor.den, divisor.num)
-                    work.addLast(LowerWork.FinishDiv(reciprocal))
+                    work.addLast(LowerWork.FinishDiv(rawArgs.size))
+                    for (i in rawArgs.indices.reversed()) work.addLast(LowerWork.Eval(rawArgs[i], SmtTermSort.Real))
+                }
+
+                "div" -> {
+                    if (rawArgs.size < 2) bail()
+                    work.addLast(LowerWork.FinishIntDiv(rawArgs.size, targetSort))
+                    for (i in rawArgs.indices.reversed()) work.addLast(LowerWork.Eval(rawArgs[i], SmtTermSort.Int))
+                }
+
+                "mod" -> {
+                    if (rawArgs.size != 2) bail()
+                    work.addLast(LowerWork.FinishIntMod(targetSort))
+                    work.addLast(LowerWork.Eval(rawArgs[1], SmtTermSort.Int))
+                    work.addLast(LowerWork.Eval(rawArgs[0], SmtTermSort.Int))
+                }
+
+                "abs" -> {
+                    if (rawArgs.size != 1) bail()
+                    work.addLast(LowerWork.FinishAbs(targetSort))
+                    work.addLast(LowerWork.Eval(rawArgs[0], null))
+                }
+
+                "to_int" -> {
+                    if (rawArgs.size != 1) bail()
+                    work.addLast(LowerWork.FinishToInt(targetSort))
                     work.addLast(LowerWork.Eval(rawArgs[0], SmtTermSort.Real))
+                }
+
+                "is_int" -> {
+                    if (rawArgs.size != 1) bail()
+                    work.addLast(LowerWork.FinishIsInt)
+                    work.addLast(LowerWork.Eval(rawArgs[0], SmtTermSort.Real))
+                }
+
+                "^", "**" -> {
+                    if (rawArgs.size != 2) bail()
+                    work.addLast(LowerWork.FinishPower(head, targetSort))
+                    work.addLast(LowerWork.Eval(rawArgs[1], SmtTermSort.Int))
+                    work.addLast(LowerWork.Eval(rawArgs[0], null))
                 }
 
                 "to_real" -> {
@@ -1025,6 +1042,13 @@ internal class SmtLibIncrementalBackend(
                                     if (items.size != 2) bail()
                                     work.addLast(LowerWork.FinishTester(ctorName))
                                     work.addLast(LowerWork.Eval(items[1], null))
+                                } else if (headTag == "_" && headExpr.items.size == 3 &&
+                                    (headExpr.items[1] as? SExpr.Atom)?.text?.let(::smtSessionSymbol) == "divisible"
+                                ) {
+                                    val divisorText = (headExpr.items[2] as? SExpr.Atom)?.text ?: bail()
+                                    if (items.size != 2) bail()
+                                    work.addLast(LowerWork.FinishDivisible(divisorText))
+                                    work.addLast(LowerWork.Eval(items[1], SmtTermSort.Int))
                                 } else if (headTag == "_" && headExpr.items.size >= 3) {
                                     val opName =
                                         (headExpr.items[1] as? SExpr.Atom)?.text?.let(::smtSessionSymbol) ?: bail()
@@ -1053,6 +1077,15 @@ internal class SmtLibIncrementalBackend(
                                             (inner.items[2] as? SExpr.Atom)?.text?.let(::smtSessionSymbol) ?: bail()
                                         work.addLast(LowerWork.FinishTester(ctorName))
                                         work.addLast(LowerWork.Eval(items[1], null))
+                                    } else if (inner is SExpr.SList &&
+                                        (inner.items.firstOrNull() as? SExpr.Atom)?.text == "_" &&
+                                        inner.items.size == 3 &&
+                                        (inner.items[1] as? SExpr.Atom)?.text?.let(::smtSessionSymbol) == "divisible"
+                                    ) {
+                                        if (targetSort != SmtTermSort.Bool || items.size != 2) bail()
+                                        val divisorText = (inner.items[2] as? SExpr.Atom)?.text ?: bail()
+                                        work.addLast(LowerWork.FinishDivisible(divisorText))
+                                        work.addLast(LowerWork.Eval(items[1], SmtTermSort.Int))
                                     } else if (inner is SExpr.SList &&
                                         (inner.items.firstOrNull() as? SExpr.Atom)?.text == "_" &&
                                         inner.items.size >= 3
@@ -1341,24 +1374,44 @@ internal class SmtLibIncrementalBackend(
                 }
 
                 is LowerWork.FinishMul -> {
-                    val target = results.removeLast()
-                    val isReal = step.isReal || target.sort == SmtTermSort.Real
-                    if (target.sort != SmtTermSort.Int && target.sort != SmtTermSort.Real) bail()
-                    val result = if (isReal) {
-                        val realTarget = if (target.sort == SmtTermSort.Int) termSession.toReal(target) else target
-                        termSession.mul(step.factor, realTarget)
-                    } else {
-                        if (!step.factor.isInteger) bail()
-                        termSession.mul(step.factor.num, target)
-                    }
-                    results.addLast(result)
+                    val args = popArgs(step.arity)
+                    results.addLast(coerceIfNeeded(arithmetic.multiply(args, step.expectedSort), step.expectedSort))
                 }
 
                 is LowerWork.FinishDiv -> {
-                    val numerator = results.removeLast()
-                    val realNum = if (numerator.sort == SmtTermSort.Int) termSession.toReal(numerator) else numerator
-                    if (realNum.sort != SmtTermSort.Real) bail()
-                    results.addLast(termSession.mul(step.reciprocal, realNum))
+                    results.addLast(arithmetic.divideReal(popArgs(step.arity)))
+                }
+
+                is LowerWork.FinishIntDiv -> {
+                    results.addLast(coerceIfNeeded(arithmetic.intDiv(popArgs(step.arity)), step.expectedSort))
+                }
+
+                is LowerWork.FinishIntMod -> {
+                    results.addLast(coerceIfNeeded(arithmetic.intMod(popArgs(2)), step.expectedSort))
+                }
+
+                is LowerWork.FinishAbs -> {
+                    val args = popArgs(1)
+                    results.addLast(coerceIfNeeded(arithmetic.abs(args, step.expectedSort), step.expectedSort))
+                }
+
+                is LowerWork.FinishToInt -> {
+                    results.addLast(coerceIfNeeded(arithmetic.toInt(popArgs(1)), step.expectedSort))
+                }
+
+                LowerWork.FinishIsInt -> {
+                    results.addLast(arithmetic.isInt(popArgs(1)))
+                }
+
+                is LowerWork.FinishDivisible -> {
+                    results.addLast(arithmetic.divisible(step.divisorText, popArgs(1)))
+                }
+
+                is LowerWork.FinishPower -> {
+                    val args = popArgs(2)
+                    results.addLast(
+                        coerceIfNeeded(arithmetic.power(step.operator, args, step.expectedSort), step.expectedSort),
+                    )
                 }
 
                 LowerWork.FinishToReal -> {
@@ -1420,71 +1473,6 @@ internal class SmtLibIncrementalBackend(
             }
         }
         return results.removeLast()
-    }
-
-    private fun tryEvalConstantRational(
-        root: SExpr,
-        queryStop: ExecutionControl,
-    ): Pair<BigFraction, Boolean>? {
-        if (root is SExpr.Atom) {
-            return when {
-                isSmtNumeral(root.text) -> BigFraction.of(parseBigInt(root.text), BIG_ONE) to false
-                isDecimal(root.text) -> parseDecimalFraction(root.text) to true
-                else -> null
-            }
-        }
-        val work = ArrayDeque<ConstWork>()
-        val values = ArrayDeque<Pair<BigFraction, Boolean>>()
-        work.addLast(ConstWork.Visit(root))
-        while (work.isNotEmpty()) {
-            pollLowering(queryStop)
-            when (val step = work.removeLast()) {
-                is ConstWork.Visit -> when (val expr = step.expr) {
-                    is SExpr.Atom -> when {
-                        isSmtNumeral(expr.text) ->
-                            values.addLast(BigFraction.of(parseBigInt(expr.text), BIG_ONE) to false)
-                        isDecimal(expr.text) -> values.addLast(parseDecimalFraction(expr.text) to true)
-                        else -> return null
-                    }
-                    is SExpr.SList -> {
-                        val head = (expr.items.firstOrNull() as? SExpr.Atom)?.text?.let(::smtSessionSymbol)
-                            ?: return null
-                        when {
-                            head == "-" && expr.items.size == 2 -> {
-                                work.addLast(ConstWork.Neg)
-                                work.addLast(ConstWork.Visit(expr.items[1]))
-                            }
-                            head == "/" && expr.items.size == 3 -> {
-                                work.addLast(ConstWork.Div)
-                                work.addLast(ConstWork.Visit(expr.items[2]))
-                                work.addLast(ConstWork.Visit(expr.items[1]))
-                            }
-                            head == "to_real" && expr.items.size == 2 -> {
-                                work.addLast(ConstWork.ToReal)
-                                work.addLast(ConstWork.Visit(expr.items[1]))
-                            }
-                            else -> return null
-                        }
-                    }
-                }
-                ConstWork.Neg -> {
-                    val inner = values.removeLast()
-                    values.addLast(inner.first.negated() to inner.second)
-                }
-                ConstWork.Div -> {
-                    val den = values.removeLast()
-                    val num = values.removeLast()
-                    if (den.first == BigFraction.ZERO) return null
-                    val inv = BigFraction.of(den.first.den, den.first.num)
-                    values.addLast((num.first * inv) to true)
-                }
-                ConstWork.ToReal -> {
-                    val inner = values.removeLast()
-                    values.addLast(inner.first to true)
-                }
-            }
-        }
-        return values.removeLast()
     }
 
     private fun coerceIfNeeded(term: SmtTerm, expectedSort: SmtTermSort?): SmtTerm =
@@ -1751,6 +1739,7 @@ internal class SmtLibIncrementalBackend(
             if (entries.isEmpty()) continue
             captured[key] = SmtValue.Function(listOf(argSort), entries, entries.last().second)
         }
+        arithmetic.recordOperationInterpretations(termModel, captured, valueOfTerm)
 
         return SessionModelParts(declarations, captured, freeSorts, modelDatatypes)
     }
@@ -1965,6 +1954,49 @@ internal class SmtLibIncrementalBackend(
             "QF_UFLIRA",
             "QF_UFIDL",
             "QF_UFRDL",
+            "QF_NIA",
+            "QF_NIRA",
+            "QF_ANIA",
+            "QF_ANRA",
+            "QF_ANIRA",
+            "QF_DTNIA",
+            "QF_DTNRA",
+            "QF_DTNIRA",
+            "QF_ADTNIA",
+            "QF_ADTNRA",
+            "QF_ADTNIRA",
+            "QF_UFNIA",
+            "QF_UFNRA",
+            "QF_UFNIRA",
+            "QF_AUFNIA",
+            "QF_AUFNRA",
+            "QF_AUFNIRA",
+            "QF_UFDTNIA",
+            "QF_UFDTNRA",
+            "QF_UFDTNIRA",
+            "QF_AUFDTNIA",
+            "QF_AUFDTNRA",
+            "QF_AUFDTNIRA",
+            "QF_BVNIA",
+            "QF_BVNIRA",
+            "QF_ABVNIA",
+            "QF_ABVNIRA",
+            "QF_UFBVNIA",
+            "QF_UFBVNIRA",
+            "QF_AUFBVNIA",
+            "QF_AUFBVNIRA",
+            "QF_BVDTNIA",
+            "QF_DTBVNIA",
+            "QF_BVDTNIRA",
+            "QF_DTBVNIRA",
+            "QF_UFBVDTNIA",
+            "QF_UFDTBVNIA",
+            "QF_UFBVDTNIRA",
+            "QF_UFDTBVNIRA",
+            "QF_AUFBVDTNIA",
+            "QF_AUFDTBVNIA",
+            "QF_AUFBVDTNIRA",
+            "QF_AUFDTBVNIRA",
         )
     }
 }

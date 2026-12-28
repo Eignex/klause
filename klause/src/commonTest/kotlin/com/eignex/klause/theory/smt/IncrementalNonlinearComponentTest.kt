@@ -1,0 +1,114 @@
+package com.eignex.klause.theory.smt
+
+import com.eignex.klause.util.Cancellation
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.times
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+class IncrementalNonlinearComponentTest {
+    @Test
+    fun `integer squares and bilinear products find exact witnesses and refute prime factorizations`() {
+        SmtTermSession().use { s ->
+            val x = s.declareConst("x", SmtTermSort.Int)
+            val y = s.declareConst("y", SmtTermSort.Int)
+            val xy = s.mulNonlinear(x, y)
+            val x2 = s.mulNonlinear(x, x)
+
+            s.push(1)
+            s.assertFormula(s.ge(x, s.intConst(2L)))
+            s.assertFormula(s.ge(y, s.intConst(2L)))
+            s.assertFormula(s.eq(xy, s.intConst(15L)))
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(s.checkSat())
+            val vx = sat.model.intValue(x)
+            val vy = sat.model.intValue(y)
+            assertEquals(bigIntOf(15L), sat.model.intValue(xy))
+            assertTrue(vx >= bigIntOf(2L) && vy >= bigIntOf(2L))
+            assertEquals(bigIntOf(15L), vx * vy)
+            s.pop(1)
+
+            s.push(1)
+            s.assertFormula(s.ge(x, s.intConst(2L)))
+            s.assertFormula(s.ge(y, s.intConst(2L)))
+            s.assertFormula(s.eq(xy, s.intConst(7L)))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(s.checkSat())
+            s.pop(1)
+
+            s.push(1)
+            s.assertFormula(s.eq(x2, s.intConst(2L)))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(s.checkSat())
+            s.pop(1)
+
+            s.push(1)
+            s.assertFormula(s.eq(x2, s.intConst(9L)))
+            s.assertFormula(s.lt(x, s.intConst(0L)))
+            val negSquare = assertIs<SmtTermCheckResult.Satisfiable>(s.checkSat())
+            assertEquals(bigIntOf(-3L), negSquare.model.intValue(x))
+            assertEquals(bigIntOf(9L), negSquare.model.intValue(x2))
+            s.pop(1)
+        }
+    }
+
+    @Test
+    fun `shifted affine products reuse shared product variables and preserve unsat cores`() {
+        SmtTermSession().use { s ->
+            val x = s.declareConst("x", SmtTermSort.Int)
+            val y = s.declareConst("y", SmtTermSort.Int)
+            val xy = s.mulNonlinear(x, y)
+            val shifted = s.mulNonlinear(s.add(listOf(x, s.intConst(1L))), s.add(listOf(y, s.intConst(2L))))
+            val expected = s.add(listOf(xy, s.mul(bigIntOf(2L), x), y, s.intConst(2L)))
+
+            s.assertFormula(s.ge(x, s.intConst(1L)), name = "x_pos")
+            s.assertFormula(s.distinct(listOf(shifted, expected)), name = "algebra_conflict")
+            val unsat = assertIs<SmtTermCheckResult.Unsatisfiable>(s.checkSat())
+            assertEquals(listOf("algebra_conflict"), unsat.unsatCore)
+        }
+    }
+
+    @Test
+    fun `real products handle zero sign tangents and rational witnesses`() {
+        SmtTermSession().use { s ->
+            val a = s.declareConst("a", SmtTermSort.Real)
+            val b = s.declareConst("b", SmtTermSort.Real)
+            val prod = s.mulNonlinear(a, b)
+            val half = BigFraction.of(1L, 2L)
+
+            s.push(1)
+            s.assertFormula(s.eq(a, s.realConst(half)))
+            s.assertFormula(s.eq(prod, s.realConst(BigFraction.of(3L, 4L))))
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(s.checkSat())
+            assertEquals(half, sat.model.realValue(a))
+            assertEquals(BigFraction.of(3L, 2L), sat.model.realValue(b))
+            assertEquals(BigFraction.of(3L, 4L), sat.model.realValue(prod))
+            s.pop(1)
+
+            s.push(1)
+            s.assertFormula(s.gt(a, s.realConst(0L)))
+            s.assertFormula(s.lt(b, s.realConst(0L)))
+            s.assertFormula(s.ge(prod, s.realConst(0L)))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(s.checkSat())
+            s.pop(1)
+        }
+    }
+
+    @Test
+    fun `real irrational square respects logical work limit without spinning`() {
+        SmtTermSession().use { s ->
+            val x = s.declareConst("x", SmtTermSort.Real)
+            val x2 = s.mulNonlinear(x, x)
+            s.assertFormula(s.eq(x2, s.realConst(2L)))
+            s.assertFormula(s.ge(x, s.realConst(0L)))
+
+            var work = 0L
+            val stop = ExecutionControl(Cancellation { work >= 2_000L }, WorkMeter { work += it })
+            val verdict = s.checkSat(queryCancellation = stop, maxDecisions = 64L)
+            assertIs<SmtTermCheckResult.Unknown>(verdict)
+        }
+    }
+}

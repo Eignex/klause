@@ -91,6 +91,7 @@ class SmtTermSession(
     private lateinit var arrays: ArrayTheoryComponent
     private lateinit var datatypes: DatatypeTheoryComponent
     private lateinit var boolDomain: BoolDomainComponent
+    private lateinit var nonlinear: IncrementalNonlinearComponent
     private lateinit var atoms: SearchAtomRegistry
     private lateinit var branching: HeuristicBooleanBranching
     private lateinit var search: SearchSession
@@ -163,6 +164,7 @@ class SmtTermSession(
         sharer = EqualitySharingComponent(cc, lira)
         bvDomain = BitVectorDomainComponent(cc, ::syncAllocatedBools)
         boolDomain = BoolDomainComponent(cc)
+        nonlinear = IncrementalNonlinearComponent(lira, ::syncAllocatedBools)
 
         sortIds.clear()
         idToSort.clear()
@@ -190,7 +192,7 @@ class SmtTermSession(
 
         atoms = SearchAtomRegistry(0)
         branching = HeuristicBooleanBranching(atoms = atoms, prioritizeSourceBools = false)
-        search = SearchComponentSet(listOf(cc, lira, sharer, bvDomain, arrays, datatypes, boolDomain))
+        search = SearchComponentSet(listOf(cc, lira, sharer, bvDomain, arrays, datatypes, boolDomain, nonlinear))
             .session(cancellation = combinedControl, atoms = atoms)
         when (search.initialize()) {
             ComponentResult.Consistent -> Unit
@@ -469,6 +471,55 @@ class SmtTermSession(
         checkOpen()
         require(formula.sort == SmtTermSort.Bool) { "assertPermanent expects Bool, got ${formula.sort}" }
         addPermanentClause(intArrayOf(termBoolLit[formula.id]))
+    }
+
+    internal fun constantRationalOrNull(term: SmtTerm): BigFraction? {
+        checkOpen()
+        val affine = termAffine.getOrNull(term.id) ?: return null
+        return if (affine.terms.isEmpty()) affine.constant else null
+    }
+
+    internal fun mulNonlinear(lhs: SmtTerm, rhs: SmtTerm): SmtTerm {
+        checkOpen()
+        require(lhs.sort == rhs.sort && (lhs.sort == SmtTermSort.Int || lhs.sort == SmtTermSort.Real)) {
+            "mulNonlinear expects matching Int or Real terms"
+        }
+        val isReal = lhs.sort == SmtTermSort.Real
+        val affA = requireNotNull(termAffine[lhs.id])
+        val affB = requireNotNull(termAffine[rhs.id])
+        if (affA.terms.isEmpty()) return linearTerm(lhs.sort, affB.scale(affA.constant))
+        if (affB.terms.isEmpty()) return linearTerm(lhs.sort, affA.scale(affB.constant))
+        val canExpand = affA.terms.size.toLong() * affB.terms.size.toLong() <=
+            SmtTuning.MAX_AFFINE_PRODUCT_EXPANSION_TERMS.toLong() &&
+            (!isReal || (affA.terms.keys.all { it.isReal } && affB.terms.keys.all { it.isReal }))
+        if (canExpand) {
+            val merged = LinkedHashMap<VarKey, BigFraction>()
+            fun addTerm(key: VarKey, coeff: BigFraction) {
+                if (coeff == BigFraction.ZERO) return
+                val sum = (merged[key] ?: BigFraction.ZERO) + coeff
+                if (sum == BigFraction.ZERO) merged.remove(key) else merged[key] = sum
+            }
+            for ((ka, ca) in affA.terms) {
+                for ((kb, cb) in affB.terms) {
+                    val prodVar = nonlinear.registerProduct(ka.varId, kb.varId, isReal)
+                    addTerm(VarKey(prodVar, isReal), ca * cb)
+                }
+            }
+            if (affA.constant != BigFraction.ZERO) {
+                for ((kb, cb) in affB.terms) addTerm(kb, affA.constant * cb)
+            }
+            if (affB.constant != BigFraction.ZERO) {
+                for ((ka, ca) in affA.terms) addTerm(ka, affB.constant * ca)
+            }
+            return linearTerm(lhs.sort, AffineForm(merged, affA.constant * affB.constant, isReal))
+        }
+        val varA = materializeAffineVar(affA, isReal)
+        val varB = materializeAffineVar(affB, isReal)
+        val prodVar = nonlinear.registerProduct(varA, varB, isReal)
+        return linearTerm(
+            lhs.sort,
+            if (isReal) AffineForm.singleReal(prodVar) else AffineForm.singleInt(prodVar),
+        )
     }
 
     // Emits root-level bitwise equality directly without an auxiliary conjunction gate so
@@ -1021,6 +1072,16 @@ class SmtTermSession(
                     return SmtTermCheckResult.Unknown(indeterminateReason(nodeBudget, workLimit))
                 }
             }
+            when (nonlinear.flushPendingClauses(search)) {
+                ComponentResult.Consistent -> Unit
+                is ComponentResult.Conflict -> {
+                    rootUnsat = true
+                    return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
+                }
+                ComponentResult.Indeterminate -> {
+                    return SmtTermCheckResult.Unknown(indeterminateReason(nodeBudget, workLimit))
+                }
+            }
             if (rootUnsat) {
                 return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
             }
@@ -1090,7 +1151,9 @@ class SmtTermSession(
             )
             return when (result) {
                 is AssumptionSearchResult.Satisfied -> {
-                    if (pendingBoolCcNodes.size > 0 || pendingBvCcNodes.size > 0 || bvDomain.hasPendingClauses()) {
+                    if (pendingBoolCcNodes.size > 0 || pendingBvCcNodes.size > 0 ||
+                        bvDomain.hasPendingClauses() || nonlinear.hasPendingClauses()
+                    ) {
                         SmtTermCheckResult.Unknown(indeterminateReason(nodeBudget, workLimit))
                     } else {
                         val model = capturedModel ?: error("model observer did not capture satisfying leaf")

@@ -76,6 +76,18 @@ class SmtLibModeRoutingTest {
             (check-sat)
             """,
             """
+            (set-logic QF_NIA)
+            (declare-const x Int)
+            (assert (= (* x x) 4))
+            (check-sat)
+            """,
+            """
+            (set-logic QF_NRA)
+            (declare-const x Real)
+            (assert (= (* x x) 2.0))
+            (check-sat)
+            """,
+            """
             (set-option :produce-unsat-cores true)
             (set-option :produce-unsat-cores false)
             (set-option :reproducible-resource-limit 10)
@@ -143,6 +155,34 @@ class SmtLibModeRoutingTest {
             (declare-datatype Box ((box (v (_ BitVec 4)))))
             (declare-const b Box)
             (assert (= (v b) #x5))
+            (check-sat)
+            """,
+            """
+            (set-logic QF_UFDTNIA)
+            (declare-datatype Box ((box (v Int))))
+            (declare-const b Box)
+            (assert (= (* (v b) (v b)) 9))
+            (check-sat)
+            """,
+            """
+            (set-logic QF_AUFNIA)
+            (declare-const a (Array Int Int))
+            (declare-const x Int)
+            (assert (= (select a x) (* x x)))
+            (check-sat)
+            """,
+            """
+            (set-logic QF_UFNIA)
+            (declare-fun f (Int) Int)
+            (declare-const x Int)
+            (assert (= (f (* x x)) 1))
+            (check-sat)
+            """,
+            """
+            (set-logic QF_ANIA)
+            (declare-const a (Array Int Int))
+            (declare-const x Int)
+            (assert (= (select a 0) (* x x)))
             (check-sat)
             """,
         )
