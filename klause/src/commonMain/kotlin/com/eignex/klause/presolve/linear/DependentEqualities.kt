@@ -32,6 +32,17 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.saturatedMul
 import com.eignex.util.numbers.times
 
+internal val LinearRow.isUnconditionalEquality: Boolean
+    get() = relation == LinearOp.EQ && activator == LinearRow.ALWAYS && !strict
+
+// Whether term `ref` is an integer column within 0..1. An equality over such columns whose coefficients all equal its
+// bound is a partition, which search needs even when other rows imply it.
+internal fun MatrixColumns.isIntWithinUnit(ref: Int): Boolean {
+    if (!Term.isInt(ref)) return false
+    val v = Term.intVar(ref)
+    return isIntClosed(v) && intLower(v) >= 0L && intUpper(v) <= 1L
+}
+
 // Exact sparse elimination over unconditional equalities directly on PresolveMatrix. Tagged coordinates keep
 // integer and real namespaces disjoint. Only a whole single-equality slot can be tombstoned; implied rows from
 // non-linear factors remain premises. Binary partition equations retain finite search structure.
@@ -61,10 +72,7 @@ internal object DependentEqualities {
                     }
                 } else {
                     val factor = matrix.factorOrNull(slot) ?: continue
-                    if (factor.impliedLinearRows.any {
-                            it.relation == LinearOp.EQ && it.activator == LinearRow.ALWAYS && !it.strict
-                        }
-                    ) {
+                    if (factor.impliedLinearRows.any { it.isUnconditionalEquality }) {
                         anyNewEq = true
                         break
                     }
@@ -107,8 +115,21 @@ internal object DependentEqualities {
                 if (slot >= 0) exactDrops.add(slot)
                 return null
             }
-            val droppable = slot >= 0 && !isBinaryPartition(terms, bound, matrix.columns)
-            appendRow(terms, bound, if (droppable) slot else -1, columns, references, droppableSlotOf, rows, rhs)
+            val isPartition = terms.all { (ref, coeff) -> coeff == bound && matrix.columns.isIntWithinUnit(ref) }
+            val indexed = sortedRowColumns(terms, columnOf = { ref ->
+                val existing = columns.getOrDefault(ref, -1)
+                if (existing >= 0) {
+                    existing
+                } else {
+                    val next = references.size
+                    references.add(ref)
+                    columns.put(ref, next)
+                    next
+                }
+            })
+            droppableSlotOf.add(if (isPartition) -1 else slot)
+            rows.add(SparseIntRow(indexed, Array(indexed.size) { terms.getValue(references[indexed[it]]) }))
+            rhs.add(bound)
             return null
         }
 
@@ -133,9 +154,7 @@ internal object DependentEqualities {
                 val factor = matrix.factorOrNull(slot) ?: continue
                 for (declared in factor.impliedLinearRows) {
                     if (scan.poll()) return MatrixPassResult.INTERRUPTED
-                    if (declared.relation != LinearOp.EQ || declared.activator != LinearRow.ALWAYS || declared.strict) {
-                        continue
-                    }
+                    if (!declared.isUnconditionalEquality) continue
                     if (relaxed && (matrix.columns.semantics.relaxesRows(0) || !isIntegral(declared))) continue
                     val extracted = exactLinearRow(declared, rowReadWork, scan)
                     if (scan.stopped || scan.poll()) return MatrixPassResult.INTERRUPTED
@@ -195,44 +214,6 @@ internal object DependentEqualities {
 
     private fun isIntegral(row: LinearRow): Boolean =
         row.constants is IntegralConstants && (0 until row.size).none { Term.isReal(row.ref(it)) }
-
-    private fun appendRow(
-        terms: Map<Int, BigInt>,
-        bound: BigInt,
-        droppableSlot: Int,
-        columns: MutableIntIntMap,
-        references: IntArrayList,
-        droppableSlotOf: IntArrayList,
-        rows: ArrayList<SparseIntRow>,
-        rhs: ArrayList<BigInt>,
-    ) {
-        val indexed = sortedRowColumns(terms, columnOf = { ref ->
-            val existing = columns.getOrDefault(ref, -1)
-            if (existing >= 0) {
-                existing
-            } else {
-                val next = references.size
-                references.add(ref)
-                columns.put(ref, next)
-                next
-            }
-        })
-        droppableSlotOf.add(droppableSlot)
-        rows.add(SparseIntRow(indexed, Array(indexed.size) { terms.getValue(references[indexed[it]]) }))
-        rhs.add(bound)
-    }
-
-    private fun isBinaryPartition(terms: Map<Int, BigInt>, bound: BigInt, columns: MatrixColumns): Boolean {
-        if (bound.isZero()) return false
-        for ((ref, coefficient) in terms) {
-            if (!Term.isInt(ref) || coefficient != bound) return false
-            val v = Term.intVar(ref)
-            if (!columns.isIntClosed(v) || columns.intLower(v) < 0L || columns.intUpper(v) > 1L) {
-                return false
-            }
-        }
-        return true
-    }
 
     private fun exactMatrixRow(
         row: MatrixRow,
