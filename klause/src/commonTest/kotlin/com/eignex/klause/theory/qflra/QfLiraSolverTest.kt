@@ -113,7 +113,7 @@ class QfLiraSolverTest {
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
             assertIs<ComponentCheck.Feasible>(component.check(session))
-            val witness = assertNotNull(session.model().valueOf(component.realAssignmentKey))
+            val witness = assertNotNull(session.model().valueOf(component.assignmentKey))
             assertEquals(BigFraction.ONE, witness.reals.single())
         }
     }
@@ -140,14 +140,14 @@ class QfLiraSolverTest {
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
             assertIs<ComponentCheck.Feasible>(component.check(session))
-            val witness = assertNotNull(session.model().valueOf(component.realAssignmentKey))
+            val witness = assertNotNull(session.model().valueOf(component.assignmentKey))
             assertTrue(witness.reals.single() > BigFraction.ZERO)
 
             session.popTo(1)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, false))))
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, false))))
             assertIs<ComponentCheck.Feasible>(component.check(session))
-            val negativeWitness = assertNotNull(session.model().valueOf(component.realAssignmentKey))
+            val negativeWitness = assertNotNull(session.model().valueOf(component.assignmentKey))
             assertTrue(negativeWitness.reals.single() < BigFraction.ZERO)
         }
     }
@@ -697,7 +697,7 @@ class QfLiraSolverTest {
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
 
             val result = assertIs<SearchResult.Satisfied>(session.solve(1))
-            val witness = assertNotNull(result.model.valueOf(component.realAssignmentKey))
+            val witness = assertNotNull(result.model.valueOf(component.assignmentKey))
             assertEquals(listOf(BigFraction.ZERO, BigFraction.ZERO), witness.reals)
             assertEquals(false, witness.bools[0])
         }
@@ -811,7 +811,7 @@ class QfLiraSolverTest {
 
             val witness = assertIs<ComponentCheck.Feasible>(session.check())
             assertEquals(ComponentCheck.Feasible, witness)
-            val assignment = assertNotNull(session.model().valueOf(component.realAssignmentKey))
+            val assignment = assertNotNull(session.model().valueOf(component.assignmentKey))
             assertTrue(assignment.reals[0] >= BigFraction.ofLong(2))
             assertTrue(assignment.reals[0] <= BigFraction.ofLong(5))
         }
@@ -843,7 +843,7 @@ class QfLiraSolverTest {
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(3, true))))
 
             assertIs<ComponentCheck.Feasible>(session.check())
-            val assignment = assertNotNull(session.model().valueOf(component.realAssignmentKey))
+            val assignment = assertNotNull(session.model().valueOf(component.assignmentKey))
             assertTrue(assignment.reals[0] >= BigFraction.ofLong(3))
         }
     }
@@ -905,7 +905,7 @@ class QfLiraSolverTest {
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
 
             assertIs<ComponentCheck.Feasible>(session.check())
-            val assignment = assertNotNull(session.model().valueOf(component.realAssignmentKey))
+            val assignment = assertNotNull(session.model().valueOf(component.assignmentKey))
             assertTrue(assignment.reals[0] >= BigFraction.ofLong(2))
 
             session.popTo(0)
@@ -942,7 +942,7 @@ class QfLiraSolverTest {
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(4, true))))
 
             assertIs<ComponentCheck.Feasible>(session.check())
-            val assignment = assertNotNull(session.model().valueOf(component.realAssignmentKey))
+            val assignment = assertNotNull(session.model().valueOf(component.assignmentKey))
             assertTrue(assignment.reals[0] >= BigFraction.ofLong(3))
         }
     }

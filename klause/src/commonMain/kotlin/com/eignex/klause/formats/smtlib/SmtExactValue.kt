@@ -119,7 +119,6 @@ fun OpenTheoryAssignment.smtRealValue(id: Int, cancellation: ExecutionControl = 
     cancellation.smtValueCheckpoint()
     return when (this) {
         is OpenTheoryAssignment.Sampled -> sample.smtRealValue(id, cancellation)
-        is OpenTheoryAssignment.Difference -> sample.smtRealValue(id, cancellation)
         is OpenTheoryAssignment.Rebuilt -> base.smtRealValue(id, cancellation)
         else -> symbolicRealValue(id)?.let { smtSymbolicTerm(it, cancellation) }
             ?: algebraicRealValue(id)?.let { smtAlgebraicTerm(it, cancellation) } ?: smtRealTerm(realValue(id))
@@ -137,7 +136,6 @@ internal fun OpenTheoryAssignment.smtExactRealValue(id: Int, cancellation: Execu
     cancellation.smtValueCheckpoint()
     return when (this) {
         is OpenTheoryAssignment.Sampled -> sample.smtExactRealValue(id, cancellation)
-        is OpenTheoryAssignment.Difference -> sample.smtExactRealValue(id, cancellation)
         is OpenTheoryAssignment.Rebuilt -> base.smtExactRealValue(id, cancellation)
         else -> symbolicRealValue(id)
             ?: algebraicRealValue(id)?.let { ExactRealValue(ExactRealExpression.Algebraic(it)) }

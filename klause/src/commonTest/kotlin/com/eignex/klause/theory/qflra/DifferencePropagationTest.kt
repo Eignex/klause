@@ -78,7 +78,7 @@ class DifferencePropagationTest {
 
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
             assertIs<ComponentCheck.Feasible>(component.check(session))
-            val witness = assertNotNull(session.model().valueOf(component.realAssignmentKey))
+            val witness = assertNotNull(session.model().valueOf(component.assignmentKey))
             assertTrue(witness.reals[0] > witness.reals[1])
         }
     }
@@ -165,7 +165,7 @@ class DifferencePropagationTest {
 
             val result = assertIs<SearchResult.Satisfied>(session.solve(1))
 
-            val witness = assertNotNull(result.model.valueOf(component.realAssignmentKey))
+            val witness = assertNotNull(result.model.valueOf(component.assignmentKey))
             assertTrue(witness.reals[0] != witness.reals[1])
             assertTrue(witness.reals[0] >= BigFraction.ZERO && witness.reals[0] <= BigFraction.ofLong(5L))
             assertTrue(witness.reals[1] >= BigFraction.ZERO && witness.reals[1] <= BigFraction.ofLong(5L))
@@ -219,7 +219,7 @@ class DifferencePropagationTest {
 
             val sat = assertIs<SearchResult.Satisfied>(session.solve(1))
 
-            val witness = assertNotNull(sat.model.valueOf(component.realAssignmentKey))
+            val witness = assertNotNull(sat.model.valueOf(component.assignmentKey))
             val diff = witness.reals[0] - witness.reals[1]
             assertTrue(diff > bound)
             assertTrue(diff < next)
@@ -342,7 +342,7 @@ class DifferencePropagationTest {
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
 
             assertIs<ComponentCheck.Feasible>(component.check(session))
-            val witness = assertNotNull(session.model().valueOf(component.realAssignmentKey))
+            val witness = assertNotNull(session.model().valueOf(component.assignmentKey))
             assertTrue(witness.reals[0] != witness.reals[1])
             assertTrue(witness.reals[0] - witness.reals[1] <= BigFraction.ofLong(2L))
 

@@ -715,7 +715,7 @@ class LinearSourceExecutionTest {
             exactReals = listOf(exact),
         )
         val rebuilt = OpenTheoryAssignment.Rebuilt(
-            OpenTheoryAssignment.Difference(sample),
+            OpenTheoryAssignment.Sampled(sample),
             booleanArrayOf(),
             arrayOf(bigIntOf(3)),
         )
