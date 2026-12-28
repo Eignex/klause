@@ -2,6 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.orFailureOf
 import com.eignex.klause.util.suppressSafely
 
 @Suppress("TooGenericExceptionCaught") // Retire every owner while preserving primary and cleanup failures.
@@ -240,22 +241,15 @@ internal class LpSolveSession(
     fun releaseSolvers() {
         val pending = activeSolve
         activeSolve = null
-        var failure: Throwable? = null
-        try {
+        var failure = runCatching {
             if (pending?.isAdvancing != true) pending?.close()
-        } catch (cleanup: Throwable) {
-            failure = cleanup
-        }
+        }.exceptionOrNull()
         val previous = solver
         solver = null
         val proofs = certification
         certification = LpCertificationSession(context, pricing)
         for (owner in listOfNotNull(previous, proofs)) {
-            try {
-                owner.close()
-            } catch (cleanup: Throwable) {
-                if (failure == null) failure = cleanup else failure.suppressSafely(cleanup)
-            }
+            failure = failure.orFailureOf { owner.close() }
         }
         failure?.let { throw it }
     }

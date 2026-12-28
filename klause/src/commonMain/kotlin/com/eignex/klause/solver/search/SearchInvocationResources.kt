@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.search
 
-import com.eignex.klause.util.suppressSafely
+import com.eignex.klause.util.orFailureOf
 
 internal class SearchInvocationResources : AutoCloseable {
     private val resources = ArrayList<AutoCloseable>()
@@ -18,19 +18,14 @@ internal class SearchInvocationResources : AutoCloseable {
 
     override fun close() = closeAfter(null)
 
-    @Suppress("TooGenericExceptionCaught") // Every owner must release even when an earlier cleanup fails.
+    // Every owner must release even when an earlier cleanup fails.
     fun closeAfter(primary: Throwable?) {
         if (closed) return
         closed = true
         var failure = primary
         while (resources.isNotEmpty()) {
             val resource = resources.removeAt(resources.lastIndex)
-            try {
-                resource.close()
-            } catch (cleanup: Throwable) {
-                val previous = failure
-                if (previous == null) failure = cleanup else previous.suppressSafely(cleanup)
-            }
+            failure = failure.orFailureOf { resource.close() }
         }
         if (primary == null) failure?.let { throw it }
     }

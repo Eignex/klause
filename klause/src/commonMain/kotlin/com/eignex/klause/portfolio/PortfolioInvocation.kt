@@ -99,32 +99,23 @@ internal class PortfolioInvocation(
         for (slot in resources.slots) {
             val factory = this.factories[slot.index % this.factories.size]
             val descriptor = factory.descriptor
-            val worker = if (resources.lanes == 1 && descriptor != null) {
-                // Sequential solves defer engine construction until the scheduler actually claims the seat,
-                // avoiding cold compilation and setup work for arms that fast winners never reach.
-                PortfolioWorker.lazy(descriptor) {
-                    val construction = TimeSource.Monotonic.markNow()
-                    val built = factory.materialize(preparedPlan, slot)
-                    built.constructionNanos = construction.elapsedNow().inWholeNanoseconds
-                    built.createdNanos = started.elapsedNow().inWholeNanoseconds
-                    require(built.sourceBinding?.preparedPlan === preparedPlan) {
-                        "source portfolio requires a complete worker binding"
-                    }
-                    built
-                }.also { lazyWorker ->
-                    factory.bind(lazyWorker, preparedPlan)
-                }
-            } else {
+            fun materialized(): PortfolioWorker {
                 val construction = TimeSource.Monotonic.markNow()
-                factory.materialize(preparedPlan, slot).also {
+                return factory.materialize(preparedPlan, slot).also {
                     it.constructionNanos = construction.elapsedNow().inWholeNanoseconds
                     it.createdNanos = started.elapsedNow().inWholeNanoseconds
                 }
             }
-            workers += worker
-            require(worker.sourceBinding?.preparedPlan === preparedPlan) {
-                "source portfolio requires a complete worker binding"
+            val worker = if (resources.lanes == 1 && descriptor != null) {
+                // Sequential solves defer engine construction until the scheduler actually claims the seat,
+                // avoiding cold compilation and setup work for arms that fast winners never reach.
+                PortfolioWorker.lazy(descriptor) { materialized().also(::requireBound) }
+                    .also { factory.bind(it, preparedPlan) }
+            } else {
+                materialized()
             }
+            workers += worker
+            requireBound(worker)
         }
         val selected = policy(workers.toList())
         Portfolio.thompson(
@@ -177,6 +168,16 @@ internal class PortfolioInvocation(
             it.family == ArmFamily.Backtrack && !it.improvementOnly && !it.auxiliaryProof && it.permitsSourceProofs
         }
 
+    private fun requireBound(worker: PortfolioWorker) =
+        require(worker.sourceBinding?.preparedPlan === preparedPlan) {
+            "source portfolio requires a complete worker binding"
+        }
+
+    private fun stopWith(cancellation: ExecutionControl): ExecutionControl {
+        check(!closed) { "portfolio invocation is closed" }
+        return controls.cancellation.includingStop(cancellation)
+    }
+
     private fun withPreparationStats(stats: SolveStats): SolveStats {
         if (preparationStages.isEmpty()) return stats
         val stages = stats.smt.completeSearchStages.orEmpty().toMutableMap()
@@ -184,21 +185,16 @@ internal class PortfolioInvocation(
         return stats.copy(smt = stats.smt.copy(completeSearchStages = stages))
     }
 
-    override fun solve(cancellation: ExecutionControl): SolveResult {
-        check(!closed) { "portfolio invocation is closed" }
-        return withPreparationStats(portfolio.solve(controls.cancellation.includingStop( cancellation)))
-    }
+    override fun solve(cancellation: ExecutionControl): SolveResult =
+        withPreparationStats(portfolio.solve(stopWith(cancellation)))
 
     override fun minimize(
         cancellation: ExecutionControl,
         onImprovement: ((AttributedImprovement) -> Unit)?,
     ): MinimizeResult {
-        check(!closed) { "portfolio invocation is closed" }
         val incumbents = optimizationIncumbents
-        val result = if (incumbents == null) portfolio.minimize(controls.cancellation
-            .includingStop( cancellation), onImprovement)
-        else portfolio.minimize(controls.cancellation.includingStop( cancellation), onImprovement, incumbents)
-        return withPreparationStats(result)
+            ?: return withPreparationStats(portfolio.minimize(stopWith(cancellation), onImprovement))
+        return minimize(cancellation, onImprovement, incumbents)
     }
 
     fun <V> minimize(
@@ -207,13 +203,9 @@ internal class PortfolioInvocation(
         incumbents: PortfolioIncumbents<V>,
         terminalCheck: PortfolioTerminalCheck? = null,
         onAccepted: ((AcceptedPortfolioIncumbent<V>) -> Unit)? = null,
-    ): MinimizeResult {
-        check(!closed) { "portfolio invocation is closed" }
-        val result = portfolio.minimize(controls.cancellation.includingStop( cancellation), onImprovement,
-            incumbents, terminalCheck,
-            onAccepted)
-        return withPreparationStats(result)
-    }
+    ): MinimizeResult = withPreparationStats(
+        portfolio.minimize(stopWith(cancellation), onImprovement, incumbents, terminalCheck, onAccepted),
+    )
 
     private fun withPreparationStats(result: SolveResult): SolveResult =
         if (preparationStages.isEmpty()) result else result.withStats(withPreparationStats(result.stats))
@@ -222,8 +214,7 @@ internal class PortfolioInvocation(
         if (preparationStages.isEmpty()) result else result.withStats(withPreparationStats(result.stats))
 
     internal fun openSolve(cancellation: ExecutionControl): PortfolioSolveHandle {
-        check(!closed) { "portfolio invocation is closed" }
-        val inner = portfolio.openSolve(controls.cancellation.includingStop(cancellation))
+        val inner = portfolio.openSolve(stopWith(cancellation))
         return object : PortfolioSolveHandle {
             override val isDone: Boolean get() = inner.isDone
             override val stats: SolveStats get() = withPreparationStats(inner.stats)
@@ -239,8 +230,7 @@ internal class PortfolioInvocation(
         cancellation: ExecutionControl,
         onImprovement: ((AttributedImprovement) -> Unit)? = null,
     ): PortfolioMinimizeHandle {
-        check(!closed) { "portfolio invocation is closed" }
-        val stop = controls.cancellation.includingStop(cancellation)
+        val stop = stopWith(cancellation)
         val incumbents = optimizationIncumbents
         val inner = if (incumbents == null) portfolio.openMinimize(stop, onImprovement)
         else portfolio.openMinimize(stop, onImprovement, incumbents)
@@ -262,7 +252,6 @@ internal class PortfolioInvocation(
     }
 
     internal fun openResumableBlockSearch(cancellation: ExecutionControl): ResumableBlockSearch {
-        check(!closed) { "portfolio invocation is closed" }
         val label = if (workers.size == 1) workers[0].label else "portfolio"
         val handle = openMinimize(cancellation)
         return ResumableBlockSearch(

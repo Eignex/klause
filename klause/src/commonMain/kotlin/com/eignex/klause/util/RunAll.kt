@@ -52,3 +52,13 @@ internal fun Throwable.suppressSafely(secondary: Throwable) {
 }
 
 internal fun runAll(vararg actions: () -> Unit) = actions.asList().runAll { it() }
+
+// Runs `cleanup` and returns the failure to report: this one, or else that of `cleanup`.
+@Suppress("TooGenericExceptionCaught")
+internal inline fun Throwable?.orFailureOf(cleanup: () -> Unit): Throwable? = try {
+    cleanup()
+    this
+} catch (caught: Throwable) {
+    this?.suppressSafely(caught)
+    this ?: caught
+}
