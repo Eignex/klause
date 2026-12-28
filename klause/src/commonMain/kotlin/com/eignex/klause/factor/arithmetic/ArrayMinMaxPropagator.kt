@@ -5,6 +5,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
+import com.eignex.klause.propagation.boundLiteral
+import com.eignex.klause.propagation.boundReason
 import com.eignex.util.collections.IntArrayList
 
 internal class ArrayMinMaxPropagator(
@@ -44,7 +46,7 @@ internal class ArrayMinMaxPropagator(
                 }
             }
             if (loBound > state.intDomains[result].min) {
-                val termLower = singleBound(state, loVar, upper = false)
+                val termLower = state.boundReason(loVar, upper = false)
                 if (!state.tightenIntMin(result, loBound, termLower)) {
                     return fail(state, termLower, result, upper = true)
                 }
@@ -55,7 +57,7 @@ internal class ArrayMinMaxPropagator(
             for (i in xs) {
                 if (rMax >= state.intDomains[i].max) continue
                 if (!resultUpperComputed) {
-                    resultUpper = singleBound(state, result, upper = true)
+                    resultUpper = state.boundReason(result, upper = true)
                     resultUpperComputed = true
                 }
                 if (!state.tightenIntMax(i, rMax, resultUpper)) return fail(state, resultUpper, i, upper = false)
@@ -79,7 +81,7 @@ internal class ArrayMinMaxPropagator(
                 }
             }
             if (hiBound < state.intDomains[result].max) {
-                val termUpper = singleBound(state, hiVar, upper = true)
+                val termUpper = state.boundReason(hiVar, upper = true)
                 if (!state.tightenIntMax(result, hiBound, termUpper)) {
                     return fail(state, termUpper, result, upper = false)
                 }
@@ -90,7 +92,7 @@ internal class ArrayMinMaxPropagator(
             for (i in xs) {
                 if (rMin <= state.intDomains[i].min) continue
                 if (!resultLowerComputed) {
-                    resultLower = singleBound(state, result, upper = false)
+                    resultLower = state.boundReason(result, upper = false)
                     resultLowerComputed = true
                 }
                 if (!state.tightenIntMin(i, rMin, resultLower)) return fail(state, resultLower, i, upper = true)
@@ -100,7 +102,7 @@ internal class ArrayMinMaxPropagator(
     }
 
     private fun fail(state: PropagationState, premises: IntArray?, crossed: Int, upper: Boolean): Boolean {
-        val extra = singleBound(state, crossed, upper)
+        val extra = state.boundReason(crossed, upper)
         state.propagatorFailures[this] = when {
             premises == null -> extra
             extra == null -> premises
@@ -109,23 +111,11 @@ internal class ArrayMinMaxPropagator(
         return false
     }
 
-    private fun singleBound(state: PropagationState, v: Int, upper: Boolean): IntArray? {
-        val d = state.intDomains[v]
-        val root = state.rootDomains[v]
-        return when {
-            upper && d.max < root.max -> intArrayOf(Lit.make(state.atomVarLe(v, d.max), false))
-            !upper && d.min > root.min -> intArrayOf(Lit.make(state.atomVarGe(v, d.min), false))
-            else -> null
-        }
-    }
-
     private fun bounds(state: PropagationState, vars: IntArray, upper: Boolean): IntArray? {
         val out = IntArrayList()
         for (v in vars) {
-            val d = state.intDomains[v]
-            val root = state.rootDomains[v]
-            if (upper && d.max < root.max) out.add(Lit.make(state.atomVarLe(v, d.max), false))
-            if (!upper && d.min > root.min) out.add(Lit.make(state.atomVarGe(v, d.min), false))
+            val literal = state.boundLiteral(v, upper)
+            if (literal != Lit.NONE) out.add(literal)
         }
         return if (out.size == 0) null else out.toIntArray()
     }
