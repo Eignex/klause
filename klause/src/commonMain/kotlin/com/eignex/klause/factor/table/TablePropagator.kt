@@ -609,7 +609,7 @@ internal class TablePropagator(
         }
         if (!anyValid) return false
         if (allIndices(arity) { fullySupported[it] }) return true
-        val coarse by lazy(LazyThreadSafetyMode.NONE) { collectHoleAndBoundAntecedents(state, xs) }
+        val coarse = lazy(LazyThreadSafetyMode.NONE) { collectHoleAndBoundAntecedents(state, xs) }
         val wordCounts = scratch.wordCounts
         val removeBuf = scratch.removeBuf
         for (col in 0 until arity) {
@@ -636,46 +636,22 @@ internal class TablePropagator(
             }
             val minSup = domLo[col] + firstSet
             val maxSup = domLo[col] + lastSet
-            var cachedAnt: IntArray? = UNSET_REASON
-            if (!tightenToSupport(
-                    state,
-                    col,
-                    minSup,
-                    maxSup,
-                    intervalReason = {
-                        if (cachedAnt === UNSET_REASON) cachedAnt = columnReason(state, col) { coarse }
-                        cachedAnt
-                    },
-                ) { coarse }
-            ) {
-                return false
-            }
-            val d = state.intDomains[xs[col]]
             val colLo = domLo[col]
             val colHi = domHi[col]
-            removeBuf.clear()
-            d.values.forEachValue { value ->
-                state.checkFiniteWork()
-                if (value in colLo..colHi) {
-                    val off = (value - colLo).toInt()
-                    if (((bits[off ushr 6] ushr (off and 63)) and 1L) == 0L) removeBuf.add(value)
-                } else {
-                    removeBuf.add(value)
+            val narrowed = narrowColumn(state, col, minSup, maxSup, coarse) {
+                removeBuf.clear()
+                state.intDomains[xs[col]].values.forEachValue { value ->
+                    state.checkFiniteWork()
+                    if (value in colLo..colHi) {
+                        val off = (value - colLo).toInt()
+                        if (((bits[off ushr 6] ushr (off and 63)) and 1L) == 0L) removeBuf.add(value)
+                    } else {
+                        removeBuf.add(value)
+                    }
                 }
+                removeBuf
             }
-            if (!removeBuf.isEmpty()) {
-                val removed = removeBuf.toLongArray()
-                val excluded = excludeUnsupported(
-                    state,
-                    col,
-                    removed,
-                    intervalReason = {
-                        if (cachedAnt === UNSET_REASON) cachedAnt = columnReason(state, col) { coarse }
-                        cachedAnt
-                    },
-                ) { coarse }
-                if (!excluded) return false
-            }
+            if (!narrowed) return false
         }
         return true
     }
@@ -714,24 +690,6 @@ internal class TablePropagator(
         s.numValid = numValid
         if (!delta) s.rebuildLive()
         return numValid > 0
-    }
-
-    private inline fun tightenToSupport(
-        state: PropagationState,
-        col: Int,
-        minSup: Long,
-        maxSup: Long,
-        intervalReason: () -> IntArray?,
-        coarse: () -> IntArray?,
-    ): Boolean {
-        val v = xs[col]
-        if (minSup > state.intDomains[v].min &&
-            !state.tightenIntMin(v, minSup, deductionReason(state, col, LOWER, minSup, intervalReason, coarse))
-        ) {
-            return false
-        }
-        return maxSup >= state.intDomains[v].max ||
-            state.tightenIntMax(v, maxSup, deductionReason(state, col, UPPER, maxSup, intervalReason, coarse))
     }
 
     // Keeps wide supports compact: ground tables hash points, interval tables record clipped intervals without
@@ -835,97 +793,74 @@ internal class TablePropagator(
             }
         }
         if (!anyValid) return false
-        val coarse by lazy(LazyThreadSafetyMode.NONE) { collectHoleAndBoundAntecedents(state, xs) }
+        val coarse = lazy(LazyThreadSafetyMode.NONE) { collectHoleAndBoundAntecedents(state, xs) }
         for (col in 0 until arity) {
             state.checkFiniteWork()
             if (supports.fullySupported[col]) continue
-            var cachedAnt: IntArray? = UNSET_REASON
             // A valid row leaves every column at least one supported value.
-            if (!tightenToSupport(
-                    state,
-                    col,
-                    supports.minSup[col],
-                    supports.maxSup[col],
-                    intervalReason = {
-                        if (cachedAnt === UNSET_REASON) cachedAnt = columnReason(state, col) { coarse }
-                        cachedAnt
-                    },
-                ) { coarse }
-            ) {
-                return false
+            val narrowed = narrowColumn(state, col, supports.minSup[col], supports.maxSup[col], coarse) {
+                // Skipping a column too large to walk is sound: removal runs once it narrows, and leaves are
+                // singletons.
+                state.intDomains[xs[col]].spanOrNull(DEFAULT_DOMAIN_WALK_CAP)
+                    ?.let { supports.collectUnsupported(state, col, it) }
             }
-            // Skipping a column too large to walk is sound: removal runs once it narrows, and leaves are singletons.
-            val walkable = state.intDomains[xs[col]].spanOrNull(DEFAULT_DOMAIN_WALK_CAP) ?: continue
-            val toRemove = supports.collectUnsupported(state, col, walkable)
-            if (!toRemove.isEmpty()) {
-                val excluded = excludeUnsupported(
-                    state,
-                    col,
-                    toRemove.toLongArray(),
-                    intervalReason = {
-                        if (cachedAnt === UNSET_REASON) cachedAnt = columnReason(state, col) { coarse }
-                        cachedAnt
-                    },
-                ) { coarse }
-                if (!excluded) return false
-            }
+            if (!narrowed) return false
         }
         return true
     }
 
-    private inline fun excludeUnsupported(
+    // Tightens a column to its support, then removes what `unsupported` finds in the tightened domain.
+    private inline fun narrowColumn(
         state: PropagationState,
         col: Int,
-        values: LongArray,
-        crossinline intervalReason: () -> IntArray?,
-        crossinline coarse: () -> IntArray?,
+        minSup: Long,
+        maxSup: Long,
+        coarse: Lazy<IntArray?>,
+        unsupported: () -> LongArrayList?,
     ): Boolean {
-        if (values.isEmpty()) return true
         val v = xs[col]
+        val reasons = ColumnReasons(state, col, coarse)
+        if (minSup > state.intDomains[v].min && !state.tightenIntMin(v, minSup, reasons.of(LOWER, minSup))) return false
+        if (maxSup < state.intDomains[v].max && !state.tightenIntMax(v, maxSup, reasons.of(UPPER, maxSup))) return false
+        val values = unsupported()
+        return values == null || values.isEmpty() || excludeUnsupported(state, v, values.toLongArray(), reasons)
+    }
+
+    private fun excludeUnsupported(
+        state: PropagationState,
+        v: Int,
+        values: LongArray,
+        reasons: ColumnReasons,
+    ): Boolean {
         val d = state.intDomains[v]
         // Repeated coordinates can expose an endpoint after another column has pruned the same variable.
         if (values.size == 1 || values.first() <= d.min || values.last() >= d.max) {
             for (value in values) {
                 state.checkFiniteWork()
-                val reason = deductionReason(state, col, VALUE, value, intervalReason, coarse)
-                if (!state.excludeIntValue(v, value, reason)) return false
+                if (!state.excludeIntValue(v, value, reasons.of(VALUE, value))) return false
             }
             return true
         }
         if (hi != null || state.currentLevel == 0 || !state.undoLogging) {
-            return state.excludeIntValues(
-                v,
-                values,
-                deductionReason(state, col, VALUE, values[0], intervalReason, coarse),
-            )
+            return state.excludeIntValues(v, values, reasons.of(VALUE, values[0]))
         }
-        return state.excludeInteriorIntValues(v, values) { value ->
-            deductionReason(state, col, VALUE, value, intervalReason, coarse)
-        }
+        return state.excludeInteriorIntValues(v, values) { value -> reasons.of(VALUE, value) }
     }
 
     // Without the undo log nothing reads reasons, so every column's current domain stands in.
-    private inline fun columnReason(state: PropagationState, col: Int, coarse: () -> IntArray?): IntArray? =
-        if (state.currentLevel == 0) {
-            null
-        } else if (state.undoLogging) {
-            state.lazyReason(intArrayOf(col))
-        } else {
-            coarse()
-        }
+    private inner class ColumnReasons(
+        private val state: PropagationState,
+        private val col: Int,
+        private val coarse: Lazy<IntArray?>,
+    ) {
+        private var interval: IntArray? = null
 
-    private inline fun deductionReason(
-        state: PropagationState,
-        col: Int,
-        kind: Int,
-        value: Long,
-        intervalReason: () -> IntArray?,
-        coarse: () -> IntArray?,
-    ): IntArray? = when {
-        hi != null -> intervalReason()
-        state.currentLevel == 0 -> null
-        state.undoLogging -> state.lazyReason(intArrayOf(col, kind, (value ushr 32).toInt(), value.toInt()))
-        else -> coarse()
+        fun of(kind: Int, value: Long): IntArray? = when {
+            state.currentLevel == 0 -> null
+            !state.undoLogging -> coarse.value
+            hi == null -> state.lazyReason(intArrayOf(col, kind, (value ushr 32).toInt(), value.toInt()))
+            else -> interval ?: state.lazyReason(intArrayOf(col)).also { interval = it }
+        }
     }
 
     private companion object {
@@ -936,7 +871,6 @@ internal class TablePropagator(
         const val LOWER = 0
         const val UPPER = 1
         const val VALUE = 2
-        val UNSET_REASON = IntArray(0)
     }
 }
 
