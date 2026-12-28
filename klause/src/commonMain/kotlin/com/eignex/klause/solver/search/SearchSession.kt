@@ -1322,10 +1322,13 @@ class SearchSession(
 
     private fun propagateLearnedClauses(): ComponentResult {
         conflictOwner = null
-        return learning.propagate(this, trail.boolTrail)
+        return learning.propagate(this, trail)
     }
 
-    override fun truth(literal: Int): Boolean? = literalTruth(literal)
+    override fun truth(literal: Int): Boolean? {
+        val value = trail.literalTruth(literal)
+        return if (value == UNASSIGNED) null else value == 1
+    }
 
     override fun levelOf(literal: Int): Int = trail.levelOf(literal)
 
@@ -1338,11 +1341,6 @@ class SearchSession(
     override fun conflicted(clause: Int): ComponentResult {
         learning.consumed(clause)
         return ComponentResult.Conflict(learning.explanationOf(clause))
-    }
-
-    private fun literalTruth(literal: Int): Boolean? {
-        val value = boolValue(literal ushr 1) ?: return null
-        return value == (literal and 1 == 0)
     }
 
     private fun assignBool(variable: Int, value: Int, source: SearchComponent?) {

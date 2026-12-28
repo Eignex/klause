@@ -77,6 +77,11 @@ internal class SearchTrail {
         }
     }
 
+    fun literalTruth(literal: Int): Int {
+        val packed = packedAssignment(literal ushr 1)
+        return if (packed < 0L) -1 else (packed.toInt() xor literal) and 1
+    }
+
     fun isFalseLiteral(literal: Int): Boolean = rawBoolValue(literal ushr 1) == (literal and 1)
 
     fun boolValue(variable: Int): Boolean? = when (rawBoolValue(variable)) {
