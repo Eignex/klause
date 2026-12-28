@@ -15,7 +15,6 @@ import com.eignex.util.numbers.ceilDiv
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.floorDiv
-import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.negate
@@ -73,9 +72,7 @@ private fun zeroRowFails(row: SparseIntRow): Boolean {
 private fun divisibilityFails(row: SparseIntRow): Boolean {
     val bound = row.upper ?: return false
     if (row.lower != bound) return false
-    var g = BIG_ZERO
-    for (c in row.value) g = g.gcd(c)
-    return equalityIsIndivisible(bound, g)
+    return equalityIsIndivisible(bound, rowDivisor(row.value.asIterable(), { it }))
 }
 
 private class MutableRow(val coeffs: MutableMap<Int, BigInt>, var bound: BigInt, val equality: Boolean)
