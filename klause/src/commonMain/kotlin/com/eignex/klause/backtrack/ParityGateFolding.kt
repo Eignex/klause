@@ -837,7 +837,7 @@ internal class ParityGateFolder(
             if (hasNeg) emitNegativeFold(localGateCol, globalGateCol, remStart, remLen, state, ctx)
             if (ctx.budget.stopped()) return
         }
-        emitGateUnionRemainders(localGateCol, posBits, posEmitted, state, ctx)
+        emitGateUnionRemainders(localGateCol, gate.polarity, posEmitted, state, ctx)
     }
 
     // Recovers irredundant partially-subsumed multi-gate covers such as (a|c|~z) and (b|d|~z):
@@ -845,40 +845,30 @@ internal class ParityGateFolder(
     // verified gates, (R1 | A1) && (R2 | A2) soundly implies (R1 | R2 | +g).
     private fun emitGateUnionRemainders(
         localGateCol: Int,
-        posBits: Int,
+        polarity: Int,
         posEmitted: BooleanArray,
         state: FoldLoopState,
         ctx: FoldingContext,
     ): Boolean {
-        val partial = state.partialIds
-        partial.clear()
-        for (id in 0 until remTable.entryCount) {
-            if (posEmitted[id]) continue
-            val m = remTable.masks[id].toInt() and posBits
-            if (m != 0 && m != posBits) partial.add(id)
-        }
-        if (partial.size < 2) return false
         var anyFolded = false
         var checked = 0
         val maxRemLen = maxWidth - 1
         val posGateLit = Lit.make(localGateCol, true)
-        for (a in 0 until partial.size) {
-            val i = partial[a]
-            val m1 = remTable.masks[i].toInt() and posBits
-            for (b in a + 1 until partial.size) {
-                if ((++checked and 15) == 0 && !ctx.budget.visit(1)) return false
-                val j = partial[b]
-                val m2 = remTable.masks[j].toInt() and posBits
-                if ((m1 or m2) != posBits) continue
-                val unionLen = tryMergeGateRemainders(
-                    remTable.offsets[i], remTable.lengths[i],
-                    remTable.offsets[j], remTable.lengths[j],
-                    state.varToGates, state.unionBuf, maxRemLen,
-                )
-                if (unionLen <= 0) continue
-                if (tryEmitFoldedClause(state.unionBuf, 0, unionLen, posGateLit, state, ctx)) anyFolded = true
-                if (ctx.budget.stopped()) return false
-            }
+        state.partialCoverIndex.forEachCompatiblePair(
+            remTable.masks,
+            remTable.entryCount,
+            polarity,
+            posEmitted,
+        ) { i, j ->
+            if ((++checked and 15) == 0 && !ctx.budget.visit(1)) return false
+            val unionLen = tryMergeGateRemainders(
+                remTable.offsets[i], remTable.lengths[i],
+                remTable.offsets[j], remTable.lengths[j],
+                state.varToGates, state.unionBuf, maxRemLen,
+            )
+            if (unionLen <= 0) return@forEachCompatiblePair
+            if (tryEmitFoldedClause(state.unionBuf, 0, unionLen, posGateLit, state, ctx)) anyFolded = true
+            if (ctx.budget.stopped()) return false
         }
         return anyFolded
     }
@@ -1105,7 +1095,7 @@ internal class ParityGateFolder(
     ) {
         val touched = IntArrayList()
         val touchedEntries = IntArrayList()
-        val partialIds = IntArrayList()
+        val partialCoverIndex = PartialCoverIndex()
         val remBuf = IntArray(maxWidth)
         val unionBuf = IntArray(maxWidth)
         val emitLocal = IntArray(maxWidth)
@@ -1354,4 +1344,75 @@ internal class ParityGateFolder(
             return h xor (h ushr 16)
         }
     }
+}
+
+// Drops the polarity's negative truth-table bit so a 4-bit mask projects onto the 3 positive bits (0..7).
+internal fun compactPosMask(rawMask: Int, lowMask: Int, highMask: Int): Int =
+    (rawMask and lowMask) or ((rawMask ushr 1) and highMask)
+
+// Buckets un-emitted partial covers by their 3-bit projection onto posBits (proper non-empty subsets 1..6)
+// so union emission visits only compatible higher-id pairs (i < j) in exact ascending (i, j) order.
+internal class PartialCoverIndex {
+    val partialIds = IntArrayList()
+    // Index m in 1..6 holds every partial id whose 3-bit mask is a superset of m, in ascending id order.
+    val compatIds = Array(7) { IntArrayList() }
+    val compatCursor = IntArray(7)
+
+    fun populate(
+        masks: ByteArray,
+        entryCount: Int,
+        polarity: Int,
+        posEmitted: BooleanArray,
+    ): Boolean {
+        val lowMask = (1 shl polarity) - 1
+        val highMask = 7 xor lowMask
+        partialIds.clear()
+        for (m in 1..6) compatIds[m].clear()
+        for (id in 0 until entryCount) {
+            if (posEmitted[id]) continue
+            val compact = compactPosMask(masks[id].toInt(), lowMask, highMask)
+            if (compact == 0 || compact == 7) continue
+            recordPartial(id, compact)
+        }
+        if (!hasCompatibleMasks()) return false
+        for (m in 1..6) compatCursor[m] = 0
+        return true
+    }
+
+    inline fun forEachCompatiblePair(
+        masks: ByteArray,
+        entryCount: Int,
+        polarity: Int,
+        posEmitted: BooleanArray,
+        onPair: (Int, Int) -> Unit,
+    ) {
+        if (!populate(masks, entryCount, polarity, posEmitted)) return
+        val lowMask = (1 shl polarity) - 1
+        val highMask = 7 xor lowMask
+        for (a in 0 until partialIds.size) {
+            val i = partialIds[a]
+            val need = 7 xor compactPosMask(masks[i].toInt(), lowMask, highMask)
+            val partners = compatIds[need]
+            var pos = compatCursor[need]
+            if (pos >= partners.size) continue
+            while (pos < partners.size && partners[pos] <= i) pos++
+            compatCursor[need] = pos
+            for (b in pos until partners.size) {
+                onPair(i, partners[b])
+            }
+        }
+    }
+
+    private fun recordPartial(id: Int, compact: Int) {
+        partialIds.add(id)
+        if ((compact and 1) != 0) compatIds[1].add(id)
+        if ((compact and 2) != 0) compatIds[2].add(id)
+        if ((compact and 4) != 0) compatIds[4].add(id)
+        if ((compact and (compact - 1)) != 0) compatIds[compact].add(id)
+    }
+
+    private fun hasCompatibleMasks(): Boolean =
+        (compatIds[3].size > 0 && compatIds[4].size > 0) ||
+            (compatIds[5].size > 0 && compatIds[2].size > 0) ||
+            (compatIds[6].size > 0 && compatIds[1].size > 0)
 }
