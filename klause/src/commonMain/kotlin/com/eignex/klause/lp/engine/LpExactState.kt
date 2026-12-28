@@ -83,7 +83,7 @@ internal class LpProjectedScalarChanges(val bounds: IntArray, val costs: IntArra
 internal class LpExactState private constructor(
     val baseModel: ExactLpModel,
     private val activeAssertions: LpAssertionTrail,
-    private val scopeMarks: IntArray,
+    private val scopeMarks: LpScopeMarks,
     val matrixRevision: Long,
     val boundRevision: Long,
     val objectiveRevision: Long,
@@ -117,7 +117,7 @@ internal class LpExactState private constructor(
         } else {
             LpAssertionTrail.of(assertions)
         },
-        scopeMarks = if (scopes.isEmpty()) EMPTY_INT_ARRAY else IntArray(scopes.size) { scopes[it] },
+        scopeMarks = LpScopeMarks.of(scopes),
         matrixRevision = matrixRevision,
         boundRevision = boundRevision,
         objectiveRevision = objectiveRevision,
@@ -161,7 +161,7 @@ internal class LpExactState private constructor(
     val assertions: List<LpBoundAssertion> get() = activeAssertions.toList()
     internal val assertionView: List<LpBoundAssertion> get() = activeAssertions
     internal val assertionTrail: LpAssertionTrail get() = activeAssertions
-    val scopes: List<Int> get() = List(scopeMarks.size) { scopeMarks[it] }
+    val scopes: List<Int> get() = scopeMarks.toList()
     val changedColumns: List<Int> get() = List(changed.size) { changed[it] }
     val depth: Int get() = scopeMarks.size
     val model: ExactLpModel
@@ -173,15 +173,12 @@ internal class LpExactState private constructor(
 
     internal fun scopeMark(depth: Int): Int = scopeMarks[depth]
 
-    internal fun scopeMarksArray(): IntArray = scopeMarks
-
-    internal fun copyScopeMarks(newSize: Int): IntArray =
-        if (newSize == 0) EMPTY_INT_ARRAY else scopeMarks.copyOf(newSize)
+    internal val scopeTrail: LpScopeMarks get() = scopeMarks
 
     internal fun derive(
         baseModel: ExactLpModel = this.baseModel,
         assertions: LpAssertionTrail = this.activeAssertions,
-        scopes: IntArray = this.scopeMarks,
+        scopes: LpScopeMarks = this.scopeMarks,
         boundRevision: Long = this.boundRevision,
         objectiveRevision: Long = this.objectiveRevision,
         popRevision: Long = this.popRevision,
@@ -214,11 +211,7 @@ internal class LpExactState private constructor(
         )
         require(rows.size == baseModel.m)
         if (validateScopeMarks) {
-            var previousMark = 0
-            for (mark in scopeMarks) {
-                require(mark in previousMark..activeAssertions.size)
-                previousMark = mark
-            }
+            require(scopeMarks.isMonotoneWithin(activeAssertions.size))
         }
         if (validateChangedColumns && changed.isNotEmpty()) {
             if (changed.size == 1) {
@@ -549,7 +542,7 @@ internal class LpExactState private constructor(
 
     fun fullAuthorityEquals(other: LpExactState): Boolean = baseModel.sameAuthority(other.baseModel) &&
         model.sameAuthority(other.model) && activeAssertions == other.activeAssertions &&
-        scopeMarks.contentEquals(other.scopeMarks) &&
+        scopeMarks == other.scopeMarks &&
         matrixRevision == other.matrixRevision && boundRevision == other.boundRevision &&
         objectiveRevision == other.objectiveRevision && popRevision == other.popRevision &&
         rowRevision == other.rowRevision && rows.sameAuthority(other.rows)
@@ -675,7 +668,7 @@ internal class LpExactState private constructor(
                 previous.model.objective.cost(it) != model.objective.cost(it)
             }.toIntArray()
         } else {
-            intArrayOf()
+            EMPTY_INT_ARRAY
         }
         if (columns.isEmpty() && !projectionObjective) {
             vectors = previous.vectors
@@ -696,7 +689,7 @@ internal class LpExactState private constructor(
     fun projectedScalarChanges(previous: LpModel, working: LpModel): LpProjectedScalarChanges? {
         val before = previous.exactState ?: return null
         if (ownerView !== working || before.ownerView !== previous) return null
-        if (before === this) return LpProjectedScalarChanges(intArrayOf(), intArrayOf())
+        if (before === this) return LpProjectedScalarChanges(EMPTY_INT_ARRAY, EMPTY_INT_ARRAY)
         if (scalarPredecessor !== before.scalarIdentity || projection !== before.projection) return null
         return LpProjectedScalarChanges(projectionColumns, projectionCosts)
     }

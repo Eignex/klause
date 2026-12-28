@@ -30,24 +30,21 @@ internal class LpBoundTrail(initial: LpExactState) {
 
     fun push(token: ExecutionControl = ExecutionControl.Never): Boolean {
         if (token() || state.depth == Int.MAX_VALUE) return false
-        val depth = state.depth
-        val marks = state.copyScopeMarks(depth + 1)
-        marks[depth] = state.assertionTrail.size
-        val next = snapshot(scopes = marks, sharedPrefixHint = state.assertionTrail.size)
+        val mark = state.assertionTrail.size
+        val next = snapshot(scopes = state.scopeTrail.push(mark), sharedPrefixHint = mark)
         return commit(next, token)
     }
 
     fun pushToDepth(targetDepth: Int, token: ExecutionControl, onAdditionalPush: () -> Unit): Boolean {
         if (targetDepth <= state.depth || token()) return false
-        val marks = state.copyScopeMarks(targetDepth)
         val mark = state.assertionTrail.size
-        marks[state.depth] = mark
+        var scopes = state.scopeTrail.push(mark)
         for (level in state.depth + 1 until targetDepth) {
             onAdditionalPush()
             if (token.admission?.exhausted == true || token()) return false
-            marks[level] = mark
+            scopes = scopes.push(mark)
         }
-        return commit(snapshot(scopes = marks, sharedPrefixHint = mark), token)
+        return commit(snapshot(scopes = scopes, sharedPrefixHint = mark), token)
     }
 
     fun assertBound(
@@ -166,11 +163,12 @@ internal class LpBoundTrail(initial: LpExactState) {
     fun pop(targetDepth: Int, token: ExecutionControl = ExecutionControl.Never): Boolean {
         if (token() || targetDepth !in 0..state.depth) return false
         if (targetDepth == state.depth) return true
-        return truncate(targetDepth, state.scopeMark(targetDepth), token)
+        val popped = state.scopeTrail.truncate(targetDepth + 1)
+        return truncate(targetDepth, popped.lastMark, popped.pop(), token)
     }
 
     // Keeps the first `retained` assertions and the rows and scopes that stand at `targetDepth`.
-    private fun truncate(targetDepth: Int, retained: Int, token: ExecutionControl): Boolean {
+    private fun truncate(targetDepth: Int, retained: Int, scopes: LpScopeMarks, token: ExecutionControl): Boolean {
         if (state.boundRevision == Long.MAX_VALUE || state.popRevision == Long.MAX_VALUE) return false
         val beforeAssertions = state.assertionTrail
         val assertions = beforeAssertions.truncate(retained)
@@ -195,7 +193,7 @@ internal class LpBoundTrail(initial: LpExactState) {
             // The same rows object when none go, so the popped state can derive from this one.
             rows = rows,
             rowRevision = state.rowRevision + if (changedRows.isEmpty()) 0L else 1L,
-            scopes = state.copyScopeMarks(targetDepth),
+            scopes = scopes,
             boundRevision = state.boundRevision + 1L,
             popRevision = state.popRevision + 1L,
             changedColumns = changedColumns,
@@ -219,7 +217,8 @@ internal class LpBoundTrail(initial: LpExactState) {
     }
 
     // Drops the root assertions too, which `pop` to depth zero keeps.
-    fun resetRoot(token: ExecutionControl = ExecutionControl.Never): Boolean = !token() && truncate(0, 0, token)
+    fun resetRoot(token: ExecutionControl = ExecutionControl.Never): Boolean =
+        !token() && truncate(0, 0, LpScopeMarks.EMPTY, token)
 
     fun recenter(origins: List<ExactLpNumber>, token: ExecutionControl = ExecutionControl.Never): Boolean {
         if (token() || origins.size != state.model.n) return false
@@ -399,10 +398,13 @@ internal class LpBoundTrail(initial: LpExactState) {
             if (column >= 0) assertions.add(assertion.copy(column = column))
             marks[index + 1] = assertions.size
         }
-        val nextScopes = if (state.depth == 0) {
-            EMPTY_INT_ARRAY
+        val nextScopes = if (state.depth == 0 || assertions.size == before.size) {
+            state.scopeTrail
         } else {
-            IntArray(state.depth) { marks[state.scopeMark(it)] }
+            val prior = state.scopeTrail.toIntArray()
+            var remapped = LpScopeMarks.EMPTY
+            for (mark in prior) remapped = remapped.push(marks[mark])
+            remapped
         }
         return commit(
             snapshot(
@@ -456,7 +458,7 @@ internal class LpBoundTrail(initial: LpExactState) {
     private fun snapshot(
         baseModel: ExactLpModel = state.baseModel,
         assertions: LpAssertionTrail = state.assertionTrail,
-        scopes: IntArray = state.scopeMarksArray(),
+        scopes: LpScopeMarks = state.scopeTrail,
         boundRevision: Long = state.boundRevision,
         objectiveRevision: Long = state.objectiveRevision,
         popRevision: Long = state.popRevision,
