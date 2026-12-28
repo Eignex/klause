@@ -17,7 +17,6 @@ import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.RetainedArithmeticCursor
 import com.eignex.klause.util.awaitNext
 import com.eignex.klause.util.awaitResult
-import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 
@@ -91,9 +90,7 @@ internal fun preparePolynomialObjectiveImage(
             PolynomialRealFormula.Atom(objective, PolynomialRelation.EQ, objective)
                 .requireVariableCounts(boolCount, realCount, arithmetic::step)
             conditioned.requireVariableCounts(boolCount, realCount, arithmetic::step)
-            val originalObjective = PolynomialFormula.normalize(PolynomialRealFormula.Atom(
-                objective, PolynomialRelation.EQ, PolynomialExpression.Constant.of(BIG_ZERO),
-            ), arithmetic).atoms.single().polynomial
+            val originalObjective = expandedPolynomial(objective, arithmetic)
             val remap = VarRemap(
                 IntArray(boolCount) {
                     arithmetic.step()

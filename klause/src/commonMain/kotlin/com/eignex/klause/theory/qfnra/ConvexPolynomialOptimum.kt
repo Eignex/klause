@@ -46,13 +46,7 @@ internal fun tryConvexPolynomialOptimum(
     val model = polynomialQuadraticModel(conditioned, objective, realCount, bools, arithmetic, control) ?: return null
     val candidates = QuadraticCandidates(control)
     val checker = QuadraticCertification(control)
-    val proposed = candidates.proposeActiveRows(model, List(realCount) { 0.0 })
-    val selections = buildList {
-        proposed?.let(::add)
-        add(emptyList())
-        for (row in model.rows.indices.take(QUADRATIC_ACTIVE_ROW_GUESSES)) add(listOf(row))
-    }.distinct()
-    for (active in selections) {
+    for (active in candidates.activeRowGuesses(model, List(realCount) { 0.0 })) {
         val stationary = candidates.stationary(model, active) ?: continue
         val bound = checker.bound(model, stationary) ?: continue
         val optimum = checker.optimum(bound) ?: continue
@@ -76,9 +70,7 @@ internal fun tryConvexPolynomialOptimum(
             if (assignment.boolValue(it)) PolynomialFormula.TRUE else PolynomialFormula.FALSE
         }
         check(source.truth(truth, atoms, arithmetic) == PolynomialFormula.TRUE)
-        val originalObjective = PolynomialFormula.normalize(PolynomialRealFormula.Atom(
-            objective, PolynomialRelation.EQ, PolynomialExpression.Constant.of(BIG_ZERO),
-        ), arithmetic).atoms.single().polynomial
+        val originalObjective = expandedPolynomial(objective, arithmetic)
         check(algebraic.compare(
             algebraic.evaluate(originalObjective, coordinates), algebraic.rational(bound.value),
         ) == 0)
@@ -87,6 +79,18 @@ internal fun tryConvexPolynomialOptimum(
     }
     return null
 }
+
+internal fun QuadraticCandidates.activeRowGuesses(model: QuadraticModel, point: List<Double>): List<List<Int>> =
+    buildList {
+        proposeActiveRows(model, point)?.let(::add)
+        add(emptyList())
+        for (row in model.rows.indices.take(QUADRATIC_ACTIVE_ROW_GUESSES)) add(listOf(row))
+    }.distinct()
+
+internal fun expandedPolynomial(expression: PolynomialExpression, arithmetic: PolynomialArithmetic): Polynomial =
+    PolynomialFormula.normalize(PolynomialRealFormula.Atom(
+        expression, PolynomialRelation.EQ, PolynomialExpression.Constant.of(BIG_ZERO),
+    ), arithmetic).atoms.single().polynomial
 
 internal fun polynomialQuadraticModel(
     formula: PolynomialRealFormula,
@@ -98,9 +102,7 @@ internal fun polynomialQuadraticModel(
 ): QuadraticModel? {
     control.matrix(dimension)
     val rows = affineRows(formula, dimension, bools, arithmetic) ?: return null
-    val polynomial = PolynomialFormula.normalize(PolynomialRealFormula.Atom(
-        objective, PolynomialRelation.EQ, PolynomialExpression.Constant.of(BIG_ZERO),
-    ), arithmetic).atoms.single().polynomial
+    val polynomial = expandedPolynomial(objective, arithmetic)
     val linear = MutableList(dimension) { BigFraction.ZERO }
     val hessian = List(dimension) { MutableList(dimension) { BigFraction.ZERO } }
     for (term in polynomial.terms) {
