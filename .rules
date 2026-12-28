@@ -61,6 +61,7 @@ checks (`statusCheckRollup`) rather than `mergeStateStatus`, which reads `CLEAN`
 - Test names within backticks, plain ascii, describing the behavior under test.
 - Name a test class after the file under test: `<File>Test`, or `<File><Topic>Test` when one file needs
   several classes. Name a test that spans several files after the feature. Rename the test with its file.
+- No test file over 800 lines: split it by topic into `<File><Topic>Test` classes. `checkTestFileLength` enforces it.
 - One observable behavior per test; assert behavior, not implementation. Follow arrange → act → assert.
   A test may take several steps only when each depends on the one before; parts that could run in any
   order are separate tests.
