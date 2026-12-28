@@ -118,14 +118,10 @@ internal fun preparePolynomialObjectiveImage(
             work.projected = projection.polynomialCount
             val roots = distinctRoots(projection, 0, 0, emptyMap(), algebraic, arithmetic)
             var result: PolynomialObjectiveResult? = null
-            for (cell in 0..2L * roots.size) {
+            for (cell in 0..2 * roots.size) {
                 arithmetic.step()
-                val root = (cell / 2).toInt()
-                val value = if (cell and 1L != 0L)
-                    roots[root] else
-                    algebraic.rational(
-                        algebraic.sampleBetween(roots.getOrNull(root - 1), roots.getOrNull(root)),
-                    )
+                val root = cell / 2
+                val value = algebraic.cellSample(roots, cell)
                 val query = PolynomialRealFormula.And(listOf(
                     image, algebraicFixing(imageVariable, value, arithmetic::step),
                 ))
@@ -178,10 +174,10 @@ internal fun preparePolynomialObjectiveImage(
                         )
                         arithmetic.step()
                         result = when {
-                            cell and 1L != 0L -> PolynomialObjectiveResult.Optimum(
+                            cell and 1 != 0 -> PolynomialObjectiveResult.Optimum(
                                 checked.assignment.realValue(0), assignment, evidence, work.snapshot(),
                             )
-                            cell == 0L -> PolynomialObjectiveResult.Unbounded(assignment, evidence, work.snapshot())
+                            cell == 0 -> PolynomialObjectiveResult.Unbounded(assignment, evidence, work.snapshot())
                             else -> PolynomialObjectiveResult.Infimum(
                                 roots[root - 1], assignment, evidence, work.snapshot(),
                             )
