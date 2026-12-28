@@ -38,9 +38,20 @@ import kotlin.test.assertTrue
 
 class BooleanProofPortfolioTest {
     private val context = BooleanProofContext(SourceScope(SourceRevision("fixture", "exact-cnf")), "identity:0")
-    private val problem = Problem(6, 0, emptyArray(), Array(16) { mask ->
-        Clause(IntArray(4) { bit -> Lit.make(bit + 2, mask and (1 shl bit) != 0) })
-    }).bake()
+
+    // PHP(4, 3) on variables 2..13 leaves variables 0 and 1 free and requires branching (no parity refutation at root).
+    private val problem = Problem(14, 0, emptyArray(), buildList {
+        for (p in 0 until 4) {
+            add(Clause(IntArray(3) { h -> Lit.make(2 + p * 3 + h, true) }))
+        }
+        for (h in 0 until 3) {
+            for (p1 in 0 until 4) {
+                for (p2 in p1 + 1 until 4) {
+                    add(Clause(intArrayOf(Lit.make(2 + p1 * 3 + h, false), Lit.make(2 + p2 * 3 + h, false))))
+                }
+            }
+        }
+    }.toTypedArray()).bake()
     private val guarded = Problem(5, 0, emptyArray(), Array(8) { mask ->
         Clause(intArrayOf(Lit.make(0, true)) +
             IntArray(3) { bit -> Lit.make(bit + 2, mask and (1 shl bit) != 0) })
