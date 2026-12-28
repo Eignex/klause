@@ -21,7 +21,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class TableInvariantTest {
@@ -58,6 +57,22 @@ class TableInvariantTest {
 
         assertEquals(List(width) { -1 }, deltas)
         assertEquals(width, invariant.violationDegree(state, 0))
+    }
+
+    @Test
+    fun `an untouched row can become closest when an aliased edit loses two matches`() {
+        val table = Table(intArrayOf(0, 1, 0, 2), longArrayOf(0, 1, 0, 1, 2, 1, 2, 0))
+        val problem = intProblem(table, *Array(3) { IntDomain(0, 2) })
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        state.assignAndRecompute(0, 0, 0)
+
+        val move = Move.IntSet(0, 1)
+        val delta = state.netDelta(move)
+        state.apply(move)
+
+        assertEquals(1L, delta)
+        assertEquals(3L, state.cost)
+        assertEquals(-1L, state.netDelta(Move.IntSet(0, 0)))
     }
 
     @Test
@@ -235,12 +250,14 @@ class TableInvariantTest {
         for (reachable in listOf(true, false)) {
             var domain = IntDomain(0, 6).excludeValue(2).excludeValue(3)
             if (!reachable) domain = domain.excludeValue(4)
-            val state = LocalSearchState(Problem(0, 1, arrayOf(domain), emptyArray()).bake(), Random(0))
+            val table = Table(intArrayOf(0, 0), longArrayOf(0, 2), longArrayOf(4, 4))
+            val state = LocalSearchState(LocalSearchModel.open(intProblem(table, domain)), Random(0))
             state.assignment.setInt(0, 0)
 
-            val parts = tableBuildTupleMove(state, intArrayOf(0, 0), longArrayOf(0, 2), 2, longArrayOf(4, 4), 0)
+            val seeded = state.factors[0].seedFeasible(state, 0)
 
-            if (reachable) assertEquals(listOf(Move.IntSet(0, 4)), assertNotNull(parts)) else assertNull(parts)
+            assertEquals(reachable, seeded)
+            assertEquals(if (reachable) 4L else 0L, state.assignment.intValue(0))
         }
     }
 
