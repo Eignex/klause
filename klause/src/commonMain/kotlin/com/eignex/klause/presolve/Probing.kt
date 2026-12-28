@@ -20,6 +20,13 @@ import com.eignex.klause.propagation.freeBooleanProbeCandidates
 import com.eignex.klause.propagation.sweepBooleanProbes
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
+import com.eignex.klause.util.RowActivityEnd
+import com.eignex.klause.util.productUp
+import com.eignex.klause.util.sumUp
+import com.eignex.klause.util.termDown
+import com.eignex.klause.util.termUp
+import com.eignex.klause.util.unroundedDown
+import com.eignex.klause.util.unroundedUp
 import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
@@ -1026,7 +1033,7 @@ private class MatrixIntervalProbe(
         val fCols = floatCols[h]
         val fCoeffs = floatCoeffs[h]
         val sign = floatSign[h]
-        val rhs = sign * floatBound[h]
+        val rhs = (sign * floatBound[h]).unroundedUp()
         val effScale = floatScale[h]
         val guard = floatGuard[h]
         val relaxed = floatRelaxed[h]
@@ -1038,9 +1045,8 @@ private class MatrixIntervalProbe(
         if (!guardActive && !guardFree) return
 
         val n = fCols.size
-        val gamma = (n + 2).toDouble() * HIGHAM_U
-        if (gamma >= 0.01) return
-        val least = RowActivityEnd(n)
+        val least = RowActivityEnd(greatest = false, n)
+        val magnitudes = RowActivityEnd(greatest = true, if (relTol > 0.0) n else 0)
         for (k in 0 until n) {
             if (!visit()) return
             val a = sign * fCoeffs[k]
@@ -1048,24 +1054,21 @@ private class MatrixIntervalProbe(
             val cLo: Double
             val cHi: Double
             if (c < numDiscrete) {
-                cLo = if (loOpen[c]) Double.NEGATIVE_INFINITY else lo[c].toDouble()
-                cHi = if (hiOpen[c]) Double.POSITIVE_INFINITY else hi[c].toDouble()
+                cLo = if (loOpen[c]) Double.NEGATIVE_INFINITY else lo[c].toDouble().unroundedDown()
+                cHi = if (hiOpen[c]) Double.POSITIVE_INFINITY else hi[c].toDouble().unroundedUp()
             } else {
                 val r = c - numDiscrete
                 cLo = realLo[r]
                 cHi = realHi[r]
             }
-            val contrib = if (a > 0.0) {
-                if (!cLo.isFinite()) Double.NEGATIVE_INFINITY else a * cLo
-            } else {
-                if (!cHi.isFinite()) Double.NEGATIVE_INFINITY else a * cHi
-            }
-            least.add(k, contrib, boundSlack = 0.0)
+            val end = if (a > 0.0) cLo else cHi
+            least.add(k, termDown(a, end))
+            if (relTol > 0.0) magnitudes.add(k, termUp(abs(a), abs(end)))
             if (least.isOpen) return
         }
-        val baseSlack = if (relaxed) maxOf(absTol * effScale, relTol * abs(rhs)) else 0.0
-        val totalSlack = if (relaxed) baseSlack + relTol * least.magnitude else 0.0
-        if (least.outward(gamma, sign = -1.0) > rhs + totalSlack) {
+        val baseSlack = maxOf(productUp(absTol, effScale), productUp(relTol, abs(rhs)))
+        val relaxedRhs = sumUp(rhs, baseSlack)
+        if (least.value > sumUp(relaxedRhs, productUp(relTol, magnitudes.value))) {
             if (guardFree) {
                 if (floatGuardValue[h] == 1L) setHi(guard, 0L) else setLo(guard, 1L)
             } else {
@@ -1074,25 +1077,21 @@ private class MatrixIntervalProbe(
             return
         }
         if (!guardActive) return
-        val remainder = DoubleArray(4)
         for (k in least.tightenable) {
             if (conflict) return
             val a = sign * fCoeffs[k]
             if (a == 0.0) continue
-            least.remainderWithout(k, remainder)
-            val otherMin = remainder[0]
-            val otherAbs = remainder[1]
-            if (!otherMin.isFinite()) continue
-            val remErr = gamma * (remainder[3] + abs(rhs)) + RELAXED_ROUNDING_ERROR_FLOOR
-            val rhsRaw = ((rhs + baseSlack) - otherMin + relTol * otherAbs + remErr).nextUp()
-            if (!rhsRaw.isFinite()) continue
-            val rem = adjustForRelTol(rhsRaw, relTol)
+            val relative = if (relTol > 0.0) productUp(relTol, magnitudes.without(k)) else 0.0
+            val raw = sumUp(sumUp(relaxedRhs, -least.without(k)), relative)
+            if (!raw.isFinite()) continue
+            val rem = adjustForRelTol(raw, relTol)
             if (!rem.isFinite()) continue
+            // Of the two steps past each quotient, one covers the rounding of its coefficient.
             val c = fCols[k]
             if (c < numDiscrete) {
                 if (c >= numInts) {
                     val ok0 = 0.0 <= rem
-                    val ok1 = a <= rem
+                    val ok1 = a.unroundedDown() <= rem
                     if (!ok0 && !ok1) {
                         conflict = true
                         return
@@ -1102,16 +1101,16 @@ private class MatrixIntervalProbe(
                     val q = rem / a
                     if (!q.isFinite() || abs(q) > SAFE_INT_DOUBLE_LIMIT) continue
                     if (a > 0.0) {
-                        setHi(c, floor(q.nextUp()).toLong())
+                        setHi(c, floor(q.nextUp().nextUp()).toLong())
                     } else {
-                        setLo(c, ceil(q.nextDown()).toLong())
+                        setLo(c, ceil(q.nextDown().nextDown()).toLong())
                     }
                 }
             } else {
                 val r = c - numDiscrete
                 val q = rem / a
                 if (!q.isFinite()) continue
-                if (a > 0.0) setRealHi(r, q.nextUp()) else setRealLo(r, q.nextDown())
+                if (a > 0.0) setRealHi(r, q.nextUp().nextUp()) else setRealLo(r, q.nextDown().nextDown())
             }
         }
     }
