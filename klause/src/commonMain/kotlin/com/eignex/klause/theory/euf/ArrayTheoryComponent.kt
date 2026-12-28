@@ -143,8 +143,7 @@ class ArrayTheoryComponent(
         if (stores.isEmpty() || selects.isEmpty()) return null
         val selectsByRep = MutableIntObjectMap<IntArrayList>()
         for (readIdx in 0 until selects.size) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return ComponentCheck.Indeterminate
+            if (context.cancelledAfterStep()) return ComponentCheck.Indeterminate
             val rep = cc.representative(selects[readIdx].array)
             val list = selectsByRep[rep] ?: IntArrayList(2).also { selectsByRep.put(rep, it) }
             list.add(readIdx)
@@ -167,8 +166,7 @@ class ArrayTheoryComponent(
         storeReads: IntArrayList,
     ): ComponentCheck? {
         for (k in 0 until storeReads.size) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return ComponentCheck.Indeterminate
+            if (context.cancelledAfterStep()) return ComponentCheck.Indeterminate
             val read = selects[storeReads[k]]
             if (read.arraySort != store.arraySort) continue
             if (cc.areEqual(store.index, read.index)) {
@@ -190,8 +188,7 @@ class ArrayTheoryComponent(
         baseReads: IntArrayList,
     ): ComponentCheck? {
         for (k in 0 until baseReads.size) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return ComponentCheck.Indeterminate
+            if (context.cancelledAfterStep()) return ComponentCheck.Indeterminate
             val read = selects[baseReads[k]]
             if (read.arraySort != store.arraySort) continue
             if (cc.areEqual(store.index, read.index)) continue
@@ -239,14 +236,12 @@ class ArrayTheoryComponent(
         if (activeDiseqLhs.size == 0 && distinctArrayGroupIds.size == 0 && sharedArraySortIds.size == 0) return null
         val state = ExtensionalityCheckState()
         for (i in 0 until activeDiseqLhs.size) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return ComponentCheck.Indeterminate
+            if (context.cancelledAfterStep()) return ComponentCheck.Indeterminate
             checkExtensionalityPair(context, state, activeDiseqLhs[i], activeDiseqRhs[i], activeDiseqSort[i])
                 ?.let { return it }
         }
         for (gIdx in 0 until distinctArrayGroupIds.size) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return ComponentCheck.Indeterminate
+            if (context.cancelledAfterStep()) return ComponentCheck.Indeterminate
             checkDistinctArrayGroup(context, state, distinctArrayGroupIds[gIdx])?.let { return it }
         }
         for (sIdx in 0 until sharedArraySortIds.size) {
@@ -326,8 +321,7 @@ class ArrayTheoryComponent(
             for (i in sorted.indices) {
                 val a = sorted[i]
                 for (j in i + 1 until sorted.size) {
-                    context.executionControls.cancellation.charge(1L)
-                    if (context.cancelled()) return ComponentCheck.Indeterminate
+                    if (context.cancelledAfterStep()) return ComponentCheck.Indeterminate
                     checkExtensionalityPair(context, state, a, sorted[j], sortId)?.let { return it }
                 }
             }
@@ -345,8 +339,7 @@ class ArrayTheoryComponent(
         val reps = IntArrayList()
         val seenReps = MutableIntIntMap()
         for (k in 0 until terms.size) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return ComponentCheck.Indeterminate
+            if (context.cancelledAfterStep()) return ComponentCheck.Indeterminate
             val term = terms[k]
             val rep = cc.representative(term)
             if (seenReps.getOrDefault(rep, -1) >= 0) continue
@@ -356,8 +349,7 @@ class ArrayTheoryComponent(
         for (i in 0 until reps.size) {
             val a = reps[i]
             for (j in i + 1 until reps.size) {
-                context.executionControls.cancellation.charge(1L)
-                if (context.cancelled()) return ComponentCheck.Indeterminate
+                if (context.cancelledAfterStep()) return ComponentCheck.Indeterminate
                 checkExtensionalityPair(context, state, a, reps[j], sortId)?.let { return it }
             }
         }
@@ -472,8 +464,7 @@ class ArrayTheoryComponent(
     private fun buildReadsByArrayRep(context: SearchContext): MutableIntObjectMap<ArrayReads>? {
         val readsByArrayRep = MutableIntObjectMap<ArrayReads>()
         for (i in 0 until selects.size) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return null
+            if (context.cancelledAfterStep()) return null
             val sel = selects[i]
             val arrRep = cc.representative(sel.array)
             val idxRep = cc.representative(sel.index)
@@ -501,8 +492,7 @@ class ArrayTheoryComponent(
             large = readsA
         }
         for (k in 0 until small.indices.size) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return -1
+            if (context.cancelledAfterStep()) return -1
             val idxRep = small.indices[k]
             val termLarge = large.indexToTerm.getOrDefault(idxRep, -1)
             if (termLarge >= 0) {
@@ -511,6 +501,11 @@ class ArrayTheoryComponent(
             }
         }
         return 0
+    }
+
+    private fun SearchContext.cancelledAfterStep(): Boolean {
+        executionControls.cancellation.charge(1L)
+        return cancelled()
     }
 
     private class ExtensionalityCheckState {
