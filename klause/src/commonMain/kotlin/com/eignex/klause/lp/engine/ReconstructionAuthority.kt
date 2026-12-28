@@ -216,20 +216,17 @@ internal class ReconstructionMeter(
         return value
     }
 
-    fun integerBits(value: BigInt): Int {
-        step()
-        val bits = value.magnitudeBitLength()
-        admitIntegerBits(bits)
-        return bits
-    }
+    fun integerBits(value: BigInt): Int = integerBits(value.magnitudeBitLength())
 
-    private fun admitIntegerBits(bits: Int) {
+    fun integerBits(bits: Int): Int {
+        step()
         maxBits = maxOf(maxBits, bits)
         if (bits > limits.maxBits) throw ReconstructionStop(ReconstructionDecline.BITS)
         if (shortensPollInterval(bits)) {
             admittedUntil -= bits.toLong() / Long.SIZE_BITS
         }
         storage(integerBytes(bits))
+        return bits
     }
 
     private fun shortensPollInterval(bits: Int): Boolean = bits > 128
@@ -237,16 +234,8 @@ internal class ReconstructionMeter(
     private fun integerBytes(bits: Int): Long = 32L + (bits.toLong() + 7L) / 8L
 
     fun accountExportedInteger(value: Long) {
-        step()
-        admitIntegerBits(signedMagnitudeBits(value))
-        step()
-        admitIntegerBits(1)
-    }
-
-    fun integerBits(bits: Int): Int {
-        step()
-        admitIntegerBits(bits)
-        return bits
+        integerBits(signedMagnitudeBits(value))
+        integerBits(1)
     }
 
     fun fraction(value: BigFraction): BigFraction {
