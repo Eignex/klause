@@ -1,19 +1,14 @@
 package com.eignex.klause.backtrack
 
-import com.eignex.klause.backtrack.selector.InputOrder
-import com.eignex.klause.backtrack.selector.LargestDomain
-import com.eignex.klause.backtrack.selector.LargestUpperBound
-import com.eignex.klause.backtrack.selector.MaxRegret
-import com.eignex.klause.backtrack.selector.SmallestDomain
-import com.eignex.klause.backtrack.selector.SmallestLowerBound
 import com.eignex.klause.backtrack.selector.ValueSelector
 import com.eignex.klause.backtrack.selector.VariableSelector
+import com.eignex.klause.backtrack.selector.primitiveUnassignOrNull
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.search.VarRef
+import com.eignex.util.numbers.saturatedSub
 import kotlin.random.Random
 
 /**
@@ -75,6 +70,7 @@ class TieredVariableSelector(
     /** Completes the variables no tier owns once every tier is assigned. */
     val fallback: VariableSelector,
 ) : VariableSelector {
+    private val primitiveUnassign = fallback.primitiveUnassignOrNull()
 
     // Built per problem from its search annotations, then used for one search; not reused.
     override fun fresh() = this
@@ -90,11 +86,13 @@ class TieredVariableSelector(
         when (tier.varSelect) {
             TierVarSelect.InputOrder -> firstFree(tier, session)
             TierVarSelect.RandomOrder -> randomFree(tier, session, rng)
-            TierVarSelect.SmallestDomain -> bestFree(tier, session, boolScore = -2L) { -it.valueCount }
-            TierVarSelect.LargestDomain -> bestFree(tier, session, boolScore = 2L) { it.valueCount }
-            TierVarSelect.SmallestLowerBound -> bestFree(tier, session, boolScore = 0L) { -it.min }
-            TierVarSelect.LargestUpperBound -> bestFree(tier, session, boolScore = 1L) { it.max }
-            TierVarSelect.MaxRegret -> bestFree(tier, session, boolScore = 1L) { it.higher(it.min) - it.min }
+            TierVarSelect.SmallestDomain -> bestFree(tier, session, maximize = false, boolScore = 2L) { it.valueCount }
+            TierVarSelect.LargestDomain -> bestFree(tier, session, maximize = true, boolScore = 2L) { it.valueCount }
+            TierVarSelect.SmallestLowerBound -> bestFree(tier, session, maximize = false, boolScore = 0L) { it.min }
+            TierVarSelect.LargestUpperBound -> bestFree(tier, session, maximize = true, boolScore = 1L) { it.max }
+            TierVarSelect.MaxRegret -> bestFree(tier, session, maximize = true, boolScore = 1L) {
+                saturatedSub(it.higher(it.min), it.min)
+            }
         }
 
     private fun firstFree(tier: SearchTier, session: PropagationSession): VarRef? {
@@ -114,22 +112,24 @@ class TieredVariableSelector(
     private inline fun bestFree(
         tier: SearchTier,
         session: PropagationSession,
+        maximize: Boolean,
         boolScore: Long,
         intScore: (IntDomain) -> Long,
     ): VarRef? {
         var best: VarRef? = null
-        var bestScore = Long.MIN_VALUE
+        var bestScore = 0L
         for (v in tier.boolVars) {
-            if (session.needsBoolDecision(v) && boolScore > bestScore) {
+            if (session.needsBoolDecision(v)) {
                 bestScore = boolScore
                 best = VarRef.Bool(v)
+                break
             }
         }
         for (v in tier.intVars) {
-            val d = session.intDomain(v)
             if (!session.needsIntDecision(v)) continue
-            val s = intScore(d)
-            if (s > bestScore) {
+            val s = intScore(session.intDomain(v))
+            val beats = if (maximize) s > bestScore else s < bestScore
+            if (best == null || beats) {
                 bestScore = s
                 best = VarRef.IntVar(v)
             }
@@ -143,6 +143,16 @@ class TieredVariableSelector(
     override fun onPropagation(implied: PropagationResult.Implied) = fallback.onPropagation(implied)
     override fun onRestart() = fallback.onRestart()
     override fun onSolution(snapshot: Sample) = fallback.onSolution(snapshot)
+    override val tracksUnassign: Boolean get() = fallback.tracksUnassign
+    override fun onUnassign(varRef: VarRef) = fallback.onUnassign(varRef)
+    internal fun onUnassignBool(varId: Int) {
+        val primitive = primitiveUnassign
+        if (primitive != null) primitive.onUnassignBool(varId) else fallback.onUnassign(VarRef.Bool(varId))
+    }
+    internal fun onUnassignInt(varId: Int) {
+        val primitive = primitiveUnassign
+        if (primitive != null) primitive.onUnassignInt(varId) else fallback.onUnassign(VarRef.IntVar(varId))
+    }
 }
 
 /**

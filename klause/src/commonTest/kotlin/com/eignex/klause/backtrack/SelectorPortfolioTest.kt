@@ -6,18 +6,24 @@ import com.eignex.klause.backtrack.selector.IndomainRandom
 import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.selector.RandomVariable
 import com.eignex.klause.backtrack.selector.SmallestDomain
+import com.eignex.klause.backtrack.selector.Vsids
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.kumulant.bandit.univariate.MultiArmedBandit
 import com.eignex.kumulant.bandit.univariate.UCB1
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class SelectorPortfolioTest {
@@ -106,5 +112,43 @@ class SelectorPortfolioTest {
         val resetStats = requireNotNull(lastStats)
         assertEquals(0, resetStats.conflicts)
         assertEquals(0, resetStats.solutionsFound)
+    }
+
+    @Test
+    fun `portfolio should restore a high-activity variable to a heap arm after backtrack`() {
+        val session = PropagationSession(Problem(4, 0, emptyArray(), emptyArray()))
+        val rng = Random(0)
+        val portfolio = SelectorPortfolio(
+            arms = listOf(
+                SelectorPortfolio.Arm("input", InputOrder, IndomainMin),
+                SelectorPortfolio.Arm("vsids", Vsids(), IndomainMin),
+            ),
+            bandit = MultiArmedBandit(nbrArms = 2, policy = UCB1()),
+        )
+        assertTrue(portfolio.variableSelector.tracksUnassign)
+        BacktrackBrancher(
+            session = session,
+            params = BacktrackParams(
+                variableSelector = portfolio.variableSelector,
+                valueSelector = portfolio.valueSelector,
+                randomSeed = 0L,
+            ),
+            sink = null,
+        )
+        if (portfolio.current.label != "vsids") {
+            portfolio.variableSelector.onRestart()
+            portfolio.valueSelector.onRestart()
+        }
+        assertEquals("vsids", portfolio.current.label)
+        val first = assertNotNull(portfolio.variableSelector.pick(session, rng))
+        val target = VarRef.Bool(if (first == VarRef.Bool(0)) 1 else 0)
+        portfolio.variableSelector.onConflict(target)
+        session.pinBool(target.varId, true)
+        val second = assertNotNull(portfolio.variableSelector.pick(session, rng))
+        assertNotEquals(target, second)
+
+        session.popLast()
+
+        assertEquals(target, portfolio.variableSelector.pick(session, rng))
     }
 }
