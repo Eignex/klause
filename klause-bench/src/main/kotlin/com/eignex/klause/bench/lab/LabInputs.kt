@@ -421,7 +421,7 @@ internal object LabInputs {
                     val matches = if (members != null) {
                         Files.isDirectory(file) &&
                             treeSha256(members) == expected &&
-                            actualTreeSha256(file, checksums) == expected
+                            treeSha256(treeMembers(file, checksums)) == expected
                     } else {
                         Files.isRegularFile(file) && checksums.canonicalChecksum(file) == expected
                     }
@@ -475,21 +475,7 @@ internal object LabInputs {
     internal fun treeHash(directory: Path): String = treeHash(directory, WorkspaceChecksums.directory())
 
     internal fun treeHash(directory: Path, cacheDirectory: Path?): String =
-        WorkspaceChecksums(directory, cacheDirectory).use { checksums ->
-            val canonical = directory.toRealPath()
-            val digest = MessageDigest.getInstance("SHA-256")
-            Files.walk(directory).use { files ->
-                files.filter(Files::isRegularFile).sorted().forEach { file ->
-                    val actual = file.toRealPath()
-                    require(actual.startsWith(canonical)) { "Input tree contains an escaping link" }
-                    digest.update(directory.relativize(file).toString().replace('\\', '/').toByteArray())
-                    digest.update(0.toByte())
-                    digest.update(checksums.canonicalChecksum(actual).toByteArray())
-                    digest.update(0.toByte())
-                }
-            }
-            HexFormat.of().formatHex(digest.digest())
-        }
+        WorkspaceChecksums(directory, cacheDirectory).use { treeDigest(treeMembers(directory, it)) }
 
     private fun declaredTreeInputs(inputs: List<BenchInput>): Map<BenchInput, Map<String, String>> {
         val declared = inputs.filter { it.sha256 != null }
@@ -531,7 +517,7 @@ internal object LabInputs {
         }
     }
 
-    private fun actualTreeSha256(directory: Path, checksums: WorkspaceChecksums): String {
+    private fun treeMembers(directory: Path, checksums: WorkspaceChecksums): Map<String, String> {
         val canonical = directory.toRealPath()
         val files = LinkedHashMap<String, String>()
         Files.walk(directory).use { stream ->
@@ -541,11 +527,15 @@ internal object LabInputs {
                 files[directory.relativize(file).toString().replace('\\', '/')] = checksums.canonicalChecksum(actual)
             }
         }
-        return treeSha256(files)
+        return files
     }
 
     internal fun treeSha256(files: Map<String, String>): String {
         require(files.isNotEmpty()) { "A declared tree needs at least one file" }
+        return treeDigest(files)
+    }
+
+    private fun treeDigest(files: Map<String, String>): String {
         val digest = MessageDigest.getInstance("SHA-256")
         for ((path, sha) in files.toSortedMap()) {
             digest.update(path.toByteArray(Charsets.UTF_8))
