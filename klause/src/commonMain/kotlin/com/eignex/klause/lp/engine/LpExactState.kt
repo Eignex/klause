@@ -282,11 +282,7 @@ internal class LpExactState private constructor(
                 lower = source.lower
                 upper = source.upper
                 cachedColumnTree = source.cachedColumnTree
-                model = if (source.model.objective === baseModel.objective) {
-                    source.model
-                } else {
-                    source.model.withObjective(baseModel.objective)
-                }
+                model = withBaseObjective(source.model)
                 inconsistentColumns = source.inconsistentColumns
                 deriveVectors(source, EMPTY_INT_ARRAY)
             } else if (removedCount == 0 && addedCount == 1) {
@@ -299,11 +295,7 @@ internal class LpExactState private constructor(
                     lower = source.lower
                     upper = source.upper
                     cachedColumnTree = source.cachedColumnTree
-                    model = if (source.model.objective === baseModel.objective) {
-                        source.model
-                    } else {
-                        source.model.withObjective(baseModel.objective)
-                    }
+                    model = withBaseObjective(source.model)
                     inconsistentColumns = source.inconsistentColumns
                     deriveVectors(source, EMPTY_INT_ARRAY)
                 } else {
@@ -316,12 +308,7 @@ internal class LpExactState private constructor(
                     val nextColumn = buildColumn(col, lowerSide, upperSide)
                     val nextTree = source.ensureColumnTree().with(col, nextColumn)
                     cachedColumnTree = nextTree
-                    val region = source.model.withBoundColumns(nextTree)
-                    model = if (region.objective === baseModel.objective) {
-                        region
-                    } else {
-                        region.withObjective(baseModel.objective)
-                    }
+                    model = withBaseObjective(source.model.withBoundColumns(nextTree))
                     inconsistentColumns = updateSingleInconsistent(
                         source.inconsistentColumns, col, !nextColumn.bounds.consistent,
                     )
@@ -381,11 +368,7 @@ internal class LpExactState private constructor(
                     cachedColumnTree = source.cachedColumnTree
                     source.model
                 }
-                model = if (region.objective === baseModel.objective) {
-                    region
-                } else {
-                    region.withObjective(baseModel.objective)
-                }
+                model = withBaseObjective(region)
                 inconsistentColumns = if (columnChanged) {
                     updateInconsistentColumns(source.inconsistentColumns, touched, nextColumns)
                 } else {
@@ -402,6 +385,9 @@ internal class LpExactState private constructor(
             LpBoundConflict(col, requireNotNull(lower[col]?.assertion), requireNotNull(upper[col]?.assertion))
         }
     }
+
+    private fun withBaseObjective(region: ExactLpModel): ExactLpModel =
+        if (region.objective === baseModel.objective) region else region.withObjective(baseModel.objective)
 
     private fun ensureColumnTree(): LpColumnArray<ExactLpColumn> =
         cachedColumnTree ?: LpColumnArray.build(model.numVars) { model.column(it) }.also { cachedColumnTree = it }
@@ -477,27 +463,15 @@ internal class LpExactState private constructor(
         } else {
             declared
         }
-        val prevValid = previous != null && j < previous.lower.size
-        lowerBuf[j] = bounds.lower?.let { side ->
-            val reused = if (prevValid) {
-                previous.lower[j]?.takeIf {
-                    it.index == -1 && it.assertion.witness == -2L * j - 1L && it.assertion.side == side
-                }
-            } else {
-                null
-            }
-            reused ?: LpBoundNode(LpBoundAssertion(j, false, side, -2L * j - 1L, 0), -1, null)
-        }
-        upperBuf[j] = bounds.upper?.let { side ->
-            val reused = if (prevValid) {
-                previous.upper[j]?.takeIf {
-                    it.index == -1 && it.assertion.witness == -2L * j - 2L && it.assertion.side == side
-                }
-            } else {
-                null
-            }
-            reused ?: LpBoundNode(LpBoundAssertion(j, true, side, -2L * j - 2L, 0), -1, null)
-        }
+        val prior = previous?.takeIf { j < it.lower.size }
+        lowerBuf[j] = bounds.lower?.let { declaredNode(j, upper = false, it, prior?.lower?.get(j)) }
+        upperBuf[j] = bounds.upper?.let { declaredNode(j, upper = true, it, prior?.upper?.get(j)) }
+    }
+
+    private fun declaredNode(j: Int, upper: Boolean, side: ExactLpSide, prior: LpBoundNode?): LpBoundNode {
+        val witness = -2L * j - (if (upper) 2L else 1L)
+        return prior?.takeIf { it.index == -1 && it.assertion.witness == witness && it.assertion.side == side }
+            ?: LpBoundNode(LpBoundAssertion(j, upper, side, witness, 0), -1, null)
     }
 
     private fun buildColumn(j: Int, lowerSide: ExactLpSide?, upperSide: ExactLpSide?): ExactLpColumn {
