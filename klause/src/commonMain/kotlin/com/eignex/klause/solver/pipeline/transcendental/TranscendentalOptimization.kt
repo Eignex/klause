@@ -37,6 +37,7 @@ import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.open.TranscendentalTheoryRequest
 import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
+import com.eignex.klause.solver.pipeline.polynomial.toAlgebraic
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedExecution
@@ -67,11 +68,7 @@ internal fun TranscendentalOptimizationExecution.asQuadraticExecution(
 ): QuadraticOptimizationExecution {
     // The publication retains source units even when the open result reports a minimized score.
     val accepted = result.acceptedIncumbent
-    val value = when (val score = accepted?.value) {
-        is SourceValue.Rational -> AlgebraicArithmetic().rational(score.value)
-        is SourceValue.Algebraic -> score.value
-        is SourceValue.Extension, null -> null
-    }
+    val value = accepted?.value?.toAlgebraic(AlgebraicArithmetic())
     val incumbent = value?.let { QuadraticIncumbent(requireNotNull(accepted).sample, it) }
     val model = ModelIdentity.of(source, objective)
     fun attestation(claim: QuadraticClaim) = QuadraticCertificate.attested(model, null, claim)

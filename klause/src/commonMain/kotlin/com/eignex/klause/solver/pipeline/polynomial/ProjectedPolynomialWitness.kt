@@ -34,45 +34,51 @@ internal fun prepareProjectedPolynomialWitness(
     limits: PolynomialLimits,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+): RetainedArithmeticCursor<SourceEvidenceCheck> = prepareWitnessCheck(
+    "projected polynomial", cancellation, limits, bnbTuning, lpEngineTuning,
+) { scope ->
+    if (point.numBoolVars != source.sourceBoolCount || point.numIntVars != 0 ||
+        point.numRealVars != source.sourceRealCount
+    ) return@prepareWitnessCheck SourceEvidenceCheck.Rejected("polynomial witness has different source coordinates")
+    val reals = exactQuadraticReals(point, AlgebraicArithmetic(scope.arithmetic))
+        ?: return@prepareWitnessCheck SourceEvidenceCheck.Unavailable(
+            "polynomial witness has no exact source coordinates",
+        )
+    checkProjectedPolynomialFormula(source.formula, source.totalBoolCount, source.totalRealCount,
+        point.bools, reals.withIndex().associate { it.index to it.value }, scope)
+}
+
+// What one exact witness check runs under. A query it opens belongs to own until it is decided.
+internal class PolynomialWitnessScope(
+    val cancellation: ExecutionControl,
+    val limits: PolynomialLimits,
+    val bnbTuning: BnbTuning,
+    val lpEngineTuning: LpEngineTuning,
+    val own: (AutoCloseable?) -> Unit,
+) {
+    val arithmetic = PolynomialArithmetic(cancellation, limits)
+}
+
+internal fun prepareWitnessCheck(
+    subject: String,
+    cancellation: ExecutionControl,
+    limits: PolynomialLimits,
+    bnbTuning: BnbTuning,
+    lpEngineTuning: LpEngineTuning,
+    decide: suspend SequenceScope<SourceEvidenceCheck?>.(PolynomialWitnessScope) -> SourceEvidenceCheck,
 ): RetainedArithmeticCursor<SourceEvidenceCheck> = RetainedArithmeticCursor { own ->
     sequence {
         val verdict = try {
-            val arithmetic = PolynomialArithmetic(cancellation, limits)
-            arithmetic.step()
-            if (point.numBoolVars != source.sourceBoolCount || point.numIntVars != 0 ||
-                point.numRealVars != source.sourceRealCount
-            ) {
-                SourceEvidenceCheck.Rejected("polynomial witness has different source coordinates")
-            } else {
-                projectedPolynomialPoint(
-                    source, point, cancellation, arithmetic, limits, own, bnbTuning, lpEngineTuning,
-                )
-            }
+            val scope = PolynomialWitnessScope(cancellation, limits, bnbTuning, lpEngineTuning, own)
+            scope.arithmetic.step()
+            decide(scope)
         } catch (_: PolynomialInterrupted) {
-            SourceEvidenceCheck.Unavailable("projected polynomial witness checking interrupted")
+            SourceEvidenceCheck.Unavailable("$subject witness checking interrupted")
         } catch (_: PolynomialResourceLimit) {
-            SourceEvidenceCheck.Unavailable("projected polynomial witness checking exceeded representation limits")
+            SourceEvidenceCheck.Unavailable("$subject witness checking exceeded representation limits")
         }
         yield(verdict)
     }.iterator()
-}
-
-private suspend fun SequenceScope<SourceEvidenceCheck?>.projectedPolynomialPoint(
-    source: PolynomialRealProblem,
-    point: Sample,
-    cancellation: ExecutionControl,
-    arithmetic: PolynomialArithmetic,
-    limits: PolynomialLimits,
-    own: (AutoCloseable?) -> Unit,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
-): SourceEvidenceCheck {
-    val algebraic = AlgebraicArithmetic(arithmetic)
-    val values = exactQuadraticReals(point, algebraic)
-        ?: return SourceEvidenceCheck.Unavailable("polynomial witness has no exact source coordinates")
-    return checkProjectedPolynomialFormula(source.formula, source.totalBoolCount, source.totalRealCount,
-        point.bools, values.withIndex().associate { it.index to it.value }, cancellation, arithmetic, limits, own,
-        bnbTuning, lpEngineTuning)
 }
 
 internal suspend fun SequenceScope<SourceEvidenceCheck?>.checkProjectedPolynomialFormula(
@@ -81,13 +87,9 @@ internal suspend fun SequenceScope<SourceEvidenceCheck?>.checkProjectedPolynomia
     realCount: Int,
     booleans: BooleanArray,
     values: Map<Int, AlgebraicReal>,
-    cancellation: ExecutionControl,
-    arithmetic: PolynomialArithmetic,
-    limits: PolynomialLimits,
-    own: (AutoCloseable?) -> Unit,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    scope: PolynomialWitnessScope,
 ): SourceEvidenceCheck {
+    val arithmetic = scope.arithmetic
     val algebraic = AlgebraicArithmetic(arithmetic)
     val fixed = mutableMapOf<Int, BigFraction>()
     for ((id, value) in values) {
@@ -121,14 +123,14 @@ internal suspend fun SequenceScope<SourceEvidenceCheck?>.checkProjectedPolynomia
     val query = QfNraQuery(
         PolynomialRealFormula.And(terms), boolCount, realCount,
         QfNraParams(
-            cancellation = cancellation, polynomialLimits = limits,
-            bnbTuning = bnbTuning, lpEngineTuning = lpEngineTuning,
+            cancellation = scope.cancellation, polynomialLimits = scope.limits,
+            bnbTuning = scope.bnbTuning, lpEngineTuning = scope.lpEngineTuning,
         ),
         PolynomialCondition(bools, fixed, fixed),
     )
-    own(query)
+    scope.own(query)
     val checked = awaitNext { query.next() }
-    own(null)
+    scope.own(null)
     arithmetic.step()
     return when (checked) {
         is QfNraResult.Unsatisfiable ->

@@ -90,7 +90,7 @@ internal fun OpenTheoryExecution.Optimize.asQuadraticExecution(
     ).also { if (publication != null) it.retainPublication(publication) }
 }
 
-private fun SourceValue.toAlgebraic(arithmetic: AlgebraicArithmetic): AlgebraicReal? = when (this) {
+internal fun SourceValue.toAlgebraic(arithmetic: AlgebraicArithmetic): AlgebraicReal? = when (this) {
     is SourceValue.Rational -> arithmetic.rational(value)
     is SourceValue.Algebraic -> value
     is SourceValue.Extension -> null
