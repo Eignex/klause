@@ -305,7 +305,7 @@ class CompilerNativeFactorsTest {
     }
 
     @Test
-    fun `table constraints with wide affine terms or open integers should preserve exact lowering`() {
+    fun `a table constraint over a wide affine term should enforce its tuple`() {
         val wideAffine = SchemaDef<SchemaEntry>(
             mapOf(
                 "x" to IntSpec(0, Int.MAX_VALUE),
@@ -323,7 +323,10 @@ class CompilerNativeFactorsTest {
             BacktrackSolver(wideAffine.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
         )
         assertEquals(1L, wideSat.assignment.intValue(0) + wideSat.assignment.intValue(1))
+    }
 
+    @Test
+    fun `a negative table constraint over an open integer should solve in the exact open theory`() {
         val openNeg = SchemaDef<SchemaEntry>(
             mapOf(
                 "x" to IntDomainSpec(),
@@ -341,7 +344,10 @@ class CompilerNativeFactorsTest {
             BacktrackSolver.source(openNeg.problem).solve(BacktrackParams(randomSeed = 0L)),
         )
         assertTrue(openSat.assignment.intValue(0) != "1")
+    }
 
+    @Test
+    fun `a table constraint over a doubly negated term should accept the Int minimum in its domain`() {
         val doubleNeg = SchemaDef<SchemaEntry>(
             mapOf(
                 "x" to IntSpec(Int.MIN_VALUE, 0),
@@ -358,7 +364,10 @@ class CompilerNativeFactorsTest {
             BacktrackSolver(doubleNeg.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
         )
         assertEquals(0L, doubleNegSat.assignment.intValue(0))
+    }
 
+    @Test
+    fun `a table constraint over a sum should accept constants that add up to the Int minimum`() {
         val minConst = SchemaDef<SchemaEntry>(
             mapOf(
                 "x" to IntSpec(0, 1),
@@ -405,15 +414,14 @@ class CompilerNativeFactorsTest {
     }
 
     @Test
-    fun `mdd cost mdd and cost regular should emit one native Mdd factor without aux tables`() {
-        val x = listOf(IntRef("x"), IntRef("y"))
+    fun `mdd should emit one native Mdd factor without aux tables`() {
         val mdd = SchemaDef<SchemaEntry>(
             mapOf(
                 "x" to IntSpec(0, 1),
                 "y" to IntSpec(0, 1),
                 "m" to NamedConstraint(
                     MddExpr(
-                        seq = x,
+                        seq = listOf(IntRef("x"), IntRef("y")),
                         numStatesPerLayer = listOf(1, 2, 1),
                         layerStarts = listOf(0, 6, 12),
                         transitions = listOf(0, 0, 0, 0, 1, 1, 0, 1, 0, 1, 0, 0),
@@ -427,7 +435,10 @@ class CompilerNativeFactorsTest {
         assertEquals(2, mdd.problem.numIntVars)
         val mddSamples = BacktrackSolver(mdd.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).toList()
         assertEquals(setOf(0L to 1L, 1L to 0L), mddSamples.map { it.intValue(0) to it.intValue(1) }.toSet())
+    }
 
+    @Test
+    fun `cost mdd should emit one native Mdd factor without aux tables`() {
         val costMdd = SchemaDef<SchemaEntry>(
             mapOf(
                 "x" to IntSpec(0, 1),
@@ -435,7 +446,7 @@ class CompilerNativeFactorsTest {
                 "c" to IntSpec(0, 5),
                 "m" to NamedConstraint(
                     CostMddExpr(
-                        seq = x,
+                        seq = listOf(IntRef("x"), IntRef("y")),
                         numStatesPerLayer = listOf(1, 1, 1),
                         layerStarts = listOf(0, 8, 16),
                         transitions = listOf(0, 0, 0, 1, 0, 1, 0, 2, 0, 0, 0, 1, 0, 1, 0, 3),
@@ -454,7 +465,10 @@ class CompilerNativeFactorsTest {
             setOf(listOf(0L, 0L, 2L), listOf(0L, 1L, 4L), listOf(1L, 0L, 3L), listOf(1L, 1L, 5L)),
             costMddSamples.map { listOf(it.intValue(0), it.intValue(1), it.intValue(2)) }.toSet(),
         )
+    }
 
+    @Test
+    fun `cost regular should emit one native Mdd factor without aux tables`() {
         val costReg = SchemaDef<SchemaEntry>(
             mapOf(
                 "x" to IntSpec(1, 2),
@@ -462,7 +476,7 @@ class CompilerNativeFactorsTest {
                 "c" to IntSpec(0, 6),
                 "r" to NamedConstraint(
                     CostRegularExpr(
-                        seq = x,
+                        seq = listOf(IntRef("x"), IntRef("y")),
                         numStates = 1,
                         numSymbols = 2,
                         transitions = listOf(1, 1),
@@ -506,7 +520,13 @@ class CompilerNativeFactorsTest {
         assertIs<SolveResult.Unsat>(
             BacktrackSolver(fixedUnsat.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
         )
+        val lsUnsat = LocalSearchSolver(fixedUnsat.problem.bake())
+            .solve(LocalSearchParams(maxFlips = 50, randomSeed = 0L))
+        assertTrue(lsUnsat !is SolveResult.Sat)
+    }
 
+    @Test
+    fun `non-deterministic cost mdd should admit exactly the attainable path costs`() {
         val branched = SchemaDef<SchemaEntry>(
             mapOf(
                 "x" to IntSpec(0, 1),
@@ -531,16 +551,15 @@ class CompilerNativeFactorsTest {
             samples.map { it.intValue(0) to it.intValue(1) }.toSet(),
         )
 
-        val lsUnsat = LocalSearchSolver(fixedUnsat.problem.bake())
-            .solve(LocalSearchParams(maxFlips = 50, randomSeed = 0L))
-        assertTrue(lsUnsat !is SolveResult.Sat)
-
         val lsSat = assertIs<SolveResult.Sat>(
             LocalSearchSolver(branched.problem.bake()).solve(LocalSearchParams(maxFlips = 200, randomSeed = 0L)),
         )
         assertEquals(1L, lsSat.assignment.intValue(0))
         assertTrue(lsSat.assignment.intValue(1) in setOf(0L, 2L))
+    }
 
+    @Test
+    fun `non-deterministic cost mdd should reach a fixed cost among exponentially many path costs`() {
         val layers = 30
         val entries = LinkedHashMap<String, SchemaEntry>()
         val seqRefs = List(layers) { i ->

@@ -269,8 +269,14 @@ class ImpliedLinearPropagatorTest {
         assertEquals(listOf(Lit.negate(guard)), state.holeReasonFor(1, 3L)?.toList())
     }
 
+    private fun impliedPairEquality(coeffs: LongArray, bound: Long): Problem = intProblem(
+        arrayOf(IntDomain(0L, 4L), IntDomain(0L, 4L)),
+        Linear.implied(Lit.make(0, true), coeffs, intArrayOf(0, 1), LinearOp.EQ, bound),
+        numBoolVars = 1,
+    )
+
     @Test
-    fun `two variable hole disjoint domains should falsify unassigned guard incrementally through rollback`() {
+    fun `two variable hole disjoint domains should explain the falsified guard`() {
         val cases = listOf(
             Triple(longArrayOf(1L, -1L), 0L, Pair(longArrayOf(1L, 3L), longArrayOf(2L))),
             Triple(longArrayOf(1L, -1L), 1L, Pair(longArrayOf(2L, 4L), longArrayOf(2L))),
@@ -278,11 +284,7 @@ class ImpliedLinearPropagatorTest {
         )
         for ((coeffs, bound, holes) in cases) {
             val (xHoles, yHoles) = holes
-            val problem = intProblem(
-                arrayOf(IntDomain(0L, 4L), IntDomain(0L, 4L)),
-                Linear.implied(Lit.make(0, true), coeffs, intArrayOf(0, 1), LinearOp.EQ, bound),
-                numBoolVars = 1,
-            )
+            val problem = impliedPairEquality(coeffs, bound)
             assertEquals(
                 Outcome.DEDUCTION,
                 PropagationReasonOracle.assertReasonsImply(problem, "pair disjoint $bound") { state ->
@@ -301,7 +303,14 @@ class ImpliedLinearPropagatorTest {
                     narrowedBounds
                 },
             )
+        }
+    }
 
+    @Test
+    fun `two variable hole disjoint domains should falsify unassigned guard incrementally through rollback`() {
+        val cases = listOf(longArrayOf(1L, -1L) to 0L, longArrayOf(1L, -1L) to 1L, longArrayOf(1L, 1L) to 4L)
+        for ((coeffs, bound) in cases) {
+            val problem = impliedPairEquality(coeffs, bound)
             val state = recordingState(problem)
             assertNull(state.runToFixpoint(allFactors = true))
             val mark = state.mark()

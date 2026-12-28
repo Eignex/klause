@@ -53,9 +53,8 @@ class NumericalPolynomialExecutionTest {
         assertNotNull(result.linearSource?.incumbent)
     }
 
-    @Test
-    fun `numerical qp presolve removes redundant linear rows before spatial bnb and preserves checked optimum`() {
-        val mps = """
+    private fun redundantRowsQp() = optimization(
+        """
             NAME REDUNDANT_QP
             ROWS
              N OBJ
@@ -90,8 +89,12 @@ class NumericalPolynomialExecutionTest {
              X2 X2 2.0
              X3 X3 2.0
             ENDATA
-        """.trimIndent()
-        val invocation = optimization(mps)
+        """.trimIndent(),
+    )
+
+    @Test
+    fun `numerical qp presolve removes redundant linear rows before spatial bnb`() {
+        val invocation = redundantRowsQp()
         val route = assertIs<SourceProblemRoute.Polynomial>(invocation.route)
         val quad = requireNotNull(invocation.linearSource)
         val model = route.request.resolvedModel().source
@@ -130,6 +133,11 @@ class NumericalPolynomialExecutionTest {
             ),
         ).build.graph
         assertTrue(presolvedGraph.linearRows.size < unpresolvedGraph.linearRows.size)
+    }
+
+    @Test
+    fun `numerical qp presolve that removes redundant linear rows preserves the checked optimum`() {
+        val invocation = redundantRowsQp()
 
         val withPresolve = SourceSetup.execute(
             SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.DEFAULT),
