@@ -25,8 +25,6 @@ fun SourceStrategy.solveSample(
         val sample = when (assignment) {
             is OpenTheoryAssignment.Sampled -> assignment.sample
 
-            is OpenTheoryAssignment.Difference -> assignment.sample
-
             is TranscendentalAssignment -> assignment.sample
 
             else -> {

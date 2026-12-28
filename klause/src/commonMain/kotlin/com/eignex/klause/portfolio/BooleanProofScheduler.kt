@@ -3,12 +3,12 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.BooleanSatisfactionRepair
+import com.eignex.klause.backtrack.exchangesOnlyConditionedClauses
 import com.eignex.klause.engine.RepairSearch
 import com.eignex.klause.engine.SearchInitializationCancelled
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.propagation.ConditionedClauseExchange
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
@@ -82,13 +82,7 @@ internal class BooleanProofScheduler(
         for (params in parameters) {
             require(params.assumptions.bools == context.scope.condition.bools && params.assumptions.numInts == 0 &&
                 params.assumptions.deductions.isEmpty)
-            require(params.componentFactory == null && params.objectiveBoundSupplier == null &&
-                params.sharedIncumbents == null && params.objectiveLowerBoundSupplier == null &&
-                params.globalVarLowerSupplier == null && params.globalVarUpperSupplier == null &&
-                params.toleranceCheck == null &&
-                params.cutExchange == null &&
-                (params.clauseExchange == null || params.clauseExchange is ConditionedClauseExchange) &&
-                params.improvedSolutionSink == null && params.pooledIncumbents == null)
+            require(params.exchangesOnlyConditionedClauses())
         }
     }
 

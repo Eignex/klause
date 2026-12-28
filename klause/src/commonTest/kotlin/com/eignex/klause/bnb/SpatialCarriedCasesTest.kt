@@ -137,10 +137,10 @@ class SpatialCarriedCasesTest {
     }
 
     @Test
-    fun `flatzinc transcendental builtins solve golden search and spiral relations`() {
-        // Golden-search-style transcendental optimization: minimize cos(x) + 0.1*exp(x) on [0, 3].
+    fun `flatzinc transcendental minimization converges to an irrational optimum`() {
+        // Minimize cos(x) + 0.1*exp(x) on [0, 3].
         // Under FlatZinc's zero optimality gap and positive feasibility tolerance, the irrational optimum
-        // converges to a tight incumbent near x ~ 2.41 where -sin(x) + 0.1*exp(x) = 0.
+        // converges to a tight incumbent near x ~ 2.13 where -sin(x) + 0.1*exp(x) = 0.
         val fznSearch = """
             var 0.0..3.0: x :: output_var;
             var -1.0..1.0: c;
@@ -166,8 +166,11 @@ class SpatialCarriedCasesTest {
         // Exact min of cos(x) + 0.1*exp(x) on [0, 3] is ~ 0.31096 at x ~ 2.1333 (-sin(x) + 0.1*exp(x) = 0).
         val approxMin = cos(2.1333) + 0.1 * exp(2.1333)
         assertEquals(approxMin, objVal, 1e-2)
+    }
 
-        // Exact-endpoint transcendental minimization: minimize exp(x) - cos(x) on [0, 3] -> unique min 0.0 at x = 0.
+    @Test
+    fun `flatzinc transcendental minimization reaches an optimum at a domain endpoint`() {
+        // Minimize exp(x) - cos(x) on [0, 3] -> unique min 0.0 at x = 0.
         val fznExactMin = """
             var 0.0..3.0: x :: output_var;
             var -1.0..1.0: c;
@@ -185,8 +188,11 @@ class SpatialCarriedCasesTest {
             else -> error("unexpected exactMin result: $exactMinResult")
         }
         assertEquals(0.0, exactMinVal, 1e-4)
+    }
 
-        // Golden-spiral polar coordinates: r = exp(0.2 * theta), x = r * cos(theta), y = r * sin(theta).
+    @Test
+    fun `flatzinc transcendental relations solve golden spiral polar coordinates`() {
+        // r = exp(0.2 * theta), x = r * cos(theta), y = r * sin(theta).
         val fznSpiral = """
             var 1.0..1.0: theta;
             var 0.2..0.2: scaled;
@@ -513,8 +519,8 @@ class SpatialCarriedCasesTest {
     }
 
     @Test
-    fun `wide rational power and tightly bounded nested quotient and pinned real extrema solve`() {
-        // Wide mixed-analytic power: minimize v0^(3/2) + exp(v1) on v0 in [1, 100], v1 in [-2, 2], v0 + v1 >= 4.
+    fun `wide mixed analytic rational power solves to its optimum`() {
+        // Minimize v0^(3/2) + exp(v1) on v0 in [1, 100], v1 in [-2, 2], v0 + v1 >= 4.
         val nlRatPow = nlHeaderRows(
             "2 1 1 0 0 0", nonlinear = "0 1", nonlinearVariables = "2 0 0", nonzeros = "2 0",
         ) + """
@@ -549,8 +555,11 @@ class SpatialCarriedCasesTest {
             1e-3,
         )
         assertIs<AmplNlWitnessCheck.Accepted>(rpChk)
+    }
 
-        // Tightly bounded nested quotient: minimize 1 / (1 + 1 / v0) = v0 / (v0 + 1) on v0 in [1, 3].
+    @Test
+    fun `tightly bounded nested quotient solves to its optimum`() {
+        // Minimize 1 / (1 + 1 / v0) = v0 / (v0 + 1) on v0 in [1, 3].
         // Monotone increasing -> min at v0 = 1 -> 0.5.
         val nlQuot = nlHeaderRows("1 0 1 0 0 0", nonlinear = "0 1", nonlinearVariables = "1 0 0") + """
             O0 0
@@ -568,8 +577,11 @@ class SpatialCarriedCasesTest {
         assertEquals(0.5, optQuot.value.toDouble(), 1e-3)
         val qChk = AmplNl.checkWitness(nlQuot, doubleArrayOf(parseRealDouble(optQuot.assignment.realValue(0))), 1e-3)
         assertIs<AmplNlWitnessCheck.Accepted>(qChk)
+    }
 
-        // Tightly pinned real extrema: minimize max(v0, 2 - v0) on v0 in [0, 3] -> min 1.0 at v0 = 1.0.
+    @Test
+    fun `tightly pinned real extrema solve to their optimum`() {
+        // Minimize max(v0, 2 - v0) on v0 in [0, 3] -> min 1.0 at v0 = 1.0.
         val nlExt = nlHeaderRows("1 0 1 0 0 0", nonlinear = "0 1", nonlinearVariables = "1 0 0") + """
             O0 0
             o12
@@ -591,8 +603,8 @@ class SpatialCarriedCasesTest {
     }
 
     @Test
-    fun `standalone and combined nonconvex quadratic mps solve within 10000 numerical nodes`() {
-        // Nonconvex concave bilinear objective: minimize -x*y s.t. x + y <= 3, x,y in [0, 3] -> min -2.25 at x=y=1.5.
+    fun `nonconvex bilinear objective mps solves within 10000 numerical nodes`() {
+        // Minimize -x*y s.t. x + y <= 3, x,y in [0, 3] -> min -2.25 at x=y=1.5.
         val mpsQuad = """
             NAME NONCONVEX_BILINEAR
             ROWS
@@ -614,9 +626,11 @@ class SpatialCarriedCasesTest {
         """.trimIndent()
         val optQuad = executeMps(mpsQuad, ExecutionOperation.OPTIMIZE, nodeLimit = 10_000L).optimal()
         assertEquals(-2.25, optQuad.value.toDouble(), 1e-2)
+    }
 
-        // Combined nonconvex QCP (quadratic objective + nonconvex quadratic constraint x*y >= 1, x^2 + y^2 <= 5):
-        // minimize x - 2*y + 0.5*x^2 subject to x*y >= 1, x^2 + y^2 <= 5, x in [0, 3], y in [0, 3].
+    @Test
+    fun `quadratic objective with nonconvex quadratic constraints mps solves within 10000 numerical nodes`() {
+        // Minimize x - 2*y + 0.5*x^2 subject to x*y >= 1, x^2 + y^2 <= 5, x in [0, 3], y in [0, 3].
         val mpsCombined = """
             NAME COMBINED_QCP
             ROWS
@@ -983,8 +997,8 @@ class SpatialCarriedCasesTest {
     }
 
     @Test
-    fun `ampl nl witness checker uses exact logical rows and short circuit connectives`() {
-        // Logical row v0 >= 0 must reject v0 = -5e-8 even at positive absoluteTolerance.
+    fun `ampl nl witness checker rejects a logical row violated within the absolute tolerance`() {
+        // Logical row v0 >= 0 at v0 = -5e-8.
         val nlLogical = nlHeaderRows("1 0 0 0 0 1", nonlinearVariables = "1 0 0") + """
             L0
             o28
@@ -994,8 +1008,11 @@ class SpatialCarriedCasesTest {
             3
         """.trimIndent()
         assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(nlLogical, doubleArrayOf(-5e-8)))
+    }
 
-        // Short-circuit disjunction: (v0 == 0) or (6/v0 == 3) or (1/(v0 - 2) > 0) at v0 = 2.0 is accepted.
+    @Test
+    fun `ampl nl witness checker short circuits a disjunction before an undefined operand`() {
+        // (v0 == 0) or (6/v0 == 3) or (1/(v0 - 2) > 0) at v0 = 2.0.
         val nlOr = nlHeaderRows("1 0 0 0 0 1", nonlinearVariables = "1 0 0") + """
             L0
             o71
@@ -1019,8 +1036,11 @@ class SpatialCarriedCasesTest {
             3
         """.trimIndent()
         assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(nlOr, doubleArrayOf(2.0)))
+    }
 
-        // Short-circuit conjunction under negation: not((v0 == 0) and (1/(v0 - 2) > 0)) at v0 = 2.0 is accepted.
+    @Test
+    fun `ampl nl witness checker short circuits a negated conjunction before an undefined operand`() {
+        // not((v0 == 0) and (1/(v0 - 2) > 0)) at v0 = 2.0.
         val nlNotAnd = nlHeaderRows("1 0 0 0 0 1", nonlinearVariables = "1 0 0") + """
             L0
             o34
@@ -1039,31 +1059,23 @@ class SpatialCarriedCasesTest {
             3
         """.trimIndent()
         assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(nlNotAnd, doubleArrayOf(2.0)))
+    }
 
-        // Int.MIN_VALUE integer exponent pow(v0, -2147483648) = 1 at v0 = 1.0 must not overflow or recurse.
-        val nlMinIntExp = nlHeaderRows("1 1 0 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
-            C0
-            o5
-            v0
-            n-2147483648
-            r
-            4 1
-            b
-            3
-        """.trimIndent()
-        assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(nlMinIntExp, doubleArrayOf(1.0)))
-
-        // Large integer exponent beyond Int range: pow(v0, 2147483648) = 1 at v0 = -1.0 is valid.
-        val nlLargeEvenExp = nlHeaderRows("1 1 0 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
-            C0
-            o5
-            v0
-            n2147483648
-            r
-            4 1
-            b
-            3
-        """.trimIndent()
-        assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(nlLargeEvenExp, doubleArrayOf(-1.0)))
+    @Test
+    fun `ampl nl witness checker evaluates integer exponents at and beyond the Int range`() {
+        // pow(v0, exponent) = 1.
+        for ((exponent, v0) in listOf("-2147483648" to 1.0, "2147483648" to -1.0)) {
+            val nlPower = nlHeaderRows("1 1 0 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
+                C0
+                o5
+                v0
+                n$exponent
+                r
+                4 1
+                b
+                3
+            """.trimIndent()
+            assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(nlPower, doubleArrayOf(v0)), exponent)
+        }
     }
 }

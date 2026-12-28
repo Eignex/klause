@@ -2,6 +2,7 @@ package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecedents
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
@@ -34,29 +35,29 @@ internal class DivModSupports(relation: DivMod, state: PropagationState, availab
         val constantWord = constant?.takeIf { it.fitsLong() }?.toLongExact()
         val rows = LongArrayList()
         dividendOffsets = if (retained) IntArray(dividends.size + 1) else IntArray(0)
-        for (i in 0 until dividends.size) {
-            val av = dividends.valueAt(i)
+        fun addTuple(av: Long, bv: Long?) {
+            val wordDivisor = bv ?: constantWord
+            val outputs = if (wordDivisor != null) relation.wordOutputs(av, wordDivisor) else {
+                val exact = relation.outputs(bigIntOf(av), checkNotNull(constant)) ?: return
+                if (!exact.first.fitsLong() || !exact.second.fitsLong()) return
+                exact.first.toLongExact() to exact.second.toLongExact()
+            } ?: return
+            val values = if (divisor == null) longArrayOf(av, outputs.first, outputs.second)
+            else longArrayOf(av, checkNotNull(bv), outputs.first, outputs.second)
+            if (roles.indices.any { role ->
+                    (0 until role).any { previous ->
+                        roles[previous] == roles[role] && values[previous] != values[role]
+                    }
+                }) return
+            for (value in values) rows.add(value)
+        }
+        var index = 0
+        dividends.forEach { av ->
             if (retained) {
-                checkNotNull(dividendIndices).put(av, i)
-                dividendOffsets[i] = rows.size
+                checkNotNull(dividendIndices).put(av, index)
+                dividendOffsets[index++] = rows.size
             }
-            for (j in 0 until (divisors?.size ?: 1)) {
-                val bv = divisors?.valueAt(j)
-                val wordDivisor = bv ?: constantWord
-                val outputs = if (wordDivisor != null) relation.wordOutputs(av, wordDivisor) else {
-                    val exact = relation.outputs(bigIntOf(av), checkNotNull(constant)) ?: continue
-                    if (!exact.first.fitsLong() || !exact.second.fitsLong()) continue
-                    exact.first.toLongExact() to exact.second.toLongExact()
-                } ?: continue
-                val values = if (divisor == null) longArrayOf(av, outputs.first, outputs.second)
-                else longArrayOf(av, checkNotNull(bv), outputs.first, outputs.second)
-                if (roles.indices.any { role ->
-                        (0 until role).any { previous ->
-                            roles[previous] == roles[role] && values[previous] != values[role]
-                        }
-                    }) continue
-                for (value in values) rows.add(value)
-            }
+            if (divisors == null) addTuple(av, null) else divisors.forEachValue { bv -> addTuple(av, bv) }
         }
         if (retained) dividendOffsets[dividends.size] = rows.size
         tuples = rows.toLongArray()
@@ -72,8 +73,7 @@ internal class DivModSupports(relation: DivMod, state: PropagationState, availab
         if (source === current) return true
         if (current.min < source.min || current.max > source.max) return false
         if (source.holeCount == 0L) return true
-        val span = current.span()
-        for (i in 0 until span.size) if (span.valueAt(i) !in source) return false
+        current.span().forEachValue { if (it !in source) return false }
         return true
     }
 
@@ -85,9 +85,8 @@ internal class DivModSupports(relation: DivMod, state: PropagationState, availab
         if (indices == null) {
             collectSupports(state, 0, tuples.size, firstRole = 0)
         } else {
-            val dividends = state.intDomains[dividend].span()
-            for (i in 0 until dividends.size) {
-                val index = indices.getOrDefault(dividends.valueAt(i), -1)
+            state.intDomains[dividend].span().forEachValue { value ->
+                val index = indices.getOrDefault(value, -1)
                 check(index >= 0)
                 collectSupports(state, dividendOffsets[index], dividendOffsets[index + 1], firstRole = 1)
             }
@@ -108,8 +107,7 @@ internal class DivModSupports(relation: DivMod, state: PropagationState, availab
                 !state.tightenIntMax(variable, maxima[column], reason)) return false
             val domain = state.intDomains[variable].spanOrNull(limit.toLong()) ?: continue
             if (domain.size == values.size) continue
-            for (i in 0 until domain.size) {
-                val value = domain.valueAt(i)
+            domain.forEachValue { value ->
                 if (value !in values && !state.excludeIntValue(variable, value, reason)) return false
             }
         }

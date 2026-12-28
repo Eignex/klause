@@ -5,10 +5,9 @@ import com.eignex.klause.lowering.GateClauses
 import com.eignex.klause.lowering.LiteralGates
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
-import com.eignex.klause.solver.search.NonAssertingBrancher
+import com.eignex.klause.solver.search.LiteralSplitComponent
 import com.eignex.klause.solver.search.SearchBranchKind
 import com.eignex.klause.solver.search.SearchContext
-import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.toCheck
 import com.eignex.util.collections.IntArrayList
@@ -41,18 +40,14 @@ import com.eignex.util.numbers.unaryMinus
  */
 internal class IncrementalBitVectorOpComponent(
     private val onBoolAllocated: (Int) -> Unit,
-) : NonAssertingBrancher() {
-    override val branchKind: SearchBranchKind get() = SearchBranchKind.Finite
-
+) : LiteralSplitComponent(SearchBranchKind.Finite) {
     private var trueLit = -1
     private val entries = ArrayList<LazyOpEntry>()
     private val entryByKey = HashMap<OpKey, LazyOpEntry>()
     private val pendingClauses = PendingLemmaQueue()
     private var pendingBlast: PendingBlast? = null
-    private var pendingSplit: List<SearchDecision.Bool>? = null
     private var totalBlastedClauses = 0L
     private var totalViolations = 0L
-    private var context: SearchContext? = null
 
     val blastedClauseCount: Long get() = totalBlastedClauses
 
@@ -110,12 +105,8 @@ internal class IncrementalBitVectorOpComponent(
         return flushPendingClauses(context)
     }
 
-    override fun retract(decisionLevel: Int) {
-        pendingSplit = null
-    }
-
     override fun onRestart(context: SearchContext) {
-        pendingSplit = null
+        clearSplit()
     }
 
     override fun propagate(context: SearchContext): ComponentResult {
@@ -123,12 +114,6 @@ internal class IncrementalBitVectorOpComponent(
         if (pendingBlast == null && pendingClauses.isEmpty()) return ComponentResult.Consistent
         if (context.cancelled()) return ComponentResult.Indeterminate
         return flushPendingClauses(context)
-    }
-
-    override fun nextBranch(context: SearchContext): List<SearchDecision>? {
-        val split = pendingSplit ?: return null
-        pendingSplit = null
-        return split.takeIf { context.boolValue(it[0].literal ushr 1) == null }
     }
 
     override fun check(context: SearchContext): ComponentCheck {
@@ -412,7 +397,7 @@ internal class IncrementalBitVectorOpComponent(
 
     private fun requestSplit(context: SearchContext, lit: Int, preferTrue: Boolean): ComponentCheck {
         val preferred = if (preferTrue) lit else (lit xor 1)
-        pendingSplit = listOf(SearchDecision.Bool(preferred), SearchDecision.Bool(preferred xor 1))
+        splitOn(preferred)
         context.requestPropagation()
         return ComponentCheck.Feasible
     }

@@ -52,6 +52,7 @@ class SourceExecutionPolicyTest {
             SourceExecutionRequest(invocation, ExecutionOptions(),
                 presolveConfig = PresolveConfig.parse("off,+probe-open"))
         }
+        SourceExecutionRequest(invocation, ExecutionOptions(), presolveConfig = PresolveConfig.parse("off"))
     }
 
     @Test

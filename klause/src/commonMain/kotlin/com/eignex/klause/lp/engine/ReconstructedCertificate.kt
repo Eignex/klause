@@ -343,12 +343,7 @@ private class ReconstructionRun(
         meter.step(a.size.toLong())
         if (basis == null || basis.status.size != a.size || basis.basicVars.size != a.m) return false
         meter.storage(a.size.toLong() * 16L)
-        val basic = BooleanArray(a.size)
-        for (column in basis.basicVars) {
-            if (column !in basic.indices || basic[column]) return false
-            basic[column] = true
-        }
-        return basic.indices.all { basic[it] == (basis.status[it] == VarStatus.BASIC) }
+        return headingsMatchStatuses(basis.basicVars, basis.status)
     }
 
     private fun endpoint(j: Int, status: VarStatus): BigFraction? {

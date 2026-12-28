@@ -119,8 +119,6 @@ private class NumericalIntegerGoal(
     private val publication: SourcePublicationObserver,
     private val factorQuadratic: PreparedFactorQuadratic? = null,
 ) {
-    val absoluteGap = optimalityTolerance?.absolute?.toDouble() ?: 0.0
-    val relativeGap = optimalityTolerance?.relative?.toDouble() ?: 0.0
     var exactValue: BigFraction? = null
         private set
     var value = Double.POSITIVE_INFINITY
@@ -287,8 +285,6 @@ private fun searchNumericalNonlinearInteger(
                 feasibilityTolerance = absTol,
                 operatorResidualAbsTol = absTol,
                 operatorResidualRelTol = relTol,
-                absoluteGap = goal?.absoluteGap ?: 0.0,
-                relativeGap = goal?.relativeGap ?: 0.0,
                 optimalityTolerance = goal?.optimalityTolerance,
                 satisfactionOnly = goal == null,
                 discreteSource = source.numRealVars == 0,

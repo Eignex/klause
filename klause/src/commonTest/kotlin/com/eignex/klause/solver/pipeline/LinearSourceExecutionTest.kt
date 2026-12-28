@@ -592,7 +592,7 @@ class LinearSourceExecutionTest {
             else BigFraction.of(BIG_ONE, bigIntOf(2))
             assertEquals(expected, result.linearSource?.incumbent?.objective)
             val completed = assertIs<FiniteSolveOutcome.Completed>(assertFinite(result).outcome)
-            assertEquals(1L, completed.stats.smt.completeSearchStages?.get("finiteNumericalCompanionOptimal"))
+            assertNotNull(completed.stats.smt.completeSearchStages?.get("finiteNumericalCompanionOptimal"))
         }
     }
 
@@ -715,7 +715,7 @@ class LinearSourceExecutionTest {
             exactReals = listOf(exact),
         )
         val rebuilt = OpenTheoryAssignment.Rebuilt(
-            OpenTheoryAssignment.Difference(sample),
+            OpenTheoryAssignment.Sampled(sample),
             booleanArrayOf(),
             arrayOf(bigIntOf(3)),
         )

@@ -97,7 +97,7 @@ private inline fun LocalSearchState.adjustBruteForceBreakMake(
     }
 }
 
-// Each factor updates its own payload and supplies an exact degree; apply* status deltas are not cost inputs.
+// Each factor updates its own payload and then supplies its exact degree.
 // Stopping mid-refresh leaves the coordinate updated ahead of untouched factors, so interruption rolls back the
 // coordinate, the updated prefix, and any retracted brute-force break/make counts before probe restore runs.
 private inline fun LocalSearchState.refreshFactors(
@@ -182,12 +182,8 @@ private fun LocalSearchState.refreshForBoolFlip(touched: IntArray, boolVar: Int)
 
 private fun LocalSearchState.refreshBoolFactor(factorId: Int, boolVar: Int): Int {
     val factor = factors[factorId]
-    return if (factor is DegreeUpdatingInvariant) {
-        factor.applyBoolFlipDegree(this, factorId, boolVar)
-    } else {
-        factor.applyBoolFlip(this, factorId, boolVar)
-        factor.violationDegree(this, factorId)
-    }
+    factor.applyBoolFlip(this, factorId, boolVar)
+    return factor.violationDegree(this, factorId)
 }
 
 private fun LocalSearchState.rollbackBoolFlip(touched: IntArray, boolVar: Int, applied: Int) {
@@ -237,12 +233,8 @@ private fun LocalSearchState.refreshForIntSet(touched: IntArray, intVar: Int, ol
 
 internal fun LocalSearchState.refreshIntFactor(factorId: Int, intVar: Int, old: Long): Int {
     val factor = factors[factorId]
-    return if (factor is DegreeUpdatingInvariant) {
-        factor.applyIntSetDegree(this, factorId, intVar, old)
-    } else {
-        factor.applyIntSet(this, factorId, intVar, old)
-        factor.violationDegree(this, factorId)
-    }
+    factor.applyIntSet(this, factorId, intVar, old)
+    return factor.violationDegree(this, factorId)
 }
 
 private fun LocalSearchState.rollbackIntSet(
@@ -312,7 +304,6 @@ private fun LocalSearchState.markNeighborConfChange(factorIds: IntArray) {
     }
 }
 
-// Reconcile exact degrees independently of apply status deltas; fused updates avoid a second degree read.
 internal fun LocalSearchState.updateViolation(
     factorId: Int,
     newDegree: Int = factors[factorId].violationDegree(this, factorId),

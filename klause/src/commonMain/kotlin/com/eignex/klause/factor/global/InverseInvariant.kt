@@ -1,10 +1,9 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.factor.compressViolation
+import com.eignex.klause.factor.CountedInvariant
 import com.eignex.klause.factor.global.internals.ReginAugmentScratch
 import com.eignex.klause.factor.global.internals.reginTryAugment
 import com.eignex.klause.factor.violationChange
-import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.attemptMoves
@@ -18,7 +17,7 @@ internal class InverseInvariant(
     private val g: IntArray,
     private val fOffset: Int,
     private val gOffset: Int,
-) : Invariant {
+) : CountedInvariant() {
 
     // f and g are the same list, so the constraint is the involution `f(f(x)) = x` and the generic
     // channel swap would write the shared variables twice.
@@ -27,30 +26,18 @@ internal class InverseInvariant(
     private fun fValueToGIndex(j: Long): Long = j - gOffset
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
-        state.refPayload[factorId] = InverseState(countBrokenPairs(state))
+        state.intPayload[factorId] = countBrokenPairs(state)
     }
-
-    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean {
-        val s = state.refPayload[factorId] as InverseState
-        return s.violated > 0
-    }
-
-    override fun violationDegree(state: LocalSearchState, factorId: Int): Int =
-        compressViolation((state.refPayload[factorId] as InverseState).violated.toLong(), state.violationSoftCap)
 
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
-        val s = state.refPayload[factorId] as InverseState
         val current = state.assignment.intValue(intVar)
         if (current == newValue) return 0
         val after = simulateViolations(state, intVar, newValue)
-        return state.violationChange(before = s.violated.toLong(), after = after.toLong())
+        return state.violationChange(before = state.intPayload[factorId].toLong(), after = after.toLong())
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        val s = state.refPayload[factorId] as InverseState
-        val before = s.violated
-        s.violated = countBrokenPairs(state)
-        return state.violationChange(before = before.toLong(), after = s.violated.toLong())
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
+        state.intPayload[factorId] = countBrokenPairs(state)
     }
 
     override val providesImplicitNeighbourhood: Boolean get() = true
@@ -253,5 +240,3 @@ internal class InverseInvariant(
         return bad
     }
 }
-
-internal class InverseState(var violated: Int)

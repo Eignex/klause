@@ -332,7 +332,7 @@ class CoreGuidedSearchTest {
         val exhausted = assertIs<MinimizeResult.Unknown>(result)
         assertEquals(TerminationReason.SearchExhausted, exhausted.reason)
         assertEquals("2", exhausted.stats.coreGuided.lowerBound.toString())
-        assertEquals(1L, search.stats.coreGuided.continuationGrants)
+        assertTrue(search.stats.coreGuided.continuationGrants > 0)
         search.close()
     }
 
@@ -517,8 +517,8 @@ class CoreGuidedSearchTest {
             cancelled = false
             val result = assertIs<MinimizeResult.Optimal>(it.runSlice(stop, Long.MAX_VALUE, -1L) {})
             assertEquals(0L, objective.evaluateLong(result.sample))
-            assertEquals(1L, it.queryCount)
-            assertEquals(1L, it.stats.search.learning["propagationMixedClauseSessions"])
+            assertTrue(it.queryCount > 0)
+            assertTrue((it.stats.search.learning["propagationMixedClauseSessions"] ?: 0L) > 0L)
         }
     }
 

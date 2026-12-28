@@ -195,8 +195,6 @@ internal class PendingRootSolve(
     override fun close() = runAll(cursor::close, solver::close)
 }
 
-internal enum class LpRounding { NEAREST, UP, DOWN }
-
 internal enum class RootRoundingStage { NEAREST, SEED, UP, DOWN }
 
 // Per-node relaxation-bounding runtime for branch-and-bound: owns the relaxer, cut separators and pool,

@@ -40,17 +40,12 @@ internal fun PreparedLinearSource.check(sample: Sample, stop: ExecutionControl):
 
 internal fun PreparedLinearSource.check(assignment: OpenTheoryAssignment, stop: ExecutionControl): LinearSourceCheck {
     if (assignment is OpenTheoryAssignment.Sampled) return check(assignment.sample, stop)
-    if (assignment is OpenTheoryAssignment.Difference) return check(assignment.sample, stop)
     var realAssignment = assignment
     while (realAssignment is OpenTheoryAssignment.Rebuilt) {
         if (stop.stoppedAfter()) return LinearSourceCheck.Declined
         realAssignment = realAssignment.base
     }
-    val realSample = when (realAssignment) {
-        is OpenTheoryAssignment.Sampled -> realAssignment.sample
-        is OpenTheoryAssignment.Difference -> realAssignment.sample
-        else -> null
-    }
+    val realSample = (realAssignment as? OpenTheoryAssignment.Sampled)?.sample
     return checkColumns(stop) { reference ->
         when {
             Term.isBool(reference) -> {

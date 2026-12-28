@@ -1,9 +1,6 @@
 package com.eignex.klause.solver.evidence
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
-import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.evidence.SourceDerivation
@@ -13,6 +10,7 @@ import com.eignex.klause.evidence.SourceQuadraticBoxDerivation
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.evidence.SourceSemanticsChecker
 import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.evidence.algebraicCheck
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
@@ -63,10 +61,10 @@ fun Problem.quadraticSourceProofContext(
 
         override fun objectiveEquals(
             sample: Sample, value: SourceValue, scope: SourceScope, cancellation: ExecutionControl,
-        ): SourceEvidenceCheck = checkedQuadratic(cancellation) { arithmetic ->
+        ): SourceEvidenceCheck = algebraicCheck(cancellation, "quadratic source") { arithmetic ->
             val checked = witness(sample, scope, cancellation)
-            if (checked != SourceEvidenceCheck.Checked) return@checkedQuadratic checked
-            val expected = quadraticValue(value, arithmetic) ?: return@checkedQuadratic unavailableQuadratic(
+            if (checked != SourceEvidenceCheck.Checked) return@algebraicCheck checked
+            val expected = quadraticValue(value, arithmetic) ?: return@algebraicCheck unavailableQuadratic(
                 "quadratic source value has no exact algebraic checker",
             )
             val actual = objective.evaluateExact(sample, arithmetic)
@@ -81,7 +79,7 @@ fun Problem.quadraticSourceProofContext(
             if (derivation != SourceQuadraticBoxDerivation || claim !is SourceClaim.Bound) {
                 return SourceEvidenceCheck.Unavailable("quadratic source derivation checker unavailable")
             }
-            return checkedQuadratic(cancellation) { arithmetic ->
+            return algebraicCheck(cancellation, "quadratic source") { arithmetic ->
                 fun range(variable: QuadraticVariable): Pair<BigFraction, BigFraction>? {
                     arithmetic.arithmetic.step()
                     val coordinate = when (variable) {
@@ -121,8 +119,8 @@ fun Problem.quadraticSourceProofContext(
                     return (lower ?: return null) to (upper ?: return null)
                 }
                 val bounds = objective.intervalBounds(::range, arithmetic.arithmetic::step)
-                    ?: return@checkedQuadratic unavailableQuadratic("quadratic source intervals are open")
-                val value = quadraticValue(claim.value, arithmetic) ?: return@checkedQuadratic unavailableQuadratic(
+                    ?: return@algebraicCheck unavailableQuadratic("quadratic source intervals are open")
+                val value = quadraticValue(claim.value, arithmetic) ?: return@algebraicCheck unavailableQuadratic(
                     "quadratic source bound has no exact algebraic checker",
                 )
                 val bound = if (scope.objective?.sense == ObjectiveSense.MINIMIZE) bounds.first else bounds.second
@@ -142,18 +140,6 @@ private fun quadraticValue(value: SourceValue, arithmetic: AlgebraicArithmetic) 
     is SourceValue.Rational -> arithmetic.rational(value.value)
     is SourceValue.Algebraic -> value.value
     is SourceValue.Extension -> null
-}
-
-private inline fun checkedQuadratic(
-    cancellation: ExecutionControl, block: (AlgebraicArithmetic) -> SourceEvidenceCheck,
-): SourceEvidenceCheck = try {
-    val arithmetic = AlgebraicArithmetic(PolynomialArithmetic(cancellation))
-    arithmetic.arithmetic.step()
-    block(arithmetic).also { arithmetic.arithmetic.step() }
-} catch (_: PolynomialInterrupted) {
-    SourceEvidenceCheck.Unavailable("quadratic source check cancelled")
-} catch (_: PolynomialResourceLimit) {
-    SourceEvidenceCheck.Unavailable("quadratic source check arithmetic allowance exhausted")
 }
 
 private fun unavailableQuadratic(reason: String): SourceEvidenceCheck = SourceEvidenceCheck.Unavailable(reason)

@@ -133,9 +133,8 @@ internal class MddInvariant(
         return compressViolation(degree, state.violationSoftCap) - state.factorDegree[factorId]
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        if (state.assignment.intValue(intVar) == oldValue) return 0
-        val before = state.factorDegree[factorId]
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
+        if (state.assignment.intValue(intVar) == oldValue) return
         val st = state.refPayload[factorId] as MddLsState
         val positions = positionsByVar[intVar]
         if (positions != null) {
@@ -144,7 +143,6 @@ internal class MddInvariant(
             st.costRange = currentCostRange(state, st) {}
         }
         if (positions != null || intVar == cost) st.costGap = currentCostGap(state, st) {}
-        return violationDegree(state, factorId) - before
     }
 
     private inline fun currentCostRange(state: LocalSearchState, st: MddLsState, poll: () -> Unit): PathWeightRange? =

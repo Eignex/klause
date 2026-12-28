@@ -314,7 +314,7 @@ class QfLiraSolverBranchingTest {
 
             val result = assertIs<SearchResult.Satisfied>(session.solve(1))
 
-            val point = assertNotNull(result.model.valueOf(component.realAssignmentKey))
+            val point = assertNotNull(result.model.valueOf(component.assignmentKey))
             assertEquals(false, point.bools.single())
             assertTrue(point.reals.single() <= BigFraction.ONE)
         }

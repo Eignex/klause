@@ -263,34 +263,52 @@ private fun runBoundsSweeps(
     vars: IntArray?,
     finiteWork: FinitePropagationWork?,
 ): IntArray? {
-    val firstConflict = raiseMins(lo, hi, newLo, vars, finiteWork)
+    val sweep = BoundsSweep(lo.size, vars, finiteWork)
+    val byMin = argsortBy(lo.size) { a, b -> lo[a].compareTo(lo[b]) }
+    val byMax = argsortBy(hi.size) { a, b -> hi[a].compareTo(hi[b]) }
+    val firstConflict = sweep.raiseMins(lo, hi, newLo, byMin, byMax)
     if (firstConflict != null) return firstConflict
     val n = lo.size
     val negLo = LongArray(n) { -hi[it] }
     val negHi = LongArray(n) { -lo[it] }
     val negNewLo = negLo.copyOf()
-    val secondConflict = raiseMins(negLo, negHi, negNewLo, vars, finiteWork)
+    reverseBoundsOrder(byMax, hi)
+    reverseBoundsOrder(byMin, lo)
+    val secondConflict = sweep.raiseMins(negLo, negHi, negNewLo, byMax, byMin)
     if (secondConflict != null) return secondConflict
     for (i in 0 until n) newHi[i] = -negNewLo[i]
     return null
 }
 
-private fun raiseMins(
-    lo: LongArray,
-    hi: LongArray,
-    outLo: LongArray,
-    vars: IntArray?,
-    finiteWork: FinitePropagationWork?,
-): IntArray? {
-    val n = lo.size
-    val minsorted = argsortBy(n) { a, b -> lo[a].compareTo(lo[b]) }
-    val maxsorted = argsortBy(n) { a, b -> hi[a].compareTo(hi[b]) }
+// Negation reverses the bound order, but ties must keep their input order for conflict recovery.
+private fun reverseBoundsOrder(order: IntArray, values: LongArray) {
+    order.reverse()
+    var start = 0
+    while (start < order.size) {
+        var end = start + 1
+        while (end < order.size && values[order[end]] == values[order[start]]) end++
+        if (end > start + 1) order.reverse(start, end)
+        start = end
+    }
+}
 
-    // `bounds` holds the distinct interval endpoints (values, Long); `minrank`/`maxrank` index into
-    // it, and `t`/`h` are union-find pointer chains over those indices — all small Ints.
+private class BoundsSweep(n: Int, val vars: IntArray?, val finiteWork: FinitePropagationWork?) {
     val bounds = LongArray(2 * n + 2)
     val minrank = IntArray(n)
     val maxrank = IntArray(n)
+}
+
+private fun BoundsSweep.raiseMins(
+    lo: LongArray,
+    hi: LongArray,
+    outLo: LongArray,
+    minsorted: IntArray,
+    maxsorted: IntArray,
+): IntArray? {
+    val n = lo.size
+
+    // `bounds` holds the distinct interval endpoints (values, Long); `minrank`/`maxrank` index into
+    // it, and `t`/`h` are union-find pointer chains over those indices — all small Ints.
     var nb = 0
     var last = Long.MIN_VALUE
     var i = 0

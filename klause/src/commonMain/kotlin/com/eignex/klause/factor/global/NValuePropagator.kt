@@ -20,6 +20,7 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.checkFiniteWork
+import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
@@ -293,7 +294,8 @@ internal class NValuePropagator(
         val nv = xs.size
         val minVal = LongArray(nv)
         val maxVal = LongArray(nv)
-        val order = IntArray(nv)
+        val indices = IntArray(nv)
+        val scratch = IntArray(nv)
         var loop = true
         while (loop) {
             loop = false
@@ -301,10 +303,10 @@ internal class NValuePropagator(
                 minVal[i] = state.intDomains[xs[i]].min
                 maxVal[i] = state.intDomains[xs[i]].max
             }
-            val rLb = kernelPass(state, nv, minVal, maxVal, order, lowerPass = true)
+            val rLb = kernelPass(state, nv, minVal, maxVal, indices, scratch, lowerPass = true)
             if (rLb < 0) return false
             if (rLb > 0) loop = true
-            val rUb = kernelPass(state, nv, minVal, maxVal, order, lowerPass = false)
+            val rUb = kernelPass(state, nv, minVal, maxVal, indices, scratch, lowerPass = false)
             if (rUb < 0) return false
             if (rUb > 0) loop = true
         }
@@ -318,14 +320,16 @@ internal class NValuePropagator(
         nv: Int,
         minVal: LongArray,
         maxVal: LongArray,
-        order: IntArray,
+        indices: IntArray,
+        scratch: IntArray,
         lowerPass: Boolean,
     ): Int {
         // Index tie-break keeps the grouping deterministic across fires. Bounds are compared directly
         // because negating Long.MIN_VALUE cannot reverse its order.
-        val comparator = if (lowerPass) compareBy<Int> { minVal[it] } else compareByDescending<Int> { maxVal[it] }
-        val sorted = (0 until nv).sortedWith(comparator.thenByDescending { it })
-        for (idx in 0 until nv) order[idx] = sorted[idx]
+        val order = argsortBy(nv, indices, scratch) { a, b ->
+            val byBound = if (lowerPass) minVal[a].compareTo(minVal[b]) else maxVal[b].compareTo(maxVal[a])
+            if (byBound != 0) byBound else b.compareTo(a)
+        }
         val kerRep = BooleanArray(nv)
         // Per group: the member whose bound closes its window (its least upper bound in the lower pass), and
         // the window's far edge. These members' ranges are pairwise disjoint.

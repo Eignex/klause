@@ -30,15 +30,18 @@ class XmlElementTest {
     @Test
     fun `a mismatched closing tag should be rejected`() {
         assertFailsWith<IllegalArgumentException> { parseXml("<a><b>1</c></a>") }
+        parseXml("<a><b>1</b></a>")
     }
 
     @Test
     fun `content after the root element should be rejected`() {
         assertFailsWith<IllegalArgumentException> { parseXml("<a/> trailing") }
+        parseXml("<a/> ")
     }
 
     @Test
     fun `unknown entity references should be rejected`() {
         assertFailsWith<IllegalArgumentException> { parseXml("<a>&unknown;</a>") }
+        parseXml("<a>&amp;</a>")
     }
 }

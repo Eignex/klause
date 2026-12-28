@@ -814,46 +814,27 @@ private fun shareDagIfNeeded(root: SExpr): SExpr {
     val list = root as? SExpr.SList ?: return root
     val head = list.headText
     if (head != null && head in smtNonTermHeads) return root
-    return when (head) {
-        "assert", "minimize", "maximize" -> {
-            if (list.items.size != 2) return root
-            val shared = shareTermDag(list.items[1])
-            if (shared === list.items[1]) root else SExpr.SList(listOf(list.items[0], shared))
-        }
-        "define-const" -> {
-            if (list.items.size != 4) return root
-            val shared = shareTermDag(list.items[3])
-            if (shared === list.items[3]) root else SExpr.SList(list.items.take(3) + shared)
-        }
-        "define-fun", "define-fun-rec" -> {
-            if (list.items.size != 5) return root
-            val shared = shareTermDag(list.items[4])
-            if (shared === list.items[4]) root else SExpr.SList(list.items.take(4) + shared)
-        }
-        "define-funs-rec" -> {
-            if (list.items.size != 3) return root
-            val bodies = list.items[2] as? SExpr.SList ?: return root
-            var changed = false
-            val updated = bodies.items.map { body ->
-                val shared = shareTermDag(body)
-                if (shared !== body) changed = true
-                shared
-            }
-            if (!changed) root else SExpr.SList(listOf(list.items[0], list.items[1], SExpr.SList(updated)))
-        }
-        "check-sat-assuming", "get-value" -> {
-            if (list.items.size != 2) return root
-            val terms = list.items[1] as? SExpr.SList ?: return root
-            var changed = false
-            val updated = terms.items.map { term ->
-                val shared = shareTermDag(term)
-                if (shared !== term) changed = true
-                shared
-            }
-            if (!changed) root else SExpr.SList(listOf(list.items[0], SExpr.SList(updated)))
-        }
-        else -> shareTermDag(root)
+    // Terms sit in the last operand, and a term list shares each element on its own.
+    val size = when (head) {
+        "assert", "minimize", "maximize", "check-sat-assuming", "get-value" -> 2
+        "define-funs-rec" -> 3
+        "define-const" -> 4
+        "define-fun", "define-fun-rec" -> 5
+        else -> return shareTermDag(root)
     }
+    if (list.items.size != size) return root
+    val terms = list.items.last()
+    val shared = when (head) {
+        "define-funs-rec", "check-sat-assuming", "get-value" -> shareEachTerm(terms as? SExpr.SList ?: return root)
+        else -> shareTermDag(terms)
+    }
+    return if (shared === terms) root else SExpr.SList(list.items.dropLast(1) + shared)
+}
+
+private fun shareEachTerm(terms: SExpr.SList): SExpr.SList {
+    var changed = false
+    val updated = terms.items.map { term -> shareTermDag(term).also { if (it !== term) changed = true } }
+    return if (changed) SExpr.SList(updated) else terms
 }
 
 private fun isShareableTermList(node: SExpr.SList): Boolean {

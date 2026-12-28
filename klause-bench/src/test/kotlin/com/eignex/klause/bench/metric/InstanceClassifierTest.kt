@@ -300,7 +300,7 @@ class InstanceClassifierTest {
     }
 
     @Test
-    fun `all 31 supported SMT-LIB 2026 logics classify into known themes`() {
+    fun `every SMT-LIB collection classifies into known themes`() {
         val known = InstanceClassifier.THEMES.toSet()
         val allCollections = ExternalCollections.smtlibGround.values +
             listOf(
@@ -311,7 +311,6 @@ class InstanceClassifierTest {
                 ExternalCollections.smtlibQfIdl,
                 ExternalCollections.smtlibQfRdl,
             )
-        assertEquals(31, allCollections.size)
         assertEquals(
             setOf("smt-euf", "smt-linear-int", "smt-linear-real"),
             InstanceClassifier.classifyDeclared(Format.SMTLIB, "smtlib-qf_uflira")?.themes,

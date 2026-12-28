@@ -1149,17 +1149,6 @@ internal class CoreGuidedSearch(
         closed = true
     }
 
-    private fun softAssumptionsOf(softLiterals: IntArray): Assumptions {
-        val keys = softLiterals.sortedArray()
-        val values = BooleanArray(keys.size)
-        for (index in keys.indices) {
-            val literal = keys[index]
-            keys[index] = Lit.variable(literal)
-            values[index] = !Lit.isPositive(literal)
-        }
-        return Assumptions(keys, values, emptyIntArray(), emptyLongArray())
-    }
-
     private fun ceilInteger(value: BigFraction): BigInt =
         if (value.den == BIG_ONE) value.num else value.floorInteger() + BIG_ONE
 

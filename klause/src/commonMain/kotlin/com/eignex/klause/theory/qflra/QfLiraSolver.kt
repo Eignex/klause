@@ -2261,16 +2261,10 @@ class ExactLiraSearchComponent internal constructor(
     /** Owned exact mixed assignment contributed by this component. */
     val assignmentKey = SearchModelKey(ExactLiraAssignment::class)
 
-    /** Owned rational assignment for a source without integer coordinates. */
-    val realAssignmentKey = SearchModelKey(ExactLraAssignment::class)
-
     override fun contributeModel(model: SearchModel, context: SearchContext) {
         if (outcome != ComponentCheck.Feasible || context.cancelled()) return
         assignment?.let { value ->
             model.contribute(assignmentKey, value)
-            if (this.model.numIntVars == 0) {
-                model.contribute(realAssignmentKey, ExactLraAssignment(value.bools, value.reals))
-            }
             modelContribution?.invoke(value, model)
         }
     }

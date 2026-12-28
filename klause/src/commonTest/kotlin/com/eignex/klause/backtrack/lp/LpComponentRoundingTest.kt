@@ -5,7 +5,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpPlan
-import com.eignex.klause.lp.bounding.LpRounding
 import com.eignex.klause.lp.bounding.RootRoundingWarmStart
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpEngineFactory
@@ -15,6 +14,7 @@ import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.RecordingLpEngineFactory
 import com.eignex.klause.lp.engine.persistentEngineFactory
+import com.eignex.klause.lp.primal.LpRoundingMode
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
@@ -258,7 +258,7 @@ class LpComponentRoundingTest {
                 val pending = guidance.componentRounding
                 val level = guidance.pinning?.decisionLevel ?: 0
                 if (pending?.group == 1 && level >= (if (withinDirection) 6 else 4) &&
-                    (!withinDirection || pending.rounding == LpRounding.DOWN)
+                    (!withinDirection || pending.rounding == LpRoundingMode.DOWN)
                 ) expired = true
                 expired
             }

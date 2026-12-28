@@ -19,9 +19,11 @@ internal fun LocalSearchState.assertGrades(move: Move, message: String? = null) 
 internal fun LocalSearchState.assertRealSetGrades(target: Double) {
     val before = cost
     val old = assignment.realValue(0)
+    val degree = factors[0].violationDegree(this, 0)
     val predicted = netDelta(Move.RealSet(0, target))
     assignment.setReal(0, target)
-    val applied = factors[0].applyRealSet(this, 0, 0, old)
+    factors[0].applyRealSet(this, 0, 0, old)
+    val applied = factors[0].violationDegree(this, 0) - degree
     recompute()
     assertEquals(cost - before, predicted)
     assertEquals(predicted, applied.toLong())

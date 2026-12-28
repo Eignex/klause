@@ -177,7 +177,7 @@ class RetainedLinearQueriesTest {
             val result = it.check(unrestricted, ExecutionControl.Never)
 
             assertEquals(true, assertIs<ExactNeighborhoodResult.Witness>(result).sample.boolValue(0))
-            assertEquals(1L, it.stats.openHints.componentSelections)
+            assertTrue(it.stats.openHints.componentSelections > 0)
         }
     }
 

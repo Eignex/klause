@@ -35,6 +35,7 @@ import com.eignex.klause.solver.validation.strictRowMargin
 import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
+import com.eignex.klause.util.toLongOrNull
 import com.eignex.klause.util.toOutwardLowerDouble
 import com.eignex.klause.util.toOutwardUpperDouble
 import com.eignex.util.collections.IntArrayList
@@ -64,10 +65,8 @@ internal data class SpatialBnbGraphBuild(
             val v = point[intOffset + i]
             if (!v.isFinite()) return null
             val r = round(v)
-            if (abs(v - r) > integralityTolerance || r < Long.MIN_VALUE.toDouble() || r >= Long.MAX_VALUE.toDouble()) {
-                return null
-            }
-            r.toLong()
+            if (abs(v - r) > integralityTolerance) return null
+            r.toLongOrNull() ?: return null
         }
         val reals = DoubleArray(sourceRealCount) { r ->
             val v = point[realOffset + r]

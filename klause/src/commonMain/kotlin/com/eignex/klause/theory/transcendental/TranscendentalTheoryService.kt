@@ -25,12 +25,9 @@ import com.eignex.klause.theory.qfnra.ProjectionSubresultantCache
 import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.theory.qfnra.QfNraQuery
 import com.eignex.klause.theory.qfnra.QfNraResult
-import com.eignex.klause.util.ArithmeticWorkSource
+import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.PooledWorkSource
-import com.eignex.klause.util.WorkCreditPool
-import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 
@@ -72,32 +69,21 @@ internal sealed interface TranscendentalCheckResult {
 
 internal class TranscendentalTheoryService(
     private val source: TranscendentalProblem,
-    private val cancellation: ExecutionControl = ExecutionControl.Never,
+    cancellation: ExecutionControl = ExecutionControl.Never,
     private val maximumWork: Long? = null,
     maximumBits: Int? = null,
     private val polynomialLimits: PolynomialLimits = PolynomialLimits(),
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
-    private val pool = WorkCreditPool(maximumWork)
-    private val pools = listOf(pool)
-    val work: Long get() = pool.spent
+    val work: Long get() = stop.spent
     var representationDeclined: Boolean = false
         private set
     val exhausted: Boolean get() = maximumWork?.let { work >= it } == true || representationDeclined
     private var worker = ExecutionControl.Never
-    private val meter = WorkMeter { units ->
-        require(units >= 0)
-        pool.debit(units)
-        cancellation.charge(units)
-    }
-    private val stop: ExecutionControl = object : ExecutionControl() {
-        override fun isCancelled(): Boolean = cancellation() || worker() || exhausted
-        override val accounting: WorkMeter get() = meter
-        override fun deadline() = cancellation.deadline()
-        override val admission: ArithmeticWorkSource get() = object : PooledWorkSource(cancellation, pools) {
-            override val drained get() = this@TranscendentalTheoryService.exhausted
-        }
+    private val stop = object : ArithmeticBudget(cancellation, maximumWork) {
+        override val exhausted: Boolean get() = this@TranscendentalTheoryService.exhausted
+        override fun isCancelled(): Boolean = super.isCancelled() || worker() || representationDeclined
     }
     private val transcendental = TranscendentalArithmetic(stop, maximumBits)
     private val polynomial = PolynomialArithmetic(stop, polynomialLimits)

@@ -170,13 +170,13 @@ class FlatZincSemanticsTest {
 
     @Test
     fun `an unranged real bound should decline rather than round a non-binary rational`() {
-        val bound = SemanticRational.of(bigIntOf(1), bigIntOf(10))
-
-        assertFailsWith<IllegalArgumentException> {
+        fun parse(bound: SemanticRational) =
             parseFlatZinc("var float: x; solve satisfy;", semanticOverrides = SemanticOverrides(
                 floats = FloatSemantics.Continuous,
                 undeclaredReals = BoundsOverride(lower = BoundOverride.Value(bound)),
             ))
-        }
+
+        assertFailsWith<IllegalArgumentException> { parse(SemanticRational.of(bigIntOf(1), bigIntOf(10))) }
+        parse(SemanticRational.of(bigIntOf(1), bigIntOf(8)))
     }
 }

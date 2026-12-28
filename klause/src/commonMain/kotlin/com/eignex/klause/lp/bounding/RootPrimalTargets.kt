@@ -1,5 +1,7 @@
 package com.eignex.klause.lp.bounding
 
+import com.eignex.klause.lp.primal.LpRoundingMode
+
 internal class RootPrimalTargets(
     val intColumns: IntArray,
     val booleanColumns: IntArray,
@@ -29,13 +31,13 @@ internal class RootComponentValues(variables: Int) {
 internal class RootComponentRounding(val order: RootComponentOrder) {
     var group: Int = 0
     var level: Int = 0
-    var rounding: LpRounding = LpRounding.NEAREST
+    var rounding: LpRoundingMode = LpRoundingMode.NEAREST
     var repair: RootComponentRepair? = null
 
     fun reset() {
         group = 0
         level = 0
-        rounding = LpRounding.NEAREST
+        rounding = LpRoundingMode.NEAREST
         repair?.reset()
     }
 }

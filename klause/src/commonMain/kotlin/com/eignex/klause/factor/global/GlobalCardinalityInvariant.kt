@@ -74,20 +74,16 @@ internal class GlobalCardinalityInvariant(
         return compressViolation(after, state.violationSoftCap) - state.factorDegree[factorId]
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
         val s = state.refPayload[factorId] as GccState
         val cur = state.assignment.intValue(intVar)
-        if (cur == oldValue) return 0
-        val beforeDeg = state.factorDegree[factorId]
+        if (cur == oldValue) return
         val occurrencesInXs = countPresentOccurrences(xs, intVar, state) { s, i -> presentGccInvFn(s, i) }
-        if (occurrencesInXs > 0) {
-            val oldIdx = coverIndexByValue.getOrDefault(oldValue, -1)
-            if (oldIdx >= 0) s.counts[oldIdx] -= occurrencesInXs
-            val curIdx = coverIndexByValue.getOrDefault(cur, -1)
-            if (curIdx >= 0) s.counts[curIdx] += occurrencesInXs
-        }
-        val afterDeg = rawDegree(state, s.counts, ovVar = -1, ovVal = 0L)
-        return compressViolation(afterDeg, state.violationSoftCap) - beforeDeg
+        if (occurrencesInXs == 0) return
+        val oldIdx = coverIndexByValue.getOrDefault(oldValue, -1)
+        if (oldIdx >= 0) s.counts[oldIdx] -= occurrencesInXs
+        val curIdx = coverIndexByValue.getOrDefault(cur, -1)
+        if (curIdx >= 0) s.counts[curIdx] += occurrencesInXs
     }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
@@ -108,10 +104,9 @@ internal class GlobalCardinalityInvariant(
         return compressViolation(after, state.violationSoftCap) - state.factorDegree[factorId]
     }
 
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        if (presents.isEmpty()) return 0
+    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
+        if (presents.isEmpty()) return
         val s = state.refPayload[factorId] as GccState
-        val beforeDeg = state.factorDegree[factorId]
         for (i in presents.indices) {
             if (Lit.variable(presents[i]) != boolVar) continue
             val nowP = presentGccInvFn(state, i)
@@ -119,8 +114,6 @@ internal class GlobalCardinalityInvariant(
             if (coverIdx < 0) continue
             s.counts[coverIdx] += if (nowP) +1 else -1
         }
-        val afterDeg = rawDegree(state, s.counts, ovVar = -1, ovVal = 0L)
-        return compressViolation(afterDeg, state.violationSoftCap) - beforeDeg
     }
 
     override val providesImplicitNeighbourhood: Boolean get() = true

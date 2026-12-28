@@ -571,8 +571,7 @@ class AlnsResumableTest {
     }
 
     @Test
-    fun `CP repair should clip maxDecisions and budget subsequent repairs by actual CP work`() {
-        val problem = selectProblem()
+    fun `CP repair should clip its decision budget to the remaining repair allowance`() {
         val sample = selectOptimum()
         val retainedLimits = mutableListOf<Long>()
         var cumulativeNodes = 0L
@@ -594,7 +593,7 @@ class AlnsResumableTest {
                 RepairSearchStep(sample, TerminationReason.BudgetExhausted)
         }
         val context = RepairContext(
-            inner = NoFeasibleLs(problem),
+            inner = NoFeasibleLs(selectProblem()),
             params = LocalSearchParams(randomSeed = 0L),
             objective = selectObjective,
             pinAssumptions = Assumptions.None,
@@ -605,7 +604,12 @@ class AlnsResumableTest {
         )
         assertEquals(sample, BacktrackRepair(label = "deep", maxDecisions = 10_000L).repair(context))
         assertTrue(retainedLimits.single() <= 500L)
+    }
 
+    @Test
+    fun `ALNS should budget subsequent CP repairs by the actual work of earlier ones`() {
+        val problem = selectProblem()
+        val sample = selectOptimum()
         val repairLimits = mutableListOf<Long>()
         val stubBacktrack = object : Optimizer<BacktrackParams> by BacktrackSolver(problem) {
             override fun minimize(objective: Objective, params: BacktrackParams): MinimizeResult {
@@ -708,8 +712,7 @@ class AlnsResumableTest {
     }
 
     @Test
-    fun `reproducible backtrack repair should poll remaining work during begin and slice`() {
-        val problem = selectProblem()
+    fun `reproducible backtrack repair should stop its slice when remaining work runs out`() {
         val incumbent = selectOptimum()
         val safetyCap = 100
         var currentWork = 100L
@@ -739,18 +742,8 @@ class AlnsResumableTest {
                 return RepairSearchStep(incumbent, null)
             }
         }
-        val context = RepairContext(
-            inner = NoFeasibleLs(problem),
-            params = LocalSearchParams(randomSeed = 0L, cancellation = ExecutionControl.workScheduled()),
-            objective = selectObjective,
-            pinAssumptions = Assumptions.None,
-            incumbent = incumbent,
-            freed = FreedVars(intArrayOf(0), IntArray(0)),
-            repairSearch = retained,
-            recordInnerCpWork = { recordedCpWork += it },
-            recordRepairResult = { recordedResult = it },
-            maxRepairDecisions = 40L,
-        )
+        val context = workScheduledRepair(incumbent, retained) { recordedCpWork += it }
+            .copy(recordRepairResult = { recordedResult = it })
 
         val repaired = BacktrackRepair(label = "deep", maxDecisions = 10_000L).repair(context)
 
@@ -759,7 +752,11 @@ class AlnsResumableTest {
         assertTrue(sliceSteps in 1 until safetyCap, "expected repair slice to stop when allowance ran out: $sliceSteps")
         assertTrue(recordedCpWork >= 40L, "expected completed repair work to be preserved: $recordedCpWork")
         assertEquals(TerminationReason.BudgetExhausted, assertIs<MinimizeResult.BestFound>(recordedResult).reason)
+    }
 
+    @Test
+    fun `reproducible backtrack repair should stop its rebind when remaining work runs out`() {
+        val safetyCap = 100
         var beginSteps = 0
         var runSliceCalls = 0
         var beginWork = 0L
@@ -785,11 +782,7 @@ class AlnsResumableTest {
             }
         }
         val rebindResult = BacktrackRepair(label = "deep", maxDecisions = 10_000L).repair(
-            context.copy(
-                repairSearch = heavyRebind,
-                recordInnerCpWork = { beginRecorded += it },
-                recordRepairResult = null,
-            ),
+            workScheduledRepair(selectOptimum(), heavyRebind) { beginRecorded += it },
         )
 
         assertNull(rebindResult)
@@ -797,6 +790,19 @@ class AlnsResumableTest {
         assertEquals(0, runSliceCalls)
         assertTrue(beginRecorded >= 40L, "expected completed rebind work to be preserved: $beginRecorded")
     }
+
+    private fun workScheduledRepair(incumbent: Sample, search: RepairSearch, recordCpWork: (Long) -> Unit) =
+        RepairContext(
+            inner = NoFeasibleLs(selectProblem()),
+            params = LocalSearchParams(randomSeed = 0L, cancellation = ExecutionControl.workScheduled()),
+            objective = selectObjective,
+            pinAssumptions = Assumptions.None,
+            incumbent = incumbent,
+            freed = FreedVars(intArrayOf(0), IntArray(0)),
+            repairSearch = search,
+            recordInnerCpWork = recordCpWork,
+            maxRepairDecisions = 40L,
+        )
 
     @Test
     fun `reproducible ALNS should bound zero decision CP repair work and preserve completed charges`() {

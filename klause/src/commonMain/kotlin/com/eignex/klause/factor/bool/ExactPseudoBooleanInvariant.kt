@@ -67,13 +67,8 @@ internal class ExactPseudoBooleanInvariant(
             degree(sum.value, sum.residual, a, state.violationSoftCap)
     }
 
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        val sum = sumOf(state, factorId)
-        val a = aux(state)
-        val oldAux = if (boolVar == auxBoolVar) !a else a
-        val before = degree(sum.value, sum.residual, oldAux, state.violationSoftCap)
-        applyFlipTo(sum.value, boolVar, !state.assignment.boolValue(boolVar))
-        return degree(sum.value, sum.residual, a, state.violationSoftCap) - before
+    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
+        applyFlipTo(sumOf(state, factorId).value, boolVar, !state.assignment.boolValue(boolVar))
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
