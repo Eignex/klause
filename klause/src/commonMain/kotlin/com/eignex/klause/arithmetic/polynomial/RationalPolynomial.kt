@@ -162,10 +162,7 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
         var numerator = BIG_ZERO
         var pointDenominator = BIG_ONE
         for (index in coefficients.indices.reversed()) {
-            arithmetic.step()
-            if (arithmetic.execution.batching && numerator.magnitudeBitLength() > POLYNOMIAL_CHECKPOINT_BITS) {
-                arithmetic.checkpoint()
-            }
+            stepInteger(numerator)
             val coefficient = coefficients[index]
             numerator = numerator * at.num + coefficient.num * (denominator / coefficient.den) * pointDenominator
             if (index > 0) pointDenominator *= at.den
@@ -661,10 +658,7 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
         for (i in 0..degree) {
             val value = values[i]
             if (value.isZero()) continue
-            arithmetic.step()
-            if (arithmetic.execution.batching && content.magnitudeBitLength() > POLYNOMIAL_CHECKPOINT_BITS) {
-                arithmetic.checkpoint()
-            }
+            stepInteger(content)
             content = if (content.isZero()) value.abs() else content.gcd(value.abs())
             if (content == BIG_ONE) break
         }
@@ -726,10 +720,7 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
     ) {
         val degB = divisor.lastIndex
         val lcR = r[degR]
-        arithmetic.step()
-        if (arithmetic.execution.batching && lcR.magnitudeBitLength() > POLYNOMIAL_CHECKPOINT_BITS) {
-            arithmetic.checkpoint()
-        }
+        stepInteger(lcR)
         val g = lcR.abs().gcd(absLcB)
         val u = absLcB / g
         val v = lcR / g
@@ -860,16 +851,24 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
             arithmetic.step()
             if (interval.isPoint) return@operation interval
             val midpoint = (interval.lower + interval.upper) * BigFraction.ofLong(2).reciprocal()
-            val midSign = evaluate(polynomial, midpoint).signum()
-            if (midSign == 0) return@operation RationalInterval(midpoint, midpoint)
-            val lowSign = evaluate(polynomial, interval.lower).signum()
-            val highSign = evaluate(polynomial, interval.upper).signum()
-            if (lowSign != 0 && highSign != 0 && lowSign != highSign) {
-                return@operation if (lowSign != midSign) RationalInterval(interval.lower, midpoint)
-                else RationalInterval(midpoint, interval.upper)
-            }
-            val left = RationalInterval(interval.lower, midpoint)
-            return@operation if (countOpen(sturm(polynomial), left) == 1) left
-            else RationalInterval(midpoint, interval.upper)
+            return@operation split(polynomial, interval, midpoint) { sturm(polynomial) }
         }
+
+    // The half of an isolating interval cut at the interior point `at` that keeps its root, or that point. `sequence`
+    // is needed only when the signs at the bounds do not separate the halves.
+    inline fun split(
+        polynomial: RationalPolynomial,
+        interval: RationalInterval,
+        at: BigFraction,
+        sequence: () -> List<RationalPolynomial>,
+    ): RationalInterval {
+        val splitSign = evaluate(polynomial, at).signum()
+        if (splitSign == 0) return RationalInterval(at, at)
+        val lowSign = evaluate(polynomial, interval.lower).signum()
+        val highSign = evaluate(polynomial, interval.upper).signum()
+        val below = RationalInterval(interval.lower, at)
+        val rootBelow = if (lowSign != 0 && highSign != 0 && lowSign != highSign) lowSign != splitSign
+        else countOpen(sequence(), below) == 1
+        return if (rootBelow) below else RationalInterval(at, interval.upper)
+    }
 }
