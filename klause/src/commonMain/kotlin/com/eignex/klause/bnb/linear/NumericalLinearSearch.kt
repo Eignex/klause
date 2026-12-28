@@ -126,7 +126,10 @@ internal class NumericalLinearSearch(
         val box: BranchBox,
         val rows: List<ExactRationalInequality>,
     ) {
-        var point: DoubleArray? = null
+        var relaxed: NumericalRepairStep.RelaxedPoint? = null
+            private set
+
+        fun relax(point: DoubleArray) = NumericalRepairStep.RelaxedPoint(point).also { relaxed = it }
     }
 
     val satisfactionComplete: Boolean get() = !objective && best != null
@@ -343,24 +346,22 @@ internal class NumericalLinearSearch(
     fun separateRootCutsForBnb(
         initial: BnbNodeLpResult.Optimal,
         stop: ExecutionControl,
-    ): BnbNodeLpResult {
-        val ctx = initial.exactEvidence as? NodeLpContext ?: return initial
-        val opt = ctx.solved as? NumericalLinearLpResult.Optimal ?: return initial
-        val next = lp.separateRootCuts(ctx.rows, opt, stop)
-        if (next === opt) return initial
-        return toBnbLpResult(next, ctx.box, ctx.rows, ctx.offset)
-    }
+    ): BnbNodeLpResult = recut(initial) { rows, optimum -> lp.separateRootCuts(rows, optimum, stop) }
 
     fun separateNodeCutsForBnb(
         initial: BnbNodeLpResult.Optimal,
         maxCuts: Int,
         stop: ExecutionControl,
+    ): BnbNodeLpResult = recut(initial) { rows, optimum -> lp.separateNodeCuts(rows, optimum, maxCuts, stop) }
+
+    private inline fun recut(
+        initial: BnbNodeLpResult.Optimal,
+        separate: (List<ExactRationalInequality>, NumericalLinearLpResult.Optimal) -> NumericalLinearLpResult,
     ): BnbNodeLpResult {
         val ctx = initial.exactEvidence as? NodeLpContext ?: return initial
         val opt = ctx.solved as? NumericalLinearLpResult.Optimal ?: return initial
-        val next = lp.separateNodeCuts(ctx.rows, opt, maxCuts, stop)
-        if (next === opt) return initial
-        return toBnbLpResult(next, ctx.box, ctx.rows, ctx.offset)
+        val next = separate(ctx.rows, opt)
+        return if (next === opt) initial else toBnbLpResult(next, ctx.box, ctx.rows, ctx.offset)
     }
 
     fun probeColumnForBnb(
@@ -407,17 +408,7 @@ internal class NumericalLinearSearch(
                 )
             if (runHeuristics) {
                 val found = heuristics.runNodeHeuristics(depth, condition, ctx, point, best, stop, ::offer)
-                if (found != null) {
-                    val valDouble = if (objective) found.value.toDouble() else 0.0
-                    val valExact = if (objective) found.value else BigFraction.ZERO
-                    return BnbIncumbentCheck.Feasible(
-                        objective = valDouble,
-                        exactObjective = valExact,
-                        witness = found.sample,
-                        canCloseLeaf = false,
-                        followUp = BnbIncumbentCheck.NeedsBranching(null),
-                    )
-                }
+                if (found != null) return feasible(found, BnbIncumbentCheck.NeedsBranching(null))
             }
             return BnbIncumbentCheck.NeedsBranching(null)
         }
@@ -440,27 +431,27 @@ internal class NumericalLinearSearch(
         fractional: Boolean,
         hole: BnbBranch?,
     ): BnbIncumbentCheck.Feasible {
-        val valDouble = if (objective) witness.value.toDouble() else 0.0
-        val valExact = if (objective) witness.value else BigFraction.ZERO
         val attainedLeaf = !fractional && hole == null
         // When the LP optimum is already integral and in-domain, exact linearValue matches the unrounded vertex;
         // aligning exactBound avoids a binary64 summation rounding ULP blocking closure under zero gap tolerance.
         val existingBound = ctx.exactBound
-        if (attainedLeaf && objective && (existingBound == null || existingBound < valExact)) {
-            ctx.exactBound = valExact
+        if (attainedLeaf && objective && (existingBound == null || existingBound < witness.value)) {
+            ctx.exactBound = witness.value
         }
-        return BnbIncumbentCheck.Feasible(
-            objective = valDouble,
-            exactObjective = valExact,
-            witness = witness.sample,
-            canCloseLeaf = attainedLeaf,
-            followUp = when {
-                attainedLeaf -> null
-                hole != null -> BnbIncumbentCheck.NeedsBranching(hole)
-                else -> BnbIncumbentCheck.NeedsBranching(null)
-            },
-        )
+        return feasible(witness, if (attainedLeaf) null else BnbIncumbentCheck.NeedsBranching(hole))
     }
+
+    // `witness` closes its leaf when nothing is left to follow up on.
+    private fun feasible(
+        witness: NumericalLinearWitness,
+        followUp: BnbIncumbentCheck.NeedsBranching?,
+    ): BnbIncumbentCheck.Feasible = BnbIncumbentCheck.Feasible(
+        objective = if (objective) witness.value.toDouble() else 0.0,
+        exactObjective = if (objective) witness.value else BigFraction.ZERO,
+        witness = witness.sample,
+        canCloseLeaf = followUp == null,
+        followUp = followUp,
+    )
 
     private fun standingSatisfaction(): BnbIncumbentCheck? =
         best?.takeIf { !objective }?.let { BnbIncumbentCheck.Feasible(0.0, BigFraction.ZERO, it.first) }
@@ -578,8 +569,7 @@ internal class NumericalLinearSearch(
             val fl = floor(value)
             if (value == fl) continue
             val threshold = BigFraction.ofDouble(fl) ?: continue
-            val next = threshold + BigFraction.ONE
-            if (box.lower[id]?.let { next <= it } == true || box.upper[id]?.let { threshold >= it } == true) continue
+            if (!box.splitsAt(id, threshold)) continue
             return true
         }
         return false
@@ -595,8 +585,7 @@ internal class NumericalLinearSearch(
             val threshold = BigFraction.ofDouble(value) ?: continue
             val thresholdLong = threshold.numeratorLongOrNull() ?: continue
             if (thresholdLong in domain) continue
-            val next = threshold + BigFraction.ONE
-            if (box.lower[id]?.let { next <= it } == true || box.upper[id]?.let { threshold >= it } == true) continue
+            if (!box.splitsAt(id, threshold)) continue
             return splitToBnbBranch(condition, NumericalLinearStep.Split(source.coordinate(id), threshold))
         }
         return null
@@ -666,17 +655,17 @@ internal class NumericalLinearSearch(
         quantum: Long,
         largerPreparationOfferPossible: Boolean,
     ): NumericalRepairStep {
-        val checking = lifetime or slice
-        val frame = repairFrame?.takeIf { it.condition === condition }
-            ?: prepareRepair(condition, checking)?.also { repairFrame = it }
+        val frame = repairFrame(condition, lifetime, slice)
             ?: return pausedOrFinished(slice, lifetime, NumericalRepairExit.PREPARE_DECLINED)
-        val point = frame.point ?: when (val step = advanceRepairPoint(frame, lifetime, quantum,
-            largerPreparationOfferPossible, pointOnly = true)) {
-            is NumericalRepairStep.RelaxedPoint -> step.point.also { frame.point = it }
-            else -> return step
-        }
-        return NumericalRepairStep.RelaxedPoint(point)
+        return relaxedPoint(frame, lifetime, quantum, largerPreparationOfferPossible, pointOnly = true)
     }
+
+    private fun repairFrame(
+        condition: SourceCondition,
+        lifetime: ExecutionControl,
+        slice: ExecutionControl,
+    ): RepairFrame? = repairFrame?.takeIf { it.condition === condition }
+        ?: prepareRepair(condition, lifetime or slice)?.also { repairFrame = it }
 
     fun repair(
         condition: SourceCondition,
@@ -688,14 +677,10 @@ internal class NumericalLinearSearch(
         diveDirection: NumericalDiveDirection = NumericalDiveDirection.NEAREST,
     ): NumericalRepairStep {
         val checking = lifetime or slice
-        val frame = repairFrame?.takeIf { it.condition === condition }
-            ?: prepareRepair(condition, checking)?.also { repairFrame = it }
+        val frame = repairFrame(condition, lifetime, slice)
             ?: return pausedOrFinished(slice, lifetime, NumericalRepairExit.PREPARE_DECLINED)
-        val point = frame.point ?: when (val step = advanceRepairPoint(frame, lifetime, quantum,
-            largerPreparationOfferPossible, pointOnly = false)) {
-            is NumericalRepairStep.RelaxedPoint -> step.point.also { frame.point = it }
-            else -> return step
-        }
+        val solved = relaxedPoint(frame, lifetime, quantum, largerPreparationOfferPossible, pointOnly = false)
+        val point = (solved as? NumericalRepairStep.RelaxedPoint)?.point ?: return solved
         if (checking()) return NumericalRepairStep.Paused
         repairSplit(point, frame.box, diveDirection)?.let { return it }
         source.openGuard(point, frame.box.lower, frame.box.upper)?.let {
@@ -724,16 +709,16 @@ internal class NumericalLinearSearch(
     ): NumericalRepairStep =
         if (slice() && !lifetime()) NumericalRepairStep.Paused else NumericalRepairStep.Finished(exit)
 
-    private fun advanceRepairPoint(
+    private fun relaxedPoint(
         frame: RepairFrame,
         lifetime: ExecutionControl,
         quantum: Long,
         largerPreparationOfferPossible: Boolean,
         pointOnly: Boolean,
-    ): NumericalRepairStep = when (val solved = lp.advance(frame.rows, frame.box.sides, lifetime, quantum,
-        largerPreparationOfferPossible)) {
-        is NumericalLinearLpResult.Optimal -> NumericalRepairStep.RelaxedPoint(solved.point)
-        is NumericalLinearLpResult.Unbounded -> NumericalRepairStep.RelaxedPoint(solved.point)
+    ): NumericalRepairStep = frame.relaxed ?: when (val solved = lp.advance(frame.rows, frame.box.sides, lifetime,
+        quantum, largerPreparationOfferPossible)) {
+        is NumericalLinearLpResult.Optimal -> frame.relax(solved.point)
+        is NumericalLinearLpResult.Unbounded -> frame.relax(solved.point)
         NumericalLinearLpResult.Paused -> NumericalRepairStep.Paused
         NumericalLinearLpResult.Infeasible -> if (pointOnly) {
             NumericalRepairStep.Finished(NumericalRepairExit.LP_INFEASIBLE)
@@ -762,9 +747,8 @@ internal class NumericalLinearSearch(
             val frac = abs(value - nearest)
             val inHole = isRepairHole(model.intDomainOrNull(id), nearest, frac, threshold)
             if (frac <= lpIntegralityTolerance(budget.context.feasibilityTolerance) && !inHole) continue
-            val next = threshold + BigFraction.ONE
-            if (box.lower[id]?.let { next <= it } == true || box.upper[id]?.let { threshold >= it } == true) continue
-            if (threshold.toDouble() >= next.toDouble()) {
+            if (!box.splitsAt(id, threshold)) continue
+            if (threshold.toDouble() >= (threshold + BigFraction.ONE).toDouble()) {
                 return NumericalRepairStep.Finished(NumericalRepairExit.SPLIT_STOPPED)
             }
             val score = repairBranchScore(inHole, direction, value, fl, frac)
@@ -968,9 +952,8 @@ internal class NumericalLinearSearch(
             val domain = model.intDomainOrNull(id)
             val inHole = domain != null && threshold.numeratorLongOrNull()?.let { it !in domain } == true
             if (value == floor(value) && !inHole) continue
-            val next = threshold + BigFraction.ONE
-            if (box.lower[id]?.let { next <= it } == true || box.upper[id]?.let { threshold >= it } == true) continue
-            if (threshold.toDouble() >= next.toDouble()) return declined()
+            if (!box.splitsAt(id, threshold)) continue
+            if (threshold.toDouble() >= (threshold + BigFraction.ONE).toDouble()) return declined()
             return NumericalLinearStep.Split(source.coordinate(id), threshold)
         }
         return null
@@ -981,7 +964,14 @@ internal class NumericalLinearSearch(
         val upper: Array<BigFraction?>,
         val sides: List<LpBoundAssertion>,
         val empty: Boolean = false,
-    )
+    ) {
+        // Whether both `x <= threshold` and `x >= threshold + 1` cut something off integer `id`.
+        fun splitsAt(id: Int, threshold: BigFraction): Boolean {
+            val lower = lower[id]
+            val upper = upper[id]
+            return (lower == null || threshold + BigFraction.ONE > lower) && (upper == null || threshold < upper)
+        }
+    }
 
     private fun box(condition: SourceCondition, stop: ExecutionControl): BranchBox? {
         val model = source.problem
