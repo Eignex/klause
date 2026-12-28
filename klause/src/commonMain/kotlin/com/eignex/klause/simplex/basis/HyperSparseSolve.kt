@@ -217,17 +217,12 @@ internal class HyperSparseSolve(
                 while (depth >= 0) {
                     if (reachCount > densityThreshold * n) return false
                     val j = stack[depth]
-                    val override = matrix.overrideOrNull(j)
-                    val colCount = override?.count ?: matrix.baseCount(j)
-                    if (cursor[depth] == colCount) {
+                    val i = nextDependency(j, depth)
+                    if (i < 0) {
                         postorder[postCount++] = j
                         depth--
                         continue
                     }
-                    val entry = (override?.offset ?: matrix.baseOffset(j)) + cursor[depth]++
-                    reachEntries++
-                    val i = (override?.indices ?: matrix.baseIndices)[entry]
-                    if (i == j || (override?.values ?: matrix.baseValues)[entry] == 0.0 || seen[i]) continue
                     seen[i] = true
                     reached[reachCount++] = i
                     depth++
@@ -239,6 +234,22 @@ internal class HyperSparseSolve(
         } finally {
             for (k in 0 until reachCount) seen[reached[k]] = false
         }
+    }
+
+    private fun nextDependency(j: Int, depth: Int): Int {
+        val override = matrix.overrideOrNull(j)
+        val count = override?.count ?: matrix.baseCount(j)
+        val offset = override?.offset ?: matrix.baseOffset(j)
+        val indices = override?.indices ?: matrix.baseIndices
+        val values = override?.values ?: matrix.baseValues
+        val cursor = reachWorkspace.cursor
+        while (cursor[depth] < count) {
+            val entry = offset + cursor[depth]++
+            reachEntries++
+            val i = indices[entry]
+            if (i != j && values[entry] != 0.0 && !reachWorkspace.seen[i]) return i
+        }
+        return -1
     }
 
     private fun findDiagonalIndex(colIndices: IntArray, colOffset: Int, colCount: Int, j: Int): Int {
