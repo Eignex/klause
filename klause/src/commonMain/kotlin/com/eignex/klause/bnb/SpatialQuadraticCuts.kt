@@ -123,45 +123,9 @@ internal class SpatialQuadraticCuts private constructor(
             hasOperatorSlack: Boolean,
         ): SpatialQuadraticCuts {
             val n = graph.numColumns
-            val parent = IntArray(n) { it }
-            fun find(x: Int): Int {
-                var r = x
-                while (parent[r] != r) r = parent[r]
-                var c = x
-                while (c != r) {
-                    val next = parent[c]
-                    parent[c] = r
-                    c = next
-                }
-                return r
-            }
-            fun preferFirst(a: Int, b: Int): Boolean {
-                val ka = graph.columns[a].kind
-                val kb = graph.columns[b].kind
-                if (ka != kb) return ka != BnbColumnKind.REAL
-                return a < b
-            }
-            fun union(a: Int, b: Int) {
-                val ra = find(a)
-                val rb = find(b)
-                if (ra == rb) return
-                if (preferFirst(ra, rb)) parent[rb] = ra else parent[ra] = rb
-            }
+            val canonical = mirrorRepresentatives(graph)
 
-            // 1. Canonicalize zero-slack exact mirror equalities `a*x - a*y = 0` (e.g. `c_i - r_i = 0`).
-            for (row in graph.linearRows) {
-                if (row.readsSlack || row.strictLower || row.strictUpper || row.columns.size != 2) continue
-                if (row.exactLower != BigFraction.ZERO || row.exactUpper != BigFraction.ZERO) continue
-                val c0 = row.columns[0]
-                val c1 = row.columns[1]
-                if (c0 == c1) continue
-                val a0 = row.exactCoeff(0)
-                val a1 = row.exactCoeff(1)
-                if (!a0.isZero && a0 == a1.negated()) union(c0, c1)
-            }
-            val canonical = IntArray(n) { find(it) }
-
-            // 2. Identify globally binary canonical columns.
+            // 1. Identify globally binary canonical columns.
             val isBinary = BooleanArray(n)
             for (c in 0 until n) {
                 val spec = graph.columns[c]
@@ -172,7 +136,7 @@ internal class SpatialQuadraticCuts private constructor(
                 if (binary) isBinary[canonical[c]] = true
             }
 
-            // 3. Extract zero-slack bilinear products from `SpatialOpNode`s.
+            // 2. Extract zero-slack bilinear products from `SpatialOpNode`s.
             val rltProducts = ArrayList<RltProductRep>()
             val colToVertex = MutableIntIntMap()
             val vertexCols = IntArrayList()
@@ -221,7 +185,7 @@ internal class SpatialQuadraticCuts private constructor(
                 }
             }
 
-            // 4. Extract canonicalized non-strict linear rows for RLT.
+            // 3. Extract canonicalized non-strict linear rows for RLT.
             val rltRows = ArrayList<RltLinearRow>()
             if (rltProducts.isNotEmpty()) {
                 val mergedExact = MutableIntObjectMap<BigFraction>()
@@ -314,6 +278,41 @@ internal class SpatialQuadraticCuts private constructor(
             )
         }
     }
+}
+
+/**
+ * Maps every column to one representative of the columns that zero-slack rows `a*x - a*y = 0` make equal to it,
+ * a discrete one when there is one.
+ */
+internal fun mirrorRepresentatives(graph: SpatialExpressionGraph): IntArray {
+    val parent = IntArray(graph.numColumns) { it }
+    fun find(x: Int): Int {
+        var r = x
+        while (parent[r] != r) r = parent[r]
+        var c = x
+        while (c != r) {
+            val next = parent[c]
+            parent[c] = r
+            c = next
+        }
+        return r
+    }
+    fun preferFirst(a: Int, b: Int): Boolean {
+        val ka = graph.columns[a].kind
+        val kb = graph.columns[b].kind
+        if (ka != kb) return ka != BnbColumnKind.REAL
+        return a < b
+    }
+    for (row in graph.linearRows) {
+        if (row.readsSlack || row.strictLower || row.strictUpper || row.columns.size != 2) continue
+        if (row.exactLower != BigFraction.ZERO || row.exactUpper != BigFraction.ZERO) continue
+        val a0 = row.exactCoeff(0)
+        if (row.columns[0] == row.columns[1] || a0.isZero || a0 != row.exactCoeff(1).negated()) continue
+        val ra = find(row.columns[0])
+        val rb = find(row.columns[1])
+        if (preferFirst(ra, rb)) parent[rb] = ra else parent[ra] = rb
+    }
+    return IntArray(graph.numColumns) { find(it) }
 }
 
 internal fun rltCutOriginSlack(cut: RltCut, boxes: Array<RealBox>): Any? {
