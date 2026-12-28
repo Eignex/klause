@@ -71,9 +71,43 @@ class ChannelingSink internal constructor(private val intVar: Int, private val n
         }
     }
 
+    internal fun contribute(state: LocalSearchState, intVar: Int, newValue: Long) {
+        val current = state.assignment.intValue(intVar)
+        for (fid in state.projection.intOccurrences[intVar]) {
+            state.factors[fid].contributeChanneling(state, fid, intVar, current, newValue, this)
+        }
+    }
+
+    internal fun toParts(): List<Move> = parts ?: listOf(Move.IntSet(intVar, newValue))
+
     internal fun compoundOrNull(): Move.Compound? = parts?.let { Move.Compound(it) }
 
     internal fun toMove(): Move = compoundOrNull() ?: Move.IntSet(intVar, newValue)
+}
+
+// The parts that set `coordinates` together while every variable of `held` stays pinned. A coordinate's own
+// counter-shifts cannot reconcile the combined change and may overwrite another coordinate, so only its indicator
+// flips join; `contributing` alone, when given, takes its factors' full contribution.
+internal fun jointParts(
+    state: LocalSearchState,
+    coordinates: List<Move.IntSet>,
+    held: IntArray,
+    eligibility: MoveSink,
+    contributing: Int = -1,
+): List<Move> {
+    val joint = ChannelingSink(coordinates[0].varId, coordinates[0].newValue)
+    for (variable in held) joint.pin(variable)
+    for (i in 1 until coordinates.size) joint.add(coordinates[i])
+    for (coordinate in coordinates) {
+        if (coordinate.varId == contributing) {
+            joint.contribute(state, coordinate.varId, coordinate.newValue)
+            continue
+        }
+        val channeling = state.channelingCompound(coordinate.varId, coordinate.newValue) ?: continue
+        for (part in channeling.parts) if (part is Move.BoolFlip) joint.addIndicatorFlip(part.varId)
+    }
+    joint.carryBinaryChannels(state, eligibility)
+    return joint.toParts()
 }
 
 // The value a 0/1 variable takes when `row`, an equality on it alone, evaluates to `truth`; null for any other row.
