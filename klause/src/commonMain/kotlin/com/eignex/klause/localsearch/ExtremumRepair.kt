@@ -141,10 +141,9 @@ internal class ExtremumEvaluation(private val net: InvariantNetwork) {
         // A proposed write may change an element index, so the current assignment cannot filter readers.
         val affected = net.affectedNodes(inputs, noBooleans, null, traversal)
         for (position in 0 until affected.size) {
-            val node = net.node(affected[position])
-            if (node.outIsBool || state.assumptions.isFrozenInt(node.out)) continue
-            val definition = net.intDefinition(node.out) ?: continue
-            evaluated.put(node.out, state.rootDomains[node.out].clamp(compute(definition)))
+            val writer = net.node(affected[position]) as? DefinitionalSweep.SweepNode.IntDef ?: continue
+            if (state.assumptions.isFrozenInt(writer.out)) continue
+            evaluated.put(writer.out, state.rootDomains[writer.out].clamp(compute(writer.node)))
         }
         val definition = net.intDefinition(output) ?: return false
         return compute(definition) == target && read(output) == target
