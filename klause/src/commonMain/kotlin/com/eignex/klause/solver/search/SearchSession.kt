@@ -11,7 +11,7 @@ import com.eignex.util.collections.IntHashSet
  * through [SearchBrancher].
  */
 class SearchSession(
-    private val components: List<SearchComponent>,
+    components: List<SearchComponent>,
     private val maxChecks: Long = Long.MAX_VALUE,
     cancellation: ExecutionControl = ExecutionControl.Never,
     learnedDb: SearchLearnedDbParams = SearchLearnedDbParams(),
@@ -56,12 +56,21 @@ class SearchSession(
         atoms?.attach()
     }
 
-    private val singleComponent = components.singleOrNull()
-    private val assertionRecipients = if (components.any { it is NonAssertingBrancher }) {
-        components.filterNot { it is NonAssertingBrancher }
-    } else {
-        components
+    private val components: List<SearchComponent>
+    private val assertionRecipients: List<SearchComponent>
+
+    init {
+        if (components.any { it is NonAssertingBrancher }) {
+            // Both delivery cursors must refer to the same installation throughout the session.
+            this.components = components.toList()
+            assertionRecipients = this.components.filterNot { it is NonAssertingBrancher }
+        } else {
+            this.components = components
+            assertionRecipients = components
+        }
     }
+
+    private val singleComponent = this.components.singleOrNull()
     private val trail = SearchTrail()
     private val learning = SearchLearning(
         learnedDb,
@@ -439,7 +448,7 @@ class SearchSession(
     /** Initialize all components at the shared root. */
     fun initialize(): ComponentResult {
         initializationStarted = true
-        val result = runComponents { it.initialize(this) }
+        val result = runComponents(components) { it.initialize(this) }
         if (result !is ComponentResult.Consistent) return result
         exchangeClausesAtRoot()
         return propagate()
