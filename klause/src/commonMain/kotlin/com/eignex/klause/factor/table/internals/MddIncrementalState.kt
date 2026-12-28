@@ -10,6 +10,7 @@ import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.RevLongArray
 import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.lazyReason
+import com.eignex.klause.util.mergeIntervals
 import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet

@@ -41,6 +41,8 @@ import com.eignex.klause.model.SymmetricAllDifferent
 import com.eignex.klause.model.TableConstraint
 import com.eignex.klause.model.VariableCumulativeExpr
 import com.eignex.klause.model.XorExpr
+import com.eignex.klause.util.mergeIntervals
+import com.eignex.util.collections.LongArrayList
 
 /**
  * Absolute value of this term.
@@ -386,30 +388,19 @@ fun allDifferent(vararg xs: IntTerm): BoolExpr {
 
 // Saturates at Long.MAX_VALUE: 64-bit ranges can hold more values than a Long counts.
 private fun unionDomainSize(ranges: List<Pair<Long, Long>>): Long {
-    if (ranges.isEmpty()) return 0L
-    val sorted = ranges.sortedBy { it.first }
+    val lo = LongArrayList(ranges.size)
+    val hi = LongArrayList(ranges.size)
+    for ((least, most) in ranges) {
+        lo.add(least)
+        hi.add(most)
+    }
+    val union = mergeIntervals(lo, hi)
     var total = 0L
-    var curLo = sorted[0].first
-    var curHi = sorted[0].second
-    fun addRun() {
-        val width = curHi - curLo
-        total = if (width < 0L || width == Long.MAX_VALUE || total > Long.MAX_VALUE - width - 1) {
-            Long.MAX_VALUE
-        } else {
-            total + width + 1
-        }
+    for (i in 0 until union.lo.size) {
+        val width = union.hi[i] - union.lo[i]
+        if (width < 0L || width == Long.MAX_VALUE || total > Long.MAX_VALUE - width - 1) return Long.MAX_VALUE
+        total += width + 1
     }
-    for (i in 1 until sorted.size) {
-        val (lo, hi) = sorted[i]
-        if (curHi == Long.MAX_VALUE || lo <= curHi + 1) {
-            if (hi > curHi) curHi = hi
-        } else {
-            addRun()
-            curLo = lo
-            curHi = hi
-        }
-    }
-    addRun()
     return total
 }
 

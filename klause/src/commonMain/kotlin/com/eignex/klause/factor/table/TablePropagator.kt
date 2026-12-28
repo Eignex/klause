@@ -4,7 +4,6 @@ import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecedents
 import com.eignex.klause.factor.table.internals.TableGroupCache
 import com.eignex.klause.factor.table.internals.TableStr2State
-import com.eignex.klause.factor.table.internals.mergeIntervals
 import com.eignex.klause.factor.table.internals.setBitRange
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntSpan
@@ -26,6 +25,7 @@ import com.eignex.klause.propagation.excludeIntValues
 import com.eignex.klause.propagation.excludeInteriorIntValues
 import com.eignex.klause.propagation.lazyReason
 import com.eignex.klause.propagation.restrictIntToSurvivors
+import com.eignex.klause.util.mergeIntervals
 import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
