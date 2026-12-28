@@ -321,17 +321,10 @@ internal class CpSatisfactionTraversal(
                 if (deferredRoot || lp?.preparesRoot == true) {
                     sharedSession = session
                 } else {
-                    rootOutcome = when (session.initialize()) {
-                        ComponentResult.Consistent -> {
-                            params.clauseExchange?.onSearchStart(cp.session)
-                            null
-                        }
-                        is ComponentResult.Conflict -> SearchOutcome.Exhausted()
-                        ComponentResult.Indeterminate -> {
-                            val cause = session.executionControls.stopCause
-                            if (isInterruptedStop(cause)) rootInitializationInterrupted = true
-                            SearchOutcome.Exhausted(indeterminate = true, stopCause = cause)
-                        }
+                    rootOutcome = initializedOutcome(session.initialize()) {
+                        val cause = session.executionControls.stopCause
+                        if (isInterruptedStop(cause)) rootInitializationInterrupted = true
+                        SearchOutcome.Exhausted(indeterminate = true, stopCause = cause)
                     }
                     if (rootOutcome == null) run = session.openRun(problem.numBoolVars, traversal)
                 }
@@ -493,28 +486,34 @@ internal class CpSatisfactionTraversal(
         traversal.resetScope(querySink, queryParams)
     }
 
+    private fun prepareRootLp() {
+        if (rootPrepared) return
+        rootPrepared = true
+        if (rootLp?.prepareRoot() == true) rootOutcome = SearchOutcome.Exhausted()
+        cp.rebase()
+    }
+
+    private inline fun initializedOutcome(result: ComponentResult, undecided: () -> SearchOutcome): SearchOutcome? =
+        when (result) {
+            ComponentResult.Consistent -> {
+                params.clauseExchange?.onSearchStart(cp.session)
+                null
+            }
+            is ComponentResult.Conflict -> SearchOutcome.Exhausted()
+            ComponentResult.Indeterminate -> undecided()
+        }
+
     private fun completePendingRootPreparation(): Boolean {
         val pending = sharedSession ?: return true
         check(!deferredRoot) { "conditioned search requires completed root preparation" }
-        if (!rootPrepared) {
-            rootPrepared = true
-            if (rootLp?.prepareRoot() == true) rootOutcome = SearchOutcome.Exhausted()
-            cp.rebase()
-        }
+        prepareRootLp()
         if (rootOutcome == null) {
             if (isInterruptedStop(executionControls.stopCause)) {
                 rootInitializationInterrupted = true
                 rootOutcome = SearchOutcome.BudgetCapped(executionControls.stopCause)
                 return false
             }
-            rootOutcome = when (pending.initialize()) {
-                ComponentResult.Consistent -> {
-                    params.clauseExchange?.onSearchStart(cp.session)
-                    null
-                }
-                is ComponentResult.Conflict -> SearchOutcome.Exhausted()
-                ComponentResult.Indeterminate -> indeterminateOutcome()
-            }
+            rootOutcome = initializedOutcome(pending.initialize(), ::indeterminateOutcome)
         }
         if (rootOutcome is SearchOutcome.BudgetCapped) {
             rootInitializationInterrupted = true
@@ -656,11 +655,7 @@ internal class CpSatisfactionTraversal(
     fun next(): SearchOutcome? {
         check(!closed) { "traversal is closed" }
         sharedSession?.let { session ->
-            if (!rootPrepared) {
-                rootPrepared = true
-                if (rootLp?.prepareRoot() == true) rootOutcome = SearchOutcome.Exhausted()
-                cp.rebase()
-            }
+            prepareRootLp()
             if (rootOutcome == null) {
                 if (params.cancellation() && slice?.pauses() == true) return null
                 val result = if (deferredRoot) {
@@ -679,15 +674,8 @@ internal class CpSatisfactionTraversal(
                     initialization = null
                     initialized
                 } else session.initialize()
-                rootOutcome = when (result) {
-                    ComponentResult.Consistent -> {
-                        params.clauseExchange?.onSearchStart(cp.session)
-                        null
-                    }
-                    is ComponentResult.Conflict -> SearchOutcome.Exhausted()
-                    ComponentResult.Indeterminate -> SearchOutcome.Exhausted(
-                        indeterminate = true, stopCause = session.executionControls.stopCause,
-                    )
+                rootOutcome = initializedOutcome(result) {
+                    SearchOutcome.Exhausted(indeterminate = true, stopCause = session.executionControls.stopCause)
                 }
                 if (rootOutcome == null) {
                     run = session.openRun(problem.numBoolVars, traversal).also {
