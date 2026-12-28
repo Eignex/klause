@@ -52,6 +52,18 @@ internal fun followStopControl(current: () -> ExecutionControl): ExecutionContro
     override val stopPolling get() = current().stopPolling
 }
 
+// Forwards everything to the delegate in force, for an owner that outlives the invocation it runs under.
+internal class MutableExecutionControl(
+    var delegate: ExecutionControl = ExecutionControl.Never,
+) : ExecutionControl() {
+    override fun isCancelled(): Boolean = delegate()
+    override fun deadline() = delegate.deadline()
+    override val accounting get() = delegate.accounting
+    override val admission get() = admissionFrom(delegate)
+    override val workScheduled: Boolean get() = delegate.workScheduled
+    override val stopPolling get() = delegate.stopPolling
+}
+
 @OptIn(ExperimentalAtomicApi::class)
 internal fun ExecutionControl.withStopFlag(flag: AtomicBoolean): ExecutionControl {
     val parent = this

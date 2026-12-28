@@ -12,9 +12,9 @@ import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MutableExecutionControl
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.suppressing
-import kotlin.time.ComparableTimeMark
 
 /**
  * A scoped backtracking session retaining root-valid learned clauses, branching activities, and LP
@@ -66,7 +66,7 @@ class BacktrackSession(override val solver: BacktrackSolver) : StatelessSession<
         params: BacktrackParams,
         sink: SolveStatsSink,
     ): SolveResult = try {
-        current.activeCancellation = params.cancellation
+        current.cancellation.delegate = params.cancellation
         if (current.traversal.initializationCancelled) {
             abortedPreparation(sink, params.cancellation)
         } else {
@@ -99,12 +99,13 @@ class BacktrackSession(override val solver: BacktrackSolver) : StatelessSession<
         params: BacktrackParams,
         config: RetainedSearchConfig,
         sink: SolveStatsSink,
-    ): RetainedSearch = RetainedSearch(config, params.cancellation) { liveCancellation ->
+    ): RetainedSearch {
+        val liveCancellation = MutableExecutionControl(params.cancellation)
         val rootParams = params.copy(
             assumptions = Assumptions.None,
             cancellation = liveCancellation,
         )
-        CpSatisfactionTraversal(
+        val traversal = CpSatisfactionTraversal(
             solver.problem,
             rootParams,
             sink,
@@ -116,6 +117,7 @@ class BacktrackSession(override val solver: BacktrackSolver) : StatelessSession<
             tuning = solver.tuning,
             lpTuning = solver.lpTuning,
         )
+        return RetainedSearch(config, liveCancellation, traversal)
     }
 
     private fun releaseRetained(primary: Throwable? = null) {
@@ -127,22 +129,9 @@ class BacktrackSession(override val solver: BacktrackSolver) : StatelessSession<
 
 private class RetainedSearch(
     val config: RetainedSearchConfig,
-    initialCancellation: ExecutionControl,
-    buildTraversal: (ExecutionControl) -> CpSatisfactionTraversal,
-) {
-    var activeCancellation: ExecutionControl = initialCancellation
-
-    private val liveCancellation = object : ExecutionControl() {
-        override fun isCancelled(): Boolean = activeCancellation()
-        override fun deadline(): ComparableTimeMark? = activeCancellation.deadline()
-        override val accounting get() = activeCancellation.accounting
-        override val admission get() = admissionFrom(activeCancellation)
-        override val workScheduled get() = activeCancellation.workScheduled
-        override val stopPolling get() = activeCancellation.stopPolling
-    }
-
-    val traversal: CpSatisfactionTraversal = buildTraversal(liveCancellation)
-}
+    val cancellation: MutableExecutionControl,
+    val traversal: CpSatisfactionTraversal,
+)
 
 // The parameters that decide whether a retained search may serve a query. A change in any parameter that is not
 // reset below discards the retained search, so every parameter a query may vary freely is reset.

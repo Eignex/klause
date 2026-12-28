@@ -103,6 +103,7 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
+import com.eignex.klause.util.MutableExecutionControl
 import com.eignex.klause.util.ceilDivLong
 import com.eignex.klause.util.constructionLongArray
 import com.eignex.klause.util.linearRowActivity
@@ -158,17 +159,6 @@ internal class RootRoundingWarmStart(
     var seedSample: Sample? = null
     var roundingComplete: Boolean = false
     var componentRounding: RootComponentRounding? = null
-}
-
-internal class MutableExecutionControl(
-    var delegate: ExecutionControl = ExecutionControl.Never,
-) : ExecutionControl() {
-    override fun isCancelled(): Boolean = delegate()
-    override fun deadline() = delegate.deadline()
-    override val accounting get() = delegate.accounting
-    override val admission get() = admissionFrom(delegate)
-    override val workScheduled: Boolean get() = delegate.workScheduled
-    override val stopPolling get() = delegate.stopPolling
 }
 
 internal class PendingRootSolve(
