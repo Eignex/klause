@@ -277,7 +277,7 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
             prepare()
             val controls = params.strategy.localSearch
             val stop = controls.cancellation.withAccounting(native.polynomial) or native.polynomial
-            val centers = completion.pointFixings(completion.algebraic.arithmetic::step)
+            val centers = completion.pointFixings.under(emptyMap(), completion.algebraic.arithmetic::step)
             val maximum = if (adaptive) params.strategy.alnsIterations.toLong() else Long.MAX_VALUE
             val allowance = QuadraticNeighborhoodAllowance(maximum,
                 minOf(controls.maxFlips, controls.maxInstructions ?: Long.MAX_VALUE), controls.nodeBudget?.allowance)
@@ -304,7 +304,7 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
                         }
                     }
                     val realStart = sourceBoolCount + model.source.numIntVars
-                    val scopedCenters = completion.conditionedPointFixings(pins + assumptions.bools) {
+                    val scopedCenters = completion.pointFixings.under(pins + assumptions.bools) {
                         if (stop()) throw PolynomialInterrupted()
                         completion.algebraic.arithmetic.step()
                     }
