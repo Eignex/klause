@@ -1,5 +1,8 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
+
 internal const val CHUNK_SHIFT = 5
 internal const val CHUNK_SIZE = 1 shl CHUNK_SHIFT
 internal const val CHUNK_MASK = CHUNK_SIZE - 1
@@ -18,6 +21,19 @@ internal fun nodeLength(size: Int, base: Int, shift: Int): Int =
 private fun Array<Any?>.allNull(): Boolean {
     for (entry in this) if (entry != null) return false
     return true
+}
+
+// The distinct values of `at` over `0 until count`, ascending.
+internal inline fun distinctAscending(count: Int, at: (Int) -> Int): IntArray {
+    if (count == 0) return IntArray(0)
+    if (count == 1) return intArrayOf(at(0))
+    val seen = IntHashSet(count)
+    val values = IntArrayList(count)
+    for (index in 0 until count) {
+        val value = at(index)
+        if (seen.add(value)) values.add(value)
+    }
+    return values.toIntArray().also { it.sort() }
 }
 
 // Persistent per-column stack of strictly tightening bound assertions. Indices increase strictly
