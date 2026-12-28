@@ -6,7 +6,11 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.lowering.SetLayout
+import com.eignex.klause.lowering.addClause
 import com.eignex.klause.lowering.channelBoolTo01
+import com.eignex.klause.lowering.forEachMember
+import com.eignex.klause.lowering.literal
 import com.eignex.klause.model.PbOp
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
@@ -20,7 +24,7 @@ internal fun FlatZincCompiler.emitAllDisjoint(c: FznConstraint) {
     emitAllDisjoint(resolveSetVarArray(c.args[0]))
 }
 
-private fun FlatZincCompiler.emitAllDisjoint(sets: List<SetVarLayout>) {
+private fun FlatZincCompiler.emitAllDisjoint(sets: List<SetLayout>) {
     if (sets.size < 2) return
     val bucketByElement = MutableIntIntMap()
     val literalsByElement = ArrayList<IntArrayList>()
@@ -42,37 +46,9 @@ private fun FlatZincCompiler.emitAllDisjoint(sets: List<SetVarLayout>) {
     }
 }
 
-internal inline fun SetVarLayout.forEachMember(action: (element: Int, literal: Int) -> Unit) {
-    for (i in elements.indices) action(elements[i], Lit.make(indicatorBoolIds[i], true))
-}
-
-// Null when [element] is outside the universe, so never a member.
-internal fun SetVarLayout.literal(element: Int): Int? =
-    layout.indexOf(element).takeIf { it >= 0 }?.let { Lit.make(indicatorBoolIds[it], true) }
-
-internal fun FlatZincCompiler.addClause(vararg literals: Int) {
-    factors.add(Clause(literals))
-}
-
-// A null literal is false and drops out. The caller posts no clause that holds because one is false.
-internal fun FlatZincCompiler.addKnownClause(vararg literals: Int?) {
-    factors.add(Clause(literals.filterNotNull().toIntArray()))
-}
-
 // The indicators for [element] in the sets that can hold it.
-private fun membershipLiterals(sets: List<SetVarLayout>, element: Int): IntArray =
+private fun membershipLiterals(sets: List<SetLayout>, element: Int): IntArray =
     sets.mapNotNull { it.literal(element) }.toIntArray()
-
-// left ↔ right.
-internal fun FlatZincCompiler.addEquivalence(left: Int, right: Int) {
-    addClause(Lit.negate(left), right)
-    addClause(left, Lit.negate(right))
-}
-
-// Elements of [set] outside [container]'s universe are never selected.
-internal fun FlatZincCompiler.excludeOutside(set: SetVarLayout, container: SetVarLayout) {
-    set.forEachMember { e, inSet -> if (container.literal(e) == null) addClause(Lit.negate(inSet)) }
-}
 
 internal fun FlatZincCompiler.emitSetPartitionInto(c: FznConstraint) {
     expectArity(c, 2)
@@ -80,13 +56,13 @@ internal fun FlatZincCompiler.emitSetPartitionInto(c: FznConstraint) {
     emitAllDisjoint(sets)
     val uExpr = c.args[1]
     val universe: IntArray = if (uExpr is FznExpr.Ident && setVarsByName.containsKey(uExpr.name)) {
-        val u = setVarsByName.getValue(uExpr.name)
+        val u = setVarsByName.getValue(uExpr.name).layout
         u.forEachMember { e, inU ->
             val parts = membershipLiterals(sets, e)
             addClause(Lit.negate(inU), *parts)
             for (part in parts) addClause(Lit.negate(part), inU)
         }
-        u.elements
+        u.universe
     } else {
         val uniq = resolveSetLiteral(uExpr)
         for (e in uniq) {
@@ -102,26 +78,6 @@ internal fun FlatZincCompiler.emitSetPartitionInto(c: FznConstraint) {
     for (s in sets) {
         s.forEachMember { e, inS -> if (universe.binarySearchInt(e) < 0) addClause(Lit.negate(inS)) }
     }
-}
-
-// r ↔ (S = T).
-internal fun FlatZincCompiler.emitSetEqChannel(s: SetVarLayout, t: SetVarLayout, r: Int) {
-    val auxes = IntArrayList()
-    fun newAux() = Lit.make(newBool(), true).also { auxes.add(it) }
-    s.forEachMember { e, inS ->
-        val inT = t.literal(e)
-        val aux = newAux()
-        if (inT == null) {
-            addEquivalence(aux, Lit.negate(inS))
-        } else {
-            addClause(inS, inT, aux)
-            addClause(inS, Lit.negate(inT), Lit.negate(aux))
-            addClause(Lit.negate(inS), inT, Lit.negate(aux))
-            addClause(Lit.negate(inS), Lit.negate(inT), aux)
-        }
-    }
-    t.forEachMember { e, inT -> if (s.literal(e) == null) addEquivalence(newAux(), Lit.negate(inT)) }
-    reifyAndOfLits(auxes.toIntArray(), r)
 }
 
 internal fun FlatZincCompiler.emitSetCard(c: FznConstraint) {
@@ -157,70 +113,10 @@ internal fun FlatZincCompiler.emitSetCard(c: FznConstraint) {
     }
 }
 
-internal fun FlatZincCompiler.emitSetUnion(c: FznConstraint) {
+internal fun FlatZincCompiler.emitSetOperation(
+    c: FznConstraint,
+    define: FlatZincCompiler.(left: SetLayout, right: SetLayout, result: SetLayout) -> Unit,
+) {
     expectArity(c, 3)
-    val s = resolveSetVar(c.args[0])
-    val t = resolveSetVar(c.args[1])
-    val u = resolveSetVar(c.args[2])
-    val inputs = listOf(s, t)
-    u.forEachMember { e, inU ->
-        val parts = membershipLiterals(inputs, e)
-        when (parts.size) {
-            0 -> addClause(Lit.negate(inU))
-
-            1 -> addEquivalence(parts[0], inU)
-
-            else -> {
-                for (part in parts) addClause(Lit.negate(part), inU)
-                addClause(Lit.negate(inU), *parts)
-            }
-        }
-    }
-    excludeOutside(s, u)
-    excludeOutside(t, u)
-}
-
-internal fun FlatZincCompiler.emitSetIntersect(c: FznConstraint) {
-    expectArity(c, 3)
-    val s = resolveSetVar(c.args[0])
-    val t = resolveSetVar(c.args[1])
-    val u = resolveSetVar(c.args[2])
-    u.forEachMember { e, inU ->
-        val inS = s.literal(e)
-        val inT = t.literal(e)
-        if (inS != null && inT != null) {
-            addClause(Lit.negate(inU), inS)
-            addClause(Lit.negate(inU), inT)
-            addClause(Lit.negate(inS), Lit.negate(inT), inU)
-        } else {
-            addClause(Lit.negate(inU))
-        }
-    }
-    s.forEachMember { e, inS ->
-        val inT = t.literal(e)
-        if (inT != null && u.literal(e) == null) addClause(Lit.negate(inS), Lit.negate(inT))
-    }
-}
-
-internal fun FlatZincCompiler.emitSetDiff(c: FznConstraint) {
-    expectArity(c, 3)
-    val s = resolveSetVar(c.args[0])
-    val t = resolveSetVar(c.args[1])
-    val u = resolveSetVar(c.args[2])
-    u.forEachMember { e, inU ->
-        val inS = s.literal(e)
-        val inT = t.literal(e)
-        when {
-            inS == null -> addClause(Lit.negate(inU))
-
-            inT == null -> addEquivalence(inS, inU)
-
-            else -> {
-                addClause(Lit.negate(inU), inS)
-                addClause(Lit.negate(inU), Lit.negate(inT))
-                addClause(Lit.negate(inS), inT, inU)
-            }
-        }
-    }
-    s.forEachMember { e, inS -> if (u.literal(e) == null) addKnownClause(Lit.negate(inS), t.literal(e)) }
+    define(resolveSetVar(c.args[0]), resolveSetVar(c.args[1]), resolveSetVar(c.args[2]))
 }
