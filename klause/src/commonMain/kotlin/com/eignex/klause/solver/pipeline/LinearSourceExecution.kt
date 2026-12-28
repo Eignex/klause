@@ -9,8 +9,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Term
 import com.eignex.klause.portfolio.FiniteObjectiveBound
-import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.LinearSourceBound
 import com.eignex.klause.solver.execution.LinearSourceConclusion
@@ -21,6 +19,7 @@ import com.eignex.klause.solver.execution.SourceBound
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.passing
 import com.eignex.klause.solver.execution.point
 import com.eignex.klause.solver.objective.closesGap
 import com.eignex.klause.solver.objective.gapAllowance
@@ -83,28 +82,9 @@ internal fun executeLinearSource(
             checkedPoint = point
         }
     }
-    fun accept(sample: Sample): LinearSourceWitness? =
-        OpenTheoryAssignment.Sampled(sample).let { accept(check(it), it) }
-    val observed = SourceExecutionCallbacks(
-        finite = FiniteSolveCallbacks(
-            { sample -> if (accept(sample) != null) callbacks.finite.onSample(sample) },
-            { improvement ->
-                if (accept(improvement.sample) != null) {
-                    callbacks.finite.onImprovement(improvement)
-                }
-            },
-        ),
-        onLinearIncumbent = { publication ->
-            if (accept(publication.sample) != null) {
-                callbacks.onLinearIncumbent?.invoke(publication)
-            }
-        },
-        onQuadraticIncumbent = { publication ->
-            if (accept(publication.incumbent.sample) != null) {
-                callbacks.onQuadraticIncumbent?.invoke(publication)
-            }
-        },
-    )
+    val observed = callbacks.passing { sample ->
+        OpenTheoryAssignment.Sampled(sample).let { accept(check(it), it) } != null
+    }
     // A route that reports no scope runs without a restriction of its own.
     var nativeClaimsUnrestricted = true
     val result = execute(request, observed) { scope, unrestricted ->
