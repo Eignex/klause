@@ -13726,17 +13726,6 @@ final class com.eignex.klause.presolve/BakeConfig { // com.eignex.klause.presolv
     }
 }
 
-final class com.eignex.klause.presolve/LpHarvestResult { // com.eignex.klause.presolve/LpHarvestResult|null[0]
-    constructor <init>(com.eignex.klause.propagation/BakedProblem, com.eignex.klause.stats/LpHarvestReport, com.eignex.klause.stats/LpStats = ...) // com.eignex.klause.presolve/LpHarvestResult.<init>|<init>(com.eignex.klause.propagation.BakedProblem;com.eignex.klause.stats.LpHarvestReport;com.eignex.klause.stats.LpStats){}[0]
-
-    final val problem // com.eignex.klause.presolve/LpHarvestResult.problem|{}problem[0]
-        final fun <get-problem>(): com.eignex.klause.propagation/BakedProblem // com.eignex.klause.presolve/LpHarvestResult.problem.<get-problem>|<get-problem>(){}[0]
-    final val report // com.eignex.klause.presolve/LpHarvestResult.report|{}report[0]
-        final fun <get-report>(): com.eignex.klause.stats/LpHarvestReport // com.eignex.klause.presolve/LpHarvestResult.report.<get-report>|<get-report>(){}[0]
-    final val stats // com.eignex.klause.presolve/LpHarvestResult.stats|{}stats[0]
-        final fun <get-stats>(): com.eignex.klause.stats/LpStats // com.eignex.klause.presolve/LpHarvestResult.stats.<get-stats>|<get-stats>(){}[0]
-}
-
 final class com.eignex.klause.presolve/PresolveBudget : com.eignex.klause.util/WorkMeter { // com.eignex.klause.presolve/PresolveBudget|null[0]
     constructor <init>(kotlin/Long) // com.eignex.klause.presolve/PresolveBudget.<init>|<init>(kotlin.Long){}[0]
 
@@ -18081,7 +18070,6 @@ final class com.eignex.klause.theory.smt/SmtTermSession : kotlin/AutoCloseable {
     final fun boolConst(kotlin/Boolean): com.eignex.klause.theory.smt/SmtTerm // com.eignex.klause.theory.smt/SmtTermSession.boolConst|boolConst(kotlin.Boolean){}[0]
     final fun bvBits(com.eignex.klause.theory.smt/SmtTerm): kotlin.collections/List<com.eignex.klause.theory.smt/SmtTerm> // com.eignex.klause.theory.smt/SmtTermSession.bvBits|bvBits(com.eignex.klause.theory.smt.SmtTerm){}[0]
     final fun bvConst(kotlin/String): com.eignex.klause.theory.smt/SmtTerm // com.eignex.klause.theory.smt/SmtTermSession.bvConst|bvConst(kotlin.String){}[0]
-    final fun bvFromBits(kotlin.collections/List<com.eignex.klause.theory.smt/SmtTerm>): com.eignex.klause.theory.smt/SmtTerm // com.eignex.klause.theory.smt/SmtTermSession.bvFromBits|bvFromBits(kotlin.collections.List<com.eignex.klause.theory.smt.SmtTerm>){}[0]
     final fun checkSat(kotlin.collections/List<com.eignex.klause.theory.smt/SmtTerm> = ..., com.eignex.klause.util/ExecutionControl = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Boolean = ..., com.eignex.klause.backtrack/NodeBudget? = ...): com.eignex.klause.theory.smt/SmtTermCheckResult // com.eignex.klause.theory.smt/SmtTermSession.checkSat|checkSat(kotlin.collections.List<com.eignex.klause.theory.smt.SmtTerm>;com.eignex.klause.util.ExecutionControl;kotlin.Long;kotlin.Long;kotlin.Boolean;com.eignex.klause.backtrack.NodeBudget?){}[0]
     final fun close() // com.eignex.klause.theory.smt/SmtTermSession.close|close(){}[0]
     final fun construct(com.eignex.klause.theory.smt/SmtTermSort.Datatype, kotlin/Int, kotlin.collections/List<com.eignex.klause.theory.smt/SmtTerm> = ...): com.eignex.klause.theory.smt/SmtTerm // com.eignex.klause.theory.smt/SmtTermSession.construct|construct(com.eignex.klause.theory.smt.SmtTermSort.Datatype;kotlin.Int;kotlin.collections.List<com.eignex.klause.theory.smt.SmtTerm>){}[0]
@@ -18948,8 +18936,6 @@ final object com.eignex.klause.theory/BuiltInEncoderProvider : com.eignex.klause
 }
 
 final object com.eignex.klause.util/PermutationGroup { // com.eignex.klause.util/PermutationGroup|null[0]
-    final fun orbit(kotlin.collections/List<kotlin/IntArray>, kotlin/Int): kotlin.collections/Set<kotlin/Int> // com.eignex.klause.util/PermutationGroup.orbit|orbit(kotlin.collections.List<kotlin.IntArray>;kotlin.Int){}[0]
-    final fun orbitUnderStabilizer(kotlin.collections/List<kotlin/IntArray>, kotlin/IntArray, kotlin/Int, kotlin/Int, kotlin/Int = ...): kotlin.collections/Set<kotlin/Int> // com.eignex.klause.util/PermutationGroup.orbitUnderStabilizer|orbitUnderStabilizer(kotlin.collections.List<kotlin.IntArray>;kotlin.IntArray;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
     final fun strongGenerators(kotlin.collections/List<kotlin/IntArray>, kotlin/Int, kotlin/Int, kotlin/IntArray = ...): kotlin.collections/List<kotlin/IntArray> // com.eignex.klause.util/PermutationGroup.strongGenerators|strongGenerators(kotlin.collections.List<kotlin.IntArray>;kotlin.Int;kotlin.Int;kotlin.IntArray){}[0]
 }
 
@@ -19208,7 +19194,6 @@ final fun com.eignex.klause.localsearch.strategy/Cbls(kotlin/Double = ..., kotli
 final fun com.eignex.klause.localsearch.strategy/FeasibilityJump(kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Int = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/FeasibilityJump|FeasibilityJump(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Double;kotlin.Double;kotlin.Int){}[0]
 final fun com.eignex.klause.portfolio/problemClassOf(com.eignex.klause.ir/Problem): com.eignex.klause.stats/ProblemClass // com.eignex.klause.portfolio/problemClassOf|problemClassOf(com.eignex.klause.ir.Problem){}[0]
 final fun com.eignex.klause.portfolio/problemProfileOf(com.eignex.klause.ir/Problem, kotlin/Boolean): com.eignex.klause.stats/ProblemProfile // com.eignex.klause.portfolio/problemProfileOf|problemProfileOf(com.eignex.klause.ir.Problem;kotlin.Boolean){}[0]
-final fun com.eignex.klause.presolve/lpHarvestReporting(com.eignex.klause.propagation/BakedProblem, com.eignex.klause.solver.objective/LinearObjective, com.eignex.klause.lp.bounding/LpPlan, com.eignex.klause.presolve/BakeConfig = ..., com.eignex.klause.util/ExecutionControl = ..., kotlin/Long? = ..., kotlin/Boolean = ...): com.eignex.klause.presolve/LpHarvestResult // com.eignex.klause.presolve/lpHarvestReporting|lpHarvestReporting(com.eignex.klause.propagation.BakedProblem;com.eignex.klause.solver.objective.LinearObjective;com.eignex.klause.lp.bounding.LpPlan;com.eignex.klause.presolve.BakeConfig;com.eignex.klause.util.ExecutionControl;kotlin.Long?;kotlin.Boolean){}[0]
 final fun com.eignex.klause.schema/allDifferent(kotlin/Array<out com.eignex.klause.model/IntTerm>...): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/allDifferent|allDifferent(kotlin.Array<out|com.eignex.klause.model.IntTerm>...){}[0]
 final fun com.eignex.klause.schema/allDifferentExcept(kotlin.collections/List<com.eignex.klause.model/IntTerm>, kotlin.collections/Collection<kotlin/Long>, kotlin/Boolean = ...): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/allDifferentExcept|allDifferentExcept(kotlin.collections.List<com.eignex.klause.model.IntTerm>;kotlin.collections.Collection<kotlin.Long>;kotlin.Boolean){}[0]
 final fun com.eignex.klause.schema/allDifferentOpt(kotlin.collections/List<com.eignex.klause.model/IntTerm>, kotlin.collections/List<com.eignex.klause.model/BoolTerm>): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/allDifferentOpt|allDifferentOpt(kotlin.collections.List<com.eignex.klause.model.IntTerm>;kotlin.collections.List<com.eignex.klause.model.BoolTerm>){}[0]
