@@ -194,6 +194,8 @@ internal class NValuePropagator(
     private fun buildMatching(state: PropagationState, gate: NValueGate): Matching {
         val valueId = MutableLongIntMap()
         val values = LongArrayList()
+        val varToVal = IntArray(xs.size) { -1 }
+        val holders = IntArrayList()
         val adj = Array(xs.size) { i ->
             state.checkFiniteWork()
             val domain = state.intDomains[xs[i]].values
@@ -205,15 +207,19 @@ internal class NValuePropagator(
                 if (id < 0) {
                     id = values.size
                     values.add(v)
+                    holders.add(-1)
                     valueId.put(v, id)
+                }
+                // With an empty seed every variable is in layer zero, so the first phase takes only free values.
+                if (varToVal[i] == -1 && holders[id] == -1) {
+                    varToVal[i] = id
+                    holders[id] = i
                 }
                 ids[filled++] = id
             }
             ids
         }
-        val nVals = values.size
-        val varToVal = IntArray(xs.size) { -1 }
-        val valToVar = IntArray(nVals) { -1 }
+        val valToVar = holders.toIntArray()
         val scratch = gate.scratch ?: MatchingScratch(xs.size).also {
             if (xs.size <= REGIN_RETAINED_MATCHING_NODES) gate.scratch = it
         }
