@@ -33,7 +33,6 @@ import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.signum
-import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 import kotlin.math.abs
@@ -908,20 +907,8 @@ internal class MatrixParallelRows {
             )
         }
 
-        // The row with [coeffs] within these bounds, scaled to integers by the common denominator.
-        fun toRow(refs: IntArray, coeffs: List<BigFraction>): MatrixRow {
-            val den = (coeffs + listOfNotNull(lower, upper)).fold(BIG_ONE) { den, f -> den / den.gcd(f.den) * f.den }
-            fun scaled(f: BigFraction): BigInt = f.num * (den / f.den)
-            return MatrixRow.ofWide(
-                refs = refs,
-                coeffs = Array(coeffs.size) { scaled(coeffs[it]) },
-                lower = lower?.let(::scaled),
-                upper = upper?.let(::scaled),
-                lowerStrict = lowerStrict,
-                upperStrict = upperStrict,
-                activator = LinearRow.ALWAYS,
-            )
-        }
+        fun toRow(refs: IntArray, coeffs: List<BigFraction>): MatrixRow =
+            MatrixRow.ofExactFractions(refs, coeffs.toTypedArray(), lower, upper, lowerStrict, upperStrict)
 
         companion object {
             val All = ExactBounds(null, false, null, false)
