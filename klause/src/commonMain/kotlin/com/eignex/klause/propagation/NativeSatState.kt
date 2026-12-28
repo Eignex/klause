@@ -137,45 +137,18 @@ internal class NativeSatState(
     internal fun hasClauseAntecedent(h: Int): Boolean = clauseLen(h) > 1
 
     internal fun fillClauseSlice(h: Int, out: ReasonSlice): Boolean {
-        if (h < baseCount) {
-            val lits = baseLitsOf(h)
-            out.data = lits
-            out.start = 0
-            out.end = lits.size
-            return true
-        }
+        if (h < baseCount) return out.cover(baseLitsOf(h))
         val index = h - baseCount
         val page = learnedPayloads.pageOrNull(index) ?: return false
         val slot = index and NativeLearnedPayloads.PAGE_MASK
         val len = if (slot < page.lengths.size) page.lengths[slot] else 0
         if (len == 0) return false
         val start = page.offsets[slot]
-        out.data = page.slab
-        out.start = start
-        out.end = start + len
-        return true
+        return out.cover(page.slab, start, start + len)
     }
 
-    internal fun fillAntecedentSlice(h: Int, out: ReasonSlice): Boolean {
-        if (h < baseCount) {
-            val lits = baseLitsOf(h)
-            if (lits.size <= 1) return false
-            out.data = lits
-            out.start = 0
-            out.end = lits.size
-            return true
-        }
-        val index = h - baseCount
-        val page = learnedPayloads.pageOrNull(index) ?: return false
-        val slot = index and NativeLearnedPayloads.PAGE_MASK
-        val len = if (slot < page.lengths.size) page.lengths[slot] else 0
-        if (len <= 1) return false
-        val start = page.offsets[slot]
-        out.data = page.slab
-        out.start = start
-        out.end = start + len
-        return true
-    }
+    internal fun fillAntecedentSlice(h: Int, out: ReasonSlice): Boolean =
+        fillClauseSlice(h, out) && out.end - out.start > 1
 
     internal fun antecedentsForVar(h: Int, variable: Int): IntArray? {
         if (h < baseCount) {
