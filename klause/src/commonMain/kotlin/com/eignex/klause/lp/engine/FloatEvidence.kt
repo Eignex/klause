@@ -153,36 +153,26 @@ private fun dualResidualGap(
     padded: Boolean,
 ): Double? = if (padded) paddedResidualGap(exact, result, duals) else exactResidualGap(exact, result, duals)
 
-private fun nonbasicSlack(exact: FloatEvidenceModel, result: FloatLpResult, i: Int): BigFraction? {
+// The value row `i`'s nonbasic slack rests on, `stated` from an exact bound or else `rounded` from the column's lower
+// or upper side. Null when that side is missing.
+private inline fun <T : Any> nonbasicSlack(
+    exact: FloatEvidenceModel,
+    result: FloatLpResult,
+    i: Int,
+    zero: T,
+    stated: (ExactLpNumber) -> T,
+    rounded: (column: Int, upper: Boolean) -> T,
+): T? {
     val column = exact.n + i
-    exact.model.exactState?.model?.column(column)?.bounds?.let { bounds ->
-        return when (result.basis.status[column]) {
-            VarStatus.AT_LOWER -> bounds.lower?.number?.value
-            VarStatus.AT_UPPER -> bounds.upper?.number?.value
-            else -> BigFraction.ZERO
-        }
+    val upper = when (result.basis.status[column]) {
+        VarStatus.AT_LOWER -> false
+        VarStatus.AT_UPPER -> true
+        else -> return zero
     }
-    return when (result.basis.status[column]) {
-        VarStatus.AT_LOWER -> if (exact.lower(column).isFinite()) exact.model.exactLower(column) else null
-        VarStatus.AT_UPPER -> if (exact.upper(column).isFinite()) exact.model.exactUpper(column) else null
-        else -> BigFraction.ZERO
-    }
-}
-
-private fun nonbasicSlackD(exact: FloatEvidenceModel, result: FloatLpResult, i: Int): Double? {
-    val column = exact.n + i
-    exact.model.exactState?.model?.column(column)?.bounds?.let { bounds ->
-        return when (result.basis.status[column]) {
-            VarStatus.AT_LOWER -> bounds.lower?.number?.approximation
-            VarStatus.AT_UPPER -> bounds.upper?.number?.approximation
-            else -> 0.0
-        }
-    }
-    return when (result.basis.status[column]) {
-        VarStatus.AT_LOWER -> exact.lower(column).takeIf { it.isFinite() }
-        VarStatus.AT_UPPER -> exact.upper(column).takeIf { it.isFinite() }
-        else -> 0.0
-    }
+    val bounds = exact.model.exactState?.model?.column(column)?.bounds
+    if (bounds != null) return (if (upper) bounds.upper else bounds.lower)?.let { stated(it.number) }
+    val side = if (upper) exact.upper(column) else exact.lower(column)
+    return if (side.isFinite()) rounded(column, upper) else null
 }
 
 // How far the float objective can overstate the true one: its summation's rounding over every priced term and the
@@ -211,7 +201,9 @@ private fun exactResidualGap(exact: FloatEvidenceModel, result: FloatLpResult, d
     var gap = 0.0
     for (i in 0 until exact.m) {
         if (!counted[i]) continue
-        val slack = nonbasicSlack(exact, result, i) ?: return null
+        val slack = nonbasicSlack(exact, result, i, BigFraction.ZERO, { it.value }) { column, upper ->
+            if (upper) exact.model.exactUpper(column) else exact.model.exactLower(column)
+        } ?: return null
         val residual = magnitudeAbove(activity[i] + slack - exact.model.exactRhs(i)) ?: return null
         // The residual is already rounded up; the factor covers the product.
         gap += abs(duals[i]) * residual * (1 + 2 * UNIT_ROUNDOFF)
@@ -236,7 +228,9 @@ private fun paddedResidualGap(exact: FloatEvidenceModel, result: FloatLpResult, 
     for (i in 0 until exact.m) {
         val slackColumn = exact.n + i
         if (result.basis.status[slackColumn] == VarStatus.BASIC || duals[i] == 0.0) continue
-        val slack = nonbasicSlackD(exact, result, i) ?: return null
+        val slack = nonbasicSlack(exact, result, i, 0.0, { it.approximation }) { column, upper ->
+            if (upper) exact.upper(column) else exact.lower(column)
+        } ?: return null
         val rhs = exact.rhs(i)
         val residual = abs(activity[i] + slack - rhs) +
             (terms[i] + 8) * UNIT_ROUNDOFF * (magnitude[i] + abs(slack) + abs(rhs))
@@ -509,6 +503,29 @@ internal class FloatEvidenceModel(val model: LpModel, private val child: FloatCh
         }
     }
 
+    fun combination(column: Int, ray: DoubleArray): Double {
+        if (column >= n) return ray[column - n]
+        var sum = 0.0
+        forEachInColumn(column) { row, a -> sum += ray[row] * a }
+        return sum
+    }
+
+    // Each entry on a row of nonzero weight, with that weight and whether the coefficient's double is its exact value.
+    private inline fun forEachWeighted(column: Int, weights: DoubleArray, action: (Double, Double, Boolean) -> Unit) {
+        if (source != null) {
+            for (entry in source.columnEntries(column)) {
+                val weight = weights[entry.row]
+                if (weight != 0.0) action(weight, entry.number.approximation, entry.number.roundTripsThroughFloat())
+            }
+        } else if (model.doubleView == null) {
+            model.forEachInColumn(column) { row, a ->
+                if (weights[row] != 0.0) action(weights[row], a.toDouble(), a.roundTripsThroughFloat())
+            }
+        } else {
+            model.forEachInColumnD(column) { row, a -> if (weights[row] != 0.0) action(weights[row], a, a.isFinite()) }
+        }
+    }
+
     // The rounding a column's combination under `ray` can carry when summed in binary64: zero when its coefficients are
     // doubles and no operation rounds.
     fun combinationError(column: Int, ray: DoubleArray, arithmetic: ExactDoubleArithmetic): Double {
@@ -517,30 +534,12 @@ internal class FloatEvidenceModel(val model: LpModel, private val child: FloatCh
         var size = 0.0
         var terms = 0
         var represented = true
-        fun add(weight: Double, coefficient: Double) {
+        forEachWeighted(column, ray) { weight, coefficient, exact ->
+            represented = represented && exact
             val term = arithmetic.product(weight, coefficient)
             sum = arithmetic.sum(sum, term)
             size += abs(term)
             terms++
-        }
-        val exact = source
-        if (exact == null) {
-            if (model.doubleView == null) {
-                model.forEachInColumn(column) { row, value ->
-                    if (ray[row] == 0.0) return@forEachInColumn
-                    val approx = value.toDouble()
-                    represented = represented && approx < Long.MAX_VALUE.toDouble() && approx.toLong() == value
-                    add(ray[row], approx)
-                }
-            } else {
-                model.forEachInColumnD(column) { row, a -> if (ray[row] != 0.0) add(ray[row], a) }
-            }
-        } else {
-            for (entry in exact.columnEntries(column)) {
-                if (ray[entry.row] == 0.0) continue
-                represented = represented && entry.number.roundTripsThroughFloat()
-                add(ray[entry.row], entry.number.approximation)
-            }
         }
         if (represented && !arithmetic.rounded) return 0.0
         return (terms + 4) * UNIT_ROUNDOFF * size + terms * Double.MIN_VALUE
@@ -548,7 +547,7 @@ internal class FloatEvidenceModel(val model: LpModel, private val child: FloatCh
 
     // Accept zero residual on an unsupported open side only when every participating input and operation preserves it
     // exactly in binary64.
-    @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
+    @Suppress("ReturnCount")
     fun residualIsZeroWithoutRounding(
         column: Int,
         duals: DoubleArray,
@@ -556,68 +555,23 @@ internal class FloatEvidenceModel(val model: LpModel, private val child: FloatCh
         objectiveScale: Double = 1.0,
     ): Boolean {
         arithmetic.reset()
-        val exact = source
-        if (exact != null) {
-            val cost = exact.objective.cost(column)
-            if (!cost.roundTripsThroughFloat()) return false
-            var residual = arithmetic.product(cost.approximation, objectiveScale)
-            if (arithmetic.rounded) return false
-            if (column < n) {
-                for (entry in exact.columnEntries(column)) {
-                    val dual = duals[entry.row]
-                    if (dual == 0.0) continue
-                    if (!entry.number.roundTripsThroughFloat()) return false
-                    residual = arithmetic.sum(residual, -arithmetic.product(dual, entry.number.approximation))
-                    if (arithmetic.rounded) return false
-                }
-            } else {
-                residual = arithmetic.sum(residual, -duals[column - n])
-            }
-            return residual == 0.0 && !arithmetic.rounded
+        if (source == null && model.doubleView?.inexactCoefficients == true) return false
+        val costRepresented = when {
+            source != null -> source.objective.cost(column).roundTripsThroughFloat()
+            model.doubleView == null -> model.cost[column].roundTripsThroughFloat()
+            else -> model.costD(column).isFinite()
         }
-        val view = model.doubleView
-        if (view != null && view.inexactCoefficients) return false
-        val rawCost = if (view == null) {
-            val cost = model.cost[column]
-            if (!cost.roundTripsThroughFloat()) return false
-            cost.toDouble()
-        } else {
-            val cost = model.costD(column)
-            if (!cost.isFinite()) return false
-            cost
-        }
-        var residual = arithmetic.product(rawCost, objectiveScale)
+        if (!costRepresented) return false
+        var residual = arithmetic.product(cost(column), objectiveScale)
         if (arithmetic.rounded) return false
-        if (column < n) {
-            var valid = true
-            if (view == null) {
-                model.forEachInColumn(column) { row, value ->
-                    if (!valid) return@forEachInColumn
-                    val dual = duals[row]
-                    if (dual == 0.0) return@forEachInColumn
-                    if (!value.roundTripsThroughFloat()) {
-                        valid = false
-                        return@forEachInColumn
-                    }
-                    residual = arithmetic.sum(residual, -arithmetic.product(dual, value.toDouble()))
-                    if (arithmetic.rounded) valid = false
-                }
-            } else {
-                model.forEachInColumnD(column) { row, a ->
-                    if (!valid) return@forEachInColumnD
-                    val dual = duals[row]
-                    if (dual == 0.0) return@forEachInColumnD
-                    if (!a.isFinite()) {
-                        valid = false
-                        return@forEachInColumnD
-                    }
-                    residual = arithmetic.sum(residual, -arithmetic.product(dual, a))
-                    if (arithmetic.rounded) valid = false
-                }
-            }
-            if (!valid) return false
-        } else {
+        if (column >= n) {
             residual = arithmetic.sum(residual, -duals[column - n])
+        } else {
+            forEachWeighted(column, duals) { dual, coefficient, represented ->
+                if (!represented) return false
+                residual = arithmetic.sum(residual, -arithmetic.product(dual, coefficient))
+                if (arithmetic.rounded) return false
+            }
         }
         return residual == 0.0 && !arithmetic.rounded
     }
@@ -1018,7 +972,7 @@ internal class FloatFarkasCertificate private constructor(
     fun belongsTo(model: LpModel): Boolean = model === this.model
 
     companion object {
-        @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod")
+        @Suppress("ReturnCount")
         fun of(
             model: LpModel,
             ray: DoubleArray,
@@ -1037,67 +991,24 @@ internal class FloatFarkasCertificate private constructor(
             foldOpenColumns(view, oriented, rows, openColumns(view))
             if (cancellation()) return null
 
-            var activity = 0.0
-            var magnitude = 0.0
+            val box = FarkasBox(view)
             val citedRowList = IntArrayList()
             for (i in 0 until view.m) {
-                val w = oriented[i]
-                if (!w.isFinite()) return null
-                if (w == 0.0) continue
+                if (oriented[i] == 0.0) continue
                 citedRowList.add(i)
-                val rhs = view.rhs(i)
-                if (!rhs.isFinite()) return null
-                val term = w * rhs
-                activity += term
-                magnitude += abs(term)
+                if (!box.addRow(i, oriented[i])) return null
             }
-            if (citedRowList.isEmpty() || !activity.isFinite()) return null
+            if (citedRowList.isEmpty()) return null
 
             val citedSides = ByteArray(view.numVars)
             val arithmetic = ExactDoubleArithmetic()
-            var most = 0.0
-            var mostError = 0.0
             for (j in 0 until view.numVars) {
-                if (j >= view.n) {
-                    val r = oriented[j - view.n]
-                    if (r == 0.0) continue
-                    val side = if (r > 0.0) view.upper(j) else view.lower(j)
-                    if (!side.isFinite()) return null
-                    val term = r * side
-                    most += term
-                    magnitude += abs(term)
-                    citedSides[j] = if (r > 0.0) 2 else 1
-                    continue
-                }
-                var r = 0.0
-                view.forEachInColumn(j) { row, a -> r += oriented[row] * a }
-                val error = view.combinationError(j, oriented, arithmetic)
-                if (r == 0.0 && error == 0.0) continue
-                if (!r.isFinite() || !error.isFinite()) return null
-                if (abs(r) > error) {
-                    val side = if (r > 0.0) view.upper(j) else view.lower(j)
-                    if (!side.isFinite()) return null
-                    val term = r * side
-                    most += term
-                    mostError += error * abs(side)
-                    magnitude += abs(term)
-                    citedSides[j] = if (r > 0.0) 2 else 1
-                } else {
-                    val low = view.lower(j)
-                    val high = view.upper(j)
-                    if (!low.isFinite() || !high.isFinite()) return null
-                    val reach = (abs(r) + error) * max(abs(low), abs(high))
-                    if (!reach.isFinite()) return null
-                    mostError += reach
-                    magnitude += reach
-                    citedSides[j] = 3
-                }
+                val error = if (j >= view.n) 0.0 else view.combinationError(j, oriented, arithmetic)
+                val sides = box.addColumn(j, view.combination(j, oriented), error)
+                if (sides == UNPRICED) return null
+                citedSides[j] = sides.toByte()
             }
-            val sumRounding = (view.numVars + view.m + 4) * UNIT_ROUNDOFF * magnitude +
-                (view.m + 2.0 * view.numVars) * Double.MIN_VALUE
-            if (!most.isFinite() || !magnitude.isFinite() || !mostError.isFinite()) return null
-            if (activity - most <= evidenceTolerance * magnitude + mostError + sumRounding) return null
-            if (cancellation()) return null
+            if (!box.refuted(evidenceTolerance) || cancellation()) return null
             return FloatFarkasCertificate(model, citedRowList.toIntArray(), citedSides)
         }
     }
@@ -1249,8 +1160,7 @@ private fun foldOpenColumns(
         if (pass > 0) view.model.reportFarkasScan(onScanWork)
         var changed = false
         for (j in open) {
-            var r = 0.0
-            if (j >= view.n) r = ray[j - view.n] else view.forEachInColumn(j) { row, a -> r += ray[row] * a }
+            val r = view.combination(j, ray)
             if (r == 0.0 || (if (r > 0.0) view.upper(j) else view.lower(j)).isFinite()) continue
             val implied = rows.value.impliedBy(j, lowSide = r < 0.0) ?: continue
             val delta = r / implied.coefficient
@@ -1262,10 +1172,69 @@ private fun foldOpenColumns(
     }
 }
 
+private const val UNPRICED: Int = -1
+
+// The box sides that maximize a column whose combination is `r`, off by at most `error`: bit 0 the lower, bit 1 the
+// upper, both when rounding hides the sign.
+private fun maximizingSides(r: Double, error: Double): Int = when {
+    r == 0.0 && error == 0.0 -> 0
+    abs(r) <= error -> 3
+    r > 0.0 -> 2
+    else -> 1
+}
+
+// ρ·rhs against Σⱼ max(ρ·Aⱼ·zⱼ) over the box alone, in binary64 with each combination's rounding error charged.
+private class FarkasBox(private val view: FloatEvidenceModel) {
+    private var activity = 0.0
+    private var magnitude = 0.0
+    private var most = 0.0
+    private var mostError = 0.0
+
+    // False when the row's term is not finite.
+    fun addRow(row: Int, weight: Double): Boolean {
+        val term = weight * view.rhs(row)
+        activity += term
+        magnitude += abs(term)
+        return term.isFinite()
+    }
+
+    // The `maximizingSides` column `j` is priced at, or `UNPRICED` when one of them is open or a value is not finite.
+    @Suppress("ReturnCount")
+    fun addColumn(j: Int, r: Double, error: Double): Int {
+        if (!r.isFinite() || !error.isFinite()) return UNPRICED
+        val sides = maximizingSides(r, error)
+        if (sides == 0) return sides
+        if (sides == 3) {
+            val low = view.lower(j)
+            val high = view.upper(j)
+            if (!low.isFinite() || !high.isFinite()) return UNPRICED
+            val reach = (abs(r) + error) * max(abs(low), abs(high))
+            if (!reach.isFinite()) return UNPRICED
+            mostError += reach
+            magnitude += reach
+            return sides
+        }
+        val side = if (r > 0.0) view.upper(j) else view.lower(j)
+        val term = r * side
+        if (!side.isFinite() || !term.isFinite()) return UNPRICED
+        most += term
+        mostError += error * abs(side)
+        magnitude += abs(term)
+        return sides
+    }
+
+    fun refuted(evidenceTolerance: Double): Boolean {
+        val sumRounding = (view.numVars + view.m + 4) * UNIT_ROUNDOFF * magnitude +
+            (view.m + 2.0 * view.numVars) * Double.MIN_VALUE
+        return activity.isFinite() && most.isFinite() && magnitude.isFinite() && mostError.isFinite() &&
+            activity - most > evidenceTolerance * magnitude + mostError + sumRounding
+    }
+}
+
 // Whether the integral `ray` refutes the box with the Farkas margin in binary64 alone, charging each column sum's
 // rounding error. A column whose sign binary64 cannot decide rejects if either side is open and charges both finite
 // sides otherwise.
-@Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod")
+@Suppress("ReturnCount")
 internal fun refutesInBox(
     model: LpModel,
     view: FloatEvidenceModel,
@@ -1274,130 +1243,69 @@ internal fun refutesInBox(
     onScanWork: ((Long) -> Unit)? = null,
 ): Boolean {
     model.reportFarkasScan(onScanWork)
-    val weights = DoubleArray(view.m) { ray[it].toDouble() }
-    var exactWeights = true
-    var activity = 0.0
-    var magnitude = 0.0
-    for (i in 0 until view.m) {
-        if (ray[i] == Long.MIN_VALUE || abs(ray[i]) > MAX_EXACT_INTEGER) exactWeights = false
-        val rhs = view.rhs(i)
-        val term = weights[i] * rhs
-        if (!term.isFinite()) return false
-        activity += term
-        magnitude += abs(term)
-    }
-    if (!activity.isFinite() || !magnitude.isFinite()) return false
-    val arithmetic = ExactDoubleArithmetic()
-    var most = 0.0
-    var mostError = 0.0
+    val columns = FloatRayColumnLookup(model, ray, view)
+    val box = FarkasBox(view)
+    for (i in 0 until view.m) if (!box.addRow(i, ray[i].toDouble())) return false
     for (j in 0 until view.numVars) {
-        var r = 0.0
-        var size = 0.0
-        var terms = 1
-        var supported = false
-        if (j >= view.n) {
-            val weight = ray[j - view.n]
-            if (weight == 0L) continue
-            r = weights[j - view.n]
-            size = abs(r)
-            supported = true
-        } else {
-            view.forEachInColumn(j) { row, a ->
-                val weight = ray[row]
-                if (weight == 0L) return@forEachInColumn
-                val term = weights[row] * a
-                r += term
-                size += abs(term)
-                supported = true
-                terms++
-            }
-        }
-        if (!supported) continue
-        if (!r.isFinite() || !size.isFinite()) return false
-        val error = if (j >= view.n) {
-            val weight = ray[j - view.n]
-            if (weight != Long.MIN_VALUE && abs(weight) <= MAX_EXACT_INTEGER) 0.0 else UNIT_ROUNDOFF * size
-        } else if (exactWeights) {
-            view.combinationError(j, weights, arithmetic)
-        } else {
-            (terms + 4) * UNIT_ROUNDOFF * size + terms * Double.MIN_VALUE
-        }
-        if (!error.isFinite()) return false
-        if (r == 0.0 && error == 0.0) continue
-        if (abs(r) > error) {
-            val side = if (r > 0.0) view.upper(j) else view.lower(j)
-            if (!side.isFinite()) return false
-            val term = r * side
-            if (!term.isFinite()) return false
-            most += term
-            mostError += error * abs(side)
-            magnitude += abs(term)
-        } else {
-            val low = view.lower(j)
-            val high = view.upper(j)
-            if (!low.isFinite() || !high.isFinite()) return false
-            val reach = (abs(r) + error) * max(abs(low), abs(high))
-            if (!reach.isFinite()) return false
-            mostError += reach
-            magnitude += reach
-        }
+        if (!columns.combine(j) || box.addColumn(j, columns.value, columns.error) == UNPRICED) return false
     }
-    val sumRounding = (view.numVars + view.m + 4) * UNIT_ROUNDOFF * magnitude +
-        (view.m + 2.0 * view.numVars) * Double.MIN_VALUE
-    return most.isFinite() && magnitude.isFinite() && mostError.isFinite() &&
-        activity - most > evidenceTolerance * magnitude + mostError + sumRounding
+    return box.refuted(evidenceTolerance)
 }
 
-// Precomputed numerical ray weights and view shared across every column check of one infeasibility clause.
-internal class FloatRayColumnLookup(private val model: LpModel, private val ray: LongArray) {
-    private val view = FloatEvidenceModel(model)
+// Precomputed numerical ray weights and view shared across every column check of one integral ray.
+internal class FloatRayColumnLookup(
+    private val model: LpModel,
+    private val ray: LongArray,
+    private val view: FloatEvidenceModel = FloatEvidenceModel(model),
+) {
     private val weights = DoubleArray(model.m) { ray[it].toDouble() }
-    private val exactWeights: Boolean = ray.all { it != Long.MIN_VALUE && abs(it) <= MAX_EXACT_INTEGER }
+    private val exactWeights: Boolean = ray.all { it in DOUBLE_EXACT_RANGE }
     private val arithmetic = ExactDoubleArithmetic()
 
-    // Bound sides cited for `column` in binary64: 0 = zero, 1 = lower, 2 = upper,
-    // 3 = both finite sides (undecided within rounding), -1 = invalid/non-finite.
-    @Suppress("ReturnCount")
-    fun sides(column: Int): Int {
-        if (ray.size != model.m || column !in 0 until model.numVars) return -1
-        var r = 0.0
+    var value = 0.0
+        private set
+    var error = 0.0
+        private set
+
+    // Sets `value` to the column's combination and `error` to the rounding it can carry; false when not finite.
+    fun combine(column: Int): Boolean {
+        value = 0.0
+        error = 0.0
+        if (column >= model.n) {
+            val row = column - model.n
+            value = weights[row]
+            if (ray[row] !in DOUBLE_EXACT_RANGE) error = UNIT_ROUNDOFF * abs(value)
+            return true
+        }
+        var sum = 0.0
         var size = 0.0
         var terms = 1
-        var supported = false
-        if (column >= model.n) {
-            val weight = ray[column - model.n]
-            if (weight == 0L) return 0
-            r = weights[column - model.n]
-            size = abs(r)
-            supported = true
-        } else {
-            view.forEachInColumn(column) { row, a ->
-                val weight = ray[row]
-                if (weight == 0L) return@forEachInColumn
-                val term = weights[row] * a
-                r += term
-                size += abs(term)
-                supported = true
-                terms++
-            }
+        view.forEachInColumn(column) { row, a ->
+            if (ray[row] == 0L) return@forEachInColumn
+            val term = weights[row] * a
+            sum += term
+            size += abs(term)
+            terms++
         }
-        if (!supported) return 0
-        if (!r.isFinite() || !size.isFinite()) return -1
-        val error = if (column >= model.n) {
-            val weight = ray[column - model.n]
-            if (weight != Long.MIN_VALUE && abs(weight) <= MAX_EXACT_INTEGER) 0.0 else UNIT_ROUNDOFF * size
-        } else if (exactWeights) {
+        if (terms == 1) return true
+        if (!sum.isFinite() || !size.isFinite()) return false
+        value = sum
+        error = if (exactWeights) {
             view.combinationError(column, weights, arithmetic)
         } else {
             (terms + 4) * UNIT_ROUNDOFF * size + terms * Double.MIN_VALUE
         }
-        if (!error.isFinite()) return -1
-        if (r == 0.0 && error == 0.0) return 0
-        return if (abs(r) > error) {
-            if (r > 0.0) 2 else 1
-        } else {
-            3
-        }
+        return error.isFinite()
+    }
+
+    // Bound sides cited for `column` in binary64: 0 = zero, 1 = lower, 2 = upper,
+    // 3 = both finite sides (undecided within rounding), -1 = invalid/non-finite.
+    fun sides(column: Int): Int =
+        if (ray.size != model.m || column !in 0 until model.numVars || !combine(column)) UNPRICED
+        else maximizingSides(value, error)
+
+    private companion object {
+        val DOUBLE_EXACT_RANGE = -MAX_EXACT_INTEGER..MAX_EXACT_INTEGER
     }
 }
 
@@ -1433,8 +1341,7 @@ private fun farkasSign(
     var mostError = underflow
     var leastError = underflow
     for (j in 0 until view.numVars) {
-        var r = 0.0
-        if (j >= view.n) r = ray[j - view.n] else view.forEachInColumn(j) { row, a -> r += ray[row] * a }
+        val r = view.combination(j, ray)
         val error = if (rounding == null || j >= view.n) 0.0 else view.combinationError(j, ray, rounding)
         if (r == 0.0 && error == 0.0) continue
         var lower = view.lower(j)
@@ -1503,24 +1410,34 @@ private fun exactEqualityScaledInteger(
     val scaled = (c - (objCost / aObj) * a) / scale
     val intCost = round(scaled)
     if (!exactFloatInteger(intCost)) return Double.NaN
-    if (aObj == 1.0 || aObj == -1.0) {
-        val m = if (aObj == 1.0) objCost else -objCost
-        arith.reset()
-        val lhs = arith.sum(c, -arith.product(m, a))
-        val rhs = arith.product(intCost, scale)
-        return if (!arith.rounded && lhs == rhs) intCost else Double.NaN
-    }
+    return if (equalityQuotientIsExact(intCost, c, a, objCost, aObj, scale, arith)) intCost else Double.NaN
+}
+
+// Whether `quotient * scale` equals `c - (objCost / aObj) * a` with zero binary64 rounding error, multiplied out by
+// `aObj` when the division itself rounds.
+@Suppress("LongParameterList")
+private fun equalityQuotientIsExact(
+    quotient: Double,
+    c: Double,
+    a: Double,
+    objCost: Double,
+    aObj: Double,
+    scale: Double,
+    arith: ExactDoubleArithmetic,
+): Boolean {
     val m = objCost / aObj
     arith.reset()
-    if (arith.product(m, aObj) == objCost && !arith.rounded) {
+    val unit = aObj == 1.0 || aObj == -1.0
+    if (unit || (arith.product(m, aObj) == objCost && !arith.rounded)) {
         val lhs = arith.sum(c, -arith.product(m, a))
-        val rhs = arith.product(intCost, scale)
-        if (!arith.rounded && lhs == rhs) return intCost
+        val rhs = arith.product(quotient, scale)
+        if (!arith.rounded && lhs == rhs) return true
+        if (unit) return false
     }
     arith.reset()
     val lhs = arith.sum(arith.product(c, aObj), -arith.product(objCost, a))
-    val rhs = arith.product(arith.product(intCost, scale), aObj)
-    return if (!arith.rounded && lhs == rhs) intCost else Double.NaN
+    val rhs = arith.product(arith.product(quotient, scale), aObj)
+    return !arith.rounded && lhs == rhs
 }
 
 // Certifies that `(constant + (objCost / aObj) * (rhs - fixed)) / scale` is exact in binary64, or returns NaN.
@@ -1537,26 +1454,9 @@ private fun exactEqualityBase(
     arith.reset()
     val rhsDiff = arith.sum(rhs, -fixed)
     if (arith.rounded) return Double.NaN
-    val m = objCost / aObj
-    val base = (constant + m * rhsDiff) / scale
+    val base = (constant + (objCost / aObj) * rhsDiff) / scale
     if (!base.isFinite() || abs(base) >= INTEGRAL_DOUBLE_LIMIT) return Double.NaN
-    if (aObj == 1.0 || aObj == -1.0) {
-        val exactM = if (aObj == 1.0) objCost else -objCost
-        arith.reset()
-        val lhs = arith.sum(constant, arith.product(exactM, rhsDiff))
-        val rhsCheck = arith.product(base, scale)
-        return if (!arith.rounded && lhs == rhsCheck) base else Double.NaN
-    }
-    arith.reset()
-    if (arith.product(m, aObj) == objCost && !arith.rounded) {
-        val lhs = arith.sum(constant, arith.product(m, rhsDiff))
-        val rhsCheck = arith.product(base, scale)
-        if (!arith.rounded && lhs == rhsCheck) return base
-    }
-    arith.reset()
-    val lhs = arith.sum(arith.product(constant, aObj), arith.product(objCost, rhsDiff))
-    val rhsCheck = arith.product(arith.product(base, scale), aObj)
-    return if (!arith.rounded && lhs == rhsCheck) base else Double.NaN
+    return if (equalityQuotientIsExact(base, constant, -rhsDiff, objCost, aObj, scale, arith)) base else Double.NaN
 }
 
 // Empty array when the objective is directly integer-valued, the defining equality row when a single continuous

@@ -98,10 +98,5 @@ private fun projectPair(
     }
     val minimum = rowEndpointSum(state, terms, true, meter)
     val maximum = rowEndpointSum(state, terms, false, meter)
-    for (term in terms) {
-        meter.step()
-        if (term.column >= state.model.n || !state.model.column(term.column).integral) continue
-        projectRowBound(state, first.row, term, terms, minimum, true, meter, rhs, second.row)?.let(completed::add)
-        projectRowBound(state, first.row, term, terms, maximum, false, meter, rhs, second.row)?.let(completed::add)
-    }
+    projectRowBounds(state, first.row, terms, minimum, maximum, meter, completed, rhs, companionRow = second.row)
 }
