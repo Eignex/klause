@@ -19,6 +19,8 @@ import com.eignex.util.collections.MutableLongIntMap
 internal class CongruenceClosure {
     private val left = IntArrayList()
     private val right = IntArrayList()
+    private val appHead = IntArrayList()
+    private val appArgIndex = IntArrayList()
     private val rep = IntArrayList()
     private val classMembers = ArrayList<IntArrayList>()
     private val useList = ArrayList<IntArrayList>()
@@ -88,16 +90,35 @@ internal class CongruenceClosure {
     fun classMembersOf(representative: Int): IntArrayList = classMembers[representative]
     fun hasPendingMerges(): Boolean = pendingHead < pendingA.size
 
-    fun forEachApplicationArg(action: (symbol: Int, argIndex: Int, arg: Int) -> Unit) {
-        for (node in 0 until nodeCount) {
-            var head = left[node]
-            if (head < 0) continue
-            var argIndex = 0
-            while (left[head] >= 0) {
-                head = left[head]
-                argIndex++
+    // Keep head, argument position, and argument ids unboxed on the per-node scan callback.
+    fun interface ApplicationArgVisitor {
+        operator fun invoke(symbol: Int, argIndex: Int, arg: Int)
+    }
+
+    fun forEachApplicationArg(fromNode: Int = 0, action: ApplicationArgVisitor) {
+        require(fromNode >= 0) { "fromNode must be non-negative: $fromNode" }
+        val count = nodeCount
+        if (fromNode >= count) return
+        ensureAppHeadsPopulated(count)
+        for (node in fromNode until count) {
+            val argIndex = appArgIndex[node]
+            if (argIndex < 0) continue
+            action(appHead[node], argIndex, right[node])
+        }
+    }
+
+    private fun ensureAppHeadsPopulated(count: Int) {
+        var node = appHead.size
+        while (node < count) {
+            val func = left[node]
+            if (func < 0) {
+                appHead.add(node)
+                appArgIndex.add(-1)
+            } else {
+                appHead.add(appHead[func])
+                appArgIndex.add(appArgIndex[func] + 1)
             }
-            action(head, argIndex, right[node])
+            node++
         }
     }
 
