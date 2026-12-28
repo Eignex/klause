@@ -1,7 +1,8 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.lowering.BitVectorCircuit
-import com.eignex.klause.lowering.BitVectorGates
+import com.eignex.klause.lowering.GenerationalCache
+import com.eignex.klause.lowering.LiteralGates
 import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 import com.eignex.klause.theory.smt.IncrementalBitVectorOpComponent
 import com.eignex.klause.theory.smt.LazyBvOpKind
@@ -10,7 +11,6 @@ import com.eignex.klause.theory.smt.SmtTermSession
 import com.eignex.klause.theory.smt.SmtTermSort
 import com.eignex.klause.theory.smt.SmtTuning
 import com.eignex.util.collections.MutableIntObjectMap
-import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -42,66 +42,10 @@ internal class SmtIncrementalBitVectors(
     private data class WordOpKey(val operator: String, val operands: List<List<Int>>)
     private data class WordIteKey(val condition: Int, val whenTrue: List<Int>, val whenFalse: List<Int>)
 
-    // Two-generation bounded caches keep total entries <= gateCacheLimit while continuing to
-    // deduplicate recent subcircuits after the first generation fills.
-    private class BoundedLongIntCache(maxEntries: Int) {
-        private val genLimit = maxOf(1, maxEntries / 2)
-        private var current = MutableLongIntMap()
-        private var previous = MutableLongIntMap()
-
-        fun getOrDefault(key: Long, defaultValue: Int): Int {
-            val hit = current.getOrDefault(key, MISSING_GATE)
-            if (hit != MISSING_GATE) return hit
-            val prevHit = previous.getOrDefault(key, MISSING_GATE)
-            return if (prevHit != MISSING_GATE) prevHit else defaultValue
-        }
-
-        fun put(key: Long, value: Int) {
-            if (current.size >= genLimit) {
-                val recycled = previous
-                recycled.clear()
-                previous = current
-                current = recycled
-            }
-            current.put(key, value)
-        }
-
-        fun clear() {
-            current.clear()
-            previous.clear()
-        }
-    }
-
-    private class BoundedObjectCache<K, V>(maxEntries: Int) {
-        private val genLimit = maxOf(1, maxEntries / 2)
-        private var current = HashMap<K, V>()
-        private var previous = HashMap<K, V>()
-
-        operator fun get(key: K): V? = current[key] ?: previous[key]
-
-        operator fun set(key: K, value: V) {
-            if (current.size >= genLimit) {
-                val recycled = previous
-                recycled.clear()
-                previous = current
-                current = recycled
-            }
-            current[key] = value
-        }
-
-        fun clear() {
-            current.clear()
-            previous.clear()
-        }
-    }
-
-    private val andCache = BoundedLongIntCache(gateCacheLimit)
-    private val orCache = BoundedLongIntCache(gateCacheLimit)
-    private val xorCache = BoundedLongIntCache(gateCacheLimit)
-    private val iteCache = BoundedObjectCache<IteKey, Int>(gateCacheLimit)
-    private val wordOpCache = BoundedObjectCache<WordOpKey, SmtTerm>(gateCacheLimit)
-    private val wordIteCache = BoundedObjectCache<WordIteKey, SmtTerm>(gateCacheLimit)
-    private val divRemCache = BoundedObjectCache<Pair<List<Int>, List<Int>>, Pair<List<Int>, List<Int>>>(gateCacheLimit)
+    private val iteCache = GenerationalCache<IteKey, Int>(gateCacheLimit)
+    private val wordOpCache = GenerationalCache<WordOpKey, SmtTerm>(gateCacheLimit)
+    private val wordIteCache = GenerationalCache<WordIteKey, SmtTerm>(gateCacheLimit)
+    private val divRemCache = GenerationalCache<Pair<List<Int>, List<Int>>, Pair<List<Int>, List<Int>>>(gateCacheLimit)
     private val bitToIntCache = MutableIntObjectMap<SmtTerm>()
 
     private fun resolve(lit: Int): Int = termSession.resolveRootLiteral(lit)
@@ -116,112 +60,32 @@ internal class SmtIncrementalBitVectors(
         return termSession.permanentClauseCount + estimatedClauses <= eagerClauseBudget
     }
 
-    private val gates = object : BitVectorGates<Int> {
-        override val zero: Int get() = termSession.falseLiteral
+    private val gates = object : LiteralGates(termSession.gateClauses, gateCacheLimit) {
         override val one: Int get() = termSession.trueLiteral
+        override val refuted: Boolean get() = termSession.isRootUnsat()
 
-        override fun step() {
-            poll()
+        override fun step() = poll()
+
+        override fun resolve(literal: Int): Int = termSession.resolveRootLiteral(literal)
+
+        override fun iteGate(condition: Int, yes: Int, no: Int): Int {
+            val key = if ((condition and 1) == 1) IteKey(condition xor 1, no, yes) else IteKey(condition, yes, no)
+            iteCache[key]?.let { return it }
+            val gate = clauses.ite(key.condition, key.whenTrue, key.whenFalse)
+            iteCache[key] = gate
+            return gate
         }
 
-        override fun not(value: Int): Int {
-            poll()
-            return resolve(value) xor 1
-        }
-
-        override fun and(left: Int, right: Int): Int {
-            poll()
-            if (termSession.isRootUnsat()) return zero
-            val l = resolve(left)
-            val r = resolve(right)
-            val z = zero
-            val o = one
-            return when {
-                l == z || r == z || l == (r xor 1) -> z
-                l == o -> r
-                r == o || l == r -> l
-                else -> cachedBinary(andCache, l, r, termSession::gateAndLit)
-            }
-        }
-
-        override fun or(left: Int, right: Int): Int {
-            poll()
-            if (termSession.isRootUnsat()) return zero
-            val l = resolve(left)
-            val r = resolve(right)
-            val z = zero
-            val o = one
-            return when {
-                l == o || r == o || l == (r xor 1) -> o
-                l == z -> r
-                r == z || l == r -> l
-                else -> cachedBinary(orCache, l, r, termSession::gateOrLit)
-            }
-        }
-
-        override fun xor(left: Int, right: Int): Int {
-            poll()
-            if (termSession.isRootUnsat()) return zero
-            val l = resolve(left)
-            val r = resolve(right)
-            val z = zero
-            val o = one
-            return when {
-                l == r -> z
-                l == (r xor 1) -> o
-                l == z -> r
-                r == z -> l
-                l == o -> r xor 1
-                r == o -> l xor 1
-                else -> {
-                    val posA = l and 1.inv()
-                    val posB = r and 1.inv()
-                    val flip = (l xor r) and 1
-                    cachedBinary(xorCache, posA, posB, termSession::gateXorLit) xor flip
-                }
-            }
-        }
-
-        override fun ite(condition: Int, yes: Int, no: Int): Int {
-            poll()
-            if (termSession.isRootUnsat()) return zero
-            val c = resolve(condition)
-            val y = resolve(yes)
-            val n = resolve(no)
-            val z = zero
-            val o = one
-            return when {
-                c == o -> y
-                c == z -> n
-                y == n -> y
-                y == o && n == z -> c
-                y == z && n == o -> c xor 1
-                y == o -> or(c, n)
-                y == z -> and(c xor 1, n)
-                n == o -> or(c xor 1, y)
-                n == z -> and(c, y)
-                else -> {
-                    val key = if ((c and 1) == 1) {
-                        IteKey(c xor 1, n, y)
-                    } else {
-                        IteKey(c, y, n)
-                    }
-                    iteCache[key]?.let { return it }
-                    val gate = termSession.gateIteLit(key.condition, key.whenTrue, key.whenFalse)
-                    iteCache[key] = gate
-                    gate
-                }
-            }
+        override fun clear() {
+            super.clear()
+            iteCache.clear()
         }
     }
 
     private val circuit = BitVectorCircuit(gates)
 
     fun reset() {
-        andCache.clear()
-        orCache.clear()
-        xorCache.clear()
-        iteCache.clear()
+        gates.clear()
         wordOpCache.clear()
         wordIteCache.clear()
         divRemCache.clear()
@@ -960,22 +824,6 @@ internal class SmtIncrementalBitVectors(
 
     private fun bvTerm(bits: List<Int>): SmtTerm = termSession.bvFromLiterals(IntArray(bits.size) { bits[it] })
 
-    private fun cachedBinary(
-        cache: BoundedLongIntCache,
-        left: Int,
-        right: Int,
-        build: (Int, Int) -> Int,
-    ): Int {
-        val lo = minOf(left, right)
-        val hi = maxOf(left, right)
-        val key = (lo.toLong() shl Int.SIZE_BITS) or (hi.toLong() and LOW_INT_MASK)
-        val existing = cache.getOrDefault(key, MISSING_GATE)
-        if (existing != MISSING_GATE) return existing
-        val gate = build(lo, hi)
-        cache.put(key, gate)
-        return gate
-    }
-
     private fun canonicalOperands(operator: String, operands: List<List<Int>>): List<List<Int>> {
         if (operands.size != 2 || operator !in COMMUTATIVE_BINARY_OPS) return operands
         return if (compareWords(operands[0], operands[1]) > 0) listOf(operands[1], operands[0]) else operands
@@ -1015,8 +863,6 @@ internal class SmtIncrementalBitVectors(
     companion object {
         private const val HEX_BITS = 4
         private const val HEX_RADIX = 16
-        private const val LOW_INT_MASK = 0xFFFF_FFFFL
-        private const val MISSING_GATE = -1
         private const val OVERFLOW_BLAST_WEIGHT = 4L
         private const val AND_OR_GATE_CLAUSES = 3L
         private const val XOR_GATE_CLAUSES = 4L

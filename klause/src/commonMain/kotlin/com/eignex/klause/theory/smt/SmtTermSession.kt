@@ -2,6 +2,7 @@ package com.eignex.klause.theory.smt
 
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.lowering.GateClauses
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.AssumptionSearchResult
 import com.eignex.klause.solver.search.ComponentCheck
@@ -116,6 +117,8 @@ class SmtTermSession(
     private lateinit var atoms: SearchAtomRegistry
     private lateinit var branching: HeuristicBooleanBranching
     private lateinit var search: SearchSession
+
+    internal val gateClauses = GateClauses(::allocateBoolLit, ::addPermanentClause)
 
     private var ccTrue = -1
     private var ccFalse = -1
@@ -489,40 +492,6 @@ class SmtTermSession(
         return lazyBv.registerOp(kind, lhs, rhs, condLit, ::allocateBoolLit)
     }
 
-    internal fun gateAndLit(a: Int, b: Int): Int {
-        val g = allocateBoolLit()
-        addPermanentClause(intArrayOf(g xor 1, a))
-        addPermanentClause(intArrayOf(g xor 1, b))
-        addPermanentClause(intArrayOf(g, a xor 1, b xor 1))
-        return g
-    }
-
-    internal fun gateOrLit(a: Int, b: Int): Int {
-        val g = allocateBoolLit()
-        addPermanentClause(intArrayOf(g, a xor 1))
-        addPermanentClause(intArrayOf(g, b xor 1))
-        addPermanentClause(intArrayOf(g xor 1, a, b))
-        return g
-    }
-
-    internal fun gateXorLit(a: Int, b: Int): Int {
-        val g = allocateBoolLit()
-        addPermanentClause(intArrayOf(g xor 1, a, b))
-        addPermanentClause(intArrayOf(g xor 1, a xor 1, b xor 1))
-        addPermanentClause(intArrayOf(g, a xor 1, b))
-        addPermanentClause(intArrayOf(g, a, b xor 1))
-        return g
-    }
-
-    internal fun gateIteLit(c: Int, y: Int, n: Int): Int {
-        val g = allocateBoolLit()
-        addPermanentClause(intArrayOf(c xor 1, y xor 1, g))
-        addPermanentClause(intArrayOf(c xor 1, y, g xor 1))
-        addPermanentClause(intArrayOf(c, n xor 1, g))
-        addPermanentClause(intArrayOf(c, n, g xor 1))
-        return g
-    }
-
     internal fun assertPermanent(formula: SmtTerm) {
         checkOpen()
         require(formula.sort == SmtTermSort.Bool) { "assertPermanent expects Bool, got ${formula.sort}" }
@@ -816,12 +785,7 @@ class SmtTermSession(
             b == falseLit -> return lhs
             b == trueLit -> return boolTermOf(a xor 1)
         }
-        val gate = allocateBoolLit()
-        addPermanentClause(intArrayOf(gate xor 1, a, b))
-        addPermanentClause(intArrayOf(gate xor 1, a xor 1, b xor 1))
-        addPermanentClause(intArrayOf(gate, a xor 1, b))
-        addPermanentClause(intArrayOf(gate, a, b xor 1))
-        return boolTerm(gate)
+        return boolTerm(gateClauses.xor(a, b))
     }
 
     /** Boolean implication `lhs => rhs`. */
@@ -841,22 +805,9 @@ class SmtTermSession(
         if (thenBranch.sort == SmtTermSort.Bool) {
             val t = termBoolLit[thenBranch.id]
             val e = termBoolLit[elseBranch.id]
-            val falseLit = trueLit xor 1
-            when {
-                t == e -> return thenBranch
-                t == trueLit && e == falseLit -> return condition
-                t == falseLit && e == trueLit -> return boolTermOf(c xor 1)
-                t == trueLit -> return boolTermOf(gateOrLit(c, e))
-                t == falseLit -> return boolTermOf(gateAndLit(c xor 1, e))
-                e == trueLit -> return boolTermOf(gateOrLit(c xor 1, t))
-                e == falseLit -> return boolTermOf(gateAndLit(c, t))
-            }
-            val gate = allocateBoolLit()
-            addPermanentClause(intArrayOf(c xor 1, t xor 1, gate))
-            addPermanentClause(intArrayOf(c xor 1, t, gate xor 1))
-            addPermanentClause(intArrayOf(c, e xor 1, gate))
-            addPermanentClause(intArrayOf(c, e, gate xor 1))
-            return boolTerm(gate)
+            if (t == e) return thenBranch
+            if (t == trueLit && e == (trueLit xor 1)) return condition
+            return boolTermOf(gateClauses.foldedIte(trueLit, c, t, e))
         }
         if (thenBranch.sort is SmtTermSort.BitVector) {
             val resolvedC = resolveRootLiteral(c)
@@ -882,18 +833,7 @@ class SmtTermSession(
                 return registerTerm(thenBranch.sort, boolLit = -1, ccNode = -1, affine = null, bits = outBits)
             }
             val outBits = IntArray(resolvedT.size) { i ->
-                val t = resolvedT[i]
-                val e = resolvedE[i]
-                when {
-                    t == e -> t
-                    t == trueLit && e == falseLit -> resolvedC
-                    t == falseLit && e == trueLit -> resolvedC xor 1
-                    t == trueLit -> gateOrLit(resolvedC, e)
-                    t == falseLit -> gateAndLit(resolvedC xor 1, e)
-                    e == trueLit -> gateOrLit(resolvedC xor 1, t)
-                    e == falseLit -> gateAndLit(resolvedC, t)
-                    else -> gateIteLit(resolvedC, t, e)
-                }
+                gateClauses.foldedIte(trueLit, resolvedC, resolvedT[i], resolvedE[i])
             }
             return registerTerm(thenBranch.sort, boolLit = -1, ccNode = -1, affine = null, bits = outBits)
         }
@@ -1577,7 +1517,7 @@ class SmtTermSession(
                 a == falseLit -> b xor 1
                 b == trueLit -> a
                 b == falseLit -> a xor 1
-                else -> gateXorLit(a, b) xor 1
+                else -> gateClauses.xor(a, b) xor 1
             }
             eqLits.add(bitEq)
         }
