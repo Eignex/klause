@@ -228,13 +228,9 @@ internal class IncrementalLiraCore(
     private val intBranchLevels = IntArrayList()
 
     private var checkedPoint: List<BigFraction>? = null
-    private var checkedState: LpExactState? = null
-    private var exactPointFailedDepth: Int = -1
-    private var exactPointFailedColumn: Int = -1
+    private val pointChecks = PointChecks()
     private var checkedFloatPoint: DoubleArray? = null
-    private var checkedFloatState: LpExactState? = null
-    private var floatPointFailedDepth: Int = -1
-    private var floatPointFailedColumn: Int = -1
+    private val floatPointChecks = PointChecks()
     private var pendingPointProof: PendingPointProof? = null
     private var definitionPoint = HashMap<Int, BigFraction>()
     private var sourcePoint = HashMap<ExactOrderedTerms, BigFraction>()
@@ -475,20 +471,12 @@ internal class IncrementalLiraCore(
     // bounds are a subset of the certified state. Updating the cached state token preserves O(changed)
     // incremental rechecks across scope pushes and backtracks.
     private fun syncCheckedStatesAfterLevelChange(updated: LpExactState) {
-        val prevExact = checkedState
-        if (prevExact != null && (updated.model === prevExact.model || updated.depth < prevExact.depth)) {
-            checkedState = updated
-        }
-        val prevFloat = checkedFloatState
-        if (prevFloat != null && (updated.model === prevFloat.model || updated.depth < prevFloat.depth)) {
-            checkedFloatState = updated
-        }
+        pointChecks.changeLevel(updated)
+        floatPointChecks.changeLevel(updated)
         val prevProof = pendingPointProof
         if (prevProof != null && (updated.model === prevProof.state.model || updated.depth < prevProof.state.depth)) {
             pendingPointProof = PendingPointProof(prevProof.point, updated)
         }
-        if (exactPointFailedDepth > updated.depth) exactPointFailedDepth = -1
-        if (floatPointFailedDepth > updated.depth) floatPointFailedDepth = -1
     }
 
     fun addUnconditionalRow(relation: NormalizedLinearRelation) {
@@ -549,8 +537,8 @@ internal class IncrementalLiraCore(
         } else if (installed) {
             lp.state?.let(::syncCheckedStatesAfterLevelChange)
         }
-        if (exactPointFailedDepth > decisionLevel) exactPointFailedDepth = -1
-        if (floatPointFailedDepth > decisionLevel) floatPointFailedDepth = -1
+        pointChecks.retract(decisionLevel)
+        floatPointChecks.retract(decisionLevel)
         latticeInfeasible = false
         if (!changed) return false
         onRestart()
@@ -571,13 +559,9 @@ internal class IncrementalLiraCore(
         retainedGmiBasis = null
         floatCandidate = null
         checkedPoint = null
-        checkedState = null
-        exactPointFailedDepth = -1
-        exactPointFailedColumn = -1
+        pointChecks.accept(null)
         checkedFloatPoint = null
-        checkedFloatState = null
-        floatPointFailedDepth = -1
-        floatPointFailedColumn = -1
+        floatPointChecks.accept(null)
         pendingPointProof = null
         definitionPoint = HashMap()
         sourcePoint = HashMap()
@@ -1106,27 +1090,21 @@ internal class IncrementalLiraCore(
         val state = lp.state ?: return false
         if (point.size != structuralCount || !hasPositiveMargin(point) || state.conflict != null || stop()) return false
         val samePoint = if (immutable) point === checkedPoint else point == checkedPoint
-        // Bounds only tighten at equal or deeper scopes, so a point violated at exactPointFailedDepth cannot become
-        // feasible again until retraction pops below that depth.
-        if (samePoint && exactPointFailedDepth >= 0 && state.depth >= exactPointFailedDepth) return false
+        if (samePoint && pointChecks.stillRejectedIn(state)) return false
         val arithmetic = MixedPointArithmetic(stop)
         stop.charge(point.size.toLong())
         if (!samePoint) {
             if (!point.all(arithmetic::admitted)) return false
             checkedPoint = if (immutable) point else point.toList()
-            checkedState = null
-            exactPointFailedDepth = -1
-            exactPointFailedColumn = -1
+            pointChecks.accept(null)
             definitionPoint.clear()
             sourcePoint.clear()
         }
         val proof = pendingPointProof?.takeIf { it.point === point }
-        val previousState = proof?.state ?: checkedState
+        val previousState = proof?.state ?: pointChecks.state
         fun accept(): Boolean {
             if (stop()) return false
-            checkedState = state
-            exactPointFailedDepth = -1
-            exactPointFailedColumn = -1
+            pointChecks.accept(state)
             if (proof != null) pendingPointProof = null
             return true
         }
@@ -1170,15 +1148,9 @@ internal class IncrementalLiraCore(
             if (!ok) failedColumn = column
             return ok
         }
-        fun recordFailure(): Boolean {
-            if (!stop()) {
-                exactPointFailedDepth = state.depth
-                if (failedColumn >= 0) exactPointFailedColumn = failedColumn
-            }
-            return false
-        }
-        if (!holdsAtColumns(state, previousState, exactPointFailedColumn, ::acceptsColumn)) return recordFailure()
-        return accept()
+        if (holdsAtColumns(state, previousState, pointChecks.failedColumn, ::acceptsColumn)) return accept()
+        if (!stop()) pointChecks.reject(state, failedColumn)
+        return false
     }
 
     // An accepted predecessor for the same point covers unchanged sides, including reusable affine definitions.
@@ -1206,23 +1178,17 @@ internal class IncrementalLiraCore(
             val margin = point[marginColumnIndex]
             if (!margin.isFinite() || margin <= FLOAT_HINT_MIN_STRICT_MARGIN) return false
         }
-        if (point === checkedFloatPoint && floatPointFailedDepth >= 0 && state.depth >= floatPointFailedDepth) {
-            return false
-        }
+        if (point === checkedFloatPoint && floatPointChecks.stillRejectedIn(state)) return false
         stop.charge(point.size.toLong())
         if (point !== checkedFloatPoint) {
             for (v in point) if (!v.isFinite()) return false
             checkedFloatPoint = point
-            checkedFloatState = null
-            floatPointFailedDepth = -1
-            floatPointFailedColumn = -1
+            floatPointChecks.accept(null)
         }
-        val previousState = checkedFloatState
+        val previousState = floatPointChecks.state
         if (state.model === previousState?.model) {
             if (stop()) return false
-            checkedFloatState = state
-            floatPointFailedDepth = -1
-            floatPointFailedColumn = -1
+            floatPointChecks.accept(state)
             return true
         }
         val previous = previousState?.model
@@ -1283,19 +1249,10 @@ internal class IncrementalLiraCore(
             if (!ok) failedColumn = column
             return ok
         }
-        fun recordFailure(): Boolean {
-            if (!stop()) {
-                floatPointFailedDepth = state.depth
-                if (failedColumn >= 0) floatPointFailedColumn = failedColumn
-            }
-            return false
-        }
-        if (!holdsAtColumns(state, previousState, floatPointFailedColumn, ::acceptsColumn)) return recordFailure()
+        val satisfied = holdsAtColumns(state, previousState, floatPointChecks.failedColumn, ::acceptsColumn)
         if (stop()) return false
-        checkedFloatState = state
-        floatPointFailedDepth = -1
-        floatPointFailedColumn = -1
-        return true
+        if (satisfied) floatPointChecks.accept(state) else floatPointChecks.reject(state, failedColumn)
+        return satisfied
     }
 
     fun checkedPointSatisfies(
@@ -2042,6 +1999,42 @@ internal class IncrementalLiraCore(
     }
 
     private class PendingPointProof(val point: List<BigFraction>, val state: LpExactState)
+
+    // The state one candidate point was last accepted in, and the depth and column that last rejected it.
+    private class PointChecks {
+        var state: LpExactState? = null
+            private set
+        var failedColumn: Int = -1
+            private set
+        private var failedDepth: Int = -1
+
+        // Bounds only tighten at equal or deeper scopes, so a rejected point cannot become feasible again until
+        // retraction pops below the depth that rejected it.
+        fun stillRejectedIn(state: LpExactState): Boolean = failedDepth >= 0 && state.depth >= failedDepth
+
+        fun accept(state: LpExactState?) {
+            this.state = state
+            failedDepth = -1
+            failedColumn = -1
+        }
+
+        fun reject(state: LpExactState, column: Int) {
+            failedDepth = state.depth
+            if (column >= 0) failedColumn = column
+        }
+
+        fun changeLevel(updated: LpExactState) {
+            val previous = state
+            if (previous != null && (updated.model === previous.model || updated.depth < previous.depth)) {
+                state = updated
+            }
+            retract(updated.depth)
+        }
+
+        fun retract(decisionLevel: Int) {
+            if (failedDepth > decisionLevel) failedDepth = -1
+        }
+    }
 
     private class UnconditionalRow(val relation: NormalizedLinearRelation, var assertedDepth: Int)
 
