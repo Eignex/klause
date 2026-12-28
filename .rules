@@ -59,23 +59,35 @@ checks (`statusCheckRollup`) rather than `mergeStateStatus`, which reads `CLEAN`
   Use local deterministic fixtures or fakes; external-reference integration runs belong in klause-lab.
   Ordinary Gradle dependency resolution is separate from test execution.
 - Test names within backticks, plain ascii, describing the behavior under test.
-- Class almost always named after the file under test (`<FileUnderTest>Test`).
+- Name a test class after the file under test: `<File>Test`, or `<File><Topic>Test` when one file needs
+  several classes. Name a test that spans several files after the feature. Rename the test with its file.
 - One observable behavior per test; assert behavior, not implementation. Follow arrange → act → assert.
+  A test may take several steps only when each depends on the one before; parts that could run in any
+  order are separate tests.
 - Mirror existing tests' framework, layout, and assertion style.
 - Reuse existing fixtures/helpers; don't add new ones unless asked.
 - Use the parameterized form for variants of the same behavior; separate tests for semantically different ones.
 - Keep comments minimal and let the test name carry the intent.
-- No JVM test over 300ms, and nothing close to it: aim for ~150ms.
+- No JVM test over 300ms, and nothing close to it: aim for ~150ms. The limit is the test's own cost in a
+  warm JVM: when a test looks slow, run it twice in one JVM and judge the second run.
 - Unit tests are not exhaustive. Cut randomized batteries, brute-force oracles and seed sweeps to one
   representative case per distinct outcome; exhaustive checking belongs in the lab.
 - Tests that could stall use logical clocks (cancellation tokens counting polls), never wall clocks.
   Use `TestTimeSource` (or a poll counter) whenever a test needs a `ComparableTimeMark` deadline, never
   `TimeSource.Monotonic`. LS and ALNS tests stop on `node-limit`, not on short deadlines.
 - Do not assert internal telemetry keys, phase or event strings, diagnostic wording, or exact byte/work
-  counts in unit tests; assert observable solver outcomes (verdict, bounds, witness, soundness).
+  counts in unit tests; assert observable solver outcomes (verdict, bounds, witness, soundness). The one
+  exception is a mechanism with no other visible effect: its test may read a counter to show that the
+  mechanism ran or did not run, or to compare two runs, never to pin a number.
+- Do not pin the size of a list that grows with the code, such as a schema or registry. Go through the
+  list and check every item, so that a new one is covered without editing the test.
+- A test of an error message checks only the user's data in it, such as a name, flag, file or line, never
+  the sentence around it. When the message carries no such data, assert the exception type and also accept
+  the same input with the defect fixed, so that the defect is shown to cause the rejection.
 - Skip tests for trivial constructor guards, data-class boilerplate, flag pass-throughs, and immediate
   pre-cancellation returning `null` or `Unknown`.
-- A regression test must fail with the fix reverted; check that before relying on it.
+- A test must fail when the mechanism it names is switched off, and a regression test must fail with the
+  fix reverted; check that before relying on it.
 - Test names must not contain `(`, `)`, `#` or `,`: Kotlin/Native rejects them. Common source sets use
   only the common stdlib (no `toSortedSet`, `TreeMap`, `sortedSetOf`).
 - No test reads source files: no import greps, no snippet checks. Enforce boundaries with visibility
