@@ -204,7 +204,7 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
     }
 
     fun startSolve(rows: Int, columns: Int) {
-        wideSolve = rows > 0 && columns >= WIDE_LP_COLUMNS_PER_ROW * rows.toLong()
+        wideSolve = rows > 0 && columns - rows >= MIN_NONBASIC_COLUMNS_FOR_SHORT_REFACTOR
         carriedUpdates = updatesSinceFactorization
     }
 

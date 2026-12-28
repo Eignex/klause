@@ -48,10 +48,10 @@ internal const val COMPACT_AUTHORITY_SCALAR_RADIUS: Int = 8
 internal const val REFACTOR_RESIDUAL_SAMPLE_INTERVAL: Int = 8
 internal const val REFACTOR_MAX_RESIDUAL_BACKOFF_LEVEL: Int = 3
 
-// With many columns to price per basis row, a rebuild costs less relative to a pricing pass.
-// Three columns per row separates the wide LPs that saved pivots from narrower LPs that lost
-// proofs at the shorter interval in fixed-work comparisons.
-internal const val WIDE_LP_COLUMNS_PER_ROW: Int = 3
+// Even with a fully structural basis, n - m columns remain to price. In fixed-work comparisons
+// the shorter interval lost proofs with only a few hundred such columns. A floor of 512 keeps
+// the interval on wide relaxations even as cuts add rows and reduce the column-to-row ratio.
+internal const val MIN_NONBASIC_COLUMNS_FOR_SHORT_REFACTOR: Int = 512
 
 // Rebuild after this many consecutive updates in one wide solve. At 160, long root LPs needed
 // fewer pivots while short warm starts could still amortize a rebuild across nodes.
