@@ -243,11 +243,7 @@ internal class FiniteBnbSearch(
                 terminalGapFloor = if (terminal.gapClosed) terminal.dualBound else Double.POSITIVE_INFINITY
                 val (sample, obj) = bestKnown(terminal.incumbentWitness, terminal.incumbentObjective)
                 recordedExhaustionBound = minOf(terminalGapFloor, terminal.dualBound, terminal.cutoff, obj)
-                if (sample != null && obj.isFinite()) {
-                    MinimizeResult.BestFound(sample, obj, TerminationReason.SearchExhausted, snapshot)
-                } else {
-                    MinimizeResult.Unknown(TerminationReason.SearchExhausted, snapshot)
-                }
+                unproved(sample, obj, TerminationReason.SearchExhausted, snapshot)
             }
             BnbTerminal.Infeasible -> {
                 // A refutation while opening leaves no tree, and reports no bound.
@@ -265,11 +261,7 @@ internal class FiniteBnbSearch(
             is BnbTerminal.Stopped -> {
                 val reason = stoppedReason(terminal, stop)
                 val (sample, obj) = bestKnown(terminal.incumbentWitness, terminal.incumbentObjective)
-                if (sample != null && obj.isFinite()) {
-                    MinimizeResult.BestFound(sample, obj, reason, snapshot)
-                } else {
-                    MinimizeResult.Unknown(reason, snapshot)
-                }
+                unproved(sample, obj, reason, snapshot)
             }
         }
     }
