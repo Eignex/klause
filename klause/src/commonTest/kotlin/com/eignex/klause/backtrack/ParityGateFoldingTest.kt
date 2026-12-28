@@ -381,32 +381,52 @@ class ParityGateFoldingTest {
 
     @Test
     fun `large same mask partial covers should recover multi gate union and prove root unsat within work budget`() {
-        val distractorCount = 1_000
+        val distractorCount = 1_200
         val distractorBase = 6
+        val distractorVars = 50
         val distractors = ArrayList<Clause>(distractorCount)
-        for (i in 0 until distractorCount) {
-            val base = distractorBase + i
+        var u = 0
+        var v = 1
+        while (distractors.size < distractorCount) {
             distractors.add(
                 Clause(
                     intArrayOf(
                         Lit.make(1, true),
                         Lit.make(2, true),
-                        Lit.make(base, true),
-                        Lit.make(base + 1, true),
+                        Lit.make(distractorBase + u, true),
+                        Lit.make(distractorBase + v, true),
                     ),
                 ),
             )
+            if (++v >= distractorVars) {
+                u++
+                v = u + 1
+            }
         }
+        val irredundantTwoGate = listOf(
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false),
+                Lit.make(3, false), Lit.make(4, false))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, false), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, false), Lit.make(4, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(3, false), Lit.make(4, false))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true), Lit.make(3, false), Lit.make(4, false))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(4, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(2, false),
+                Lit.make(3, false), Lit.make(4, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true),
+                Lit.make(3, true), Lit.make(4, false))),
+        )
         val problem = parityProblem(
-            distractorBase + distractorCount + 1,
+            distractorBase + distractorVars,
             distractors,
-            unionRequiredRhs0(0, 1, 2, 3, 4),
+            irredundantTwoGate,
             subsumedTwoGateRhs0(5, 1, 2, 3, 4),
             xorClauses(0, 5, rhs = 1),
         )
         val session = PropagationSession(problem, nativeSat = true)
 
-        ParityInprocessingPass().run(session, BacktrackParams(randomSeed = 0L, inprocessingRootWork = 38_000L), null)
+        ParityInprocessingPass().run(session, BacktrackParams(randomSeed = 0L, inprocessingRootWork = 60_000L), null)
 
         assertTrue(session.isUnsatAtRoot)
     }
