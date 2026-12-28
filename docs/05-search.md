@@ -267,9 +267,7 @@ pump — supply early solutions.
 When multiple cores run compatible LP workers, they cooperate on one open-node frontier
 instead of duplicating the top of the tree: each worker plunges locally for warm-started
 simplex solves while idle workers steal unexplored best-bound nodes and share pseudocosts,
-incumbents, root bounds and global cuts. A continuous linear model without discrete choices
-has just the root. Repeating the same LP strategy there gives the root a single owner.
-The price of the design is memory for the open
+incumbents, root bounds and global cuts. The price of the design is memory for the open
 nodes. A conditional row joins the LP once its Boolean is fixed, and an integer
 disequality is split into its two sides. Variants of the engine handle open integers and
 numerical [nonlinear problems](11-nonlinear-arithmetic.md). A model with scheduling or

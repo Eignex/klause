@@ -28,7 +28,6 @@ import com.eignex.klause.portfolio.ProblemFacts
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.binaryIntegers
 import com.eignex.klause.portfolio.continuousMajority
-import com.eignex.klause.portfolio.isLinearBnbModel
 import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.portfolio.scoreVerifier
 import com.eignex.klause.propagation.BakedProblem
@@ -48,7 +47,6 @@ import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.validation.finiteWitnessVerifier
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
-import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.ExecutionControl
 
 /** Materializes [scenario] over [problem] and schedules it on one lane per core, checking every result an arm
@@ -130,17 +128,12 @@ internal fun FinitePipeline.portfolioExecutor(
             factory.materialize(slot.index - companionArms.finiteSeedOffset, slot.baseSeed, slot.nodeBudget)
         }
     }
-    val roster = companionArms.arrange(preparedPlan, finiteFactories)
-    // A continuous LP has one root and no branch for another copy of the same recipe to steal.
-    val rootOnly = scenario.cores > 1 && profile.problemClass == ProblemClass.Continuous &&
-        (scenario.btPool?.size ?: 1) == 1 && isLinearBnbModel(problem) &&
-        !problem.statesRealChoices() && roster.singleLpRecipe()
-    val factories = if (rootOnly) roster.take(1) else roster
+    val factories = companionArms.arrange(preparedPlan, finiteFactories)
     return PortfolioInvocation(
         preparedPlan,
         factories,
         PortfolioInvocationControls(
-            parallelism = if (rootOnly) 1 else scenario.cores, workerSeed = scenario.seed, cancellation = cancellation,
+            parallelism = scenario.cores, workerSeed = scenario.seed, cancellation = cancellation,
             nodeBudget = scenario.nodeBudget,
             baseSliceWork = scenario.sliceWork, maxSliceWork = scenario.maxSliceWork,
             sliceGrowth = scenario.sliceGrowth, phaseRetention = scenario.phaseRetention,
@@ -214,16 +207,6 @@ internal fun FinitePipeline.portfolioExecutor(
             probes = probes,
             probeWeights = probeWeights,
         )
-    }
-}
-
-private fun List<PortfolioArmFactory>.singleLpRecipe(): Boolean {
-    val arm = firstOrNull()?.descriptor?.backtrackArm
-    if (arm != BacktrackArm.LpDefault && arm != BacktrackArm.LpAggressive) return false
-    return all { factory ->
-        val descriptor = factory.descriptor ?: return@all false
-        descriptor.backtrackArm == arm && descriptor.executionAssumptions.isEmpty &&
-            descriptor.executionAssumptions.deductions.isEmpty && !descriptor.improvementOnly
     }
 }
 
