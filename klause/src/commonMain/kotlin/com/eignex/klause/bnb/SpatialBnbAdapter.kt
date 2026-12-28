@@ -1742,8 +1742,7 @@ internal class SpatialBnbAdapter(
         for (g in graph.guardedRows) {
             val box = nodeBoxes[g.activatorColumn]
             val p = out.getOrElse(g.activatorColumn) { 0.0 }
-            val active = if (g.activeWhenTrue) box.lower >= 0.5 || p >= 0.5 else box.upper <= 0.5 || p < 0.5
-            if (active) {
+            if (g.activeIn(box) || g.activeAt(p)) {
                 val beforeChanged = changed
                 nudgeStrictRow(g.row)
                 // If an unfixed guarded activator's chosen side is stuck on a strict boundary,
@@ -1759,8 +1758,7 @@ internal class SpatialBnbAdapter(
             for (g in graph.guardedRows) {
                 val box = nodeBoxes[g.activatorColumn]
                 val p = out.getOrElse(g.activatorColumn) { 0.0 }
-                val active = if (g.activeWhenTrue) box.lower >= 0.5 || p >= 0.5 else box.upper <= 0.5 || p < 0.5
-                if (active) nudgeStrictRow(g.row)
+                if (g.activeIn(box) || g.activeAt(p)) nudgeStrictRow(g.row)
             }
         }
         return if (changed) out else null
@@ -1779,8 +1777,7 @@ internal class SpatialBnbAdapter(
             val box = nodeBoxes[g.activatorColumn]
             if (box.lower >= 0.5 || box.upper <= 0.5) continue
             val p = primal.getOrElse(g.activatorColumn) { 0.0 }
-            val active = if (g.activeWhenTrue) p >= 0.5 else p < 0.5
-            if (!active) continue
+            if (!g.activeAt(p)) continue
             var act = 0.0
             for (k in g.row.columns.indices) act += g.row.coefficients[k] * primal[g.row.columns[k]]
             val loViol = g.row.lower.isFinite() && (act < g.row.lower - config.feasibilityTolerance ||
@@ -2461,10 +2458,7 @@ internal class SpatialBnbAdapter(
         for (gIdx in graph.guardedRows.indices) {
             if (emittedGuardedFlags[gIdx]) continue
             val g = graph.guardedRows[gIdx]
-            val box = nodeBoxes[g.activatorColumn]
-            if ((g.activeWhenTrue && box.lower >= 0.5) || (!g.activeWhenTrue && box.upper <= 0.5)) {
-                newlyActive.add(gIdx)
-            }
+            if (g.activeIn(nodeBoxes[g.activatorColumn])) newlyActive.add(gIdx)
         }
         return newlyActive
     }
