@@ -73,7 +73,7 @@ internal fun prepareIntegerCongruenceRefutation(
     condition: PolynomialCondition,
     arithmetic: PolynomialArithmetic,
     coupledBacktracking: Boolean = true,
-): Iterator<Boolean?> = sequence {
+): Iterator<Boolean?> = arithmetic.execution.iterator(sequence {
     if (atoms.isEmpty() || integerCoordinates.isEmpty()) {
         yield(false)
         return@sequence
@@ -302,7 +302,7 @@ internal fun prepareIntegerCongruenceRefutation(
         }
     }
     yield(false)
-}.iterator()
+}.iterator())
 
 // Polynomial-time GCD, squeezed-inequality, and single-modulus residue propagation check for one Boolean region.
 internal fun refuteFastIntegerCongruence(
@@ -324,7 +324,7 @@ internal fun prepareFormulaCongruenceSimplification(
     integerCoordinates: Set<Int>,
     condition: PolynomialCondition,
     arithmetic: PolynomialArithmetic,
-): Iterator<PolynomialFormula?> = sequence {
+): Iterator<PolynomialFormula?> = arithmetic.execution.iterator(sequence {
     if (formula.atoms.isEmpty() || integerCoordinates.isEmpty()) {
         yield(formula)
         return@sequence
@@ -349,7 +349,7 @@ internal fun prepareFormulaCongruenceSimplification(
         yield(null)
     }
     yield(if (changed) formula.withAtoms(replacements, arithmetic) else formula)
-}.iterator()
+}.iterator())
 
 private fun refuteSinglePolynomialZero(
     polynomial: Polynomial,
