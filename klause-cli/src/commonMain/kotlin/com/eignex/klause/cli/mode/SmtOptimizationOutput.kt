@@ -4,6 +4,7 @@ import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.arithmeticObjectiveText
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.formats.smtlib.smtAlgebraicTerm
 import com.eignex.klause.formats.smtlib.smtSymbolicTerm
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.result.LinearOptimizationResult
@@ -16,7 +17,7 @@ internal fun smtStatus(verdict: Verdict): String = when (verdict) {
 }
 
 internal fun smtObjective(objective: SourceValue): String = when (objective) {
-    is SourceValue.Algebraic -> smtAlgebraicValue(objective.value)
+    is SourceValue.Algebraic -> smtAlgebraicTerm(objective.value)
     is SourceValue.Symbolic -> smtSymbolicTerm(objective.value)
     else -> arithmeticObjectiveText(objective)
 }
@@ -33,7 +34,7 @@ internal class SmtOptimizationOutput(private val comment: (String) -> Unit) {
     fun quadratic(result: QuadraticOptimizationResult, witnessed: Boolean) {
         quadraticLimit = if (result is QuadraticOptimizationResult.UnattainedLimit) limit(result.sense) else null
         if (witnessed && result is QuadraticOptimizationResult.WithIncumbent) {
-            comment("objective=${smtAlgebraicValue(result.incumbent.value)}")
+            comment("objective=${smtAlgebraicTerm(result.incumbent.value)}")
         }
         val bound = when (result) {
             is QuadraticOptimizationResult.Optimal -> result.bound
@@ -42,7 +43,7 @@ internal class SmtOptimizationOutput(private val comment: (String) -> Unit) {
             is QuadraticOptimizationResult.Unknown -> result.bound
             else -> null
         }
-        bound?.let { emitBound(result.sense, smtAlgebraicValue(it.value), it.strict) }
+        bound?.let { emitBound(result.sense, smtAlgebraicTerm(it.value), it.strict) }
     }
 
     fun linear(result: LinearOptimizationResult) {

@@ -9,11 +9,11 @@ import com.eignex.klause.cli.output.ForwardingOutput
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.stats.RunTimes
 import com.eignex.klause.cli.stats.nodeBudgetStatPairs
-import com.eignex.klause.cli.stats.presolveEffortStats
 import com.eignex.klause.cli.usageError
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.effortStats
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
@@ -212,7 +212,7 @@ internal object SolveCore {
                 output.begin(solvable.optimize, solvable.maximize)
                 val stats = outcome.stats.copy(
                     presolve = (outcome.stats.presolve ?: PresolveStats()).copy(
-                        effort = presolveEffortStats(presolveConfig, presolveBudget, result.preparationElapsed),
+                        effort = presolveConfig.effortStats(presolveBudget, result.preparationElapsed),
                     ),
                 )
                 reportResult(

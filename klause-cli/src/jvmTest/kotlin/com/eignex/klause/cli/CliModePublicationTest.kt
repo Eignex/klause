@@ -6,7 +6,6 @@ import com.eignex.klause.cli.driver.Solvable
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.driver.SourceRendering
 import com.eignex.klause.cli.driver.exactSourceStatement
-import com.eignex.klause.cli.driver.polynomialAssignment
 import com.eignex.klause.cli.driver.reportResult
 import com.eignex.klause.cli.mode.MiniZincOutput
 import com.eignex.klause.cli.mode.MpsMode
@@ -394,7 +393,7 @@ class CliModePublicationTest {
         )
         val result = assertIs<NativeEvidence.Quadratic>(execution.evidence).execution.result
         val point = assertIs<QuadraticOptimizationResult.Optimal>(result).incumbent
-        val model = pipeline.render(polynomialAssignment(point.sample))
+        val model = pipeline.render(OpenTheoryAssignment.Sampled(point.sample))
         val output = SmtLibOutput()
         val publication = ArithmeticPublication(output)
 
