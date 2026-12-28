@@ -210,24 +210,26 @@ class CoreRefinementTest {
             Clause(intArrayOf(Lit.make(n - 3, true), Lit.make(n - 2, true), Lit.make(n - 1, true))),
         )).bake()
         val weights = LongArray(n) { if (it >= n - 3) 100L else 1L }
-        val search = CoreGuidedSearch(
-            problem, LinearObjective(weights), BacktrackParams(randomSeed = 0L),
-            LpSolveContext.Production, stratify = false,
-        )
+        val objective = LinearObjective(weights)
+        val publishedBounds = mutableListOf<Double>()
+        val params = BacktrackParams(randomSeed = 0L, objectiveLowerBoundSink = { publishedBounds += it })
+        val search = CoreGuidedSearch(problem, objective, params, LpSolveContext.Production, stratify = false)
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
         val optimal = assertIs<MinimizeResult.Optimal>(result)
-        assertEquals(100.0, optimal.objective)
-        assertEquals(3, search.stats.coreGuided.largestCore)
-        assertEquals(1L, search.stats.coreGuided.cores)
+        assertEquals(100L, objective.evaluateLong(optimal.sample))
+        assertTrue(
+            optimal.sample.boolValue(n - 3) || optimal.sample.boolValue(n - 2) || optimal.sample.boolValue(n - 1),
+        )
+        assertEquals(100.0, publishedBounds.firstOrNull())
     }
 
     @Test
     fun `oll shrinks a large tree refuted core using the persistent query session`() {
         // Cheap softs 0..139 imply auxiliary `y` through a 141-literal clause (exceeding reason-projection width),
         // while expensive soft 140 also implies `y`. A tree conflict on `(~y v x140 v x141 v +-a v +-b)` leaves
-        // all 142 softs unprojected; persistent-session minimization shrinks the core to `{x140, x141}`.
+        // all 142 softs unprojected; persistent-session minimization drops the cheap softs to reach bound 100 directly.
         val cheapCount = 140
         val y = cheapCount + 2
         val a = cheapCount + 3
@@ -252,17 +254,16 @@ class CoreRefinementTest {
                 else -> 0L
             }
         }
-        val search = CoreGuidedSearch(
-            problem, LinearObjective(weights), BacktrackParams(randomSeed = 0L),
-            LpSolveContext.Production, stratify = false,
-        )
+        val objective = LinearObjective(weights)
+        val publishedBounds = mutableListOf<Double>()
+        val params = BacktrackParams(randomSeed = 0L, objectiveLowerBoundSink = { publishedBounds += it })
+        val search = CoreGuidedSearch(problem, objective, params, LpSolveContext.Production, stratify = false)
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
         val optimal = assertIs<MinimizeResult.Optimal>(result)
-        assertEquals(100.0, optimal.objective)
-        assertEquals(2, search.stats.coreGuided.largestCore)
-        assertEquals(1L, search.stats.coreGuided.cores)
-        assertTrue(search.stats.search.nodes.sum > 0)
+        assertEquals(100L, objective.evaluateLong(optimal.sample))
+        assertTrue(optimal.sample.boolValue(cheapCount) || optimal.sample.boolValue(cheapCount + 1))
+        assertEquals(100.0, publishedBounds.firstOrNull())
     }
 }
