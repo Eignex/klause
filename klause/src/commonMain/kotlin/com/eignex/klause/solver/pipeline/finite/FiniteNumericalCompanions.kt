@@ -12,6 +12,7 @@ import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.evidence.rationalBound
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearForm
@@ -358,7 +359,7 @@ internal fun finiteNumericalCompletion(result: LinearOptimizationResult, context
     // A verified relaxation proof uses the finite working coordinates and objective.
     if (result.verifyTerminal(context, cancellation, gap = gap) is Verification.Accepted) {
         if (result.gapClosed) {
-            val bound = ((requireNotNull(result.bound).claim as SourceClaim.Bound).value as SourceValue.Rational).value
+            val bound = requireNotNull(result.bound?.rationalBound)
             val proved = gap?.proved(bound) ?: bound
             val value = requireNotNull(result.value)
             return MinimizeResult.Optimal(requireNotNull(result.incumbent), value.toDouble(),
