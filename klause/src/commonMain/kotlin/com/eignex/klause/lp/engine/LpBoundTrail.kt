@@ -4,7 +4,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
 import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
@@ -87,8 +86,6 @@ internal class LpBoundTrail(initial: LpExactState) {
         var lower: MutableIntObjectMap<LpBoundAssertion>? = null
         var upper: MutableIntObjectMap<LpBoundAssertion>? = null
         val single = assertions.size == 1
-        val changedSeen = if (single) null else IntHashSet(assertions.size)
-        val changedList = if (single) null else IntArrayList(assertions.size)
         var count = 0
         var conflict = false
         val stride = PollStride()
@@ -135,21 +132,15 @@ internal class LpBoundTrail(initial: LpExactState) {
                 }
             }
             count++
-            if (changedSeen != null && changedList != null && changedSeen.add(column)) changedList.add(column)
             if (!ExactLpBounds(nextLower?.side, nextUpper?.side).consistent) {
                 conflict = true
                 break
             }
         }
-        val changedColumns = if (single) {
-            intArrayOf(assertions[0].column)
-        } else {
-            checkNotNull(changedList).toIntArray().also { it.sort() }
-        }
         val next = snapshot(
             assertions = before.appendAll(assertions, count),
             boundRevision = state.boundRevision + count,
-            changedColumns = changedColumns,
+            changedColumns = distinctAscending(count) { assertions[it].column },
             sharedPrefixHint = before.size,
         )
         if (!commit(next, token)) return LpBoundBatchResult.Declined(count)
@@ -187,7 +178,10 @@ internal class LpBoundTrail(initial: LpExactState) {
             for (row in changedRows) if (beforeRows.row(row).active && !rows.row(row).active) removed.add(row)
             if (!canDeactivate(removed, assertions)) return false
         }
-        val changedColumns = collectChangedColumns(beforeAssertions, retained, changedRows, state.model.n)
+        val dropped = beforeAssertions.size - retained
+        val changedColumns = distinctAscending(dropped + changedRows.size) {
+            if (it < dropped) beforeAssertions[retained + it].column else state.model.n + changedRows[it - dropped]
+        }
         val next = snapshot(
             assertions = assertions,
             // The same rows object when none go, so the popped state can derive from this one.
@@ -491,30 +485,4 @@ internal class LpBoundTrail(initial: LpExactState) {
 private fun containsWitness(assertions: LpAssertionTrail, witness: Long): Boolean {
     for (index in 0 until assertions.size) if (assertions[index].witness == witness) return true
     return false
-}
-
-private fun collectChangedColumns(
-    assertions: LpAssertionTrail,
-    from: Int,
-    changedRows: IntArray,
-    structuralColumns: Int,
-): IntArray {
-    val droppedCount = assertions.size - from
-    val total = droppedCount + changedRows.size
-    if (total == 0) return EMPTY_INT_ARRAY
-    if (total == 1) {
-        val column = if (droppedCount == 1) assertions[from].column else structuralColumns + changedRows[0]
-        return intArrayOf(column)
-    }
-    val seen = IntHashSet(total)
-    val columns = IntArrayList(total)
-    for (index in from until assertions.size) {
-        val column = assertions[index].column
-        if (seen.add(column)) columns.add(column)
-    }
-    for (row in changedRows) {
-        val column = structuralColumns + row
-        if (seen.add(column)) columns.add(column)
-    }
-    return columns.toIntArray().also { it.sort() }
 }
