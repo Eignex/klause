@@ -5,6 +5,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.concurrent.Mutex
 
 internal class LocalSearchPreparation private constructor(
@@ -12,8 +13,13 @@ internal class LocalSearchPreparation private constructor(
     private val domains: Array<IntDomain>?,
     private val lock: Mutex,
     val shareable: Boolean,
-    private var steps: Iterator<LocalSearchProblem?>?,
+    prepare: (ExecutionControl) -> Iterator<LocalSearchProblem?>,
 ) {
+    // The cursor can migrate between workers. Keep only the batch count under the lock, never an arm's token.
+    private var visits = 0L
+    private val batchControl = ExecutionControl(accounting = WorkMeter { visits += it })
+    private var steps: Iterator<LocalSearchProblem?>? = prepare(batchControl)
+
     constructor(
         problem: Problem,
         domains: Array<IntDomain>?,
@@ -21,7 +27,7 @@ internal class LocalSearchPreparation private constructor(
         selection: PreparedFactorProjections? = (problem as? BakedProblem)?.factorProjections,
     ) : this(
         problem, domains, lock, selection == null || selection.builtInScoring,
-        LocalSearchProblem.preparation(problem, domains, selection),
+        { LocalSearchProblem.preparation(problem, domains, selection, it) },
     )
 
     private var completed: LocalSearchProblem? = null
@@ -37,22 +43,26 @@ internal class LocalSearchPreparation private constructor(
         ) return null
         return LocalSearchPreparation(
             overlay.problem, overlay.domains, Mutex(), false,
-            LocalSearchProblem.objectiveBoundPreparation(overlay) { lock.withLock { completed ?: advance() } },
+            { batch ->
+                LocalSearchProblem.objectiveBoundPreparation(overlay, batch) {
+                    lock.withLock { completed ?: advance(batch.accounting) }
+                }
+            },
         )
     }
 
-    fun get(cancellation: ExecutionControl): LocalSearchProblem? {
+    fun get(cancellation: ExecutionControl, work: WorkMeter? = cancellation.accounting): LocalSearchProblem? {
         while (true) {
             // A bounded batch holds the lock; no suspended arm owns it or exposes unfinished indexes.
             val result = lock.withLock {
-                completed ?: if (cancellation()) null else advance()
+                completed ?: if (cancellation()) null else advance(work)
             }
             if (result != null || cancellation()) return result
         }
     }
 
     @Suppress("TooGenericExceptionCaught") // Any throwable escaping the iterator leaves it unusable.
-    private fun advance(): LocalSearchProblem? {
+    private fun advance(work: WorkMeter?): LocalSearchProblem? {
         failure?.let { throw it }
         val iterator = checkNotNull(steps)
         val result = try {
@@ -61,6 +71,10 @@ internal class LocalSearchPreparation private constructor(
             failure = cause
             steps = null
             throw cause
+        } finally {
+            val completedVisits = visits
+            visits = 0L
+            if (completedVisits > 0) work?.charge(completedVisits)
         }
         completed = result
         return result

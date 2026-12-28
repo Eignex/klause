@@ -11,7 +11,6 @@ internal class LocalSearchProgress(
 ) {
     private val residuals = if (params.reportResiduals) LocalSearchResidualRecorder() else null
     private var charged = 0L
-    private var chargedAux = 0L
 
     fun observeResidual() {
         residuals?.observe(state)
@@ -24,13 +23,7 @@ internal class LocalSearchProgress(
     fun charge(moves: Long) {
         params.nodeBudget?.allowance?.spendMoves(moves - charged)
         charged = moves
-        if (params.cancellation.workScheduled && checkpoint != null) {
-            val aux = checkpoint.auxiliaryWork
-            if (aux > chargedAux) {
-                params.nodeBudget?.allowance?.spendWork(aux - chargedAux)
-                chargedAux = aux
-            }
-        }
+        checkpoint?.settleWork()
     }
 
     fun captureWarm() {

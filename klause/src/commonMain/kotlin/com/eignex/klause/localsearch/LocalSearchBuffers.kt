@@ -4,6 +4,7 @@ import com.eignex.klause.factor.objective.ObjectiveBoundFactor
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.prepared
 import com.eignex.klause.solution.Assignment
+import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.paused
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.collections.IntSwapSet
@@ -27,7 +28,7 @@ internal class LocalSearchBuffers(
     val probeWasViolated: BooleanArray,
 ) {
     companion object {
-        fun preparation(problem: Problem): Sequence<LocalSearchBuffers?> = sequence {
+        fun preparation(problem: Problem, work: WorkMeter? = null): Sequence<LocalSearchBuffers?> = sequence {
             val assignment = prepared(
                 Assignment.preparation(problem.numBoolVars, problem.numIntVars, problem.numRealVars),
             )
@@ -47,16 +48,21 @@ internal class LocalSearchBuffers(
             val probeTouched = paused(BooleanArray(problem.numFactors))
             val probeWasViolated = paused(BooleanArray(problem.numFactors))
             for (from in 0 until problem.numBoolVars step INITIALIZATION_BATCH) {
-                boolConfChange.fill(true, from, minOf(from + INITIALIZATION_BATCH, problem.numBoolVars))
+                val end = minOf(from + INITIALIZATION_BATCH, problem.numBoolVars)
+                boolConfChange.fill(true, from, end)
+                work?.charge((end - from).toLong())
                 yield(null)
             }
             for (from in 0 until problem.numIntVars step INITIALIZATION_BATCH) {
-                intConfChange.fill(true, from, minOf(from + INITIALIZATION_BATCH, problem.numIntVars))
+                val end = minOf(from + INITIALIZATION_BATCH, problem.numIntVars)
+                intConfChange.fill(true, from, end)
+                work?.charge((end - from).toLong())
                 yield(null)
             }
             for (from in 0 until problem.numFactors step INITIALIZATION_BATCH) {
                 val end = minOf(from + INITIALIZATION_BATCH, problem.numFactors)
                 for (i in from until end) confNeighbours[i] = problem.factors[i] !is ObjectiveBoundFactor
+                work?.charge((end - from).toLong())
                 yield(null)
             }
             yield(LocalSearchBuffers(

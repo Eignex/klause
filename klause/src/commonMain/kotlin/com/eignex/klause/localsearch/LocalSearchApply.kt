@@ -1,6 +1,7 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.solution.Move
+import com.eignex.klause.util.WorkMeter
 
 internal fun LocalSearchState.addAllBreakMake() {
     for (id in 0 until problem.numFactors) adjustBoolBreakMake(id, +1)
@@ -8,11 +9,16 @@ internal fun LocalSearchState.addAllBreakMake() {
 
 // sign -1 retracts the factor's pre-move contribution, +1 re-adds it post-move.
 @Suppress("NOTHING_TO_INLINE")
-internal inline fun LocalSearchState.adjustBoolBreakMake(factorId: Int, sign: Int) {
+internal inline fun LocalSearchState.adjustBoolBreakMake(
+    factorId: Int,
+    sign: Int,
+    setup: WorkMeter? = null,
+) {
     if (!boolScoresInitialized) return
     val f = factors[factorId]
     val vars = problem.factors[factorId].boolVars
-    if (chargeFactorRefreshes && vars.isNotEmpty()) inspectionWork?.charge(vars.size.toLong())
+    if (setup != null) setup.charge(1L + vars.size)
+    else if (chargeFactorRefreshes && vars.isNotEmpty()) inspectionWork?.charge(vars.size.toLong())
     for (w in vars) {
         val d = f.deltaIfBoolFlipped(this, factorId, w)
         if (d > 0) {
