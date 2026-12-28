@@ -16,6 +16,7 @@ import com.eignex.util.collections.IntArrayList
 internal class IncrementalDifferences {
     private val edges = ArrayList<RealDifferenceEdge>()
     private val disequalities = ArrayList<RealDifferenceDisequality>()
+    private var mixed = false
     private var variables = 0
     private var graph: DifferencePropagation? = null
     private val trail = IntArrayList()
@@ -29,6 +30,7 @@ internal class IncrementalDifferences {
             row.ordered.columns, row.ordered::coefficientAt, row.op, row.rhs, row.strict,
             RealDifferenceFragment.ZERO, guard, edges, disequalities,
         )
+        if (!added && row.ordered.columns.isNotEmpty()) mixed = true
         if (added && guard != RealDifferenceEdge.ALWAYS) {
             variables = maxOf(variables, Lit.variable(guard) + 1)
         }
@@ -69,6 +71,12 @@ internal class IncrementalDifferences {
         graph?.retract(level, trail.size)
     }
 
-    fun propagate(context: SearchContext, stop: ExecutionControl): ComponentResult =
-        graph?.propagate(trail, values, levels, context, stop, context::imply) ?: ComponentResult.Consistent
+    fun propagate(context: SearchContext, stop: ExecutionControl): ComponentResult {
+        // In a difference system, activating an edge already catches negative cycles. In a mixed
+        // system, implications can also prune branches that would need a full LP certificate.
+        val sweep = mixed || context.decisionLevel == 0
+        return graph?.propagate(
+            trail, values, levels, context, stop, if (sweep) context::imply else null,
+        ) ?: ComponentResult.Consistent
+    }
 }
