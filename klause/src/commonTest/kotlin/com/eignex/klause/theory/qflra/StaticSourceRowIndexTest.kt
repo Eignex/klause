@@ -181,7 +181,7 @@ class StaticSourceRowIndexTest {
         )
 
         index.pendingSourceRows.clear()
-        bools[2] = LIRA_FALSE
+        bools[2] = 0
         index.markChangedSourceBoolean(2)
         assertContentEquals(
             intArrayOf(3, 10),
