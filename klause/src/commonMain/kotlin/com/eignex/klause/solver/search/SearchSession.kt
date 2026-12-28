@@ -1213,23 +1213,10 @@ class SearchSession(
 
     internal fun blockModelAtRoot(model: AssembledSearchModel): ComponentResult {
         popTo(0)
-        if (singleComponent != null) {
-            val component = singleComponent
-            if (component is SearchModelBlocker) {
-                activeComponent = component
-                val result = component.blockModel(model, this)
-                activeComponent = null
-                if (result !is ComponentResult.Consistent) return recordConflict(component, result)
-            }
-        } else {
-            for (component in components) {
-                if (component !is SearchModelBlocker) continue
-                activeComponent = component
-                val result = component.blockModel(model, this)
-                activeComponent = null
-                if (result !is ComponentResult.Consistent) return recordConflict(component, result)
-            }
+        val result = runComponents(components) {
+            if (it is SearchModelBlocker) it.blockModel(model, this) else ComponentResult.Consistent
         }
+        if (result !is ComponentResult.Consistent) return result
         return propagate()
     }
 
