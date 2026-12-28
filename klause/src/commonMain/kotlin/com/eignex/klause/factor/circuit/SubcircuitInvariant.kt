@@ -3,7 +3,6 @@ package com.eignex.klause.factor.circuit
 import com.eignex.klause.localsearch.CircuitScoring
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
-import com.eignex.klause.solution.Move
 
 internal class SubcircuitInvariant(succ: IntArray, n: Int, scoring: CircuitScoring) :
     SuccessorCycleInvariant(succ, n, scoring) {
@@ -57,10 +56,7 @@ internal class SubcircuitInvariant(succ: IntArray, n: Int, scoring: CircuitScori
                     val p = predOf[v]
                     val nv = nextOf[v]
                     if (p < 0) continue
-                    if (nv.toLong() !in state.rootDomains[succ[p]]) continue
-                    if (v.toLong() !in state.rootDomains[succ[v]]) continue
-                    sink.addCompound(listOf(Move.IntSet(succ[p], nv.toLong()), Move.IntSet(succ[v], v.toLong())))
-                    emitted++
+                    if (proposeArcs(state, sink, intArrayOf(p, nv, v, v))) emitted++
                 }
 
                 else -> {
@@ -68,21 +64,14 @@ internal class SubcircuitInvariant(succ: IntArray, n: Int, scoring: CircuitScori
                         val u = excludedNodes[state.rng.nextInt(excludedNodes.size)]
                         val v = excludedNodes[state.rng.nextInt(excludedNodes.size)]
                         if (u == v) continue
-                        if (v.toLong() !in state.rootDomains[succ[u]] || u.toLong() !in state.rootDomains[succ[v]]) {
-                            continue
-                        }
-                        sink.addCompound(listOf(Move.IntSet(succ[u], v.toLong()), Move.IntSet(succ[v], u.toLong())))
-                        emitted++
+                        if (proposeArcs(state, sink, intArrayOf(u, v, v, u))) emitted++
                         continue
                     }
                     if (activeCount < 2 || excludedNodes.isEmpty()) continue
                     val u = excludedNodes[state.rng.nextInt(excludedNodes.size)]
                     val a = activeNodes[state.rng.nextInt(activeCount)]
                     val b = nextOf[a]
-                    if (u.toLong() !in state.rootDomains[succ[a]]) continue
-                    if (b.toLong() !in state.rootDomains[succ[u]]) continue
-                    sink.addCompound(listOf(Move.IntSet(succ[a], u.toLong()), Move.IntSet(succ[u], b.toLong())))
-                    emitted++
+                    if (proposeArcs(state, sink, intArrayOf(a, u, u, b))) emitted++
                 }
             }
         }
