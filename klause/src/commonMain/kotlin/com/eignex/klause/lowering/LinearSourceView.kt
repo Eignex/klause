@@ -218,37 +218,12 @@ internal fun lowerLinearSource(
         } else if ((numerical || directRealBounds) && Term.isReal(reference)) {
             val lo = variable.lower
             val hi = variable.upper
-            val loProj: Double?
-            val loExact: Boolean
-            if (lo == null) {
-                loProj = null
-                loExact = true
-            } else if (lo.isExactDouble) {
-                loProj = lo.exactDoubleOrNaN
-                loExact = true
-            } else {
-                val frac = lo.fraction()
-                loProj = frac.toDouble()
-                loExact = BigFraction.ofDouble(loProj) == frac
-            }
-            val hiProj: Double?
-            val hiExact: Boolean
-            if (hi == null) {
-                hiProj = null
-                hiExact = true
-            } else if (hi.isExactDouble) {
-                hiProj = hi.exactDoubleOrNaN
-                hiExact = true
-            } else {
-                val frac = hi.fraction()
-                hiProj = frac.toDouble()
-                hiExact = BigFraction.ofDouble(hiProj) == frac
-            }
-            val uncrossed = loProj == null || hiProj == null || loProj <= hiProj
-            if (loExact && hiExact && uncrossed) {
+            val least = lo?.toDouble() ?: Double.NEGATIVE_INFINITY
+            val most = hi?.toDouble() ?: Double.POSITIVE_INFINITY
+            if (lo?.projectsExactlyToDouble() != false && hi?.projectsExactlyToDouble() != false && least <= most) {
                 val id = Term.realVar(reference)
-                if (loProj != null) realLower[id] = loProj
-                if (hiProj != null) realUpper[id] = hiProj
+                realLower[id] = least
+                realUpper[id] = most
             } else {
                 val terms = listOf(LinearSourceTerm(index, SemanticRational.ONE))
                 lo?.let { factors += row(terms, LinearOp.GE, it.fraction()) }
@@ -284,15 +259,11 @@ internal fun lowerLinearSource(
         return nonBinaryGuardLits.getOrPut(guard.column to guard.whenOne) {
             val intId = Term.intVar(reference)
             val trigger = if (guard.whenOne) 1L else 0L
-            when (nonBinaryGuards.getValue(guard.column to guard.whenOne)) {
-                GuardChannelKind.UPPER_ONLY -> {
+            when (val kind = nonBinaryGuards.getValue(guard.column to guard.whenOne)) {
+                GuardChannelKind.UPPER_ONLY, GuardChannelKind.LOWER_ONLY -> {
                     val lit = Lit.make(nextChannelBoolean++, true)
-                    factors += Linear.reified(lit, longArrayOf(1L), intArrayOf(intId), LinearOp.LE, trigger)
-                    lit
-                }
-                GuardChannelKind.LOWER_ONLY -> {
-                    val lit = Lit.make(nextChannelBoolean++, true)
-                    factors += Linear.reified(lit, longArrayOf(1L), intArrayOf(intId), LinearOp.GE, trigger)
+                    val op = if (kind == GuardChannelKind.UPPER_ONLY) LinearOp.LE else LinearOp.GE
+                    factors += Linear.reified(lit, longArrayOf(1L), intArrayOf(intId), op, trigger)
                     lit
                 }
                 GuardChannelKind.BOTH -> {
@@ -380,26 +351,16 @@ internal fun lowerLinearSource(
                     original.termValues, original.lower.fraction(), original.upper.fraction(),
                     Linear.Reification.IMPLIED, guardLiteral(guard),
                 )
-                useDoubleRow -> emitSourceFactor(
-                    Linear.realInterval(
-                        emptyIntArray(),
-                        emptyDoubleArray(),
-                        IntArray(checkNotNull(doubleCols).size) { Term.realVar(columns[doubleCols[it]]) },
-                        checkNotNull(doubleCoeffs).copyOf(),
-                        projected(original.lower),
-                        projected(original.upper),
-                    ),
-                )
-                floating && original.termValues.isNotEmpty() -> {
-                    val terms = original.termValues
+                useDoubleRow || (floating && original.termValues.isNotEmpty()) -> {
+                    val terms = if (useDoubleRow) emptyList<LinearSourceTerm>() else original.termValues
+                    val cols = if (useDoubleRow) checkNotNull(doubleCols) else IntArray(terms.size) { terms[it].column }
+                    val coeffs = if (useDoubleRow) checkNotNull(doubleCoeffs).copyOf()
+                    else DoubleArray(terms.size) { projected(terms[it].coefficient) }
                     emitSourceFactor(
                         Linear.realInterval(
-                            emptyIntArray(),
-                            emptyDoubleArray(),
-                            IntArray(terms.size) { Term.realVar(columns[terms[it].column]) },
-                            DoubleArray(terms.size) { projected(terms[it].coefficient) },
-                            projected(original.lower),
-                            projected(original.upper),
+                            emptyIntArray(), emptyDoubleArray(),
+                            IntArray(cols.size) { Term.realVar(columns[cols[it]]) }, coeffs,
+                            projected(original.lower), projected(original.upper),
                         ),
                     )
                 }

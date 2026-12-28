@@ -41,11 +41,8 @@ internal class QuadraticSourceBuilder(private val source: LinearSourceProblem) {
 
     fun numericalDeclaration(column: Int): LinearSourceVariable {
         val tolerance = checkNotNull(source.semantics.effective.feasibilityTolerance)
-        return source.variableValues[column].numericalDeclarationBand(
-            tolerance.absolute.fraction(),
-            tolerance.relative.fraction(),
-            column in source.binaryColumns,
-        )
+        return source.variableValues[column]
+            .numericalDeclarationBand(LinearExtensionTolerance(tolerance), column in source.binaryColumns)
     }
 
     private val binaryTolerance: Boolean =
