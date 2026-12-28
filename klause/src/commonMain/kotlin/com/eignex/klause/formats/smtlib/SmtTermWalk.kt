@@ -10,7 +10,7 @@ internal class SmtMacro<S>(
     val result: S,
     val body: SExpr,
     val visible: Int,
-    val usage: SmtBindingUsage,
+    val usage: SmtBindingUsage = SmtBindingUsage(BooleanArray(parameters.size), emptyMap()),
 )
 
 /** What a global name stands for. A client that binds anything else, such as a function, extends this. */
@@ -45,7 +45,11 @@ internal class SmtBindings<T, S> {
  * the operators and what sharing, coercion and definedness mean for its values. Work is last in, first out: whatever
  * an [application] schedules last runs first. Each piece of work costs one [step].
  */
-internal abstract class SmtTermWalk<T : Any, S>(protected val cancellation: ExecutionControl) {
+internal abstract class SmtTermWalk<T : Any, S>(
+    protected val cancellation: ExecutionControl,
+    protected val bindings: SmtBindings<T, S> = SmtBindings(),
+    private val stepUnits: Long = 1,
+) {
     private class Scope<T>(val visible: Int, val usage: SmtBindingUsage) {
         val locals = HashMap<String, ArrayDeque<T>>()
     }
@@ -54,8 +58,6 @@ internal abstract class SmtTermWalk<T : Any, S>(protected val cancellation: Exec
         class Evaluate(val expression: SExpr, guard: SExpr?) : Work(guard)
         class Run(val action: () -> Unit, guard: SExpr?) : Work(guard)
     }
-
-    protected val bindings = SmtBindings<T, S>()
 
     /** Whether any walked term may contain a `let`, whose bindings then need a sharing analysis. */
     protected var hasLet = false
@@ -95,13 +97,15 @@ internal abstract class SmtTermWalk<T : Any, S>(protected val cancellation: Exec
     /** Observes cancellation between bound names, without charging work. */
     protected open fun poll() = Unit
 
-    protected fun step() = cancellation.polynomialSourceCheckpoint(1)
+    protected fun step() = cancellation.polynomialSourceCheckpoint(stepUnits)
 
-    protected fun evaluate(root: SExpr): T {
+    /** Evaluates [root] against the globals bound before [visible], with [locals] in scope. */
+    fun evaluate(root: SExpr, visible: Int = bindings.size, locals: Map<String, T> = emptyMap()): T {
         work.clear()
         values.clear()
         guard = null
-        scope = Scope(bindings.size, usage(root, emptyList()))
+        scope = Scope(visible, usage(root, emptyList()))
+        for ((name, value) in locals) scope.locals[name] = ArrayDeque(listOf(value))
         schedule(root)
         while (work.isNotEmpty()) {
             step()

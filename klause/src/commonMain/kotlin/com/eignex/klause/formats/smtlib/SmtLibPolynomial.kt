@@ -90,16 +90,15 @@ internal class SmtLibPolynomialCompiler(
     private val semanticDeclarations: Set<String>,
 ) {
     private var functionSyntax = false
-    private val bindings = PolynomialBindings()
-    private var environment = bindings.environment()
+    private val bindings = SmtBindings<PolynomialValue, Sort>()
     private val intNames = LinkedHashMap<String, Int>()
     private val numericCount: Int get() = realNames.size + intNames.size
     private val realNames = LinkedHashMap<String, Int>()
     private val boolNames = LinkedHashMap<String, Int>()
-    private val assertions = ArrayList<Pair<SExpr, PolynomialEnvironment>>()
+    private val assertions = ArrayList<Pair<SExpr, Int>>()
     private var querySeen = false
     private var exited = false
-    private var objective: Pair<SExpr, PolynomialEnvironment>? = null
+    private var objective: Pair<SExpr, Int>? = null
     private var objectiveSense = ObjectiveSense.MINIMIZE
 
     fun accept(command: SmtScalarCommand) {
@@ -116,12 +115,12 @@ internal class SmtLibPolynomialCompiler(
             }
             is SmtScalarCommand.Assertion -> {
                 observeFunctions(command.term)
-                assertions.add(command.term to environment)
+                assertions.add(command.term to bindings.size)
             }
             is SmtScalarCommand.Objective -> {
                 if (objective != null) smtUnsupported("multiple polynomial objectives are unsupported")
                 observeFunctions(command.term)
-                objective = command.term to environment
+                objective = command.term to bindings.size
                 objectiveSense = if (command.maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
             }
             is SmtScalarCommand.Control -> control(command.head, command.syntax)
@@ -148,7 +147,7 @@ internal class SmtLibPolynomialCompiler(
                 val assumptions = command.items[1] as? SExpr.SList ?: smtUnsupported("malformed polynomial assumptions")
                 for (assumption in assumptions.items) {
                     observeFunctions(assumption)
-                    assertions.add(assumption to environment)
+                    assertions.add(assumption to bindings.size)
                 }
                 querySeen = true
             }
@@ -174,16 +173,18 @@ internal class SmtLibPolynomialCompiler(
             }
         var lowering = PolynomialRealLowering(numericCount, captureConditional)
         if (functionSyntax) functions = FunctionSourceLowering(lowering, numericCount, boolNames.size, cancellation)
-        var evaluator = SmtLibPolynomialEvaluator(lowering, cancellation = cancellation, functions = functions)
+        var evaluator = SmtLibPolynomialEvaluator(
+            bindings, lowering, cancellation = cancellation, functions = functions,
+        )
         val declarationBounds = smtPolynomialDeclarationBounds(
             semantics, intNames.filterKeys { it in semanticDeclarations }.values,
             realNames.filterKeys { it in semanticDeclarations }.values, cancellation,
         )
-        var formulas = assertions.map { (expression, environment) ->
-            evaluator.evaluate(expression, environment).boolean()
+        var formulas = assertions.map { (expression, visible) ->
+            evaluator.evaluate(expression, visible).boolean()
         } + declarationBounds
-        var objectiveValue = objective?.let { (expression, environment) ->
-            evaluator.evaluate(expression, environment) as? PolynomialValue.Real
+        var objectiveValue = objective?.let { (expression, visible) ->
+            evaluator.evaluate(expression, visible) as? PolynomialValue.Real
                 ?: smtUnsupported("polynomial objective must be numeric")
         }
         val sourceFunctions = functions
@@ -203,12 +204,12 @@ internal class SmtLibPolynomialCompiler(
             functions = null
             conditionals.clear()
             lowering = PolynomialRealLowering(numericCount, captureConditional)
-            evaluator = SmtLibPolynomialEvaluator(lowering, cancellation = cancellation)
-            formulas = assertions.map { (expression, environment) ->
-                evaluator.evaluate(expression, environment).boolean()
+            evaluator = SmtLibPolynomialEvaluator(bindings, lowering, cancellation = cancellation)
+            formulas = assertions.map { (expression, visible) ->
+                evaluator.evaluate(expression, visible).boolean()
             } + declarationBounds
-            objectiveValue = objective?.let { (expression, environment) ->
-                evaluator.evaluate(expression, environment) as? PolynomialValue.Real
+            objectiveValue = objective?.let { (expression, visible) ->
+                evaluator.evaluate(expression, visible) as? PolynomialValue.Real
                     ?: smtUnsupported("polynomial objective must be numeric")
             }
         }
@@ -232,8 +233,7 @@ internal class SmtLibPolynomialCompiler(
                 PolynomialValue.Real.variable(numericCount, integer = true).also { intNames[name] = numericCount }
             Sort.BOOL -> PolynomialValue.Boolean.variable(boolNames.size).also { boolNames[name] = boolNames.size }
         }
-        bindings.declare(name, value)
-        environment = bindings.environment()
+        bindings[name] = SmtBinding(value)
     }
 
     private fun define(command: SmtScalarCommand.Definition) {
@@ -241,7 +241,7 @@ internal class SmtLibPolynomialCompiler(
         unusedName(name)
         val names = command.parameters.map(::polynomialSymbol)
         val sorts = command.sorts
-        val macro = PolynomialMacro(names, sorts, command.result, command.body, environment)
+        val macro = SmtMacro(names, sorts, command.result, command.body, bindings.size)
         val parametersForValidation = names.mapIndexed { index, parameter ->
             parameter to if (sorts[index] == Sort.BOOL) PolynomialValue.Boolean.variable(index)
             else PolynomialValue.Real.variable(index, integer = sorts[index] == Sort.INT)
@@ -251,21 +251,21 @@ internal class SmtLibPolynomialCompiler(
             validationLowering, numericCount + names.size, boolNames.size + names.size, cancellation,
         ) else null
         val value = SmtLibPolynomialEvaluator(
-            validationLowering, validateOnly = true, cancellation = cancellation, functions = validationFunctions,
+            bindings, validationLowering, validateOnly = true, cancellation = cancellation,
+            functions = validationFunctions,
         ).evaluate(
-            macro.body, macro.environment, parametersForValidation,
+            macro.body, macro.visible, parametersForValidation,
         )
-        if (macro.resultSort == Sort.BOOL) value.boolean() else if (value !is PolynomialValue.Real ||
-            (macro.resultSort == Sort.INT && !value.integer)
+        if (macro.result == Sort.BOOL) value.boolean() else if (value !is PolynomialValue.Real ||
+            (macro.result == Sort.INT && !value.integer)
         ) {
             smtUnsupported("polynomial macro result must be Real")
         }
-        bindings.define(name, macro)
-        environment = bindings.environment()
+        bindings[name] = SmtBinding(macro = macro)
     }
 
     private fun unusedName(name: String) {
-        if (bindings.contains(name) || name in setOf("true", "false")) {
+        if (name in bindings || name in setOf("true", "false")) {
             smtUnsupported("duplicate or reserved polynomial declaration '$name'")
         }
     }
