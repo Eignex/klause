@@ -712,6 +712,6 @@ private fun NlComplementarity.validate(declaration: LinearSourceVariable) {
     }
 }
 
-private fun BigFraction.semantic(): SemanticRational = SemanticRational.of(num, den)
+internal fun BigFraction.semantic(): SemanticRational = SemanticRational.of(num, den)
 
 private fun nlFormatError(message: String): Nothing = throw AmplNlFormatException(message)
