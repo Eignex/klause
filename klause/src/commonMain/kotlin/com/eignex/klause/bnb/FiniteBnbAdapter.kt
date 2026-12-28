@@ -62,8 +62,6 @@ import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.certifiedTightObjectiveLowerBound
 import com.eignex.klause.lp.engine.certifyLpBoundOnly
-import com.eignex.klause.lp.engine.exactBounds
-import com.eignex.klause.lp.engine.exactShift
 import com.eignex.klause.lp.engine.hasIntegralObjective
 import com.eignex.klause.lp.engine.lowerBoundDouble
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
@@ -120,7 +118,6 @@ import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.nextDown
-import kotlin.math.nextUp
 import kotlin.math.round
 import kotlin.time.TimeSource
 
@@ -167,8 +164,6 @@ internal class FiniteBnbAdapter(
     private val rowTolerance = bnbRowTolerance(feasibilityTolerance)
     private val integralityTolerance = lpIntegralityTolerance(feasibilityTolerance)
     private val objectiveClosureTolerance = bnbObjectiveClosureTolerance(feasibilityTolerance)
-    private val rcFixingTolerance = reducedCostFixingTolerance(feasibilityTolerance)
-    private val rcFixingSafety = reducedCostFixingSafety(feasibilityTolerance)
     private val rinsTolerance = rinsAgreementTolerance(feasibilityTolerance)
     private val probeSideWorkLimit: Long = run {
         val model = relaxation.model
@@ -1689,11 +1684,9 @@ internal class FiniteBnbAdapter(
         val cert = FloatDeductionCertificate.of(
             workingModel, result.duals, feasibilityTolerance = feasibilityTolerance,
         ) ?: return BnbPropagationOutcome.Consistent()
-        val roundingMargin = reducedCostGapRoundingMargin(cutoff, objectiveConstant, cert.lowerBound)
-        val gap = cutoff - objectiveConstant - cert.lowerBound + roundingMargin
-        if (!gap.isFinite()) return BnbPropagationOutcome.Consistent()
-        if (gap < -rcFixingTolerance) return BnbPropagationOutcome.Infeasible()
-        val safeGap = maxOf(0.0, gap)
+        val fixing = ReducedCostFixing.of(workingModel, cert, cutoff, feasibilityTolerance, objectiveConstant)
+            ?: return BnbPropagationOutcome.Consistent()
+        if (fixing.infeasible) return BnbPropagationOutcome.Infeasible()
         val n = minOf(workingModel.n, relaxation.colVarId.size)
         var fixedAny = false
         val savedLevel = session.decisionLevel
@@ -1701,21 +1694,17 @@ internal class FiniteBnbAdapter(
             // An interrupted pin leaves an unfinished domain mutation, which admits no further pin.
             if (session.fixpointCancelled) break
             val v = relaxation.colVarId[col]
-            if (v < 0 || relaxation.colRealId[col] >= 0 || workingModel.fixed(col)) continue
-            val rc = cert.reducedCost(col)
-            if (!rc.isFinite() || abs(rc) <= rcFixingTolerance) continue
-            val moveLimit = safeGap / abs(rc)
-            if (!moveLimit.isFinite()) continue
-            val intMove = floor(moveLimit.nextUp() + rcFixingSafety).toLong()
-            if (intMove < 0L) continue
-            when (applyReducedCostColumn(workingModel, col, v, rc, intMove)) {
-                -1 -> {
-                    session.popToLevel(savedLevel)
-                    return BnbPropagationOutcome.Infeasible()
-                }
-                1 -> {
-                    fixedAny = true
-                    sink.lp.observeFix()
+            if (v < 0 || relaxation.colRealId[col] >= 0) continue
+            fixing.onIntegerBound(col) { upper, bound ->
+                when (pinReducedCostBound(col, v, upper, bound)) {
+                    -1 -> {
+                        session.popToLevel(savedLevel)
+                        return BnbPropagationOutcome.Infeasible()
+                    }
+                    1 -> {
+                        fixedAny = true
+                        sink.lp.observeFix()
+                    }
                 }
             }
         }
@@ -1728,43 +1717,22 @@ internal class FiniteBnbAdapter(
     }
 
     // Returns 1 if a tighter bound was pinned, 0 if unchanged, or -1 if the reduced-cost bound conflicts.
-    private fun applyReducedCostColumn(
-        workingModel: LpModel,
-        col: Int,
-        v: Int,
-        rc: Double,
-        intMove: Long,
-    ): Int {
-        val bounds = workingModel.exactBounds(col)
-        val shift = workingModel.exactShift(col)
-        if (rc > 0.0) {
-            val lowerSide = bounds.lower ?: return 0
-            val endpoint = ExactLpNumber.of(shift + lowerSide.number.value).exactLong() ?: return 0
-            val newMax = if (endpoint > Long.MAX_VALUE - intMove) Long.MAX_VALUE else endpoint + intMove
-            if (relaxation.colIsBool[col]) {
-                val cur = session.boolValue(v)
-                if (newMax < 0L || (newMax == 0L && cur == true)) return -1
-                if (newMax != 0L || cur != null) return 0
-                return if (session.pinBool(v, false) is PropagationResult.Unsat) -1 else 1
-            }
-            val dom = session.intDomain(v)
-            if (newMax < dom.min) return -1
-            if (newMax >= dom.max) return 0
-            return if (session.pinIntAtMost(v, newMax) is PropagationResult.Unsat) -1 else 1
-        }
-        val upperSide = bounds.upper ?: return 0
-        val endpoint = ExactLpNumber.of(shift + upperSide.number.value).exactLong() ?: return 0
-        val newMin = if (endpoint < Long.MIN_VALUE + intMove) Long.MIN_VALUE else endpoint - intMove
+    private fun pinReducedCostBound(col: Int, v: Int, upper: Boolean, bound: Long): Int {
         if (relaxation.colIsBool[col]) {
             val cur = session.boolValue(v)
-            if (newMin > 1L || (newMin == 1L && cur == false)) return -1
-            if (newMin != 1L || cur != null) return 0
-            return if (session.pinBool(v, true) is PropagationResult.Unsat) -1 else 1
+            val forced = if (upper) 0L else 1L
+            val excludesBoth = if (upper) bound < forced else bound > forced
+            if (excludesBoth || (bound == forced && cur == upper)) return -1
+            if (bound != forced || cur != null) return 0
+            return if (session.pinBool(v, !upper) is PropagationResult.Unsat) -1 else 1
         }
         val dom = session.intDomain(v)
-        if (newMin > dom.max) return -1
-        if (newMin <= dom.min) return 0
-        return if (session.pinIntAtLeast(v, newMin) is PropagationResult.Unsat) -1 else 1
+        val empty = if (upper) bound < dom.min else bound > dom.max
+        if (empty) return -1
+        val tighter = if (upper) bound < dom.max else bound > dom.min
+        if (!tighter) return 0
+        val pinned = if (upper) session.pinIntAtMost(v, bound) else session.pinIntAtLeast(v, bound)
+        return if (pinned is PropagationResult.Unsat) -1 else 1
     }
 
     // Forward both direct RC fixings and all CP-propagated consequences to the node LP.
