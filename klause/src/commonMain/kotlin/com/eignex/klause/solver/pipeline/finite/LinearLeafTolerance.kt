@@ -17,12 +17,12 @@ import com.eignex.klause.solver.source.withinBinaryDomain
 import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.ceilingDouble
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.unaryMinus
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.math.nextUp
 
 // Keep the nominal working model for optimization. A failed nominal leaf can query the original absolute
 // bands with the same discrete values, before it rejects the leaf or learns a conflict.
@@ -78,9 +78,7 @@ internal fun PreparedLinearSource.leafToleranceModel(
 private fun LinearSourceProblem.absoluteToleranceLeaf(stop: ExecutionControl): LinearSourceProblem? {
     val policy = requireNotNull(semantics.effective.feasibilityTolerance)
     val limit = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator)
-    val rounded = limit.toDouble()
-    val dyadic = BigFraction.ofDouble(rounded) ?: return null
-    val cap = if (dyadic >= limit) dyadic else BigFraction.ofDouble(rounded.nextUp()) ?: return null
+    val cap = BigFraction.ofDouble(limit.ceilingDouble()) ?: return null
     val scale = toleranceRowScale(stop) ?: return null
     val residual = variableValues.size
     val rows = ArrayList<LinearSourceRow>()

@@ -42,6 +42,7 @@ import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.earlierDeadline
 import com.eignex.klause.util.lifetimeCancellation
+import com.eignex.klause.util.lowerBoundDouble
 import com.eignex.klause.util.withLifetime
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.arrays.emptyIntArray
@@ -63,7 +64,6 @@ import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toDouble
 import kotlin.math.abs
-import kotlin.math.nextDown
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
@@ -1047,9 +1047,7 @@ internal class CoreGuidedSearch(
     }
 
     private fun publishLowerBound() {
-        var value = lower.toDouble()
-        if (!value.isFinite()) return
-        if (requireNotNull(BigFraction.ofDouble(value)) > lowerBound) value = value.nextDown()
+        val value = lowerBound.lowerBoundDouble() ?: return
         params.objectiveLowerBoundSink?.invoke(value)
     }
 
