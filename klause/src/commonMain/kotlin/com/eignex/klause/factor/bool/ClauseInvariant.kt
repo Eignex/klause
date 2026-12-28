@@ -1,8 +1,6 @@
 package com.eignex.klause.factor.bool
 
-import com.eignex.klause.factor.bool.internals.anyOtherLitTrue
 import com.eignex.klause.factor.bool.internals.findTrueLitExcept
-import com.eignex.klause.factor.bool.internals.findTrueLitExceptIndex
 import com.eignex.klause.factor.bool.internals.litTrueInLsState
 import com.eignex.klause.factor.bool.internals.wasLitTrueInLsState
 import com.eignex.klause.ir.Lit
@@ -119,8 +117,8 @@ internal class ClauseInvariant private constructor(private val clause: Clause? =
 
         val nowViolated = when {
             w1True && w2True -> false
-            w1True -> if (li != w1) false else !anyOtherLitTrue(state, literals, li)
-            w2True -> if (li != w2) false else !anyOtherLitTrue(state, literals, li)
+            w1True -> if (li != w1) false else findTrueLitExcept(state, literals, li) < 0
+            w2True -> if (li != w2) false else findTrueLitExcept(state, literals, li) < 0
             else -> false
         }
         return (if (nowViolated) 1 else 0) - (if (wasViolated) 1 else 0)
@@ -203,14 +201,14 @@ internal class ClauseInvariant private constructor(private val clause: Clause? =
             }
 
             oldCount == 1 && newCount == 2 -> {
-                val oldCriticalIdx = findTrueLitExceptIndex(state, literals, li)
+                val oldCriticalIdx = findTrueLitExcept(state, literals, li)
                 if (oldCriticalIdx >= 0) {
                     state.boolBreakCount[Lit.variable(literals[oldCriticalIdx])]--
                 }
             }
 
             oldCount == 2 && newCount == 1 -> {
-                val newCriticalIdx = findTrueLitExceptIndex(state, literals, li)
+                val newCriticalIdx = findTrueLitExcept(state, literals, li)
                 if (newCriticalIdx >= 0) {
                     state.boolBreakCount[Lit.variable(literals[newCriticalIdx])]++
                 }
