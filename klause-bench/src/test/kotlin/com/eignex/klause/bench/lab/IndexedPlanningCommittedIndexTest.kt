@@ -204,7 +204,14 @@ class IndexedPlanningCommittedIndexTest {
 
     @Test
     fun `materialized feasibility plans keep the original model hash`() = withCache { cache ->
-        val source = "ROWS\n N cost\n L cap\nCOLUMNS\n x cost 5 cap 1\nENDATA\n"
+        val source = """
+            ROWS
+             N cost
+             L cap
+            COLUMNS
+             x cost 5 cap 1
+            ENDATA
+        """.trimIndent() + "\n"
         val file = File(cache, "${collection.id}/sample.mps").apply { parentFile.mkdirs() }
         file.writeText(source)
         val model = ProblemSource.MpsFeasibility(ProblemSource.External(collection, file.name))
