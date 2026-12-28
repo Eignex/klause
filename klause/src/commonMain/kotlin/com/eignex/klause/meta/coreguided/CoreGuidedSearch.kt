@@ -40,6 +40,7 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.cancelledWhen
+import com.eignex.klause.util.earlierDeadline
 import com.eignex.klause.util.lifetimeCancellation
 import com.eignex.klause.util.withLifetime
 import com.eignex.klause.util.workScheduled
@@ -83,7 +84,7 @@ internal class CoreGuidedSearch(
     private val stratify: Boolean = true,
     private val maximumWork: Long? = null,
     private val maximumMillis: Long? = null,
-    private val timeSource: TimeSource = TimeSource.Monotonic,
+    private val timeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic,
     private val coreRefinement: CoreRefinementMode = CoreRefinementMode.AUTO,
     continueProductive: Boolean = false,
     retainQueryLearning: Boolean = true,
@@ -308,13 +309,6 @@ internal class CoreGuidedSearch(
             remaining
         } ?: sliceMillis
         val sliceDuration = if (workOnly) Duration.INFINITE else minOf(sliceMillis, remainingMillis).milliseconds
-        val deadline = if (workOnly) null else TimeSource.Monotonic.markNow() + sliceDuration
-        val segment = object : ExecutionControl() {
-            override val workScheduled: Boolean get() = token.workScheduled()
-            override fun isCancelled(): Boolean = !workOnly && deadline != null &&
-                (deadline.hasPassedNow() || (activeSlice?.elapsedNow() ?: Duration.ZERO) >= sliceDuration)
-            override fun deadline() = deadline
-        }
         val start = work
         val repaid = if (sliceNodes < 0L) 0L else minOf(workDebt, sliceNodes)
         workDebt -= repaid
@@ -323,6 +317,13 @@ internal class CoreGuidedSearch(
         val allowance = if (remainingWork == null) offered else if (offered < 0L) remainingWork
         else minOf(offered, remainingWork)
         if (allowance == 0L) return null
+        val sliceStart = timeSource.markNow()
+        val deadline = if (workOnly || sliceDuration.isInfinite()) null else sliceStart + sliceDuration
+        val segment = object : ExecutionControl() {
+            override val workScheduled: Boolean get() = token.workScheduled()
+            override fun isCancelled(): Boolean = deadline != null && deadline.hasPassedNow()
+            override fun deadline() = deadline
+        }
         val preparation = object : ExecutionControl() {
             override val workScheduled: Boolean get() = token.workScheduled()
             private val meter = object : RootWorkMeter {
@@ -332,10 +333,10 @@ internal class CoreGuidedSearch(
             }
             override fun isCancelled(): Boolean = token() || segment() || allowanceExhausted ||
                 (allowance >= 0L && work - start >= allowance)
-            override fun deadline() = listOfNotNull(token.deadline(), deadline).minOrNull()
+            override fun deadline() = earlierDeadline(token.deadline(), deadline)
             override val accounting: RootWorkMeter get() = meter
         }
-        activeSlice = timeSource.markNow()
+        activeSlice = sliceStart
         preparationToken = preparation
         extensionToken = token
         querySegment = segment
@@ -417,14 +418,16 @@ internal class CoreGuidedSearch(
                 return stopIfExhausted()
             }
             val remaining = if (allowance < 0L) -1L else (allowance - (work - start)).coerceAtLeast(0L)
-            val millis = deadline?.let { (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L) }
+            val millis = deadline?.let { (-it.elapsedNow()).inWholeMilliseconds.coerceAtLeast(0L) }
                 ?: Long.MAX_VALUE
             val traversalToken = token or ExecutionControl { allowanceExhausted }
             if (queryRebindable && queryNeedsRebind) {
                 val rebindable = handle as ResumableSatisfaction
                 queryStartNodes = rebindable.stats.search.nodes.sum
                 queryStartPropWork = rebindable.propagationWork
-                rebindable.rebind(requireNotNull(queryPins), traversalToken.withLifetime(lifetime))
+                if (!rebindable.rebind(requireNotNull(queryPins), traversalToken.withLifetime(lifetime))) {
+                    return stopIfExhausted()
+                }
                 queryNeedsRebind = false
                 queryCount = saturatedAdd(queryCount, 1L)
             }
@@ -447,13 +450,13 @@ internal class CoreGuidedSearch(
                 handle.stats.search.nodes.sum.toLong(),
             )
             val quotaExhausted = params.nodeBudget?.allowance?.exhausted() == true || decisions >= decisionLimit
+            val outerTimedOut = token.deadline()?.hasPassedNow() == true
+            val outerStopped = token() || outerTimedOut
             val sliceTimeBounded = segment() || millis < Long.MAX_VALUE
             val sliceWorkBounded = allowance >= 0L && (work - start >= allowance || remaining == 0L)
             val paused = result is SolveResult.Unknown &&
-                ((result.reason == TerminationReason.Cancelled && sliceTimeBounded) ||
-                    (result.reason == TerminationReason.BudgetExhausted &&
-                        (sliceTimeBounded || sliceWorkBounded))) &&
-                !token() && !quotaExhausted
+                !outerStopped && !quotaExhausted &&
+                isLocalSlicePause(result.reason, sliceTimeBounded, sliceWorkBounded)
             val zeroDecisionQuery = result.stats.search.nodes.sum == queryStartNodes
             val queryPropWork = if (queryRebindable) {
                 ((handle as ResumableSatisfaction).propagationWork - queryStartPropWork).coerceAtLeast(0L)
@@ -474,7 +477,9 @@ internal class CoreGuidedSearch(
             val keepRebindable = queryRebindable && result !is SolveResult.Unknown
             if (!keepRebindable) finishQuery(keepModel = false)
             when (result) {
-                is SolveResult.Unknown -> return finish(stopped(result.reason))
+                is SolveResult.Unknown -> return finish(
+                    stopped(terminalUnknownReason(result.reason, outerTimedOut, outerStopped, quotaExhausted)),
+                )
 
                 is SolveResult.Sat -> {
                     candidate = Sample(
@@ -1074,6 +1079,31 @@ internal class CoreGuidedSearch(
             PROPAGATION_WORK_PER_NODE
         completedPropagation = saturatedAdd(completedPropagation, visits)
         completedWork = saturatedAdd(completedWork, saturatedAdd(queryWork, carried))
+    }
+
+    private fun isLocalSlicePause(
+        reason: TerminationReason,
+        sliceTimeBounded: Boolean,
+        sliceWorkBounded: Boolean,
+    ): Boolean = when (reason) {
+        TerminationReason.Cancelled, TerminationReason.Timeout -> sliceTimeBounded
+        TerminationReason.BudgetExhausted -> sliceTimeBounded || sliceWorkBounded
+        else -> false
+    }
+
+    private fun terminalUnknownReason(
+        reason: TerminationReason,
+        outerTimedOut: Boolean,
+        outerStopped: Boolean,
+        quotaExhausted: Boolean,
+    ): TerminationReason {
+        val stopLike = reason == TerminationReason.Timeout || reason == TerminationReason.Cancelled
+        return when {
+            outerTimedOut && stopLike -> TerminationReason.Timeout
+            outerStopped && reason == TerminationReason.Timeout -> TerminationReason.Cancelled
+            !outerStopped && (quotaExhausted || allowanceExhausted) && stopLike -> TerminationReason.BudgetExhausted
+            else -> reason
+        }
     }
 
     private fun stopped(reason: TerminationReason): MinimizeResult = best?.let {
