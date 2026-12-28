@@ -1,25 +1,17 @@
 package com.eignex.klause.factor.scheduling
 
-import com.eignex.klause.factor.arithmetic.internals.collectLinearTightenAntecedents
 import com.eignex.klause.factor.scheduling.internals.CumulativeThetaTree
 import com.eignex.klause.factor.scheduling.internals.MandatoryProfile
 import com.eignex.klause.factor.scheduling.internals.schedulingBuffers
 import com.eignex.klause.factor.scheduling.internals.schedulingSort
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.OptionalPresence
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.Propagator
-import com.eignex.klause.propagation.ReasonLiterals
-import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.checkFiniteWork
-import com.eignex.klause.propagation.domainAt
-import com.eignex.klause.propagation.lazyReason
 import com.eignex.util.arrays.argsortByIntKey
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
-import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.subExact
 
 // Time-tabling, pairwise detectable precedences, and Θ-tree edge-finding in both directions (P. Vilím,
@@ -41,18 +33,14 @@ import com.eignex.util.numbers.subExact
 // are built only when conflict analysis reads them, from the bounds as they stood (`explain`). Bounds are cited
 // only as far as the deduction needs them.
 internal class DisjunctivePropagator(
-    val intVars: IntArray,
-    private val starts: IntArray,
-    private val durations: LongArray,
-    private val presents: IntArray,
-    private val durationVars: IntArray,
-    private val n: Int,
+    intVars: IntArray,
+    starts: IntArray,
+    durations: LongArray,
+    presents: IntArray,
+    durationVars: IntArray,
+    n: Int,
     private val reasonPrefix: Int = -1,
-) : Propagator {
-
-    override val expensiveBake: Boolean get() = true
-
-    override val initialIntEventWatches: IntArray = IntEvent.boundEventWatches(intVars)
+) : TaskPropagator(intVars, starts, durations, presents, durationVars, n) {
 
     // Tasks whose exact signed presence literal guards another task too, in runs of one literal: run g holds
     // guarded[guardRuns[g] until guardRuns[g + 1]]. Both are empty unless a literal repeats.
@@ -94,16 +82,6 @@ internal class DisjunctivePropagator(
         return true
     }
 
-    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        state.propagatorFailures[this] ?: OptionalPresence.withPresencePremises(
-            presents,
-            state,
-            collectLinearTightenAntecedents(state, intVars, excludeIdx = -1, extraLit = 0),
-        )
-
-    override fun explain(state: PropagationState, factorId: Int, payload: IntArray, atTrail: Int, atLevel: Int) =
-        View(state, atTrail, atLevel).apply { explainPayload(payload) }.literals()
-
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         state.propagatorFailures.remove(this)
         if (n == 0) return true
@@ -117,32 +95,16 @@ internal class DisjunctivePropagator(
         return true
     }
 
+    override fun view(state: PropagationState, atTrail: Int, atLevel: Int): TaskView = View(state, atTrail, atLevel)
+
     private fun now(state: PropagationState) = View(state, state.undo.size, state.currentLevel)
 
     private fun checkSubsetWork(state: PropagationState) {
         if (reasonPrefix >= 0) state.checkFiniteWork()
     }
 
-    // A deduction's reason, recorded for `explain` to build from `payload` if analysis reads it.
-    private fun reasonFor(state: PropagationState, payload: IntArray): IntArray? = when {
-        state.currentLevel == 0 -> null
-
-        state.undoLogging -> state.lazyReason(if (reasonPrefix < 0) payload else intArrayOf(reasonPrefix) + payload)
-
-        else -> now(state).apply { explainPayload(payload) }.literals()
-    }
-
-    private fun View.explainPayload(payload: IntArray) {
-        when (payload[0]) {
-            TIME_TABLE -> timeTableReason(payload[1], lower = payload[2] == 1, unpack(payload, 3))
-            EDGE -> edgeReason(reversed = payload[1] == 1, cand = payload[2], tau = unpack(payload, 3))
-            EXCLUSION -> excludedBy(cand = payload[1], tau = unpack(payload, 3))
-            else -> guardExcludedBy(member = payload[1], tau = unpack(payload, 3))
-        }
-    }
-
-    private fun minDuration(state: PropagationState, i: Int): Long =
-        if (durationVars.isEmpty()) durations[i] else state.intDomains[durationVars[i]].min
+    override fun recorded(payload: IntArray): IntArray =
+        if (reasonPrefix < 0) payload else intArrayOf(reasonPrefix) + payload
 
     private fun isUnknown(state: PropagationState, i: Int): Boolean =
         !OptionalPresence.isDefinitelyPresent(presents, i, state) &&
@@ -304,16 +266,7 @@ internal class DisjunctivePropagator(
         return null
     }
 
-    private fun fail(state: PropagationState, build: View.() -> Unit): Boolean {
-        state.propagatorFailures[this] = now(state).apply(build).literals()
-        return false
-    }
-
-    // Tightening `task`'s start failed against its other bound or a hole: the deduction's reason plus its own domain.
-    private fun failWith(state: PropagationState, task: Int, build: View.() -> Unit): Boolean = fail(state) {
-        build()
-        ownDomain(task)
-    }
+    private fun fail(state: PropagationState, build: View.() -> Unit): Boolean = fail(now(state).apply(build))
 
     // Fails where the compulsory parts overlap, then shaves each start endpoint whose placement would
     // overlap the profile.
@@ -346,56 +299,8 @@ internal class DisjunctivePropagator(
         return profile
     }
 
-    // Shave task `i`'s start endpoints that would add a unit overlap with the mandatory profile.
-    @Suppress("ReturnCount")
-    private fun shaveAgainstProfile(state: PropagationState, profile: MandatoryProfile, i: Int, d: Long): Boolean {
-        val v = starts[i]
-        val dom = state.intDomains[v]
-        if (dom.min == dom.max) return true
-        val oldMin = dom.min
-        val oldMax = dom.max
-        val lstI = oldMax
-        val ectI = saturatedAdd(oldMin, d)
-        val ownsMandatory = lstI < ectI
-        val foundMin = profile.earliestFeasibleStart(
-            oldMin,
-            oldMax,
-            d,
-            r = 1L,
-            cap = 1L,
-            ownsMandatory,
-            lstI,
-            ectI,
-        ) { checkSubsetWork(state) }
-        val newMin = profile.shavedBound
-        if (!foundMin) return failWith(state, i) { timeTableConflictReason(i) }
-        if (newMin != oldMin) {
-            val ant = reasonFor(state, packed(TIME_TABLE, i, 1, newMin))
-            if (!state.tightenIntMin(v, newMin, ant)) return failWith(state, i) { timeTableReason(i, true, newMin) }
-        }
-        val curDom = state.intDomains[v]
-        val curMin = curDom.min
-        val curMax = curDom.max
-        val foundMax = profile.latestFeasibleStart(
-            curMax,
-            curMin,
-            d,
-            r = 1L,
-            cap = 1L,
-            ownsMandatory,
-            lstI,
-            ectI,
-        ) { checkSubsetWork(state) }
-        val newMax = profile.shavedBound
-        if (!foundMax) return failWith(state, i) { timeTableConflictReason(i) }
-        if (newMax != curMax) {
-            val ant = reasonFor(state, packed(TIME_TABLE, i, 0, newMax))
-            if (!state.tightenIntMax(v, newMax, ant)) {
-                return failWith(state, i) { timeTableReason(i, false, newMax) }
-            }
-        }
-        return true
-    }
+    private fun shaveAgainstProfile(state: PropagationState, profile: MandatoryProfile, i: Int, d: Long): Boolean =
+        shaveStart(state, profile, i, d, r = 1L, cap = 1L) { checkSubsetWork(state) }
 
     // If `est_i + dur_i > lst_j`, task i must come after j: `start_i.min ≥ est_j + dur_j`.
     private fun detectablePrecedences(state: PropagationState, effDur: LongArray): Boolean {
@@ -432,13 +337,14 @@ internal class DisjunctivePropagator(
             } else {
                 now(state).apply {
                     precedes(by, i)
-                    startGe(by, newMinI - dur(by))
+                    startGe(by, newMinI - durMin(by))
                 }.literals()
             }
             if (newMinI > di.max || !state.tightenIntMin(vi, newMinI, reason)) {
-                return failWith(state, i) {
+                return fail(state) {
                     precedes(by, i)
-                    startGe(by, newMinI - dur(by))
+                    startGe(by, newMinI - durMin(by))
+                    domainOf(vi)
                 }
             }
         }
@@ -549,48 +455,30 @@ internal class DisjunctivePropagator(
             val envWith = tree.envOfTheta()
             tree.deactivate(cand)
             if (envWith <= tau) continue
-            val bound = envTheta
-            val task = sweep.taskIds[cand]
-            val v = starts[task]
-            val payload = packed(EDGE, if (reversed) 1 else 0, task, tau)
-            if (!reversed) {
-                if (bound > state.intDomains[v].min &&
-                    !state.tightenIntMin(v, bound, reasonFor(state, payload))
-                ) {
-                    return failWith(state, task) { edgeReason(false, task, tau) }
-                }
+            val v = starts[sweep.taskIds[cand]]
+            val tightened = if (!reversed) {
+                tightenMin(state, v, envTheta) { packed(EDGE, 0, sweep.taskIds[cand], tau) }
             } else {
-                val newMax = -bound - sweep.durs[cand]
-                if (newMax < state.intDomains[v].max &&
-                    !state.tightenIntMax(v, newMax, reasonFor(state, payload))
-                ) {
-                    return failWith(state, task) { edgeReason(true, task, tau) }
-                }
+                tightenMax(state, v, -envTheta - sweep.durs[cand]) { packed(EDGE, 1, sweep.taskIds[cand], tau) }
             }
+            if (!tightened) return false
         }
         return true
     }
 
-    // The tasks' bounds, durations and presence as of `atTrail`, with the literals a reason collects.
-    private inner class View(val state: PropagationState, val atTrail: Int, val atLevel: Int) : ReasonLiterals() {
-        fun est(i: Int): Long = state.domainAt(starts[i], atTrail).min
-        fun lst(i: Int): Long = state.domainAt(starts[i], atTrail).max
-        fun dur(i: Int): Long =
-            if (durationVars.isEmpty()) durations[i] else state.domainAt(durationVars[i], atTrail).min
-
-        fun present(i: Int): Boolean = OptionalPresence.wasPresent(presents, i, state, atTrail)
-
-        fun startGe(i: Int, need: Long) = add(state.boundLiteral(starts[i], true, need, atTrail, atLevel))
-        fun startLe(i: Int, need: Long) = add(state.boundLiteral(starts[i], false, need, atTrail, atLevel))
-
-        // Task `i` runs, for at least its duration.
-        fun task(i: Int) {
-            lastsAtLeast(i)
-            if (presents.isNotEmpty()) add(Lit.negate(presents[i]))
+    private inner class View(state: PropagationState, atTrail: Int, atLevel: Int) : TaskView(state, atTrail, atLevel) {
+        override fun explainPayload(payload: IntArray) {
+            when (payload[0]) {
+                TIME_TABLE -> shaveReason(payload[1], lower = payload[2] == 1, unpack(payload, 3))
+                EDGE -> edgeReason(reversed = payload[1] == 1, cand = payload[2], tau = unpack(payload, 3))
+                EXCLUSION -> excludedBy(cand = payload[1], tau = unpack(payload, 3))
+                else -> guardExcludedBy(member = payload[1], tau = unpack(payload, 3))
+            }
         }
 
-        private fun lastsAtLeast(i: Int) {
-            if (durationVars.isNotEmpty()) add(state.boundLiteral(durationVars[i], true, dur(i), atTrail, atLevel))
+        override fun task(i: Int) {
+            durGe(i, durMin(i))
+            runs(i)
         }
 
         // `before` precedes `after`: `after` cannot end before `before`'s latest start.
@@ -598,99 +486,38 @@ internal class DisjunctivePropagator(
             task(before)
             task(after)
             startLe(before, lst(before))
-            startGe(after, startReaching(lst(before), dur(after)))
-        }
-
-        fun ownDomain(i: Int) {
-            startGe(i, est(i))
-            startLe(i, lst(i))
-        }
-
-        // Task `k`'s compulsory part covers `t`, as far as it must.
-        private fun covers(k: Int, t: Long) {
-            task(k)
-            startLe(k, t)
-            startGe(k, startReaching(t, dur(k)))
+            startGe(after, startReaching(lst(before), durMin(after)))
         }
 
         fun overloadAt(t: Long) {
-            for (k in 0 until n) {
-                if (!present(k) || dur(k) <= 0L) continue
-                if (lst(k) <= t && t <= lastTime(est(k), dur(k))) covers(k, t)
-            }
+            for (k in 0 until n) if (coversPoint(k, t)) covers(k, t)
         }
 
-        // Task `i`'s start moved to `bound` (`lower`) because every start it skipped overlaps another task's
-        // compulsory part: cite those parts that meet the skipped placements, and `i`'s own bound on that side.
-        fun timeTableReason(i: Int, lower: Boolean, bound: Long) {
+        private fun shaveReason(i: Int, lower: Boolean, bound: Long) {
             task(i)
-            val d = dur(i)
-            val lo: Long
-            val hi: Long
-            if (lower) {
-                startGe(i, est(i))
-                lo = est(i)
-                hi = lastTime(bound - 1, d)
-            } else {
-                startLe(i, lst(i))
-                lo = bound + 1
-                hi = lastTime(lst(i), d)
-            }
-            for (k in 0 until n) {
-                if (k == i || !present(k) || dur(k) <= 0L) continue
-                val partLo = lst(k)
-                val partHi = lastTime(est(k), dur(k))
-                if (partLo > partHi || partHi < lo || partLo > hi) continue
-                task(k)
-                startLe(k, partLo)
-                startGe(k, startReaching(partHi, dur(k)))
-            }
+            skippedStarts(i, lower, bound)
         }
 
-        // Every start in `i`'s window overlaps another task's compulsory part (`failWith` adds `i`'s bounds).
-        fun timeTableConflictReason(i: Int) {
+        override fun shaveConflictReason(i: Int) {
             task(i)
-            val lo = est(i)
-            val hi = lastTime(lst(i), dur(i))
-            for (k in 0 until n) {
-                if (k == i || !present(k) || dur(k) <= 0L) continue
-                val partLo = lst(k)
-                val partHi = lastTime(est(k), dur(k))
-                if (partLo > partHi || partHi < lo || partLo > hi) continue
-                task(k)
-                startLe(k, partLo)
-                startGe(k, startReaching(partHi, dur(k)))
-            }
+            compulsoryParts(i, est(i), lastTime(lst(i), durMin(i)))
+            domainOf(starts[i])
         }
-
-        // Each task's start-to-end window in edge-finding coordinates: as is, or mirrored for the latest-start pass.
-        private fun eft(i: Int, reversed: Boolean): Long = if (!reversed) est(i) else -(lst(i) + dur(i))
-        private fun lct(i: Int, reversed: Boolean): Long = if (!reversed) lst(i) + dur(i) else -est(i)
 
         // Task `i` starts at or after `e` in edge-finding coordinates.
         private fun estAtLeast(i: Int, e: Long, reversed: Boolean) {
             task(i)
-            if (!reversed) startGe(i, e) else startLe(i, -e - dur(i))
+            windowStartsFrom(i, e, reversed)
         }
 
         // Task `i` completes by `tau` in edge-finding coordinates.
         private fun lctAtMost(i: Int, tau: Long, reversed: Boolean) {
             task(i)
-            if (!reversed) startLe(i, tau - dur(i)) else startGe(i, -tau)
+            if (!reversed) startLe(i, tau - durMin(i)) else startGe(i, -tau)
         }
 
-        // The tasks of `set` from the earliest-completion threshold that maximizes their earliest completion.
         private fun ectSubset(set: IntArray, reversed: Boolean): Pair<Long, IntArray> =
-            maxEnvelopeSubset(set, cap = 1L, est = { eft(it, reversed) }, energy = { dur(it) })
-
-        private fun theta(reversed: Boolean, tau: Long, except: Int): IntArray {
-            val out = IntArrayList()
-            for (k in 0 until n) {
-                if (k == except || !present(k) || dur(k) <= 0L) continue
-                if (lct(k, reversed) <= tau) out.add(k)
-            }
-            return out.toIntArray()
-        }
+            envelopeSubset(set, cap = 1L, reversed)
 
         // The tasks completing by `tau` cannot all fit after their own earliest start: an overload.
         fun overloadedBy(reversed: Boolean, tau: Long) {
@@ -722,9 +549,9 @@ internal class DisjunctivePropagator(
         fun excludedBy(cand: Int, tau: Long) {
             val (e, overload) = ectSubset(theta(reversed = false, tau, except = cand) + cand, reversed = false)
             for (x in overload) {
-                if (x == cand) lastsAtLeast(x) else task(x)
+                if (x == cand) durGe(x, durMin(x)) else task(x)
                 startGe(x, e)
-                startLe(x, tau - dur(x))
+                startLe(x, tau - durMin(x))
             }
         }
 
@@ -735,20 +562,19 @@ internal class DisjunctivePropagator(
             val guard = presents[member]
             val members = IntArrayList()
             for (k in 0 until n) {
-                if (presents[k] == guard && dur(k) > 0L && lct(k, reversed = false) <= tau) members.add(k)
+                if (presents[k] == guard && durMin(k) > 0L && windowEnd(k, reversed = false) <= tau) members.add(k)
             }
             val present = theta(reversed = false, tau, except = -1)
             val (e, overload) = ectSubset(present + members.toIntArray(), reversed = false)
             for (x in overload) {
-                if (presents[x] == guard) lastsAtLeast(x) else task(x)
+                if (presents[x] == guard) durGe(x, durMin(x)) else task(x)
                 startGe(x, e)
-                startLe(x, tau - dur(x))
+                startLe(x, tau - durMin(x))
             }
         }
     }
 
     private companion object {
-        const val TIME_TABLE = 0
         const val EDGE = 1
         const val EXCLUSION = 2
         const val GUARD = 3
