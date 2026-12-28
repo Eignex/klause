@@ -299,7 +299,7 @@ internal class PoolClauseExchange(
         }
     }
 
-    override fun onRestart(session: PropagationSession) = metered {
+    override fun onRestart(session: PropagationSession) = meter.metered(SharingChannel.Clauses) {
         retainSession(session)
         val drained = pool.drainSince(cursor)
         var imported = 0
@@ -352,7 +352,7 @@ internal class PoolClauseExchange(
         onRestart(session)
     }
 
-    override fun onSearchPause(session: PropagationSession) = metered {
+    override fun onSearchPause(session: PropagationSession) = meter.metered(SharingChannel.Clauses) {
         retainSession(session)
         if (!session.cancelRequested) {
             // Pause has no root-fixpoint settlement path, so keep it export-and-credit-only at every level.
@@ -361,15 +361,9 @@ internal class PoolClauseExchange(
         }
     }
 
-    override fun onSearchEnd(session: PropagationSession) = metered {
-        retainSession(session)
-        if (!session.cancelRequested) {
-            countUses(session)
-            export(session, retiring = false)
-        }
-    }
+    override fun onSearchEnd(session: PropagationSession) = onSearchPause(session)
 
-    override fun onSearchClose(session: PropagationSession) = metered {
+    override fun onSearchClose(session: PropagationSession) = meter.metered(SharingChannel.Clauses) {
         if (sessionIdentity != null && sessionIdentity !== session.sharingIdentity) return@metered
         if (!session.cancelRequested) {
             countUses(session)
@@ -395,7 +389,7 @@ internal class PoolClauseExchange(
     // Bypasses the LBD/length filter.
     override fun publishGlobal(clause: SharedClause) {
         if (!shareGlobalNogoods || !withinExportBoolVars(clause)) return
-        metered {
+        meter.metered(SharingChannel.Clauses) {
             if (seen.add(clause.key)) {
                 val published = pool.publish(listOf(clause), origin, isGlobal = true)
                 meter?.exported(SharingChannel.Clauses, published)
@@ -459,9 +453,4 @@ internal class PoolClauseExchange(
 
     private fun withinExportBoolVars(clause: SharedClause): Boolean =
         clause.boolLits.all { Lit.variable(it) < maxExportBoolVars }
-
-    private inline fun metered(crossinline block: () -> Unit) {
-        val m = meter
-        if (m == null) block() else m.timed(SharingChannel.Clauses) { block() }
-    }
 }
