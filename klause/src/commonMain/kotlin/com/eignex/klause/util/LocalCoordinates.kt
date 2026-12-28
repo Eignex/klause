@@ -1,4 +1,4 @@
-package com.eignex.klause.theory.qfnia
+package com.eignex.klause.util
 
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
@@ -15,6 +15,11 @@ internal class LocalCoordinates {
         coordinates.add(coordinate)
         ids.put(coordinate, id)
         return id
+    }
+
+    fun clear() {
+        ids.clear()
+        coordinates.clear()
     }
 
     fun all(sources: List<Int>): IntArray = IntArray(sources.size) { local(sources[it]) }

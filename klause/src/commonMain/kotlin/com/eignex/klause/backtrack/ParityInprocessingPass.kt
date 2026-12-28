@@ -8,6 +8,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.OWN_ORIGIN
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.stats.SearchStatsSink
+import com.eignex.klause.util.LocalCoordinates
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.MutableIntIntMap
@@ -546,22 +547,14 @@ internal class ParityInprocessingPass(
     }
 
     private fun partitionComponents(rows: ExtractedRows, budget: InprocessingBudget): List<ParityComponent>? {
-        val varToLocal = MutableIntIntMap(rows.count * 2)
-        val activeVars = IntArrayList()
-        fun intern(v: Int): Int {
-            val existing = varToLocal.getOrDefault(v, -1)
-            if (existing >= 0) return existing
-            val id = activeVars.size
-            activeVars.add(v)
-            varToLocal.put(v, id)
-            return id
-        }
+        val locals = LocalCoordinates()
+        val activeVars = locals.coordinates
         val rowLocals = IntArray(rows.vars.size)
         for (r in 0 until rows.count) {
             val start = rows.offsets[r]
             val end = rows.offsets[r + 1]
             if (!budget.visit(end - start + 1)) return null
-            for (i in start until end) rowLocals[i] = intern(rows.vars[i])
+            for (i in start until end) rowLocals[i] = locals.local(rows.vars[i])
         }
         val n = activeVars.size
         val sets = IntDisjointSet(n)
