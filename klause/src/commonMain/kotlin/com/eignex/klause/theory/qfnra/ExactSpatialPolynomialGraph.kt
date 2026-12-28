@@ -3,9 +3,11 @@ package com.eignex.klause.theory.qfnra
 import com.eignex.klause.arithmetic.ArithmeticResourceLimit
 import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.polynomial.Monomial
+import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
+import com.eignex.klause.arithmetic.polynomial.PolynomialTerm
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
 import com.eignex.klause.bnb.BnbColumnKind
@@ -29,7 +31,141 @@ import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.abs
+import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.div
+import com.eignex.util.numbers.gcd
+import com.eignex.util.numbers.isZero
+import com.eignex.util.numbers.magnitudeBitLength
+import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.remainderOf
+import com.eignex.util.numbers.signum
+import com.eignex.util.numbers.times
+import com.eignex.util.numbers.unaryMinus
+
+internal sealed interface PureIntegerAtomTightening {
+    data object Unchanged : PureIntegerAtomTightening
+    data object Tautology : PureIntegerAtomTightening
+    data object Infeasible : PureIntegerAtomTightening
+    class Tightened(val atom: PolynomialAtom) : PureIntegerAtomTightening
+}
+
+// Tightens a signed pure-integer polynomial atom over Z by clearing denominators, dividing out
+// coefficient content, and turning strict inequalities into exact non-strict ones.
+// Every tightened inequality is strictly stronger over R and equivalent over Z.
+@Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
+internal fun tightenPureIntegerAtom(
+    atom: PolynomialAtom,
+    integerColumns: Set<Int>,
+    arithmetic: PolynomialArithmetic,
+    maxBits: Int = MAX_EXACT_SPATIAL_LP_BITS,
+): PureIntegerAtomTightening {
+    if (integerColumns.isEmpty() || atom.relation == PolynomialRelation.NE) {
+        return PureIntegerAtomTightening.Unchanged
+    }
+    val polyVars = atom.polynomial.variables
+    for (v in polyVars) {
+        arithmetic.step()
+        if (v !in integerColumns) return PureIntegerAtomTightening.Unchanged
+    }
+    val terms = atom.polynomial.terms
+    var lcm = BIG_ONE
+    for (term in terms) {
+        arithmetic.step()
+        val den = term.coefficient.den
+        if (den != BIG_ONE) {
+            val g = lcm.gcd(den)
+            lcm = (lcm / g) * den
+            if (lcm.magnitudeBitLength() > maxBits) return PureIntegerAtomTightening.Unchanged
+        }
+    }
+    var constant = BIG_ZERO
+    val nonConst = ArrayList<Pair<Monomial, BigInt>>(terms.size)
+    for (term in terms) {
+        arithmetic.step()
+        val scale = if (lcm == term.coefficient.den) BIG_ONE else lcm / term.coefficient.den
+        val coeff = term.coefficient.num * scale
+        if (coeff.magnitudeBitLength() > maxBits) return PureIntegerAtomTightening.Unchanged
+        if (term.monomial == Monomial.ONE) {
+            constant = coeff
+        } else if (!coeff.isZero()) {
+            nonConst.add(term.monomial to coeff)
+        }
+    }
+    if (nonConst.isEmpty()) {
+        val holds = when (atom.relation) {
+            PolynomialRelation.EQ -> constant.isZero()
+            PolynomialRelation.GE -> constant.signum() >= 0
+            PolynomialRelation.GT -> constant.signum() > 0
+            PolynomialRelation.LE -> constant.signum() <= 0
+            PolynomialRelation.LT -> constant.signum() < 0
+            PolynomialRelation.NE -> true
+        }
+        return if (holds) PureIntegerAtomTightening.Tautology else PureIntegerAtomTightening.Infeasible
+    }
+    var content = BIG_ZERO
+    for ((_, coeff) in nonConst) {
+        arithmetic.step()
+        content = content.gcd(coeff.abs())
+    }
+    if (atom.relation == PolynomialRelation.EQ) {
+        if (content > BIG_ONE && !constant.remainderOf(content).isZero()) {
+            return PureIntegerAtomTightening.Infeasible
+        }
+        if (lcm == BIG_ONE && content == BIG_ONE) return PureIntegerAtomTightening.Unchanged
+        val reducedConst = if (content > BIG_ONE) constant / content else constant
+        val reducedTerms = ArrayList<PolynomialTerm>(nonConst.size + 1)
+        if (!reducedConst.isZero()) {
+            reducedTerms.add(PolynomialTerm(Monomial.ONE, BigFraction.of(reducedConst, BIG_ONE)))
+        }
+        for ((monomial, coeff) in nonConst) {
+            arithmetic.step()
+            val c = if (content > BIG_ONE) coeff / content else coeff
+            reducedTerms.add(PolynomialTerm(monomial, BigFraction.of(c, BIG_ONE)))
+        }
+        return PureIntegerAtomTightening.Tightened(PolynomialAtom(Polynomial.of(reducedTerms), PolynomialRelation.EQ))
+    }
+    // `constant + content * Q rel 0`: round the constant term inward over Z so `rel` becomes non-strict.
+    val nextRel: PolynomialRelation
+    val tightenedConst: BigInt
+    when (atom.relation) {
+        PolynomialRelation.GE -> {
+            nextRel = PolynomialRelation.GE
+            tightenedConst = BigFraction.of(constant, content).floorInteger()
+        }
+        PolynomialRelation.GT -> {
+            nextRel = PolynomialRelation.GE
+            tightenedConst = BigFraction.of(constant - BIG_ONE, content).floorInteger()
+        }
+        PolynomialRelation.LE -> {
+            nextRel = PolynomialRelation.LE
+            tightenedConst = BigFraction.of(constant, content).ceilInteger()
+        }
+        PolynomialRelation.LT -> {
+            nextRel = PolynomialRelation.LE
+            tightenedConst = BigFraction.of(constant + BIG_ONE, content).ceilInteger()
+        }
+        PolynomialRelation.EQ, PolynomialRelation.NE -> return PureIntegerAtomTightening.Unchanged
+    }
+    if (lcm == BIG_ONE && content == BIG_ONE && nextRel == atom.relation && tightenedConst == constant) {
+        return PureIntegerAtomTightening.Unchanged
+    }
+    val reducedTerms = ArrayList<PolynomialTerm>(nonConst.size + 1)
+    if (!tightenedConst.isZero()) {
+        reducedTerms.add(PolynomialTerm(Monomial.ONE, BigFraction.of(tightenedConst, BIG_ONE)))
+    }
+    for ((monomial, coeff) in nonConst) {
+        arithmetic.step()
+        val c = if (content > BIG_ONE) coeff / content else coeff
+        reducedTerms.add(PolynomialTerm(monomial, BigFraction.of(c, BIG_ONE)))
+    }
+    return PureIntegerAtomTightening.Tightened(PolynomialAtom(Polynomial.of(reducedTerms), nextRel))
+}
 
 internal sealed interface ExactPolynomialGraphBuild {
     data class Ready(
@@ -168,6 +304,9 @@ private fun buildExactPolynomialGraphChecked(
     val hiAtom = IntArray(variables) { -1 }
     val ops = ArrayList<SpatialOpNode>()
     val opVars = ArrayList<IntArray>()
+    val liftedInteger = ArrayList<Boolean>()
+    fun isIntegerColumn(col: Int): Boolean =
+        if (col < variables) col in integerColumns else liftedInteger[col - variables]
     var columnCount = variables
     val lifts = PolynomialEnvelopeColumns(variables, arithmetic) { left, right, monomial ->
         val resCol = columnCount++
@@ -179,15 +318,22 @@ private fun buildExactPolynomialGraphChecked(
         ops.add(op)
         val vars = IntArray(monomial.variableCount) { monomial.variableAt(it) }
         opVars.add(vars)
+        liftedInteger.add(isIntegerColumn(left) && isIntegerColumn(right))
         resCol
     }
     val rows = ArrayList<SpatialLinearRow>(atoms.size)
     val rowAtoms = IntArrayList(atoms.size)
     val graphAtomIndices = IntArrayList(atoms.size)
     for (atomIdx in atoms.indices) {
-        val atom = atoms[atomIdx]
+        val rawAtom = atoms[atomIdx]
         arithmetic.step()
-        if (atom.relation == PolynomialRelation.NE) continue
+        if (rawAtom.relation == PolynomialRelation.NE) continue
+        val atom = when (val tightened = tightenPureIntegerAtom(rawAtom, integerColumns, arithmetic)) {
+            PureIntegerAtomTightening.Infeasible -> return ExactPolynomialGraphBuild.Infeasible(intArrayOf(atomIdx))
+            PureIntegerAtomTightening.Tautology -> continue
+            PureIntegerAtomTightening.Unchanged -> rawAtom
+            is PureIntegerAtomTightening.Tightened -> tightened.atom
+        }
         val cols = IntArray(atom.polynomial.terms.size)
         val coeffs = ArrayList<BigFraction>(atom.polynomial.terms.size)
         var rhs = BigFraction.ZERO
@@ -300,7 +446,8 @@ private fun buildExactPolynomialGraphChecked(
         )
     }
     for (c in variables until columnCount) {
-        columns.add(SpatialColumnSpec("_p$c", BnbColumnKind.REAL, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY))
+        val kind = if (liftedInteger[c - variables]) BnbColumnKind.INTEGER else BnbColumnKind.REAL
+        columns.add(SpatialColumnSpec("_p$c", kind, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY))
     }
     val graph = SpatialExpressionGraph(columns, rows, ops, objective = null)
     val provenance = ExactPolynomialGraphProvenance(
@@ -336,6 +483,7 @@ private fun openRefuter(
     )
 
 // Returns a sound subset of input atom indices proving infeasibility, or null when not refuted.
+@Suppress("LongParameterList")
 internal fun checkExactPolynomialRegionInfeasibleCore(
     atoms: List<PolynomialAtom>,
     variables: Int,
@@ -343,8 +491,12 @@ internal fun checkExactPolynomialRegionInfeasibleCore(
     work: QfNraWork,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    integerColumns: Set<Int> = emptySet(),
+    requireProducts: Boolean = true,
 ): IntArray? {
-    val ready = when (val built = buildExactPolynomialGraph(atoms, variables, arithmetic)) {
+    val ready = when (val built = buildExactPolynomialGraph(
+        atoms, variables, arithmetic, integerColumns = integerColumns, requireProducts = requireProducts,
+    )) {
         is ExactPolynomialGraphBuild.Infeasible -> return built.coreAtoms ?: IntArray(atoms.size) { it }
         ExactPolynomialGraphBuild.Unsupported -> return null
         is ExactPolynomialGraphBuild.Ready -> built

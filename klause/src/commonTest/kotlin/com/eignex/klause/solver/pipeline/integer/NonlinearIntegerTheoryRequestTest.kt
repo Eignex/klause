@@ -314,7 +314,7 @@ class NonlinearIntegerTheoryRequestTest {
     fun `unresolved branches after node budget exhaustion should remain unknown`() {
         val sources = listOf(
             "(declare-const x Int) (declare-const y Int) " +
-                "(assert (and (>= x 1) (<= x 200) (>= y 1) (<= y 200) (= (* x x) (* 2 (* y y)))))" to 1L,
+                "(assert (and (>= x (- 9)) (<= x 9) (>= y (- 9)) (<= y 9) (= (+ (* x x) (* y y)) 149)))" to 1L,
             "(declare-const x Int) (declare-const y Int) " +
                 "(assert (and (>= x 1) (>= y 1) (= (* x x) (* 2 (* y y)))))" to 6L,
         )
@@ -385,7 +385,7 @@ class NonlinearIntegerTheoryRequestTest {
     fun `work exhaustion during node envelope tightening should return unknown cleanly`() {
         val source = integerModel(
             "(declare-const x Int) (declare-const y Int) " +
-                "(assert (and (>= x 1) (<= x 8) (>= y 1) (<= y 8) (= (* x x) (* 2 (* y y)))))",
+                "(assert (and (>= x 1) (<= x 5) (>= y 1) (<= y 5) (= (* x y) (+ (* 2 x) (* 2 y) 3))))",
         )
         for (limit in listOf(10L, 40L, 120L, 400L)) {
             val execution = OpenTheoryPipeline.execute(
@@ -420,7 +420,7 @@ class NonlinearIntegerTheoryRequestTest {
     fun `resumable branch and bound slices should pause and resume to refutation`() {
         val source = integerModel(
             "(declare-const x Int) (declare-const y Int) " +
-                "(assert (and (>= x 1) (<= x 8) (>= y 1) (<= y 8) (= (* x x) (* 2 (* y y)))))",
+                "(assert (and (>= x 1) (<= x 5) (>= y 1) (<= y 5) (= (* x y) (+ (* 2 x) (* 2 y) 3))))",
         )
         val search = branchAndBound(source, maxNodes = 64L)
 
@@ -463,6 +463,56 @@ class NonlinearIntegerTheoryRequestTest {
         assertEquals(parseBigInt("4"), y * y)
     }
 
+    @Test
+    fun `cheap nonlinear integer refutation should close node one without branching`() {
+        val cases = listOf(
+            "(declare-const x Int) (declare-const y Int) (declare-const z Int) (declare-const w Int) " +
+                "(assert (and (> x y) (> y z) (>= z (- x 1)) (= w (* x y))))",
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (and (>= x 1) (<= x 8) (>= y 1) (<= y 8) (= (* x x) (* 2 (* y y)))))",
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (and (>= x 2) (<= x 6) (= (* x y) 7)))",
+        )
+        for (smt in cases) {
+            val source = integerModel(smt)
+            val execution = OpenTheoryPipeline.execute(
+                source.pipelineRequest(),
+                NonlinearIntegerTheoryParams(maximumCandidates = 1L, nodeBudget = NodeBudget(1L)),
+                engine = FiniteEngine.BACKTRACK,
+            )
+
+            assertIs<OpenTheoryResult.Unsat>(execution.result, smt)
+        }
+    }
+
+    @Test
+    fun `cad work cutoff should refute unsat models through exact boolean and integer partition splits`() {
+        val unsatWithBool = integerModel(
+            "(declare-const b Bool) (declare-const x Int) (declare-const y Int) " +
+                "(assert (and (>= x 1) (<= x 5) (>= y 1) (<= y 5) " +
+                "(or (and b (= (* x y) (+ (* 2 x) (* 2 y) 3))) " +
+                "(and (not b) (= (* x y) (+ (* 2 x) (* 2 y) 3))))))",
+        )
+        branchAndBound(unsatWithBool, maxNodes = 64L, initialCadWorkBudget = 16L).use { bnb ->
+            assertIs<SolveResult.Unsat>(bnb.finishWithin(slices = 1_000))
+        }
+    }
+
+    @Test
+    fun `cad work cutoff should preserve sat witnesses across fallback partition splits`() {
+        val satUnbounded = integerModel(
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (and (= (* x y) 6) (= (+ x y) 5)))",
+        )
+        branchAndBound(satUnbounded, maxNodes = 64L, initialCadWorkBudget = 16L).use { bnb ->
+            val sat = assertIs<SolveResult.Sat>(bnb.finishWithin(slices = 1_000))
+            val x = sat.assignment.exactIntValue(0)
+            val y = sat.assignment.exactIntValue(1)
+            assertEquals(parseBigInt("6"), x * y)
+            assertEquals(parseBigInt("5"), x + y)
+        }
+    }
+
     private fun integerModel(script: String): NonlinearIntegerProblem =
         SmtLibPolynomial.parse(script).integerSource()
 
@@ -470,24 +520,29 @@ class NonlinearIntegerTheoryRequestTest {
         polynomial = PolynomialTheoryParams(strategy = PolynomialStrategyParams(assumptions = assumptions)),
     )
 
-    private fun branchAndBound(source: NonlinearIntegerProblem, maxNodes: Long, budget: NodeBudget? = null) =
-        NonlinearIntegerBnbSearch(
-            source = source,
-            pins = PolynomialCondition(),
-            polynomial = PolynomialTheoryParams(),
-            maxNodes = maxNodes,
-            external = ExecutionControl.Never,
-            nodeAllowance = budget?.allowance,
-            buildSample = { assignment, ints ->
-                Sample(
-                    assignment.bools,
-                    LongArray(ints.size) { ints[it].toLongExact() },
-                    doubleArrayOf(),
-                    exactInts = ints,
-                )
-            },
-            onProgress = { _, _, _ -> },
-        )
+    private fun branchAndBound(
+        source: NonlinearIntegerProblem,
+        maxNodes: Long,
+        budget: NodeBudget? = null,
+        initialCadWorkBudget: Long = NONLINEAR_NODE_CAD_INITIAL_WORK,
+    ) = NonlinearIntegerBnbSearch(
+        source = source,
+        pins = PolynomialCondition(),
+        polynomial = PolynomialTheoryParams(),
+        maxNodes = maxNodes,
+        external = ExecutionControl.Never,
+        nodeAllowance = budget?.allowance,
+        buildSample = { assignment, ints ->
+            Sample(
+                assignment.bools,
+                LongArray(ints.size) { ints[it].toLongExact() },
+                doubleArrayOf(),
+                exactInts = ints,
+            )
+        },
+        onProgress = { _, _, _ -> },
+        initialCadWorkBudget = initialCadWorkBudget,
+    )
 
     // Runs one-node slices until one of them returns a verdict.
     private fun NonlinearIntegerBnbSearch.finishWithin(slices: Int): SolveResult? {
