@@ -25,7 +25,7 @@ internal class MaxRegret(private val objective: LinearObjective, private val bas
     override fun configKey(): Any = listOf("MaxRegret", objective, base.configKey())
 
     override fun pick(session: PropagationSession, rng: Random): VarRef? = session.highestOpenVariable(
-        floor = 0L,
+        minScore = 1L,
         boolScore = { v ->
             val w = if (v < objective.boolWeightValues.size) objective.boolWeightValues[v] else 0L
             saturatedDistance(w, 0L)

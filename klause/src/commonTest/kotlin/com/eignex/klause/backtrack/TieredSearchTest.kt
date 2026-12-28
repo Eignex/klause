@@ -82,6 +82,16 @@ class TieredSearchTest {
     }
 
     @Test
+    fun `smallest domain tier should not fall through when every domain saturates valueCount`() {
+        val session = PropagationSession(intColumns(IntDomain(0, 5), IntDomain(Long.MIN_VALUE, Long.MAX_VALUE)))
+        val tier = SearchTier(IntArray(0), intArrayOf(1), TierVarSelect.SmallestDomain, IndomainMin)
+
+        val picked = TieredVariableSelector(listOf(tier), InputOrder).pick(session, rng)
+
+        assertEquals(VarRef.IntVar(1), picked)
+    }
+
+    @Test
     fun `tiered selector should restore a high-activity fallback variable to the heap after backtrack`() {
         val session = PropagationSession(Problem(5, 0, emptyArray(), emptyArray()))
         val tier = SearchTier(intArrayOf(0), IntArray(0), TierVarSelect.InputOrder, IndomainMin)
