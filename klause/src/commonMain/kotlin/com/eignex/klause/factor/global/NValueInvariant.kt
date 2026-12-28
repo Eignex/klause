@@ -3,7 +3,6 @@ package com.eignex.klause.factor.global
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.global.internals.countPresentOccurrences
 import com.eignex.klause.factor.violationChange
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.floorOrNull
@@ -11,7 +10,7 @@ import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.attemptMoves
-import com.eignex.klause.localsearch.forEachCandidate
+import com.eignex.klause.localsearch.firstCandidate
 import com.eignex.klause.localsearch.randomCandidate
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableLongIntMap
@@ -27,16 +26,25 @@ internal class NValueInvariant(
     private val eliminationMoves = NValueEliminationMoves(n, xs, mode, presents, exceptValues, presentNvInvFn)
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
-        val counts = MutableLongIntMap()
-        var distinct = 0
+        val s = NValueState(MutableLongIntMap(), 0)
         for (i in xs.indices) {
-            if (!presentNvInvFn(state, i)) continue
-            val value = state.assignment.intValue(xs[i])
-            val prev = counts.getOrDefault(value, 0)
-            counts.put(value, prev + 1)
-            if (prev == 0 && value !in exceptValues) distinct++
+            if (presentNvInvFn(state, i)) count(s, state.assignment.intValue(xs[i]), 1)
         }
-        state.refPayload[factorId] = NValueState(counts, distinct)
+        state.refPayload[factorId] = s
+    }
+
+    private fun count(s: NValueState, value: Long, delta: Int) {
+        val before = s.counts.getOrDefault(value, 0)
+        val after = before + delta
+        check(after >= 0) { "nvalue: absent occurrence without prior count" }
+        if (after == 0) s.counts.remove(value) else s.counts.put(value, after)
+        s.distinctCount += distinctChange(value, before, after)
+    }
+
+    private fun distinctChange(value: Long, before: Int, after: Int): Int = when {
+        (before > 0) == (after > 0) || value in exceptValues -> 0
+        after > 0 -> 1
+        else -> -1
     }
 
     override fun isViolated(state: LocalSearchState, factorId: Int): Boolean {
@@ -66,17 +74,8 @@ internal class NValueInvariant(
         val beforeDeg = nvDegree(s.distinctCount, nBefore)
         val occurrences = countPresentOccurrences(xs, intVar, state) { st, i -> presentNvInvFn(st, i) }
         if (occurrences > 0) {
-            val oldCount = s.counts.getOrDefault(oldValue, 0)
-            val after = oldCount - occurrences
-            if (after == 0) {
-                s.counts.remove(oldValue)
-                if (oldValue !in exceptValues) s.distinctCount--
-            } else {
-                s.counts.put(oldValue, after)
-            }
-            val newCount = s.counts.getOrDefault(cur, 0)
-            if (newCount == 0 && cur !in exceptValues) s.distinctCount++
-            s.counts.put(cur, newCount + occurrences)
+            count(s, oldValue, -occurrences)
+            count(s, cur, occurrences)
         }
         val afterDeg = nvDegree(s.distinctCount, state.assignment.intValue(n))
         return state.violationChange(before = beforeDeg, after = afterDeg)
@@ -97,10 +96,8 @@ internal class NValueInvariant(
             touched.addTo(value, if (wasP) -1 else 1)
         }
         touched.forEach { value, delta ->
-            val cntBefore = s.counts.getOrDefault(value, 0)
-            val cntAfter = cntBefore + delta
-            if (cntBefore == 0 && cntAfter > 0 && value !in exceptValues) distinct++
-            if (cntBefore > 0 && cntAfter == 0 && value !in exceptValues) distinct--
+            val present = s.counts.getOrDefault(value, 0)
+            distinct += distinctChange(value, present, present + delta)
         }
         return state.violationChange(before = before, after = nvDegree(distinct, nVal))
     }
@@ -112,22 +109,7 @@ internal class NValueInvariant(
         val beforeDeg = nvDegree(s.distinctCount, nVal)
         for (i in presents.indices) {
             if (Lit.variable(presents[i]) != boolVar) continue
-            val nowP = presentNvInvFn(state, i)
-            val value = state.assignment.intValue(xs[i])
-            if (nowP) {
-                val before = s.counts.getOrDefault(value, 0)
-                if (before == 0 && value !in exceptValues) s.distinctCount++
-                s.counts.put(value, before + 1)
-            } else {
-                if (!s.counts.containsKey(value)) error("nvalue: absent flip without prior count")
-                val after = s.counts.getOrDefault(value, 0) - 1
-                if (after == 0) {
-                    s.counts.remove(value)
-                    if (value !in exceptValues) s.distinctCount--
-                } else {
-                    s.counts.put(value, after)
-                }
-            }
+            count(s, state.assignment.intValue(xs[i]), if (presentNvInvFn(state, i)) 1 else -1)
         }
         val afterDeg = nvDegree(s.distinctCount, state.assignment.intValue(n))
         return state.violationChange(before = beforeDeg, after = afterDeg)
@@ -153,35 +135,34 @@ internal class NValueInvariant(
         }
         if (!needIncrease && !needDecrease) return
         if (needIncrease) {
-            for (i in xs.indices) {
-                if (!presentNvInvFn(state, i)) continue
-                val cur = state.assignment.intValue(xs[i])
-                if (cur !in exceptValues && s.counts.getOrDefault(cur, 0) <= 1) continue
-                val d = state.rootDomains[xs[i]]
-                var pick: Long? = null
-                d.forEachCandidate(state.rng, state.tuning.wideDomainDraws) {
-                    if (pick == null && it != cur && it !in exceptValues && s.counts.getOrDefault(it, 0) == 0) pick = it
-                }
-                val p = pick
-                if (p != null) sink.addChannelingIntSet(state, xs[i], p)
+            proposeFirst(state, sink, { it in exceptValues || s.counts.getOrDefault(it, 0) > 1 }) {
+                it !in exceptValues && s.counts.getOrDefault(it, 0) == 0
             }
         }
         if (needDecrease) {
-            for (i in xs.indices) {
-                if (!presentNvInvFn(state, i)) continue
-                val cur = state.assignment.intValue(xs[i])
-                if (cur in exceptValues || s.counts.getOrDefault(cur, 0) > 1) continue
-                val d = state.rootDomains[xs[i]]
-                var pick: Long? = null
-                d.forEachCandidate(state.rng, state.tuning.wideDomainDraws) {
-                    if (pick == null && it != cur && (it in exceptValues || s.counts.getOrDefault(it, 0) > 0)) pick = it
-                }
-                val p = pick
-                if (p != null) sink.addChannelingIntSet(state, xs[i], p)
+            proposeFirst(state, sink, { it !in exceptValues && s.counts.getOrDefault(it, 0) <= 1 }) {
+                it in exceptValues || s.counts.getOrDefault(it, 0) > 0
             }
             if (state.violated.size == 1) {
                 eliminationMoves.propose(state, factorId, s.distinctCount, sink, allowRepairChain = false)
             }
+        }
+    }
+
+    // Offers each input whose value `leaves` admits the first other value `enters` admits.
+    private inline fun proposeFirst(
+        state: LocalSearchState,
+        sink: MoveSink,
+        leaves: (Long) -> Boolean,
+        enters: (Long) -> Boolean,
+    ) {
+        for (i in xs.indices) {
+            if (!presentNvInvFn(state, i)) continue
+            val cur = state.assignment.intValue(xs[i])
+            if (!leaves(cur)) continue
+            val pick = state.rootDomains[xs[i]]
+                .firstCandidate(state.rng, state.tuning.wideDomainDraws) { it != cur && enters(it) }
+            if (pick != null) sink.addChannelingIntSet(state, xs[i], pick)
         }
     }
 
@@ -211,28 +192,27 @@ internal class NValueInvariant(
             if (state.assumptions.isFrozenInt(xs[i])) continue
             state.assignment.setInt(xs[i], state.rootDomains[xs[i]].min)
         }
-        val seen = LongHashSet()
-        for (i in xs.indices) {
-            val value = state.assignment.intValue(xs[i])
-            if (presentNvInvFn(state, i) && value !in exceptValues) seen.add(value)
-        }
-        val distinct = seen.size
+        val distinct = distinctValues(state)
         val nDom = state.rootDomains[n]
         val target = when (mode) {
             NValue.Mode.Eq -> distinct.toLong()
-            NValue.Mode.AtLeast -> largestInDomainAtMost(nDom, distinct) ?: return false
-            NValue.Mode.AtMost -> smallestInDomainAtLeast(nDom, distinct) ?: return false
+            NValue.Mode.AtLeast -> nDom.floorOrNull(distinct.toLong()) ?: return false
+            NValue.Mode.AtMost -> nDom.ceilingOrNull(distinct.toLong()) ?: return false
         }
         if (state.assumptions.isFrozenInt(n)) return nvDegree(distinct, state.assignment.intValue(n)) == 0L
         if (target !in nDom) return false
         state.assignment.setInt(n, target)
         if (xs.none { it == n }) return true
-        val updated = LongHashSet()
+        return nvDegree(distinctValues(state), target) == 0L
+    }
+
+    private fun distinctValues(state: LocalSearchState): Int {
+        val seen = LongHashSet()
         for (i in xs.indices) {
             val value = state.assignment.intValue(xs[i])
-            if (presentNvInvFn(state, i) && value !in exceptValues) updated.add(value)
+            if (presentNvInvFn(state, i) && value !in exceptValues) seen.add(value)
         }
-        return nvDegree(updated.size, target) == 0L
+        return seen.size
     }
 
     fun nvDegree(distinct: Int, nVal: Long): Long = nValueDistance(mode, distinct.toLong(), nVal)
@@ -246,17 +226,11 @@ internal class NValueInvariant(
         if (occurrences == 0) return s.distinctCount
         val old = state.assignment.intValue(intVar)
         if (old == newValue) return s.distinctCount
-        var distinct = s.distinctCount
         val oldCount = s.counts.getOrDefault(old, 0)
-        if (oldCount - occurrences == 0 && old !in exceptValues) distinct--
         val newCount = s.counts.getOrDefault(newValue, 0)
-        if (newCount == 0 && newValue !in exceptValues) distinct++
-        return distinct
+        return s.distinctCount + distinctChange(old, oldCount, oldCount - occurrences) +
+            distinctChange(newValue, newCount, newCount + occurrences)
     }
-
-    private fun largestInDomainAtMost(d: IntDomain, bound: Int): Long? = d.floorOrNull(bound.toLong())
-
-    private fun smallestInDomainAtLeast(d: IntDomain, bound: Int): Long? = d.ceilingOrNull(bound.toLong())
 }
 
 internal class NValueState(val counts: MutableLongIntMap, var distinctCount: Int)
