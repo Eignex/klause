@@ -16,19 +16,27 @@ internal class TableLsState(val dist: IntArray, arity: Int) {
     val minDist: Int get() = minimum
 
     init {
-        for (row in dist.indices.reversed()) insert(row)
+        for (row in dist.indices.reversed()) {
+            link(row, dist[row])
+            minimum = minOf(minimum, dist[row])
+        }
     }
 
     fun setDistance(row: Int, distance: Int) {
         val old = dist[row]
         if (old == distance) return
-        val before = previous[row]
         val after = next[row]
-        if (before < 0) heads[old] = after else next[before] = after
-        if (after >= 0) previous[after] = before
+        if (heads[old] == row) {
+            heads[old] = after
+        } else {
+            val before = previous[row]
+            next[before] = after
+            if (after >= 0) previous[after] = before
+        }
         counts[old]--
         dist[row] = distance
-        insert(row)
+        link(row, distance)
+        minimum = minOf(minimum, distance)
         // The moved row bounds the gap when it leaves the last occupied minimum.
         while (counts[minimum] == 0) minimum++
     }
@@ -39,19 +47,19 @@ internal class TableLsState(val dist: IntArray, arity: Int) {
         if (rebuild) {
             heads.fill(-1)
             counts.fill(0)
-            minimum = heads.lastIndex
         }
         var best = heads.lastIndex
         for (row in dist.indices) {
             val d = distance(row)
             if (rebuild) {
                 dist[row] = d
-                insert(row)
+                link(row, d)
             } else if (commit) {
                 setDistance(row, d)
             }
             if (d < best) best = d
         }
+        if (rebuild) minimum = best
         return best
     }
 
@@ -107,14 +115,12 @@ internal class TableLsState(val dist: IntArray, arity: Int) {
         return result
     }
 
-    private fun insert(row: Int) {
-        val distance = dist[row]
+    // Only non-head rows need a predecessor. Prepending sets it on the displaced head.
+    private fun link(row: Int, distance: Int) {
         val head = heads[distance]
-        previous[row] = -1
         next[row] = head
         if (head >= 0) previous[head] = row
         heads[distance] = row
         counts[distance]++
-        minimum = minOf(minimum, distance)
     }
 }
