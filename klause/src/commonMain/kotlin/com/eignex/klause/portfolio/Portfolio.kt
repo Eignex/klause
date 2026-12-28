@@ -43,6 +43,7 @@ import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.orFailureOf
 import com.eignex.klause.util.suppressSafely
 import com.eignex.klause.util.withStopFlag
 import com.eignex.klause.util.workScheduled
@@ -346,7 +347,7 @@ class Portfolio(
                     closeResources(failure)
                     throw failure
                 }
-                return if (run.isFinished || run.token() || global() || run.workLimitReached) finish() else null
+                return if (run.stoppedBy(global)) finish() else null
             }
 
             override fun finish(): SolveResult {
@@ -361,12 +362,7 @@ class Portfolio(
                             verdicts.filterIsInstance<SolveResult.Unknown>().map { it.reason },
                         ), folded)
                     } else {
-                        SolveResult.Unknown(when {
-                            cancellation.deadline()?.hasPassedNow() == true ||
-                                run.token.deadline()?.hasPassedNow() == true -> TerminationReason.Timeout
-                            run.workLimitReached || nodeBudget?.exhausted() == true -> TerminationReason.BudgetExhausted
-                            else -> TerminationReason.Cancelled
-                        }, folded)
+                        SolveResult.Unknown(run.stopReason(), folded)
                     }
                 }
                 return qualify(result).also { terminal = it }
@@ -374,21 +370,11 @@ class Portfolio(
 
             override fun close() = closeResources(null)
 
-            @Suppress("TooGenericExceptionCaught")
             private fun closeResources(primaryFailure: Throwable?) {
                 if (closed) return
                 closed = true
-                var failure = primaryFailure
-                try {
-                    run.close(failure)
-                } catch (caught: Throwable) {
-                    if (failure == null) failure = caught else failure.suppressSafely(caught)
-                }
-                try {
-                    proofTasks?.close()
-                } catch (caught: Throwable) {
-                    if (failure == null) failure = caught else failure.suppressSafely(caught)
-                }
+                val failure = primaryFailure.orFailureOf { run.close(primaryFailure) }
+                    .orFailureOf { proofTasks?.close() }
                 endSharedBnbInvocation(bnbTokens)
                 lastBooleanProof = proofStats(proofTasks, lastBooleanProof.decline)
                 finalStats = foldSolveStats(run, proofTasks)
@@ -896,7 +882,7 @@ class Portfolio(
                     finalStats = run.folded()
                     throw failure
                 }
-                return if (run.isFinished || run.token() || global() || run.workLimitReached) finish() else null
+                return if (run.stoppedBy(global)) finish() else null
             }
 
             override fun finish(): MinimizeResult {
@@ -910,10 +896,7 @@ class Portfolio(
                 val stopped = when {
                     solutionsRejected -> TerminationReason.SolutionsRejected
                     run.allRetired -> PortfolioReduction.unsettledReason(stopReasons)
-                    cancellation.deadline()?.hasPassedNow() == true ||
-                        run.token.deadline()?.hasPassedNow() == true -> TerminationReason.Timeout
-                    run.workLimitReached || nodeBudget?.exhausted() == true -> TerminationReason.BudgetExhausted
-                    else -> TerminationReason.Cancelled
+                    else -> run.stopReason()
                 }
                 val reason = PortfolioReduction.standingReason(stopped, standing != null)
                 val shared = sharedObjectiveBound?.current() ?: Double.NEGATIVE_INFINITY
@@ -1076,7 +1059,7 @@ class Portfolio(
     // is idle.
     @Suppress("TooGenericExceptionCaught")
     private inner class Schedule<H : ResumableHandle>(
-        cancellation: ExecutionControl,
+        private val cancellation: ExecutionControl,
         val handles: Array<H?>,
         reserveByNodeBudget: Boolean = false,
     ) {
@@ -1245,6 +1228,16 @@ class Portfolio(
             private set
         val isFinished: Boolean get() = stopped.load()
 
+        fun stoppedBy(global: ExecutionControl): Boolean = isFinished || token() || global() || workLimitReached
+
+        // Why a run with arms still open ended without a verdict.
+        fun stopReason(): TerminationReason = when {
+            cancellation.deadline()?.hasPassedNow() == true || token.deadline()?.hasPassedNow() == true ->
+                TerminationReason.Timeout
+            workLimitReached || nodeBudget?.exhausted() == true -> TerminationReason.BudgetExhausted
+            else -> TerminationReason.Cancelled
+        }
+
         // Every lane stops at its next poll and claims nothing more.
         fun finish() = stopped.store(true)
 
@@ -1301,25 +1294,18 @@ class Portfolio(
         fun close(primaryFailure: Throwable? = null) {
             if (closedRun) return
             closedRun = true
-            var failure = primaryFailure
             // The lanes have joined. Open handles hold the immutable indexes they still need.
             for (worker in workers) {
                 worker.nativeProjection?.releaseNativeWatchSeed()
                 worker.sharedPropagationIndexes?.release()
             }
-            try {
-                closeAll(failure)
-            } catch (caught: Throwable) {
-                val primary = failure
-                if (primary == null) failure = caught else primary.suppressSafely(caught)
-            }
-            for (i in workers.indices) {
-                val worker = workers[i]
+            var failure = primaryFailure.orFailureOf { closeAll(primaryFailure) }
+            for (worker in workers) {
                 worker.onSharingImport = null
                 worker.onLifecycle = null
             }
             if (startedRun) {
-                try {
+                failure = failure.orFailureOf {
                     val finished = PortfolioEvent.Finished(when {
                         failure != null -> "failure"
                         stopped.load() && remaining > 0 -> "completed"
@@ -1329,9 +1315,6 @@ class Portfolio(
                     }, locked { scheduler.chargedWork })
                     diagnostics?.onEvent?.invoke(finished)
                     onProgress?.invoke(finished)
-                } catch (reporting: Throwable) {
-                    val primary = failure
-                    if (primary == null) failure = reporting else primary.suppressSafely(reporting)
                 }
             }
             if (primaryFailure == null && failure != null) throw failure
@@ -1421,7 +1404,7 @@ class Portfolio(
                 if (cumulative) {
                     liveStats[arm] = stats
                 } else {
-                    completedStats[arm] = (completedStats[arm] ?: SolveStats.EMPTY).mergedWith(stats)
+                    complete(arm, stats)
                 }
             }
             snapshots[arm] = snapshot(claim, failed)
@@ -1493,6 +1476,10 @@ class Portfolio(
             dispose(arm, handle)
         }
 
+        private fun complete(arm: Int, stats: SolveStats) {
+            completedStats[arm] = (completedStats[arm] ?: SolveStats.EMPTY).mergedWith(stats)
+        }
+
         private fun dispose(arm: Int, handle: H) {
             val closingStarted = runTimeSource.markNow()
             val closed = runCatching { handle.close() }
@@ -1500,7 +1487,7 @@ class Portfolio(
             val final = runCatching { handle.stats }
             // Closing can finalize counters; each handle contributes its last snapshot exactly once.
             val stats = final.getOrNull() ?: liveStats[arm]
-            if (stats != null) completedStats[arm] = (completedStats[arm] ?: SolveStats.EMPTY).mergedWith(stats)
+            if (stats != null) complete(arm, stats)
             liveStats[arm] = null
             handles[arm] = null
             val failure = closed.exceptionOrNull()
@@ -1515,7 +1502,7 @@ class Portfolio(
         private fun closeAll(primaryFailure: Throwable?) {
             var closeFailure: Throwable? = null
             for (i in handles.indices) {
-                try {
+                closeFailure = closeFailure.orFailureOf {
                     try {
                         if (!retired[i]) {
                             lifecycle(i, PortfolioLifecycleKind.RETIRED)
@@ -1524,9 +1511,6 @@ class Portfolio(
                     } finally {
                         handles[i]?.let { dispose(i, it) }
                     }
-                } catch (failure: Throwable) {
-                    val primary = closeFailure
-                    if (primary == null) closeFailure = failure else primary.suppressSafely(failure)
                 }
                 handles[i] = null
             }
