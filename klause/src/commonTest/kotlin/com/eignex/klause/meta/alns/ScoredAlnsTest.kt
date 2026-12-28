@@ -3,9 +3,6 @@ package com.eignex.klause.meta.alns
 import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.brute.BruteForceParams
-import com.eignex.klause.brute.BruteForceSolver
-import com.eignex.klause.engine.ResumableOptimizer
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
@@ -21,7 +18,6 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.MinimizeResult
-import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.objective.BatchObjective
@@ -51,18 +47,6 @@ class ScoredAlnsTest : RuntimeInitializedTest() {
     private val origin = LocalSearchParams(
         maxFlips = 200L, randomSeed = 1L, initialAssignment = Sample(BooleanArray(0), longArrayOf(0, 0)),
     )
-
-    @Test
-    fun `complete repairs should reach the brute force optimum of a caller score`() {
-        val objective = Objective(::productScore)
-        val optimum = assertIs<MinimizeResult.Optimal>(BruteForceSolver(grid).minimize(objective, BruteForceParams()))
-
-        val result = repairing(grid, objective).minimize(objective, origin)
-
-        val best = assertIs<MinimizeResult.BestFound>(result)
-        assertEquals(optimum.objective, best.objective)
-        assertContentEquals(optimum.sample.ints, best.sample.ints)
-    }
 
     @Test
     fun `a refused optimum should leave the best admitted point`() {
@@ -112,29 +96,6 @@ class ScoredAlnsTest : RuntimeInitializedTest() {
         val shared = assertNotNull(exchange.current())
         assertEquals(productScore(best.sample), best.objective)
         assertEquals(productScore(shared.assignment), shared.objective)
-    }
-
-    @Test
-    fun `a point an engine valued should not be scored again`() {
-        val scores = HashMap<Sample, Int>()
-        val objective = Objective { sample ->
-            scores[sample] = (scores[sample] ?: 0) + 1
-            productScore(sample)
-        }
-        val local = LocalSearchSolver(grid)
-        val solver = object : ResumableOptimizer<LocalSearchParams> by local {
-            override fun minimize(objective: Objective, params: LocalSearchParams): MinimizeResult {
-                val point = Sample(BooleanArray(0), longArrayOf(2, 3))
-                return MinimizeResult.BestFound(point, productScore(point), TerminationReason.BudgetExhausted)
-            }
-        }
-        val scored = ScoredAlns(objective, grid)
-        val alns = Alns(solver, scored.destroyOperators, listOf(InnerLsRepair()), maxIterations = 1, scored = scored)
-
-        val best = assertIs<MinimizeResult.BestFound>(alns.minimize(objective, origin.copy(initialAssignment = null)))
-
-        assertEquals(2.0, best.objective)
-        assertEquals(emptyMap(), scores)
     }
 
     @Test

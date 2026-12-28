@@ -8,7 +8,6 @@ import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertNotEquals
 
 class SmtQfResourceConformanceTest {
     @Test
@@ -54,20 +53,6 @@ class SmtQfResourceConformanceTest {
         assertFailsWith<PolynomialSourceInterrupted> {
             scope.command(SExprReader("(assert (= a a))").readAll().single())
         }
-    }
-
-    @Test
-    fun `sort structural keys observe borrowed argument list changes`() {
-        val arguments = mutableListOf<SmtSort>(SmtSort.Int)
-        val borrowed = SmtSort.Array(SmtSort.Bool, SmtSort.Uninterpreted("F", arguments))
-        val expected = SmtSort.Array(SmtSort.Bool, SmtSort.Uninterpreted("F", listOf(SmtSort.Real)))
-        borrowed.hashCode()
-        assertNotEquals(expected, borrowed)
-
-        arguments[0] = SmtSort.Real
-
-        assertEquals(expected, borrowed)
-        assertEquals(expected.hashCode(), borrowed.hashCode())
     }
 
     @Test

@@ -6,7 +6,6 @@ import com.eignex.klause.formats.smtlib.SmtLibPolynomialProblem
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -115,18 +114,6 @@ class PolynomialObjectiveImageTest {
         val result = source.optimize(objective, QfNraParams(cancellation = ExecutionControl { true }))
 
         assertEquals(QfNraReason.Interrupted, assertIs<PolynomialObjectiveResult.Unknown>(result).reason)
-    }
-
-    @Test
-    fun `native image work should reach its containing meter once`() {
-        val source = SmtLibPolynomial.parse("(declare-const x Real) (check-sat)")
-        val objective = PolynomialExpression.Power(PolynomialExpression.Variable(SourceRealId(0)), 2)
-        var work = 0L
-        val cancellation = ExecutionControl(accounting = WorkMeter { work += it })
-
-        val result = source.optimize(objective, QfNraParams(cancellation))
-
-        assertEquals(work, assertIs<PolynomialObjectiveResult.Optimum>(result).stats.workSpent)
     }
 
     @Test

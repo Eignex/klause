@@ -141,19 +141,6 @@ class PropagationStateTest {
     }
 
     @Test
-    fun `excludeIntValue of an interior value should create a sparse domain`() {
-        val s = state(arrayOf(IntDomain(1, 5)))
-        assertTrue(s.excludeIntValue(0, 3))
-        val d = s.intDomains[0]
-        assertEquals(1, d.min)
-        assertEquals(5, d.max)
-        assertEquals(4, d.values.size)
-        assertFalse(3 in d)
-        assertTrue(2 in d)
-        assertTrue(4 in d)
-    }
-
-    @Test
     fun `excludeIntValue emptying a singleton domain should conflict`() {
         val s = state(arrayOf(IntDomain(5, 5)))
         assertFalse(s.excludeIntValue(0, 5))

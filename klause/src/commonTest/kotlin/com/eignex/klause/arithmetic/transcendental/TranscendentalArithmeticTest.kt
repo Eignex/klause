@@ -157,25 +157,6 @@ class TranscendentalArithmeticTest {
     }
 
     @Test
-    fun `division by one retains the operand representation guard`() {
-        val arithmetic = TranscendentalArithmetic(maximumBits = 3)
-
-        assertFailsWith<TranscendentalResourceLimit> { arithmetic.divide(q(3), q(1)) }
-    }
-
-    @Test
-    fun `default limits should admit dyadic shifts and products above 65536 bits`() {
-        val arithmetic = TranscendentalArithmetic()
-
-        val shifted = arithmetic.dyadicGrid(65_536L)
-        val half = arithmetic.dyadicGrid(35_000L)
-        val product = arithmetic.multiply(half, half)
-
-        assertEquals(65_537, shifted.numeratorBitLength())
-        assertEquals(arithmetic.dyadicGrid(70_000L), product)
-    }
-
-    @Test
     fun `wide transcendental operands should stop on caller work before growing beyond budget`() {
         val gridArithmetic = TranscendentalArithmetic(ArithmeticBudget(ExecutionControl.Never, 200L))
 

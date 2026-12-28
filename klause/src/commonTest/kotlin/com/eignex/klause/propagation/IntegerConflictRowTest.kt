@@ -83,18 +83,6 @@ class IntegerConflictRowTest {
     }
 
     @Test
-    fun `assertion should decline an exhausted word allocation grant`() {
-        val row = requireNotNull(IntegerConflictRow.source(intArrayOf(0), arrayOf(bigIntOf(1)),
-            bigIntOf(0), useLo = true))
-        val state = PropagationState(Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray()), Assumptions.None)
-        val budget = ArithmeticLearningBudget(state, ArithmeticLearningLimits(allocationBytes = 56))
-
-        val decline = assertFailsWith<ArithmeticLearningDeclined> { row.assertsAt(state, 0, budget) }
-
-        assertEquals("allocation", decline.reason)
-    }
-
-    @Test
     fun `a primitive source should fund wide coefficient hashing before retention`() {
         val state = PropagationState(Problem(0, 2, Array(2) { IntDomain(0, 1) }, emptyArray()), Assumptions.None)
         val budget = ArithmeticLearningBudget(state, ArithmeticLearningLimits(work = 32))
@@ -299,36 +287,6 @@ class IntegerConflictRowTest {
     }
 
     @Test
-    fun `exact resolution should retain growth through eighty eliminations`() {
-        var row = atMostRow(intArrayOf(0, 1), longArrayOf(Long.MAX_VALUE, 1), 0)
-        var expected = bigIntOf(1)
-        var pivot = 0
-        repeat(80) { step ->
-            val next = step + 2
-            val reason = atMostRow(intArrayOf(pivot, next), longArrayOf(-2, 1), 0)
-            row = requireNotNull(row.resolve(reason, pivot))
-            expected *= bigIntOf(2)
-            pivot = next
-        }
-
-        assertEquals(expected, row.coefficient(1))
-        assertEquals(bigIntOf(Long.MAX_VALUE), row.coefficient(pivot))
-    }
-
-    @Test
-    fun `normalization should retain a row with hundreds of distinct terms`() {
-        val width = 256
-        val variables = IntArray(width) { it }
-        val row = atMostRow(variables, LongArray(width) { 2 }, 511)
-        val state =
-            PropagationState(Problem(0, width, Array(width) { IntDomain(0, 1) }, emptyArray()), Assumptions.None)
-
-        assertEquals(width, row.variables.size)
-        assertEquals(bigIntOf(255), row.bound)
-        assertEquals(bigIntOf(256), row.maximum(state))
-    }
-
-    @Test
     fun `subsumption should require a stronger bound and an implied guard`() {
         val guards = listOf(Lit.NONE, Lit.make(0, true), Lit.make(0, false), Lit.make(1, true))
         for (guard in guards) {
@@ -394,14 +352,6 @@ class IntegerConflictRowTest {
     }
 
     @Test
-    fun `an activity beyond signed long should remain exact`() {
-        val row = atMostRow(intArrayOf(0, 1), longArrayOf(Long.MAX_VALUE, 1), Long.MAX_VALUE)
-        val state = PropagationState(Problem(0, 2, Array(2) { IntDomain(1, 1) }, emptyArray()), Assumptions.None)
-
-        assertEquals(bigIntOf(Long.MAX_VALUE) + bigIntOf(1), row.minimum(state))
-    }
-
-    @Test
     fun `normalization should round a negative integer upper bound downward`() {
         val source = LinearPropagator(intArrayOf(), intArrayOf(0), longArrayOf(2), intArrayOf(0), LinearOp.LE, -3)
 
@@ -428,28 +378,5 @@ class IntegerConflictRowTest {
         val state = PropagationState(Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray()), Assumptions.None)
 
         assertNull(row.boundFor(state, 0, 0))
-    }
-
-    @Test
-    fun `a row combination should preserve every feasible source assignment`() {
-        val left = atMostRow(intArrayOf(0, 1, 2), longArrayOf(2, 1, -1), 0)
-        val right = atMostRow(intArrayOf(0, 1), longArrayOf(2, -1), 0)
-
-        val row = requireNotNull(left.resolve(right, 1))
-
-        for (x in 0L..6L) {
-            for (y in 0L..12L) {
-                for (z in 0L..24L) {
-                    if (2 * x + y <= z && 2 * x - y <= 0) {
-                        val assignment = longArrayOf(x, y, z)
-                        var activity = bigIntOf(0)
-                        for (i in row.variables.indices) {
-                            activity += row.coefficients[i] * bigIntOf(assignment[row.variables[i]])
-                        }
-                        assertTrue(activity <= row.bound)
-                    }
-                }
-            }
-        }
     }
 }

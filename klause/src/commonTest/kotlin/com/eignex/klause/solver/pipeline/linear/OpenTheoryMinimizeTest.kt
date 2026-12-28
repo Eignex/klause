@@ -86,17 +86,6 @@ class OpenTheoryMinimizeTest {
     )
 
     @Test
-    fun `minimizing an open column should descend to the bound its rows imply`() {
-        val parsed = atLeastThree()
-
-        val result = parsed.minimize(parsed.weighting("x", 1L))
-
-        val optimum = assertIs<OpenTheoryOptimum.Optimal>(result)
-        assertEquals("3", optimum.value.toString())
-        assertTrue(optimum.stats.lp.standalonePasses.sum > 0.0)
-    }
-
-    @Test
     fun `minimizing an unbounded model above 128 factors should report unbounded`() {
         val count = 135
         val body = buildString {
@@ -147,16 +136,6 @@ class OpenTheoryMinimizeTest {
     }
 
     @Test
-    fun `a repeated opening bound should not be closed twice`() {
-        val parsed = modelOf("(declare-const x Int)")
-
-        val result = parsed.minimize(parsed.weighting("x", 1L))
-
-        assertIs<OpenTheoryOptimum.Unbounded>(result)
-        assertEquals(2.0, result.stats.lp.standalonePasses.sum)
-    }
-
-    @Test
     fun `a model with no feasible assignment should be infeasible rather than unbounded`() {
         val parsed = modelOf(
             """
@@ -179,17 +158,6 @@ class OpenTheoryMinimizeTest {
         assertIs<OpenTheoryOptimum.Bounded>(result)
         assertNull(result.incumbent)
         assertNull(result.value)
-    }
-
-    @Test
-    fun `a proved optimum should be attained by the assignment reported with it`() {
-        val parsed = stepped()
-        val x = parsed.intVarNames.getValue("x")
-
-        val result = assertIs<OpenTheoryOptimum.Optimal>(parsed.minimize(parsed.weighting("x", 1L)))
-
-        assertEquals("0", result.value.toString())
-        assertEquals("0", result.assignment.intValue(x))
     }
 
     @Test

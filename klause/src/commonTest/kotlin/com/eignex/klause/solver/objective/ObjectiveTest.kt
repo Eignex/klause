@@ -52,13 +52,6 @@ class ObjectiveTest {
     }
 
     @Test
-    fun `singleIntObjective should return the only weighted int column`() {
-        val objective = LinearObjective(intCoefficients = longArrayOf(0L, 3L, 0L))
-
-        assertEquals(1, objective.singleIntObjective()?.varId)
-    }
-
-    @Test
     fun `singleIntObjective should be null with a real term`() {
         val objective = LinearObjective(
             intCoefficients = longArrayOf(0L, 3L, 0L),

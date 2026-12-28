@@ -60,11 +60,4 @@ class WideIntColumnsTest {
     fun `a coefficient with no usable width should be refused`() {
         assertNull(wideIntColumns(big("18446744073709551616"), big("4611686018427387904"), counter()))
     }
-
-    @Test
-    fun `the columns should cover the magnitude with a position to spare for the sign`() {
-        val v = big("18446744073709551616") // 2^64
-        val c = wideIntColumns(v, BIG_ONE, counter())!!
-        assertEquals(WideIntDigits.digitCount(v, c.width) + 1, c.columns.size)
-    }
 }

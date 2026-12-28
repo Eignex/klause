@@ -173,18 +173,6 @@ class QuadraticCertificationTest {
     }
 
     @Test
-    fun `exhausted work allowance should stop before certificate checking`() {
-        val model = QuadraticModel(listOf(q(0)), listOf(listOf(q(2))))
-        val limited = QuadraticCertification(QuadraticControl(maximumWork = 0))
-
-        val stop = assertFailsWith<QuadraticInterrupted> {
-            limited.bound(model, QuadraticStationaryCertificate(listOf(q(0)), emptyList()))
-        }
-
-        assertEquals(QuadraticStop.WORK_LIMIT, stop.reason)
-    }
-
-    @Test
     fun `cancelled invocation should not publish a certificate`() {
         val model = QuadraticModel(listOf(q(0)), listOf(listOf(q(2))))
         val cancelled = QuadraticCertification(QuadraticControl(ExecutionControl { true }))

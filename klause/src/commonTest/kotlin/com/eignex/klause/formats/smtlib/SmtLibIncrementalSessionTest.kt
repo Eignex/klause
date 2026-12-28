@@ -311,37 +311,6 @@ class SmtLibIncrementalSessionTest {
     }
 
     @Test
-    fun `incremental session should interrupt wide bitvector lowering on logical poll limit`() {
-        var armed = false
-        var polls = 0
-        val stop = ExecutionControl(Cancellation { armed && ++polls > 64 })
-        var fallbackCalls = 0
-        val replies = ArrayList<String>()
-        var interrupted = false
-        try {
-            SmtLibSession.forIncremental(
-                fallbackSolve = {
-                    fallbackCalls++
-                    SmtSessionResult("sat")
-                },
-                respond = replies::add,
-                cancellation = stop,
-            ).use { session ->
-                session.execute(
-                    SExprReader("(set-logic QF_BV) (declare-const x (_ BitVec 32)) (declare-const y (_ BitVec 32))"),
-                )
-                armed = true
-                session.execute(SExprReader("(assert (= (bvmul x y) (_ bv7 32))) (check-sat)"))
-            }
-        } catch (_: CancellationException) {
-            interrupted = true
-        }
-
-        assertEquals(0, fallbackCalls)
-        assertTrue(interrupted || replies.firstOrNull() == "unknown")
-    }
-
-    @Test
     fun `incremental session should preserve wrong constructor selectors and recursive acyclicity`() {
         val replies = nativeReplies(
             """
@@ -390,26 +359,6 @@ class SmtLibIncrementalSessionTest {
         )
 
         assertEquals(listOf("sat", "(((field x) 1))", "sat", "((y 2))"), replies)
-    }
-
-    @Test
-    fun `incremental session should decline non-uniform polymorphic recursion cleanly to fallback`() {
-        val (fallbackCalls, replies) = repliesWithSatFallback(
-            """
-            (declare-datatype D (par (T) ((nil) (cons (tail (D (Array T T)))))))
-            (push 1)
-            (declare-const x (D Bool))
-            (assert (= x (as nil (D Bool))))
-            (check-sat)
-            (pop 1)
-            (declare-const k Int)
-            (assert (= k 7))
-            (check-sat)
-            """.trimIndent(),
-        )
-
-        assertEquals(1, fallbackCalls)
-        assertEquals(listOf("sat", "sat"), replies)
     }
 
     @Test

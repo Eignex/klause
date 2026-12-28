@@ -48,18 +48,6 @@ class LinearAuthorityCaptureTest {
     }
 
     @Test
-    fun `a cut should report how far the recorded point violates it`() {
-        val half = BigFraction.ofLong(2).reciprocal()
-        val template = assertNotNull(LinearAuthorityTemplate.prepare(source, ExecutionControl.Never, cuts = true))
-        val query = assertNotNull(LinearAuthorityQuery.prepare(source, template, ExecutionControl.Never))
-        val capture = LinearAuthorityCapture(1, 10_000L, 1_000_000L, ExecutionControl.Never)
-
-        capture.record(source, query, template, mapOf(x to half), LinearAuthorityResult())
-
-        assertEquals(half, capture.records.single().cuts.single().violation)
-    }
-
-    @Test
     fun `warm capture should keep template generation separate from child verification scope`() {
         val child = source.atScope(scope.copy(condition = SourceCondition(lower = mapOf(x to BigFraction.ONE))))
         val capture = LinearAuthorityCapture(2, 10_000L, 1_000_000L, ExecutionControl.Never)

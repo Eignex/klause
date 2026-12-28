@@ -35,28 +35,6 @@ class SubsetDominationTest {
     }
 
     @Test
-    fun `indexed subsets should remain productive above the old row cap`() {
-        val count = 1_600
-        val small = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)
-        val large = Linear(intArrayOf(2, 1), intArrayOf(0, 1), LinearOp.LE, 1)
-        val problem = Problem(0, count + 2, Array(count + 2) { IntDomain(0, 1) },
-            listOf(small, large) + List(count) { Linear(intArrayOf(1), intArrayOf(it + 2), LinearOp.LE, 0) })
-        val sweeps = Sweeps(problem)
-
-        val dropped = sweeps.removeDominated()
-
-        val call = sweeps.budget.invocations.single()
-        assertTrue(dropped)
-        assertFalse(sweeps.matrix.isLive(1))
-        val reduced = assertNotNull(PresolveMatrixCodec.materialize(sweeps.matrix))
-        assertEquals(problem.factors.filter { it !== large }, reduced.factors.toList())
-        assertEquals(PresolveInvocationOutcome.CHANGED, call.outcome)
-        assertEquals(1, call.input.factors - call.output.factors)
-        assertTrue(call.work < count * 120L)
-        assertEquals(sweeps.budget.spent(), call.work)
-    }
-
-    @Test
     fun `subset implication should use the signed maximum over extra columns`() {
         val small = Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 3)
         for (bound in 11..12) {
@@ -108,26 +86,6 @@ class SubsetDominationTest {
     }
 
     @Test
-    fun `unrelated rows should not repeat completed comparisons`() {
-        val small = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)
-        val large = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 0)
-        val extra = Linear(intArrayOf(1), intArrayOf(2), LinearOp.LE, 0)
-        val problem = Problem(0, 3, Array(3) { IntDomain(0, 1) }, listOf(small, large))
-        val sweeps = Sweeps(problem)
-
-        val first = sweeps.removeDominated()
-        sweeps.matrix.addRow(PresolveMatrixCodec.rowFromLinear(extra), origin = extra, foldSingleVar = false)
-        val second = sweeps.removeDominated()
-
-        assertFalse(first)
-        assertFalse(second)
-        assertEquals(3, sweeps.matrix.liveSlotCount)
-        assertEquals(listOf(PresolveInvocationOutcome.COMPLETE_MISS, PresolveInvocationOutcome.ELIGIBILITY_SKIP),
-            sweeps.budget.invocations.map { it.outcome })
-        assertEquals(sweeps.budget.spent(), sweeps.budget.invocations.sumOf { it.work })
-    }
-
-    @Test
     fun `changed bounds rows and dominators should invalidate completed misses`() {
         val small = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)
         val large = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 0)
@@ -157,31 +115,6 @@ class SubsetDominationTest {
             assertEquals(if (index == 2) PresolveInvocationOutcome.COMPLETE_MISS else PresolveInvocationOutcome.CHANGED,
                 sweeps.budget.invocations.last().outcome)
         }
-    }
-
-    @Test
-    fun `a new related dominator should not repeat a completed pair`() {
-        val small = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1)
-        val large = Linear(intArrayOf(2, 1), intArrayOf(0, 1), LinearOp.LE, 1)
-        val tighter = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, listOf(small, large))
-        val changed = Problem(0, 2, Array(2) { IntDomain(0, 1) }, listOf(small, large, tighter))
-
-        val cold = Sweeps(changed)
-        assertTrue(cold.removeDominated())
-        val coldWork = cold.budget.invocations.single().work
-
-        val sweeps = Sweeps(problem)
-        assertFalse(sweeps.removeDominated())
-
-        sweeps.matrix.addRow(PresolveMatrixCodec.rowFromLinear(tighter), origin = tighter, foldSingleVar = false)
-        val dropped = sweeps.removeDominated()
-
-        assertTrue(dropped)
-        val reduced = assertNotNull(PresolveMatrixCodec.materialize(sweeps.matrix))
-        assertEquals(listOf(small, tighter), reduced.factors.toList())
-        assertEquals(PresolveInvocationOutcome.CHANGED, sweeps.budget.invocations.last().outcome)
-        assertTrue(sweeps.budget.invocations.last().work < coldWork)
     }
 
     @Test

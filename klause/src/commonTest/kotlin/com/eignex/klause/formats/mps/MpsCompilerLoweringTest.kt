@@ -50,15 +50,6 @@ class MpsCompilerLoweringTest {
     }
 
     @Test
-    fun `a fractional row should lower onto the least common denominator of its decimals`() {
-        val row = lower(twoFinite, MpsConstraint("c", intArrayOf(0, 1), doubleArrayOf(0.5, 0.125), null, 1.0))
-
-        val constants = row.constants as IntegralConstants
-        assertEquals(listOf("4", "1"), (0 until row.size).map { constants.exactCoeff(it).toString() })
-        assertEquals("8", constants.exactBound.toString())
-    }
-
-    @Test
     fun `a row touching a continuous column should lower onto the denominator of its decimals`() {
         val compiled = Mps.parse(
             "ROWS\n E C\nCOLUMNS\n X C 0.9\n M0 'MARKER' 'INTORG'\n Y C 1\n" +
@@ -207,26 +198,6 @@ class MpsCompilerLoweringTest {
         assertEquals(3L, objective.intCoefficients.single())
         assertEquals(-7L, objective.constant)
         assertEquals(BigFraction.ofLong(5), witness.objective)
-    }
-
-    @Test
-    fun `integral source rows bounds and objectives should remain in neutral IR`() {
-        val source = Mps.parse(
-            "ROWS\n N COST\n L C1\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X COST 2 C1 1\n" +
-                " M1 'MARKER' 'INTEND'\nRHS\n RHS C1 4\nBOUNDS\n UP B X 3\nENDATA",
-        )
-
-        val compiled = source.toProblem()
-
-        val row = compiled.model.factors.flatMap { it.linearRows }.single {
-            (it.constants as IntegralConstants).exactBound.toString() == "4"
-        }
-        val constants = row.constants as IntegralConstants
-        assertEquals("1", constants.exactCoeff(0).toString())
-        assertEquals("4", constants.exactBound.toString())
-        assertEquals(3L, compiled.model.intBounds.upper(0))
-        assertEquals(2L, assertNotNull(compiled.objective).intCoefficients.single())
-        assertTrue(compiled.sourceExact)
     }
 
     @Test

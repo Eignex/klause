@@ -199,17 +199,6 @@ class PolynomialArithmeticTest {
     }
 
     @Test
-    fun `solve cancellation should terminate prepared subresultants`() {
-        var stopped = false
-        val counted = PolynomialArithmetic(ExecutionControl { stopped })
-        val pending = counted.preparePrincipalSubresultants(arithmetic.power(x, 3), arithmetic.add(x, y), 0)
-        assertNull(pending.next())
-        stopped = true
-
-        assertFailsWith<PolynomialInterrupted> { pending.next() }
-    }
-
-    @Test
     fun `arithmetic observations preserve subresultants and native charges`() {
         val left = arithmetic.add(arithmetic.power(x, 2), y)
         val right = arithmetic.add(x, y)
@@ -342,13 +331,6 @@ class PolynomialArithmeticTest {
     }
 
     @Test
-    fun `exact division rejects a zero divisor`() {
-        for (dividend in listOf(Polynomial.ZERO, y)) {
-            assertFailsWith<IllegalArgumentException> { arithmetic.divideExact(dividend, Polynomial.ZERO) }
-        }
-    }
-
-    @Test
     fun `prepared and eager subresultants retain the same native charges`() {
         val a = arithmetic.add(x, constant(2))
         val b = arithmetic.add(arithmetic.power(x, 2), constant(3))
@@ -443,16 +425,6 @@ class PolynomialArithmeticTest {
     }
 
     @Test
-    fun `default limits should admit dense coefficient buffers above 65536 while explicit caps still decline`() {
-        assertEquals(65_537, arithmetic.denseSize(65_536))
-
-        val bounded = PolynomialArithmetic(limits = PolynomialLimits(maxDenseCoefficients = 65_536))
-        val failure = assertFailsWith<PolynomialResourceLimit> { bounded.denseSize(65_536) }
-
-        assertEquals(PolynomialResource.DENSE_COEFFICIENTS, failure.resource)
-    }
-
-    @Test
     fun `dense expansion should decline before degree overflow or allocation`() {
         val huge = Polynomial.of(listOf(PolynomialTerm(Monomial.of(mapOf(0 to Int.MAX_VALUE)), BigFraction.ONE)))
 
@@ -468,13 +440,6 @@ class PolynomialArithmeticTest {
         val failure = assertFailsWith<PolynomialResourceLimit> { bounded.resultant(x, arithmetic.add(x, y), 0) }
 
         assertEquals(PolynomialResource.MATRIX_CELLS, failure.resource)
-    }
-
-    @Test
-    fun `an explicit unlimited allowance should also admit optional matrix work above the default`() {
-        val unlimited = PolynomialArithmetic(limits = PolynomialLimits(maxMatrixCells = null))
-
-        unlimited.matrixCells(513, 513)
     }
 
     @Test

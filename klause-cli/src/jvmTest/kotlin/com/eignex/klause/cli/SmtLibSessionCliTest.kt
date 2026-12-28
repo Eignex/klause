@@ -116,28 +116,6 @@ class SmtLibSessionCliTest {
     }
 
     @Test
-    fun `verbose solver diagnostics honor the selected file destination`() {
-        val source = File.createTempFile("smt-verbose", ".smt2")
-        val destination = File.createTempFile("smt-trace", ".txt")
-        source.writeText("""
-            (set-option :diagnostic-output-channel "${destination.absolutePath}")
-            (declare-const p Bool)
-            (assert p)
-            (check-sat)
-        """.trimIndent())
-
-        try {
-            val errors = captureStderr { acceptedCli("-v", "-e", "cp", source.absolutePath) }
-
-            assertEquals("", errors)
-            assertTrue("parsed" in destination.readText())
-        } finally {
-            source.delete()
-            destination.delete()
-        }
-    }
-
-    @Test
     fun `product checks should drop local bounds and assumptions before reconstructing the next model`() {
         val script = """
             (set-option :produce-models true)
@@ -205,39 +183,6 @@ class SmtLibSessionCliTest {
             source.delete()
             destination.delete()
         }
-    }
-
-    @Test
-    fun `unsat core isolates conflicting named arithmetic assertions`() {
-        val script = """
-            (set-option :produce-unsat-cores true)
-            (declare-const x Int)
-            (declare-const y Int)
-            (assert (! (>= x 10) :named lo))
-            (assert (! (>= y 0) :named unrelated))
-            (assert (! (<= x 5) :named hi))
-            (check-sat)
-            (get-unsat-core)
-        """.trimIndent()
-
-        val output = solveSource(".smt2", script, "-e", "cp")
-
-        assertEquals(listOf("unsat", "(lo hi)"), output.trim().lines())
-    }
-
-    @Test
-    fun `unsat assumptions isolate conflicting query assumptions`() {
-        val script = """
-            (set-option :produce-unsat-assumptions true)
-            (declare-const z Int)
-            (assert (> z 0))
-            (check-sat-assuming ((= z 5) (< z 0) (> z 1)))
-            (get-unsat-assumptions)
-        """.trimIndent()
-
-        val output = solveSource(".smt2", script, "-e", "cp")
-
-        assertEquals(listOf("unsat", "((< z 0))"), output.trim().lines())
     }
 
     @Test

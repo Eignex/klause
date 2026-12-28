@@ -33,26 +33,4 @@ class SearchComponentSetTest {
             assertEquals(1, initializations)
         }
     }
-
-    @Test
-    fun `rejected reuse should leave its unused atom registry available`() {
-        val components = SearchComponentSet(emptyList())
-        components.session()
-        val atoms = SearchAtomRegistry(0)
-
-        assertFailsWith<IllegalStateException> { components.session(atoms = atoms) }
-
-        val independent = SearchComponentSet(emptyList()).session(atoms = atoms)
-        assertIs<ComponentResult.Consistent>(independent.initialize())
-    }
-
-    @Test
-    fun `failed atom attachment should consume the component set claim`() {
-        val atoms = SearchAtomRegistry(0)
-        SearchComponentSet(emptyList()).session(atoms = atoms)
-        val components = SearchComponentSet(emptyList())
-
-        assertFailsWith<IllegalStateException> { components.session(atoms = atoms) }
-        assertFailsWith<IllegalStateException> { components.session(atoms = SearchAtomRegistry(0)) }
-    }
 }

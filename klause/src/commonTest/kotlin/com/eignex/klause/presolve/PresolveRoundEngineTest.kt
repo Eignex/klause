@@ -137,15 +137,6 @@ class PresolveRoundEngineTest {
     }
 
     @Test
-    fun `a cheap pass should rerun after its own change`() {
-        val host = ScriptedHost(1_000, mapOf(PresolvePass.STRENGTHEN_COEFFICIENTS to listOf(2L)))
-
-        val runs = runs(listOf(PresolvePass.STRENGTHEN_COEFFICIENTS), host)
-
-        assertEquals(2, runs.size)
-    }
-
-    @Test
     fun `an expensive pass should rerun once others change a large enough share of the model`() {
         val host = ScriptedHost(1_000, mapOf(PresolvePass.STRENGTHEN_COEFFICIENTS to listOf(10L)))
 

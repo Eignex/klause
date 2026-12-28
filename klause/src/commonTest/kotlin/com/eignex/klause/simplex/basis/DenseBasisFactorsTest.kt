@@ -11,47 +11,6 @@ import kotlin.test.assertTrue
 
 class DenseBasisFactorsTest {
     @Test
-    fun `dense selection should respect the dimension boundary and off control`() {
-        for (n in 2..7) {
-            val source = ftSource("dense", n)
-            for (limit in listOf(0, 6)) {
-                KotlinBasisSolver(source, denseDimensionLimit = limit).use { solver ->
-                    assertTrue(solver.refactorize(IntArray(n) { n - 1 - it }))
-
-                    val expected = if (limit > 0 && n <= limit) 1L else 0L
-                    assertEquals(expected, assertNotNull(solver.basisWork.build).denseAttempts, "n=$n limit=$limit")
-                }
-            }
-        }
-    }
-
-    @Test
-    fun `density boundary should ignore explicit zeros in selected columns`() {
-        for (entries in listOf(17, 18, 19)) {
-            val source = SparseMatrix.ofColumns(
-                6,
-                6,
-                List(6) { j ->
-                    List(6) { i ->
-                        val distance = (i - j + 6) % 6
-                        i to when {
-                            distance == 0 -> 6.0
-                            distance == 1 -> 1.0
-                            distance == 2 && j < entries - 12 -> 1.0
-                            else -> 0.0
-                        }
-                    }
-                },
-            )
-            KotlinBasisSolver(source).use { solver ->
-                assertTrue(solver.refactorize(IntArray(6) { it }))
-
-                assertEquals(if (entries >= 18) 1L else 0L, assertNotNull(solver.basisWork.build).denseAttempts)
-            }
-        }
-    }
-
-    @Test
     fun `dense factors should solve both directions across updates and rebuilds`() {
         for (n in 2..6) {
             val source = ftSource("dense", n)

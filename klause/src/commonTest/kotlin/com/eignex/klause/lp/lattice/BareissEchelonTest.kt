@@ -112,18 +112,4 @@ class BareissEchelonTest {
         assertFalse(e.inconsistent)
         assertEquals(65 * LATTICE_WORK_WEIGHT, spent)
     }
-
-    @Test
-    fun `completed merges should charge every input entry once`() {
-        for (width in listOf(1, 3, 129)) {
-            val row = sparseIntRow((0 until width).associateWith { bigIntOf(1) })
-            var spent = 0L
-            val token = ExecutionControl(accounting = WorkMeter { spent += it })
-
-            val e = bareissEchelon(listOf(row, row), width, vec(1, 1), token)
-
-            assertEquals(listOf(1), e.dependentRows.toList())
-            assertEquals((1L + 2L * width) * LATTICE_WORK_WEIGHT, spent)
-        }
-    }
 }

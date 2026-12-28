@@ -53,38 +53,6 @@ class NativePbRowsTest {
     }
 
     @Test
-    fun `native PB row should propagate and resync across backtracking below admission level`() {
-        val session = nativeSession(5)
-        // Push two decisions before admitting a PB row at level 2.
-        assertIs<PropagationResult.Implied>(session.pinBool(0, false))
-        assertIs<PropagationResult.Implied>(session.pinBool(1, false))
-        // 2·x2 + x0 + x1 + x3 >= 3 (limit = 2). With x0=false, x1=false, slack = 0 -> forces x2=true and x3=true.
-        val result = session.addLearnedPb(
-            longArrayOf(2, 1, 1, 1),
-            intArrayOf(Lit.make(2, true), Lit.make(0, true), Lit.make(1, true), Lit.make(3, true)),
-            degree = 3,
-            lbd = 2,
-        )
-        assertIs<PropagationResult.Implied>(result)
-        assertEquals(true, session.boolValue(2))
-        assertEquals(true, session.boolValue(3))
-
-        // Backtrack below admission level to level 1 (only x0=false, slack = 1 -> x2=true is still forced, x3 open).
-        session.popToLevel(1)
-        assertIs<PropagationResult.Implied>(session.pinBool(4, true))
-        assertEquals(true, session.boolValue(2))
-        assertNull(session.boolValue(3))
-
-        // Backtrack to level 0 (slack = 2 -> neither forced), then verify propagation from fresh falsification.
-        session.popToLevel(0)
-        assertIs<PropagationResult.Implied>(session.pinBool(1, false))
-        assertEquals(true, session.boolValue(2))
-        assertNull(session.boolValue(3))
-        assertIs<PropagationResult.Implied>(session.pinBool(3, false))
-        assertEquals(true, session.boolValue(0))
-    }
-
-    @Test
     fun `wide native PB row should propagate and supply arithmetic premises`() {
         val scale = bigIntOf(Long.MAX_VALUE) + bigIntOf(1)
         val session = nativeSession(

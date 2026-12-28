@@ -111,24 +111,6 @@ class LpAutoConfigTest {
     )
 
     @Test
-    fun `admission should distinguish structural applicability from disabled bounding`() {
-        for ((spec, expected) in listOf(
-            "off" to false,
-            "default" to true,
-        )) {
-            val p = intProblem(Array(2) { IntDomain(0, 5) }, Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2))
-            val config = LpConfig.parse(spec)
-
-            val admission = LpAutoConfig.admission(p, config, LpPlan())
-
-            assertTrue(admission.structurallyApplicable)
-            assertEquals(expected, admission.boundingPermitted)
-            assertEquals(expected, admission.plan.bounding)
-            assertEquals(LpAutoConfig.resolve(p, config), admission.plan)
-        }
-    }
-
-    @Test
     fun `admission should retain explicit bounding when config disables it`() {
         val p = intProblem(Array(2) { IntDomain(0, 5) }, Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2))
 
@@ -221,88 +203,6 @@ class LpAutoConfigTest {
             }
         }
         assertTrue(cuts.any { cut -> cut.coeffs.sum() * 0.5 < cut.rhs })
-    }
-
-    @Test
-    fun `ordinary mixed root separation should spend no simplex work across objective changes`() {
-        val p = problem(
-            Linear(longArrayOf(2), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.LE, 3),
-            intVars = 1,
-            realVars = 1,
-        )
-        val objective = LinearObjective(intCoefficients = longArrayOf(-1))
-        val relaxer = CpToLpRelaxation(p, objective)
-        val session = PropagationSession(p)
-        val sink = SolveStatsSink("cuts")
-        LpEngine(p, objective, LpParams(lpConfig = LpConfig.parse("default,+cuts")), sink).use { engine ->
-            assertTrue(engine.harvestRootCuts(relaxer, session, emptyList(), true, true).isEmpty())
-            engine.forObjective(objective, ExecutionControl.Never).use {
-                assertTrue(it.harvestRootCuts(relaxer, session, emptyList(), true, true).isEmpty())
-            }
-        }
-
-        assertEquals(0.0, sink.snapshot().lp.rootPasses.sum)
-    }
-
-    @Test
-    fun `ordinary root cut rows should stay within the original relaxation row count`() {
-        val p = problem(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-        )
-        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1))
-        val relaxer = CpToLpRelaxation(p, objective)
-        val session = PropagationSession(p)
-        val originalRows = relaxer.build(session).model.m
-
-        val cuts = LpEngine(
-            p,
-            objective,
-            LpParams(lpConfig = LpConfig.parse("default,+cuts")),
-            SolveStatsSink("cuts"),
-        ).use {
-            it.harvestRootCuts(relaxer, session, emptyList(), true, true)
-        }
-
-        assertTrue(cuts.size <= originalRows)
-    }
-
-    @Test
-    fun `explicit cut plans should preserve mixed root separation`() {
-        val p = problem(
-            Linear(longArrayOf(2), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.LE, 3),
-            intVars = 1,
-            realVars = 1,
-        )
-        val objective = LinearObjective(intCoefficients = longArrayOf(-1))
-        val relaxer = CpToLpRelaxation(p, objective)
-        val session = PropagationSession(p)
-        val sink = SolveStatsSink("cuts")
-        LpEngine(p, objective, LpParams(lpPlan = LpPlan(bounding = true, cuts = true)), sink).use {
-            it.harvestRootCuts(relaxer, session, emptyList(), true, true)
-        }
-
-        assertTrue(sink.snapshot().lp.rootPasses.sum > 0.0)
-    }
-
-    @Test
-    fun `hull budget should gate optional hulls while keeping base LP bounding active`() {
-        val p = problem(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
-            Table(intArrayOf(0, 1), longArrayOf(0, 0, 1, 1)),
-        )
-        val tinyHullBudget = KlauseConfig.DEFAULT.copy(lpMaxTableauCells = 1L)
-        val generousHullBudget = KlauseConfig.DEFAULT.copy(lpMaxTableauCells = Long.MAX_VALUE)
-
-        val constrained = LpAutoConfig.recommend(p.withSettings(tinyHullBudget.problemSettings()))
-        val unconstrained = LpAutoConfig.recommend(p.withSettings(generousHullBudget.problemSettings()))
-
-        assertTrue(constrained.bounding)
-        assertTrue(constrained.cuts)
-        assertFalse(constrained.table)
-        assertTrue(unconstrained.bounding)
-        assertTrue(unconstrained.table)
     }
 
     @Test

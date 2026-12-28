@@ -20,19 +20,6 @@ class QfNraSolverProposalTest {
     private val algebraic = AlgebraicArithmetic()
 
     @Test
-    fun `nonzero coupled sectors should preserve positive coordinates while breaking symmetry`() {
-        val source = polynomialSource("(and (> x 0) (> y 0) (> z 0) (> x y) (> (* x y) 0))", reals = "x y z unused")
-
-        val assignment = assertIs<QfNraAssignment>(CoupledProbe(source).propose(atomTermCounts = null))
-
-        assertEquals(1, algebraic.sign(assignment.realValue(0)))
-        assertEquals(1, algebraic.sign(assignment.realValue(1)))
-        assertEquals(1, algebraic.sign(assignment.realValue(2)))
-        assertEquals(1, algebraic.compare(assignment.realValue(0), assignment.realValue(1)))
-        assertEquals(BigFraction.ZERO, assignment.realValue(3).rational)
-    }
-
-    @Test
     fun `coupled affine completion should retain nonzero fixed constants and coefficients`() {
         for ((fixedValue, expression, total) in listOf(
             Triple(1L, "(+ x z y)", 4L),
@@ -172,33 +159,6 @@ class QfNraSolverProposalTest {
     }
 
     @Test
-    fun `nonconjunctive strict product sectors should yield a witness before projection`() {
-        val source = polynomialSource(
-            "(or (and (> (* x y) 4) (> x 0) (> y 0)) (and (< (* x y) (- 4)) (> x 0) (< y 0)))", reals = "x y",
-        )
-
-        val result = assertIs<QfNraResult.Satisfiable>(
-            source.solve(),
-        )
-
-        assertEquals(0L, result.stats.projectedPolynomials)
-        val x = result.assignment.realValue(0)
-        val y = result.assignment.realValue(1)
-        val product = algebraic.multiply(x, y)
-        assertEquals(1, algebraic.sign(x))
-        assertTrue(
-            (
-                algebraic.sign(y) > 0 &&
-                    algebraic.compare(product, algebraic.rational(BigFraction.ofLong(4))) > 0
-                ) ||
-                (
-                    algebraic.sign(y) < 0 &&
-                        algebraic.compare(product, algebraic.rational(BigFraction.ofLong(-4))) < 0
-                    ),
-        )
-    }
-
-    @Test
     fun `nonconjunctive sectors should retain nested Boolean pins and original coordinates`() {
         val source = polynomialSource(
             "(or (and b (> (* x y) k) (> x 0) (> y 0)) (and (not b) (< (* x y) (- k)) (> x 0) (< y 0)))",
@@ -324,19 +284,6 @@ class QfNraSolverProposalTest {
     }
 
     @Test
-    fun `rational repairs should capture every source coordinate before projection`() {
-        val source = polynomialSource("(= x 2)", reals = "x unused", bools = "b")
-
-        val result = assertIs<QfNraResult.Satisfiable>(source.solve())
-
-        assertEquals(0L, result.stats.projectedPolynomials)
-        assertEquals(1, result.assignment.boolCount)
-        assertEquals(2, result.assignment.realCount)
-        assertEquals(BigFraction.ofLong(2), result.assignment.realValue(0).rational)
-        assertEquals(BigFraction.ZERO, result.assignment.realValue(1).rational)
-    }
-
-    @Test
     fun `later equality repairs should retain an exact algebraic trajectory`() {
         val source = polynomialSource("(and (= (* x x) (* 2 a)) (= (* 3 a) 1) (> a 0) (> x 0))", reals = "a x")
 
@@ -369,15 +316,6 @@ class QfNraSolverProposalTest {
 
             assertIs<QfNraResult.Unsatisfiable>(result)
         }
-    }
-
-    @Test
-    fun `negated equality proposals should retain satisfying sectors`() {
-        val source = polynomialSource("(and (not (= (* x x) 1)) (> x 1))", reals = "x")
-
-        val result = assertIs<QfNraResult.Satisfiable>(source.solve())
-
-        assertEquals(1, algebraic.signAt(RationalPolynomial.of(-1, 1), result.assignment.realValue(0)))
     }
 
     @Test

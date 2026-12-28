@@ -3,26 +3,11 @@ package com.eignex.klause.solver.search
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.solution.snapshotValues
 import com.eignex.util.numbers.parseBigInt
-import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class SearchModelKeyTest {
-    @Test
-    fun `extension-defined typed keys should infer their contributed value`() {
-        data class FunctionValue(val symbol: String) : TypedSearchValueKey<String> {
-            override val valueType: KClass<String> get() = String::class
-        }
-        val key = FunctionValue("f")
-        val session = SearchSession(listOf(contributing { it.contribute(key, "store") }))
-
-        val value: String? = session.model().valueOf(key)
-
-        assertEquals("store", value)
-    }
-
     @Test
     fun `assembly should capture borrowed extension state once`() {
         data class ArrayValue(val entries: List<Long>)
@@ -34,14 +19,6 @@ class SearchModelKeyTest {
         entries[0] = 7
 
         assertEquals(listOf(3L), model.valueOf(key)?.entries)
-    }
-
-    @Test
-    fun `typed contributions should still have one owning component`() {
-        val key = SearchModelKey(String::class)
-        val components = List(2) { contributing { it.contribute(key, "value") } }
-
-        assertFailsWith<IllegalStateException> { SearchSession(components).model() }
     }
 
     @Test

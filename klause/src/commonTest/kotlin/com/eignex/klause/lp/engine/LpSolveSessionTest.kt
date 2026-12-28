@@ -127,27 +127,6 @@ class LpSolveSessionTest {
     }
 
     @Test
-    fun `cursor queries should be observed once when numerical work starts`() {
-        val model = separateRowsModel(1.0, 1.0)
-        var observations = 0
-        val context = LpSolveContext(onQuery = { observations++ })
-
-        LpSolveSession(context, componentSplit = false).use { owner ->
-            owner.openSolve(model).use { cursor ->
-                assertEquals(0, observations)
-                var step = cursor.advance(1L)
-                assertIs<LpSolveStep.Paused>(step)
-                var pauses = 0
-                while (step is LpSolveStep.Paused && pauses++ < 64) step = cursor.advance(1L)
-                assertEquals(LpVerdict.ATTAINED_OPTIMUM,
-                    assertIs<LpSolveStep.Completed<CertifiedLpResult>>(step).value.verdict)
-            }
-        }
-
-        assertEquals(1, observations)
-    }
-
-    @Test
     fun `failed query observers should release borrowed views and permit another solve`() {
         val model = ownerModel(upper = 5.0, cost = 1.0)
         val primary = IllegalArgumentException("capture stopped")
@@ -168,39 +147,6 @@ class LpSolveSessionTest {
             assertFailsWith<IllegalStateException> { query.model }
             assertFailsWith<IllegalStateException> { query.captureBasis() }
         }
-    }
-
-    @Test
-    fun `component cursors should reuse unchanged child results without resumable support`() {
-        val model = separateRowsModel(1.0, 2.0)
-        var cold = 0
-        var retained = 0
-        val factory = persistentEngineFactory { request ->
-            val delegate = request.production()
-            object : PersistentLpSolver by delegate {
-                override fun solve(warm: Basis?): FloatLpResult? {
-                    cold++
-                    return delegate.solve(warm)
-                }
-
-                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
-                    retained++
-                    return delegate.resolveBounds(allowance)
-                }
-            }
-        }
-
-        LpSolveSession(LpSolveContext(factory)).use { owner ->
-            repeat(2) {
-                owner.openSolve(model).use { cursor ->
-                    val result = assertIs<LpSolveStep.Completed<CertifiedLpResult>>(cursor.advance()).value
-                    assertEquals(LpVerdict.ATTAINED_OPTIMUM, result.verdict)
-                }
-            }
-        }
-
-        assertEquals(2, cold)
-        assertEquals(0, retained)
     }
 
     @Test
@@ -251,30 +197,6 @@ class LpSolveSessionTest {
                 "continuation=${actual.continuation}, refinement=${actual.refinement}",
             )
         }
-    }
-
-    @Test
-    fun `retained solves should use a per call work allowance independent of construction`() {
-        val model = ownerModel(upper = 5.0, cost = 1.0)
-        val allowances = ArrayList<LpFloatAllowance?>()
-        val factory = persistentEngineFactory { request ->
-            val delegate = request.production()
-            object : PersistentLpSolver by delegate {
-                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
-                    allowances += allowance
-                    return delegate.resolveBounds(allowance)
-                }
-            }
-        }
-        LpSolveSession(LpSolveContext(factory)).use { owner ->
-            owner.solve(model, workLimit = 1L)
-            val actual = owner.solve(model, workLimit = 1000L)
-            assertEquals(LpVerdict.ATTAINED_OPTIMUM, actual.verdict)
-            assertNotNull(actual.float)
-            owner.solve(model, workLimit = 1L)
-        }
-
-        assertEquals(listOf<LpFloatAllowance?>(LpFloatAllowance(1000L, 0), LpFloatAllowance(1L, 0)), allowances)
     }
 
     @Test

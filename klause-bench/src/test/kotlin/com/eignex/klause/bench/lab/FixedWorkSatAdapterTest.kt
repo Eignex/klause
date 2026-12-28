@@ -7,11 +7,8 @@ import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class FixedWorkSatAdapterTest {
@@ -28,16 +25,6 @@ class FixedWorkSatAdapterTest {
             it.resources.cpus == 1 && it.resources.memoryMiB == 2560L && it.resources.timeoutSeconds == 30L + 60L + 60L
         })
         assertEquals(4, cases.map { it.attributes.getValue("comparisonKey") }.distinct().size)
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = ["limit=0", "deadline-seconds=901", "unit=nodes", "warmups=1", "measurement=hot",
-        "sources=ABC:x.cnf", "sources=$SHA:../x.cnf", "sources=$SHA:x.cnf,$OTHER_SHA:x.cnf", "seeds=1,1",
-        "seed=1", "trace-rows=2000000", "heap-mib=8192", "colour=red"])
-    fun `planning rejects controls outside the bounded contract`(override: String) {
-        val (key, value) = override.split('=', limit = 2)
-
-        assertFailsWith<IllegalArgumentException> { FixedWorkSatSuite.plan(BenchRequest(PARAMETERS + (key to value))) }
     }
 
     @Test

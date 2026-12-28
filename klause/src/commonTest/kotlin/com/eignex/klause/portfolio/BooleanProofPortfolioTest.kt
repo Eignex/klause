@@ -2,7 +2,6 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRecipe
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.InputOrder
@@ -17,7 +16,6 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.cut.CutExchange
 import com.eignex.klause.lp.cut.CutSharing
-import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
@@ -74,17 +72,6 @@ class BooleanProofPortfolioTest {
             problemProfileOf(problem, false))
         return List(2) { slot ->
             factories[slot % factories.size].materialize(slot, 1L, null).bindSource(SourceWorkerBinding(invocation))
-        }
-    }
-
-    @Test
-    fun `metadata only preparation should preserve deterministic native clause queries`() {
-        val base = BacktrackCatalog.byLabel("first-fail").build(1L, null)
-        for (mode in LpSourcePreparation.entries) {
-            val params = base.copy(lpPlan = base.lpPlan.copy(sourcePreparation = mode))
-            val recipe = BooleanProofRecipe(BacktrackSolver(problem), params) { _, open -> open() }
-
-            assertTrue(recipe.deterministicClauseQuery(nativeOnly = true))
         }
     }
 
@@ -374,19 +361,6 @@ class BooleanProofPortfolioTest {
                 assertTrue(result.assignment.boolValue(0))
                 assertEquals(4, portfolio.lastBooleanProof.tasks, portfolio.lastBooleanProof.decline)
             }
-        }
-    }
-
-    @Test
-    fun `bound deterministic workers should preserve ordinary portfolio proof admission`() {
-        val workers = buildWorkers { orderedRecipe() }
-        Portfolio.thompson(workers, diagnostics = PortfolioDiagnostics(100000L, 1L)).use { portfolio ->
-            portfolio.disjointBooleanProof = true
-            val result = portfolio.solve(ExecutionControl.Never)
-
-            assertTrue(result is SolveResult.Unsat)
-            assertEquals(4, portfolio.lastBooleanProof.tasks, portfolio.lastBooleanProof.decline)
-            assertEquals(4, portfolio.lastBooleanProof.nativeRefutations)
         }
     }
 

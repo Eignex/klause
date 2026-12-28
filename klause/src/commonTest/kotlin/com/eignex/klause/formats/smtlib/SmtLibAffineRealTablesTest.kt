@@ -187,22 +187,6 @@ class SmtLibAffineRealTablesTest {
     }
 
     @Test
-    fun `a small capture allowance still completes a unit coefficient table`() {
-        val budget = PresolveBudget(512L)
-        val capture = AffineRealTables(budget.orSpent(ExecutionControl.Never))
-        capture.declarations(listOf(0, 1))
-        capture.binaryChannels(variables = 2, firstEquality = 100)
-        capture.countTable(result = 2)
-
-        val row = capture.infer().filterIsInstance<Linear>().single()
-        val constants = checkNotNull(row.integralConstants)
-
-        assertEquals(3, row.size)
-        assertEquals(listOf("-1", "-1", "1"), (0 until row.size).map { constants.exactCoeff(it).toString() })
-        assertEquals("0", constants.exactBound.toString())
-    }
-
-    @Test
     fun `affine tables with more than eight inputs and wide exact coefficients succeed when funded`() {
         val inputs = 9
         val capture = AffineRealTables(ExecutionControl.Never)

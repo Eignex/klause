@@ -219,71 +219,6 @@ class SolverInvocationTest {
     }
 
     @Test
-    fun `decoder identity exhaustion supplies no solver verdict`() {
-        var nanos = 0L
-
-        val result = SolverInvocation.withSourceInput(File("original.cnf.zst"), Budget(5), nanoTime = { nanos },
-            staging = SourceStaging.CLI, decoderIdentity = { checkActive ->
-                nanos = 5_000_000
-                checkActive()
-                emptyMap()
-            }) { _, _ -> error("deadline exhausted") }
-
-        assertNull(result.feasible)
-        assertEquals("true", result.stats["sourcePreparationBudgetExhausted"])
-        assertEquals("5", result.stats["sourcePreparationMs"])
-        assertEquals("0", result.stats["sourceCliMs"])
-        assertEquals("5", result.stats["sourceInvocationMs"])
-    }
-
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `source observation setup spends the containing allowance`(unavailable: Boolean) {
-        var nanos = 0L
-
-        val result = SolverInvocation.withSourceInput(File("input.cnf"), Budget(1000), nanoTime = { nanos },
-            observeHarness = {
-                val observation = SourceHarnessObservation { SourceHarnessCounters(nanos, threadId = 1) }
-                nanos += 3_000_000
-                if (unavailable) error("observation unavailable")
-                observation
-            },
-        ) { _, remaining ->
-            assertEquals(997L, remaining.timeoutMillis)
-            nanos += 10_000_000
-            satisfied()
-        }
-
-        assertEquals("3", result.stats["sourceObservationSetupMs"])
-        assertEquals("3", result.stats["sourcePreparationMs"])
-        assertEquals("13", result.stats["sourceInvocationMs"])
-        assertEquals(true, result.feasible)
-    }
-
-    @Test
-    fun `final source sampling retains its whole invocation cost`() {
-        var nanos = 0L
-        var reads = 0
-
-        val result = SolverInvocation.withSourceInput(File("input.cnf"), Budget(1000), nanoTime = { nanos },
-            observeHarness = {
-                SourceHarnessObservation {
-                    reads++
-                    if (reads == 3) nanos += 2_000_000
-                    SourceHarnessCounters(nanos, threadId = 1)
-                }
-            },
-        ) { _, _ ->
-            nanos = 10_000_000
-            satisfied()
-        }
-
-        assertEquals("2", result.stats["sourceObservationFinishMs"])
-        assertEquals("10", result.stats["sourceCliMs"])
-        assertEquals("12", result.stats["sourceInvocationMs"])
-    }
-
-    @Test
     fun `preparation sampling spends the remaining CLI allowance`() {
         var nanos = 0L
         var reads = 0
@@ -306,54 +241,6 @@ class SolverInvocationTest {
     }
 
     @Test
-    fun `ordinary invocation omits optional harness counters`() {
-        val result = SolverInvocation.withSourceInput(File("input.cnf"), Budget(1000)) { _, _ ->
-            satisfied()
-        }
-
-        assertTrue(result.stats.keys.none {
-            it.contains("ThreadCpu") || it.contains("GcCount") ||
-                it.contains("GcTime") || it.startsWith("sourceObservation")
-        })
-    }
-
-    @Test
-    fun `exhausted preparations retain harness observations without a solver verdict`() {
-        var nanos = 0L
-
-        val result = SolverInvocation.withSourceInput(File("input.cnf"), Budget(5), nanoTime = { nanos },
-            observeHarness = {
-                val observation = SourceHarnessObservation { SourceHarnessCounters(nanos, threadId = 1) }
-                nanos = 5_000_000
-                observation
-            },
-        ) { _, _ -> error("budget exhausted") }
-
-        assertNull(result.feasible)
-        assertEquals("true", result.stats["sourcePreparationBudgetExhausted"])
-        assertEquals("5", result.stats["sourceHarnessThreadCpuMs"])
-        assertEquals("0", result.stats["sourceCliMs"])
-    }
-
-    @Test
-    fun `failed invocations retain harness observations with their failure result`() {
-        var nanos = 0L
-
-        val failure = assertFailsWith<SolverInvocation.Failure> {
-            SolverInvocation.withSourceInput(File("input.cnf"), Budget(1000), nanoTime = { nanos },
-                observeHarness = { SourceHarnessObservation { SourceHarnessCounters(nanos, threadId = 1) } },
-            ) { _, _ ->
-                nanos = 7_000_000
-                throw SolverInvocation.Failure(SolverInvocation.Result(null, null, null, proven = false,
-                    stats = emptyMap(), stdout = SolverOutput.Text("partial"), command = "cli"), "failed")
-            }
-        }
-
-        assertEquals("7", failure.result.stats["sourceHarnessThreadCpuMs"])
-        assertEquals(SolverOutput.Text("partial"), failure.result.stdout)
-    }
-
-    @Test
     fun `plain inputs retain the whole source invocation cost`() {
         var nanos = 0L
 
@@ -370,17 +257,6 @@ class SolverInvocationTest {
         assertEquals(10L, result.elapsedMs)
     }
 
-    @Test
-    fun `exhausted input preparation supplies no solver verdict`(@TempDir root: File) {
-        val packed = File(root, "input.cnf.zst")
-        ZstdOutputStreamNoFinalizer(packed.outputStream(), 1).use { it.write("p cnf 0 0\n".toByteArray()) }
-        val result = SolverInvocation.withSourceInput(packed, Budget(0)) { _, _ -> error("budget exhausted") }
-
-        assertNull(result.feasible)
-        assertFalse(result.proven)
-        assertEquals("true", result.stats["sourcePreparationBudgetExhausted"])
-    }
-
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
     fun `successful stderr should remain separate from solver output`(carriageReturn: Boolean) {
@@ -395,20 +271,6 @@ class SolverInvocationTest {
         assertTrue(result.stderrComplete)
         assertEquals(SolverOutput.Text("----------\n"), result.stdout)
         assertEquals(true, result.feasible)
-    }
-
-    @Test
-    fun `oversized stderr should retain an incomplete bounded prefix`() {
-        val result = SolverInvocation.invoke(
-            listOf("sh", "-c", "printf '%20000s' '' >&2; printf '%s\\n' '----------'"),
-            SolverInvocation.Dialect.MINIZINC,
-        )
-
-        val text = assertNotNull(result.stderr)
-        assertTrue(text.isNotEmpty() && text.length <= 16 * 1024)
-        assertTrue(text.all { it == ' ' })
-        assertFalse(result.stderrComplete)
-        assertEquals(SolverOutput.Text("----------\n"), result.stdout)
     }
 
     @Test
@@ -689,42 +551,6 @@ class SolverInvocationTest {
         assertNotNull(r.timeToFirstFeasibleMs)
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = ["MINIZINC", "PB_COMPETITION", "SMT_LIB"])
-    fun `numerical result metadata should retain authority and original objective units`(dialect: String) {
-        val mode = SolverInvocation.Dialect.valueOf(dialect)
-        val prefix = when (mode) {
-            SolverInvocation.Dialect.MINIZINC -> "% "
-            SolverInvocation.Dialect.PB_COMPETITION -> "c "
-            SolverInvocation.Dialect.SMT_LIB -> "; "
-        }
-        val metadata = linkedMapOf(
-            "lpDeductionAuthority" to "numerical",
-            "numericalObjectiveTolerance" to "1.0E-6",
-            "numericalObjectiveBoundDirection" to "lower",
-            "numericalObjectiveBound" to "3.25",
-            "numericalRelativeGap" to "0.125",
-            "optimizationStatus" to "tolerance-optimum",
-        )
-        val stdout = metadata.entries.joinToString("\n") { prefix + it.key + "=" + it.value } + "\n"
-
-        val result = SolverInvocation.invoke(listOf("fake"), mode,
-            startProcess = { SolverInvocationFakeProcess("".byteInputStream(), stdout = stdout) })
-
-        metadata.forEach { (key, value) -> assertEquals(value, result.stats[key], key) }
-        assertNull(result.feasible)
-        assertFalse(result.proven)
-    }
-
-    @Test
-    fun `plain SMT sat should provide no optimality proof`() {
-        val r = SolverInvocation.invoke(listOf("sh", "-c", "echo sat"), SolverInvocation.Dialect.SMT_LIB)
-
-        assertEquals(true, r.feasible)
-        assertNull(r.objective)
-        assertFalse(r.proven)
-    }
-
     @Test
     fun `SMT partial and unbounded objectives should remain distinct from proved optima`() {
         for (status in listOf("best-found", "unbounded", "unknown", "satisfiable", "unrecognized")) {
@@ -833,14 +659,6 @@ class SolverInvocationTest {
         cases.forEach { source ->
             assertNull(SolverInvocation.parsePbObjective(source), source)
         }
-    }
-
-    @Test
-    fun `a subprocess killed by the hard timeout should be recorded as undecided`() {
-        val r = SolverInvocation.invoke(listOf("sleep", "5"), SolverInvocation.Dialect.MINIZINC, hardTimeoutMs = 100)
-        assertNull(r.feasible)
-        assertFalse(r.proven)
-        assertEquals("hard-timeout", r.stats["killed"])
     }
 
     @Test

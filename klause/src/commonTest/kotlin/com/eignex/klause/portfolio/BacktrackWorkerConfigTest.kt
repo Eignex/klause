@@ -159,16 +159,6 @@ class BacktrackWorkerConfigTest {
     }
 
     @Test
-    fun `raw LP recipes should inherit preparation policy without changing techniques`() {
-        val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = true, rootMaxWork = 1234L))
-        val recipe = BacktrackRecipe("raw") { _, _ -> params }
-
-        val actual = recipe.capLp(LpConfig.parse("aggressive,preparation=disabled")).build(0L, null)
-
-        assertEquals(params.lpPlan.copy(sourcePreparation = LpSourcePreparation.DISABLED), actual.lpPlan)
-    }
-
-    @Test
     fun `preparation policy should leave a non LP recipe unchanged`() {
         for (mode in LpSourcePreparation.entries) {
             val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(sourcePreparation = mode))

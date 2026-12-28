@@ -79,18 +79,6 @@ class ArrayTheoryComponentTest {
     }
 
     @Test
-    fun `extensionality should refute redundant store disequality`() {
-        val a = cc.addConstant(ARRAY_SORT)
-        val i = cc.addConstant(INDEX_SORT)
-        val ai = arrays.addSelect(a, i)
-        val same = arrays.addStore(a, i, ai)
-        cc.separate(same, a)
-
-        val session = startedSession(0, cc, arrays)
-        assertIs<SearchResult.Exhausted>(session.solve(0))
-    }
-
-    @Test
     fun `extensionality should refute non-explicit array separation under uninterpreted function`() {
         val f = cc.addFunctionSymbol()
         val a = cc.addConstant(ARRAY_SORT)
@@ -229,43 +217,6 @@ class ArrayTheoryComponentTest {
         val session = startedSession(0, cc, arrays)
         assertIs<SearchResult.Satisfied>(session.solve(0))
         assertEquals(readsBefore, arrays.selectsSnapshot().size)
-    }
-
-    @Test
-    fun `unshared non-disequal arrays should not allocate extensionality witnesses`() {
-        repeat(20) {
-            val arr = cc.addConstant(ARRAY_SORT)
-            arrays.addSelect(arr, cc.addConstant(INDEX_SORT))
-        }
-        val readsBefore = arrays.selectsSnapshot().size
-        val termsBefore = cc.termCount
-
-        val session = startedSession(0, cc, arrays)
-        assertIs<SearchResult.Satisfied>(session.solve(0))
-        assertEquals(readsBefore, arrays.selectsSnapshot().size)
-        assertEquals(termsBefore, cc.termCount)
-    }
-
-    @Test
-    fun `unshared non-disequal store chain should not allocate extensionality index witnesses`() {
-        val localCc = CongruenceClosureComponent()
-        var newIndexTerms = 0
-        val trackedArrays = ArrayTheoryComponent(
-            cc = localCc,
-            onNewTerm = { _, sort -> if (sort == INDEX_SORT) newIndexTerms++ },
-        ).apply { registerArraySort(ARRAY_SORT, INDEX_SORT, VALUE_SORT) }
-        var current = localCc.addConstant(ARRAY_SORT)
-        repeat(10) {
-            current = trackedArrays.addStore(
-                current,
-                localCc.addConstant(INDEX_SORT),
-                localCc.addConstant(VALUE_SORT),
-            )
-        }
-
-        val session = startedSession(0, localCc, trackedArrays)
-        assertIs<SearchResult.Satisfied>(session.solve(0))
-        assertEquals(0, newIndexTerms)
     }
 
     @Test

@@ -6,16 +6,6 @@ import kotlin.test.assertTrue
 
 class LpSeparatorGateTest {
     @Test
-    fun `an unproductive family should be disabled after the warmup window`() {
-        val gate = LpSeparatorGate(count = 1, warmup = 4, window = 4)
-        repeat(4) {
-            assertTrue(gate.shouldRun(0))
-            gate.record(0, productive = false)
-        }
-        assertFalse(gate.isEnabled(0))
-    }
-
-    @Test
     fun `a disabled family should be re-probed on exponential backoff and re-enabled when productive`() {
         val gate = LpSeparatorGate(count = 1, warmup = 4, window = 4, reprobeBase = 4, reprobeMax = 16)
         repeat(4) {

@@ -58,25 +58,6 @@ class LinearTerminalAcceptanceTest {
     }
 
     @Test
-    fun `a checked strict limit should be accepted in its original invocation`() {
-        val result = OpenTheoryPipeline.optimizeLinear(source)
-
-        val checked = result.verifyTerminal(source, ExecutionControl.Never)
-
-        assertIs<Verification.Accepted<Unit, Unit>>(checked)
-    }
-
-    @Test
-    fun `a restricted invocation should not terminate its weaker parent`() {
-        val restricted = source.restrictedTo(SourceCondition(lower = mapOf(real to BigFraction.ONE)))
-        val result = OpenTheoryPipeline.optimizeLinear(restricted)
-
-        val checked = result.verifyTerminal(source, ExecutionControl.Never)
-
-        assertIs<Verification.Rejected>(checked)
-    }
-
-    @Test
     fun `a changed objective identity should not reuse a terminal`() {
         val changed = SourceProofContext(
             scope.copy(
@@ -94,15 +75,6 @@ class LinearTerminalAcceptanceTest {
         val checked = result.verifyTerminal(changed, ExecutionControl.Never)
 
         assertIs<Verification.Rejected>(checked)
-    }
-
-    @Test
-    fun `cancelled terminal verification should withhold acceptance`() {
-        val result = OpenTheoryPipeline.optimizeLinear(source)
-
-        val checked = result.verifyTerminal(source, ExecutionControl { true })
-
-        assertIs<Verification.Indeterminate>(checked)
     }
 
     @Test

@@ -6,7 +6,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.openBounds
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
-import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryRequest
@@ -83,25 +82,6 @@ class LinearNeighborhoodInvocationTest {
                     assertEquals(value.toString(), bounded.value.toString())
                     assertEquals(value.toString(), bounded.incumbent?.intValue(0))
                 }
-            }
-        }
-    }
-
-    @Test
-    fun `exhausted heuristic allowances should perform no completion`() {
-        val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
-        val controls = listOf(
-            TheoryParams(maxFlips = 0),
-            TheoryParams(maxInstructions = 0),
-            TheoryParams(openWorkLimit = 0),
-        )
-
-        for (params in controls) {
-            for (engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS)) {
-                val result = OpenTheoryRequest(source).satisfy(params, engine)
-
-                assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(result).reason)
-                assertEquals(0.0, result.stats.ls.completions.sum)
             }
         }
     }

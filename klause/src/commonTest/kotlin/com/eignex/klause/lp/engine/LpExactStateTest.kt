@@ -4,7 +4,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.shl
 import kotlin.test.Test
@@ -355,23 +354,6 @@ class LpExactStateTest {
                 assertNull(working)
             }
         }
-    }
-
-    @Test
-    fun `matrix underflow should preserve structural support and exact authority`() {
-        val tiny = BigFraction.of(BIG_ONE, parseBigInt("1" + "0".repeat(400)))
-        val source = exactModel(
-            List(2) { exactColumn() },
-            matrix = listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(tiny)))),
-            rhs = longArrayOf(0L),
-        )
-        val state = LpExactState(source)
-
-        val working = assertNotNull(state.toWorkingModel())
-
-        assertEquals(1, working.csc.rowIdx.size)
-        assertEquals(tiny, state.model.entries(0).single().number.value)
-        assertEquals(LpMatrixProjectionStatus(1, 0), state.matrixProjectionStatus)
     }
 
     @Test

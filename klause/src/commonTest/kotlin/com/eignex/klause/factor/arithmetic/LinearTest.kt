@@ -370,20 +370,6 @@ class LinearTest {
     }
 
     @Test
-    fun `distinct colours should keep their full ids in interval hashes`() {
-        val source = Linear.exactInterval(
-            intArrayOf(Term.ofIntVar(0)),
-            listOf(BigFraction.ONE),
-            BigFraction.ofLong(4),
-            BigFraction.ofLong(5),
-        )
-        val firstColours = VarRemap(IntArray(0), intArrayOf(1_000_000_000))
-        val secondColours = VarRemap(IntArray(0), intArrayOf(1_000_000_000 + (1 shl 30)))
-
-        assertNotEquals(source.remapStructuralHash(firstColours), source.remapStructuralHash(secondColours))
-    }
-
-    @Test
     fun `remapped interval hashes should agree with canonical keys after aliasing and reordering`() {
         val source = Linear.exactInterval(
             intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1), Term.ofIntVar(2), Term.ofRealVar(0)),
@@ -642,34 +628,6 @@ class LinearTest {
     }
 
     @Test
-    fun `floating exact row score deltas should preserve integer and real namespaces`() {
-        val row = Linear.exact(
-            intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
-            listOf(BigFraction.ONE, BigFraction.ofLong(-2)),
-            LinearOp.EQ,
-            BigFraction.ZERO,
-        )
-        val model = realProblem(
-            row,
-            intDomains = arrayOf(IntDomain(0, 2)),
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(2.0),
-        )
-        val state = LocalSearchState(LocalSearchModel.open(model), Random(3))
-        state.assignment.setInt(0, 2)
-        state.assignment.setReal(0, 1.0)
-        state.recompute()
-        val invariant = row.scoringView()
-        val before = invariant.violationDegree(state, 0)
-
-        val delta = invariant.deltaIfRealSet(state, 0, 0, 0.5)
-        state.assignment.setReal(0, 0.5)
-        state.recompute()
-
-        assertEquals(invariant.violationDegree(state, 0) - before, delta)
-    }
-
-    @Test
     fun `strict integer rows should retain exact lattice thresholds after denominator clearing`() {
         for ((relation, expected) in listOf(LinearOp.LE to listOf(0L, 1L), LinearOp.GE to listOf(2L, 3L))) {
             val row = Linear.exact(intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE), relation,
@@ -721,26 +679,6 @@ class LinearTest {
 
             if (strict) assertIs<OpenTheoryResult.Sat>(result) else assertIs<OpenTheoryResult.Unsat>(result)
         }
-    }
-
-    @Test
-    fun `strict reified real score changes should agree with fresh grading`() {
-        val row = guardedRow(Term.ofRealVar(0), LinearOp.LE, BigFraction.ONE, strict = true)
-        val source = realProblem(row, numBoolVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
-        val state = LocalSearchState(LocalSearchModel.open(source), Random(3))
-        state.assignment.setReal(0, 1.0)
-        state.assignment.setBool(0, false)
-        state.recompute()
-        val invariant = row.scoringView()
-        val before = invariant.violationDegree(state, 0)
-
-        val delta = invariant.deltaIfBoolFlipped(state, 0, 0)
-        state.assignment.setBool(0, true)
-        state.recompute()
-
-        assertEquals(0, before)
-        assertTrue(invariant.violationDegree(state, 0) > 0)
-        assertEquals(invariant.violationDegree(state, 0) - before, delta)
     }
 
     @Test

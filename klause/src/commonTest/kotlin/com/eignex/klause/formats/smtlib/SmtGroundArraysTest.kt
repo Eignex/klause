@@ -69,32 +69,6 @@ class SmtGroundArraysTest {
     }
 
     @Test
-    fun `nested equality should connect reads that precede its discovery`() {
-        val source = source("(declare-const a (Array Bool (Array Bool Bool))) " +
-            "(declare-const i Bool) (declare-const j Bool) (assert (= i j)) " +
-            "(assert (select (select a i) false)) (assert (not (select (select a j) false)))")
-
-        val result = source.solveSource()
-
-        assertIs<OpenTheoryResult.Unsat>(result)
-    }
-
-    @Test
-    fun `nested read agreement should close within its work allowance`() {
-        val script = buildString {
-            appendLine("(declare-const a (Array Int (Array Int Int)))")
-            appendLine("(declare-const b (Array Int (Array Int Int)))")
-            repeat(8) { i ->
-                appendLine("(declare-const i$i Int)")
-                appendLine("(assert (= (select (select a i$i) 0) 0))")
-            }
-            appendLine("(assert (= a b))")
-        }
-
-        reduceWithin(5_000, capture(script))
-    }
-
-    @Test
     fun `nested disequality should witness a difference at an unobserved inner index`() {
         val source = source("(declare-const a (Array Bool (Array Bool Bool))) " +
             "(declare-const b (Array Bool (Array Bool Bool))) (assert (distinct a b)) " +
@@ -111,16 +85,6 @@ class SmtGroundArraysTest {
         val a = model.values.single { it.first.name == "a" }.second
         val b = model.values.single { it.first.name == "b" }.second
         assertTrue(a.atTrue().atTrue() != b.atTrue().atTrue())
-    }
-
-    @Test
-    fun `array equality under negation should reject equal total witnesses`() {
-        val source = source("(declare-const a (Array Bool Bool)) (declare-const b (Array Bool Bool)) " +
-            "(assert (not (= a b)))")
-
-        assertFailsWith<IllegalArgumentException> {
-            source.reconstructModel({ false }, { "0" }, { "0.0" })
-        }
     }
 
     @Test

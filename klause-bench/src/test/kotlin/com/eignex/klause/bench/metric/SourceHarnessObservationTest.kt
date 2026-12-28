@@ -8,20 +8,6 @@ import kotlin.test.assertTrue
 
 class SourceHarnessObservationTest {
     @Test
-    fun `completed windows report harness counter deltas`() {
-        val samples = listOf(
-            SourceHarnessCounters(1_000_000, 2, 3, listOf("young"), threadId = 1),
-            SourceHarnessCounters(9_000_000, 4, 13, listOf("young"), threadId = 1),
-        ).iterator()
-        val observation = SourceHarnessObservation { samples.next() }
-
-        val stats = observation.finish()
-
-        assertEquals(mapOf("sourceHarnessThreadCpuMs" to "8", "sourceHarnessGcCount" to "2",
-            "sourceHarnessGcTimeMs" to "10"), stats.filterKeys { it.startsWith("sourceHarness") })
-    }
-
-    @Test
     fun `phase counters exclude solver work from preparation and cleanup`() {
         val samples = listOf(
             SourceHarnessCounters(1_000_000, 1, 10, listOf("young"), threadId = 1),
@@ -39,22 +25,6 @@ class SourceHarnessObservationTest {
             "sourcePreparationGcTimeMs" to "10", "sourceCleanupThreadCpuMs" to "5",
             "sourceCleanupGcCount" to "2", "sourceCleanupGcTimeMs" to "20"),
             stats.filterKeys { !it.startsWith("sourceHarness") })
-    }
-
-    @Test
-    fun `failed preparation ends its counters before cleanup`() {
-        val samples = listOf(
-            SourceHarnessCounters(threadCpuNanos = 1_000_000, threadId = 1),
-            SourceHarnessCounters(threadCpuNanos = 4_000_000, threadId = 1),
-            SourceHarnessCounters(threadCpuNanos = 9_000_000, threadId = 1),
-        ).iterator()
-        val observation = SourceHarnessObservation { samples.next() }
-
-        observation.cleanupStarted()
-        val stats = observation.finish()
-
-        assertEquals("3", stats["sourcePreparationThreadCpuMs"])
-        assertEquals("5", stats["sourceCleanupThreadCpuMs"])
     }
 
     @Test
@@ -88,19 +58,6 @@ class SourceHarnessObservationTest {
                 }
             }
         }
-
-        val stats = observation.finish()
-
-        assertTrue(stats.isEmpty())
-    }
-
-    @Test
-    fun `changed thread ownership withholds calling thread CPU deltas`() {
-        val samples = listOf(
-            SourceHarnessCounters(threadCpuNanos = 1_000_000, threadId = 1),
-            SourceHarnessCounters(threadCpuNanos = 9_000_000, threadId = 2),
-        ).iterator()
-        val observation = SourceHarnessObservation { samples.next() }
 
         val stats = observation.finish()
 

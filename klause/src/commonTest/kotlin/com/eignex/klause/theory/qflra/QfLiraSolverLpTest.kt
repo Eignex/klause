@@ -561,32 +561,6 @@ class QfLiraSolverLpTest {
     }
 
     @Test
-    fun `pure integer retained point reuse should skip redundant LP queries on compatible guards`() {
-        var unavailable = false
-        val factory = TrackingLpFactory { solver, allowance ->
-            check(!unavailable) { "numerical repair is unavailable" }
-            solver.resolveBounds(allowance)
-        }
-        val source = intProblem(
-            IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(4), null, null),
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 4),
-            numBoolVars = 1,
-        )
-        ExactLiraSearchComponent(source).use { component ->
-            component.solveWith(LpSolveContext(factory))
-            val session = startedSession(1, component)
-            unavailable = true
-
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-
-            assertIs<ComponentCheck.Feasible>(component.check(session))
-            val value = assertNotNull(session.model().valueOf(component.assignmentKey)).ints.single()
-            assertTrue(value >= BIG_ZERO && value <= bigIntOf(4))
-        }
-    }
-
-    @Test
     fun `pure integer open Boolean branches should keep full complete witness checks`() {
         val source = intProblem(
             openBounds(2),

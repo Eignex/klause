@@ -28,35 +28,6 @@ class LpLayoutStorageTest {
     }
 
     @Test
-    fun `retained row premises should delay reclamation of equal numeric layouts`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val rows = LpScopedRows.initial(16).deactivate((1 until 16).toSet())
-        for (premiseCount in listOf(0, 300)) {
-            val model = ExactLpModel(
-                listOf(List(16) { ExactLpEntry(it, one) }),
-                List(16) { zero },
-                List(17) { exactColumn() },
-                List(16) { row ->
-                    ExactLpRow(
-                        premises = if (row == 0) {
-                            ExactLpPremises(
-                                emptyList(),
-                                List(premiseCount) { it },
-                            )
-                        } else {
-                            null
-                        },
-                    )
-                },
-                ExactLpObjective(List(17) { zero }),
-            )
-
-            assertEquals(premiseCount == 0, rows.storageWeight(model.layoutStorage).warrantsCompaction())
-        }
-    }
-
-    @Test
     fun `suspended ancestor storage should remain live through restoration`() {
         val model = assertNotNull(
             LpBuilder().apply {

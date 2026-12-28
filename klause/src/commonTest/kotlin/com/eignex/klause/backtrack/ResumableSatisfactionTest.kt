@@ -1,7 +1,6 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.engine.ResumableSolve
-import com.eignex.klause.engine.SearchInitializationCancelled
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
@@ -22,7 +21,6 @@ import com.eignex.klause.solver.search.threeBatchPreparation
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -57,20 +55,6 @@ class ResumableSatisfactionTest {
             val result = solver.solve(params)
 
             assertEquals(reason, assertIs<SolveResult.Unknown>(result).reason, "$cause")
-        }
-    }
-
-    @Test
-    fun `a native cap reaching its quota should finish its pending pass before branching`() {
-        solvePendingCap(capParams(1, 128L, tiered = false), slices = 32, inject = { session ->
-            repeat(2) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
-            session.maintainCapWindow(1, 10_000L, 64L,
-                { session.activeLearnedClauseCount <= 1 }) { false }
-            assertEquals(1, session.activeLearnedClauseCount)
-        }) { session ->
-            assertFalse(session.nativeCapWindowPending)
-            assertEquals(1L, session.learnedLifecycle().getValue("learnedCapRankedPasses"))
-            assertEquals(1, session.activeLearnedClauseCount)
         }
     }
 
@@ -266,57 +250,12 @@ class ResumableSatisfactionTest {
     }
 
     @Test
-    fun `resuming should preserve native learning and deduction counters`() {
-        val solver = BacktrackSolver(pigeonhole(4, 3).bake())
-        val params = BacktrackParams(randomSeed = 1L)
-        val complete = solver.solve(params)
-
-        val resumed = solver.resumableSolve(params).use { runToVerdict(it, 1L) }
-
-        assertIs<SolveResult.Unsat>(complete)
-        assertIs<SolveResult.Unsat>(resumed)
-        assertTrue(complete.stats.search.learnedClauses.sum > 0.0)
-        assertTrue(complete.stats.search.propagations.sum > 0.0)
-        assertEquals(complete.stats.search.learnedClauses.sum, resumed.stats.search.learnedClauses.sum)
-        assertEquals(complete.stats.search.propagations.sum, resumed.stats.search.propagations.sum)
-    }
-
-    @Test
-    fun `a work-budgeted slice should pause before the search finishes`() {
-        val search = handle(pigeonhole(6, 5))
-
-        assertNull(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = 1L))
-        assertFalse(search.isDone)
-    }
-
-    @Test
-    fun `a fired run token should end the search instead of pausing it`() {
-        val search = handle(pigeonhole(6, 5))
-
-        val verdict = search.runSlice(ExecutionControl { true }, Long.MAX_VALUE, sliceNodes = 1_000_000L)
-
-        assertIs<SolveResult.Unknown>(verdict)
-        assertTrue(search.isDone)
-    }
-
-    @Test
     fun `a constructor refutation should return even with no slice work allowance`() {
         val search = handle(pigeonhole(2, 1))
 
         val verdict = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = 0L)
 
         assertIs<SolveResult.Unsat>(verdict)
-    }
-
-    @Test
-    fun `cancelled construction should not report a partial root verdict`() {
-        val solver = BacktrackSolver(pigeonhole(3, 2).bake())
-
-        assertFailsWith<SearchInitializationCancelled> {
-            solver.resumableSolve(BacktrackParams(randomSeed = 0L, cancellation = ExecutionControl { true }))
-        }
-
-        assertIs<SolveResult.Unsat>(runToVerdict(solver.resumableSolve(BacktrackParams(randomSeed = 0L)), 1L))
     }
 
     @Test

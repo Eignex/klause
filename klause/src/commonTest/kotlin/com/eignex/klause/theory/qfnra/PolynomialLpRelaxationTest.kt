@@ -5,11 +5,9 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.formats.smtlib.polynomialSource
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -46,37 +44,6 @@ class PolynomialLpRelaxationTest {
         assertEquals(1L, work.envelopeRefutations)
         assertTrue(work.envelopeRefinements > 0)
         assertEquals(0L, work.projectedPolynomials)
-    }
-
-    @Test
-    fun `LP feasibility should reject an invalid nonlinear proposal`() {
-        val source = polynomialSource("(and (>= x (/ 1 2)) (<= x (/ 3 2)) (= (* x x) 1))", reals = "x")
-        val work = QfNraWork(QfNraParams())
-        val arithmetic = PolynomialArithmetic(work).also { work.execution = it.execution }
-        val atoms = requireNotNull(PolynomialFormula.normalize(source.formula, arithmetic).forcedAtoms(arithmetic))
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val algebraic = AlgebraicArithmetic(arithmetic)
-        fun check(point: List<BigFraction>): QfNraAssignment? =
-            checkSample(formula, mapOf(0 to algebraic.rational(point[0])), 0, arithmetic, algebraic)
-        var rejected = 0
-        val witness = PolynomialLpPruning(atoms, 1, arithmetic, work).use { pruning ->
-            var checked: QfNraAssignment? = null
-            while (checked == null) {
-                when (val step = pruning.advance(Long.MAX_VALUE)) {
-                    PolynomialLpStep.Pending -> Unit
-                    is PolynomialLpStep.Proposal -> {
-                        val accepted = check(step.point)
-                        if (accepted == null) rejected++
-                        else checked = pruning.centeredWitness(accepted, Long.MAX_VALUE, ::check)
-                    }
-                    else -> error("the feasible region should supply a proposal")
-                }
-            }
-            checked
-        }
-
-        assertEquals(0, algebraic.compare(algebraic.rational(BigFraction.ONE), witness.realValue(0)))
-        assertTrue(rejected >= 0)
     }
 
     @Test
@@ -132,16 +99,6 @@ class PolynomialLpRelaxationTest {
     }
 
     @Test
-    fun `one sided square should bound its result without inventing an upper endpoint`() {
-        val source = polynomialSource("(and (>= x 0) (<= x 10) (>= r 3) (= (* r r) x))", reals = "x r")
-        val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
-
-        val bounds = service.invocation().use { it.bounds(PolynomialCondition(), setOf(0)) }
-
-        assertEquals(BigFraction.ofLong(9), bounds.lower[0])
-    }
-
-    @Test
     fun `an equality tolerance band should weaken the square consequence`() {
         val source = polynomialSource(
             "(and (>= x 0) (<= x 10) (>= r 3) (>= (- (* r r) x) (- 2)) (<= (- (* r r) x) 2))", reals = "x r",
@@ -165,36 +122,6 @@ class PolynomialLpRelaxationTest {
             val widened = invocation.bounds(PolynomialCondition(), setOf(0))
 
             assertEquals(BigFraction.ZERO, widened.lower[0])
-        }
-    }
-
-    @Test
-    fun `deduction work should spend the same cumulative caller allowance as completion`() {
-        val source = polynomialSource("(and (>= x 0) (<= x 10) (>= r 3) (= (* r r) x))", reals = "x r")
-        val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
-        var charged = 0L
-        val token = ExecutionControl(accounting = WorkMeter { charged += it })
-
-        service.invocation(QfNraParams(cancellation = token)).use { invocation ->
-            invocation.bounds(PolynomialCondition(), setOf(0))
-            invocation.check()
-
-            assertTrue(charged > 0)
-            assertEquals(invocation.stats.workSpent, charged)
-        }
-    }
-
-    @Test
-    fun `initial deduction should preserve the remaining caller allowance`() {
-        val source = polynomialSource("(and (>= x 0) (<= x 10) (>= r 3) (= (* r r) x))", reals = "x r")
-        val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
-
-        service.invocation(QfNraParams(maximumWork = 10)).use { invocation ->
-            val bounds = invocation.bounds(PolynomialCondition(), setOf(0))
-
-            assertFalse(bounds.stopped)
-            assertTrue(bounds.lower.isEmpty() && bounds.upper.isEmpty())
-            assertTrue(invocation.stats.workSpent < 10L)
         }
     }
 

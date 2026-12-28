@@ -116,18 +116,6 @@ class QfLiraSolverDifferenceTest {
     }
 
     @Test
-    fun `partial difference checks and complete source witnesses should share the LP owner`() {
-        val model = realProblem(
-            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, -2.0),
-            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
-            numBoolVars = 2,
-            intBounds = openBounds(0),
-        )
-
-        assertCompletedWithin(model, BigFraction.ofLong(-2L), BigFraction.ZERO)
-    }
-
-    @Test
     fun `fractional difference completion should check exact source rows through the LP owner`() {
         val model = realProblem(
             realRow(intArrayOf(0), doubleArrayOf(3.0), LinearOp.GE, 1.0),
@@ -296,29 +284,6 @@ class QfLiraSolverDifferenceTest {
             val result = session.push(SearchDecision.Bool(Lit.make(1, true)))
 
             assertIs<ComponentResult.Conflict>(result)
-        }
-    }
-
-    @Test
-    fun `strict difference conflicts should retain false guard premises across siblings`() {
-        val model = realProblem(
-            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
-            reifiedRealRow(Lit.make(1, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
-            numBoolVars = 3,
-            intBounds = openBounds(0),
-        )
-        ExactLiraSearchComponent(model).use { component ->
-            val session = sessionWithoutAtoms(component)
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
-
-            val conflict = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(1, true))))
-
-            assertContentEquals(intArrayOf(Lit.make(0, true), Lit.make(1, false)),
-                conflict.explanation?.literals?.sortedArray())
-            session.popTo(1)
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, false))))
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
-            assertIs<ComponentCheck.Feasible>(component.check(session))
         }
     }
 

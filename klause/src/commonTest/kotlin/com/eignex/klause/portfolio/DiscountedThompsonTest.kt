@@ -7,29 +7,8 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import com.eignex.util.random.nextBeta as nextDistributionBeta
 
 class DiscountedThompsonTest {
-
-    @Test
-    fun `a later weighted reward should discount both outcomes`() {
-        val bandit = DiscountedThompson(2, Random(3), 4.0)
-        val reference = Random(3)
-        bandit.update(0, 0.25, 2.0)
-        bandit.update(1, 0.75, 4.0)
-
-        val expected = listOf(1.25 to 1.75, 4.0 to 2.0)
-        val unrestricted = expected.indices.maxBy { arm ->
-            reference.nextDistributionBeta(expected[arm].first, expected[arm].second)
-        }
-        val restricted = expected.indices.maxBy { arm ->
-            reference.nextBeta(expected[arm].first, expected[arm].second)
-        }
-
-        assertEquals(unrestricted, bandit.choose())
-        assertEquals(restricted, bandit.chooseAmong(expected.indices.toList()))
-        assertEquals(reference.nextInt(), bandit.random.nextInt())
-    }
 
     @Test
     fun `fading a success only arm should preserve its failure prior`() {

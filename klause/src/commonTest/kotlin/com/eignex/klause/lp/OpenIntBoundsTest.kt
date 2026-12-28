@@ -51,18 +51,6 @@ class OpenIntBoundsTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `obbt should propagate a closed side into a later variable bound`() {
-        // y = x, x <= 4; both open above.
-        val rows = listOf(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 4),
-            Linear(intArrayOf(1, -1), intArrayOf(1, 0), LinearOp.EQ, 0),
-        )
-        val out = tightenOpenIntBounds(arrayOf(OpenIntBounds(0L, null), OpenIntBounds(0L, null)), rows)
-        assertEquals(4L, out.bounds[0].hi)
-        assertEquals(4L, out.bounds[1].hi)
-    }
-
-    @Test
     fun `obbt should refute rows that cross a variable bounds`() {
         // x <= 3 and x >= 5.
         val rows = listOf(

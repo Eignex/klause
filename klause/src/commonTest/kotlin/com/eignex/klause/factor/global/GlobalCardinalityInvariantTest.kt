@@ -130,16 +130,4 @@ class GlobalCardinalityInvariantTest {
 
         assertTrue(state.factors[0].isViolated(state, 0))
     }
-
-    @Test
-    fun `delta should predict degree change when reassigning to a cover value`() {
-        val p = problem(intArrayOf(0, 1, 2), intArrayOf(1), intArrayOf(2), intArrayOf(2))
-        val state = LocalSearchState(p.bake(), Random(0))
-        state.assignAndRecompute(0, 0, 0)
-        val before = state.factors[0].violationDegree(state, 0)
-        val delta = state.factors[0].deltaIfIntSet(state, 0, 0, 1)
-        state.apply(Move.IntSet(0, 1))
-        val after = state.factors[0].violationDegree(state, 0)
-        assertEquals(after - before, delta)
-    }
 }

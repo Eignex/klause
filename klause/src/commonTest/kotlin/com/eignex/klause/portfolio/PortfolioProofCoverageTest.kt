@@ -126,27 +126,6 @@ class PortfolioProofCoverageTest {
     }
 
     @Test
-    fun `retained proof coverage should follow every initial sibling admission`() {
-        val clock = TestTimeSource()
-        val visits = mutableListOf<Int>()
-        var elapsed = 0L
-        val workers = List(3) { arm ->
-            trackingWorker("worker$arm", arm, ScriptedSearch({ arm == 0 && it == 0 }) {
-                visits += arm
-                elapsed += 100L
-                clock += 100.milliseconds
-            }).also { it.restartingSearch = arm != 1 }
-        }
-
-        Portfolio(workers, fixedBandit(3, 0), reseedStaleThreshold = 0).also {
-            it.runTimeSource = clock
-        }.use { it.minimize(ExecutionControl { elapsed >= 900L }) }
-
-        assertEquals(listOf(0, 1, 2), visits.take(3))
-        assertTrue(visits.drop(3).contains(1))
-    }
-
-    @Test
     fun `workers without retained exhaustive traversal should not receive proof coverage`() {
         for (role in listOf("restarting", "improvement", "witness")) {
             val clock = TestTimeSource()

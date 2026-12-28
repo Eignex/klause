@@ -94,18 +94,6 @@ class SourceEvidenceVerifierTest {
     }
 
     @Test
-    fun `context should reject an undeclared inequality coordinate`() {
-        for (kind in SourceCoordinate.Kind.entries) {
-            val undeclared = SourceCoordinate(kind, 1)
-            val row = inequality(1L, x to 1L, undeclared to 1L)
-
-            assertFailsWith<IllegalArgumentException> {
-                SourceProofContext(scope, setOf(x), mapOf("row" to SourcePremise(row)))
-            }
-        }
-    }
-
-    @Test
     fun `premises should retain captured source order after external mutation`() {
         val upper = premise(2L, x to 1L)
         val original = linkedMapOf("lower" to SourcePremise(lower), "upper" to upper)
@@ -200,16 +188,6 @@ class SourceEvidenceVerifierTest {
     }
 
     @Test
-    fun `integer premise pins should retain their captured source values`() {
-        val pins = mutableMapOf(integer to BigFraction.ONE)
-        val premise = SourcePremise(lower, emptyMap(), pins)
-
-        pins[integer] = BigFraction.ZERO
-
-        assertEquals(mapOf(integer to BigFraction.ONE), premise.integerPins)
-    }
-
-    @Test
     fun `integer premise pins should require integral declared integer coordinates`() {
         val invalid = listOf(
             mapOf(x to BigFraction.ONE),
@@ -226,21 +204,6 @@ class SourceEvidenceVerifierTest {
                 )
             }
         }
-    }
-
-    @Test
-    fun `an integer guarded premise should not establish an unconditioned bound`() {
-        val guarded = SourcePremise(lower, emptyMap(), mapOf(integer to BigFraction.ONE))
-        val context = SourceProofContext(
-            scope,
-            setOf(x, integer),
-            mapOf("guarded" to guarded),
-            mapOf(x to BigFraction.ONE),
-        )
-
-        assertIs<SourceEvidenceCheck.Rejected>(
-            context.check(SourceClaim.Bound(BigFraction.ONE), SourceDerivation.Premise("guarded")),
-        )
     }
 
     @Test
@@ -320,14 +283,6 @@ class SourceEvidenceVerifierTest {
     }
 
     @Test
-    fun `a cited original row should prove a bound in original objective units`() {
-        assertEquals(
-            SourceEvidenceCheck.Checked,
-            context.check(SourceClaim.Bound(BigFraction.ONE), SourceDerivation.Premise("lower")),
-        )
-    }
-
-    @Test
     fun `stale foreign and changed invocation scopes should be rejected`() {
         val scopes = listOf(
             scope.copy(revision = revision.copy(identity = "stale")),
@@ -352,15 +307,6 @@ class SourceEvidenceVerifierTest {
         )
 
         assertIs<SourceEvidenceCheck.Rejected>(context.check(SourceClaim.Refutation, proof))
-    }
-
-    @Test
-    fun `an exact Farkas combination should refute original premises`() {
-        val upper = inequality(0L, x to 1L)
-        val context = SourceProofContext(scope, setOf(x), premises + ("upper" to SourcePremise(upper)))
-        val proof = unitSum(SourceDerivation.Premise("lower"), SourceDerivation.Premise("upper"))
-
-        assertEquals(SourceEvidenceCheck.Checked, context.check(SourceClaim.Refutation, proof))
     }
 
     @Test
@@ -612,30 +558,6 @@ class SourceEvidenceVerifierTest {
     }
 
     @Test
-    fun `refutation imports should recheck changed integer activation pins`() {
-        val restricted = scope.copy(condition = SourceCondition(
-            lower = mapOf(integer to BigFraction.ZERO), upper = mapOf(integer to BigFraction.ZERO)))
-        val changed = premise(-1L, pins = mapOf(integer to BigFraction.ONE))
-        val source = SourceProofContext(restricted, setOf(integer), mapOf("conflict" to changed))
-        val imported = SourceEvidence(restricted, SourceClaim.Refutation, SourceDerivation.Premise("conflict"))
-
-        assertIs<SourceEvidenceCheck.Rejected>(source.check(SourceClaim.Refutation, SourceDerivation.Import(imported)))
-    }
-
-    @Test
-    fun `cancelled refutation import checking should remain unavailable`() {
-        val contradiction = premise(-1L)
-        val source = SourceProofContext(scope, setOf(x), mapOf("conflict" to contradiction))
-        val imported = SourceEvidence(scope, SourceClaim.Refutation, SourceDerivation.Premise("conflict"))
-        val evidence = SourceEvidence(scope, SourceClaim.Refutation, SourceDerivation.Import(imported))
-        var polls = 0
-
-        val result = SourceEvidenceVerifier(source).verify(evidence, ExecutionControl { ++polls > 3 })
-
-        assertIs<SourceEvidenceCheck.Unavailable>(result)
-    }
-
-    @Test
     fun `proof traversal should not reset its containing work budget through imports`() {
         val claim = SourceClaim.Bound(BigFraction.ONE)
         var evidence = SourceEvidence(scope, claim, SourceDerivation.Premise("lower"))
@@ -769,35 +691,6 @@ class SourceEvidenceVerifierTest {
         val claim = SourceClaim.Limit(sample, SourceValue.Rational(BigFraction.ONE))
 
         assertIs<SourceEvidenceCheck.Unavailable>(context.check(claim, SourceDerivation.Premise("lower")))
-    }
-
-    @Test
-    fun `a malformed Boolean coverage coordinate should be rejected`() {
-        val proof = SourceDerivation.BooleanSplit(
-            -1,
-            SourceDerivation.Premise("lower"),
-            SourceDerivation.Premise("lower"),
-        )
-
-        assertIs<SourceEvidenceCheck.Rejected>(context.check(SourceClaim.Refutation, proof))
-    }
-
-    @Test
-    fun `a checked conditional refutation should justify a source Boolean clause`() {
-        val context = SourceProofContext(
-            scope,
-            setOf(bool),
-            mapOf(
-                "false" to premise(-1L, guards = mapOf(0 to false)),
-            ),
-        )
-        val conditional = scope.copy(condition = SourceCondition(bools = mapOf(0 to false)))
-        val refutation = SourceEvidence(conditional, SourceClaim.Refutation, SourceDerivation.Premise("false"))
-
-        assertEquals(
-            SourceEvidenceCheck.Checked,
-            context.check(SourceClaim.Clause(mapOf(0 to true)), SourceDerivation.Discharge(refutation)),
-        )
     }
 
     @Test

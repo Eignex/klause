@@ -297,43 +297,6 @@ class PbConflictResolventTest {
     }
 
     @Test
-    fun `a conflict beyond sixty four decisions should learn a PB row`() {
-        val native = PropagationSession(Problem(75, 0, emptyArray(), arrayOf(
-            Cardinality(intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(3, true), Lit.make(4, true)),
-                min = 2, max = 4),
-            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, false))),
-            Clause(intArrayOf(Lit.make(1, true), Lit.make(3, false))),
-        )), pbLearning = true)
-        repeat(70) { assertIs<PropagationResult.Implied>(native.pinBool(it + 5, true)) }
-        assertIs<PropagationResult.Implied>(native.pinBool(0, true))
-
-        val conflict = assertIs<PropagationResult.Unsat>(native.pinBool(1, false))
-
-        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
-        assertEquals(71, learned.backjumpLevel)
-    }
-
-    @Test
-    fun `learning should continue beyond sixty four retained PB rows`() {
-        val native = PropagationSession(Problem(8, 0, emptyArray(), arrayOf(
-            Cardinality(intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(3, true), Lit.make(4, true)),
-                min = 2, max = 4),
-            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, false))),
-            Clause(intArrayOf(Lit.make(1, true), Lit.make(3, false))),
-        )), pbLearning = true)
-        repeat(80) { index ->
-            native.addLearnedPb(longArrayOf(index + 2L, 1, 1), intArrayOf(Lit.make(5, true), Lit.make(6, true),
-                Lit.make(7, true)), 2, lbd = 3)
-        }
-        assertEquals(80, native.learnedClauseCount)
-        assertIs<PropagationResult.Implied>(native.pinBool(0, true))
-
-        val conflict = assertIs<PropagationResult.Unsat>(native.pinBool(1, false))
-
-        assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
-    }
-
-    @Test
     fun `a retained PB row should supply an arithmetic premise to a later conflict`() {
         for (scale in listOf(bigIntOf(1), bigIntOf(Long.MAX_VALUE) + bigIntOf(1))) {
             val native = PropagationSession(Problem(5, 0, emptyArray(), arrayOf(

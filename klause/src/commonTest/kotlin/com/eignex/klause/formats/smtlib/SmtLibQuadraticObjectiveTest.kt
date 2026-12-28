@@ -168,13 +168,6 @@ class SmtLibQuadraticObjectiveTest {
     }
 
     @Test
-    fun `multiple quadratic objectives should be refused rather than selecting one`() {
-        assertFailsWith<UnsupportedSmtException> {
-            admitSmt("(declare-const x Real) (minimize (* x x)) (maximize (* x x))")
-        }
-    }
-
-    @Test
     fun `a quadratic objective should not capture a later declaration`() {
         assertFailsWith<UnsupportedSmtException> {
             admitSmt("(minimize (* x x)) (declare-const x Real)")

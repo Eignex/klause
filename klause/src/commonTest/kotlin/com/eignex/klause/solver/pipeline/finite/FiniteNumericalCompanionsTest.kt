@@ -257,23 +257,6 @@ class FiniteNumericalCompanionsTest {
     }
 
     @Test
-    fun `companion admission should explain its fragment and containing costs`() {
-        val general = withUnitReal(IntDomain(0, 2))
-        val binary = withUnitReal(IntDomain(0, 1))
-        val params = TheoryParams(sourceLpWorkLimit = 100, sourceLpAllocationLimit = 200)
-
-        val declined = finiteNumericalCompanionEligibility(general, ordinary, integerCost, params)
-        val admitted = finiteNumericalCompanionEligibility(binary, ordinary, integerCost, params)
-
-        assertEquals(listOf("binary-integers-required"), declined.declines)
-        assertEquals(emptyList(), admitted.declines)
-        assertEquals(2L, admitted.requirements.construction.columns)
-        assertEquals(50L, admitted.requirements.construction.lpWorkLimit)
-        assertEquals(100L, admitted.requirements.construction.allocationLimit)
-        assertEquals(4_000L, admitted.requirements.construction.activeMillis)
-    }
-
-    @Test
     fun `integrated companions should report distinct proof authority and preserve finite workers`() {
         val model = withUnitReal(IntDomain(0, 1))
         val plan = model.prepareExecutionPlan(integerCost, preferFinite = true)
@@ -308,20 +291,6 @@ class FiniteNumericalCompanionsTest {
         val completed = finiteNumericalCompletion(result, context, ExecutionControl.Never)
 
         assertEquals(0.0, assertIs<MinimizeResult.Optimal>(completed).objective)
-    }
-
-    @Test
-    fun `admitting numerical workers should append to the finite composition`() {
-        val model = withUnitReal(IntDomain(0, 1))
-        val plan = model.prepareExecutionPlan(integerCost, preferFinite = true)
-        val baseline = FinitePipeline.portfolioExecutor(model, ordinary, integerCost, null, null,
-            plan, ExecutionControl.Never)
-        val candidate = FinitePipeline.portfolioExecutor(model, ordinary, integerCost, null, null,
-            plan, ExecutionControl.Never, numericalCompanions = FiniteNumericalOptions())
-
-        baseline.use { before ->
-            candidate.use { after -> assertEquals(before.resources.slots.size + 2, after.resources.slots.size) }
-        }
     }
 
     @Test

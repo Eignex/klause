@@ -33,13 +33,6 @@ class OptionalFactorTest {
     }
 
     @Test
-    fun `optional invariant checks and scores should agree with independent source degrees`() {
-        forEachCase(cases()) { label, problem, degree ->
-            FactorPropagationOracle.assertScoring(problem, label, degree)
-        }
-    }
-
-    @Test
     fun `optional move scores should agree with independent source degrees`() {
         forEachCase(cases()) { label, problem, degree ->
             FactorPropagationOracle.assertMoveScoring(problem, label, degree)

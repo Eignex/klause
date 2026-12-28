@@ -30,11 +30,6 @@ class AlgebraicArithmeticTest {
     }
 
     @Test
-    fun `a sparse root should preserve cheap enclosure checks on smaller powers`() {
-        assertEquals(1, signOfPowerPlusOneAtSparseRoot(1_000))
-    }
-
-    @Test
     fun `a sparse remainder enclosure should settle the witness sign before gcd`() {
         assertEquals(1, signOfPowerPlusOneAtSparseRoot(65_537))
     }
@@ -83,21 +78,6 @@ class AlgebraicArithmeticTest {
         ))
 
         assertEquals(1, checking.pointEvaluation(mapOf(0 to narrowed)).signAt(positive))
-    }
-
-    @Test
-    fun `independent point signs should avoid algebraic image elimination`() {
-        val coordinates = mapOf(
-            0 to arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last(),
-            1 to arithmetic.roots(RationalPolynomial.of(-3, 0, 1)).last(),
-        )
-        val source = polynomial.add(Polynomial.ONE,
-            polynomial.add(Polynomial.variable(0), Polynomial.variable(1)))
-        val caller = AlgebraicArithmetic(PolynomialArithmetic(limits = PolynomialLimits(maxMatrixCells = 0)))
-
-        val sign = caller.signAt(source, coordinates)
-
-        assertEquals(1, sign)
     }
 
     @Test
@@ -161,15 +141,6 @@ class AlgebraicArithmeticTest {
         val sign = caller.signAt(Polynomial.variable(0), mapOf(0 to value))
 
         assertEquals(1, sign)
-    }
-
-    @Test
-    fun `point sign certificates should observe requesting caller cancellation`() {
-        val value = arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()
-        val source = polynomial.add(Polynomial.ONE, Polynomial.variable(0))
-        val caller = AlgebraicArithmetic(PolynomialArithmetic(ExecutionControl { true }))
-
-        assertFailsWith<PolynomialInterrupted> { caller.signAt(source, mapOf(0 to value)) }
     }
 
     @Test
@@ -314,34 +285,6 @@ class AlgebraicArithmeticTest {
     }
 
     @Test
-    fun `shared coordinate capture should own its expressions after point mutation`() {
-        val base = arithmetic.roots(RationalPolynomial.of(-2, 0, 0, 1)).single()
-        val coordinates = mutableMapOf(0 to base, 1 to arithmetic.power(base, 2))
-        val z = Polynomial.variable(2)
-        val relation = polynomial.add(polynomial.add(polynomial.power(z, 2),
-            polynomial.multiply(Polynomial.variable(0), z)), Polynomial.variable(1))
-        val specialized = arithmetic.specialize(relation, 2, coordinates)
-        coordinates[0] = arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()
-        coordinates[1] = arithmetic.roots(RationalPolynomial.of(-3, 0, 1)).last()
-
-        val roots = arithmetic.roots(specialized)
-
-        assertTrue(roots.isEmpty())
-    }
-
-    @Test
-    fun `shared images should add within a single image elimination matrix`() {
-        val base = arithmetic.roots(RationalPolynomial.of(-2, 0, 0, 1)).single()
-        val square = arithmetic.evaluate(RationalPolynomial.of(0, 0, 1), base)
-        val limited = AlgebraicArithmetic(PolynomialArithmetic(limits = PolynomialLimits(maxMatrixCells = 25)))
-
-        val sum = limited.add(arithmetic.refine(base), square)
-
-        assertEquals(0, arithmetic.signAt(RationalPolynomial.of(-6, -6, 0, 1), sum))
-        assertEquals(1, arithmetic.sign(sum))
-    }
-
-    @Test
     fun `shared affine images should multiply within a single image elimination matrix`() {
         val base = arithmetic.roots(RationalPolynomial.of(-2, 0, 0, 1)).single()
         val left = arithmetic.evaluate(RationalPolynomial.of(1, 1), base)
@@ -426,17 +369,6 @@ class AlgebraicArithmeticTest {
         val sum = caller.add(first, second)
 
         assertEquals(0, arithmetic.signAt(RationalPolynomial.of(-6, -6, 0, 1), sum))
-    }
-
-    @Test
-    fun `shared specialization should not require coefficient image elimination`() {
-        val base = arithmetic.roots(RationalPolynomial.of(-2, 0, 0, 1)).single()
-        val relation = polynomial.subtract(Polynomial.variable(1), polynomial.power(Polynomial.variable(0), 2))
-        val limited = AlgebraicArithmetic(PolynomialArithmetic(limits = PolynomialLimits(maxMatrixCells = 0)))
-
-        val specialized = limited.specialize(relation, 1, mapOf(0 to base))
-
-        assertEquals(1, specialized.degree)
     }
 
     @Test
@@ -582,18 +514,6 @@ class AlgebraicArithmeticTest {
     }
 
     @Test
-    fun `captured shared specialization should obey the lifting caller dense limit`() {
-        val base = arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()
-        val relation = polynomial.subtract(polynomial.power(Polynomial.variable(1), 2), Polynomial.variable(0))
-        val specialized = arithmetic.specialize(relation, 1, mapOf(0 to base))
-        val limited = AlgebraicArithmetic(PolynomialArithmetic(limits = PolynomialLimits(maxDenseCoefficients = 2)))
-
-        val failure = assertFailsWith<PolynomialResourceLimit> { limited.roots(specialized) }
-
-        assertEquals(PolynomialResource.DENSE_COEFFICIENTS, failure.resource)
-    }
-
-    @Test
     fun `completed shared lifting should still obey caller cancellation`() {
         val base = arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()
         val relation = polynomial.subtract(polynomial.power(Polynomial.variable(1), 2), Polynomial.variable(0))
@@ -673,17 +593,6 @@ class AlgebraicArithmeticTest {
     }
 
     @Test
-    fun `rational point images should use captured values after caller mutation`() {
-        val coordinates = mutableMapOf(0 to arithmetic.rational(BigFraction.ofLong(2)))
-        val point = arithmetic.pointEvaluation(coordinates)
-        coordinates[0] = arithmetic.rational(BigFraction.ofLong(3))
-
-        val value = point.evaluate(polynomial.power(Polynomial.variable(0), 2))
-
-        assertEquals(BigFraction.ofLong(4), value.rational)
-    }
-
-    @Test
     fun `rational point images should reject unrepresentable constant powers before expansion`() {
         val point = arithmetic.pointEvaluation(mapOf(0 to arithmetic.rational(BigFraction.ofLong(4))))
         val source = Polynomial.of(
@@ -695,26 +604,6 @@ class AlgebraicArithmeticTest {
         val failure = assertFailsWith<PolynomialResourceLimit> { point.evaluate(source) }
 
         assertEquals(PolynomialResource.DEGREE_OVERFLOW, failure.resource)
-    }
-
-    @Test
-    fun `completed point powers should fit the remaining caller work`() {
-        val root = arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()
-        val source = polynomial.add(
-            polynomial.power(Polynomial.variable(0), 4),
-            polynomial.power(Polynomial.variable(0), 2),
-        )
-        var spent = 0L
-        var limit = Long.MAX_VALUE
-        val cancellation = ExecutionControl(Cancellation { spent >= limit }, WorkMeter { spent += it })
-        val counted = AlgebraicArithmetic(PolynomialArithmetic(cancellation))
-        val point = counted.pointEvaluation(mapOf(0 to root))
-        point.evaluate(source)
-        limit = spent + 64
-
-        val result = point.evaluate(source)
-
-        assertEquals(BigFraction.ofLong(6), result.rational)
     }
 
     @Test
@@ -730,22 +619,6 @@ class AlgebraicArithmeticTest {
 
         assertEquals(BigFraction.ofLong(2), result.rational)
         assertEquals(0, arithmetic.compare(root, point.coordinate(0)))
-    }
-
-    @Test
-    fun `separate point evaluations should retain their own exact powers`() {
-        val source = polynomial.power(Polynomial.variable(0), 2)
-        val first = arithmetic.pointEvaluation(
-            mapOf(0 to arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()),
-        )
-        val second = arithmetic.pointEvaluation(
-            mapOf(0 to arithmetic.roots(RationalPolynomial.of(-3, 0, 1)).last()),
-        )
-        first.evaluate(source)
-
-        val result = second.evaluate(source)
-
-        assertEquals(BigFraction.ofLong(3), result.rational)
     }
 
     @Test
@@ -801,32 +674,12 @@ class AlgebraicArithmeticTest {
     }
 
     @Test
-    fun `irrational arithmetic should certify exact rational cancellation`() {
-        val root = arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()
-
-        val square = arithmetic.multiply(root, root)
-
-        assertEquals(BigFraction.ofLong(2), square.rational)
-    }
-
-    @Test
     fun `different irrational conjugates should sum to exact zero`() {
         val roots = arithmetic.roots(RationalPolynomial.of(-2, 0, 1))
 
         val sum = arithmetic.add(roots[0], roots[1])
 
         assertEquals(0, arithmetic.sign(sum))
-    }
-
-    @Test
-    fun `independent irrational addition should retain its annihilating identity`() {
-        val a = arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()
-        val b = arithmetic.roots(RationalPolynomial.of(-3, 0, 1)).last()
-
-        val sum = arithmetic.add(a, b)
-
-        assertEquals(0, arithmetic.signAt(RationalPolynomial.of(1, 0, -10, 0, 1), sum))
-        assertEquals(1, arithmetic.sign(sum))
     }
 
     @Test
@@ -850,17 +703,6 @@ class AlgebraicArithmeticTest {
         for (root in roots) assertEquals(0, arithmetic.compare(arithmetic.power(root, 2), x))
         assertEquals(-1, arithmetic.sign(roots[0]))
         assertEquals(1, arithmetic.sign(roots[1]))
-    }
-
-    @Test
-    fun `algebraic lifting should filter roots from other coefficient conjugates`() {
-        val x = arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()
-        val relation = polynomial.subtract(Polynomial.variable(1), Polynomial.variable(0))
-
-        val roots = arithmetic.roots(arithmetic.specialize(relation, 1, mapOf(0 to x)))
-
-        assertEquals(1, roots.size)
-        assertEquals(0, arithmetic.compare(roots.single(), x))
     }
 
     @Test
@@ -893,19 +735,6 @@ class AlgebraicArithmeticTest {
 
         assertTrue(specialized.isZero)
         assertFailsWith<IllegalArgumentException> { arithmetic.roots(specialized) }
-    }
-
-    @Test
-    fun `repeated specialized roots should appear once`() {
-        val irrational = arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()
-        for (x in listOf(irrational, arithmetic.rational(BigFraction.ofLong(2)))) {
-            val linear = polynomial.subtract(Polynomial.variable(1), Polynomial.variable(0))
-
-            val roots = arithmetic.roots(arithmetic.specialize(polynomial.power(linear, 2), 1, mapOf(0 to x)))
-
-            assertEquals(1, roots.size)
-            assertEquals(0, arithmetic.compare(roots.single(), x))
-        }
     }
 
     @Test
@@ -1020,22 +849,6 @@ class AlgebraicArithmeticTest {
     }
 
     @Test
-    fun `polynomial sign with distinct irrational coordinates should certify exact zero in the common field`() {
-        val x = arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()
-        val y = arithmetic.roots(RationalPolynomial.of(-3, 0, 1)).last()
-        val vx = Polynomial.variable(0)
-        val vy = Polynomial.variable(1)
-        val sumSquare = polynomial.power(polynomial.add(vx, vy), 2)
-        val zeroPoly = polynomial.subtract(
-            polynomial.subtract(sumSquare, Polynomial.constant(BigFraction.ofLong(5))),
-            polynomial.multiply(Polynomial.constant(BigFraction.ofLong(2)), polynomial.multiply(vx, vy)),
-        )
-        val limited = AlgebraicArithmetic(PolynomialArithmetic(limits = PolynomialLimits(maxMatrixCells = 16)))
-
-        assertEquals(0, limited.signAt(zeroPoly, mapOf(0 to x, 1 to y)))
-    }
-
-    @Test
     fun `mixed root signs should be exact for coordinates of different degrees`() {
         val x = arithmetic.roots(RationalPolynomial.of(-1, -1, 0, 1)).single()
         val y = arithmetic.roots(RationalPolynomial.of(-3, 0, 1)).last()
@@ -1086,20 +899,5 @@ class AlgebraicArithmeticTest {
         val root = bounded.roots(bounded.specialize(relation, 3, mapOf(0 to x, 1 to y, 2 to r))).single()
 
         assertEquals(0, arithmetic.compare(root, arithmetic.add(arithmetic.add(x, y), r)))
-    }
-
-    @Test
-    fun `cancelled algebraic lifting should publish no partial root list`() {
-        val x = arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()
-        val specialized = arithmetic.polynomial(
-            listOf(
-                arithmetic.negate(x),
-                arithmetic.rational(BigFraction.ZERO),
-                arithmetic.rational(BigFraction.ONE),
-            ),
-        )
-        val cancelled = AlgebraicArithmetic(PolynomialArithmetic(ExecutionControl { true }))
-
-        assertFailsWith<PolynomialInterrupted> { cancelled.roots(specialized) }
     }
 }

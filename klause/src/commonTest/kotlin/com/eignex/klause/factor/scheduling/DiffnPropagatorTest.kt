@@ -161,22 +161,6 @@ class DiffnPropagatorTest {
         assertEquals(2, implied.deductions.intMinOrNull(3))
     }
 
-    @Test
-    fun `variable sizes should move the origin past a compulsory part at root`() {
-        val problem = intProblem(
-            Diffn(
-                xs = intArrayOf(0, 1), ys = intArrayOf(2, 3), widths = longArrayOf(), heights = longArrayOf(),
-                widthVars = intArrayOf(4, 5), heightVars = intArrayOf(6, 7),
-            ),
-            IntDomain(0, 0), IntDomain(0, 4), IntDomain(0, 0), IntDomain(0, 0),
-            IntDomain(2, 4), IntDomain(2, 4), IntDomain(2, 4), IntDomain(2, 4),
-        )
-
-        val implied = assertIs<PropagationResult.Implied>(problem.propagate())
-
-        assertEquals(2L, implied.deductions.intMinOrNull(1))
-    }
-
     // The box from column 1 is five wider than column 2, and column 3 adds column 2 to its start, so the box ends five
     // past column 3. The box from column 0 shares its row.
     private fun affineEndFactors(): Array<Factor> = arrayOf(

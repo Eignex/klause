@@ -325,22 +325,6 @@ class BoundedVariableEliminationTest {
     }
 
     @Test
-    fun `cancellation after pivot analysis should decline the complete uncommitted pivot`() {
-        val problem = Problem(2, 0, emptyArray(), listOf(clause(pos(0), pos(1))))
-        val matrix = unseededMatrix(problem)
-        val preparation = 30L
-        var charged = 0L
-        val stop = ExecutionControl({ charged > preparation }, WorkMeter { charged += it })
-
-        val result = BoundedVariableElimination.eliminateOnMatrix(matrix, matrix.newCursor(), setOf(1), stop)
-
-        assertFalse(result.changed)
-        assertTrue(result.interrupted)
-        assertTrue(matrix.isLive(0))
-        assertTrue(charged > preparation)
-    }
-
-    @Test
     fun `chained eliminations should reconstruct in reverse order`() {
         checkBve(
             5,

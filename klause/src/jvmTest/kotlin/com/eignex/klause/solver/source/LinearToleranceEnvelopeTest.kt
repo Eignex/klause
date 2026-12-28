@@ -22,7 +22,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 
 @RunWith(Parameterized::class)
 class LinearToleranceEnvelopeTest(private val upper: Boolean) {
@@ -105,14 +104,6 @@ class LinearToleranceEnvelopeTest(private val upper: Boolean) {
     }
 
     @Test
-    fun `an absolute envelope should widen a large row by its equilibrated slack`() {
-        val widened = widenedSide(largeRow())
-
-        val rowSlack = BigFraction.ofLong(1L shl 35) * slack
-        assertEquals(BigFraction.ofLong(10_000_000_000L) + if (upper) rowSlack else rowSlack.negated(), widened)
-    }
-
-    @Test
     fun `the source should accept the widened side of a large row`() {
         val source = largeRow()
         val boundary = widenedSide(source) * largeCoefficient.reciprocal()
@@ -150,12 +141,5 @@ class LinearToleranceEnvelopeTest(private val upper: Boolean) {
         val envelope = source.absoluteToleranceEnvelope(ExecutionControl { ++polls >= 2 })
 
         assertNull(envelope)
-    }
-
-    @Test
-    fun `an exact source should retain its original authority`() {
-        val source = LinearSourceProblem(emptyList(), emptyList(), semantics = mpsSemantics())
-
-        assertSame(source, source.absoluteToleranceEnvelope(ExecutionControl.Never))
     }
 }

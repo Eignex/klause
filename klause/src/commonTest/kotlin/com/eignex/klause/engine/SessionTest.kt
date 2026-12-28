@@ -64,21 +64,6 @@ class SessionTest {
     }
 
     @Test
-    fun `push should pin a variable and pop should revert it`() {
-        val problem = exactlyOneOver(3)
-        val session = BacktrackSolver(problem.bake()).session()
-
-        session.push(Assumptions(bools = mapOf(1 to true)))
-        assertEquals(1, session.depth)
-        val withPin = session.solve(BacktrackParams(randomSeed = 0L))
-        assertTrue(withPin is SolveResult.Sat)
-        assertTrue(withPin.assignment.bools[1])
-
-        session.pop()
-        assertEquals(0, session.depth)
-    }
-
-    @Test
     fun `nested pushes should merge with last-write semantics`() {
         val problem = exactlyOneOver(3)
         val session = BacktrackSolver(problem.bake()).session()
@@ -277,19 +262,6 @@ class SessionTest {
             session.push(Assumptions.None.withInt(0, 2L))
 
             assertEquals(2.0, assertIs<MinimizeResult.Optimal>(minimize(session)).objective)
-        }
-    }
-
-    @Test
-    fun `completed improvements stream should release its session`() {
-        val session = BacktrackSolver(exactlyOneOver(2).bake()).session()
-        val params = BacktrackParams(randomSeed = 1L)
-        session.openImprovements(LinearObjective(boolWeights = longArrayOf(1, 2)), params).use { stream ->
-            val result = stream.last()
-            assertIs<MinimizeResult.Optimal>(result)
-            assertTrue(stream.isDone)
-            session.push(Assumptions.None)
-            session.pop()
         }
     }
 

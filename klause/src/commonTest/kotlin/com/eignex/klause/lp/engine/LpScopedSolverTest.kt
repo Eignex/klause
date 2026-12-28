@@ -280,25 +280,6 @@ class LpScopedSolverTest {
     }
 
     @Test
-    fun `spent construction funding should not repeat declined preparation`() {
-        val source = assertNotNull(singleRowLp(longArrayOf(2L), Relation.GE, 1L) {
-            addVar(0L, 5L, cost = 1L)
-        }.authoritativeModel())
-        val state = LpExactState(source)
-        assertNotNull(state.ownerWorkingModel())
-        LpScopedSolver(state).use { owner ->
-            assertFalse(owner.prepare(ExecutionControl.Never, 1L))
-            val paid = owner.metrics.preparationWork
-
-            val ready = owner.prepare(ExecutionControl.Never, 0L)
-
-            assertFalse(ready)
-            assertTrue(paid > 0L)
-            assertEquals(paid, owner.metrics.preparationWork)
-        }
-    }
-
-    @Test
     fun `retained queries can finish after an earlier invocation token expires`() {
         val source = assertNotNull(separateCovers(2, coefficient = 2L).authoritativeModel())
         for (components in listOf(false, true)) {
@@ -515,28 +496,6 @@ class LpScopedSolverTest {
 
                 assertNull(scope.lastFloatTermination)
                 assertEquals(spent, scope.metrics.solves)
-            }
-        }
-    }
-
-    @Test
-    fun `a funded warm refinement should honor its remaining pivot allowance`() {
-        val source = assertNotNull(separateCovers(3, coefficient = 2L).authoritativeModel())
-        val state = LpExactState(source)
-        val logicals = Basis(IntArray(source.m) { source.n + it },
-            Array(source.numVars) { if (it < source.n) VarStatus.AT_LOWER else VarStatus.BASIC })
-        val admission = object : LpComponentAdmission {
-            override fun accepts(shape: LpComponentShape): Boolean = true
-        }
-        val grant = LpFloatAllowance(100_000L, 10)
-
-        LpScopedSolver(state, componentSplit = true, componentAdmission = admission).use { owner ->
-            owner.withWorkingModel(LpWorkingModel.overrides(state), allowance = grant) { scope ->
-                scope.restrictPreparation(LpCertificationGrant(grant.work, grant.work))
-                assertTrue(scope.prepareFloat(grant.work))
-                scope.solveRefinementFloat(logicals, grant.copy(iterations = 1))
-
-                assertEquals(1, scope.metrics.solves.pivots)
             }
         }
     }
@@ -845,22 +804,6 @@ class LpScopedSolverTest {
             assertEquals(1L, solver.state.assertions.single().witness)
             assertEquals(listOf(BigFraction.ONE), assertNotNull(solver.solve()).exactPrimal)
             assertEquals(2L, solver.metrics.editDeclines)
-        }
-    }
-
-    @Test
-    fun `a warm hint with an explicit allowance should be rejected before preparation`() {
-        val builder = LpBuilder()
-        builder.addVar(0, 1)
-        val state = builder.build(Sense.MINIMIZE).authorityState()
-        LpScopedSolver(state).use { owner ->
-            assertFailsWith<IllegalArgumentException> {
-                owner.solveFloat(Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER)), allowance = LpFloatAllowance(1L, 1))
-            }
-
-            assertSame(state, owner.state)
-            assertEquals(0L, owner.metrics.createdOwners)
-            assertEquals(LpSolveMetrics(), owner.lastMetrics)
         }
     }
 

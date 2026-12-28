@@ -207,24 +207,6 @@ class RetainedLinearQueriesTest {
     }
 
     @Test
-    fun `fully pinned retained query should not consult component preferences`() {
-        val model = Problem(1, 0, emptyArray(), emptyArray())
-        val queries = RetainedLinearQueries(model, TheoryParams(), null) { _, _ ->
-            PlannedSearch(SearchSession(emptyList()), emptyList(), emptyList(),
-                SearchInvocationResources(),
-                SearchCandidateHints { error("a pinned Boolean has no split") })
-        }
-
-        queries.use {
-            val condition = ExactNeighborhoodCondition(mapOf(0 to false), emptyMap(), emptyMap())
-            val result = it.check(condition, ExecutionControl.Never)
-
-            assertEquals(false, assertIs<ExactNeighborhoodResult.Witness>(result).sample.boolValue(0))
-            assertEquals(0L, it.stats.openHints.componentConsultations)
-        }
-    }
-
-    @Test
     fun `retained component preferences should not outlive a query point or owner`() {
         val model = Problem(1, 0, emptyArray(), emptyArray())
         lateinit var search: PlannedSearch

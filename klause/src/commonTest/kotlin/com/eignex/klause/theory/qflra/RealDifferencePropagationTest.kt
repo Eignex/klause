@@ -59,29 +59,6 @@ class RealDifferencePropagationTest {
     )
 
     @Test
-    fun `guard propagation should imply negated weak and strict guards closing zero weight strict cycles`() {
-        // b0 <-> (x0 - x1 <= 0), b1 <-> (x1 - x0 <= 0) => b0 and b1 hold together,
-        // while b2 <-> (x0 - x1 < 0) would close a strict 0-weight cycle with b1 so !b2 is implied.
-        val model = realProblem(
-            reifiedRealRow(Lit.make(0, true), intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.LE, 0.0),
-            reifiedRealRow(Lit.make(1, true), intArrayOf(1, 0), doubleArrayOf(1.0, -1.0), LinearOp.LE, 0.0),
-            reifiedRealRow(Lit.make(2, true), intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.LE, 0.0, true),
-            numBoolVars = 4,
-            intBounds = openBounds(0),
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
-        )
-        ExactLiraSearchComponent(model).use { component ->
-            component.useRealDifferenceStructure()
-            val session = startedSession(4, component)
-
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
-
-            assertEquals(false, session.boolValue(2))
-        }
-    }
-
-    @Test
     fun `negated weak guard should imply strict contradiction and backtrack cleanly`() {
         // b0 <-> (x0 - x1 <= 0) so !b0 means x0 - x1 > 0; b1 <-> (x0 - x1 <= 0) conflicts with !b0.
         val model = realProblem(

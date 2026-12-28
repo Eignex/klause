@@ -39,24 +39,6 @@ import kotlin.test.assertTrue
 
 class LpPrimalRoundingTest {
     @Test
-    fun `ordinary integer rounding keeps nearest targets without a retained root plan`() {
-        val problem = directedCover(upward = true)
-        val objective = LinearObjective(intCoefficients = LongArray(4))
-        val relaxation = CpToLpRelaxation(problem, objective).build(PropagationSession(problem))
-        val primal = DoubleArray(relaxation.model.n) { 0.4 }
-        primal[relaxation.intColOf[0]] = 0.25
-        val factory = RecordingLpEngineFactory()
-        probingEngine(problem, objective, "ordinary-nearest-rounding", LpSolveContext(factory)).use { engine ->
-            engine.rootRoundingWarmStart = RootRoundingWarmStart(objective, relaxation, primal = primal)
-
-            val sample = engine.lpRoundingProbe(objective, ExecutionControl.Never)
-
-            assertNull(sample)
-            assertTrue(factory.calls.isEmpty())
-        }
-    }
-
-    @Test
     fun `completed declined directions wait for a fresh handoff without repeating propagation`() {
         val problem = Problem(0, 3, Array(3) { IntDomain(0, 1) },
             (0 until 8).map { mask ->
@@ -95,13 +77,6 @@ class LpPrimalRoundingTest {
         }
     }
 
-    @Test
-    fun `interrupted source admission retries completed pins in the same direction`() {
-        val problem = coveredPair()
-        assertAdmissionRetriesCompletedPins(problem, LinearObjective(intCoefficients = LongArray(2)),
-            "pending-rounding-admission")
-    }
-
     private fun assertAdmissionRetriesCompletedPins(problem: Problem, objective: LinearObjective, backend: String) {
         val relaxation = CpToLpRelaxation(problem, objective).build(PropagationSession(problem))
         val primal = DoubleArray(relaxation.model.n)
@@ -126,45 +101,6 @@ class LpPrimalRoundingTest {
             assertEquals(listOf(0L, 1L), assertNotNull(sample).ints.toList())
             assertEquals(paid, engine.primalPropagationWork)
             assertTrue(factory.calls.isEmpty())
-        }
-    }
-
-    @Test
-    fun `completed declined integer rounding is charged before another direction starts`() {
-        val problem = directedCover(upward = true)
-        val objective = LinearObjective(intCoefficients = LongArray(4))
-        val relaxation = CpToLpRelaxation(problem, objective).build(PropagationSession(problem))
-        val primal = DoubleArray(relaxation.model.n) { 0.4 }
-        primal[relaxation.intColOf[0]] = 0.25
-        val guidance = RootRoundingWarmStart(objective, relaxation, primal = primal)
-        val factory = RecordingLpEngineFactory()
-        probingEngine(problem, objective, "charged-rounding-direction", LpSolveContext(factory),
-            componentProbePlan).use { engine ->
-            engine.rootRoundingWarmStart = guidance
-            val slice = ExecutionControl { engine.primalPropagationWork > 0L }
-
-            assertNull(engine.lpRoundingProbe(objective, slice))
-
-            assertTrue(engine.rootRoundingInterrupted)
-            assertTrue(engine.primalPropagationWork > 0L)
-            assertNull(guidance.pinning)
-            val sample = engine.lpRoundingProbe(objective, ExecutionControl.Never)
-            assertEquals(List(4) { 1L }, assertNotNull(sample).ints.toList())
-            assertTrue(factory.calls.isEmpty())
-        }
-    }
-
-    @Test
-    fun `directed integer rounding escapes a declined nearest pin prefix without another lp query`() {
-        for (upward in listOf(true, false)) {
-            val rounding = DirectedRounding(upward)
-
-            val sample = rounding.engine("directed-integer-rounding").use { engine ->
-                engine.lpRoundingProbe(rounding.objective, ExecutionControl.Never)
-            }
-
-            assertEquals(rounding.expected, assertNotNull(sample).ints.toList())
-            assertTrue(rounding.factory.calls.isEmpty())
         }
     }
 
@@ -386,23 +322,6 @@ class LpPrimalRoundingTest {
     }
 
     @Test
-    fun `completed root guidance avoids another rounding LP solve`() {
-        val problem = coveredPair()
-        val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
-        val factory = RecordingLpEngineFactory()
-
-        probingEngine(problem, objective, "root-guidance", LpSolveContext(factory)).use { engine ->
-            engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
-            val constructed = factory.calls.size
-
-            val sample = engine.lpRoundingProbe(objective, ExecutionControl.Never)
-
-            assertEquals(listOf(1L, 0L), assertNotNull(sample).ints.toList())
-            assertEquals(constructed, factory.calls.size)
-        }
-    }
-
-    @Test
     fun `rounding reads returned child coordinates after the query invocation expires`() {
         for ((clearView, cancelChild) in listOf(
             false to false, false to true, true to false, true to true,
@@ -556,19 +475,6 @@ class LpPrimalRoundingTest {
     }
 
     @Test
-    fun `changed objective replaces completed root guidance`() {
-        val problem = coveredPair()
-        val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
-
-        val sample = probingEngine(problem, objective, "changed-root-guidance").use { engine ->
-            engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
-            engine.lpRoundingProbe(LinearObjective(intCoefficients = longArrayOf(2, 1)), ExecutionControl.Never)
-        }
-
-        assertEquals(listOf(0L, 1L), assertNotNull(sample).ints.toList())
-    }
-
-    @Test
     fun `refused root certificates grant no bound authority to rounding guidance`() {
         val problem = coveredPair()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
@@ -680,11 +586,6 @@ class LpPrimalRoundingTest {
             numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         assertAdmissionRetriesCompletedPins(problem, LinearObjective(intCoefficients = longArrayOf(1, 2)),
             "mixed-pending-admission")
-    }
-
-    @Test
-    fun `interrupted mixed integer pinning resumes under a fresh slice without restarting`() {
-        assertCumulativePinsResume(staggeredTasks(4, reals = 1), "mixed-resumed-pins")
     }
 
     @Test

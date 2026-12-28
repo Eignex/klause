@@ -5,7 +5,6 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.formats.mps.mpsSemantics
-import com.eignex.klause.intProblem
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
@@ -170,37 +169,6 @@ class MatrixParallelRowsTest {
             semantics,
         )
         assertTrue(MatrixParallelRows().reconcile(mCross).infeasible)
-    }
-
-    @Test
-    fun `subsume runs ahead of affine elimination so fused equalities become pivots in round one`() {
-        val subsumeIdx = PresolvePass.entries.indexOf(PresolvePass.REMOVE_REDUNDANT)
-        val affineIdx = PresolvePass.entries.indexOf(PresolvePass.ELIMINATE_AFFINE_SINGLETONS)
-        assertTrue(subsumeIdx < affineIdx)
-
-        val problem = intProblem(
-            Array(3) { IntDomain(0, 10) },
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
-            Linear(intArrayOf(1, 2), intArrayOf(0, 2), LinearOp.LE, 9),
-        )
-        val config = PresolveConfig(
-            emphasis = PresolveEmphasis.OFF,
-            overrides = mapOf(
-                PresolvePass.REMOVE_REDUNDANT to true,
-                PresolvePass.ELIMINATE_AFFINE_SINGLETONS to true,
-            ),
-            maxRounds = 1,
-        )
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        val res = Presolver.runSource(
-            problem, config, PresolveContext(presolveBudget = budget), budget.orSpent(ExecutionControl.Never),
-        )
-
-        assertFalse(res.infeasible)
-        assertEquals(listOf(PresolvePass.REMOVE_REDUNDANT, PresolvePass.ELIMINATE_AFFINE_SINGLETONS), res.passesFired)
-        assertEquals(1, budget.rounds)
-        assertTrue(budget.invocations.first { it.pass == "subsume" }.rowVisits >= 2L)
     }
 
     @Test

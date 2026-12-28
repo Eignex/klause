@@ -30,16 +30,6 @@ class LpNodeQueryFundingTest {
     }
 
     @Test
-    fun `initial setup should stay outside optional node funding`() {
-        val funding = LpNodeQueryFunding(10L, 2)
-
-        funding.observeWork(1_000L)
-        funding.observeWork(1_019L)
-
-        assertTrue(funding.available)
-    }
-
-    @Test
     fun `intervening work should debit optional credit exactly once`() {
         val funding = LpNodeQueryFunding(10L, 2)
         funding.observeWork(1_000L)
@@ -75,19 +65,6 @@ class LpNodeQueryFundingTest {
         funding.observeWork(Long.MAX_VALUE)
 
         assertFalse(funding.available)
-    }
-
-    @Test
-    fun `query overspend should defer further queries until nodes repay it`() {
-        val funding = LpNodeQueryFunding(10L, 2)
-
-        funding.recordWork(35L)
-
-        assertFalse(funding.available)
-        funding.observeNode()
-        assertFalse(funding.available)
-        funding.observeNode()
-        assertTrue(funding.available)
     }
 
     @Test

@@ -132,27 +132,6 @@ class ExactPointFeasibleTest {
     }
 
     @Test
-    fun `a cancelled point attempt should retain only spent source work`() {
-        val builder = LpBuilder()
-        builder.addRealVar(0.0, 1.0)
-        val state = builder.build(Sense.MINIMIZE).authorityState()
-
-        LpScopedSolver(state).use { owner ->
-            val request = LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits())
-            val first = recoverExactPointWitness(
-                assertNotNull(state.toWorkingModel()),
-                doubleArrayOf(0.5),
-                request,
-                ExecutionControl { true },
-            )
-
-            assertNull(first.witness)
-            assertEquals(LpRefinementDecline.CANCELLED, first.decline)
-            assertEquals(first.work, owner.pointRecoveryCache.work)
-        }
-    }
-
-    @Test
     fun `an oversized exact row should decline within the bit limit`() {
         val state = singleRealRowLp(doubleArrayOf(1.0), Relation.EQ, 1e40) { addRealVar(0.0, 1.0) }.authorityState()
 

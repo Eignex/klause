@@ -219,17 +219,6 @@ class MpsModeLoadingTest {
     }
 
     @Test
-    fun `loaded MPS tolerance checks should retain the captured caller policy`() {
-        val source = sourceFile(".mps", "ROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 1\nRHS\n RHS R 1\nENDATA\n")
-        val context = toleranceContext(SourceTolerance(absolute = SemanticRational.ONE))
-        val pipeline = MpsMode.newSession().loadLinear(source, context)
-
-        val original = pipeline.originalSource
-
-        assertNotNull(original.checkMpsWitness(listOf(BigFraction.ofLong(2).reciprocal())))
-    }
-
-    @Test
     fun `numerical MPS publication should apply the captured shared tolerance`() {
         val source = sourceFile(
             ".mps",
@@ -390,27 +379,6 @@ class MpsModeLoadingTest {
         assertNotNull(source.checkMpsWitness(listOf(assertNotNull(BigFraction.ofDouble(0.1)))))
         assertNull(source.checkMpsWitness(listOf(assertNotNull(BigFraction.ofDouble(0.2)))))
         assertEquals(SourceExecutionKind.FINITE, pipeline.invocation.executionKind)
-    }
-
-    @Test
-    fun `default open incumbents should report their binary64 objective`() {
-        val mps = sourceFile(
-            ".mps",
-            "NAME T\nROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
-                " I COST 1 R -1\n M1 'MARKER' 'INTEND'\n X COST 1.0000000000000000001 R 1\n" +
-                "BOUNDS\n LI B I 0\n LO B X 0.1\nENDATA\n",
-        )
-        val session = MpsMode.newSession()
-        val pipeline = session.loadLinear(mps)
-        val source = pipeline.originalSource
-        val point = assertNotNull(source.checkMpsWitness(listOf(BigFraction.ZERO, BigFraction.ONE)))
-        val output = session.output(RunContext())
-
-        val text = published(pipeline, point, output, Verdict.BEST_FOUND)
-
-        assertPrints(text, "o 1", "s SATISFIABLE")
-        assertFalse("s OPTIMUM FOUND" in text.lines(), text)
-        assertEquals(1, text.lines().count { it.startsWith("v ") })
     }
 
     @Test

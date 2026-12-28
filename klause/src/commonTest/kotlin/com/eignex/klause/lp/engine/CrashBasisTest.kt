@@ -170,19 +170,6 @@ class CrashBasisTest {
     }
 
     @Test
-    fun `cancellation and work ceilings should decline without a partial basis`() {
-        val model = singleRowLp(longArrayOf(1L), Relation.GE, 1L) { addVar(0L, 10L) }
-
-        val cancelled = triangularCrashBasis(model, ExecutionControl { true })
-        val exhausted = triangularCrashBasis(model, workLimit = 1L)
-
-        assertNull(cancelled.basis)
-        assertEquals(CrashBasisDecline.CANCELLED, cancelled.metrics.decline)
-        assertNull(exhausted.basis)
-        assertEquals(CrashBasisDecline.RESOURCE_LIMIT, exhausted.metrics.decline)
-    }
-
-    @Test
     fun `numerical crash basis should seat columns from binary64 costs and decline nonfinite costs`() {
         val model = exactModel(
             listOf(

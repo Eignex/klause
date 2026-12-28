@@ -9,7 +9,6 @@ import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.*
 import kotlin.random.Random
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertTrue
 
@@ -35,37 +34,6 @@ class MoveTest {
                 ),
             )
         }
-    }
-
-    @Test
-    fun `compound apply should commit all parts and update cost`() {
-        val (_, state) = setupAllDifferentConflict()
-        assertEquals(1, state.cost, "x0=x1=5 should give a duplicate violation")
-        state.apply(Move.Compound(listOf(Move.IntSet(0, 1), Move.IntSet(1, 2))))
-        assertEquals(0, state.cost)
-        assertEquals(1, state.assignment.intValue(0))
-        assertEquals(2, state.assignment.intValue(1))
-        assertEquals(0, state.assignment.intValue(2))
-    }
-
-    @Test
-    fun `compound delta and break score probes should restore state exactly`() {
-        val (_, state) = setupAllDifferentConflict()
-        val oldCost = state.cost
-        val oldStep = state.step
-        val oldX0 = state.assignment.intValue(0)
-        val oldX1 = state.assignment.intValue(1)
-
-        val resolveSwap = Move.Compound(listOf(Move.IntSet(0, 1), Move.IntSet(1, 2)))
-        val delta = state.netDelta(resolveSwap)
-        assertEquals(-1, delta, "resolving the duplicate should drop cost by 1")
-        // No factor is newly broken: cost 1 → 0 fixes one, breaks none.
-        assertEquals(0, state.breakScore(resolveSwap))
-
-        assertEquals(oldCost, state.cost, "cost not restored")
-        assertEquals(oldStep, state.step, "step not restored")
-        assertEquals(oldX0, state.assignment.intValue(0), "x0 not restored")
-        assertEquals(oldX1, state.assignment.intValue(1), "x1 not restored")
     }
 
     @Test

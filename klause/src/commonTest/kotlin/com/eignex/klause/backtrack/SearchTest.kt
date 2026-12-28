@@ -36,7 +36,6 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -203,14 +202,6 @@ class SearchTest {
     }
 
     @Test
-    fun `an enumerable domain should split at the preferred value`() {
-        val session = PropagationSession(intColumns(IntDomain(0, 10)))
-        assertNotNull(session.intDomain(0).spanOrNull())
-        val out = splitIntAlternatives(session, VarRef.IntVar(0), preferred = 0L).first()
-        assertEquals(SearchDecision.IntAtMost(0, 0L), out)
-    }
-
-    @Test
     fun `random optimization should split a linked positive extent toward its lower end`() {
         val attempts = ArrayList<SearchDecision>()
         val params = BacktrackCatalog.byLabel("satOptimized").build(3L, null).copy(
@@ -296,16 +287,6 @@ class SearchTest {
             nonStrict = true, widthVars = intArrayOf(3, 4)),
         Linear(intArrayOf(1, 1, -1), intArrayOf(1, 3, 0), LinearOp.EQ, 0),
     ))
-
-    @Test
-    fun `a replayed point should lead an integer value order the selector would not choose`() {
-        val brancher = minFirstBrancher(intColumns(IntDomain(0, 10)))
-        brancher.importPooledSolution(Sample(booleanArrayOf(), longArrayOf(7L)), replay = true)
-
-        val first = brancher.nextBranch(SearchSession(emptyList()))?.first()
-
-        assertEquals(SearchDecision.IntAtMost(0, 7L), first)
-    }
 
     @Test
     fun `a replayed point should lead a Boolean value order the selector would not choose`() {

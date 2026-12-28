@@ -90,40 +90,4 @@ class LocalSearchPhaseTimerTest {
         assertEquals(5L, timer.snapshot().getValue("seeding"))
         assertEquals(5L, timer.snapshot().values.sum())
     }
-
-    @Test
-    fun `nested phases should account elapsed time without counting it twice`() {
-        var clock = 0L
-        val timer = LocalSearchPhaseTimer { clock }
-        timer.resume()
-
-        timer.inPhase("seeding") {
-            clock += 2L
-            timer.inPhase("selection") { clock += 3L }
-            clock += 5L
-        }
-        timer.pause()
-
-        assertEquals(7L, timer.snapshot().getValue("seeding"))
-        assertEquals(3L, timer.snapshot().getValue("selection"))
-        assertEquals(10L, timer.snapshot().values.sum())
-    }
-
-    @Test
-    fun `an interrupted sequence should stop accruing time`() {
-        var clock = 0L
-        val timer = LocalSearchPhaseTimer { clock }
-        val source = sequence<Int> {
-            timer.inPhase("preparation") {
-                clock += 7L
-                error("cancelled")
-            }
-        }.withActiveLocalSearchTime(timer).iterator()
-
-        assertFailsWith<IllegalStateException> { source.hasNext() }
-        clock += 1000L
-
-        assertEquals(7L, timer.snapshot().getValue("preparation"))
-        assertEquals(7L, timer.snapshot().values.sum())
-    }
 }

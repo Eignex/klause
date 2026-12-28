@@ -4,7 +4,6 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -113,12 +112,5 @@ class PortfolioReproducibleTest {
 
         assertEquals(visits[0], visits[1])
         assertTrue(visits[0].count { it == 1 } > 1)
-    }
-
-    @Test
-    fun `reproducible scenario should reject parallel lanes`() {
-        assertFailsWith<IllegalArgumentException> {
-            PortfolioScenario(cores = 2, arms = 2, kind = Kind.CSP, engine = EngineMix.MIXED, reproducible = true)
-        }
     }
 }

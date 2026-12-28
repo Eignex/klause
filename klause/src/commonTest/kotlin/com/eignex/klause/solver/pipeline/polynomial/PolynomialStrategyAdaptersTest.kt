@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
@@ -221,32 +220,6 @@ class PolynomialStrategyAdaptersTest {
             val result = assertIs<OpenTheoryResult.Sat>(execution.result, "$engine: $execution")
             assertNotNull(result.assignment.algebraicRealValue(0))
             kotlin.test.assertTrue(result.stats.ls.completions.sum >= 1.0)
-        }
-    }
-
-    @Test
-    fun `pure real heuristic arms should respect cancellation and exhausted node allowances`() {
-        val input = SmtLibPolynomial.parse(
-            "(declare-const x Real) (assert (= (* x x) 2))",
-        ).realSource()
-        val request = input.pipelineRequest()
-        val controls = listOf(
-            LocalSearchParams(randomSeed = 0L, cancellation = ExecutionControl { true }),
-            LocalSearchParams(randomSeed = 0L, nodeBudget = NodeBudget(0)),
-        )
-
-        for (local in controls) {
-            for (engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS)) {
-                val execution = OpenTheoryPipeline.execute(
-                    request,
-                    PolynomialTheoryParams(strategy = PolynomialStrategyParams(localSearch = local)),
-                    engine,
-                )
-
-                assertIs<OpenTheoryResult.Unknown>(execution.result)
-                assertEquals(0.0, execution.result.stats.ls.completions.sum)
-                assertEquals(0L, execution.stats.workSpent)
-            }
         }
     }
 

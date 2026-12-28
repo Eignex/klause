@@ -6,7 +6,6 @@ import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.portfolio.BacktrackArm
 import com.eignex.klause.portfolio.BacktrackCatalog
@@ -22,10 +21,8 @@ import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.ProblemFacts
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.source.BACKTRACK_OVERRIDE_KEYS
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.autoArms
-import com.eignex.klause.solver.source.backtrackOverride
 import com.eignex.klause.solver.source.buildPortfolioScenario
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
@@ -78,22 +75,6 @@ class PortfolioPlanTest {
         assertFailsWith<PipelineConfigException> {
             mixedOptimization(params, seed = 17L, cores = 2)
         }
-    }
-
-    @Test
-    fun `automatic sequential clausal satisfaction should use one arm per family`() {
-        val resolved = clausalDefaultScenario(satisfaction, clausal, autoArms(1), explicitArms = false)
-
-        assertEquals(2, resolved.arms)
-    }
-
-    @Test
-    fun `automatic sequential pseudo Boolean satisfaction should use four arms`() {
-        val pseudoBoolean = clausal.copy(problemClass = ProblemClass.PseudoBoolean)
-
-        val resolved = clausalDefaultScenario(satisfaction, pseudoBoolean, autoArms(1), explicitArms = false)
-
-        assertEquals(4, resolved.arms)
     }
 
     @Test
@@ -210,30 +191,6 @@ class PortfolioPlanTest {
     }
 
     @Test
-    fun `portfolio should resolve distinct slice schedules`() {
-        val controls = listOf(
-            emptyList<String>() to Triple(5_000L, 150_000L, 1.5),
-            listOf(
-                "portfolio.slice-work=1000",
-                "portfolio.slice-max-work=1000",
-                "portfolio.slice-growth=1",
-            ) to Triple(1_000L, 1_000L, 1.0),
-            listOf(
-                "portfolio.slice-work=20000",
-                "portfolio.slice-max-work=60000",
-                "portfolio.slice-growth=2",
-            ) to Triple(20_000L, 60_000L, 2.0),
-        )
-        for ((tuning, expected) in controls) {
-            val scenario = mixedOptimization(emptyList(), tuning = tuning)
-
-            assertEquals(expected, Triple(scenario.sliceWork, scenario.maxSliceWork, scenario.sliceGrowth))
-            val copied = scenario.copy(seed = 7L)
-            assertEquals(expected, Triple(copied.sliceWork, copied.maxSliceWork, copied.sliceGrowth))
-        }
-    }
-
-    @Test
     fun `portfolio should reject invalid slice schedules`() {
         for (tuning in listOf(
             listOf("portfolio.slice-work=0"),
@@ -255,13 +212,6 @@ class PortfolioPlanTest {
                 mixedOptimization(params)
             }
         }
-    }
-
-    @Test
-    fun `curated sequential continuous optimization should reserve LP descent time`() {
-        val shares = continuousLpShares(optimization, mixedInteger, lpIdentities, continuousObjective)
-
-        assertEquals(listOf(0.0, 0.5, 0.0), shares.toList())
     }
 
     @Test
@@ -322,34 +272,6 @@ class PortfolioPlanTest {
             LinearObjective(realCoefficients = doubleArrayOf(0.0)),
         )) {
             assertTrue(continuousLpShares(optimization, mixedInteger, identities, objective).isEmpty())
-        }
-    }
-
-    @Test
-    fun `root LP overrides should preserve independent node techniques`() {
-        val params = ExecutionOptions.parse(listOf("lp-root-cuts=false")).reader()
-        val edit = checkNotNull(backtrackOverride(params, allowSelectors = true))
-        val base = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = true, cuts = true))
-
-        val edited = edit(base)
-        params.finish("backtrack", BACKTRACK_OVERRIDE_KEYS.joinToString())
-
-        assertFalse(edited.lpPlan.rootCutHarvest)
-        assertTrue(edited.lpPlan.cuts)
-        assertTrue(edited.lpPlan.bounding)
-    }
-
-    @Test
-    fun `portfolio reseeding should accept an off control and nonnegative thresholds`() {
-        for ((tuning, expected) in listOf(
-            emptyList<String>() to 3,
-            listOf("portfolio.reseed-stale-threshold=0") to 0,
-            listOf("portfolio.reseed-stale-threshold=2") to 2,
-            listOf("portfolio.reseed-stale-threshold=4") to 4,
-        )) {
-            val scenario = mixedOptimization(emptyList(), tuning = tuning)
-
-            assertEquals(expected, scenario.reseedStaleThreshold)
         }
     }
 

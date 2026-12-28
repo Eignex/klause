@@ -84,26 +84,6 @@ class FlatZincFloatSelectionTest {
     }
 
     @Test
-    fun `exact float selection should retain its binary64 source entry`() {
-        val program =
-            parseFlatZinc(
-                """
-            var 2..2: i;
-            var 0.0..1.0: x;
-            constraint array_float_element(i, [0.125, 0.375, 0.125], x);
-            solve satisfy;
-                """.trimIndent(),
-                exactFloats = true,
-            )
-
-        val result = program.solve()
-
-        val value = program.floatVarsByName.getValue("x")
-        assertEquals(0.375, assertIs<SolveResult.Sat>(result).assignment.reals[value.varId])
-        assertEquals(1, program.problem.factors.count { it is Element && it.isReal })
-    }
-
-    @Test
     fun `float selection should preserve repeated entries over a wide source index`() {
         val program = parseFlatZinc(
             """

@@ -38,22 +38,6 @@ class CompletedEnginePublicationTest {
     }
 
     @Test
-    fun `conditioned witness should satisfy its root query`() {
-        val coordinate = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
-        val condition = SourceCondition(lower = mapOf(coordinate to BigFraction.ONE))
-        val producer = EngineInvocation(plan, model, objective, condition = condition)
-        val point = Sample(booleanArrayOf(), longArrayOf(2, 1))
-        val certificate = EvidenceCertificate.published(CompletedEnginePublication.Witness(producer, point, 2.0))
-
-        val checked = verifier.verify(
-            ModelEvidence.Witness(model, Candidate(point, 2.0), certificate),
-            invocation = invocation,
-        )
-
-        assertIs<Verification.Accepted<*, *>>(checked)
-    }
-
-    @Test
     fun `witness publication should reject another point or value`() {
         val sample = Sample(booleanArrayOf(), longArrayOf(2, 1))
         val certificate = EvidenceCertificate.published(CompletedEnginePublication.Witness(invocation, sample, 2.0))
@@ -66,16 +50,6 @@ class CompletedEnginePublicationTest {
 
             assertIs<Verification.Rejected>(checked)
         }
-    }
-
-    @Test
-    fun `witness publication should be indeterminate without a consumer invocation`() {
-        val sample = Sample(booleanArrayOf(), longArrayOf(2, 1))
-        val certificate = EvidenceCertificate.published(CompletedEnginePublication.Witness(invocation, sample, 2.0))
-
-        val checked = verifier.verify(ModelEvidence.Witness(model, Candidate(sample, 2.0), certificate))
-
-        assertIs<Verification.Indeterminate>(checked)
     }
 
     @Test

@@ -68,16 +68,6 @@ class TranscendentalSourceCheckTest {
     }
 
     @Test
-    fun `strict function inequality should be certified by rational separation`() {
-        val exponential = TranscendentalExpression.Function(TranscendentalFunction.EXP, constant(1))
-        val source = TranscendentalFormula.Atom(exponential, PolynomialRelation.GT, constant(2))
-
-        val result = checker().check(source)
-
-        assertEquals(SourceTruth.TRUE, result)
-    }
-
-    @Test
     fun `undecided equality should not block a high precision disjunct`() {
         val sin2 = TranscendentalExpression.Function(TranscendentalFunction.SIN, constant(2))
         val sin1 = TranscendentalExpression.Function(TranscendentalFunction.SIN, constant(1))

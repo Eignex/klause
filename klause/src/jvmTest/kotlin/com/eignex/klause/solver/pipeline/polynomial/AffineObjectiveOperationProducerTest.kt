@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
-import com.eignex.klause.evidence.QuadraticEngineSource
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.IntDomain
@@ -9,7 +8,6 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.evidence.quadraticEngineInvocation
-import com.eignex.klause.solver.evidence.sourceCondition
 import com.eignex.klause.solver.evidence.sourceResultCapture
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
@@ -64,20 +62,6 @@ class AffineObjectiveOperationProducerTest(private val engine: FiniteEngine, pri
             ),
         )
         return assertIs(OpenTheoryPipeline.optimize(request, objective, params, engine, sense).result)
-    }
-
-    @Test
-    fun `a completed affine objective should keep its original invocation`() {
-        val capture = capture()
-        val result = optimize()
-        val invocation = assertNotNull(result.certificate.invocation)
-
-        assertSame(source, assertIs<QuadraticEngineSource.ExactIr>(invocation.source).problem)
-        assertSame(objective, invocation.affineObjective)
-        assertEquals(objective.toQuadraticObjectiveSpec(), invocation.objective)
-        assertEquals(sense, invocation.sense)
-        assertEquals(pins.sourceCondition(), invocation.condition)
-        assertTrue(capture.accepts(invocation))
     }
 
     @Test

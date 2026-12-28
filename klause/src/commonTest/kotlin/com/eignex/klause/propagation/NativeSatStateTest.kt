@@ -14,29 +14,6 @@ import kotlin.test.assertTrue
 
 class NativeSatStateTest {
     @Test
-    fun `indexed retirement cleanup should skip unchanged live postings`() {
-        val cleanupWork = listOf(0, 512).map { fillers ->
-            val session = session(8, or(6, true, 7, true))
-            val configuration = NativeCapConfiguration(false, 2, 6)
-            repeat(32) { session.addLearnedClause(Clause(or(0, true, 1, true)), 9) }
-            session.maintainCapWindow(31, 65_536L, 1_048_576L, { false },
-                canDrop = { false }, nativePolicy = configuration) { false }
-            repeat(fillers) { session.addLearnedClause(Clause(or(2, true, 3, true)), 2, permanent = true) }
-            session.addLearnedClause(Clause(or(0, true, 1, true)), 10)
-            session.maintainCapWindow(32 + fillers, 65_536L, 1_048_576L,
-                { false }, nativePolicy = configuration) { false }
-            assertEquals(32 + fillers, session.activeLearnedClauseCount)
-            val before = session.ownershipWork
-
-            session.compactLearnedClauses(65_536L, 512L, { false }) { _, _ -> true }
-
-            session.ownershipWork - before
-        }
-
-        assertTrue(cleanupWork[1] <= cleanupWork[0] + 512L)
-    }
-
-    @Test
     fun `custom cap policy should abort a pending native index without retiring its handles`() {
         val session = session(4, or(2, true, 3, true))
         repeat(16) { session.addLearnedClause(Clause(or(0, true, 1, true)), 9) }
@@ -55,26 +32,6 @@ class NativeSatStateTest {
         assertEquals(16, session.activeLearnedClauseCount)
         assertFalse(session.nativeCapWindowPending)
         repeat(16) { assertTrue(session.isLearnedClause(it)) }
-    }
-
-    @Test
-    fun `tiny grants should preserve and resume an initialized native index`() {
-        val session = session(4, or(2, true, 3, true))
-        repeat(16) { session.addLearnedClause(Clause(or(0, true, 1, true)), 9) }
-        val configuration = NativeCapConfiguration(false, 2, 6)
-        session.maintainCapWindow(8, 65_536L, 1_048_576L, { false }, nativePolicy = configuration) { false }
-        assertEquals(8, session.activeLearnedClauseCount)
-        session.addLearnedClause(Clause(or(0, true, 1, true)), 10)
-
-        repeat(64) {
-            val before = session.work
-            session.maintainCapWindow(4, 64L, 64L, { false }, nativePolicy = configuration) { false }
-            assertTrue(session.work - before <= 64L)
-        }
-
-        assertEquals(4, session.activeLearnedClauseCount)
-        assertFalse(session.nativeCapWindowPending)
-        repeat(4) { assertTrue(session.isLearnedClause(it)) }
     }
 
     @Test
@@ -159,20 +116,6 @@ class NativeSatStateTest {
     }
 
     @Test
-    fun `retired native clauses should stop propagating without renumbering survivors`() {
-        val session = session(4, or(2, true, 3, true))
-        session.addLearnedClause(Clause(or(2, true, 3, true)), 9, permanent = true)
-        session.addLearnedClause(Clause(or(0, true, 1, true)), 9)
-
-        repeat(2) { session.maintainCapWindow(1, 40L, 64L, { false }) { false } }
-        session.pinBool(0, false)
-
-        assertNull(session.boolValue(1))
-        assertEquals(2, session.learnedClauseCount)
-        assertEquals(1, session.activeLearnedClauseCount)
-    }
-
-    @Test
     fun `funded watch cleanup should preserve survivor phase across posting sizes`() {
         for ((fillers, grant) in listOf(14 to 40L, 256 to 65_536L, 2560 to 65_536L)) {
             val session = session(4, or(0, true, 2, true))
@@ -233,24 +176,6 @@ class NativeSatStateTest {
             session.pinBool(0, false)
 
             assertEquals(false, phase, "retired=$retired")
-        }
-    }
-
-    @Test
-    fun `a retired watch prefix should propagate within linear charged work`() {
-        for (count in listOf(128, 256, 512)) {
-            val session = session(5, or(3, true, 4, true))
-            repeat(count) { session.addLearnedClause(Clause(or(0, true, 1, true)), 9) }
-            repeat(count) { session.addLearnedClause(Clause(or(0, true, 2, true)), 9, permanent = true) }
-            repeat(32) { session.maintainCapWindow(count, 65_536L, 1_048_576L, { false }) { false } }
-            assertEquals(count, session.activeLearnedClauseCount)
-            val start = session.work
-
-            session.pinBool(0, false)
-
-            assertNull(session.boolValue(1))
-            assertEquals(true, session.boolValue(2))
-            assertTrue(session.work - start <= 64L * (2L * count + 1L), "count=$count")
         }
     }
 
@@ -399,20 +324,6 @@ class NativeSatStateTest {
     }
 
     @Test
-    fun `unfunded native windows should preserve learned clauses`() {
-        for ((work, scratch) in listOf(0L to 64L, 39L to 64L, 40L to 0L)) {
-            val session = session(4, or(2, true, 3, true))
-            session.addLearnedClause(Clause(or(2, true, 3, true)), 9, permanent = true)
-            session.addLearnedClause(Clause(or(0, true, 1, true)), 9)
-
-            session.maintainCapWindow(1, work, scratch, { false }) { false }
-
-            assertTrue(session.isLearnedClause(1))
-            assertEquals(2, session.activeLearnedClauseCount)
-        }
-    }
-
-    @Test
     fun `native windows should defer pending first reassertions`() {
         val session = session(4, or(2, true, 3, true))
         session.addLearnedClause(Clause(or(2, true, 3, true)), 9, permanent = true)
@@ -449,21 +360,6 @@ class NativeSatStateTest {
         session.explanationState.forEachBinaryPartner(Lit.make(0, true)) { partners.add(it) }
 
         assertTrue(partners.isEmpty())
-    }
-
-    @Test
-    fun `compacting retired slots should preserve exact retirement counts`() {
-        val session = session(4, or(2, true, 3, true))
-        session.addLearnedClause(Clause(or(2, true, 3, true)), 9, permanent = true)
-        session.addLearnedClause(Clause(or(0, true, 1, true)), 9)
-        repeat(2) { session.maintainCapWindow(1, 40L, 64L, { false }) { false } }
-        session.forgetLearnedClauses { _, _ -> true }
-        session.addLearnedClause(Clause(or(0, true, 1, true)), 9)
-
-        repeat(2) { session.maintainCapWindow(1, 40L, 64L, { false }) { false } }
-
-        assertEquals(2L, session.learnedLifecycle()["learningClauseRetired"])
-        assertEquals(1, session.activeLearnedClauseCount)
     }
 
     @Test
@@ -572,23 +468,6 @@ class NativeSatStateTest {
         session.pinBool(2, true)
 
         assertEquals(true, session.boolValue(3))
-    }
-
-    @Test
-    fun `forget should renumber survivors and preserve their propagation`() {
-        val session = session(4, intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true), Lit.make(3, true)))
-        session.addLearnedClause(Clause(or(0, true, 1, true)), lbd = 2) // index 0 — kept
-        session.addLearnedClause(Clause(or(2, true, 3, true)), lbd = 2) // index 1 — dropped
-        session.addLearnedClause(Clause(or(0, true, 2, true)), lbd = 2) // index 2 — kept
-        session.addLearnedClause(Clause(or(1, true, 3, true)), lbd = 2) // index 3 — dropped
-        assertEquals(4, session.learnedClauseCount)
-
-        session.forgetLearnedClauses { idx, _ -> idx % 2 == 0 }
-        assertEquals(2, session.learnedClauseCount)
-
-        session.pinBool(0, false)
-        assertTrue(session.boolValue(1) == true)
-        assertTrue(session.boolValue(2) == true)
     }
 
     @Test

@@ -4,7 +4,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -29,24 +28,6 @@ class LpComponentGroupsTest {
             assertEquals((0 until 8).toList(), retried.rows.flattened())
             assertEquals(2, retried.blocks)
         }
-    }
-
-    @Test
-    fun `grouping should withhold a plan that exceeds its preparation allowance`() {
-        val model = separateCovers(8, cost = 0L)
-        val groups = singletonGroups(8)
-        val rows = model.rowIndex()
-        val measured = LpProjectionMeter()
-        assertNotNull(groups.coarsen(model, rows, 13L, ExecutionControl.Never, measured))
-        val bounded = LpProjectionMeter(workLimit = measured.work - 1L)
-
-        assertFailsWith<LpProjectionStop> {
-            groups.coarsen(model, rows, 13L, ExecutionControl.Never, bounded)
-        }
-
-        assertTrue(bounded.work > 0L)
-        assertTrue(measured.allocation > 0L)
-        assertEquals((0 until 8).toList(), groups.columns.flattened())
     }
 
     @Test

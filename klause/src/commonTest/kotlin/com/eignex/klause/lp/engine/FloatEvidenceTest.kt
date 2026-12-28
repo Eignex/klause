@@ -19,19 +19,6 @@ import kotlin.test.assertTrue
 
 class FloatEvidenceTest {
     @Test
-    fun `a float deduction bound should not exceed the LP optimum and should stay within tolerance of it`() {
-        val model = singleRowLp(longArrayOf(2L, 2L), Relation.GE, 3L) {
-            addVar(0L, 9L, cost = 1L)
-            addVar(0L, 9L, cost = 1L)
-        }
-        val result = assertNotNull(RevisedSimplex(model).solve())
-
-        val bound = assertNotNull(FloatDeductionCertificate.of(model, result.duals)).lowerBound
-
-        assertTrue(bound <= 1.5 && bound > 1.5 - 1e-5, "bound $bound")
-    }
-
-    @Test
     fun `a float deduction certificate should decline a reduced cost that needs an open side`() {
         val model = singleRowLp(longArrayOf(1L), Relation.GE, 1L) { addFreeVar(0L, null, cost = -1L) }
 

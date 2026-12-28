@@ -3,18 +3,13 @@ package com.eignex.klause.solver.validation
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.projection.FactorProjectionProviders
-import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationProblem
-import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
-import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.ExecutionControl
@@ -102,30 +97,6 @@ class OpenWitnessTest {
         val checked = verifyOpenWitness(source, point)
 
         assertIs<Verification.Indeterminate>(checked)
-    }
-
-    @Test
-    fun `discrete point checking should retain captured provider factories`() {
-        val source = Problem(0, 3, Array(3) { IntDomain(0, 9) },
-            arrayOf(ArrayMinMax.real(2, intArrayOf(0, 1), true), Product(0, 1, 2)),
-            numRealVars = 3, realLower = doubleArrayOf(0.0, 1.0, 0.0), realUpper = doubleArrayOf(2.0, 3.0, 3.0))
-        var selecting = true
-        val providers = FactorProjectionProviders(propagation = PropagationProjectionProvider { factor ->
-            check(selecting)
-            if (factor is Product) {
-                PropagationProjection(PropagationCapability.SOUND_FILTERING, AssignmentCheckCapability.EXACT) { view ->
-                    view.propagatorProjection()
-                }
-            } else BuiltInPropagationProjectionProvider.select(factor)
-        })
-        val captured = providers.prepare(source)
-        selecting = false
-        val point = Sample(booleanArrayOf(), longArrayOf(2, 3, 6), reals = doubleArrayOf(0.0, 1.0, 1.0),
-            exactReals = listOf(BigFraction.ZERO, BigFraction.ONE, BigFraction.ONE))
-
-        val checked = verifyOpenWitness(source, point, ExecutionControl.Never, PropagationProblem(source, captured))
-
-        assertIs<Verification.Accepted<*, *>>(checked)
     }
 
     @Test

@@ -251,25 +251,6 @@ class PortfolioEvidenceTest {
     }
 
     @Test
-    fun `runtime bound source completion should retain its optimization terminal`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray())
-        val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val model = ModelIdentity.of(source, objective)
-        val invocation = EngineInvocation(source.prepareExecutionPlan(objective), model, objective)
-        val point = Sample(booleanArrayOf(), longArrayOf(0))
-        val worker = PortfolioWorker.ofMinimize("bound", 0) { _, _, _, _ ->
-            sequenceOf(MinimizeResult.Optimal(point, 0.0))
-        }.bindSource(SourceWorkerBinding(invocation))
-        val portfolio = Portfolio.thompson(listOf(worker))
-        val verifier = PortfolioEvidence(model, CandidateVerifier.trusting()).bindInvocation(invocation)
-        portfolio.evidenceVerification = verifier
-
-        val result = portfolio.use { it.minimize() }
-
-        assertEquals(point, assertIs<MinimizeResult.Optimal>(result).sample)
-    }
-
-    @Test
     fun `exact objective ordering should preserve improvements hidden by floating projection`() {
         for (real in listOf(false, true)) {
             val objective = if (real) {

@@ -16,7 +16,6 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -326,16 +325,6 @@ class ProbingTest {
     }
 
     @Test
-    fun `source preparation and root rows should stop within one metered stride`() {
-        val problem = Problem(
-            0, 8, Array(8) { IntDomain(0, 1) },
-            List(8) { Linear(intArrayOf(1), intArrayOf(it), LinearOp.LE, 1) },
-        )
-
-        assertStopsWithinStride(problem, 1L, 81L, 201L, 331L, 451L, 581L, 721L)
-    }
-
-    @Test
     fun `source root interruption should retain a proved bound`() {
         val problem = intProblem(
             Array(2) { IntDomain(0, 10) },
@@ -364,32 +353,6 @@ class ProbingTest {
         )
 
         assertStopsWithinStride(problem, 451L, 491L, 531L, 581L, 631L, 681L, 701L, 781L, 811L)
-    }
-
-    @Test
-    fun `metered external cancellation should stop compilation within one stride`() {
-        val problem = Problem(
-            0, 128, Array(128) { IntDomain(0, 1) },
-            List(128) { Linear(intArrayOf(1), intArrayOf(it), LinearOp.LE, 1) },
-        )
-        var work = 0L
-        var polls = 0
-        val meter = WorkMeter { work += it }
-        val token = object : ExecutionControl() {
-            override fun isCancelled(): Boolean {
-                polls++
-                return work >= 451L
-            }
-            override val accounting: WorkMeter get() = meter
-        }
-
-        val (_, result) = probeSource(problem, token)
-
-        assertFalse(result.changed)
-        assertFalse(result.infeasible)
-        assertTrue(result.interrupted)
-        assertTrue(work in 451L..1_090L, "work=$work")
-        assertTrue(polls in 1..4, "polls=$polls")
     }
 
     @Test

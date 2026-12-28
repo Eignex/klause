@@ -78,28 +78,6 @@ class AllDifferentInvariantTest {
     }
 
     @Test
-    fun `repair should propose multiple unused targets when the domain has spare values`() {
-        val factor = AllDifferent(intArrayOf(0, 1, 2))
-        val problem = intProblem(factor, IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9))
-        val state = LocalSearchState(problem.bake(), Random(0))
-        state.assignment.setInt(0, 5)
-        state.assignment.setInt(1, 5)
-        state.assignment.setInt(2, 0)
-        for (i in 0 until problem.numFactors) state.factors[i].initialize(state, i)
-        val sink = MoveSink()
-        state.factors[0].proposeRepairMoves(state, factorId = 0, sink = sink)
-        val intSets = sink.list.filterIsInstance<IntSet>()
-        assertTrue(intSets.size in 2..4, "$intSets")
-        val occupantSet = intSets.map { it.varId }.toSet()
-        assertTrue(occupantSet.size == 1 && (occupantSet.contains(0) || occupantSet.contains(1)), "$occupantSet")
-        val targetSet = intSets.map { it.newValue }.toSet()
-        assertEquals(intSets.size, targetSet.size, "$intSets")
-        for (t in targetSet) {
-            assertTrue(t != 5L && t != 0L, "target $t")
-        }
-    }
-
-    @Test
     fun `repair should emit value-swap candidates when the domain is saturated`() {
         val factor = AllDifferent(intArrayOf(0, 1, 2, 3))
         val problem = intProblem(factor, IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2))

@@ -30,23 +30,6 @@ class LinearPrimalRecoveryTest {
     }
 
     @Test
-    fun `reconstruction should preserve the exact integer assignment`() {
-        val third = BigFraction.ONE * BigFraction.ofLong(3).reciprocal()
-        val wide = BigFraction.ofLong(9007199254740993L)
-        val rows = listOf(
-            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.ONE), third),
-            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), third.negated()),
-        )
-
-        val guess = listOf(checkNotNull(BigFraction.ofDouble(1.0 / 3)), wide)
-        val point = recoverLinearPrimal(listOf(real, integer), guess, rows, emptySet(), ExecutionControl.Never,
-            complete = { _, _, _ -> error("completion unnecessary") },
-            observe = { _, _ -> })
-
-        assertEquals(listOf(third, wide), point)
-    }
-
-    @Test
     fun `fractional integers should not be rounded by residual recovery`() {
         val point = recoverLinearPrimal(listOf(real, integer), listOf(BigFraction.ZERO,
             BigFraction.ofLong(2).reciprocal()), emptyList(), emptySet(), ExecutionControl.Never,

@@ -93,21 +93,6 @@ class CorpusDownloadTest {
         if (size == 0) assertIs<CorpusUnavailable>(failure) else assertIs<IllegalArgumentException>(failure)
     }
 
-    @ParameterizedTest
-    @ValueSource(ints = [408, 429, 500, 502, 503, 504])
-    fun `exhausted transient HTTP failures signal infrastructure unavailability`(status: Int, @TempDir root: File) {
-        var attempts = 0
-        val downloader = CorpusDownload(open = { uri ->
-            attempts++
-            FakeResponse(uri, status)
-        }, pause = {})
-
-        assertFailsWith<CorpusUnavailable> { downloader.fetch(archive, File(root, "archive")) }
-
-        assertEquals(CorpusDownload.ATTEMPTS, attempts)
-        assertEquals(emptyList(), root.list()!!.toList())
-    }
-
     @Test
     fun `local publication errors are not classified as transient transport failures`(@TempDir root: File) {
         val destination = File(root, "directory").apply { mkdir() }

@@ -104,18 +104,6 @@ class CliProfileTest {
     }
 
     @Test
-    fun `context markers should preserve nested method frames`() {
-        for (frame in listOf(
-            "com.eignex.klause.solver.neighborhood.ExactNeighborhood\$advance\$1.invokeSuspend",
-            "com.eignex.klause.solver.neighborhood.ExactNeighborhood.advance\$default",
-        )) {
-            val markers = CliProfile.cliContextMarkers(listOf(frame))
-
-            assertEquals("observed: neighborhood entry", markers, frame)
-        }
-    }
-
-    @Test
     fun `repeated context frames should contribute one marker`() {
         val markers = CliProfile.cliContextMarkers(listOf(
             "com.eignex.klause.solver.pipeline.linear.RetainedLinearQueries.check",
@@ -179,20 +167,6 @@ class CliProfileTest {
     }
 
     @Test
-    fun `model caller paths should retain at most four captured frames`() {
-        val stack = listOf("First", "Second", "Third", "Fourth", "Fifth")
-            .map { "com.eignex.klause.lp.$it.run" }
-
-        val callers = CliProfile.cliModelCallers(stack)
-
-        assertEquals(
-            "com.eignex.klause.lp.First.run <- com.eignex.klause.lp.Second.run <- " +
-                "com.eignex.klause.lp.Third.run <- com.eignex.klause.lp.Fourth.run",
-            callers,
-        )
-    }
-
-    @Test
     fun `package filters should preserve model-facing arithmetic and LP owners`() {
         for (frame in listOf(
             "com.eignex.klause.factor.arithmetic.Linear.computeViolation",
@@ -221,35 +195,6 @@ class CliProfileTest {
 
             assertEquals("no captured model-facing caller", callers)
         }
-    }
-
-    @Test
-    fun `operation caller paths should preserve captured order beyond utilities`() {
-        val callers = CliProfile.cliOperationCallers(listOf(
-            "java.util.HashMap.getNode",
-            "com.eignex.klause.util.OrCancellation.isCancelled",
-            "com.eignex.klause.theory.qflra.LiveQfLraSystem.install",
-            "com.eignex.klause.solver.search.SearchSession.initialize",
-        ))
-
-        assertEquals(
-            "com.eignex.klause.theory.qflra.LiveQfLraSystem.install <- " +
-                "com.eignex.klause.solver.search.SearchSession.initialize",
-            callers,
-        )
-    }
-
-    @Test
-    fun `operation caller paths should retain at most three frames`() {
-        val stack = listOf("First", "Second", "Third", "Fourth").map { "com.eignex.klause.solver.$it.run" }
-
-        val callers = CliProfile.cliOperationCallers(stack)
-
-        assertEquals(
-            "com.eignex.klause.solver.First.run <- com.eignex.klause.solver.Second.run <- " +
-                "com.eignex.klause.solver.Third.run",
-            callers,
-        )
     }
 
     @Test

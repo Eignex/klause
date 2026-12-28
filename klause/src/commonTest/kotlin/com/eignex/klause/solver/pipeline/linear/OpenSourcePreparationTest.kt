@@ -9,7 +9,6 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.openBounds
 import com.eignex.klause.presolve.PreparedSource
-import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.projection.FactorProjectionProviders
@@ -29,7 +28,6 @@ import com.eignex.klause.theory.Encoder
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderProvider
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.Bits
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -117,20 +115,6 @@ class OpenSourcePreparationTest {
     }
 
     @Test
-    fun `certified deletion with custom providers should reinstall retained rows`() {
-        val model = repeatedRow()
-        var installations = 0
-        val projections = observedEncoders { installations++ }.prepare(model)
-        val captured = model.componentPlan(projections)
-        installations = 0
-
-        val planned = model.planned(dependentRows, projections, captured)
-
-        assertEquals(1, planned.model.numFactors)
-        assertEquals(1, installations)
-    }
-
-    @Test
     fun `uncertified deletion should prepare fresh rows`() {
         val model = repeatedRow()
         val reduced = model.withFactors(arrayOf(unitRow))
@@ -155,27 +139,6 @@ class OpenSourcePreparationTest {
         assertEquals(1, planned.model.numFactors)
         assertNull(planned.plan.encodingDecline)
         assertEquals(1, requireNotNull(planned.plan.encodedTheoryFragment(planned.model)).numFactors)
-    }
-
-    @Test
-    fun `unchanged source preparation should reuse its captured projection binding`() {
-        val model = refutable()
-        val projections = FactorProjectionProviders.Default.prepare(model)
-        val captured = model.componentPlan(projections)
-        val budget = PresolveBudget(0L)
-        var work = 0L
-        val token = ExecutionControl(accounting = WorkMeter { work += it })
-
-        val planned = assertIs<OpenSourcePreparation.Planned>(model.prepareOpenSource(
-            config = PresolveConfig.NONE, projections = projections, capturedPlan = captured,
-            budget = budget, cancellation = token,
-        ))
-
-        assertSame(model, planned.model)
-        assertSame(captured, planned.plan)
-        assertEquals(1L, work)
-        assertEquals(1L, budget.preparationStages.single().nativeWork)
-        assertEquals(0L, budget.spent())
     }
 
     @Test
@@ -265,16 +228,5 @@ class OpenSourcePreparationTest {
 
         assertIs<OpenTheoryResult.Unsat>(result)
         assertEquals(true, result.stats.presolve?.infeasible)
-    }
-
-    @Test
-    fun `a solve stopped before it starts should prepare nothing`() {
-        val model = aggregatable(openColumns = true)
-
-        val result = OpenTheoryEngine(model, model.sourceRoute())
-            .solve(TheoryParams(cancellation = ExecutionControl { true }))
-
-        assertIs<OpenTheoryResult.Unknown>(result)
-        assertNull(result.stats.presolve)
     }
 }

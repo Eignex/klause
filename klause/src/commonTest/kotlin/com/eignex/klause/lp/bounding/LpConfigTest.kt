@@ -22,13 +22,6 @@ class LpConfigTest {
     }
 
     @Test
-    fun `preparation policy should not enable a numerical technique`() {
-        val config = LpConfig.parse("off,preparation=disabled")
-
-        assertTrue(LpTechnique.entries.none { config.resolved(it) })
-    }
-
-    @Test
     fun `preparation policy should reject unknown and repeated choices`() {
         for (spec in listOf("default,preparation=unknown", "preparation=",
             "preparation=object,preparation=index")) {

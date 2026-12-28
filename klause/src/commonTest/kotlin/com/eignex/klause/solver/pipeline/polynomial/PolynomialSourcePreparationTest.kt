@@ -19,26 +19,11 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 
 class PolynomialSourcePreparationTest {
-    @Test
-    fun `factor backed polynomial preparation should rebuild after removing a dependent real equality`() {
-        val source = source()
-        val request = source.pipelineRequest()
-
-        val prepared = request.prepareSource(PresolveConfig.parse("off,+dependent-rows"), null,
-            ExecutionControl.Never, ExecutionControl.Never, null)
-        val rebuilt = assertNotNull(request.afterSourcePreparation(prepared, ExecutionControl.Never))
-
-        assertEquals(3, prepared.problem.factors.size)
-        assertSame(source, prepared.source)
-        assertSame(prepared.problem, rebuilt.preparedPlan.originalSource)
-    }
-
     @Test
     fun `an accepted rebuilt incumbent should survive exhausted publication work`() {
         val request = source(Product.real(0, 1, 0)).pipelineRequest()

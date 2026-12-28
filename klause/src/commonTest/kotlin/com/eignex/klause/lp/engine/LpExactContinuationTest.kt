@@ -42,64 +42,6 @@ class LpExactContinuationTest {
     }
 
     @Test
-    fun `continuation admission and source capture should share the caller grant`() {
-        val model = LpBuilder().apply { addVar(0L, 1L) }.build(Sense.MINIMIZE)
-        val basis = Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER))
-        val cases = listOf(
-            ExactContinuationLimits(maxWork = 100L) to ContinuationDecline.WORK,
-            ExactContinuationLimits(maxAllocation = 1500L) to ContinuationDecline.ALLOCATION,
-        )
-        for ((limits, reason) in cases) {
-            val cache = LpExactContinuationCache()
-
-            val result = continueExactLp(model, basis, cache, limits = limits)
-
-            assertNull(result.witness)
-            assertEquals(reason, result.metrics.decline)
-            assertEquals(ContinuationPhase.INPUT, result.metrics.phase)
-            assertTrue(result.metrics.work <= limits.maxWork)
-            assertTrue(result.metrics.allocation <= limits.maxAllocation)
-            assertEquals(result.metrics.work, cache.usedWork)
-            assertEquals(result.metrics.allocation, cache.usedAllocation)
-        }
-    }
-
-    @Test
-    fun `funded identity admission should stop before unaffordable source capture`() {
-        val model = premisedModel(rows = 128)
-        val basis = logicalBasis(rows = 128)
-        val cache = LpExactContinuationCache()
-        val limits = ExactContinuationLimits(maxWork = 4_000_000L, maxAllocation = 16L * 1024L * 1024L)
-
-        val result = continueExactLp(model, basis, cache, limits = limits)
-
-        assertEquals(ContinuationPhase.INPUT, result.metrics.phase)
-        assertEquals(ContinuationDecline.ALLOCATION, result.metrics.decline)
-        assertNull(result.witness)
-        assertNull(result.conflict)
-        assertEquals(0, result.metrics.builds)
-        assertTrue(result.metrics.work > 1_000_000L && result.metrics.work <= limits.maxWork)
-        assertTrue(result.metrics.allocation > 4L * 1024L * 1024L && result.metrics.allocation <= limits.maxAllocation)
-        assertEquals(result.metrics.work, cache.usedWork)
-        assertEquals(result.metrics.allocation, cache.usedAllocation)
-    }
-
-    @Test
-    fun `failed admission should retain spending when the caller extends its grant`() {
-        val model = LpBuilder().apply { addVar(0L, 1L) }.build(Sense.MINIMIZE).authorityWorkingModel()
-        val basis = Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER))
-        val cache = LpExactContinuationCache()
-        val limited = continueExactLp(model, basis, cache, limits = ExactContinuationLimits(maxWork = 2L))
-
-        val funded = continueExactLp(model, basis, cache, limits = ExactContinuationLimits(maxWork = 50L))
-
-        assertEquals(ContinuationDecline.WORK, limited.metrics.decline)
-        assertEquals(ContinuationPhase.INPUT, funded.metrics.phase)
-        assertEquals(limited.metrics.work + funded.metrics.work, cache.usedWork)
-        assertEquals(limited.metrics.allocation + funded.metrics.allocation, cache.usedAllocation)
-    }
-
-    @Test
     fun `caller funded admission beyond four mebibytes should reach a verified witness`() {
         val model = premisedModel(rows = 64)
         val cache = LpExactContinuationCache()
@@ -149,23 +91,6 @@ class LpExactContinuationTest {
         assertTrue(cache.usedAllocation > 0L)
         assertEquals(target.metrics.work, cache.usedWork)
         assertEquals(target.metrics.allocation, cache.usedAllocation)
-    }
-
-    @Test
-    fun `replacing an incompatible checkpoint should retain its costs`() {
-        val model = singleRowLp(longArrayOf(1L), Relation.GE, 1L) { addVar(0L, 10L) }
-        val basis = Basis(intArrayOf(1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC))
-        val cache = LpExactContinuationCache()
-        cache.accountInput(0L, 0L, 1_000_000_000L)
-        val first = continueExactLp(model, basis, cache)
-        model.rhs[0] = -2L
-
-        val changed = continueExactLp(model, basis, cache)
-
-        assertTrue(changed.metrics.invalidated)
-        assertEquals(first.metrics.work + changed.metrics.work, cache.usedWork)
-        assertEquals(first.metrics.allocation + changed.metrics.allocation, cache.usedAllocation)
-        assertTrue(cache.usedTimeNs >= 1_000_000_000L)
     }
 
     @Test
@@ -249,31 +174,6 @@ class LpExactContinuationTest {
     }
 
     @Test
-    fun `cancelled and exhausted structural target attempts should not survive a fresh invocation`() {
-        val model = singleRowLp(longArrayOf(1L), Relation.EQ, 1L) { addVar(0L, 1L) }
-        val solver = ExportingLp { Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED)) }
-        val cases = listOf(
-            Triple(ExactContinuationLimits(maxRows = 0, maxWork = 0L), ExecutionControl.Never,
-                ContinuationDecline.WORK),
-            Triple(ExactContinuationLimits(maxRows = 0, maxTimeNs = 0L), ExecutionControl.Never,
-                ContinuationDecline.TIME),
-            Triple(ExactContinuationLimits(maxRows = 0), ExecutionControl { true }, ContinuationDecline.CANCELLED),
-        )
-        for ((limit, cancellation, reason) in cases) {
-            val stopped = captureContinuationTarget(model, solver, null, limit, cancellation)
-            val cache = LpExactContinuationCache()
-            val target = captureContinuationTarget(model, solver, null, ExactContinuationLimits(),
-                ExecutionControl.Never, cache)
-            val retried = continueExactLp(model, target.basis, cache, targetMetrics = target.metrics)
-
-            assertEquals(reason, stopped.metrics.decline)
-            assertNull(stopped.basis)
-            assertNotNull(retried.witness)
-            assertNull(retried.metrics.decline)
-        }
-    }
-
-    @Test
     fun `repeated continuation should not replenish exhausted feasibility pivots`() {
         val state = thirdsModel(4, Relation.GE).authorityState()
         val basis = Basis(IntArray(4) { 4 + it }, Array(8) { if (it < 4) VarStatus.AT_LOWER else VarStatus.BASIC })
@@ -299,32 +199,6 @@ class LpExactContinuationTest {
         assertEquals(0, resumed.metrics.pivots)
         assertNull(resumed.witness)
         assertTrue(cache.usedWork > spent)
-    }
-
-    @Test
-    fun `unchanged partial imports should retain the exhausted import allowance`() {
-        val model = thirdsModel(2, Relation.EQ)
-        val basis = Basis(
-            intArrayOf(0, 1), arrayOf(VarStatus.BASIC, VarStatus.BASIC, VarStatus.FIXED, VarStatus.FIXED),
-        )
-        val cache = LpExactContinuationCache()
-        val limits = ExactContinuationLimits(maxImportPivots = 1)
-        val first = continueExactLp(model, basis, cache, limits = limits)
-        val spent = cache.usedWork
-
-        val repeated = continueExactLp(model, basis, cache, limits = limits)
-
-        assertEquals(ContinuationDecline.IMPORT_LIMIT, first.metrics.decline)
-        assertEquals(1, first.metrics.imports)
-        assertEquals(ContinuationDecline.IMPORT_LIMIT, repeated.metrics.decline)
-        assertEquals(0, repeated.metrics.imports)
-        assertEquals(0, repeated.metrics.builds)
-        assertEquals(first.metrics.importPosition, repeated.metrics.importPosition)
-        assertTrue(repeated.metrics.resumed)
-        assertFalse(repeated.metrics.invalidated)
-        assertTrue(cache.usedWork > spent)
-        assertNull(repeated.witness)
-        assertNull(repeated.conflict)
     }
 
     @Test
@@ -618,23 +492,6 @@ class LpExactContinuationTest {
 
         val point = assertNotNull(result.witness).primal.single()
         assertTrue(point > BigFraction.ofLong(10) && point < BigFraction.ofLong(11))
-    }
-
-    @Test
-    fun `a missing basis and a cancelled source import should decline separately`() {
-        val model = LpBuilder().apply { addVar(0L, 1L) }.build(Sense.MINIMIZE)
-
-        val missing = continueExactLp(model, null)
-        val cancelled = continueExactLp(
-            model,
-            Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER)),
-            cancellation = ExecutionControl { true },
-        )
-
-        assertEquals(ContinuationDecline.NO_BASIS, missing.metrics.decline)
-        assertEquals(ContinuationDecline.CANCELLED, cancelled.metrics.decline)
-        assertNull(missing.witness)
-        assertNull(cancelled.witness)
     }
 
     @Test

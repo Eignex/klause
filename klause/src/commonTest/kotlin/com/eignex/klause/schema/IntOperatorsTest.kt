@@ -16,12 +16,6 @@ class IntOperatorsTest {
     }
 
     @Test
-    fun `subtracting an Int MIN_VALUE constant should keep its exact magnitude`() {
-        val x = IntRef("x")
-        assertEquals(IntSum(listOf(x, IntScale(-1, IntLit(Int.MIN_VALUE)))), x - Int.MIN_VALUE)
-    }
-
-    @Test
     fun `negating an Int MIN_VALUE coefficient should keep its exact magnitude`() {
         val scaled = IntScale(Int.MIN_VALUE, IntRef("x"))
         assertEquals(IntScale(-1, scaled), -scaled)

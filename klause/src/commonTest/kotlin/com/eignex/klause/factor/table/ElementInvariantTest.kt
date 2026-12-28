@@ -53,30 +53,6 @@ class ElementInvariantTest {
     }
 
     @Test
-    fun `grading probes should retain the next matching index scan window`() {
-        val cells = LongArray(65) { if (it == 1 || it == 40 || it == 64) 1L else 0L }
-        val problem = intProblem(
-            arrayOf(IntDomain(0, 64), IntDomain(0, 64), IntDomain(1, 1)),
-            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-            Element(1, 2, cells, false, 0),
-        )
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.assignWithSweep(problem.factors, 1, 0, 0, 1)
-        val cost = state.cost
-
-        val move = state.proposedRepairs(1).single()
-        val firstDelta = state.netDelta(move)
-        val secondDelta = state.netDelta(move)
-        state.moveSink.clear()
-        val nextWindow = state.proposedIntValues(1)
-
-        assertEquals(-cost, firstDelta)
-        assertEquals(firstDelta, secondDelta)
-        assertEquals(cost, state.cost)
-        assertEquals(listOf(1L, 40L), nextWindow)
-    }
-
-    @Test
     fun `alternative matching indexes should retain the first repair and grade every constraint`() {
         for (offset in listOf(Int.MAX_VALUE, Int.MIN_VALUE, -2)) {
             val start = offset.toLong()

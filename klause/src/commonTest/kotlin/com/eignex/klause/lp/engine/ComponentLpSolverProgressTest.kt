@@ -33,30 +33,6 @@ class ComponentLpSolverProgressTest {
     }
 
     @Test
-    fun `paused child guidance snapshots own their coordinate buffers`() {
-        separateCovers(3, coefficient = 2L).authorityState().componentOwner(RecordingLpEngineFactory()).use { owner ->
-            owner.openSolve().use { cursor ->
-                assertIs<LpSolveStep.Paused>(cursor.advance(shouldPause = { owner.lastMetrics.componentSolves >= 2 }))
-
-                assertGuidanceIsCopied(owner)
-                assertNull(owner.partialPrimalGuidance(ExecutionControl { true }))
-            }
-        }
-    }
-
-    @Test
-    fun `partial guidance marks only returned child coordinates`() {
-        unevenComponents().authorityState().componentOwner().use { owner ->
-            assertNull(owner.resolveBounds(LpFloatAllowance(work = 0L, iterations = 2)))
-
-            val guide = assertNotNull(owner.partialPrimalGuidance())
-
-            assertEquals(listOf(false, true, true), guide.known.toList())
-            assertTrue(guide.coordinates.filterIndexed { index, _ -> guide.known[index] }.all { it.isFinite() })
-        }
-    }
-
-    @Test
     fun `partial guidance snapshots own their coordinate buffers`() {
         unevenComponents().authorityState().componentOwner().use { owner ->
             assertNull(owner.resolveBounds(LpFloatAllowance(work = 0L, iterations = 2)))

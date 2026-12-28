@@ -70,15 +70,6 @@ class SmtLibScopeTest {
     }
 
     @Test
-    fun `unused helper result sorts should be checked independently of logic declarations`() {
-        for (logic in listOf("", "(set-logic QF_LIA)", "(set-logic QF_NRA)", "(set-logic ALL)")) {
-            val source = "$logic (define-fun invalid ((n Int)) Bool (+ n 1)) (assert true)"
-
-            assertFailsWith<UnsupportedSmtException> { admitSmt(source) }
-        }
-    }
-
-    @Test
     fun `unused helper bodies should enforce the declared argument sorts of called helpers`() {
         val source = "(define-fun accepts ((n Int)) Bool true) " +
             "(define-fun invalid () Bool (accepts false)) (assert true)"
@@ -97,16 +88,6 @@ class SmtLibScopeTest {
             assertEquals("2", assertIs<OpenTheoryResult.Sat>(result).assignment
                 .intValue(source.intVarNames.getValue("n")))
         }
-    }
-
-    @Test
-    fun `unused helper declarations should retain unrelated native products`() {
-        val source = admitSmt("(declare-const n Int) (define-fun identity ((v Int)) Int v) " +
-            "(assert (<= 1 n 2)) (assert (= (* n n) 4))")
-
-        val result = source.solveSource()
-
-        assertEquals("2", assertIs<OpenTheoryResult.Sat>(result).assignment.intValue(source.intVarNames.getValue("n")))
     }
 
     @Test

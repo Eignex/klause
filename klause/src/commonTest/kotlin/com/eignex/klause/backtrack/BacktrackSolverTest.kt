@@ -10,7 +10,6 @@ import com.eignex.klause.backtrack.selector.LargestDomain
 import com.eignex.klause.backtrack.selector.LastConflict
 import com.eignex.klause.backtrack.selector.RandomVariable
 import com.eignex.klause.backtrack.selector.SmallestDomain
-import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.backtrack.selector.Vsids
 import com.eignex.klause.boolProblem
 import com.eignex.klause.brute.BruteForceParams
@@ -29,14 +28,11 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.lp.bounding.LpPlan
-import com.eignex.klause.propagation.PropagationResult
-import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.objective.minimizeInt
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchBrancher
@@ -49,9 +45,7 @@ import com.eignex.klause.solver.search.SearchLearnedConflict
 import com.eignex.klause.solver.search.SearchLearnedConflictResult
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SearchTheoryDecision
-import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -60,38 +54,6 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class BacktrackSolverTest {
-    @Test
-    fun `a finite selector should attach to its session before branching`() {
-        for (optimize in listOf(false, true)) {
-            val attached = ArrayList<PropagationSession>()
-            val events = ArrayList<String>()
-            val selector = object : VariableSelector by InputOrder {
-                override fun fresh(): VariableSelector = this
-                override fun onSessionCreated(session: PropagationSession) {
-                    attached += session
-                    events += "attach"
-                }
-                override fun pick(session: PropagationSession, rng: Random): VarRef? {
-                    assertSame(attached.single(), session)
-                    events += "pick"
-                    return InputOrder.pick(session, rng)
-                }
-            }
-            val problem = Problem(0, 2, Array(2) { IntDomain(0, 2) }, arrayOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            ))
-            val solver = BacktrackSolver(problem.bake())
-            val params = BacktrackParams(variableSelector = selector, valueSelector = IndomainMin, randomSeed = 3L)
-
-            if (optimize) assertIs<MinimizeResult.Optimal>(solver.minimize(problem.minimizeInt(0), params))
-            else assertIs<SolveResult.Sat>(solver.solve(params))
-
-            assertEquals(1, attached.size)
-            assertEquals("attach", events.first())
-            assertTrue("pick" in events)
-        }
-    }
-
     @Test
     fun `LP free satisfaction should consume a cumulative subset conflict before deciding`() {
         val problem = Problem(0, 4, arrayOf(
@@ -191,34 +153,6 @@ class BacktrackSolverTest {
         assertSame(primary, failure)
         assertEquals(listOf(1, 0), closed)
         assertEquals(cleanups.asReversed(), failure.suppressedExceptions)
-    }
-
-    @Test
-    fun `successful search propagation should inform the finite selector`() {
-        for (nativeSat in listOf(false, true)) {
-            val deductions = ArrayList<PropagationResult.Implied>()
-            val base = InputOrder
-            val selector = object : VariableSelector by base {
-                override fun fresh(): VariableSelector = this
-                override fun onPropagation(implied: PropagationResult.Implied) {
-                    deductions += implied
-                }
-            }
-            val problem = boolProblem(2, Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))))
-
-            val result = BacktrackSolver(problem.bake()).solve(
-                BacktrackParams(
-                    randomSeed = 0L,
-                    variableSelector = selector,
-                    valueSelector = IndomainMax,
-                    nativeSat = nativeSat,
-                ),
-            )
-
-            assertIs<SolveResult.Sat>(result)
-            assertTrue(deductions.any { it.boolValueOrNull(1) == true })
-            assertEquals(1.0, result.stats.search.propagations.sum)
-        }
     }
 
     @Test

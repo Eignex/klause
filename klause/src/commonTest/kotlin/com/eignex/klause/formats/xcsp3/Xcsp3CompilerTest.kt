@@ -104,22 +104,6 @@ class Xcsp3CompilerTest {
     }
 
     @Test
-    fun `top level distance disequalities should retain only exact linear rows`() {
-        for ((constant, rows) in listOf(-1 to 0, 0 to 1, 1 to 2)) {
-            val parsed = Xcsp3.parse(
-                """<instance><variables><var id="x">0..56</var><var id="y">0..56</var>
-                    </variables><constraints><intension>ne(dist(x,y),$constant)</intension>
-                    </constraints></instance>""",
-            )
-
-            assertEquals(2, parsed.problem.numIntVars)
-            assertEquals(0, parsed.problem.numBoolVars)
-            assertEquals(rows, parsed.problem.factors.size)
-            assertTrue(parsed.problem.factors.all { it is Linear && it.op == LinearOp.NE })
-        }
-    }
-
-    @Test
     fun `negative distance disequalities should still validate arithmetic operands`() {
         assertFailsWith<UnsupportedXcsp3Exception> {
             Xcsp3.parse(

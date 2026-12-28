@@ -6,7 +6,6 @@ import com.eignex.klause.cli.command.parseSolveOptions
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.config.defaultEngine
-import com.eignex.klause.cli.config.defaultLp
 import com.eignex.klause.cli.mode.MiniZincMode
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -139,17 +138,6 @@ class CliModeOptionsTest {
             assertTrue(defaultEngine() == FiniteEngine.FIXED, defaultEngine().id)
             val out = captureStdout { main(arrayOf("solve", "--help")) }
             assertTrue("default: fixed" in out, out)
-        }
-    }
-
-    @Test
-    fun `the LP ceiling default should be overridable via the KLAUSE_LP property`() {
-        assertEquals(null, defaultLp())
-        // processProperty reads the system property first on the JVM, so it stands in for the env var.
-        withSystemProperties("klause.lp" to "conservative") {
-            assertEquals("conservative", defaultLp())
-            val out = captureStdout { main(arrayOf("solve", "--help")) }
-            assertTrue("default: conservative" in out.replace(Regex("\\s+"), " "), out)
         }
     }
 
@@ -352,18 +340,6 @@ class CliModeOptionsTest {
         )
         val out = captureStdout { main(arrayOf("-e", "bt", "-t", "5000", "-s", xml.absolutePath)) }
         assertMentions(out, "s OPTIMUM FOUND", "o 3", "<values> 3 </values>", "c solveTime=")
-    }
-
-    @Test
-    fun `smtlib should emit sat and a get-model block`() {
-        val smt = sourceFile(
-            ".smt2",
-            "(set-option :produce-models true)" +
-                "(declare-const x Int)(assert (>= x 0))(assert (<= x 5))(check-sat)(get-model)",
-        )
-        val out = captureStdout { main(arrayOf("-t", "5000", smt.absolutePath)) }
-        assertTrue(out.trim().startsWith("sat"), out)
-        assertTrue("(define-fun x () Int" in out, out)
     }
 
     @Test

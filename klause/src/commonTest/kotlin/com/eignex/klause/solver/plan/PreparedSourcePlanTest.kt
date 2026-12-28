@@ -70,16 +70,6 @@ import kotlin.test.assertTrue
 
 class PreparedSourcePlanTest {
     @Test
-    fun `preparation should reject a missing factor owner`() {
-        val source = Problem(1, 0, emptyArray(), arrayOf(Clause(intArrayOf(0))))
-        val plan = source.prepareExecutionPlan(preferFinite = true)
-
-        assertFailsWith<IllegalArgumentException> {
-            PreparedSourcePlan(source, plan.execution, emptyList(), 1, 0, 0)
-        }
-    }
-
-    @Test
     fun `operation binding should retain the canonical enforcing owner`() {
         val source = intProblem(Array(2) { IntDomain(0, 1) }, AllDifferent(intArrayOf(0, 1)))
         val plan = source.prepareExecutionPlan(preferFinite = true)

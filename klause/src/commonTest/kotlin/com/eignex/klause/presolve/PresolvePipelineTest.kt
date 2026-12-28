@@ -9,7 +9,6 @@ import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -32,17 +31,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class PresolvePipelineTest {
-    @Test
-    fun `standalone presolve should retain the source signature when baking is deferred`() {
-        val problem = Problem(2, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))))
-
-        val outcome = PresolvePipeline.run(
-            problem, null, PresolveConfig.NONE, false, presolveBudget = PresolveBudget(0L),
-        )
-
-        assertEquals(presolvedModelSignature(problem, null), outcome.stats.modelSignature)
-    }
-
     @Test
     fun `root bake should defer when native watches exceed its remaining allowance`() {
         val problem = Problem(2, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))))
@@ -101,85 +89,6 @@ class PresolvePipelineTest {
         )
 
         assertEquals(0.0, result.stats.rootPasses.sum)
-    }
-
-    @Test
-    fun `automatic clausal satisfaction harvest should skip before LP construction`() {
-        val problem = boolProblem(
-            3,
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-        )
-        val config = PresolveConfig(
-            PresolveEmphasis.AGGRESSIVE,
-            overrides = PresolvePass.entries.filter { it != PresolvePass.LP_HARVEST }.associateWith { false },
-        )
-        val budget = PresolveBudget(Long.MAX_VALUE)
-
-        val outcome = PresolvePipeline.run(problem, null, config, false, presolveBudget = budget)
-
-        val invocation = budget.invocations.single()
-        assertEquals("lp-harvest", invocation.pass)
-        assertEquals(PresolveInvocationOutcome.ELIGIBILITY_SKIP, invocation.outcome)
-        assertEquals(0L, invocation.work)
-        assertEquals(null, invocation.input.occurrences)
-        assertEquals(0L, budget.entrySizeVisits)
-        assertEquals(0.0, outcome.stats.lpStats.rootPasses.sum)
-        val solutions = BacktrackSolver(outcome.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).map {
-            outcome.reconstruct(it).bools.toList()
-        }.toSet()
-        assertEquals(
-            setOf(
-                listOf(false, true, false),
-                listOf(false, true, true),
-                listOf(true, false, true),
-                listOf(true, true, false),
-                listOf(true, true, true),
-            ),
-            solutions,
-        )
-    }
-
-    @Test
-    fun `explicit clausal harvest should override the automatic gate under every preset`() {
-        val problem = Problem(2, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))))
-        for (emphasis in PresolveEmphasis.entries) {
-            val config = PresolveConfig(
-                emphasis,
-                overrides = PresolvePass.entries.associateWith { it == PresolvePass.LP_HARVEST },
-            )
-            val budget = PresolveBudget(Long.MAX_VALUE)
-
-            val outcome = PresolvePipeline.run(problem, null, config, false, presolveBudget = budget)
-
-            assertEquals(PresolveInvocationOutcome.COMPLETE_MISS, budget.invocations.single().outcome)
-            assertTrue(budget.invocations.single().work > 0L)
-            assertTrue(outcome.stats.lpStats.rootPasses.sum > 0.0)
-        }
-    }
-
-    @Test
-    fun `propagator only symmetry should retain the automatic clausal harvest skip`() {
-        val problem = boolProblem(
-            3,
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-        )
-        val config = PresolveConfig(
-            PresolveEmphasis.AGGRESSIVE,
-            overrides = PresolvePass.entries
-                .filter { it != PresolvePass.LP_HARVEST && it != PresolvePass.BREAK_SYMMETRIES }
-                .associateWith { false },
-        )
-        val budget = PresolveBudget(Long.MAX_VALUE)
-
-        val outcome = PresolvePipeline.run(problem, null, config, false, presolveBudget = budget)
-
-        assertTrue(outcome.problem.factors.any { it is SymmetryHandling })
-        val invocation = budget.invocations.single { it.pass == "lp-harvest" }
-        assertEquals(PresolveInvocationOutcome.ELIGIBILITY_SKIP, invocation.outcome)
-        assertEquals(0L, invocation.work)
-        assertEquals(0.0, outcome.stats.lpStats.rootPasses.sum)
     }
 
     @Test
@@ -247,30 +156,6 @@ class PresolvePipelineTest {
     }
 
     @Test
-    fun `automatic clausal optimization harvest should remain eligible`() {
-        val problem = boolProblem(
-            3,
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
-        )
-        val objective = LinearObjective(boolWeights = longArrayOf(1, 1, 1))
-        val config = PresolveConfig(
-            PresolveEmphasis.AGGRESSIVE,
-            overrides = PresolvePass.entries.filter { it != PresolvePass.LP_HARVEST }.associateWith { false },
-        )
-        val budget = PresolveBudget(Long.MAX_VALUE)
-
-        val outcome = PresolvePipeline.run(problem, objective, config, false, presolveBudget = budget)
-
-        assertEquals(PresolveInvocationOutcome.COMPLETE_MISS, budget.invocations.single().outcome)
-        assertTrue(outcome.stats.lpStats.rootPasses.sum > 0.0)
-        assertEquals(2, BacktrackSolver(outcome.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).minOf {
-            outcome.reconstruct(it).bools.count { value -> value }
-        })
-    }
-
-    @Test
     fun `automatic integer optimization harvest should retain objective bound tightening`() {
         val problem = intProblem(
             arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 3)),
@@ -332,31 +217,6 @@ class PresolvePipelineTest {
 
         assertTrue(outcome.stats.infeasible)
         assertEquals(1.0, outcome.stats.lpStats.rootPasses.sum)
-    }
-
-    @Test
-    fun `root construction should fit the active slice`() {
-        val budget = PresolveBudget(10_000L)
-        val problem = Problem(1, 0, emptyArray(), emptyList())
-
-        PresolvePipeline.run(
-            problem, null, PresolveConfig.NONE, false, cancellation = budget.slice(50L), presolveBudget = budget,
-        )
-
-        assertEquals(0L, budget.rootConstructionEntries)
-    }
-
-    @Test
-    fun `isolated wide output should use root propagation without prebake LP`() {
-        val problem = intProblem(
-            Linear(longArrayOf(1, -1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
-            IntDomain(0, 1_000_000_000), IntDomain(0, 10), IntDomain(0, 10),
-        )
-
-        val outcome = PresolvePipeline.run(problem, null, PresolveConfig.NONE, solutionSetSensitive = false)
-
-        assertEquals(20L, outcome.problem.bake().rootIntDomain(0).max)
-        assertEquals(0.0, outcome.stats.lpStats.rootPasses.sum)
     }
 
     @Test

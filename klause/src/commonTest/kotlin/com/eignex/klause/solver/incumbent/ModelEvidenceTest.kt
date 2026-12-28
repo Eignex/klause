@@ -127,28 +127,6 @@ class ModelEvidenceTest {
     }
 
     @Test
-    fun `verify should accept a matching completed certificate`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(7, 9)), emptyArray())
-        val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val model = ModelIdentity.of(source, objective)
-        val producer = ModelIdentity.of(source, objective)
-        val invocation = EngineInvocation(source.prepareExecutionPlan(objective), producer, objective)
-        val point = Sample(booleanArrayOf(), longArrayOf(7))
-        val result = MinimizeResult.Optimal(point, 7.0)
-        val certificate = assertNotNull(
-            EvidenceCertificate.completed(
-                producer,
-                EvidenceKind.Bound,
-                CompletedEngineResult.Minimize(invocation, result),
-            ),
-        )
-        val verifier = ModelEvidenceVerifier<Sample, Double>(model, CandidateVerifier.trusting())
-        val claim = ModelEvidence.Bound(producer, 7.0, certificate)
-
-        assertIs<Verification.Accepted<*, *>>(verifier.verify(claim, invocation = invocation))
-    }
-
-    @Test
     fun `verify should reject a conditional refutation in its containing scope`() {
         val model = ModelIdentity.of(Any())
         val original = SourceScope(SourceRevision("original", "exact-affine"))

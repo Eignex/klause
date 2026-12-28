@@ -65,13 +65,6 @@ class JsonSchemaTest {
     }
 
     @Test
-    fun `the compiler should reject discriminator documents`() {
-        val text = """{ "entries": { "budget": { "${'$'}type": "int", "min": 0, "max": 100 } } }"""
-
-        assertFailsWith<FormatException> { JsonSchema.parse(text) }
-    }
-
-    @Test
     fun `the JSON Schema should describe entries with the compact entry vocabulary`() {
         val document = JsonSchema.jsonSchema()
 

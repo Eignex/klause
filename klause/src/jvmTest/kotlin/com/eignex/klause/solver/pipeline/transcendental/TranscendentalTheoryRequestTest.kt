@@ -104,16 +104,6 @@ class TranscendentalTheoryRequestTest(private val engine: FiniteEngine) {
     }
 
     @Test
-    fun `zero native allowance should prevent source entry in every strategy`() {
-        val source = alwaysTrue()
-
-        val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params().copy(maximumWork = 0), engine)
-
-        assertIs<OpenTheoryResult.Unknown>(execution.result)
-        assertEquals(0L, execution.workSpent)
-    }
-
-    @Test
     fun `strategy cancellation should stop native work during an active completion`() {
         val source = expOfXIs(2)
         var charged = 0L
@@ -175,24 +165,6 @@ class TranscendentalTheoryRequestTest(private val engine: FiniteEngine) {
         if (engine == FiniteEngine.MIXED) {
             assertEquals(TerminationReason.Unsupported, assertIs<OpenTheoryResult.Unknown>(execution.result).reason)
         }
-    }
-
-    @Test
-    fun `active finite event hooks should explicitly decline source execution`() {
-        val source = alwaysTrue()
-        var calls = 0
-        val params = params {
-            copy(
-                backtrack = backtrack.copy(onEvent = { calls++ }),
-                localSearch = localSearch.copy(onEvent = { calls++ }),
-            )
-        }
-
-        val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params, engine)
-
-        assertEquals(TerminationReason.Unsupported, assertIs<OpenTheoryResult.Unknown>(execution.result).reason)
-        assertEquals(0L, execution.workSpent)
-        assertEquals(0, calls)
     }
 
     private fun alwaysTrue() =

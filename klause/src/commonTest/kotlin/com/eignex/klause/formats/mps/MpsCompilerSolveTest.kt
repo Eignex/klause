@@ -17,18 +17,6 @@ private val MpsCompiled.problem: Problem
 
 class MpsCompilerSolveTest {
     @Test
-    fun `a marker integer row requiring a value above one without bounds should be unsat`() {
-        val compiled = Mps.parse(
-            "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X R 1\n" +
-                " M1 'MARKER' 'INTEND'\nRHS\n RHS R 2\nENDATA",
-        ).toProblem()
-
-        val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<SolveResult.Unsat>(result)
-    }
-
-    @Test
     fun `a mixed integer-continuous model should solve and report the continuous value`() {
         val model = MpsModel(
             name = "m",

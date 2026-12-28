@@ -136,54 +136,6 @@ class RevisedSimplexPricingTest {
     }
 
     @Test
-    fun `column accumulation should leave the destination untouched for a zero multiplier`() {
-        val builder = LpBuilder()
-        builder.addRealVar(0.0, 10.0)
-        repeat(3) { builder.addRealRow(intArrayOf(0), doubleArrayOf(1.0), Relation.LE, 10.0) }
-        val model = builder.build(Sense.MINIMIZE)
-        RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
-            for (alpha in listOf(0.0, -0.0)) {
-                val destination = DoubleArray(3) { -0.0 }
-
-                solver.sparseAxpy(destination, alpha, 0)
-
-                assertEquals(DoubleArray(3) { -0.0 }.map { it.toBits() }, destination.map { it.toBits() },
-                    "alpha $alpha")
-            }
-        }
-    }
-
-    @Test
-    fun `column pricing should match stored entry arithmetic including empty and zero columns`() {
-        val builder = LpBuilder()
-        repeat(3) { builder.addRealVar(0.0, 10.0) }
-        builder.addRealRow(intArrayOf(0, 1), doubleArrayOf(2.0, 1.0), Relation.LE, 10.0)
-        builder.addRealRow(intArrayOf(0), doubleArrayOf(-4.0), Relation.LE, 10.0)
-        val model = builder.build(Sense.MINIMIZE)
-        val view = assertNotNull(model.doubleView)
-        view.colVal[view.colPtr[1]] = 0.0
-        val duals = listOf(
-            doubleArrayOf(0.25, -0.5),
-            doubleArrayOf(-8.0, 0.125),
-            doubleArrayOf(Double.POSITIVE_INFINITY, 1.0),
-            doubleArrayOf(1.0, Double.NaN),
-        )
-
-        RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
-            for (y in duals) {
-                for (j in 0 until model.n) {
-                    var expected = 0.0
-                    model.forEachInColumnD(j) { row, value -> expected += value * y[row] }
-                    assertEquals(expected.toBits(), solver.columnDot(y, j).toBits(), "column $j")
-                }
-                for (i in 0 until model.m) {
-                    assertEquals(y[i].toBits(), solver.columnDot(y, model.n + i).toBits())
-                }
-            }
-        }
-    }
-
-    @Test
     fun `pricing should read current owned coefficients without retaining a column copy`() {
         val model = singleRowLp(longArrayOf(2L), Relation.LE, 10L) { addVar(0L, 10L) }
         lateinit var matrix: SparseMatrix

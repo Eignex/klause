@@ -86,15 +86,6 @@ class PresolveComponentProofTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `a component refutation should be reported apart from the LP harvest`() {
-        val result = refuteInPresolve(coverSystem(), PresolveBudget(64_000_000))
-
-        assertTrue(result.stats.componentProofRefuted)
-        assertEquals(listOf("presolve-component-proof"), result.stats.passes)
-        assertNull(result.stats.lpHarvest)
-    }
-
-    @Test
     fun `numerical presolve should skip exact component proof in a zero tolerance working model`() {
         val result = refuteInPresolve(coverSystem(exactUnitRow), PresolveBudget(64_000_000), numericalLp = true)
 

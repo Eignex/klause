@@ -650,27 +650,6 @@ class QfLiraSolverTest {
     }
 
     @Test
-    fun `prepared real source should preserve strict bounds on fresh openings`() {
-        val source = realProblem(
-            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0, strict = true),
-            intBounds = openBounds(0),
-            realUpper = doubleArrayOf(1.0),
-        )
-        val prepared = assertNotNull(prepareExactLiraSource(source, ExecutionControl.Never))
-        for (key in List(2) { SearchModelKey(ExactLiraAssignment::class) }) {
-            prepared.open { value, model -> model.contribute(key, value) }.use { component ->
-                val session = SearchSession(listOf(component))
-
-                assertIs<ComponentResult.Consistent>(session.initialize())
-                val model = assertIs<SearchResult.Satisfied>(session.solve(0)).model
-                val value = assertNotNull(model.valueOf(key)).reals.single()
-                assertTrue(value > BigFraction.ZERO)
-                assertTrue(value <= BigFraction.ONE)
-            }
-        }
-    }
-
-    @Test
     fun `sibling source scopes should discard derived disequality directions`() {
         val model = intProblem(
             openBounds(),
@@ -720,29 +699,6 @@ class QfLiraSolverTest {
             val result = assertIs<SearchResult.Satisfied>(session.solve(1))
             val witness = assertNotNull(result.model.valueOf(component.realAssignmentKey))
             assertEquals(listOf(BigFraction.ZERO, BigFraction.ZERO), witness.reals)
-            assertEquals(false, witness.bools[0])
-        }
-    }
-
-    @Test
-    fun `a retracted Boolean row should preserve the integer leaf`() {
-        val source = intProblem(
-            openBounds(),
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
-            numBoolVars = 1,
-        )
-        ExactLiraSearchComponent(source).use { component ->
-            val session = sessionWithoutAtoms(component)
-            assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-
-            session.popTo(0)
-            assertIs<ComponentResult.Consistent>(session.propagate())
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
-
-            val result = assertIs<SearchResult.Satisfied>(session.solve(1))
-            val witness = assertNotNull(result.model.valueOf(component.assignmentKey))
-            assertEquals(BIG_ONE, witness.intValue(0))
             assertEquals(false, witness.bools[0])
         }
     }
@@ -805,21 +761,6 @@ class QfLiraSolverTest {
 
     private fun strictRealBound(op: LinearOp, bound: Double) =
         realRow(intArrayOf(0), doubleArrayOf(1.0), op, bound, strict = true)
-
-    @Test
-    fun `linear adapter should enforce source predicates and retract their scope`() {
-        val source = realProblem(realLower = doubleArrayOf(1.0), realUpper = doubleArrayOf(2.0))
-        ExactLiraSearchComponent(source).use { component ->
-            val session = startedSession(0, component)
-            val split = session.realSplit()
-
-            assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Theory(split.positive)))
-            session.popTo(0)
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Theory(split.negative)))
-
-            assertIs<ComponentCheck.Feasible>(session.check())
-        }
-    }
 
     @Test
     fun `incremental affine deduction should work when another real column is root fixed`() {

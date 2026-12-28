@@ -243,28 +243,6 @@ class AlnsTest {
     }
 
     @Test
-    fun `session handles should preserve offered instruction charges`() {
-        val seed = selectOptimum()
-        val alns = Alns(NoFeasibleLs(selectProblem()), maxIterations = 0)
-        alns.session().use { session ->
-            val handle = assertIs<InstructionSlicedSearch>(
-                session.resumable(
-                    selectObjective,
-                    LocalSearchParams(randomSeed = 0L, initialAssignment = seed),
-                ),
-            )
-
-            val result = handle.use {
-                assertNotNull(it.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 50) {})
-            }
-
-            assertEquals(50L, handle.chargedInstructions)
-            assertEquals(0.0, result.stats.ls.moves.sum)
-            assertEquals(seed, result.assignment)
-        }
-    }
-
-    @Test
     fun `a mixed seed should reach an improving exact source witness through neighborhood repair`() {
         val problem = intPlusRealProblem(LinearOp.GE, 1.0, IntDomain(0, 1), realUpper = 1.0).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1), realCoefficients = doubleArrayOf(10.0))

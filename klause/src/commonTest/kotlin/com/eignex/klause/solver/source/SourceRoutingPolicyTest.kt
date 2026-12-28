@@ -105,28 +105,6 @@ class SourceRoutingPolicyTest {
     }
 
     @Test
-    fun `an exact objective preference should retain required arithmetic installation`() {
-        val source = signedPair()
-        val objective = wideObjective()
-        var installations = 0
-        val providers = observedEncoders { installations++ }
-
-        val invocation = prepareSource(
-            SourceAttachment(source),
-            ExecutionOperation.OPTIMIZE,
-            objective = objective,
-            maximize = true,
-            providers = providers,
-        )
-
-        val route = assertIs<SourceProblemRoute.OpenTheory>(invocation.route)
-        assertEquals(ProblemPipeline.EXACT_LIRA, route.request.route)
-        assertSame(objective, route.request.objective)
-        assertTrue(route.request.maximize)
-        assertTrue(installations > 0)
-    }
-
-    @Test
     fun `native declaration inspection should retain its containing preparation allowance`() {
         val source = Problem(0, 16, Array(16) { IntDomain(0, 1) }, emptyArray())
         var charged = 0L

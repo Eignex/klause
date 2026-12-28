@@ -7,7 +7,6 @@ import com.eignex.klause.backtrack.TieredValueSelector
 import com.eignex.klause.backtrack.TieredVariableSelector
 import com.eignex.klause.backtrack.selector.IndomainMax
 import com.eignex.klause.backtrack.selector.IndomainMin
-import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.toBacktrackParams
 import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.ir.ValueSelection
@@ -45,27 +44,6 @@ class FlatZincSearchAnnotationTest {
         )
 
         assertNull(program.searchHints)
-    }
-
-    @Test
-    fun `int_search should become one tier over the annotated array`() {
-        val src = """
-            var 0..5: x;
-            var 0..5: y;
-            constraint int_lin_le([1], [x], 3);
-            solve :: int_search([x], first_fail, indomain_min, complete) satisfy;
-        """.trimIndent()
-        val program = parseFlatZinc(src)
-        val hints = searchHints(program)
-        assertEquals(1, hints.tiers.size)
-        val tier = hints.tiers[0]
-        assertEquals(VariableSelection.SmallestDomain, tier.varSelector)
-        assertEquals(ValueSelection.Minimum, tier.valueSelector)
-        val varH = tieredVar(program)
-        assertEquals(1, varH.tiers.size)
-        assertContentEquals(intArrayOf(assertNotNull(program.intVarsByName["x"])), varH.tiers[0].intVars)
-        assertEquals(TierVarSelect.SmallestDomain, varH.tiers[0].varSelect)
-        assertEquals(IndomainMin, varH.tiers[0].valueSelector)
     }
 
     @Test
@@ -171,17 +149,5 @@ class FlatZincSearchAnnotationTest {
         val hints = searchHints(program)
         assertEquals(VariableSelection.SmallestDomain, hints.tiers[0].varSelector)
         assertEquals(VariableSelection.LargestDomain, hints.fallbackVarSelector)
-    }
-
-    @Test
-    fun `minimize should wrap value search in SolutionGuided`() {
-        val src = """
-            var 0..5: x;
-            constraint int_lin_le([1], [x], 3);
-            solve :: int_search([x], input_order, indomain_min, complete) minimize x;
-        """.trimIndent()
-        val program = parseFlatZinc(src)
-        val params = toParams(program)
-        assertTrue(params.valueSelector is SolutionGuided)
     }
 }

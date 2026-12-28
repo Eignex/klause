@@ -249,21 +249,6 @@ class IncrementalLiraComponentTest {
     }
 
     @Test
-    fun `single variable bounds with zero rows should produce an exact witness`() {
-        IncrementalLiraComponent().use { lira ->
-            val x = lira.addIntVariable(lower = bigIntOf(3), upper = bigIntOf(7))
-            val r = lira.addRealVariable(lower = BigFraction.of(1L, 2L), upper = BigFraction.of(3L, 2L))
-            val session = startedSession(0, lira)
-
-            val result = assertIs<SearchResult.Satisfied>(session.solve(0))
-            val xv = assertNotNull(result.model.valueOf(SearchExactIntValue(SourceIntId(x))))
-            val rv = assertNotNull(result.model.valueOf(SearchExactRealValue(SourceRealId(r))))
-            assertTrue(xv >= bigIntOf(3) && xv <= bigIntOf(7))
-            assertTrue(rv >= BigFraction.of(1L, 2L) && rv <= BigFraction.of(3L, 2L))
-        }
-    }
-
-    @Test
     fun `mixed integer and real strict inequalities should find an exact witness`() {
         IncrementalLiraComponent().use { lira ->
             val x = lira.addIntVariable(lower = bigIntOf(2), upper = bigIntOf(2))

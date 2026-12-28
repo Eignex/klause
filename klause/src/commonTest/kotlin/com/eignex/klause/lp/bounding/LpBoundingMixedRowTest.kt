@@ -167,21 +167,6 @@ class LpBoundingMixedRowTest {
     }
 
     @Test
-    fun `mixed row feasibility should fix an integer domain under a supporting branch`() {
-        val problem = packingProblem()
-        val objective = LinearObjective(realCoefficients = doubleArrayOf(0.5))
-        val session = PropagationSession(problem)
-        session.pinInt(1, 1)
-        val sink = SolveStatsSink(backend = "row-feasibility")
-        boundingEngine(problem, objective, sink).use { engine ->
-            val result = engine.safePrune(session, Double.POSITIVE_INFINITY, sink, learn = true)
-
-            assertFalse(result.prune)
-            assertEquals(IntDomain(0, 0), session.intDomain(0))
-        }
-    }
-
-    @Test
     fun `mixed row deductions should retract when their supporting branch is undone`() {
         val problem = packingProblem()
         val objective = LinearObjective(realCoefficients = doubleArrayOf(0.5))

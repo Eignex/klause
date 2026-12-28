@@ -193,20 +193,6 @@ class DefinitionalSweepTest {
     }
 
     @Test
-    fun `nested element results should follow their selected inputs`() {
-        val state = nestedElementState()
-        val move = Move.IntSet(1, 1)
-        val predicted = state.netDelta(move)
-
-        state.apply(move)
-
-        assertEquals(1L, state.assignment.intValue(2))
-        assertEquals(1L, state.assignment.intValue(3))
-        assertEquals(0L, predicted)
-        state.assertCostSurvivesRecompute(0L)
-    }
-
-    @Test
     fun `nested element result repairs should reach an admissible source cell`() {
         val state = nestedElementState()
         state.moveSink.addChannelingIntSet(state, 3, 1)

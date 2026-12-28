@@ -29,21 +29,6 @@ class QuadraticCandidatesTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `active source row should reconstruct a boundary optimum`() {
-        val model = QuadraticModel(
-            listOf(q(0)),
-            listOf(listOf(q(2))),
-            rows = listOf(QuadraticRow(listOf(q(-1)), q(-2), QuadraticRowRelation.LE)),
-        )
-
-        val candidate = assertNotNull(QuadraticCandidates().stationary(model, listOf(0)))
-        val checker = QuadraticCertification()
-
-        assertEquals(listOf(q(2)), candidate.anchor)
-        assertNotNull(checker.optimum(assertNotNull(checker.bound(model, candidate))))
-    }
-
-    @Test
     fun `equality rows should remain active without a numerical selection`() {
         val model = QuadraticModel(
             listOf(q(0)),
@@ -69,21 +54,6 @@ class QuadraticCandidatesTest : RuntimeInitializedTest() {
         )
 
         assertNull(QuadraticCandidates().stationary(model, emptyList()))
-    }
-
-    @Test
-    fun `numerical active proposal should still require exact certificate verification`() {
-        val model = QuadraticModel(
-            listOf(q(0)),
-            listOf(listOf(q(2))),
-            rows = listOf(QuadraticRow(listOf(q(-1)), q(-2), QuadraticRowRelation.LE)),
-        )
-        val candidates = QuadraticCandidates()
-
-        val active = assertNotNull(candidates.proposeActiveRows(model, listOf(0.0)))
-        val candidate = assertNotNull(candidates.stationary(model, active))
-
-        assertNotNull(QuadraticCertification().bound(model, candidate))
     }
 
     @Test

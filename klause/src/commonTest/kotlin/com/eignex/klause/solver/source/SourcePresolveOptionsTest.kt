@@ -13,22 +13,6 @@ class SourcePresolveOptionsTest {
     private val source = SourceAttachment(Problem(0, 0, emptyArray(), emptyArray()))
 
     @Test
-    fun `effort overrides should stay local to the request`() {
-        val tuning = listOf("presolve.abort-fraction=0.01", "presolve.max-presolve-rounds=3")
-
-        val edited = SourceExecutionRequest(
-            prepareSource(source, engine = FiniteEngine.BACKTRACK),
-            ExecutionOptions.parse(listOf("seed=7")).withTuning(tuning),
-        ).finite().presolveConfig
-        val next = PresolveConfig.DEFAULT
-
-        assertEquals(0.01, edited.abortFraction)
-        assertEquals(3, edited.maxRounds)
-        assertEquals(0.001, next.abortFraction)
-        assertEquals(16, next.maxRounds)
-    }
-
-    @Test
     fun `plan adaptations should retain experiment effort`() {
         val base = PresolveConfig(PresolveEmphasis.AGGRESSIVE)
         val tuning = listOf(

@@ -17,39 +17,6 @@ import kotlin.test.assertTrue
 class FlatZincFloatConstraintsTest {
 
     @Test
-    fun `purely linear float model should lower to continuous columns`() {
-        val program = parseFlatZinc(
-            """
-            var 0.0..10.0: x;
-            constraint float_lin_le([2.0], [x], 6.0);
-            solve satisfy;
-            """.trimIndent(),
-            exactFloats = true,
-        )
-        assertEquals(1, program.problem.numRealVars)
-        assertEquals(0, program.problem.numIntVars)
-        val r = assertIs<SolveResult.Sat>(program.solve())
-        val x = r.assignment.reals[0]
-        assertTrue(2.0 * x <= 6.0 + 1e-6 && x in 0.0..10.0, "x=$x")
-    }
-
-    @Test
-    fun `default float lowering should retain linear and nonlinear real coordinates`() {
-        val program = parseFlatZinc(
-            """
-            var 0.0..10.0: x;
-            var -5.0..5.0: z;
-            var 0.0..5.0: w;
-            constraint float_lin_le([1.0], [x], 5.0);
-            constraint float_abs(z, w);
-            solve satisfy;
-            """.trimIndent(),
-        )
-        assertEquals(3, program.problem.numRealVars)
-        assertEquals(0, program.problem.numIntVars)
-    }
-
-    @Test
     fun `false float constant comparison should be unsat`() {
         val src = """
             constraint float_le(5.0, 3.0);

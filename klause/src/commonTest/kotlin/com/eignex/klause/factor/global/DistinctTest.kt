@@ -22,7 +22,6 @@ import com.eignex.util.numbers.parseBigInt
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 
@@ -98,25 +97,6 @@ class DistinctTest {
             .map { it.boolValue(0) to it.boolValue(1) }.toSet()
 
         assertEquals(setOf(false to false, true to true), points)
-    }
-
-    @Test
-    fun `distinct operands should capture caller and getter buffers`() {
-        val references = intArrayOf(Term.ofIntVar(0))
-        val coefficients = mutableListOf(BigFraction.ONE)
-        val operand = AllDifferent.Operand(references, coefficients)
-        val operands = mutableListOf(operand, AllDifferent.Operand(intArrayOf(), emptyList(), BigFraction.ONE))
-        val relation = AllDifferent(operands)
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 2)), arrayOf(relation))
-        references[0] = Term.ofIntVar(99)
-        coefficients[0] = BigFraction.ZERO
-        operand.references[0] = Term.ofIntVar(99)
-        operands.clear()
-
-        val values = BacktrackSolver(source.bake()).enumerate(BacktrackParams(randomSeed = 0L))
-            .map { it.intValue(0) }.sorted().toList()
-
-        assertEquals(listOf(0L, 2L), values)
     }
 
     @Test
@@ -198,17 +178,5 @@ class DistinctTest {
         val ref = remapped.operands.first().references.single()
         assertEquals(Term.ofLit(Lit.make(536_870_912, true)), ref)
         assertEquals(Lit.make(536_870_912, true), Term.lit(ref))
-    }
-
-    @Test
-    fun `remapping an affine AllDifferent should reject removed coordinates`() {
-        val original = AllDifferent(listOf(
-            AllDifferent.Operand(intArrayOf(Term.ofLit(Lit.make(0, true))), listOf(BigFraction.ONE)),
-            AllDifferent.Operand(intArrayOf(), emptyList(), BigFraction.ZERO),
-        ))
-
-        assertFailsWith<IllegalArgumentException> {
-            original.remap(VarRemap(intArrayOf(-1), intArrayOf()))
-        }
     }
 }

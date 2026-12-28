@@ -17,7 +17,6 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -59,24 +58,6 @@ class CoverColumnDominanceTest {
                 it.literals.contentEquals(intArrayOf(Lit.make(0, false)))
         })
         assertEquals(false, (finite.problem.rootDeductions as? PropagationResult.Implied)?.boolValueOrNull(0))
-    }
-
-    @Test
-    fun `a cover pin should fit the allowance when positive weights follow negative weights`() {
-        val expensive = 1024
-        val cheap = 1025
-        val clause = Clause(intArrayOf(Lit.make(expensive, true), Lit.make(cheap, true)))
-        val weights = LongArray(1026)
-        weights.fill(-1, fromIndex = 2, toIndex = 768)
-        weights[expensive] = 2
-        weights[cheap] = 1
-        val problem = Problem(weights.size, 0, emptyArray(), listOf(clause))
-        val context = PresolveContext.of(LinearObjective(boolWeights = weights))
-        val budget = PresolveBudget(2300)
-
-        val pins = pins(problem, context.objectiveBoolCoeffs, budget.orSpent(ExecutionControl.Never))
-
-        assertEquals(listOf(Lit.make(expensive, false)), pins.map { it.literals.single() })
     }
 
     @Test

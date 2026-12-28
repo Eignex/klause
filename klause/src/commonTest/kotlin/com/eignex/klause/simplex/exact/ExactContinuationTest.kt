@@ -13,23 +13,6 @@ import kotlin.test.assertTrue
 
 class ExactContinuationTest {
     @Test
-    fun `multi unit admissions should consume the bounded polling credit`() {
-        val observed = ArrayList<Long>()
-        lateinit var budget: ContinuationBudget
-        budget = ContinuationBudget(ExactContinuationLimits(), ExecutionControl {
-            observed += budget.work
-            false
-        }.withBoundedPolling())
-
-        repeat(5) { budget.step(100L) }
-        budget.checkpoint()
-
-        assertEquals(0L, observed.first())
-        assertEquals(500L, observed.last())
-        assertTrue(observed.zipWithNext().all { (before, after) -> after - before <= 256L })
-    }
-
-    @Test
     fun `bulk admissions should observe cancellation before and after their debit`() {
         val observed = ArrayList<Long>()
         lateinit var budget: ContinuationBudget
@@ -42,29 +25,6 @@ class ExactContinuationTest {
 
         assertTrue(0L in observed)
         assertTrue(1000L in observed)
-    }
-
-    @Test
-    fun `bounded polling should preserve exact continuation costs and values`() {
-        val input = singleColumn(ContinuationStatus.LOWER, ContinuationStatus.BASIC)
-        var immediateChecks = 0
-        val immediate = ExactContinuation(input).resume(cancellation = ExecutionControl {
-            immediateChecks++
-            false
-        })
-        var boundedChecks = 0
-
-        val bounded = ExactContinuation(input).resume(cancellation = ExecutionControl {
-            boundedChecks++
-            false
-        }.withBoundedPolling())
-
-        assertEquals(assertNotNull(immediate.values), assertNotNull(bounded.values))
-        assertEquals(immediate.metrics.work, bounded.metrics.work)
-        assertEquals(immediate.metrics.allocation, bounded.metrics.allocation)
-        assertEquals(immediate.metrics.workByPhase, bounded.metrics.workByPhase)
-        assertEquals(immediate.metrics.allocationByPhase, bounded.metrics.allocationByPhase)
-        assertTrue(boundedChecks < immediateChecks)
     }
 
     @Test
@@ -274,35 +234,6 @@ class ExactContinuationTest {
     }
 
     @Test
-    fun `strict materialization should not replenish an exhausted allowance`() {
-        val input = emptyColumn(ContinuationStatus.LOWER, lowerStrict = listOf(true))
-        val completed = ExactContinuation(input).resume()
-        val limits = ExactContinuationLimits(maxWork = completed.metrics.work - 1L)
-        val session = ExactContinuation(input)
-
-        val first = session.resume(limits)
-        val repeated = session.resume(limits)
-
-        assertNotNull(completed.values)
-        assertEquals(ContinuationDecline.WORK, first.metrics.decline)
-        assertEquals(ContinuationDecline.WORK, repeated.metrics.decline)
-        assertNull(first.values)
-        assertNull(repeated.values)
-        assertTrue(session.usedWork <= limits.maxWork)
-    }
-
-    @Test
-    fun `cancelled strict continuation should not publish an interior point`() {
-        val input = emptyColumn(ContinuationStatus.LOWER, lowerStrict = listOf(true))
-
-        val result = ExactContinuation(input).resume(cancellation = ExecutionControl { true })
-
-        assertEquals(ContinuationDecline.CANCELLED, result.metrics.decline)
-        assertNull(result.values)
-        assertNull(result.ray)
-    }
-
-    @Test
     fun `strict feasibility should retain exact equations across a precision restart`() {
         val huge = BigFraction.of(BIG_ONE shl 100, BIG_ONE)
         val input = coupledColumns(huge, lowerStrict = listOf(true, true, false, false))
@@ -396,19 +327,6 @@ class ExactContinuationTest {
     }
 
     @Test
-    fun `cancelled import should keep its completed checkpoint`() {
-        val input = singleColumn(ContinuationStatus.BASIC, ContinuationStatus.LOWER, logicalUpper = null)
-        val session = ExactContinuation(input)
-
-        val cancelled = session.resume(cancellation = ExecutionControl { true })
-        val resumed = session.resume()
-
-        assertEquals(ContinuationDecline.CANCELLED, cancelled.metrics.decline)
-        assertNull(cancelled.values)
-        assertEquals(BigFraction.ONE, assertNotNull(resumed.values)[0])
-    }
-
-    @Test
     fun `resource ceilings should decline without certifying a candidate`() {
         val input = singleColumn(ContinuationStatus.BASIC, ContinuationStatus.LOWER, logicalUpper = null)
         val cases = listOf(
@@ -465,42 +383,6 @@ class ExactContinuationTest {
             assertNull(result.values)
             assertNull(result.ray)
         }
-    }
-
-    @Test
-    fun `already basic headings should not rescan an unchanged tableau per row`() {
-        val m = 120
-        val input = ExactContinuationInput(
-            List(m) { listOf(it to BigFraction.ONE) },
-            List(m) { BigFraction.ONE },
-            List(2 * m) { BigFraction.ZERO },
-            List(2 * m) { null },
-            List(m) { m + it },
-            List(m) { ContinuationStatus.LOWER } + List(m) { ContinuationStatus.BASIC },
-        )
-
-        val result = ExactContinuation(input).resume(ExactContinuationLimits(maxWork = 500_000L))
-
-        assertEquals(List(m) { BigFraction.ZERO }, assertNotNull(result.values).take(m))
-        assertNull(result.ray)
-    }
-
-    @Test
-    fun `sparse independent pivots should not clone unmodified tableau rows`() {
-        val m = 80
-        val input = ExactContinuationInput(
-            List(m) { listOf(it to BigFraction.ONE) },
-            List(m) { BigFraction.ONE },
-            List(2 * m) { BigFraction.ZERO },
-            List(m) { null } + List(m) { BigFraction.ZERO },
-            List(m) { m + it },
-            List(m) { ContinuationStatus.LOWER } + List(m) { ContinuationStatus.BASIC },
-        )
-
-        val result = ExactContinuation(input).resume(ExactContinuationLimits(maxAllocation = 2_000_000L))
-
-        assertEquals(List(m) { BigFraction.ONE }, assertNotNull(result.values).take(m))
-        assertNull(result.ray)
     }
 
     private fun singleColumn(

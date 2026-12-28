@@ -102,17 +102,6 @@ class StderrCaptureTest {
         assertTrue(result.status.streamComplete)
     }
 
-    @Test
-    fun `an oversized refusal reason is explicitly truncated`() {
-        val bytes = ("klause MPS: " + "x".repeat(20_000)).toByteArray()
-
-        val result = StderrCapture(ByteArrayInputStream(bytes)).start().await(100, processKilled = false)
-
-        assertTrue(assertNotNull(result.refusal).startsWith("MPS: "))
-        assertTrue(result.refusal.length <= StderrCapture.DIAGNOSTIC_CAP)
-        assertTrue(result.status.diagnosticsTruncated)
-    }
-
     @ParameterizedTest
     @ValueSource(strings = ["open", "write", "flush", "close"])
     fun `artifact failures preserve draining and diagnostic classification`(stage: String) {

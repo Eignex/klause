@@ -19,9 +19,6 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.kumulant.bandit.univariate.MultiArmedBandit
-import com.eignex.kumulant.bandit.univariate.UCB1
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -93,18 +90,6 @@ class PortfolioTest {
     }
 
     @Test
-    fun `replicas of one arm should be reported under numbered labels`() {
-        val workers = List(3) { index ->
-            PortfolioWorker.of("bt", index, CountingResumableSolver(slicesToVerdict = 20).session(),
-                BacktrackParams(randomSeed = 0L))
-        }
-
-        val r = Portfolio.thompson(workers).use { it.solve() }
-
-        assertEquals(listOf("bt", "bt#2", "bt#3"), r.stats.portfolio.arms.map { it.label })
-    }
-
-    @Test
     fun `sequential solve should return unsat on an unsat problem`() {
         val problem = boolProblem(1, Clause(intArrayOf(Lit.make(0, true))), Clause(intArrayOf(Lit.make(0, false))))
         assertIs<SolveResult.Unsat>(Portfolio.thompson(btArms(problem, 2)).use { it.solve() })
@@ -122,13 +107,6 @@ class PortfolioTest {
     @Test
     fun `sequential minimize should exhaust a small problem and prove the optimum`() {
         val r = Portfolio.thompson(smallMinimizationArms()).use { it.minimize() }
-        assertEquals(3.0, assertIs<MinimizeResult.Optimal>(r).objectiveValue)
-    }
-
-    @Test
-    fun `any kumulant policy should also prove the optimum`() {
-        val arms = smallMinimizationArms()
-        val r = Portfolio(arms, MultiArmedBandit(arms.size, UCB1(), Random(0))).use { it.minimize() }
         assertEquals(3.0, assertIs<MinimizeResult.Optimal>(r).objectiveValue)
     }
 

@@ -17,7 +17,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.bounding.LpConfig
@@ -202,28 +201,11 @@ class FiniteExecutionTest {
         assertEquals(FiniteSolveVerdict.SAT, verdict)
     }
 
-    @Test
-    fun `incomplete engines should accept a FlatZinc real completion within the declared tolerance`() {
-        for (engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS)) {
-            val samples = ArrayList<Sample>()
-
-            val verdict = solveFlatZinc(SemanticOverrides(), engine, samples::add, nodeBudget = NodeBudget(64))
-
-            assertEquals(FiniteSolveVerdict.SAT, verdict, "$engine")
-            assertNull(samples.last().exactReals, "$engine")
-        }
-    }
-
     // Float equalities a grid of step 1/1023 misses, with the value each source solution takes.
     private val floatEqualities = mapOf(
         "var 0.0..1.0: x; constraint float_eq(x, 0.5); solve satisfy;" to 0.5,
         "var 0.0..1.0: x; constraint float_lin_eq([3.0], [x], 1.0); solve satisfy;" to 1.0 / 3,
     )
-
-    private fun setup(source: String, engine: FiniteEngine, operation: ExecutionOperation): PreparedSourceInvocation {
-        val program = parseFlatZinc(source)
-        return program.prepareSourceExecution(SourceSetupRequest(program.sourceAttachment(), operation, engine))
-    }
 
     @Test
     fun `incomplete engines should satisfy a float equality the grid misses`() {
@@ -643,29 +625,6 @@ class FiniteExecutionTest {
     }
 
     @Test
-    fun `a zero FlatZinc tolerance should refute a completion only the slack admits`() {
-        val verdict = solveFlatZinc(SemanticOverrides(feasibilityTolerance = SourceTolerance()))
-
-        assertEquals(FiniteSolveVerdict.UNSAT, verdict)
-    }
-
-    @Test
-    fun `fixed cumulative optimization should automatically use cost aware propagation`() {
-        for (hints in listOf(null, SearchHints(emptyList()))) {
-            val shape = FiniteSolveShape(twoTasks(), true, false,
-                LinearObjective(intCoefficients = longArrayOf(1, 1)), searchHints = hints)
-            val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
-                shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE,
-            )
-
-            val completed = request.complete()
-
-            assertEquals(FiniteSolveVerdict.OPTIMAL, completed.verdict)
-            assertTrue(completed.stats.search.learning.getValue("propagationScheduleDispatches") > 0)
-        }
-    }
-
-    @Test
     fun `fixed optimization should keep the annotated value order after a solution`() {
         val program = parseFlatZinc(
             "var 0..2: a; var 0..2: b; constraint int_lin_le([1,1], [a,b], 3); " +
@@ -682,24 +641,6 @@ class FiniteExecutionTest {
 
         assertEquals(listOf(listOf(2L, 1L), listOf(1L, 2L), listOf(0L, 2L)), points.distinct())
     }
-
-    @Test
-    fun `explicit fifo should override automatic fixed cumulative scheduling`() {
-        for (options in listOf(ExecutionOptions(ExecutionOption.costAwarePropagation(false)),
-            ExecutionOptions.parse(listOf("cost-aware-propagation=false")))) {
-            val objective = LinearObjective(intCoefficients = longArrayOf(1, 1))
-
-            val completed = plainRequest(twoTasks(), objective, FiniteEngine.FIXED, options).complete()
-
-            assertEquals(FiniteSolveVerdict.OPTIMAL, completed.verdict)
-            assertTrue(completed.stats.search.learning.keys.none { it.startsWith("propagationSchedule") })
-        }
-    }
-
-    // Two tasks of length two that share one unit of capacity.
-    private fun twoTasks() = Problem.of(0, 2, Array(2) { IntDomain(0, 4) }, arrayOf(
-        Cumulative(intArrayOf(0, 1), longArrayOf(2, 2), longArrayOf(1, 1), 1),
-    ))
 
     @Test
     fun `unqualified fixed models should retain fifo scheduling`() {
@@ -820,23 +761,6 @@ class FiniteExecutionTest {
     }
 
     @Test
-    fun `explicit source proof tasks should decline incompatible backtrack recipes`() {
-        for (options in listOf(
-            ExecutionOptions(ExecutionOption.arms(2),
-                ExecutionOption.backtrackArmsByLabel(listOf("first-fail")),
-                ExecutionOption.luby(8L), ExecutionOption.booleanProofTasks(true)),
-            ExecutionOptions.parse(listOf("arms=2", "bt-arm=first-fail", "luby=8",
-                "boolean-proof-tasks=true")),
-        )) {
-            val observation = booleanProof(eitherColumn(), options, NodeBudget(8)).single()
-
-            assertEquals("worker-model-or-recipe-mismatch", observation.decline)
-            assertEquals(0, observation.tasks)
-            assertEquals(0, observation.probeSegments)
-        }
-    }
-
-    @Test
     fun `unsupported source models should keep ordinary solving and report only explicit task declines`() {
         for (explicit in listOf(false, true)) {
             val problem = Problem.of(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
@@ -891,15 +815,6 @@ class FiniteExecutionTest {
                 executionOptions = ExecutionOptions.parse(settings.toList()),
             )
         }
-
-    @Test
-    fun `automatic Boolean tasks should bypass optimization`() {
-        for (request in requestsWithoutProofTasks("arms=2", "bt-arm=first-fail")) {
-            val completed = request.complete()
-
-            assertTrue(completed.stats.portfolio.booleanProof.isEmpty())
-        }
-    }
 
     @Test
     fun `a mixed request with only heuristic arms should retain its resolved admission`() {

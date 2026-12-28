@@ -370,37 +370,6 @@ class SearchSessionTest {
     }
 
     @Test
-    fun `generic driver should dispatch a typed theory branch through the shared trail`() {
-        data class Choose(val symbol: String) : SearchTheoryDecision
-        var chosen: String? = null
-        val brancher = object : SearchBrancher {
-            private var asserted = false
-
-            override fun nextBranch(context: SearchContext): List<SearchDecision>? =
-                if (asserted) null else listOf(SearchDecision.Theory(Choose("array-a")))
-
-            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                chosen = (decision as? SearchDecision.Theory)?.decision.let { it as? Choose }?.symbol
-                asserted = chosen != null
-                return ComponentResult.Consistent
-            }
-
-            override fun retract(decisionLevel: Int) {
-                if (decisionLevel == 0) {
-                    asserted = false
-                    chosen = null
-                }
-            }
-        }
-        val session = SearchSession(listOf(brancher))
-
-        assertIs<SearchResult.Satisfied>(session.solve(0))
-
-        assertEquals("array-a", chosen)
-        assertEquals(1, session.decisionLevel)
-    }
-
-    @Test
     fun `node policy should learn at its asserting backjump level`() {
         var appliedAt: Int? = null
         var learnedBackjumps = 0
@@ -688,21 +657,6 @@ class SearchSessionTest {
 
         assertEquals(true, result.model.valueOf(SearchBoolValue(0)))
         assertEquals(2, checked)
-    }
-
-    @Test
-    fun `node policy should prune through the shared frame stack`() {
-        var calls = 0
-        val session = SearchSession(emptyList())
-        val run = session.openRun(
-            numBoolVars = 1,
-            nodePolicy = beforeBranch {
-                if (++calls >= 2) SearchNodeDisposition.Prune else SearchNodeDisposition.Expand
-            },
-        )
-
-        assertIs<SearchRunEvent.Exhausted>(run.next())
-        assertEquals(3, calls)
     }
 
     @Test

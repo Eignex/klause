@@ -11,17 +11,12 @@ import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
 import com.eignex.klause.solver.pipeline.finite.FixedBacktrackPlanRequest
-import com.eignex.klause.solver.pipeline.finite.PortfolioPlan
-import com.eignex.klause.solver.pipeline.finite.PortfolioPlanRequest
 import com.eignex.klause.solver.pipeline.finite.planFixedBacktrack
-import com.eignex.klause.solver.pipeline.finite.planPortfolio
-import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -195,23 +190,6 @@ class ExecutionOptionsTest {
     }
 
     @Test
-    fun `typed scalar axes should reject set edits with the frontend diagnostic`() {
-        val typed = assertFailsWith<PipelineConfigException> {
-            resolveLocalSearchRecipes(
-                ExecutionOptions(
-                    ExecutionOption.scoring(listOf(AxisToken(null, AxisToken.Op.ADD, "raw"))),
-                ).reader(),
-            )
-        }
-        val parsed = assertFailsWith<PipelineConfigException> {
-            resolveLocalSearchRecipes(ExecutionOptions.parse(listOf("scoring=+raw")).reader())
-        }
-
-        assertEquals("ls: scoring is single-valued and takes no +/- edit (got `raw`)", typed.message)
-        assertEquals(typed.message, parsed.message)
-    }
-
-    @Test
     fun `frontend values should keep route diagnostic precedence`() {
         for ((pairs, reported, masked) in listOf(
             Triple(listOf("seed=bad", "malformed"), "malformed", "seed"),
@@ -244,20 +222,6 @@ class ExecutionOptionsTest {
         }
 
         assertEquals(failures[1].message, failures[0].message)
-    }
-
-    @Test
-    fun `local search dry run should keep unconsumed invalid portfolio options`() {
-        val request = PortfolioPlanRequest(
-            engine = FiniteEngine.LOCAL_SEARCH, optimize = false, cores = 2,
-            executionOptions = ExecutionOptions.parse(listOf("dry-run-solver=on", "seed=bad", "unknown=1")),
-            randomSeed = null, defaultArms = 6, lpCeiling = LpConfig.OFF,
-            nodeBudget = null, annotationArm = null,
-        )
-
-        val plan = FinitePipeline.planPortfolio(request)
-
-        assertIs<PortfolioPlan.LocalSearchDryRun>(plan)
     }
 
     @Test

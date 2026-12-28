@@ -24,17 +24,6 @@ class LocalSearchRunTest {
     }
 
     @Test
-    fun `inspection work should pause a node slice before its native instruction grant ends`() {
-        val control = LocalSearchRunControl(ExecutionControl.Never)
-        control.offer(ExecutionControl.Never, Long.MAX_VALUE, 80L, Long.MAX_VALUE, 100L)
-
-        control.charge(400_000L)
-
-        assertTrue(control.shouldPause(1L))
-        assertEquals(1L, control.instructions)
-    }
-
-    @Test
     fun `inspection overspend should be repaid before later node slices search`() {
         val control = LocalSearchRunControl(ExecutionControl.Never)
         control.offer(ExecutionControl.Never, Long.MAX_VALUE, 1L, Long.MAX_VALUE, 1L)

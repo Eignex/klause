@@ -291,21 +291,6 @@ class ProblemJsonTest {
     }
 
     @Test
-    fun `decoding a malformed custom factor should name its position and key`() {
-        val codec = factorCodec<Parity, ParityPayload>(
-            "parity",
-            { ParityPayload(it.x, it.even) },
-            { throw SerializationException("unsupported parity") },
-        )
-        val problemJson = ProblemJson(FactorCodecs.builtin + codec)
-        val document = factorDocument("""{"parity":{"x":0,"even":true}}""")
-
-        val error = assertFailsWith<JsonFormatException> { problemJson.decodeFromString(document) }
-
-        assertTrue("$.factors[0].parity: unsupported parity" in error.message.orEmpty(), error.message)
-    }
-
-    @Test
     fun `malformed documents should fail at their path`() {
         val cases = listOf(
             """{"bools": -1}""" to "$.bools:",

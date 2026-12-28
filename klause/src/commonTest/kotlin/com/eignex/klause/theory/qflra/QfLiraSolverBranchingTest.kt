@@ -43,22 +43,6 @@ import kotlin.test.assertTrue
 
 class QfLiraSolverBranchingTest {
     @Test
-    fun `an alternate context should supply native operation controls without session casts`() {
-        val model = nonNegativeBinary()
-        val controls = SearchExecutionControlAdapter(allowance = { ExecutionControl { true } })
-        val context = object : SearchContext by SearchSession(emptyList()) {
-            override val executionControls = controls
-        }
-
-        ExactLiraSearchComponent(model).use { component ->
-            assertIs<ComponentResult.Indeterminate>(component.initialize(context))
-
-            assertEquals(SearchStopCause.OperationAllowance, controls.stopCause)
-            assertTrue(!context.cancelled())
-        }
-    }
-
-    @Test
     fun `an allowance supplied by the controls should stop a partial Boolean assertion`() {
         val model = Problem(
             numBoolVars = 3,

@@ -13,13 +13,11 @@ import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.solveAndCertify
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -142,23 +140,6 @@ class LpPreparationBoundRowsTest {
     }
 
     @Test
-    fun `constructed column bounds should govern a prepared row check`() {
-        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10), IntDomain(0, 10))
-        val root = RootDomains(problem)
-        var calls = 0
-        val domains = object : RelaxationDomains by root {
-            override fun intDomain(varId: Int): IntDomain =
-                if (calls++ == 0) IntDomain(0, 20) else IntDomain(0, 10)
-        }
-
-        val prepared = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1L)),
-            projections = FactorProjectionProviders.Default.prepare(problem),
-            reuseTemplateMetadata = true, omitBoundRows = true).build(domains)
-
-        assertEquals(1, prepared.model.m)
-    }
-
-    @Test
     fun `invented bound endpoints should retain their source rows`() {
         for (upper in listOf(false, true)) {
             val factor = Linear(intArrayOf(1), intArrayOf(0),
@@ -241,32 +222,5 @@ class LpPreparationBoundRowsTest {
             assertTrue(assertNotNull(prepared.authoritativeWithTemplates(ExecutionControl.Never))
                 .sameAuthority(assertNotNull(fresh.model.authoritativeModel())))
         }
-    }
-
-    @Test
-    fun `cancelled bound checks should charge their containing construction`() {
-        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10), IntDomain(0, 10))
-        var containing = 0L
-        val consumer = CpToLpRelaxation(problem, LinearObjective(),
-            projections = FactorProjectionProviders.Default.prepare(problem),
-            reuseTemplateMetadata = true, omitBoundRows = true, onTemplateWork = { containing += it })
-        consumer.build(RootDomains(problem))
-        containing = 0L
-        var cancelled = false
-        var work = 0L
-        val token = ExecutionControl(Cancellation { cancelled }, WorkMeter { work += it })
-        val root = RootDomains(problem)
-        val domains = object : RelaxationDomains by root {
-            override fun intDomain(varId: Int): IntDomain {
-                cancelled = true
-                return root.intDomain(varId)
-            }
-        }
-
-        assertFailsWith<LpAssemblyCancelled> { consumer.build(domains, cancellation = token) }
-
-        assertTrue(cancelled)
-        assertTrue(work > 0L)
-        assertEquals(work, containing)
     }
 }

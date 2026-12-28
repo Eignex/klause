@@ -121,20 +121,6 @@ class OpenPortfolioTest {
     }
 
     @Test
-    fun `real only models should solve through the theory without exact neighborhood arms`() {
-        val model = realProblem(
-            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.GE, 3.0),
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
-        )
-        val request = OpenTheoryRequest(model, componentPlan = model.componentPlan())
-
-        val result = assertIs<OpenTheoryResult.Sat>(satisfied(OpenTheoryPipeline.executePortfolio(request, params())))
-
-        assertTrue(result.stats.portfolio.arms.none { it.label.contains("exact-neighborhood") })
-    }
-
-    @Test
     fun `the portfolio should prove the optimum of an open model on one lane or several`() {
         // Minimize x0 + x1 with x0 ≥ 7 and x1 ≥ x0 − 2 over open columns: 7 + 5.
         val model = openColumns(

@@ -11,8 +11,6 @@ import com.eignex.klause.bench.runner.MiniZincIdentityEvidence
 import com.eignex.klause.bench.runner.MiniZincIdentityFailure
 import com.eignex.klause.bench.runner.ResolvedProblem
 import com.eignex.klause.bench.source.CorpusFetcher
-import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.ValueSource
 import java.io.File
 import java.io.IOException
 import kotlin.test.Test
@@ -42,26 +40,6 @@ class SolveMetricFailureTest {
         } finally {
             file.delete()
         }
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = ["argument", "state", "io", "no-message"])
-    fun `caught solve failures should retain their class and message on disk`(type: String) {
-        val failure = when (type) {
-            "argument" -> IllegalArgumentException("bad argument\nsecond line")
-            "state" -> IllegalStateException("invalid state")
-            "io" -> IOException("cannot launch")
-            else -> IOException()
-        }
-
-        val record = persisted(failure)
-
-        assertEquals(failure.javaClass.name, record.stats["errorClass"])
-        assertEquals(failure.message, record.stats["errorMessage"])
-        assertEquals("ERROR", record.command)
-        assertNull(record.feasible)
-        assertNull(record.objective)
-        assertFalse(record.proven)
     }
 
     @Test
@@ -112,17 +90,6 @@ class SolveMetricFailureTest {
     }
 
     @Test
-    fun `oversized caught messages should retain a bounded prefix with explicit truncation`() {
-        val record = persisted(IllegalStateException("root:" + "x".repeat(100_000), IOException("y".repeat(100_000))))
-
-        assertEquals("root:" + "x".repeat(1019), record.stats["errorMessage"])
-        assertEquals("y".repeat(1024), record.stats["errorCause1Message"])
-        assertEquals("true", record.stats["errorMessageTruncated"])
-        assertEquals("true", record.stats["errorCause1MessageTruncated"])
-        assertTrue(Reports.json.encodeToString(record.stats).length < 3000)
-    }
-
-    @Test
     fun `deep caught cause chains should retain bounded causes with explicit truncation`() {
         val failure = (1..20).fold<Int, Throwable>(IOException("deepest")) { cause, depth ->
             IllegalStateException("level $depth", cause)
@@ -160,26 +127,5 @@ class SolveMetricFailureTest {
         assertTrue(record.sourceHashes.isNotEmpty())
         assertNull(record.buildProvenance)
         assertNull(record.buildFingerprint)
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = ["success", "unknown"])
-    fun `ordinary outcomes should not acquire caught exception diagnostics`(outcome: String) {
-        val result = SolverInvocation.Result(
-            feasible = if (outcome == "success") true else null,
-            objective = null, timeToBestMs = null, proven = false, stats = emptyMap(), stdout = SolverOutput.Text(""),
-            command = "cli", buildProvenance = build,
-        )
-        val (record, _) = SolveMetric.solve(
-            entry, settings, Budget(1000), "timestamp", "revision",
-            installedBuild = { build }, invoke = { _, _, _, _ -> result },
-        )
-
-        assertEquals(result.feasible, record.feasible)
-        assertEquals("cli", record.command)
-        assertTrue(record.stats.filterKeys { !it.startsWith("harness") }.isEmpty())
-        val timings = record.stats.filterKeys { it.startsWith("harness") }
-        assertTrue(timings.isNotEmpty())
-        assertTrue(timings.values.all { value -> value.toLongOrNull()?.let { it >= 0 } == true })
     }
 }

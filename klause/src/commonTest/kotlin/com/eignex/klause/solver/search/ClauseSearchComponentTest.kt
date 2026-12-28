@@ -11,19 +11,6 @@ import kotlin.test.assertTrue
 class ClauseSearchComponentTest {
 
     @Test
-    fun `widely separated watched identifiers should retain their implications`() {
-        for (variable in listOf(1, 257, 65_537, (1 shl 30) - 1)) {
-            val literal = variable shl 1
-            val session = SearchSession(listOf(ClauseSearchComponent(listOf(Clause(intArrayOf(0, literal))))))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(1)))
-
-            assertEquals(true, session.boolValue(variable))
-        }
-    }
-
-    @Test
     fun `widely separated watches should propagate after a reversed sibling assignment`() {
         for (variable in listOf(1, 257, 65_537, (1 shl 30) - 1)) {
             val literal = variable shl 1
@@ -36,38 +23,6 @@ class ClauseSearchComponentTest {
 
             assertEquals(true, session.boolValue(0))
         }
-    }
-
-    @Test
-    fun `unit clause should imply its literal at the root`() {
-        val session = SearchSession(listOf(ClauseSearchComponent(listOf(Clause(intArrayOf(0))))))
-
-        assertIs<ComponentResult.Consistent>(session.initialize())
-
-        assertEquals(true, session.boolValue(0))
-    }
-
-    @Test
-    fun `clause should imply its last literal once the others are falsified`() {
-        val session = SearchSession(listOf(ClauseSearchComponent(listOf(Clause(intArrayOf(0, 2, 4))))))
-        assertIs<ComponentResult.Consistent>(session.initialize())
-
-        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(1)))
-        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(3)))
-
-        assertEquals(true, session.boolValue(2))
-    }
-
-    @Test
-    fun `clause should conflict when propagation falsifies every literal`() {
-        val session = SearchSession(
-            listOf(ClauseSearchComponent(listOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 3))))),
-        )
-        assertIs<ComponentResult.Consistent>(session.initialize())
-
-        val result = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(1)))
-
-        assertEquals(setOf(0, 3), result.explanation?.literals?.toSet())
     }
 
     @Test

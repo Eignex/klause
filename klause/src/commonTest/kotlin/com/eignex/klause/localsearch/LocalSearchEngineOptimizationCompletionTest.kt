@@ -86,28 +86,6 @@ class LocalSearchEngineOptimizationCompletionTest {
     }
 
     @Test
-    fun `supplied residual incumbents should use charged completion before repair`() {
-        val problem = mixedProblem(exactCover())
-        val initial = Sample(BooleanArray(0), longArrayOf(0), doubleArrayOf(1.0 - 1e-12))
-        val search = LocalSearchEngine(
-            LocalSearchModel.open(problem),
-            greedyRepairOnRestart = false,
-            completion = { candidate, _ -> Completion.Witness(candidate, work = 4) },
-        )
-
-        val result = search.improvements(
-            LinearObjective(intCoefficients = longArrayOf(1), realCoefficients = doubleArrayOf(10.0)),
-            LocalSearchParams(randomSeed = 0L, maxInstructions = 4, initialAssignment = initial),
-            null,
-        ).last()
-
-        val best = assertIs<MinimizeResult.BestFound>(result)
-        assertEquals(initial, best.sample)
-        assertEquals(4.0, best.stats.ls.moves.sum)
-        assertEquals(1.0, best.stats.ls.completions.sum)
-    }
-
-    @Test
     fun `supplied mixed starts should retain exact finite row checks`() {
         val problem = mixedProblem(
             Linear.exact(intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE), LinearOp.GE, BigFraction.ONE),

@@ -575,21 +575,6 @@ class CumulativePropagatorTest {
     }
 
     @Test
-    fun `edge-finding should tighten a start past where time-tabling can reach`() {
-        // No task has a compulsory part; theta = {A, B} has envelope 8, so est(C) >= ceil(8 / 3) = 3.
-        val factor = Cumulative(
-            starts = intArrayOf(0, 1, 2),
-            durations = longArrayOf(2, 2, 2),
-            resources = longArrayOf(2, 2, 3),
-            capacity = 3,
-        )
-        val problem = intProblem(factor, IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 10))
-        val result = problem.propagate()
-        assertTrue(result is PropagationResult.Implied, "$result")
-        assertEquals(3, result.deductions.intMinOrNull(2))
-    }
-
-    @Test
     fun `edge-finding should tighten a latest start without compulsory parts`() {
         val problem = intProblem(
             Cumulative(

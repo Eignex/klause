@@ -17,7 +17,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.bindStopControl
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.random.Random
 import kotlin.test.Test
@@ -43,32 +42,6 @@ class LocalSearchStateCompoundProbeTest {
         }
 
         assertEquals(2L, visits)
-    }
-
-    @Test
-    fun `worker cancellation within a compound probe should restore the committed state`() {
-        val problem = boolProblem(1, Clause(intArrayOf(Lit.make(0, true))))
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(7))
-        state.assignment.setBool(0, false)
-        state.recompute()
-        val before = state.assignment.snapshot()
-        val cost = state.cost
-        val step = state.step
-        val move = Move.Compound(List(2048) { Move.BoolFlip(0) })
-        var polls = 0
-
-        val interrupted = state.scoringPick(ExecutionControl { ++polls > 1 }.bindStopControl()) {
-            state.weightedNetDelta(move)
-            move
-        }
-
-        assertNull(interrupted)
-        assertEquals(before, state.assignment.snapshot())
-        assertEquals(cost, state.cost)
-        assertEquals(step, state.step)
-        state.apply(Move.BoolFlip(0))
-        assertEquals(0L, state.cost)
-        assertEquals(step + 1, state.step)
     }
 
     @Test

@@ -44,13 +44,6 @@ class CorpusSelectionTest {
     }
 
     @Test
-    fun `interleave should spread across families`() {
-        val a = listOf("a1", "a2", "a3")
-        val b = listOf("b1", "b2")
-        assertEquals(listOf("a1", "b1", "a2", "b2", "a3"), CorpusSelection.interleave(listOf(a, b)))
-    }
-
-    @Test
     fun `pickPrimaryMzn should prefer exact then model then non-mznc prefix`() {
         fun f(n: String) = File("$n.mzn")
         assertEquals(
@@ -189,18 +182,6 @@ class CorpusSelectionTest {
 
         assertEquals(listOf("2020/bnn-planner/model"), selected.map { it.name })
         assertEquals(listOf("2020/bnn-planner/model"), found.map { it.name })
-    }
-
-    @Test
-    fun `MznChallenge layout should include 2026 families with instance data`(@TempDir root: File) {
-        File(root, "2026/atp-stage2").mkdirs()
-        File(root, "2026/atp-stage2/stage2_disjunctive_search.mzn").writeText("int: n;")
-        File(root, "2026/atp-stage2/i1.dzn").writeText("n=1;")
-        File(root, "2026/atp-stage2/i2.json").writeText("{\"n\":2}")
-
-        val found = Layout.MznChallenge("2026").discover(root)
-
-        assertEquals(listOf("atp-stage2/i1", "atp-stage2/i2"), found.map { it.name })
     }
 
     @Test

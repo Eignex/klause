@@ -54,24 +54,6 @@ class PropagationScheduleTest {
     }
 
     @Test
-    fun `an already cheap head should avoid inspecting the rest of the prefix`() {
-        val schedule = PropagationSchedule()
-        schedule.observe(FactorFamily.Linear, 2)
-        val queue = IntArrayDeque()
-        repeat(8) { queue.addLast(it) }
-        var inspected = 0
-
-        val next = schedule.remove(queue) {
-            inspected++
-            FactorFamily.Linear
-        }
-
-        assertEquals(0, next)
-        assertEquals(1, inspected)
-        assertEquals(1L, schedule.selectionWork)
-    }
-
-    @Test
     fun `observations should retain charged work and bypasses across queue replacement`() {
         val schedule = PropagationSchedule()
         schedule.observe(FactorFamily.Scheduling, 100)

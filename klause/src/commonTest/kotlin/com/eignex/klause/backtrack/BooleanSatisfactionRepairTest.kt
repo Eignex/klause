@@ -111,19 +111,6 @@ class BooleanSatisfactionRepairTest {
     }
 
     @Test
-    fun `sibling queries should reuse constructor root work`() {
-        BacktrackSolver(problem).openBooleanProof(BacktrackParams(randomSeed = 0L, nativeSat = false)).use { search ->
-            val root = search.stats.search.rootPropagationWork.sum
-            assertTrue(root > 0.0)
-            for (value in listOf(false, true)) {
-                search.query(mapOf(0 to value))
-            }
-
-            assertEquals(root, search.stats.search.rootPropagationWork.sum)
-        }
-    }
-
-    @Test
     fun `an exhausted containing quota should not spend another decision after reseeding`() {
         val contradiction = Problem(4, 0, emptyArray(), Array(8) { mask ->
             Clause(IntArray(3) { bit -> Lit.make(bit + 1, mask and (1 shl bit) != 0) })

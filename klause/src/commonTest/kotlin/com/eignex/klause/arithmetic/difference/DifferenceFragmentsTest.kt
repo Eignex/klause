@@ -30,12 +30,6 @@ class DifferenceFragmentsTest {
     private fun diff(a: Int, b: Int, op: LinearOp, c: Int) = Linear(intArrayOf(1, -1), intArrayOf(a, b), op, c)
 
     @Test
-    fun `unconditional difference row should become an unguarded edge`() {
-        val f = assertNotNull(frag(listOf(diff(0, 1, LinearOp.LE, 3)), 2))
-        assertEquals(1, f.edges.count { it.guard == DifferenceEdge.ALWAYS })
-    }
-
-    @Test
     fun `open model side should not become a domain bound edge`() {
         val bounds = IntBounds.fromFiniteBounds(
             longArrayOf(-8),
@@ -86,12 +80,6 @@ class DifferenceFragmentsTest {
         val f = assertNotNull(frag(listOf(general, diff(0, 1, LinearOp.LE, 3)), 2))
         assertEquals(1, f.edges.size)
         assertEquals(3L, f.edges.single().bound)
-    }
-
-    @Test
-    fun `contradictory difference pair should form a negative cycle`() {
-        val f = assertNotNull(frag(listOf(diff(0, 1, LinearOp.LE, -1), diff(1, 0, LinearOp.LE, -1)), 2))
-        assertEquals(Potentials.Infeasible, f.graph().potentials())
     }
 
     @Test

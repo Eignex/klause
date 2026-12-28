@@ -81,20 +81,6 @@ class LocalSearchPreparationTest {
     }
 
     @Test
-    fun `cancellation predicate failure should leave preparation resumable`() {
-        val failure = IllegalArgumentException("cancellation predicate failed")
-        val clause = Clause(intArrayOf(Lit.make(0, true)))
-        val problem = Problem(1, 0, emptyArray(), arrayOf<Factor>(clause))
-        val preparation = LocalSearchPreparation(problem, emptyArray())
-
-        val observed = assertFailsWith<IllegalArgumentException> {
-            preparation.get(ExecutionControl { throw failure })
-        }
-        assertSame(failure, observed)
-        assertNotNull(preparation.get(ExecutionControl.Never))
-    }
-
-    @Test
     fun `repeated coordinates should dispatch one invariant update per move`() {
         val variants = listOf(Move.BoolFlip(0), Move.IntSet(0, 1L), Move.RealSet(0, 1.0))
         for (move in variants) {

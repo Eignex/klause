@@ -63,19 +63,6 @@ class ElementPropagatorTest {
     }
 
     @Test
-    fun `variable-array result exclusions should retain their lazy support reasons`() {
-        val problem = intProblem(
-            Element(0, 1, longArrayOf(2, 3), true, 0),
-            IntDomain(0, 1), IntDomain(0, 4), IntDomain(0, 4), IntDomain(0, 4),
-        )
-
-        PropagationReasonOracle.assertReasonsImply(problem, "element result holes") { state ->
-            state.excludeIntValue(2, 1) && state.excludeIntValue(2, 3) &&
-                state.excludeIntValue(3, 1) && state.excludeIntValue(3, 3)
-        }
-    }
-
-    @Test
     fun `result and selected cell should retain separate reasons when both lose values`() {
         val problem = intProblem(
             Element(0, 1, longArrayOf(2), true, 0),

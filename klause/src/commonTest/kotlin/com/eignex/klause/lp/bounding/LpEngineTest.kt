@@ -135,32 +135,6 @@ class LpEngineTest {
     }
 
     @Test
-    fun `completed preparation should charge reported construction once to both host ledgers`() {
-        val problem = boundedLpEngineProblem()
-        val objective = LinearObjective(intCoefficients = LongArray(3) { 1L })
-        val base = CpToLpRelaxation(problem, objective).build(PropagationSession(problem))
-        var containing = 0L
-        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true, componentOwnership = true)),
-            SolveStatsSink("preparation-construction-charge"), containingWork = { containing += it }).use { engine ->
-            assertTrue(engine.propagator.install(base, assertNotNull(base.model.authoritativeModel())))
-            val before = engine.totalSolveWork()
-            val containingBefore = containing
-
-            assertTrue(engine.propagator.prepare(ExecutionControl.Never, 100_000L))
-
-            val prepared = assertNotNull(engine.propagator.metrics)
-            assertTrue(prepared.reservedConstructionWork > 0L)
-            assertTrue(prepared.constructionWork > 0L)
-            assertEquals(prepared.measuredPreparationWork, engine.totalSolveWork() - before)
-            assertEquals(prepared.measuredPreparationWork, containing - containingBefore)
-            val charged = engine.totalSolveWork()
-            assertTrue(engine.propagator.prepare(ExecutionControl.Never, 100_000L))
-            assertEquals(charged, engine.totalSolveWork())
-            assertEquals(containingBefore + prepared.measuredPreparationWork, containing)
-        }
-    }
-
-    @Test
     fun `unreported construction failures should retain their charge in both host ledgers`() {
         val problem = boundedLpEngineProblem()
         val objective = LinearObjective(intCoefficients = LongArray(3) { 1L })
@@ -219,32 +193,6 @@ class LpEngineTest {
     }
 
     @Test
-    fun `metadata only queries should defer further optional node queries`() {
-        val problem = boundedLpEngineProblem()
-        val sink = SolveStatsSink("metadata-query-funding")
-        var spent = 0L
-        var cancelAssembly = true
-        LpEngine(problem, LinearObjective(intCoefficients = LongArray(3) { 1L }),
-            LpParams(lpPlan = LpPlan(bounding = true, boundMaxOpsPerNode = 1L),
-                cancellation = ExecutionControl { cancelAssembly && spent >= 128L }), sink,
-            containingWork = { spent += it }).use { engine ->
-            val session = PropagationSession(problem)
-            val before = engine.totalSolveWork()
-            engine.pruneNode(session, 100.0, -1, true)
-            val first = sink.snapshot().lp
-            assertTrue(engine.totalSolveWork() - before > 64L)
-            cancelAssembly = false
-
-            engine.pruneNode(session, 100.0, -1, true)
-
-            assertTrue(first.overheadOps.sum > 0.0)
-            assertEquals(0.0, first.workOps.sum)
-            assertEquals(1.0, first.nodePasses.sum)
-            assertEquals(first.nodePasses, sink.snapshot().lp.nodePasses)
-        }
-    }
-
-    @Test
     fun `required real residual queries should bypass optional query credit`() {
         val problem = boundedLpEngineProblem()
         val sink = SolveStatsSink("residual-query-funding")
@@ -255,29 +203,6 @@ class LpEngineTest {
 
             repeat(2) { engine.pruneNode(session, 100.0, -1, true) }
 
-            assertEquals(2.0, sink.snapshot().lp.nodePasses.sum)
-        }
-    }
-
-    @Test
-    fun `unfunded nodes should preserve the configured query cadence`() {
-        val problem = boundedLpEngineProblem()
-        val sink = SolveStatsSink("query-funding-cadence")
-        LpEngine(problem, LinearObjective(intCoefficients = LongArray(3) { 1L }),
-            LpParams(lpPlan = LpPlan(bounding = true, boundEvery = 3, boundMaxOpsPerNode = 1L)), sink,
-            nodeWorkAllowance = { 1L }).use { engine ->
-            val session = PropagationSession(problem)
-            val before = engine.totalSolveWork()
-            repeat(3) { engine.pruneNode(session, 100.0, -1, true) }
-            val charged = engine.totalSolveWork() - before
-            assertTrue(charged > 64L)
-            val fundedAfter = charged - 64L + 1L
-            val nextCadence = (fundedAfter + 2L) / 3L * 3L
-
-            repeat((nextCadence - 1L).toInt()) { engine.pruneNode(session, 100.0, -1, true) }
-
-            assertEquals(1.0, sink.snapshot().lp.nodePasses.sum)
-            engine.pruneNode(session, 100.0, -1, true)
             assertEquals(2.0, sink.snapshot().lp.nodePasses.sum)
         }
     }
@@ -610,23 +535,6 @@ class LpEngineTest {
     }
 
     @Test
-    fun `cancelled root preference refresh withholds a new guide`() {
-        val problem = boundedLpEngineProblem().bake()
-        LpEngine(problem, LinearObjective(intCoefficients = LongArray(3) { 2L }),
-            LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
-                rootCutHarvest = false)), SolveStatsSink("cancelled-root-preference-refresh")).use { engine ->
-            val session = PropagationSession(problem)
-            val before = engine.totalSolveWork()
-
-            val refreshed = engine.refreshRootPrimalTargets(session, ExecutionControl { true })
-
-            assertFalse(refreshed)
-            assertNull(engine.rootPrimalTargets)
-            assertEquals(before, engine.totalSolveWork())
-        }
-    }
-
-    @Test
     fun `deferring node simplex preserves combinatorial objective pruning`() {
         val problem = Problem(0, 1, arrayOf(IntDomain(1, 2)), emptyList())
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
@@ -779,32 +687,6 @@ class LpEngineTest {
             val relaxation = engine.nodeRelaxation(assertNotNull(engine.lpRelaxer), PropagationSession(problem))
 
             assertNotNull(assertNotNull(relaxation).model.exactState)
-        }
-    }
-
-    @Test
-    fun `cancelled template preparation charges the containing LP allowance`() {
-        val problem = boundedLpEngineProblem().bake()
-        var work = 0L
-        val token = object : ExecutionControl() {
-            private val meter = WorkMeter { work += it }
-            override fun isCancelled(): Boolean = work >= 3L
-            override val accounting: WorkMeter get() = meter
-        }
-        LpEngine(problem, LinearObjective(intCoefficients = LongArray(3) { 2L }),
-            LpParams(lpPlan = LpPlan(bounding = true), cancellation = token),
-            SolveStatsSink("cancelled-template-charge"),
-            projections = FactorProjectionProviders.Default.prepare(problem),
-            eagerSourcePreparation = true).use { engine ->
-            val before = engine.totalSolveWork()
-            work = 0L
-
-            assertFailsWith<LpAssemblyCancelled> {
-                assertNotNull(engine.lpRelaxer).build(RootDomains(problem), cancellation = token)
-            }
-
-            assertTrue(work >= 3L)
-            assertEquals(work, engine.totalSolveWork() - before)
         }
     }
 

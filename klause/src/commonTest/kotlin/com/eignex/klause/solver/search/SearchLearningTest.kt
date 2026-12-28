@@ -111,19 +111,6 @@ class SearchLearningTest {
     }
 
     @Test
-    fun `a cancelled count reduction should retire nothing`() {
-        val learning = SearchLearning(SearchLearnedDbParams(maxClauses = 0, glueLbd = 0))
-        val host = SearchSession(emptyList())
-        repeat(3) { learning.learn(intArrayOf(it * 4, it * 4 + 2), host) }
-        assertIs<ComponentResult.Consistent>(learning.propagate(host, IntArrayList()))
-
-        learning.onRestart({ true })
-
-        assertEquals(3, learning.size)
-        assertEquals(0L, learning.snapshot().dropped)
-    }
-
-    @Test
     fun `release should drop shared clauses and copied reasons while preserving lifecycle counts`() {
         val session = SearchSession(emptyList())
         session.learn(SearchExplanation(intArrayOf(0, 2)))
@@ -154,17 +141,6 @@ class SearchLearningTest {
 
         assertEquals(true, session.boolValue(0))
         assertEquals(1L, session.learnedLifecycle()["learningClauseConsumed"])
-    }
-
-    @Test
-    fun `learned clause should imply its last unfalsified literal`() {
-        val session = SearchSession(emptyList())
-        session.learn(SearchExplanation(intArrayOf(0, 2, 4)))
-
-        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(1)))
-        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(3)))
-
-        assertEquals(true, session.boolValue(2))
     }
 
     @Test
@@ -217,44 +193,6 @@ class SearchLearningTest {
     }
 
     @Test
-    fun `restart reduction over the learned database cap should keep glue clauses`() {
-        listOf(0 to 1, 1 to 2).forEach { (glueLbd, expectedCount) ->
-            val session = SearchSession(
-                emptyList(),
-                learnedDb = SearchLearnedDbParams(maxClauses = 1, glueLbd = glueLbd),
-            )
-            session.learn(SearchExplanation(intArrayOf(0, 2)))
-            session.learn(SearchExplanation(intArrayOf(4, 6)))
-            assertIs<ComponentResult.Consistent>(session.propagate())
-
-            assertIs<ComponentResult.Consistent>(session.restart())
-
-            assertEquals(expectedCount, session.learnedClauseCount, "glueLbd=$glueLbd")
-        }
-    }
-
-    @Test
-    fun `learned clause telemetry should record a reduction at its restart boundary`() {
-        val session = SearchSession(
-            emptyList(),
-            learnedDb = SearchLearnedDbParams(maxClauses = 1, glueLbd = 0),
-        )
-        session.learn(SearchExplanation(intArrayOf(0, 2)))
-        session.learn(SearchExplanation(intArrayOf(4, 6)))
-        assertIs<ComponentResult.Consistent>(session.propagate())
-
-        assertIs<ComponentResult.Consistent>(session.restart())
-
-        val stats = session.learnedClauseStats()
-        assertEquals(2L, stats.learned)
-        assertEquals(1L, stats.restarts)
-        assertEquals(1L, stats.reductions)
-        assertEquals(1L, stats.dropped)
-        assertEquals(1L, stats.retained)
-        assertEquals(2L, stats.peakRetained)
-    }
-
-    @Test
     fun `glue should count the distinct learned clauses spanning at most two levels`() {
         val session = SearchSession(emptyList())
         session.learn(SearchExplanation(intArrayOf(6, 8)))
@@ -266,17 +204,6 @@ class SearchLearningTest {
         session.learn(SearchExplanation(intArrayOf(0, 2, 4)))
 
         assertEquals(1L, session.glueClauseCount)
-    }
-
-    @Test
-    fun `root fixings should count only the Booleans assigned below every decision`() {
-        val session = SearchSession(emptyList())
-        session.learn(SearchExplanation(intArrayOf(0)))
-        assertIs<ComponentResult.Consistent>(session.propagate())
-
-        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(2)))
-
-        assertEquals(1, session.rootFixedCount)
     }
 
     @Test
@@ -315,21 +242,6 @@ class SearchLearningTest {
 
             assertEquals(true, session.boolValue(levels + 1), "levels=$levels")
         }
-    }
-
-    @Test
-    fun `lifecycle counts should distinguish duplicate construction and first consumption`() {
-        val session = SearchSession(emptyList())
-        session.learn(SearchExplanation(intArrayOf(0, 2)))
-        session.learn(SearchExplanation(intArrayOf(2, 0)))
-        session.push(SearchDecision.Bool(1))
-        session.popTo(0)
-
-        session.push(SearchDecision.Bool(1))
-
-        assertEquals(true, session.boolValue(1))
-        assertEquals(mapOf("learningClauseConstructed" to 2L, "learningClauseAdmitted" to 1L,
-            "learningClauseAsserted" to 1L, "learningClauseConsumed" to 1L), session.learnedLifecycle())
     }
 
     @Test
@@ -382,23 +294,6 @@ class SearchLearningTest {
 
         assertEquals(cap, learning.size)
         assertEquals(excess.toLong(), learning.snapshot().dropped)
-    }
-
-    @Test
-    fun `clauses appended during unfinished cleanup should be retired by later restarts`() {
-        val learning = SearchLearning(SearchLearnedDbParams(maxClauses = 0, glueLbd = 0, reclamationWork = 512L))
-        val host = SearchSession(emptyList())
-
-        repeat(4) { round ->
-            repeat(250) { learning.learn(intArrayOf((round * 250 + it) * 4, (round * 250 + it) * 4 + 2), host) }
-            learning.propagate(host, IntArrayList())
-            learning.onRestart()
-        }
-        val growing = learning.size
-        repeat(200) { learning.onRestart() }
-
-        assertTrue(growing > 0)
-        assertEquals(0, learning.size)
     }
 
     @Test

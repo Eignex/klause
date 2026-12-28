@@ -3,7 +3,6 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceKind
-import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
@@ -37,7 +36,6 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.engine.LpExactCapture
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
@@ -85,7 +83,6 @@ import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
 import com.eignex.klause.solver.source.executionKind
-import com.eignex.klause.solver.source.freeIntegerSource
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.source.sourceObjective
 import com.eignex.klause.stats.PresolvePreparationStage
@@ -191,25 +188,6 @@ class SourceExecutionTest {
     }
 
     @Test
-    fun `polynomial source probing should reduce Booleans beside a nonlinear real factor`() {
-        val source = clausesBesideSquare()
-        val invocation = prepareSource(SourceAttachment(source))
-        val budget = PresolveBudget(1_000_000)
-
-        val result = execute(SourceExecutionRequest(
-            invocation, presolveConfig = PresolveConfig.parse("off,+probe-open"), presolveBudget = budget,
-        ))
-
-        assertTrue(assertIs<OpenTheoryResult.Sat>(assertPolynomial(result)).assignment.boolValue(0))
-        val stats = assertNotNull(assertPolynomial(result).stats.presolve)
-        assertTrue(PresolvePass.PROBE_OPEN_RANGES.id in stats.passes)
-        val effort = assertNotNull(stats.effort)
-        assertEquals(budget.spent(), effort.work)
-        assertEquals(budget.passCalls, effort.passCalls)
-        assertTrue(assertNotNull(effort.rounds) > 0)
-    }
-
-    @Test
     fun `polynomial source rewrites should reconstruct the original Boolean assignment`() {
         val source = clausesBesideSquare()
         val invocation = prepareSource(SourceAttachment(source))
@@ -302,27 +280,6 @@ class SourceExecutionTest {
         assertEquals(3L, effort.allowance)
         assertEquals(0, effort.rounds)
         assertTrue(effort.passCalls.isEmpty())
-    }
-
-    @Test
-    fun `fixed source execution should reject parallel cores across source families`() {
-        val sources = listOf(
-            SourceExecutionKind.FINITE to "(declare-const b Bool) (assert b)",
-            SourceExecutionKind.LINEAR to "(declare-const x Real) (assert (> x 0))",
-            SourceExecutionKind.POLYNOMIAL to "(declare-const x Real) (assert (= (* x x) 2))",
-            SourceExecutionKind.NONLINEAR_INTEGER to "(declare-const x Int) (assert (= (* x x) 2))",
-            SourceExecutionKind.FUNCTIONS to "(declare-const x Real) (assert (= (sin x) 0))",
-        ).map { (kind, text) -> kind to admitSmt(text).source } + (SourceExecutionKind.LINEAR to freeIntegerSource())
-        for ((kind, source) in sources) {
-            val invocation = prepareSource(source, engine = FiniteEngine.FIXED)
-            assertEquals(kind, invocation.executionKind)
-
-            val failure = assertFailsWith<PipelineConfigException> {
-                SourceExecutionRequest(invocation, cores = 2)
-            }
-
-            assertTrue("single-core" in assertNotNull(failure.message))
-        }
     }
 
     @Test

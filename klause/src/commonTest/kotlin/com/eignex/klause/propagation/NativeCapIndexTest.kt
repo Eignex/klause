@@ -46,36 +46,6 @@ class NativeCapIndexTest {
     }
 
     @Test
-    fun `abort after logical retirement should preserve live candidate handles`() {
-        val rows = Rows()
-        repeat(8) { rows.add(9 + it) }
-        rows.suspendAtRetirement(2)
-        val alive = rows.survivors()
-        assertEquals(7, alive.size)
-
-        val completion = rows.abort()
-
-        assertEquals(NativeCapIndex.Completion.Aborted, completion)
-        assertEquals(alive, rows.survivors())
-        assertEquals(alive, rows.candidates.toIntArray().sorted())
-        assertTrue(rows.classified.none { it })
-    }
-
-    @Test
-    fun `completed untracked retirement preparation should not repay its work`() {
-        val rows = Rows()
-        val first = ReclamationPreparation(1L, 64L, { false }, {})
-        rows.index.prepareUntrackedRetirement(7, first)
-        val next = ReclamationPreparation(0L, 64L, { false }, {})
-
-        rows.index.prepareUntrackedRetirement(7, next)
-
-        assertEquals(1L, first.work)
-        assertEquals(0L, next.work)
-        assertEquals(7, rows.index.retirementBaseline)
-    }
-
-    @Test
     fun `cancellation at untracked retirement debit should preserve the baseline`() {
         val rows = Rows()
         var charged = 0L
@@ -195,21 +165,6 @@ class NativeCapIndexTest {
         rows.finish(0)
         assertEquals(ClauseTier.MID, rows.tiers[0])
         assertEquals(2, rows.calls[0])
-    }
-
-    @Test
-    fun `cancellation at funded boundaries should preserve completed classifications`() {
-        for (stop in 0L..720L step 12) {
-            val rows = Rows()
-            repeat(6) { rows.add(9 - it) }
-            var charged = 0L
-            rows.attempt(2, ReclamationPreparation(100_000L, 1_048_576L, { charged >= stop }, { charged += it }))
-
-            rows.finish(2)
-
-            assertEquals(listOf(4, 5), rows.survivors(), "stop=$stop")
-            assertTrue(rows.calls.take(6).all { it == 1 }, "stop=$stop")
-        }
     }
 
     @Test

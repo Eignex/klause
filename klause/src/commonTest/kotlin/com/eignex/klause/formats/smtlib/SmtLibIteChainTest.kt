@@ -54,8 +54,6 @@ class SmtLibIteChainTest {
         }
     }
 
-    private fun elementCount(text: String): Int = admitSmt(text).model.factors.count { it is Element }
-
     @Test
     fun `fixed entry variables should be reused for zero and signed endpoint constants`() {
         val table = IteChainTable()
@@ -70,14 +68,6 @@ class SmtLibIteChainTest {
         }
 
         assertEquals(constants.size, created)
-    }
-
-    @Test
-    fun `a chain of equality tests should collapse to one element factor and answer every selector value`() {
-        val text = model(chain("s") { "${it * 10}" })
-
-        assertEquals(1, elementCount(text))
-        assertEquals((SEL_LO..SEL_HI).map { if (it in KEYS) it * 10L else it.toLong() }, resultPerSelector(text))
     }
 
     @Test

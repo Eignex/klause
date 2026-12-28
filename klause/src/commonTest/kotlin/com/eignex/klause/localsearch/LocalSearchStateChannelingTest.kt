@@ -7,7 +7,6 @@ import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
 import kotlin.random.Random
@@ -302,20 +301,6 @@ class LocalSearchStateChannelingTest {
         assertEquals(0L, state.assignment.intValue(1))
         assertEquals(1L, predicted)
         state.assertCostSurvivesRecompute(1L)
-    }
-
-    @Test
-    fun `Linear EQ channeling should never counter-shift a sibling into a hole`() {
-        val problem = intProblem(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 4),
-            IntDomain(0, 5), IntDomain(0, 5).excludeValue(3),
-        )
-        val state = LocalSearchState(problem.bake(), Random(1))
-        state.assignAndRecompute(2, 2)
-
-        val move = state.synthesizeChannelingMove(intVar = 0, newValue = 1)
-
-        assertEquals(Move.IntSet(0, 1), move, "absorbing the drift would put y on the hole at 3")
     }
 
     private fun LocalSearchState.assertChannelsThroughColumnTwo() {

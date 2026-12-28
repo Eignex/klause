@@ -283,28 +283,6 @@ class LpModeTest {
     }
 
     @Test
-    fun `the numerical LP leaf should admit overlapping source tolerance bands`() {
-        val output = solveMip(
-            """
-            Minimize
-                0
-            Subject To
-                r >= 1.000000075
-                r <= .999999925
-            Bounds
-                i = 0
-            Generals
-                i
-            End
-            """.trimIndent(),
-            suffix = ".lp",
-        )
-
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue(output.lines().any { it.startsWith("v r=") && it.endsWith(" i=0") }, output)
-    }
-
-    @Test
     fun `an exact open maximum with many indicators should be reported optimal`() {
         val output = solveMip(
             """

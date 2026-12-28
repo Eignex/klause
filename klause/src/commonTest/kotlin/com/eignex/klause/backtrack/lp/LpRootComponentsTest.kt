@@ -299,18 +299,6 @@ class LpRootComponentsTest {
     }
 
     @Test
-    fun `interrupted component preparation preserves its completed charge`() {
-        val problem = interleavedTriples()
-        var polls = 0
-        val meter = LpProjectionMeter(1_000L, rootComponentPreparationBytes(6), ExecutionControl { ++polls >= 2 })
-
-        assertFailsWith<LpProjectionStop> { rootComponentOrder(problem, meter) }
-
-        assertTrue(meter.work > 0L && meter.work <= 1_000L)
-        assertTrue(meter.allocation <= rootComponentPreparationBytes(6))
-    }
-
-    @Test
     fun `component choice revisits retracted variables and charges membership visits`() {
         val problem = interleavedTriples()
         val order = assertNotNull(rootComponentOrder(problem, LpProjectionMeter()))

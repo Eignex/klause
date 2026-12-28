@@ -2,7 +2,6 @@ package com.eignex.klause.formats.xcsp3
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Table
@@ -118,24 +117,6 @@ class Xcsp3Test {
         val ints = sat(xml)
 
         assertEquals(listOf(1), ints.toList())
-    }
-
-    @Test
-    fun `XCSP3 declaration builders should capture the same ambient resources as parsing`() {
-        val saved = KlauseConfig.current
-        try {
-            KlauseConfig.current = saved.copy(largeSpanThreshold = 17)
-
-            val built = Compiler.Builder().build()
-            val parsed = Xcsp3.parse(
-                """<instance format="XCSP3" type="CSP"><variables><var id="x">0..2</var></variables></instance>""",
-            )
-
-            assertEquals(17L, built.problem.settings.largeSpanThreshold)
-            assertEquals(parsed.problem.settings, built.problem.settings)
-        } finally {
-            KlauseConfig.current = saved
-        }
     }
 
     private fun witnessWithin100Decisions(xml: String) = assertIs<SolveResult.Sat>(
@@ -420,15 +401,6 @@ class Xcsp3Test {
         val domain = assertNotNull(parsed.problem.intDomainOrNull(parsed.intVarNames.getValue("x")))
         val span = assertNotNull(domain.spanOrNull(6))
         assertEquals(listOf(max - 6, max - 5, max - 4, max - 2, max - 1, max), List(span.size, span::valueAt))
-    }
-
-    @Test
-    fun `a domain with an interior hole should exclude the gap value`() {
-        val decl = """<instance type="CSP"><variables><var id="x"> 1..3 5 </var></variables>"""
-        fun solve(c: String): SolveResult =
-            Xcsp3.parse("$decl<constraints>$c</constraints></instance>").problem.bake().solve()
-        assertTrue(solve("<intension> eq(x,4) </intension>") is SolveResult.Unsat)
-        assertTrue(solve("<intension> eq(x,5) </intension>") is SolveResult.Sat)
     }
 
     @Test

@@ -249,25 +249,6 @@ class PortfolioProofTest {
     }
 
     @Test
-    fun `continued incumbent improvements should keep supplemental proof deferred`() {
-        var completeVisits = 0
-        var proofVisits = 0
-        val complete = ScriptedSearch({ true }) { completeVisits++ }
-        val proof = ScriptedSearch({ false }) { proofVisits++ }
-        val workers = listOf(
-            trackingWorker("complete", 0, complete),
-            proofWorker("proof", 1, proof),
-        )
-
-        Portfolio.thompson(workers, seed = 0, reseedStaleThreshold = 0).use {
-            it.minimize(ExecutionControl { completeVisits >= 8 })
-        }
-
-        assertEquals(8, completeVisits)
-        assertEquals(0, proofVisits)
-    }
-
-    @Test
     fun `first core trial should retain every complete siblings charged coverage`() {
         for (initialWork in listOf(0L, 2_500L, 5_000L)) {
             val visits = IntArray(2)

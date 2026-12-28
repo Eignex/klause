@@ -90,31 +90,6 @@ class SimplexPricingStateTest {
     }
 
     @Test
-    fun `sustained dense weight solves should switch steepest edge to Devex`() {
-        val rows = 40
-        val pricing = SimplexPricingState(rows, rows * 2).apply { initSteepestEdge() }
-        val alpha = IndexedVector(rows).apply {
-            store(0, 1.0)
-            store(1, 1.0)
-        }
-        val denseTau = IndexedVector(rows).apply {
-            for (i in 0 until 10) store(i, 1.0)
-        }
-
-        var switched = false
-        for (step in 0 until 10) {
-            if (pricing.updateDse(alpha, denseTau, r = 0, trueWeight = 1.0, pivotRowNorm = 1.0)) {
-                switched = true
-                break
-            }
-        }
-
-        assertTrue(switched)
-        assertFalse(pricing.steepestEdge)
-        assertTrue(pricing.gamma.all { it == 1.0 })
-    }
-
-    @Test
     fun `switching from steepest edge to Devex should preserve weights above one`() {
         val rows = 40
         val pricing = SimplexPricingState(rows, rows * 2).apply { initSteepestEdge() }

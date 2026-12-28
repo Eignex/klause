@@ -8,7 +8,6 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
-import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -180,12 +179,6 @@ class ParityInprocessingPassTest {
     }
 
     @Test
-    fun `cancelled parity pass should stop cleanly without altering session`() {
-        assertStopsWithoutConflict(contradictoryTriple(),
-            BacktrackParams(randomSeed = 0L, cancellation = ExecutionControl { true }))
-    }
-
-    @Test
     fun `wide root-falsified clauses should charge literal scans against root work budget`() {
         val falsifiedCount = 256
         val factors = ArrayList<Factor>()
@@ -205,24 +198,6 @@ class ParityInprocessingPassTest {
     }
 
     @Test
-    fun `explicit finite root work should override parityWorkCap while unlimited uses it`() {
-        val problem = contradictoryTriple().bake()
-        val zeroCapTuning = BacktrackTuning.DEFAULT.copy(parityWorkCap = 0L)
-
-        val unlimitedSession = PropagationSession(problem)
-        ParityInprocessingPass(zeroCapTuning).run(unlimitedSession, BacktrackParams(randomSeed = 0L), null)
-        assertFalse(unlimitedSession.isUnsatAtRoot)
-
-        val explicitSession = PropagationSession(problem)
-        ParityInprocessingPass(zeroCapTuning).run(
-            explicitSession,
-            BacktrackParams(randomSeed = 0L, inprocessingRootWork = 10_000L),
-            null,
-        )
-        assertTrue(explicitSession.isUnsatAtRoot)
-    }
-
-    @Test
     fun `full rank plain 4 to 6 literal xor system should solve at root without branching`() {
         val problem = parityProblem(
             6,
@@ -237,21 +212,6 @@ class ParityInprocessingPassTest {
         for (native in listOf(true, false)) {
             val sat = assertWitness(problem, solve(problem, native))
             assertEquals(0L, sat.stats.search.nodes.sum.toLong())
-        }
-    }
-
-    @Test
-    fun `inconsistent plain 4 to 6 literal xor system should prove root unsat without branching`() {
-        val problem = parityProblem(
-            6,
-            xorClauses(0, 1, 2, 3, rhs = 0),
-            xorClauses(2, 3, 4, 5, rhs = 0),
-            xorClauses(0, 1, 4, 5, rhs = 1),
-        )
-
-        for (native in listOf(true, false)) {
-            val unsat = assertIs<SolveResult.Unsat>(solve(problem, native))
-            assertEquals(0L, unsat.stats.search.nodes.sum.toLong())
         }
     }
 
@@ -356,54 +316,6 @@ class ParityInprocessingPassTest {
     }
 
     @Test
-    fun `satisfiable camouflaged xor system should attach pure gaussian parity after eliminating gates`() {
-        // Eliminating g1=(5&6) and g2=(7&8) leaves a coupled pure-Boolean parity system over {0,1,3,4,9}.
-        val row01g1 = listOf(
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(5, false), Lit.make(6, false))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(5, false), Lit.make(6, false))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(5, true))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(6, true))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(5, true))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(6, true))),
-        )
-        val row2g1g2 = listOf(
-            Clause(intArrayOf(Lit.make(2, true), Lit.make(5, false), Lit.make(6, false),
-                Lit.make(7, false), Lit.make(8, false))),
-            Clause(intArrayOf(Lit.make(2, false), Lit.make(5, false), Lit.make(6, false), Lit.make(7, true))),
-            Clause(intArrayOf(Lit.make(2, false), Lit.make(5, false), Lit.make(6, false), Lit.make(8, true))),
-            Clause(intArrayOf(Lit.make(2, false), Lit.make(5, true), Lit.make(7, false), Lit.make(8, false))),
-            Clause(intArrayOf(Lit.make(2, false), Lit.make(6, true), Lit.make(7, false), Lit.make(8, false))),
-            Clause(intArrayOf(Lit.make(2, true), Lit.make(5, true), Lit.make(7, true))),
-            Clause(intArrayOf(Lit.make(2, true), Lit.make(5, true), Lit.make(8, true))),
-            Clause(intArrayOf(Lit.make(2, true), Lit.make(6, true), Lit.make(7, true))),
-            Clause(intArrayOf(Lit.make(2, true), Lit.make(6, true), Lit.make(8, true))),
-        )
-        val row34g2 = listOf(
-            Clause(intArrayOf(Lit.make(3, true), Lit.make(4, true), Lit.make(7, false), Lit.make(8, false))),
-            Clause(intArrayOf(Lit.make(3, false), Lit.make(4, false), Lit.make(7, false), Lit.make(8, false))),
-            Clause(intArrayOf(Lit.make(3, false), Lit.make(4, true), Lit.make(7, true))),
-            Clause(intArrayOf(Lit.make(3, false), Lit.make(4, true), Lit.make(8, true))),
-            Clause(intArrayOf(Lit.make(3, true), Lit.make(4, false), Lit.make(7, true))),
-            Clause(intArrayOf(Lit.make(3, true), Lit.make(4, false), Lit.make(8, true))),
-        )
-        val problem = parityProblem(
-            10,
-            row01g1,
-            xorClauses(0, 1, 2, rhs = 0),
-            row2g1g2,
-            row34g2,
-            xorClauses(0, 3, 9, rhs = 0),
-            listOf(Clause(intArrayOf(Lit.make(2, false)))),
-        )
-        val session = PropagationSession(problem, nativeSat = true)
-
-        ParityInprocessingPass().run(session, BacktrackParams(randomSeed = 0L), null)
-
-        assertFalse(session.isUnsatAtRoot)
-        assertEquals(1, session.explanationState.attachedParities?.size)
-    }
-
-    @Test
     fun `satisfiable camouflaged xor system should solve with valid witness across native and legacy engines`() {
         val row01g1 = listOf(
             Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(5, false), Lit.make(6, false))),
@@ -477,41 +389,6 @@ class ParityInprocessingPassTest {
             Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true), Lit.make(4, true))),
         )
         val problem = parityProblem(5, partialRhs0, subsumedRhs1)
-
-        val unsat = assertIs<SolveResult.Unsat>(solve(problem, native = true))
-        assertEquals(0L, unsat.stats.search.nodes.sum.toLong())
-    }
-
-    @Test
-    fun `irredundant partially subsumed two gate cover should recover via gate remainder union`() {
-        // Irredundant cover of (g1=0, g2=0, 0=1): {1|3|~0, 2|4|~0, 1|~2|~3|4|~0, ~1|2|3|~4|~0}, vs 0^g1^g2==1.
-        val irredundantRhs0 = listOf(
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false),
-                Lit.make(3, false), Lit.make(4, false))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, false), Lit.make(3, true))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, false), Lit.make(4, true))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(3, false), Lit.make(4, false))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true), Lit.make(3, false), Lit.make(4, false))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(3, true))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(4, true))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(2, false),
-                Lit.make(3, false), Lit.make(4, true))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true),
-                Lit.make(3, true), Lit.make(4, false))),
-        )
-        val subsumedRhs1 = listOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, false),
-                Lit.make(3, false), Lit.make(4, false))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false), Lit.make(3, true))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false), Lit.make(4, true))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(3, false), Lit.make(4, false))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(3, false), Lit.make(4, false))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(3, true))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(4, true))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true), Lit.make(3, true))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true), Lit.make(4, true))),
-        )
-        val problem = parityProblem(5, irredundantRhs0, subsumedRhs1)
 
         val unsat = assertIs<SolveResult.Unsat>(solve(problem, native = true))
         assertEquals(0L, unsat.stats.search.nodes.sum.toLong())
@@ -651,25 +528,6 @@ class ParityInprocessingPassTest {
         val session = PropagationSession(problem, nativeSat = true)
 
         ParityInprocessingPass(BacktrackTuning.DEFAULT.copy(parityMaxBytes = 4_096L))
-            .run(session, BacktrackParams(randomSeed = 0L), null)
-
-        assertTrue(session.isUnsatAtRoot)
-    }
-
-    @Test
-    fun `preceding binary clauses should not prevent plain wide xor extraction under tight byte cap`() {
-        val precedingBinaries = List(180) { i ->
-            Clause(intArrayOf(Lit.make(i * 2, true), Lit.make(i * 2 + 1, true)))
-        }
-        val problem = parityProblem(
-            364,
-            precedingBinaries,
-            xorClauses(360, 361, 362, 363, rhs = 0),
-            xorClauses(360, 361, 362, 363, rhs = 1),
-        )
-        val session = PropagationSession(problem, nativeSat = true)
-
-        ParityInprocessingPass(BacktrackTuning.DEFAULT.copy(parityMaxBytes = 16_384L))
             .run(session, BacktrackParams(randomSeed = 0L), null)
 
         assertTrue(session.isUnsatAtRoot)

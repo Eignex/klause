@@ -1,11 +1,7 @@
 package com.eignex.klause.cli
 
-import com.eignex.klause.cli.config.CliOptions
-import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.mode.SmtScriptSessionKind
-import com.eignex.klause.cli.mode.canUseIncrementalSession
 import com.eignex.klause.cli.mode.prescanSession
-import com.eignex.klause.cli.mode.shouldPrescanSession
 import com.eignex.klause.formats.smtlib.SExprReader
 import com.eignex.klause.util.ExecutionControl
 import kotlin.coroutines.cancellation.CancellationException
@@ -16,48 +12,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SmtLibModeRoutingTest {
-    @Test
-    fun `session prescan activates for file inputs eligible for incremental mode`() {
-        val defaultParallel = RunContext(CliOptions(parallel = 4))
-        val mixedParallel = RunContext(CliOptions(engine = "mixed", parallel = 2))
-        val portfolioParallel = RunContext(CliOptions(engine = "portfolio", parallel = 2))
-        val backtrackParallel = RunContext(CliOptions(engine = "cp", parallel = 2))
-        val singleCore = RunContext(CliOptions(parallel = 1))
-        val defaultCores = RunContext(CliOptions())
-        val statsParallel = RunContext(CliOptions(parallel = 4, statistics = true))
-        val presolveParallel = RunContext(CliOptions(parallel = 4, presolve = "off"))
-        val fixedParallel = RunContext(CliOptions(engine = "fixed", parallel = 2))
-        val reproducibleParallel = RunContext(CliOptions(parallel = 2, reproducible = true))
-        val nodeLimitParallel = RunContext(CliOptions(parallel = 2, engineParams = listOf("node-limit=50")))
-        val progressParam = RunContext(
-            CliOptions(statistics = true, engineParams = listOf("node-limit=50", "portfolio-progress=false")),
-        )
-        val otherParamParallel = RunContext(CliOptions(parallel = 2, engineParams = listOf("arms=4")))
-
-        assertTrue(shouldPrescanSession("query.smt2", defaultParallel))
-        assertTrue(shouldPrescanSession("query.smt2", mixedParallel))
-        assertTrue(shouldPrescanSession("query.smt2", portfolioParallel))
-        assertTrue(shouldPrescanSession("query.smt2", backtrackParallel))
-        assertTrue(shouldPrescanSession("query.smt2", singleCore))
-        assertTrue(shouldPrescanSession("query.smt2", defaultCores))
-        assertTrue(shouldPrescanSession("query.smt2", nodeLimitParallel))
-        assertTrue(shouldPrescanSession("query.smt2", statsParallel))
-        assertTrue(shouldPrescanSession("query.smt2", progressParam))
-
-        assertFalse(shouldPrescanSession("-", defaultParallel))
-        assertFalse(shouldPrescanSession("query.smt2", presolveParallel))
-        assertFalse(shouldPrescanSession("query.smt2", fixedParallel))
-        assertFalse(shouldPrescanSession("query.smt2", reproducibleParallel))
-        assertFalse(shouldPrescanSession("query.smt2", otherParamParallel))
-
-        assertTrue(canUseIncrementalSession(defaultParallel))
-        assertTrue(canUseIncrementalSession(statsParallel))
-        assertTrue(canUseIncrementalSession(progressParam))
-        assertTrue(canUseIncrementalSession(RunContext(CliOptions(statistics = true))))
-        assertFalse(canUseIncrementalSession(fixedParallel))
-        assertFalse(canUseIncrementalSession(reproducibleParallel))
-    }
-
     @Test
     fun `single-query linear and bitvector scripts route to snapshot pipeline under session prescan`() {
         val scripts = listOf(

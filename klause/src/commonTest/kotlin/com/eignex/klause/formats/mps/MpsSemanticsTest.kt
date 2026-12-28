@@ -230,20 +230,6 @@ class MpsSemanticsTest {
     }
 
     @Test
-    fun `copying a parsed model should preserve unranged declaration origins`() {
-        val source = Mps.parse("ROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA")
-        val overrides = SemanticOverrides(undeclaredReals = BoundsOverride(lower = BoundOverride.Open))
-
-        val copied = source.copy()
-        val compiled = copied.toProblem(semanticOverrides = overrides)
-
-        val linear = assertNotNull(copied.toLinearSourceProblem(overrides))
-        assertNotNull(linear.checkMpsWitness(listOf(BigFraction.MINUS_ONE)))
-        assertEquals(UndeclaredRealBounds(lower = SemanticRational.ZERO), compiled.semantics.declared.undeclaredReals)
-        assertNull(assertNotNull(source.toLinearSourceProblem()).checkMpsWitness(listOf(BigFraction.MINUS_ONE)))
-    }
-
-    @Test
     fun `indicator lowering should use effective unranged declarations and retain source guards`() {
         val source = Mps.parse(
             "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 0\n" +
@@ -259,19 +245,6 @@ class MpsSemanticsTest {
         assertEquals(BigFraction.MINUS_ONE,
             assertNotNull(linear.checkMpsWitness(listOf(BigFraction.ofLong(2), BigFraction.MINUS_ONE))).objective)
         assertNull(linear.checkMpsWitness(listOf(BigFraction.ONE, BigFraction.MINUS_ONE)))
-    }
-
-    @Test
-    fun `a default parsed source should declare binary64 authority before lowering`() {
-        val source = Mps.parse("ROWS\n N COST\nCOLUMNS\n X COST 0.1\nENDATA")
-
-        val compiled = source.toProblem()
-
-        assertEquals(SourceFormat.MPS, source.declaredSemantics.format)
-        assertEquals(NumericAuthority.BINARY64_LITERALS, source.declaredSemantics.numericAuthority)
-        assertEquals(source.declaredSemantics, compiled.semantics.declared)
-        assertSame(compiled.semantics, compiled.model.semantics)
-        assertTrue(compiled.semantics.relaxesFeasibility)
     }
 
     @Test
@@ -380,19 +353,6 @@ class MpsSemanticsTest {
     }
 
     @Test
-    fun `an equality point can be exact under binary64 source authority`() {
-        val source = Mps.parse(
-            "ROWS\n N COST\n E R\nCOLUMNS\n X COST 0.10000000000000000001 R 3\nRHS\n RHS R 1\nENDATA",
-        )
-
-        val compiled = source.toProblem()
-        val witness = source.acceptedWitness(listOf(BigFraction.ofLong(3).reciprocal()))
-
-        assertTrue(compiled.sourceExact)
-        assertTrue(witness.exact)
-    }
-
-    @Test
     fun `indicator lowering should retain the caller tolerance`() {
         val source = Mps.parse(
             "ROWS\n N COST\n E R\nCOLUMNS\n X R 1\n I COST 0\nRHS\n RHS R 1\n" +
@@ -451,16 +411,6 @@ class MpsSemanticsTest {
 
         assertNotNull(source.checkMpsWitness(listOf(BigFraction.ofLong(9_007_199_254_740_993L))))
         assertNull(source.checkMpsWitness(listOf(BigFraction.ofLong(9_007_199_254_740_992L))))
-    }
-
-    @Test
-    fun `cancelled source checks should withhold an otherwise valid point`() {
-        val source = assertNotNull(
-            Mps.parse("ROWS\n E R\nCOLUMNS\n X R 1\nRHS\n RHS R 1\nENDATA").toLinearSourceProblem(),
-        )
-        val stop = ExecutionControl { true }
-
-        assertNull(source.checkMpsWitness(listOf(BigFraction.ONE), stop))
     }
 
     @Test

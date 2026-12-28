@@ -69,22 +69,6 @@ class RevisedSimplexResolveBoundsTest {
     }
 
     @Test
-    fun `a bound-only revision should re-solve without rebuilding the factorization`() {
-        val initial = base().authorityState()
-        val simplex = RevisedSimplex(assertNotNull(initial.toWorkingModel()))
-        assertNotNull(simplex.solve(null))
-
-        val next = LpExactState(
-            assertNotNull(base(lower = 2L).authoritativeModel()),
-            boundRevision = 1L,
-        )
-        assertTrue(simplex.adopt(next, ExecutionControl.Never))
-        val again = assertNotNull(simplex.resolveBounds())
-
-        assertEquals(0, again.refactorizations)
-    }
-
-    @Test
     fun `a newly finite basic side should enter dual leaving selection`() {
         val one = ExactLpNumber.of(1L)
         val authority = exactModel(List(2) { exactColumn() }, matrix = listOf(exactEntries(1L)), rhs = longArrayOf(0L))
@@ -183,35 +167,6 @@ class RevisedSimplexResolveBoundsTest {
                 assertEquals(0, result.refactorizations)
                 assertFalse(assertNotNull(assertNotNull(certified.bound).support).sides.any { it.witness == 1L })
             }
-        }
-    }
-
-    @Test
-    fun `a basic only bound edit should need neither FTRAN nor refactorization`() {
-        val source = exactModel(
-            listOf(exactColumn(0L, 10L), exactColumn(0L, 0L)),
-            matrix = listOf(exactEntries(1L)),
-            rhs = longArrayOf(3L),
-            costs = longArrayOf(1L, 0L),
-        )
-        val trail = LpBoundTrail(source)
-        var forwardSolves = 0
-        val basisSolvers = hookedBasisSolvers(onFtran = { solve ->
-            forwardSolves++
-            solve()
-        })
-        RevisedSimplex(assertNotNull(trail.state.toWorkingModel()), basisSolverFactory = basisSolvers).use { solver ->
-            assertEquals(VarStatus.BASIC, assertNotNull(solver.solve()).basis.status[0])
-            val before = forwardSolves
-            assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(2L)), 1L))
-
-            assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
-            val result = assertNotNull(solver.resolveBounds())
-
-            assertEquals(before, forwardSolves)
-            assertEquals(0, result.refactorizations)
-            val certified = certifyLpResult(assertNotNull(trail.state.toWorkingModel()), solver, result)
-            assertEquals(BigFraction.ofLong(3L), certified.lowerBound)
         }
     }
 

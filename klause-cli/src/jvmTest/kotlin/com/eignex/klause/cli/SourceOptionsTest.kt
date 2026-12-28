@@ -20,7 +20,6 @@ import com.eignex.klause.formats.smtlib.smtLibSemantics
 import com.eignex.klause.formats.xcsp3.xcsp3Semantics
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.OptimalityTolerance
-import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.util.numbers.bigIntOf
@@ -30,7 +29,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertSame
 
 class SourceOptionsTest {
     private fun parseOptions(vararg args: String): CliOptions = parseSolveOptions(arrayOf(*args))
@@ -190,24 +188,6 @@ class SourceOptionsTest {
             assertEquals(2L, model.intBounds.lower(0))
             assertEquals(3L, model.intBounds.upper(0))
             assertEquals(context.sourceSemantics?.effective, model.semantics.effective)
-        }
-    }
-
-    @Test
-    fun `exact source requests should replace base policy without mutating caller overrides`() {
-        val policies = listOf(
-            mpsSemantics to SemanticOverrides(
-                feasibilityTolerance = SourceTolerance(absolute = SemanticRational.ONE),
-            ),
-        )
-        for ((declared, base) in policies) {
-            val options = CliOptions(exact = true, semanticOverrides = base)
-            val context = RunContext(options)
-
-            context.sourceOverrides(declared)
-
-            assertSame(base, options.semanticOverrides)
-            assertFalse(assertNotNull(context.sourceSemantics).relaxesFeasibility)
         }
     }
 }

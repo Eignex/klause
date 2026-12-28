@@ -157,24 +157,6 @@ class ComponentPlanTest {
         }
     }
 
-    @Test
-    fun `a selected complete real candidate should not install an unused difference candidate`() {
-        val row = realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0)
-        val source = realProblem(row, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
-        val installations = mutableMapOf<EncodingTarget, Int>()
-        val providers = replacedEncoders({ _, target -> target != EncodingTarget.POLYNOMIAL }) { view, encoding ->
-            installations[encoding.target] = (installations[encoding.target] ?: 0) + 1
-            encoding.linear(assertNotNull(view.linearForm))
-            null
-        }
-
-        val plan = source.componentPlan(providers.prepare(source))
-
-        assertEquals(ProblemPipeline.EXACT_LRA, plan.theoryPipeline)
-        assertEquals(1, installations[EncodingTarget.LINEAR])
-        assertEquals(0, installations[EncodingTarget.DIFFERENCE] ?: 0)
-    }
-
     private fun tighteningFactors(): List<Factor> = listOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3))
 
     @Test

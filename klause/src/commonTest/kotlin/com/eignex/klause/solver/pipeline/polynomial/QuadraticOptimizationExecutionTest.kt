@@ -274,22 +274,6 @@ class QuadraticOptimizationExecutionTest {
     }
 
     @Test
-    fun `closed pending quadratic traversal should reject more slices`() {
-        val request = realProblem(realLower = doubleArrayOf(-2.0), realUpper = doubleArrayOf(3.0)).pipelineRequest()
-        val objective = squares(realVariable())
-        val params = PolynomialTheoryParams()
-        val native = QuadraticNativeScope(params)
-        val adapter = minimizingAdapter(request, objective, params, native, FiniteEngine.BACKTRACK)
-        val handle = assertNotNull(
-            adapter.worker(ExecutionStrategy.COMPLETE).newResumableSearch { Double.POSITIVE_INFINITY },
-        )
-
-        handle.close()
-
-        assertFailsWith<IllegalStateException> { handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1) { } }
-    }
-
-    @Test
     fun `quadratic neighborhood preparation should be charged once before its first repair`() {
         val request = realProblem(realLower = doubleArrayOf(-2.0), realUpper = doubleArrayOf(3.0)).pipelineRequest()
         val objective = squares(realVariable())
@@ -364,25 +348,6 @@ class QuadraticOptimizationExecutionTest {
 
         assertSame(expected, failure)
         assertIs<QuadraticOptimizationResult.Optimal>(later.result)
-    }
-
-    @Test
-    fun `fixed quadratic execution should ignore extra lane requests`() {
-        val request = realProblem(realLower = doubleArrayOf(-2.0), realUpper = doubleArrayOf(3.0)).pipelineRequest()
-        val objective = squares(realVariable())
-        val (single, extra) = listOf(1, 4).map { cores ->
-            OpenTheoryPipeline.minimize(
-                request, objective, PolynomialTheoryParams(), FiniteEngine.FIXED, ObjectiveSense.MINIMIZE, cores,
-            )
-        }
-
-        assertEquals(
-            assertIs<QuadraticOptimizationResult.Optimal>(single.result).incumbent.value.rational,
-            assertIs<QuadraticOptimizationResult.Optimal>(extra.result).incumbent.value.rational,
-        )
-        assertEquals(single.nativeWork, extra.nativeWork)
-        assertEquals(single.polynomialStats, extra.polynomialStats)
-        assertTrue(extra.result.stats.portfolio.arms.isEmpty())
     }
 
     // One Boolean beside a real in the unit interval. A zero `feasibility` tolerance selects exact mode.

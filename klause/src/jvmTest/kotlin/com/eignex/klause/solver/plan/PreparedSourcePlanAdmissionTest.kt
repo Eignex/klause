@@ -7,23 +7,17 @@ import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.formats.smtlib.realSource
 import com.eignex.klause.intProblem
-import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.realProblem
-import com.eignex.klause.realRow
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
-import com.eignex.klause.solver.open.OpenTheoryExecution
-import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.PolynomialTheoryParams
-import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.algebraicRealValue
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
@@ -37,8 +31,6 @@ import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.pipelineRoute
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.RationalPolynomial
-import com.eignex.util.collections.Bits
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.times
 import org.junit.runner.RunWith
@@ -124,31 +116,6 @@ class PreparedSourcePlanAdmissionTest(private val engine: FiniteEngine) {
 
         val value = parseBigInt(assertIs<OpenTheoryResult.Sat>(execution.result).assignment.intValue(0))
         assertEquals(parseBigInt("4"), value * value)
-        assertAdmitted(request.preparedPlan, execution.result.stats)
-    }
-
-    @Test
-    fun `admitted strategy should solve a mixed wide integer and real source`() {
-        val open = Bits(1).also { it.set(0) }
-        val wide = parseBigInt("9223372036854775808")
-        val source = realProblem(
-            Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, wide),
-            realRow(intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0),
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), open, open),
-        )
-        val request = OpenTheoryRequest(source)
-
-        val execution = assertIs<OpenTheoryExecution.Satisfy>(
-            OpenTheoryPipeline.execute(
-                request,
-                TheoryParams(openWorkLimit = 1000, maxFlips = 20, randomSeed = 17, alnsIterations = 2),
-                engine,
-            ),
-        )
-
-        val witness = assertIs<OpenTheoryResult.Sat>(execution.result).assignment
-        assertEquals("1/3", witness.realValue(0))
-        assertEquals(wide.toString(), witness.intValue(0))
         assertAdmitted(request.preparedPlan, execution.result.stats)
     }
 

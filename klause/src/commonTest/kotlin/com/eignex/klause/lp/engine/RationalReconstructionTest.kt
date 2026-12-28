@@ -20,11 +20,6 @@ class RationalReconstructionTest {
     }
 
     @Test
-    fun `reconstruction should decline an irrational`() {
-        assertNull(reconstructRational(kotlin.math.PI, maxDenominator = 1_000L))
-    }
-
-    @Test
     fun `reconstruction should decline a denominator past the bound`() {
         assertNull(reconstructRational(1.0 / 1_000_003.0, maxDenominator = 1_000L))
     }

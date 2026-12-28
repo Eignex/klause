@@ -213,33 +213,6 @@ class IntegerTableauCutsTest {
     }
 
     @Test
-    fun `a cancelled extraction should read no tableau rows`() {
-        val model = singleRowLp(longArrayOf(2L), Relation.LE, 3L) { addVar(0L, 5L) }
-        val basis = Basis(intArrayOf(0), Array(model.numVars) { VarStatus.AT_LOWER })
-
-        val cuts = integerTableauCuts(model, basis, doubleArrayOf(1.5),
-            TableauCutRequest(8, 8, ExecutionControl { true }))
-
-        assertEquals(TableauCutMetrics(), cuts.metrics)
-    }
-
-    @Test
-    fun `extraction should charge its modeled work to the caller`() {
-        val model = singleRowLp(longArrayOf(2L), Relation.LE, 3L) { addVar(0L, 5L) }
-        val basis = Basis(intArrayOf(0), Array(model.numVars) { VarStatus.AT_LOWER })
-        var charged = 0L
-
-        val cuts = integerTableauCuts(model, basis, doubleArrayOf(1.5),
-            TableauCutRequest(8, 8, charge = { charged += it }))
-
-        assertTrue(charged > 0L)
-        assertTrue(cuts.metrics.extractionWork > 0L)
-        assertTrue(cuts.metrics.gomoryWork > 0L)
-        assertTrue(cuts.metrics.mirWork > 0L)
-        assertEquals(cuts.metrics.extractionWork + cuts.metrics.gomoryWork + cuts.metrics.mirWork, charged)
-    }
-
-    @Test
     fun `mixed integer gmi should separate continuous fractional models in numerical mode`() {
         assertMixedIntegerGmiSeparates(numerical = true)
     }

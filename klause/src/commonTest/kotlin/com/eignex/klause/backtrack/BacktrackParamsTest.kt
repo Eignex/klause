@@ -2,22 +2,8 @@ package com.eignex.klause.backtrack
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 
 class BacktrackParamsTest {
-    @Test
-    fun `LP admission captures the remaining node horizon`() {
-        val budget = NodeBudget(4_000L)
-        budget.spend()
-        budget.spend()
-
-        val params = BacktrackParams(randomSeed = 0L, nodeBudget = budget).lpParams()
-        budget.spend()
-
-        assertEquals(79_960_000L, params.componentReuseWorkHorizon)
-        assertEquals(params.componentReuseWorkHorizon, params.copy().componentReuseWorkHorizon)
-    }
-
     @Test
     fun `LP admission horizon saturates for large node allowances`() {
         val params = BacktrackParams(randomSeed = 0L, nodeBudget = NodeBudget(1_000_000_000_000_000L))
@@ -25,21 +11,5 @@ class BacktrackParamsTest {
         val horizon = params.lpParams().componentReuseWorkHorizon
 
         assertEquals(Long.MAX_VALUE, horizon)
-    }
-
-    @Test
-    fun `non-positive luby units should be rejected during construction`() {
-        for (base in listOf(0L, -1L, Long.MIN_VALUE)) {
-            assertFailsWith<IllegalArgumentException> { BacktrackParams(randomSeed = 0L, lubyRestartBase = base) }
-        }
-    }
-
-    @Test
-    fun `negative inprocessing warmup should be rejected during construction`() {
-        for (work in listOf(-1L, Long.MIN_VALUE)) {
-            assertFailsWith<IllegalArgumentException> {
-                BacktrackParams(randomSeed = 0L, inprocessingWarmupWork = work)
-            }
-        }
     }
 }

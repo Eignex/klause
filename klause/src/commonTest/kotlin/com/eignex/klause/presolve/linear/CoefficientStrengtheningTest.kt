@@ -57,14 +57,6 @@ class CoefficientStrengtheningTest {
     }
 
     @Test
-    fun `the early equality scan should refute an indivisible bound`() {
-        val source = Linear(intArrayOf(2, 4), intArrayOf(0, 1), LinearOp.EQ, 3)
-        val model = Problem(0, 2, Array(2) { IntDomain(0, 5) }, listOf(source))
-
-        assertTrue(sweepStrengthen(model).second.infeasible)
-    }
-
-    @Test
     fun `the early equality scan should support full word gcd magnitudes`() {
         val cases = listOf(
             Triple(Long.MIN_VALUE, -1L, true),

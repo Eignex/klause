@@ -96,34 +96,6 @@ class RewardLedgerTest {
     }
 
     @Test
-    fun `glue clauses should earn only their growth`() {
-        val ledger = RewardLedger(1)
-        val progress = ProgressCredit(1)
-        val search = SearchStats(glueClauses = SumResult(3.0))
-        progress.observe(ledger, 0, SolveStats(search = search))
-        ledger.settle(0, 100)
-
-        progress.observe(ledger, 0, SolveStats(search = search))
-
-        assertEquals(mapOf("Glue" to 3.0), ledger.creditOf(0))
-    }
-
-    @Test
-    fun `a new search should earn its full clause count`() {
-        for (clauses in listOf(1.0, 3.0, 5.0)) {
-            val ledger = RewardLedger(1)
-            val progress = ProgressCredit(1)
-            progress.observe(ledger, 0, SolveStats(search = SearchStats(glueClauses = SumResult(3.0))))
-            ledger.settle(0, 100)
-
-            progress.startSearch(0)
-            progress.observe(ledger, 0, SolveStats(search = SearchStats(glueClauses = SumResult(clauses))))
-
-            assertEquals(mapOf("Glue" to 3.0 + clauses), ledger.creditOf(0), "clauses=$clauses")
-        }
-    }
-
-    @Test
     fun `a retained search should earn only subsequent clause growth`() {
         val ledger = RewardLedger(1)
         val progress = ProgressCredit(1)

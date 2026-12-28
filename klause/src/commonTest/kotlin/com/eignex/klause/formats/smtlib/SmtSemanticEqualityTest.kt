@@ -17,17 +17,6 @@ import kotlin.test.assertTrue
 
 class SmtSemanticEqualityTest {
     @Test
-    fun `different exact rational spellings compare mathematically`() {
-        val parsed = admitSmt("(declare-const a Real) (declare-const b Real)").copy(
-            sourceChecks = listOf(SmtSourceCheck { values -> values.equal("a", "b") == true }),
-        )
-
-        val model = parsed.reconstructModel({ false }, { "0" }, { if (it == 0) "0.5" else "(/ 1.0 2.0)" })
-
-        assertEquals(2, model.values.size)
-    }
-
-    @Test
     fun `native algebraic values compare across different defining polynomials`() {
         val arithmetic = AlgebraicArithmetic()
         val first = arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()

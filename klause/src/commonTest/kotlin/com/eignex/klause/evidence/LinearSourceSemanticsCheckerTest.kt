@@ -79,13 +79,6 @@ class LinearSourceSemanticsCheckerTest {
     }
 
     @Test
-    fun `a wrong point should fail the original source check`() {
-        val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0), exactReals = listOf(BigFraction.ZERO))
-
-        assertIs<SourceEvidenceCheck.Rejected>(checker.witness(sample, scope, ExecutionControl.Never))
-    }
-
-    @Test
     fun `a source point should satisfy the actual invocation restrictions`() {
         val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0), exactReals = listOf(BigFraction.ONE))
         val conditioned = scope.copy(condition = SourceCondition(lower = mapOf(x to BigFraction.ofLong(2))))

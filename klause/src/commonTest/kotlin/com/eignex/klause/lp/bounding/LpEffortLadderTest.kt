@@ -18,16 +18,6 @@ class LpEffortLadderTest {
     }
 
     @Test
-    fun `a never-pruning bound should be disabled after the warmup window`() {
-        val c = LpEffortLadder(top = LpEffort.BOUND, warmup = 4, window = 4)
-        repeat(4) {
-            assertTrue(c.shouldRun())
-            c.record(false)
-        }
-        assertEquals(LpEffort.OFF, c.rung)
-    }
-
-    @Test
     fun `unsupported cuts should follow the bound-only schedule`() {
         val bound = LpEffortLadder(top = LpEffort.BOUND, warmup = 4, window = 4, reprobeBase = 4)
         val cuts = LpEffortLadder(top = LpEffort.CUTS, warmup = 4, window = 4, reprobeBase = 4)

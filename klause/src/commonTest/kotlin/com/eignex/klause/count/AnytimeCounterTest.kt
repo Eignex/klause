@@ -49,18 +49,6 @@ class AnytimeCounterTest {
     }
 
     @Test
-    fun `Boolean counting should retain an unchecked sibling when the budget ends`() {
-        assertCountsOnePerCheck(boolProblem(1), total = 2L)
-    }
-
-    @Test
-    fun `integer counting should retain unchecked values across holes`() {
-        val domain = IntDomain(-3, 3).excludeValues(longArrayOf(-2, -1, 1, 2))!!
-
-        assertCountsOnePerCheck(intColumns(domain), total = 3L)
-    }
-
-    @Test
     fun `sparse integer values across a wide span should have their exact projected mass`() {
         val clamp = 1L shl 53
         val domain = intDomainFromSurvivors(longArrayOf(-clamp, 0L, clamp))

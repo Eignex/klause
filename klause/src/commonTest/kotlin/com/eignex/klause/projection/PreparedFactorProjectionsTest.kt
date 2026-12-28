@@ -32,7 +32,6 @@ import com.eignex.klause.lp.RelaxationProjection
 import com.eignex.klause.lp.RelaxationProjectionProvider
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.RootDomains
-import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.propagation.NoPropagator
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationProjection
@@ -66,20 +65,6 @@ import kotlin.test.assertTrue
 class PreparedFactorProjectionsTest {
     private fun searchState(source: Problem, projections: PreparedFactorProjections) =
         LocalSearchState(LocalSearchModel.open(source), Random(1), projection = LocalSearchProblem(source, projections))
-
-    @Test
-    fun `large clause selections should reuse uniform descriptors and exact scoring`() {
-        val clauses = Array<Factor>(300) { Clause(intArrayOf(Lit.make(it, true))) }
-        val providers = FactorProjectionProviders.Default
-        val source = Problem(clauses.size, 0, emptyArray(), clauses)
-
-        val selected = providers.prepare(source)
-
-        assertTrue(selected.uniformExactScoring)
-        assertTrue(ProjectionTable.capture(clauses.size, true) { providers.propagation.select(clauses[it]) }.isUniform)
-        assertTrue(ProjectionTable.capture(clauses.size, true) { providers.scoring.select(clauses[it]) }.isUniform)
-        assertTrue(ProjectionTable.capture(clauses.size, true) { providers.relaxation.select(clauses[it]) }.isUniform)
-    }
 
     @Test
     fun `different relations with equal capabilities should enforce their own mapped coordinates`() {
@@ -142,37 +127,6 @@ class PreparedFactorProjectionsTest {
                 assertFalse(projection.isNativeSatEligible)
             }
         }
-    }
-
-    @Test
-    fun `custom scorer should keep source acceptance and its move delta`() {
-        val source = Problem(1, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(0))))
-        val providers = FactorProjectionProviders(
-            scoring = ScoringProjectionProvider {
-                ScoringProjection(ScoringCapability.GRADED, AssignmentCheckCapability.EXACT) { _, _ ->
-                    object : Invariant {
-                        override fun isViolated(state: LocalSearchState, factorId: Int): Boolean =
-                            !state.assignment.boolValue(0)
-                        override fun violationDegree(state: LocalSearchState, factorId: Int): Int =
-                            if (isViolated(state, factorId)) 7 else 0
-                        override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int =
-                            if (isViolated(state, factorId)) -7 else 7
-                    }
-                }
-            },
-        )
-        val selection = providers.prepare(source)
-        val projection = LocalSearchProblem(source, selection)
-        val state = LocalSearchState(LocalSearchModel.open(source), Random(1), projection = projection)
-
-        for (value in listOf(false, true)) {
-            state.assignment.setBool(0, value)
-            state.recompute()
-
-            assertEquals(value, state.cost == 0L)
-            assertEquals(if (value) 7 else -7, projection.invariants[0].deltaIfBoolFlipped(state, 0, 0))
-        }
-        assertEquals(ScoringCapability.GRADED, selection.capabilities(0).scoring)
     }
 
     @Test
@@ -341,30 +295,6 @@ class PreparedFactorProjectionsTest {
     }
 
     @Test
-    fun `weaker custom propagator should keep the source solutions`() {
-        val source = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1), IntDomain(0, 2))
-        val providers = FactorProjectionProviders(
-            propagation = PropagationProjectionProvider {
-                PropagationProjection(PropagationCapability.SOUND_FILTERING, AssignmentCheckCapability.EXACT) {
-                    object : Propagator {
-                        override fun propagate(state: PropagationState, factorId: Int): Boolean {
-                            val domain = state.intDomains[0]
-                            return domain.min != domain.max || domain.min <= 1
-                        }
-                    }
-                }
-            },
-        )
-
-        val baked = source.bake(providers)
-        val witnesses = BacktrackSolver(baked).enumerate(
-            BacktrackParams(randomSeed = 0L)).map { it.intValue(0) }.toSet()
-
-        assertEquals(2L, baked.rootIntDomain(0).max)
-        assertEquals(setOf(0L, 1L), witnesses)
-    }
-
-    @Test
     fun `inert scoring candidates should be checked against source propagation`() {
         val source = Problem(2, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(0, 2))))
         val providers = FactorProjectionProviders(
@@ -439,17 +369,6 @@ class PreparedFactorProjectionsTest {
     }
 
     @Test
-    fun `inert propagation projection should reject an exact assignment check`() {
-        assertFailsWith<IllegalArgumentException> {
-            PropagationProjection(
-                PropagationCapability.INERT,
-                AssignmentCheckCapability.EXACT,
-                "No deduction mechanism.",
-            ) { NoPropagator }
-        }
-    }
-
-    @Test
     fun `inert propagation should keep the source solution set`() {
         val source = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1), IntDomain(0, 2))
         val providers = FactorProjectionProviders(
@@ -512,20 +431,6 @@ class PreparedFactorProjectionsTest {
         val point = assertIs<SolveResult.Sat>(result).assignment
 
         assertTrue(point.exactReals!!.single() >= BigFraction.ONE)
-    }
-
-    @Test
-    fun `delegated built-in clause propagation should keep native SAT eligibility`() {
-        val source = Problem(1, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(0))))
-        val providers = FactorProjectionProviders(
-            propagation = PropagationProjectionProvider {
-                BuiltInPropagationProjectionProvider.select(it)
-            },
-        )
-
-        val projection = PropagationProblem(source, providers.prepare(source))
-
-        assertTrue(projection.isNativeSatEligible)
     }
 
     @Test

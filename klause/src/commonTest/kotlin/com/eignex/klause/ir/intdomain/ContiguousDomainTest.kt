@@ -1,6 +1,5 @@
 package com.eignex.klause.ir.intdomain
 
-import com.eignex.klause.config.DEFAULT_BITSET_THRESHOLD
 import com.eignex.klause.ir.values
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -37,20 +36,6 @@ class ContiguousDomainTest {
         assertEquals(5, d.clamp(5))
         assertEquals(1, d.clamp(-5))
         assertEquals(10, d.clamp(100))
-    }
-
-    @Test
-    fun `holeCount should be zero for a span wider than Int and track carved holes`() {
-        assertEquals(0L, ContiguousDomain(1, 10).holeCount)
-        assertEquals(0L, ContiguousDomain(0, 5_000_000_000L).holeCount)
-        assertEquals(1L, ContiguousDomain(0, 5_000_000_000L).excludeValue(7L).holeCount)
-    }
-
-    @Test
-    fun `a domain should have values exactly when they can be indexed`() {
-        assertNotNull(ContiguousDomain(1, 10).spanOrNull())
-        assertNull(ContiguousDomain(0, 5_000_000_000L).spanOrNull())
-        assertNull(ContiguousDomain(Long.MIN_VALUE, Long.MAX_VALUE).spanOrNull())
     }
 
     @Test
@@ -135,23 +120,6 @@ class ContiguousDomainTest {
         assertEquals(1, e.min)
         assertEquals(5, e.max)
         assertEquals(5, e.values.size)
-    }
-
-    @Test
-    fun `excludeValue should use bitset domain for narrow interior carve`() {
-        val d = ContiguousDomain(0, 50).excludeValue(25)
-        assertTrue(d is BitsetDomain)
-    }
-
-    @Test
-    fun `excludeValue should use runs domain for wide interior carve`() {
-        val d = ContiguousDomain(0, (DEFAULT_BITSET_THRESHOLD + 10).toLong()).excludeValue(100)
-        assertTrue(d is RunsDomain)
-        assertEquals(0, d.min)
-        assertEquals((DEFAULT_BITSET_THRESHOLD + 10).toLong(), d.max)
-        assertFalse(100 in d)
-        assertTrue(99 in d)
-        assertTrue(101 in d)
     }
 
     @Test

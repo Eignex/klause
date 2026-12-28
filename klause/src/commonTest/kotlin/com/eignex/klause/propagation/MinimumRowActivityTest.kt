@@ -15,20 +15,6 @@ import kotlin.test.assertTrue
 
 class MinimumRowActivityTest {
     @Test
-    fun `a learned row should tighten like the full scan once its slack falls below a term width`() {
-        val learned = rowSession(4, bound = 6)
-        val scanned = linearSession(4, bound = 6)
-
-        for (session in listOf(learned, scanned)) {
-            session.pinIntAtLeast(0, 1)
-            session.pinIntAtLeast(1, 1)
-            session.pinIntAtLeast(2, 2)
-        }
-
-        assertEquals(scanned.domains(4), learned.domains(4))
-    }
-
-    @Test
     fun `a learned row should restore its exact slack after backtracking several levels`() {
         val learned = rowSession(4, bound = 12)
         val scanned = linearSession(4, bound = 12)

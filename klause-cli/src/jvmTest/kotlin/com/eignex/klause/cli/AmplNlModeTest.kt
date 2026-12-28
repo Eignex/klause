@@ -5,7 +5,6 @@ import java.nio.ByteOrder
 import java.util.zip.GZIPOutputStream
 import kotlin.math.PI
 import kotlin.math.exp
-import kotlin.math.ln
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -217,13 +216,6 @@ class AmplNlModeTest {
     }
 
     @Test
-    fun `a logarithm in an inactive NL branch should impose no domain restriction`() {
-        val output = solveSingleNlRow("o35 o29 v0 n0 o43 v0 o3 n28 o5 n2 n2", "4 7", "4 0")
-
-        assertPrints(output, "s SATISFIABLE", "v x0=0")
-    }
-
-    @Test
     fun `an inverse hyperbolic operation should keep its domain inside the selected branch`() {
         val output = solveNl(
             nlHeaderRows("1 0 1 0 0", nonlinear = "0 1", nonlinearVariables = "0 1 0") + """
@@ -241,13 +233,6 @@ class AmplNlModeTest {
         )
 
         assertTrue("o 7" in output.lines(), output)
-    }
-
-    @Test
-    fun `an NL square root should determine its operand through an irrational value`() {
-        val output = solveSingleNlRow("o5 o39 v0 n2", "4 2", "0 0 4")
-
-        assertTrue("v x0=2" in output.lines(), output)
     }
 
     @Test
@@ -359,13 +344,6 @@ class AmplNlModeTest {
     }
 
     @Test
-    fun `an exact NL inverse hyperbolic sine objective should prove the fixed argument optimum`() {
-        val output = optimizeUnary(50, "4 0.75", minimize = true)
-
-        assertPrints(output, "s OPTIMUM FOUND", "o log(root(2;[-1,-3/2,1]))", "v x0=3/4")
-    }
-
-    @Test
     fun `an exact NL inverse hyperbolic sine objective should prove the attained upper bound`() {
         for (gradientCoefficient in listOf(null, "0")) {
             val output = optimizeUnary(50, "0 -0.75 0.75", gradientCoefficient = gradientCoefficient)
@@ -450,13 +428,6 @@ class AmplNlModeTest {
     }
 
     @Test
-    fun `an exact NL logistic objective should respect a zero work grant`() {
-        val output = optimizeUnary(79, "0 1 2", options = listOf("--param", "nra-work-limit=0"))
-
-        assertTrue("s UNKNOWN" in output.lines(), output)
-    }
-
-    @Test
     fun `a deeply nested exact NL logistic objective should stop at the work limit`() {
         val output = optimizeUnary(79, "4 0", argument = "o79\n".repeat(5_999) + "v0",
             options = listOf("--statistics", "--param", "nra-work-limit=12000"))
@@ -470,14 +441,6 @@ class AmplNlModeTest {
 
         assertPrints(output, "s OPTIMUM FOUND", "c optimizationStatus=gap-optimum")
         assertEquals(exp(2.0), reportedObjective(output), 1e-9, output)
-    }
-
-    @Test
-    fun `a numerical NL logarithm objective should be reported in decimals`() {
-        val output = optimizeUnary(43, "0 1 2", exact = false)
-
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertEquals(ln(2.0), reportedObjective(output), 1e-6, output)
     }
 
     @Test

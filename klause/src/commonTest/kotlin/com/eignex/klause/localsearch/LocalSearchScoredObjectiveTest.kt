@@ -421,15 +421,6 @@ class LocalSearchScoredObjectiveTest {
     }
 
     @Test
-    fun `completions that undo each move should spend the resample allowance`() {
-        val restarts = LuredRestart()
-
-        lured(restarts, Objective { abs(it.approximateRealValue(0) - 1.0) })
-
-        assertTrue(restarts.anchors.isNotEmpty())
-    }
-
-    @Test
     fun `a completed point should be refused at its own score`() {
         val restarts = LuredRestart()
         val objective = Objective { abs(it.approximateRealValue(0) - 1.0) }

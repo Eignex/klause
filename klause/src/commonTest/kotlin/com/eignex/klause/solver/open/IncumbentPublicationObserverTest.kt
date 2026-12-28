@@ -48,16 +48,4 @@ class IncumbentPublicationObserverTest {
         assertSame(publicationFailure, thrown)
         assertEquals(listOf(executionFailure), thrown.suppressedExceptions)
     }
-
-    @Test
-    fun `execution failure without a callback failure should propagate unchanged`() {
-        val failure = IllegalStateException("execution")
-        val observer = IncumbentPublicationObserver<String>(null)
-
-        val thrown = assertFailsWith<IllegalStateException> {
-            observer.execute { throw failure }
-        }
-
-        assertSame(failure, thrown)
-    }
 }

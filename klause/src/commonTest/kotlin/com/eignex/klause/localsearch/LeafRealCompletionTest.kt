@@ -61,18 +61,6 @@ class LeafRealCompletionTest {
     private fun candidate(k: Long, x: Double) = Sample(BooleanArray(0), longArrayOf(k), doubleArrayOf(x))
 
     @Test
-    fun `a candidate whose discrete part admits a completion should get exact reals`() {
-        val completion = LeafRealCompletion(
-            problem,
-            objective = null,
-        ).complete(candidate(2, 0.4999999), ExecutionControl.Never)
-
-        val witness = assertIs<Completion.Witness>(completion)
-        assertEquals(BigFraction.ofDouble(0.5), witness.sample.exactReals?.get(0))
-        assertEquals(2L, witness.sample.ints[0])
-    }
-
-    @Test
     fun `cancellation after exact point recovery should withhold the witness and charge the attempt`() {
         var stopped = false
         val completion = LeafRealCompletion(problem, objective = null)

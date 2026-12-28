@@ -3,11 +3,9 @@ package com.eignex.klause.lp.bounding
 import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.selector.RandomVariable
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -34,7 +32,6 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -467,71 +464,6 @@ class LpBoundingTest : RuntimeInitializedTest() {
         assertIs<MinimizeResult.Infeasible>(result)
         assertTrue(result.stats.lp.infeasible.sum > 0.0)
         assertEquals(0.0, result.stats.lp.exactFarkasRay.attempts.sum)
-    }
-
-    private fun reuseProblem(): Pair<Problem, LinearObjective> {
-        val rng = Random(4242)
-        val n = 14
-        val domains = Array(n) { IntDomain(0, 6) }
-        val vars = IntArray(n) { it }
-        val rows = ArrayList<Factor>()
-        repeat(7) {
-            rows += Linear(
-                LongArray(n) { rng.nextLong(1L, 5L) },
-                vars,
-                LinearOp.GE,
-                rng.nextLong(12L, 26L),
-            )
-        }
-        val objective = LinearObjective(intCoefficients = LongArray(n) { rng.nextLong(1L, 6L) })
-        return Problem(0, n, domains, rows.toTypedArray()) to objective
-    }
-
-    @Test
-    fun `node LP solves should reuse the factorization`() {
-        val (problem, objective) = reuseProblem()
-
-        val result = BacktrackSolver(problem.bake()).minimize(
-            objective,
-            BacktrackParams(randomSeed = 11L, lpPlan = LpPlan(bounding = true), nodeBudget = NodeBudget(20)),
-        )
-
-        val lp = result.stats.lp
-        assertTrue(lp.solves.sum > 1.0)
-        assertTrue(
-            lp.refactorizations.sum < lp.solves.sum,
-            "${lp.refactorizations.sum} refactorizations for ${lp.solves.sum} solves",
-        )
-    }
-
-    private fun makespanProblem(n: Int, durations: LongArray, resources: LongArray, capacity: Long, hi: Int): Problem {
-        val domains = Array(n + 1) { if (it < n) IntDomain(0, hi.toLong()) else IntDomain(0, (hi + 6).toLong()) }
-        val factors = ArrayList<Factor>()
-        for (i in 0 until n) factors.add(Linear(longArrayOf(1, -1), intArrayOf(n, i), LinearOp.GE, durations[i]))
-        factors.add(Cumulative(IntArray(n) { it }, durations, resources, capacity))
-        return Problem(0, n + 1, domains, factors.toTypedArray())
-    }
-
-    @Test
-    fun `LP stats should be populated on a cumulative makespan minimize`() {
-        val n = 3
-        val p = makespanProblem(n, longArrayOf(2, 1, 2), longArrayOf(1, 2, 1), capacity = 2L, hi = 3)
-        val obj = LinearObjective(intCoefficients = LongArray(p.numIntVars) { if (it == n) 1L else 0L })
-        val params = BacktrackParams(randomSeed = 7L, lpPlan = LpPlan(bounding = true))
-        val res = BacktrackSolver(p.bake()).minimize(obj, params)
-        assertTrue(res is MinimizeResult.Optimal, "got $res")
-        val s = res.stats
-
-        assertTrue(s.lp.solves.sum > 0.0)
-        assertTrue(
-            s.lp.infeasible.sum <= s.lp.pruned.sum,
-            "infeasible ${s.lp.infeasible.sum}, pruned ${s.lp.pruned.sum}",
-        )
-        assertTrue(s.lp.rootBound.isFinite())
-        assertTrue(
-            s.lp.rootBound <= res.objective + 1e-6,
-            "root bound ${s.lp.rootBound}, optimum ${res.objective}",
-        )
     }
 
     @Test

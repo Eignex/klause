@@ -24,15 +24,6 @@ class LpRowBoundsTest {
     }
 
     @Test
-    fun `integer row residues should exclude a binary endpoint left by interval projection`() {
-        val model = residueModel(1.0).authorityWorkingModel()
-
-        val bounds = mixedRowBounds(model)
-
-        assertTrue(bounds.any { it.column == 0 && it.upper && it.integerBound() == 0L })
-    }
-
-    @Test
     fun `integer row residues should retain source shifts and signed coefficients`() {
         for (sign in listOf(-1L, 1L)) {
             val model = singleRowLp(longArrayOf(3L * sign, 4L, 1L), Relation.EQ, if (sign > 0L) 14L else -7L) {

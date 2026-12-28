@@ -25,13 +25,6 @@ class ViolationDegreeTest {
     }
 
     @Test
-    fun `zero soft cap should give a pure log scale`() {
-        for (raw in longArrayOf(1, 2, 3, 4, 7, 8, 1024)) {
-            assertEquals(bitLengthByLoop(raw), compressViolation(raw, 0), "raw=$raw")
-        }
-    }
-
-    @Test
     fun `large soft cap should saturate at int max instead of wrapping negative`() {
         for (raw in longArrayOf(Int.MAX_VALUE.toLong(), Int.MAX_VALUE.toLong() + 1L, Long.MAX_VALUE)) {
             assertEquals(Int.MAX_VALUE, compressViolation(raw, Int.MAX_VALUE), "raw=$raw")

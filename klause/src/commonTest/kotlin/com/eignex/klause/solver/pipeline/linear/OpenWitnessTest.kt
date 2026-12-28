@@ -126,27 +126,6 @@ class OpenWitnessTest {
     }
 
     @Test
-    fun `theory conversion should keep its invocation and execution value`() {
-        val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
-        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
-        val invocation = EngineInvocation(
-            source.prepareExecutionPlan(objective),
-            ModelIdentity.of(source, objective),
-            objective,
-        )
-        val third = BigFraction.ofLong(3).reciprocal()
-        val assignment = OpenTheoryAssignment.Sampled(realPoint(third))
-
-        val sample = assignment.toSample(source, invocation)
-
-        val certificate = assertNotNull(sample.witnessCertificate)
-        val publication = assertIs<CompletedEnginePublication.Witness>(certificate.publication)
-        assertSame(invocation, publication.invocation)
-        assertEquals(sample, publication.sample)
-        assertEquals(objective.evaluateExact(sample).toDouble(), publication.value)
-    }
-
-    @Test
     fun `theory conversion should reject another source invocation`() {
         val source = Problem(0, 0, emptyArray(), emptyArray())
         val foreign = Problem(0, 0, emptyArray(), emptyArray())

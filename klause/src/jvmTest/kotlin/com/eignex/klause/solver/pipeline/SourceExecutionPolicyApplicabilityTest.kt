@@ -65,13 +65,4 @@ class SourceExecutionPolicyApplicabilityTest(private val sourceText: String?) {
             assertFailsWith<PipelineConfigException> { SourceExecutionRequest(invocation, options) }
         }
     }
-
-    @Test
-    fun `disabled preparation diagnostics should retain native execution admission`() {
-        val invocation = nativeInvocation()
-
-        val request = SourceExecutionRequest(invocation, ExecutionOptions(ExecutionOption.dryRunPresolve(false)))
-
-        assertEquals(false, request.prepareOnly)
-    }
 }

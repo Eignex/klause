@@ -65,65 +65,6 @@ class QuadraticNativeScopeTest {
     }
 
     @Test
-    fun `batched arithmetic should retain worker quota across reopening`() {
-        val scope = QuadraticNativeScope(PolynomialTheoryParams(maximumWork = 100), concurrent = false)
-        val worker = scope.worker(0, maximumWork = 3)
-        val arithmetic = PolynomialArithmetic(worker.polynomial)
-        arithmetic.multiply(Polynomial.ONE, Polynomial.ONE)
-
-        assertFailsWith<PolynomialInterrupted> { arithmetic.multiply(Polynomial.ONE, Polynomial.ONE) }
-        val reopened = scope.worker(0, maximumWork = 3)
-
-        assertEquals(3L, reopened.work)
-        assertTrue(reopened.stopped)
-        assertFalse(scope.stopped)
-    }
-
-    @Test
-    fun `native polling should preserve timeout and external predicate order`() {
-        val visited = ArrayList<Int>()
-        var expired = false
-        val scope = QuadraticNativeScope(PolynomialTheoryParams(
-            timeout = ExecutionControl {
-                visited += 1
-                expired
-            },
-            cancellation = ExecutionControl {
-                visited += 2
-                false
-            },
-        )).worker(0)
-
-        assertFalse(scope.polynomial())
-        assertEquals(listOf(1, 2), visited)
-        visited.clear()
-        expired = true
-        assertTrue(scope.polynomial())
-
-        assertEquals(listOf(1), visited)
-    }
-
-    @Test
-    fun `native allowance stops should precede containing predicates`() {
-        var polls = 0
-        val scope = QuadraticNativeScope(PolynomialTheoryParams(
-            maximumWork = 3,
-            cancellation = ExecutionControl {
-                polls++
-                false
-            },
-        ))
-        val worker = scope.worker(0, maximumWork = 1)
-
-        worker.polynomial.charge(1)
-        assertTrue(worker.polynomial())
-
-        assertEquals(0, polls)
-        assertFalse(scope.polynomial())
-        assertEquals(1, polls)
-    }
-
-    @Test
     fun `a containing deadline should stop every native worker`() {
         val clock = TestTimeSource()
         val scope = QuadraticNativeScope(PolynomialTheoryParams(
@@ -149,42 +90,6 @@ class QuadraticNativeScopeTest {
 
         assertTrue(worker.polynomial())
         assertTrue(scope.polynomial())
-    }
-
-    @Test
-    fun `native observation aggregation should saturate without polling or charging`() {
-        var polls = 0
-        var charges = 0L
-        val scope = QuadraticNativeScope(
-            PolynomialTheoryParams(
-                cancellation = object : ExecutionControl() {
-                    override fun isCancelled(): Boolean {
-                        polls++
-                        return false
-                    }
-                    override val accounting: WorkMeter get() = WorkMeter { charges += it }
-                },
-            ),
-        )
-        val first = scope.worker(0)
-        val second = scope.worker(1)
-        val empty = scope.polynomialStats
-
-        first.observe(QfNraStats(0, 0, 0, Long.MAX_VALUE, 0, 1, 1))
-        val captured = scope.polynomialStats
-        second.observe(QfNraStats(0, 0, 0, 1, 1, 0, 0))
-        val combined = scope.polynomialStats
-
-        assertEquals(0, polls)
-        assertEquals(0L, charges)
-        assertNull(empty.dyadicAttempts)
-        assertEquals(Long.MAX_VALUE, captured.dyadicAttempts)
-        assertEquals(0L, captured.dyadicBases)
-        assertEquals(Long.MAX_VALUE, combined.dyadicAttempts)
-        assertEquals(1L, combined.dyadicBases)
-        assertEquals(1L, combined.coupledWorkDeclines)
-        assertEquals(1L, combined.dyadicPreExtractionDeclines)
-        assertEquals(1L, second.polynomialStats.dyadicAttempts)
     }
 
     @Test

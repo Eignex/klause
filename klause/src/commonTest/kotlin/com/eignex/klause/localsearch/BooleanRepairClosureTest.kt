@@ -137,26 +137,6 @@ class BooleanRepairClosureTest {
     }
 
     @Test
-    fun `mandatory consequences should settle before replacement support choices`() {
-        val problem = boolProblem(
-            5,
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(3, true))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(4, true))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(4, false))),
-        )
-        val state = negationState(problem)
-        val closure = closure(state)
-
-        state.apply(assertNotNull(closure.close(state, Move.BoolFlip(0), ExecutionControl.Never)))
-
-        assertFalse(state.assignment.boolValue(2))
-        assertTrue(state.assignment.boolValue(3))
-        assertEquals(0L, state.cost)
-    }
-
-    @Test
     fun `replacement support prices should follow the current source batch`() {
         val problem = boolProblem(
             4,

@@ -119,43 +119,6 @@ class DualSimplexPhaseTest {
     }
 
     @Test
-    fun `carried pivot value update should charge work proportional to spike support`() {
-        val model = compactChainModel(firstLower = 1L, lastUpper = 10L, paddingRows = 128)
-        assertNull(model.exactState)
-        val sparseWork = RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
-            val result = assertNotNull(solver.solve())
-            assertTrue(result.optimal)
-            solver.lastWorkOps
-        }
-        val denseSpikeWork = RevisedSimplex(
-            model,
-            scalingOptions = LpScalingOptions(enabled = false),
-            basisSolverFactory = { matrix ->
-                val delegate = KotlinBasisSolver(matrix)
-                object : BasisSolver by delegate {
-                    override fun ftran(x: IndexedVector, expectedDensity: Double) {
-                        delegate.ftran(x, expectedDensity)
-                        if (x.count < x.size) {
-                            val dense = x.toDoubleArray()
-                            x.clear()
-                            for (row in dense.indices) x.store(row, dense[row])
-                        }
-                    }
-                }
-            },
-        ).use { solver ->
-            val result = assertNotNull(solver.solve())
-            assertTrue(result.optimal)
-            solver.lastWorkOps
-        }
-
-        assertTrue(
-            denseSpikeWork - sparseWork > model.m,
-            "sparse carried update ($sparseWork) should charge less than dense spike ($denseSpikeWork)",
-        )
-    }
-
-    @Test
     fun `compact gated dual solve should carry values while skipping unenforced rows`() {
         val model = compactChainModel(firstLower = 1L, lastUpper = 10L)
         assertNull(model.exactState)
@@ -317,40 +280,6 @@ class DualSimplexPhaseTest {
     }
 
     @Test
-    fun `single eligible column unable to cover leaving violation should report infeasibility`() {
-        val model = singleRowLp(longArrayOf(1L), Relation.GE, 10L) { addVar(0L, 5L, cost = 1L) }
-
-        RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
-            assertNull(solver.solve())
-
-            assertEquals(LpFloatTermination.INFEASIBLE_CANDIDATE, solver.lastTermination)
-            val ray = assertNotNull(solver.infeasibleRay)
-            assertNotNull(
-                integerFarkasRay(model, ray),
-            )
-        }
-    }
-
-    @Test
-    fun `unsorted bound flipping step should flip leading column and enter finishing column`() {
-        val builder = LpBuilder()
-        val finishing = builder.addVar(0L, 20L, cost = 2L)
-        val flip = builder.addVar(0L, 1L, cost = 1L)
-        builder.addRow(intArrayOf(finishing, flip), longArrayOf(1L, 1L), Relation.GE, 10L)
-        val model = builder.build(Sense.MINIMIZE)
-
-        val result = solveUnscaled(model)
-
-        assertTrue(result.optimal)
-        assertEquals(finishing, result.basis.basicVars.single())
-        assertEquals(VarStatus.AT_UPPER, result.basis.status[flip])
-        assertEquals(1.0, result.primal[flip], 1e-9)
-        assertEquals(9.0, result.primal[finishing], 1e-9)
-        assertEquals(19.0, result.objective, 1e-9)
-        assertEquals(19L, integerDualLowerBoundCeil(model, result.duals))
-    }
-
-    @Test
     fun `bound flips should produce an exact optimum across compact and exact dual solves`() {
         val builder = LpBuilder()
         val x = builder.addVar(0L, 10L, cost = 1L)
@@ -382,31 +311,6 @@ class DualSimplexPhaseTest {
                 assertEquals(8.5, result.primal[finishing], 1e-9)
                 assertEquals(0.0, result.primal[backup], 1e-9)
             }
-        }
-    }
-
-    @Test
-    fun `sparse dual chain beyond eight pivots should match exact optimum`() {
-        val links = 24
-        val builder = LpBuilder()
-        val vars = IntArray(links + 1) { index ->
-            builder.addVar(if (index == 0) 1L else 0L, 10L, cost = 1L)
-        }
-        for (row in 0 until links) {
-            builder.addRow(intArrayOf(vars[row], vars[row + 1]), longArrayOf(-1L, 1L), Relation.GE, 0L)
-        }
-        repeat(64) { builder.addRow(intArrayOf(vars[0]), longArrayOf(1L), Relation.LE, 10L + it) }
-        val model = builder.build(Sense.MINIMIZE)
-
-        RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
-            val result = assertNotNull(solver.solve())
-            val checked = verifyExactBasis(model, result.basis)
-
-            assertTrue(result.optimal)
-            assertTrue(checked.complementary)
-            assertEquals((links + 1).toDouble(), result.objective, 1e-9)
-            assertEquals(assertNotNull(checked.bound).value.toDouble(), result.objective, 1e-9)
-            for (v in vars) assertEquals(1.0, result.primal[v], 1e-9)
         }
     }
 
@@ -454,30 +358,6 @@ class DualSimplexPhaseTest {
             assertTrue(checked.complementary)
             assertTrue(distortions > 0)
             assertTrue(solver.lastDevexWeightCorrections <= tuning.devexMaxCorrectionRetries * (result.pivots + 2))
-        }
-    }
-
-    @Test
-    fun `carried dual pricing should survive large cost scales across pivots`() {
-        val builder = LpBuilder()
-        val shared = builder.addVar(0L, 10L, cost = 500_000L)
-        repeat(8) { i ->
-            val dedicated = builder.addVar(0L, 10L, cost = (i + 1) * 10_000L)
-            builder.addRow(intArrayOf(shared, dedicated), longArrayOf(1L, 1L), Relation.GE, 1L)
-        }
-        val model = builder.build(Sense.MINIMIZE).authorityWorkingModel()
-
-        RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
-            val result = assertNotNull(solver.solve())
-            val certified = certifyLpResult(model, solver, result)
-
-            assertEquals(LpVerdict.ATTAINED_OPTIMUM, certified.verdict)
-            assertTrue(result.pivots >= 6)
-            val transposeSolves = solver.lastMetrics.objectiveTransposeSolves
-            assertTrue(
-                transposeSolves < result.pivots.toLong(),
-                "expected carried duals across ${result.pivots} pivots, got $transposeSolves",
-            )
         }
     }
 

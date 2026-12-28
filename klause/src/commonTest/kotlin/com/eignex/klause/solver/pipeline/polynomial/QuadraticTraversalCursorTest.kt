@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.intColumns
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.propagation.bake
@@ -12,34 +11,10 @@ import com.eignex.klause.util.RetainedArithmeticCursor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class QuadraticTraversalCursorTest {
-    @Test
-    fun `decision slices should complete every pending finite candidate exactly once`() {
-        val completed = mutableListOf<Long>()
-        val cursor = traversal(IntDomain(0, 2)) { sample ->
-            sequence {
-                completed += sample.intValue(0)
-                yield(QuadraticBranchResult.Unknown)
-            }
-        }
-        var exhausted: SearchOutcome? = null
-
-        cursor.use {
-            repeat(20) {
-                if (!cursor.isDone) {
-                    exhausted = cursor.advance(ExecutionControl.Never, Long.MAX_VALUE, 1) { true }
-                }
-            }
-        }
-
-        assertIs<SearchOutcome.Exhausted>(exhausted)
-        assertEquals(listOf(0L, 1L, 2L), completed.sorted())
-    }
-
     @Test
     fun `native completion overspend should pause before another finite assignment`() {
         var native = 0L

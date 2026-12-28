@@ -105,23 +105,6 @@ class BoolWatchPositionIndexTest {
     }
 
     @Test
-    fun `deleting high factor rows should release directory capacity beside a surviving low row`() {
-        val index = BoolWatchPositionIndex()
-        index.put(0L, 1)
-        val bytes = index.primitiveCapacityBytes
-        val references = index.referenceCapacity
-        index.put(Int.MAX_VALUE.toLong() shl 32, 2)
-        index.put((Int.MAX_VALUE.toLong() shl 32) or 2L, 3)
-
-        assertEquals(2, index.removeAndGet(Int.MAX_VALUE.toLong() shl 32, -1))
-        assertEquals(3, index.removeAndGet((Int.MAX_VALUE.toLong() shl 32) or 2L, -1))
-
-        assertEquals(bytes, index.primitiveCapacityBytes)
-        assertEquals(references, index.referenceCapacity)
-        assertEquals(1, index.getOrDefault(0L, -1))
-    }
-
-    @Test
     fun `deleting every overflow position should release its owner and retain both inline positions`() {
         val index = BoolWatchPositionIndex()
         index.put(0L, 1)

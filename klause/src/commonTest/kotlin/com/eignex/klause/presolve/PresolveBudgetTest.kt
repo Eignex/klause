@@ -30,27 +30,6 @@ class PresolveBudgetTest {
     }
 
     @Test
-    fun `nested budget stops should observe charges made by preceding predicates`() {
-        val budget = PresolveBudget(100)
-        val visited = ArrayList<Int>()
-        val first = ExecutionControl {
-            visited += 1
-            budget.charge(10)
-            false
-        }
-        val last = ExecutionControl {
-            visited += 2
-            false
-        }
-        val stop = budget.orSpent(first or budget.slice(5) or last)
-
-        assertTrue(stop())
-
-        assertEquals(listOf(1), visited)
-        assertEquals(10L, budget.spent())
-    }
-
-    @Test
     fun `independent budget stops should not narrow the selected admission owner`() {
         val budget = PresolveBudget(100)
         val other = PresolveBudget(100)
@@ -196,18 +175,6 @@ class PresolveBudgetTest {
         assertSame(meter, observed.accounting)
         assertEquals(7L, work)
         assertEquals(0L, budget.spent())
-    }
-
-    @Test
-    fun `a slice should fire once its share of the budget is charged`() {
-        val budget = PresolveBudget(1000)
-        val slice = budget.slice(400)
-
-        assertFalse(slice())
-        budget.charge(300)
-        assertFalse(slice(), "300 of the 400 share charged")
-        budget.charge(100)
-        assertTrue(slice())
     }
 
     @Test

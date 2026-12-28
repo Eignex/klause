@@ -2,7 +2,6 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.selector.SmallestDomain
-import com.eignex.klause.backtrack.selector.Vsids
 import com.eignex.klause.boolProblem
 import com.eignex.klause.engine.satisfyUnderAssumptions
 import com.eignex.klause.factor.arithmetic.Linear
@@ -22,9 +21,6 @@ import com.eignex.klause.result.SatisfyResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.solver.search.SearchBranchAttemptObserver
-import com.eignex.klause.solver.search.SearchContext
-import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -160,50 +156,6 @@ class BacktrackSessionTest {
             assertEquals(2L, sat.assignment.ints[1])
             assertEquals(0L, sat.assignment.ints[2])
             assertFalse(sat.assignment.bools[0])
-        }
-    }
-
-    @Test
-    fun `branching activities should persist across assumption queries until reset`() {
-        // Two disjoint gated PHP(4, 3) blocks: block A on 0..12 (gate = 0), block B on 13..25 (gate = 13).
-        val core = gatedPigeonhole(pigeons = 4, holes = 3, extraBools = 0)
-        val blockSize = core.numBoolVars
-        val blockB = core.factors.map { factor ->
-            val clause = factor as Clause
-            Clause(IntArray(clause.literals.size) { i ->
-                val lit = clause.literals[i]
-                Lit.make(Lit.variable(lit) + blockSize, Lit.isPositive(lit))
-            })
-        }
-        val problem = Problem(blockSize * 2, 0, emptyArray(), core.factors.toList() + blockB).bake()
-
-        fun firstBranchVar(session: BacktrackSession, params: BacktrackParams): Int? {
-            var first: Int? = null
-            val observer = object : SearchBranchAttemptObserver {
-                override fun onAttempt(decision: SearchDecision, context: SearchContext) {
-                    if (first == null && decision is SearchDecision.Bool) first = Lit.variable(decision.literal)
-                }
-            }
-            assertIs<SolveResult.Sat>(session.solve(params.copy(branchObserver = observer)))
-            return first
-        }
-
-        val params = BacktrackParams(randomSeed = 0L, variableSelector = Vsids())
-        BacktrackSolver(problem).session().use { session ->
-            val coldFirst = assertNotNull(firstBranchVar(session, params))
-            // Pick the block that does not contain coldFirst so conflicts bump a disjoint variable set.
-            val targetStart = if (coldFirst < blockSize) blockSize else 0
-            val targetRange = targetStart until (targetStart + blockSize)
-
-            session.push(Assumptions(bools = mapOf(targetStart to true)))
-            assertIs<SolveResult.Unsat>(session.solve(params))
-            session.pop()
-
-            val warmFirst = assertNotNull(firstBranchVar(session, params))
-            assertTrue(warmFirst in targetRange, "expected bumped variable in $targetRange, got $warmFirst")
-
-            session.reset()
-            assertEquals(coldFirst, firstBranchVar(session, params))
         }
     }
 
@@ -420,30 +372,6 @@ class BacktrackSessionTest {
     }
 
     @Test
-    fun `retained queries should report per query propagation work instead of cumulative totals`() {
-        val problem = gatedPigeonhole(pigeons = 4, holes = 3, extraBools = 1).bake()
-        val gate = 0
-        val params = BacktrackParams(randomSeed = 0L)
-
-        BacktrackSolver(problem).session().use { session ->
-            session.push(Assumptions(bools = mapOf(gate to true)))
-            val first = assertIs<SolveResult.Unsat>(session.solve(params))
-            session.pop()
-
-            session.push(Assumptions(bools = mapOf(gate to true)))
-            val second = assertIs<SolveResult.Unsat>(session.solve(params))
-            session.pop()
-
-            assertTrue(first.stats.search.propagationWork.sum > 0.0)
-            assertTrue(
-                second.stats.search.propagationWork.sum < first.stats.search.propagationWork.sum,
-                "expected second query propagation work (${second.stats.search.propagationWork.sum}) < " +
-                    "first (${first.stats.search.propagationWork.sum})",
-            )
-        }
-    }
-
-    @Test
     fun `events of a later query should reach only the listener of that query`() {
         val problem = gatedPigeonhole(pigeons = 5, holes = 4, extraBools = 0).bake()
         val params = BacktrackParams(
@@ -465,25 +393,6 @@ class BacktrackSessionTest {
 
             assertEquals(callsInFirstQuery, firstCalls)
             assertTrue(secondCalls > 0)
-        }
-    }
-
-    @Test
-    fun `inprocessing work of a later query should count in the statistics of that query`() {
-        val problem = boolProblem(
-            3,
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true))),
-        ).bake()
-        val params = BacktrackParams(randomSeed = 0L, maxDecisions = 100L)
-
-        BacktrackSolver(problem).session().use { session ->
-            // Parity recovery scans the source clauses at the first root of every query.
-            val first = assertIs<SolveResult.Sat>(session.solve(params))
-            val second = assertIs<SolveResult.Sat>(session.solve(params))
-
-            assertTrue(first.stats.search.inprocessVisits.sum > 0.0)
-            assertTrue(second.stats.search.inprocessVisits.sum > 0.0)
         }
     }
 

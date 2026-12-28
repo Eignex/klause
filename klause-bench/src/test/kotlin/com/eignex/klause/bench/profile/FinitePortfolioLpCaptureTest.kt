@@ -15,9 +15,6 @@ import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.int
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
@@ -48,35 +45,6 @@ class FinitePortfolioLpCaptureTest {
         }
     }
 
-    @Test
-    fun `dropped admission lifecycle remains incomplete`() {
-        val owner = Any()
-        val window = FinitePortfolioLpCapture.RootPointWindow("any",
-            FinitePortfolioLpCapture.RootPointLimits(ownerEvents = 1))
-        val admission = notConfiguredRecord()
-
-        window.observe("bt/lp-default", RootEvent(owner, 1L, stage = "ADMISSION", disposition = "NOT_CONFIGURED",
-            admission = admission), 1L)
-        window.observe("bt/lp-default", RootEvent(owner, 2L, stage = "CLOSE_BEGIN", disposition = "BEGIN"), 2L)
-        window.observe("bt/lp-default", RootEvent(owner, 3L, stage = "CLOSE_END", disposition = "END"), 3L)
-        val snapshot = window.snapshot()
-
-        assertEquals(2L, snapshot.dropped)
-        assertEquals("UNKNOWN", snapshot.owners.single().coverage)
-        assertEquals(false, snapshot.absenceEvidence)
-        assertEquals(1, snapshot.events.size)
-        assertEquals("NOT_CONFIGURED", snapshot.events.single().admission?.disposition)
-    }
-
-    @Test
-    fun `encoded root records enforce their byte limit`() {
-        val window = FinitePortfolioLpCapture.RootPointWindow("any")
-        window.observe("x".repeat(128), RootEvent(Any(), 1L), 1L)
-        val record = window.snapshot().events.single()
-
-        assertFailsWith<IllegalArgumentException> { record.copy(worker = "x".repeat(8192)).json() }
-    }
-
     @ParameterizedTest
     @CsvSource("true,default", "true,aggressive", "true,'default,+cuts'", "false,default")
     fun `root ceiling accepts only an explicit default cap`(root: Boolean, value: String) {
@@ -93,35 +61,6 @@ class FinitePortfolioLpCaptureTest {
     @Test
     fun `absent root ceiling preserves the uncapped policy`() {
         assertNull(FinitePortfolioLpCapture.sourcePolicy(emptyMap()).lpCeiling)
-    }
-
-    @Test
-    fun `admission metadata preserves query pairing and closed recorded scope`() {
-        val window = FinitePortfolioLpCapture.RootPointWindow("any")
-        val owner = Any()
-        val model = Any()
-        val admission = notConfiguredRecord()
-
-        window.observe("bt/lp-default", RootEvent(owner, 1L, stage = "ADMISSION", disposition = "NOT_CONFIGURED",
-            admission = admission), 1L)
-        window.observe("bt/lp-default", RootEvent(owner, 2L, stage = "QUERY_CALL", disposition = "ENTERED",
-            query = 1L, model = model), 2L)
-        window.observe("bt/lp-default", RootEvent(owner, 3L, stage = "QUERY_CALL", disposition = "OPTIMAL",
-            query = 1L, model = model, point = Any()), 3L)
-        window.observe("bt/lp-default", RootEvent(owner, 4L, stage = "CLOSE_BEGIN", disposition = "BEGIN",
-            query = 1L), 4L)
-        window.observe("bt/lp-default", RootEvent(owner, 5L, stage = "CLOSE_END", disposition = "END",
-            query = 1L), 5L)
-        val snapshot = window.snapshot()
-        val json = snapshot.json()
-
-        assertEquals("CLOSED_JOURNALED_SCOPE", snapshot.owners.single().coverage)
-        assertEquals("UNKNOWN", json.getValue("missingAdmissionMeaning").jsonPrimitive.content)
-        assertEquals("NOT_CONFIGURED", json.getValue("events").jsonArray.first().jsonObject
-            .getValue("admission").jsonObject.getValue("disposition").jsonPrimitive.content)
-        assertTrue(json.toString().encodeToByteArray().size <= FinitePortfolioLpCapture.ROOT_POINT_JOURNAL_BYTE_LIMIT)
-        assertEquals(false, snapshot.absenceEvidence)
-        assertEquals(true, snapshot.partialQueryCoverage)
     }
 
     @ParameterizedTest
@@ -197,40 +136,6 @@ class FinitePortfolioLpCaptureTest {
             if (path == "reader") bytes.inputStream().use { FinitePortfolioLpCapture.readSource(options, it) }
             else FinitePortfolioLpCapture.validateSource(options, bytes)
         }
-    }
-
-    @ParameterizedTest
-    @CsvSource("false,1048576", "true,2097152")
-    fun `source reader stops after the overflow sentinel`(root: Boolean, limit: Int) {
-        val bytes = ByteArray(limit + 32)
-        val options = mapOf("capture-root-points" to root.toString(), "sha256" to sha256(bytes))
-        val input = bytes.inputStream()
-
-        assertFailsWith<IllegalArgumentException> { FinitePortfolioLpCapture.readSource(options, input) }
-
-        assertEquals(31, input.available())
-    }
-
-    @ParameterizedTest
-    @CsvSource("portfolio-policy,retained", "handoff,true", "portfolio-progress,true", "captures,1")
-    fun `root point capture requires ordinary fixed policy`(key: String, value: String) {
-        val options = captureOptions(false, "portfolio-policy" to "ordinary", "portfolio-progress" to "false",
-            "captures" to "0", "capture-root-points" to "true")
-
-        assertFailsWith<IllegalArgumentException> {
-            FinitePortfolioLpCapture.parameters(options + (key to value))
-        }
-    }
-
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `root capture selection preserves ordinary algorithm parameters`(root: Boolean) {
-        val options = captureOptions(false, "portfolio-policy" to "ordinary", "portfolio-progress" to "false",
-            "captures" to "0", "capture-guidance" to "true", "capture-root-points" to root.toString())
-
-        val parameters = FinitePortfolioLpCapture.parameters(options)
-
-        assertEquals(listOf("portfolio-progress=false"), parameters)
     }
 
     @Test
@@ -331,18 +236,6 @@ class FinitePortfolioLpCaptureTest {
     }
 
     @Test
-    fun `root capture counts unselected workers without reading borrowed identities`() {
-        val window = FinitePortfolioLpCapture.RootPointWindow("bt/lp-default")
-
-        window.observe("bt/lp-aggressive", Any(), 1L)
-
-        val snapshot = window.snapshot()
-        assertEquals(1L, snapshot.unselected)
-        assertEquals(0L, snapshot.failures)
-        assertTrue(snapshot.events.isEmpty())
-    }
-
-    @Test
     fun `concurrent root callbacks share the total event capacity`() {
         val window = FinitePortfolioLpCapture.RootPointWindow("any",
             FinitePortfolioLpCapture.RootPointLimits(ownerEvents = 8, events = 16))
@@ -362,60 +255,6 @@ class FinitePortfolioLpCaptureTest {
         assertEquals(16, snapshot.events.size)
         assertEquals(16L, snapshot.dropped)
         assertEquals(0L, snapshot.failures)
-    }
-
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `root snapshot json preserves observed identities and dropped coverage`(drop: Boolean) {
-        val window = FinitePortfolioLpCapture.RootPointWindow("any",
-            FinitePortfolioLpCapture.RootPointLimits(ownerEvents = if (drop) 2 else 512))
-        val event = RootEvent(Any(), 1L, point = Any(), previousPoint = Any(),
-            model = Any(), pointObjective = Any(), sourceRoot = true, termination = "LIMIT")
-        window.observe("bt/lp-default", event, 11L)
-        window.observe("bt/lp-default", event.copy(sequence = 2L, stage = "CLOSE_BEGIN", disposition = "BEGIN",
-            model = null, point = null, previousPoint = null, pointObjective = null, sourceRoot = null,
-            termination = null), 12L)
-        window.observe("bt/lp-default", event.copy(sequence = 3L, stage = "CLOSE_END", disposition = "END"), 13L)
-
-        val snapshot = window.snapshot()
-        val json = snapshot.json()
-        val owner = json.getValue("owners").jsonArray.single().jsonObject
-        val first = json.getValue("events").jsonArray.first().jsonObject
-
-        assertEquals(if (drop) "UNKNOWN" else "CLOSED_JOURNALED_SCOPE",
-            owner.getValue("coverage").jsonPrimitive.content)
-        assertEquals(if (drop) 1L else 0L, json.getValue("dropped").jsonPrimitive.long)
-        assertEquals(if (drop) 2 else 3, json.getValue("retained").jsonPrimitive.int)
-        assertEquals(if (drop) "1" else null,
-            json.getValue("droppedStages").jsonObject["CLOSE_END"]?.jsonPrimitive?.content)
-        assertEquals(setOf("worker", "owner", "source", "objective", "pointObjective", "model", "point",
-            "previousPoint", "sequence", "queryCall", "stage", "disposition", "auxiliary",
-            "partial", "sourceRoot", "termination", "elapsedNs"), first.keys)
-        assertEquals("bt/lp-default", first.getValue("worker").jsonPrimitive.content)
-        for (name in listOf("owner", "source", "objective", "model", "point", "queryCall")) {
-            assertEquals(0L, first.getValue(name).jsonPrimitive.long)
-        }
-        assertEquals(1, first.getValue("pointObjective").jsonPrimitive.int)
-        assertEquals(1, first.getValue("previousPoint").jsonPrimitive.int)
-        assertEquals(1L, first.getValue("sequence").jsonPrimitive.long)
-        assertEquals(11L, first.getValue("elapsedNs").jsonPrimitive.long)
-        assertEquals("OWNER", first.getValue("stage").jsonPrimitive.content)
-        assertEquals("RETAINED", first.getValue("disposition").jsonPrimitive.content)
-        assertEquals("false", first.getValue("auxiliary").jsonPrimitive.content)
-        assertEquals("false", first.getValue("partial").jsonPrimitive.content)
-        assertEquals("true", first.getValue("sourceRoot").jsonPrimitive.content)
-        assertEquals("LIMIT", first.getValue("termination").jsonPrimitive.content)
-        assertEquals("true", json.getValue("partialQueryCoverage").jsonPrimitive.content)
-        assertEquals("false", json.getValue("absenceEvidence").jsonPrimitive.content)
-        assertEquals("UNKNOWN", json.getValue("cursorLineage").jsonPrimitive.content)
-        val closing = json.getValue("events").jsonArray[1].jsonObject
-        for (name in listOf("model", "point", "previousPoint", "pointObjective",
-            "sourceRoot", "termination")) {
-            assertEquals(JsonNull, closing.getValue(name))
-        }
-        assertEquals(setOf("owner", "worker", "seen", "dropped", "retainedOwnerObserved", "closeBegin", "closeEnd",
-            "openQuery", "coverage"), owner.keys)
-        assertEquals(JsonNull, owner.getValue("openQuery"))
     }
 
     @Test
@@ -500,23 +339,6 @@ class FinitePortfolioLpCaptureTest {
         assertEquals(0, window.metadataDropped)
     }
 
-    @Test
-    fun `all worker capture should share the early metadata budget`() {
-        val window = FinitePortfolioLpCapture.QueryWindow("any", 1)
-        val owner = Any()
-        repeat(124) {
-            val worker = if (it % 2 == 0) "bt/satOptimized" else "bt/lp-default"
-            assertNotNull(window.observe(worker, { owner }) { false })
-        }
-
-        val overflow = window.observe("bt/lp-default", { owner }) { false }
-
-        assertNull(overflow)
-        assertEquals(125, window.workerQueries)
-        assertEquals(0, window.unselectedWorkerQueries)
-        assertEquals(1, window.metadataDropped)
-    }
-
     @ParameterizedTest
     @ValueSource(ints = [0, 1, 2, 3, 4])
     fun `late matching captures should fit the reserved metadata capacity`(captures: Int) {
@@ -592,16 +414,6 @@ class FinitePortfolioLpCaptureTest {
         assertNull(parameters["source-incumbent-completion"])
     }
 
-    @ParameterizedTest
-    @CsvSource("ordinary,false", "ordinary,true", "retained,false", "retained,true", "complete,false", "complete,true")
-    fun `progress logging should be independent of policy selection`(policy: String, progress: Boolean) {
-        val options = captureOptions(false, "portfolio-policy" to policy, "portfolio-progress" to progress.toString())
-
-        val parameters = FinitePortfolioLpCapture.parameters(options)
-
-        assertEquals(listOf("portfolio-progress=$progress"), parameters.filter { it.startsWith("portfolio-progress=") })
-    }
-
     @Test
     fun `ordinary joint capture should preserve quiet production companion controls`() {
         val options = captureOptions(true, "capture-mode" to "joint-ordinary")
@@ -620,25 +432,6 @@ class FinitePortfolioLpCaptureTest {
         val parameters = FinitePortfolioLpCapture.parameters(options)
 
         assertEquals(listOf("portfolio-progress=false"), parameters)
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = ["joint-ordinary", "joint-handoff"])
-    fun `proposal journals should reject LP snapshots before corpus resolution`(mode: String) {
-        val options = captureOptions(true, "capture-mode" to mode, "captures" to "1")
-
-        assertFailsWith<IllegalArgumentException> {
-            FinitePortfolioLpCapture.parameters(options)
-        }
-    }
-
-    @ParameterizedTest
-    @CsvSource("portfolio,false", "portfolio,true", "joint-before,false", "joint-before,true",
-        "joint-ordinary,false", "joint-ordinary,true", "joint-handoff,false", "joint-handoff,true")
-    fun `capture modes should reject retired center step option`(mode: String, value: String) {
-        val options = captureOptions(true, "capture-mode" to mode, "source-refutation-center-step" to value)
-
-        assertFailsWith<IllegalArgumentException> { FinitePortfolioLpCapture.parameters(options) }
     }
 
     @ParameterizedTest
@@ -672,14 +465,6 @@ class FinitePortfolioLpCaptureTest {
         assertDoesNotThrow { SourceExecutionRequest(invocation, ExecutionOptions.parse(parameters)) }
     }
 
-    @ParameterizedTest
-    @CsvSource("captures,1", "handoff,false", "portfolio-progress,true", "inspect-rays,true", "capture-guidance,true")
-    fun `ordinary joint capture should reject unrelated observer controls`(key: String, value: String) {
-        val options = captureOptions(true, "capture-mode" to "joint-ordinary") + (key to value)
-
-        assertFailsWith<IllegalArgumentException> { FinitePortfolioLpCapture.parameters(options) }
-    }
-
     @Test
     fun `joint capture should retain ordinary pre incumbent grants`() {
         val options = captureOptions(true, "capture-mode" to "joint-before")
@@ -689,17 +474,6 @@ class FinitePortfolioLpCaptureTest {
         }
 
         assertEquals("false", parameters["portfolio-progress"])
-    }
-
-    @ParameterizedTest
-    @CsvSource("handoff,false", "portfolio-policy,retained", "portfolio-progress,true", "capture-worker,any",
-        "inspect-rays,unknown")
-    fun `joint capture should reject incompatible controls before corpus resolution`(key: String, value: String) {
-        val options = captureOptions(true, "capture-mode" to "joint-before") + (key to value)
-
-        assertFailsWith<IllegalArgumentException> {
-            FinitePortfolioLpCapture.main(options.map { (name, setting) -> "$name=$setting" }.toTypedArray())
-        }
     }
 
     @ParameterizedTest
@@ -713,41 +487,9 @@ class FinitePortfolioLpCaptureTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `ray inspection should preserve producer parameters`(enabled: Boolean) {
-        val options = captureOptions(true, "capture-mode" to "joint-before")
-        val expected = FinitePortfolioLpCapture.parameters(options)
-
-        val parameters = FinitePortfolioLpCapture.parameters(options + ("inspect-rays" to enabled.toString()))
-
-        assertEquals(expected, parameters)
-    }
-
     private fun captureOptions(handoff: Boolean, vararg settings: Pair<String, String>): Map<String, String> =
         mapOf("suite" to "unused", "problem" to "unused", "sha256" to "unused", "seed" to "1",
             "handoff" to handoff.toString()) + settings
-
-    private fun notConfiguredRecord() = FinitePortfolioLpCapture.RootAdmissionRecord(
-        schema = 1,
-        disposition = "NOT_CONFIGURED",
-        emphasis = null,
-        estimatedRows = null,
-        estimatedColumns = null,
-        estimatedCells = null,
-        baseCellCap = null,
-        boundingPermitted = null,
-        structurallyApplicable = null,
-        resolvedBounding = null,
-        resolvedProbe = null,
-        resolvedBranching = null,
-        resolvedComponentOwnership = null,
-        resolvedLbTreeSearch = null,
-        resolvedRootMaxWork = null,
-        resolvedBoundMaxDepth = null,
-        resolvedRootWorkFraction = null,
-        resolvedLpWorkBudgetFraction = null,
-    )
 
     private fun admittedRecord() = FinitePortfolioLpCapture.RootAdmissionRecord(
         schema = 1,

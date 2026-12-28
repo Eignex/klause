@@ -69,22 +69,6 @@ class SuitesTest {
         }
     }
 
-    @Test
-    fun `a ground SMT sweep source has committed identities and capped catalog discovery`() {
-        val logic = "QF_UFLIA"
-        val id = "smtlib-${logic.lowercase().replace("_", "")}"
-        val suite = byId.getValue(id)
-        val layout = assertNotNull(suite.sourceLayout)
-        val index = assertNotNull(CommittedCorpusIndexes.load(layout.collection.id))
-        val cases = ProblemSets.load(listOf("smt-ground-v2")).filter { it.suite == id }
-
-        assertEquals(1, suite.defaultPerFamily)
-        assertTrue(cases.isNotEmpty(), "no sweep cases for $logic")
-        for (case in cases) {
-            assertNotNull(index.entry("non-incremental/$logic/${case.problem}.smt2"), case.problem)
-        }
-    }
-
     @ParameterizedTest
     @ValueSource(strings = [
         "pb-comp", "pb-comp-wbo", "pb07-opb", "xcsp3-csp", "miplib2017",

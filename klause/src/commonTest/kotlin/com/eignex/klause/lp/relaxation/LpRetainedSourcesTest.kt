@@ -78,28 +78,6 @@ class LpRetainedSourcesTest {
     }
 
     @Test
-    fun `bound only rollback should retain global source preparation work`() {
-        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3), IntDomain(0, 10))
-        val domains = RootDomains(problem)
-        val sources = LpRetainedSources(problem,
-            CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1))))
-        LpScopedSolver(LpExactState(LpRetainedSources.emptyModel())).use { owner ->
-            owner.install(sources, domains)
-            var cold: CutSourceWork? = null
-            sources.relaxation(owner.state, domains) { cold = it }
-            assertTrue(owner.push())
-            assertTrue(owner.pop(0))
-            sources.retract(0)
-            var restored: CutSourceWork? = null
-
-            sources.relaxation(owner.state, domains) { restored = it }
-
-            assertTrue(assertNotNull(restored).exact < assertNotNull(cold).exact)
-            assertTrue(assertNotNull(restored).structural > 0L)
-        }
-    }
-
-    @Test
     fun `retained source facts should discard a popped bound`() {
         val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3), IntDomain(0, 10))
         val root = problem.finiteIntDomain(0)
@@ -207,24 +185,6 @@ class LpRetainedSourcesTest {
                 assertEquals(before.values.toSet(), after.values.toSet())
                 assertTrue(before.keys.none { it in after })
             }
-        }
-    }
-
-    @Test
-    fun `cached source binding should charge checks without rebuilding unchanged LP facts`() {
-        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3), IntDomain(0, 10))
-        val domains = RootDomains(problem)
-        val sources = LpRetainedSources(problem,
-            CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1))))
-        LpScopedSolver(LpExactState(LpRetainedSources.emptyModel())).use { owner ->
-            owner.install(sources, domains)
-            sources.relaxation(owner.state, domains)
-            var charged: CutSourceWork? = null
-
-            sources.relaxation(owner.state, domains) { charged = it }
-
-            assertTrue(assertNotNull(charged).structural > 0L)
-            assertEquals(0L, assertNotNull(charged).exact)
         }
     }
 

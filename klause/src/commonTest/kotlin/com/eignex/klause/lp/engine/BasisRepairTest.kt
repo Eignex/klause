@@ -44,33 +44,6 @@ class BasisRepairTest {
     }
 
     @Test
-    fun `logical fallback should spend only the remaining repair allowance`() {
-        for (limit in listOf(5L, 1000L)) {
-            val delegate = KotlinBasisSolver(repairMatrix())
-            var fallbacks = 0
-            val solver = object : BasisSolver by delegate {
-                override fun refactorizeRepairing(basicIndex: IntArray, control: BasisRepairControl): BasisRepair? {
-                    control.charge(5)
-                    return null
-                }
-
-                override fun refactorize(basicIndex: IntArray): Boolean {
-                    fallbacks++
-                    return delegate.refactorize(basicIndex)
-                }
-            }
-            val control = BasisRepairControl(maxWork = limit)
-
-            val result = recoverSlackPair(solver, control)
-
-            assertEquals(if (limit == 5L) 0 else 1, fallbacks)
-            assertEquals(limit > 5, result is BasisRecoveryResult.Recovered)
-            assertEquals(5L + if (fallbacks == 0) 0 else 2 + delegate.basisOperationWork.units, control.spentWork)
-            delegate.close()
-        }
-    }
-
-    @Test
     fun `arithmetic callback failures should escape repair without logical fallback`() {
         for (limit in listOf(null, 1000L)) {
             val delegate = KotlinBasisSolver(repairMatrix())

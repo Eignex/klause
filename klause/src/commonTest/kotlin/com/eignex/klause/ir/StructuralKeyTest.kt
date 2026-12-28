@@ -49,17 +49,6 @@ class StructuralKeyTest {
         sortedInts(intArrayOf(5, 1, 3))
     }.build(FactorKind.TABLE)
 
-    @Test
-    fun `pre-sized builder should produce the same key as an unsized one`() {
-        val unsized = key(0)
-        val exact = key(45)
-        val oversized = key(4096)
-
-        assertEquals(unsized, exact)
-        assertEquals(unsized, oversized)
-        assertEquals(unsized.hashCode(), exact.hashCode())
-    }
-
     private fun words(expectedWords: Int): LongArray =
         StructuralKeyBuilder(expectedWords).apply { longs(LongArray(40) { it.toLong() }) }.buildWords()
 

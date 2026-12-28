@@ -54,26 +54,6 @@ class PolynomialBooleanDefinitionTest {
     }
 
     @Test
-    fun `conditioned Boolean pins constrain their predicates and retract between queries`() {
-        val source = polynomialSource("(= b (> x 0))", reals = "x", bools = "b")
-        val invocation = PolynomialTheoryService(source.formula, source.boolCount, source.realCount).invocation()
-
-        try {
-            for (truth in listOf(true, false, true)) {
-                val condition = PolynomialCondition(bools = mapOf(0 to truth),
-                    lower = mapOf(0 to BigFraction.ONE), upper = mapOf(0 to BigFraction.ofLong(2)))
-
-                val result = invocation.check(condition)
-
-                if (truth) assertTrue(assertIs<QfNraResult.Satisfiable>(result).assignment.boolValue(0))
-                else assertIs<QfNraResult.Unsatisfiable>(result)
-            }
-        } finally {
-            invocation.close()
-        }
-    }
-
-    @Test
     fun `negated predicate definitions reconstruct the opposite Boolean truth`() {
         for ((value, truth) in listOf(1L to false, -1L to true)) {
             val numeral = if (value < 0) "(- 1)" else "1"

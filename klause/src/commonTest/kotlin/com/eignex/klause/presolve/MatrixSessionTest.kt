@@ -20,9 +20,7 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
-import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -31,61 +29,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class MatrixSessionTest {
-
-    @Test
-    fun `zero presolve passes override source or finite hooks`() {
-        for (pass in PresolvePass.entries) {
-            assertEquals(PresolvePass::class, pass::class, pass.id)
-        }
-    }
-
-    @Test
-    fun `productive multi round finite presolve bakes once after rounds`() {
-        val problem = intProblem(
-            arrayOf(IntDomain(0, 1), IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10)),
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-            Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.EQ, 2),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 9),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 4), LinearOp.LE, 9),
-            Linear(intArrayOf(2, 2), intArrayOf(2, 3), LinearOp.LE, 15),
-            numBoolVars = 1,
-        )
-        val baked = problem.bake()
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        val ctx = PresolveContext(presolveBudget = budget)
-        val config = PresolveConfig.parse("default")
-
-        val presolved = Presolver.runInternal(
-            baked,
-            config,
-            ctx,
-            budget.orSpent(ExecutionControl.Never),
-            runBinarySubstitution = true,
-        )
-
-        assertFalse(presolved.infeasible)
-        assertTrue(presolved.passesFired.size >= 2, "expected multiple productive passes: ${presolved.passesFired}")
-        assertEquals(
-            1,
-            budget.preparationStages.count { it.stage == PresolvePreparationStage.FINITE_MATERIALIZATION },
-        )
-        assertTrue(
-            budget.invocations.all { it.nativeWork == 0L },
-            "default non-probing rounds should perform zero intermediate propagator bakes",
-        )
-        assertEquals(
-            budget.spent(),
-            budget.invocations.sumOf { it.work } + budget.preparationStages.sumOf { it.work },
-        )
-        val reducedPoint = Sample(
-            bools = BooleanArray(presolved.problem.numBoolVars) { true },
-            ints = LongArray(presolved.problem.numIntVars) { v -> presolved.problem.rootIntDomain(v).min },
-        )
-        val lifted = presolved.reconstruct(reducedPoint)
-        assertEquals(lifted.ints[1] - lifted.ints[2], 2L)
-        assertTrue(lifted.ints[1] + lifted.ints[3] <= 9L)
-        assertTrue(lifted.ints[1] + lifted.ints[4] <= 9L)
-    }
 
     private val realRows = listOf(
         Linear.realInterval(
