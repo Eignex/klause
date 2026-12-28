@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.search
 
+import com.eignex.klause.ir.Lit
 import kotlin.reflect.KClass
 
 /**
@@ -550,6 +551,10 @@ interface SearchContext {
      */
     fun requestCancellationPoll()
 }
+
+// The value of [literal], or null while its variable is unassigned.
+internal fun SearchContext.litTruth(literal: Int): Boolean? =
+    boolValue(literal ushr 1)?.let { it == Lit.isPositive(literal) }
 
 /** Mutable model assembly owned by [SearchSession], not by any individual component. */
 interface SearchModel {

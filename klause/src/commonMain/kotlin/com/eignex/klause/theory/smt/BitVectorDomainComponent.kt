@@ -5,7 +5,7 @@ import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.LiteralSplitComponent
 import com.eignex.klause.solver.search.SearchBranchKind
 import com.eignex.klause.solver.search.SearchContext
-import com.eignex.klause.solver.search.SearchExplanation
+import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.solver.search.toCheck
 import com.eignex.klause.theory.euf.ClassTerms
 import com.eignex.klause.theory.euf.CongruenceClosure
@@ -223,14 +223,12 @@ internal class BitVectorDomainComponent(
             ?: return ComponentCheck.Indeterminate
         val flushed = flushPendingClauses(context)
         if (flushed !is ComponentResult.Consistent) return flushed.toCheck()
-        val assigned = context.boolValue(eqLit ushr 1)
-        val positive = (eqLit and 1) == 0
-        if (assigned == positive) {
+        if (context.litTruth(eqLit) == true) {
             context.requestPropagation()
             return ComponentCheck.Feasible
         }
-        val proof = cc.explainEquality(first.ccNode, second.ccNode) ?: return ComponentCheck.Indeterminate
-        return context.implyProven(eqLit, proof, falsified = assigned != null).toCheck()
+        return classNodes.assertEquality(context, eqLit, first.ccNode, second.ccNode)?.toCheck()
+            ?: ComponentCheck.Indeterminate
     }
 
     private fun reconcileSameValueSplit(
@@ -248,20 +246,18 @@ internal class BitVectorDomainComponent(
             context.requestPropagation()
             return ComponentCheck.Feasible
         }
-        val boolVal = context.boolValue(eqLit ushr 1)
-        val positive = (eqLit and 1) == 0
-        if (boolVal == null) {
+        val equal = context.litTruth(eqLit)
+        if (equal == null) {
             if (cc.areDisequal(first.ccNode, second.ccNode)) {
                 val proof = cc.explainDisequality(first.ccNode, second.ccNode)
                     ?: return ComponentCheck.Indeterminate
-                val diseqLit = eqLit xor 1
-                return context.imply(diseqLit, SearchExplanation(proof + diseqLit)).toCheck()
+                return context.implyProven(eqLit xor 1, proof, falsified = false).toCheck()
             }
             splitOn(eqLit)
             context.requestPropagation()
             return ComponentCheck.Feasible
         }
-        if (boolVal == positive) context.requestPropagation()
+        if (equal) context.requestPropagation()
         return ComponentCheck.Feasible
     }
 
@@ -279,19 +275,14 @@ internal class BitVectorDomainComponent(
         if (bits.size <= Long.SIZE_BITS) {
             var word = 0L
             for (i in bits.indices) {
-                val lit = bits[i]
-                val assigned = ctx.boolValue(lit ushr 1) ?: false
-                val truth = if ((lit and 1) == 0) assigned else !assigned
-                if (truth) word = word or (1L shl i)
+                if (ctx.litTruth(bits[i]) == true) word = word or (1L shl i)
             }
             return SmallBvKey(entry.sortId, word)
         }
         val words = LongArray((bits.size + WORD_BITS_MASK) ushr WORD_BITS_SHIFT)
         for (i in bits.indices) {
-            val lit = bits[i]
-            val assigned = ctx.boolValue(lit ushr 1) ?: false
-            val truth = if ((lit and 1) == 0) assigned else !assigned
-            if (truth) words[i ushr WORD_BITS_SHIFT] = words[i ushr WORD_BITS_SHIFT] or (1L shl (i and WORD_BITS_MASK))
+            if (ctx.litTruth(bits[i]) != true) continue
+            words[i ushr WORD_BITS_SHIFT] = words[i ushr WORD_BITS_SHIFT] or (1L shl (i and WORD_BITS_MASK))
         }
         return LargeBvKey(entry.sortId, words)
     }

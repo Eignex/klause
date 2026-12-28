@@ -36,6 +36,7 @@ import com.eignex.klause.solver.search.SearchModel
 import com.eignex.klause.solver.search.SearchStopCause
 import com.eignex.klause.solver.search.SourceBoundPredicate
 import com.eignex.klause.solver.search.SourceBoundTerm
+import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.theory.LateEntry
 import com.eignex.klause.theory.retractLate
 import com.eignex.klause.util.ExecutionControl
@@ -635,8 +636,8 @@ class IncrementalLiraComponent : SearchComponent,
     }
 
     private fun activateGuardedIfAssigned(row: GuardedRow, context: SearchContext) {
-        val value = context.boolValue(row.literal ushr 1) ?: return
-        val held = row.literal and 1.inv() or (if (value) 0 else 1)
+        val truth = context.litTruth(row.literal) ?: return
+        val held = if (truth) row.literal else row.literal xor 1
         // An active guard still schedules propagation when its relation reduces to a tautology.
         if (held != row.literal && !row.reified) return
         row.enforcedBy(held)?.let {
@@ -650,8 +651,8 @@ class IncrementalLiraComponent : SearchComponent,
         val activePremises = core.activeAssertedBoolPairs()
         for (row in pendingLateRecheckRows) {
             row.pendingRecheck = false
-            val value = context.boolValue(row.literal ushr 1) ?: continue
-            val held = row.literal and 1.inv() or (if (value) 0 else 1)
+            val truth = context.litTruth(row.literal) ?: continue
+            val held = if (truth) row.literal else row.literal xor 1
             val relation = row.enforcedBy(held) ?: continue
             if (activePremises.add(relation to held)) {
                 core.enqueueAssertion(

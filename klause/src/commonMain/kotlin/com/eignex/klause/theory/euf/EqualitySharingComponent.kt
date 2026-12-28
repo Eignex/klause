@@ -6,10 +6,10 @@ import com.eignex.klause.solver.search.LiteralSplitComponent
 import com.eignex.klause.solver.search.SearchBranchKind
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
-import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SourceBoundTerm
+import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.solver.search.toCheck
 import com.eignex.klause.theory.qflra.IncrementalLiraComponent
 import com.eignex.util.collections.MutableIntIntMap
@@ -212,16 +212,12 @@ class EqualitySharingComponent(
             sharedEqualityLiteral(context, termA, termB, isInt)
                 ?: return CollisionOutcome.Terminal(ComponentCheck.Indeterminate)
         }
-        val boolVal = context.boolValue(eqLit ushr 1)
-        val positive = (eqLit and 1) == 0
-        if (boolVal != null) {
-            return if (boolVal == positive) CollisionOutcome.Propagated else CollisionOutcome.NoAction
-        }
+        val equal = context.litTruth(eqLit)
+        if (equal != null) return if (equal) CollisionOutcome.Propagated else CollisionOutcome.NoAction
         if (!disequal) return CollisionOutcome.NeedsSplit
         val proof = cc.explainDisequality(termA, termB)
             ?: return CollisionOutcome.Terminal(ComponentCheck.Indeterminate)
-        val diseqLit = eqLit xor 1
-        val res = context.imply(diseqLit, SearchExplanation(proof + diseqLit))
+        val res = context.implyProven(eqLit xor 1, proof, falsified = false)
         return if (res is ComponentResult.Consistent) {
             CollisionOutcome.Propagated
         } else {
@@ -236,18 +232,11 @@ class EqualitySharingComponent(
         isInt: Boolean,
     ): ComponentCheck? {
         val eqLit = sharedEqualityLiteral(context, termA, termB, isInt) ?: return ComponentCheck.Indeterminate
-        val boolVal = context.boolValue(eqLit ushr 1)
-        val positive = (eqLit and 1) == 0
-        if (boolVal == null) {
-            splitOn(eqLit)
-            context.requestPropagation()
-            return ComponentCheck.Feasible
-        }
-        if (boolVal == positive) {
-            context.requestPropagation()
-            return ComponentCheck.Feasible
-        }
-        return null
+        val equal = context.litTruth(eqLit)
+        if (equal == false) return null
+        if (equal == null) splitOn(eqLit)
+        context.requestPropagation()
+        return ComponentCheck.Feasible
     }
 
     // Propagate a CC-entailed equality whose two terms received distinct values in LIRA; returns null when consistent.

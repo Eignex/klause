@@ -6,6 +6,7 @@ import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExplanation
+import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.solver.search.toCheck
 import com.eignex.klause.theory.LateEntry
 import com.eignex.klause.theory.retractLate
@@ -181,13 +182,9 @@ class CongruenceClosureComponent : SearchComponent {
         val ctx = context
         if (ctx != null) {
             activateEqWatchIfAssigned(index, watch, ctx)
-            if (reified && cc.areEqual(lhs, rhs)) {
-                val value = ctx.boolValue(boolVar)
-                val positive = (literal and 1) == 0
-                if (value == null || value != positive) {
-                    queuePropagation(literal, lhs, rhs)
-                    ctx.requestPropagation()
-                }
+            if (reified && cc.areEqual(lhs, rhs) && ctx.litTruth(literal) != true) {
+                queuePropagation(literal, lhs, rhs)
+                ctx.requestPropagation()
             }
         }
         return true
@@ -522,10 +519,9 @@ class CongruenceClosureComponent : SearchComponent {
     }
 
     private fun activateEqWatchIfAssigned(watchIndex: Int, watch: EqualityWatch, context: SearchContext) {
-        val value = context.boolValue(watch.literal ushr 1) ?: return
-        val positive = (watch.literal and 1) == 0
+        val equal = context.litTruth(watch.literal) ?: return
         syncLevel(context.decisionLevel)
-        if (value == positive) {
+        if (equal) {
             cc.enqueueEquality(watch.lhs, watch.rhs, watch.literal)
             context.requestPropagation()
         } else if (watch.reified) {
@@ -553,13 +549,12 @@ class CongruenceClosureComponent : SearchComponent {
 
     private fun recheckWatch(watchIndex: Int, context: SearchContext): Boolean {
         val watch = eqWatches[watchIndex]
-        val value = context.boolValue(watch.literal ushr 1)
-        val positive = (watch.literal and 1) == 0
-        if (value == null) {
+        val equal = context.litTruth(watch.literal)
+        if (equal == null) {
             if (watch.reified && cc.areEqual(watch.lhs, watch.rhs)) {
                 queuePropagation(watch.literal, watch.lhs, watch.rhs)
             }
-        } else if (value == positive) {
+        } else if (equal) {
             if (!cc.areEqual(watch.lhs, watch.rhs)) {
                 cc.enqueueEquality(watch.lhs, watch.rhs, watch.literal)
             }
@@ -647,7 +642,7 @@ class CongruenceClosureComponent : SearchComponent {
                 val idx = watchesA[i]
                 val watch = eqWatches[idx]
                 if (cc.areEqual(watch.lhs, watch.rhs)) {
-                    if (ctx == null || ctx.boolValue(watch.literal ushr 1) != ((watch.literal and 1) == 0)) {
+                    if (ctx == null || ctx.litTruth(watch.literal) != true) {
                         queuePropagation(watch.literal, watch.lhs, watch.rhs)
                     }
                 } else {
@@ -732,11 +727,10 @@ class CongruenceClosureComponent : SearchComponent {
             val lhs = pendingPropA[index]
             val rhs = pendingPropB[index]
             index++
-            val assigned = context.boolValue(literal ushr 1)
-            val positive = (literal and 1) == 0
-            if (assigned == positive) continue
+            val truth = context.litTruth(literal)
+            if (truth == true) continue
             val proof = cc.explainEquality(lhs, rhs, ::chargeContext) ?: continue
-            val res = context.implyProven(literal, proof, falsified = assigned != null)
+            val res = context.implyProven(literal, proof, falsified = truth != null)
             if (res !is ComponentResult.Consistent) {
                 clearPendingPropagations()
                 return res

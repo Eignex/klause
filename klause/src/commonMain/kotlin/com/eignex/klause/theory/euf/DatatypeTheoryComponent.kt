@@ -6,6 +6,7 @@ import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExplanation
+import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.solver.search.toCheck
 import com.eignex.klause.theory.LateEntry
 import com.eignex.klause.theory.retractLate
@@ -439,9 +440,8 @@ class DatatypeTheoryComponent(
             for (c in lits.indices) {
                 val lit = lits[c]
                 if (lit < 0) continue
-                val assigned = context.boolValue(lit ushr 1) ?: continue
-                val assignedLit = if (assigned) (lit ushr 1) shl 1 else ((lit ushr 1) shl 1) or 1
-                val conflict = onTesterLiteralAssigned(assignedLit, level)
+                val truth = context.litTruth(lit) ?: continue
+                val conflict = onTesterLiteralAssigned(if (truth) lit else lit xor 1, level)
                 if (conflict != null) return ComponentResult.Conflict(conflict)
             }
         }
@@ -581,7 +581,7 @@ class DatatypeTheoryComponent(
             if (spec.constructors.size == 1) {
                 if (collapsedSingleReps.add(rep)) {
                     val table = termTesters[term]
-                    if (table != null && table[0] >= 0 && !literalTrue(context, table[0])) {
+                    if (table != null && table[0] >= 0 && context.litTruth(table[0]) != true) {
                         val res = injectLemma(context, intArrayOf(table[0]))
                         if (res !is ComponentCheck.Feasible) return res
                         collapsedSingleCtor = true
@@ -590,7 +590,7 @@ class DatatypeTheoryComponent(
                     if (!cc.areEqual(term, witness)) {
                         val eqLit = equalityLiteralProvider(context, term, witness)
                             ?: return ComponentCheck.Indeterminate
-                        if (literalTrue(context, eqLit)) {
+                        if (context.litTruth(eqLit) == true) {
                             context.requestPropagation()
                         } else {
                             val res = injectLemma(context, intArrayOf(eqLit))
@@ -647,13 +647,12 @@ class DatatypeTheoryComponent(
 
     // An equality that already holds only asks for the propagation that lets congruence closure merge its terms.
     private inline fun implyEquality(context: SearchContext, literal: Int, proof: () -> IntArray): ComponentResult {
-        val assigned = context.boolValue(literal ushr 1)
-        val positive = (literal and 1) == 0
-        if (assigned == positive) {
+        val truth = context.litTruth(literal)
+        if (truth == true) {
             context.requestPropagation()
             return ComponentResult.Consistent
         }
-        return context.implyProven(literal, proof(), falsified = assigned != null)
+        return context.implyProven(literal, proof(), falsified = truth != null)
     }
 
     private fun drainPendingCtorMerges(context: SearchContext): ComponentResult {
@@ -744,7 +743,7 @@ class DatatypeTheoryComponent(
             val c = ctorApp.ctorIndex
             var cachedProof: IntArray? = null
             val matchLit = lits[c]
-            if (matchLit >= 0 && !literalTrue(context, matchLit)) {
+            if (matchLit >= 0 && context.litTruth(matchLit) != true) {
                 val proof = cc.explainEquality(term, ctorApp.term) ?: return ComponentResult.Indeterminate
                 cachedProof = proof
                 val res = implyTesterLiteral(context, matchLit, proof)
@@ -753,7 +752,7 @@ class DatatypeTheoryComponent(
             for (j in lits.indices) {
                 if (j == c) continue
                 val otherLit = lits[j]
-                if (otherLit < 0 || literalFalse(context, otherLit)) continue
+                if (otherLit < 0 || context.litTruth(otherLit) == false) continue
                 val proof = cachedProof
                     ?: cc.explainEquality(term, ctorApp.term)?.also { cachedProof = it }
                     ?: return ComponentResult.Indeterminate
@@ -776,7 +775,7 @@ class DatatypeTheoryComponent(
             var cachedPremise: IntArray? = null
             val targetLit = lits[anchorCtor]
             if (targetLit >= 0) {
-                if (!literalTrue(context, targetLit)) {
+                if (context.litTruth(targetLit) != true) {
                     val proof = cc.explainEquality(anchor, term) ?: return ComponentResult.Indeterminate
                     val premise = proof + (anchorLit xor 1)
                     cachedPremise = premise
@@ -787,7 +786,7 @@ class DatatypeTheoryComponent(
                 for (j in lits.indices) {
                     if (j == anchorCtor) continue
                     val otherLit = lits[j]
-                    if (otherLit < 0 || literalFalse(context, otherLit)) continue
+                    if (otherLit < 0 || context.litTruth(otherLit) == false) continue
                     val premise = cachedPremise ?: run {
                         val proof = cc.explainEquality(anchor, term) ?: return ComponentResult.Indeterminate
                         (proof + (anchorLit xor 1)).also { cachedPremise = it }
@@ -831,10 +830,10 @@ class DatatypeTheoryComponent(
             var hasTrue = false
             for (c in lits.indices) {
                 val lit = lits[c]
-                if (literalTrue(context, lit)) {
+                if (context.litTruth(lit) == true) {
                     hasTrue = true
                     break
-                } else if (literalFalse(context, lit)) {
+                } else if (context.litTruth(lit) == false) {
                     falseCount++
                 }
             }
@@ -851,10 +850,9 @@ class DatatypeTheoryComponent(
     }
 
     private fun implyTesterLiteral(context: SearchContext, literal: Int, proof: IntArray): ComponentResult {
-        val assigned = context.boolValue(literal ushr 1)
-        val positive = (literal and 1) == 0
-        if (assigned == positive) return ComponentResult.Consistent
-        val res = context.implyProven(literal, proof, falsified = assigned != null)
+        val truth = context.litTruth(literal)
+        if (truth == true) return ComponentResult.Consistent
+        val res = context.implyProven(literal, proof, falsified = truth != null)
         if (res !is ComponentResult.Consistent) return res
         // SearchSession skips self-delivery of implied literals, so update local tester state immediately.
         val conflict = onTesterLiteralAssigned(literal, context.decisionLevel)
@@ -1245,9 +1243,7 @@ class DatatypeTheoryComponent(
             }
             if (nullary >= 0 && term != nullary && cc.areDisequal(term, nullary)) {
                 val lit = table[c]
-                val assigned = context.boolValue(lit ushr 1)
-                val positive = (lit and 1) == 0
-                if (assigned == null || assigned == positive) {
+                if (context.litTruth(lit) != false) {
                     val proof = cc.explainDisequality(term, nullary) ?: return ComponentCheck.Indeterminate
                     val res = implyTesterLiteral(context, lit xor 1, proof)
                     if (res !is ComponentResult.Consistent) return res.toCheck()
@@ -1292,10 +1288,9 @@ class DatatypeTheoryComponent(
         if (trueTesterOfTerm.getOrDefault(term, -1) >= 0) enqueueMutexTerm(term, level)
         val ctx = context
         if (ctx != null) {
-            val assigned = ctx.boolValue(boolVar)
-            if (assigned != null) {
-                val assignedLit = if (assigned) boolVar shl 1 else (boolVar shl 1) or 1
-                val conflict = onTesterLiteralAssigned(assignedLit, level)
+            val truth = ctx.litTruth(lit)
+            if (truth != null) {
+                val conflict = onTesterLiteralAssigned(if (truth) lit else lit xor 1, level)
                 if (conflict != null) pendingConflict = conflict
             }
             if (hasPendingWork() || pendingConflict != null) ctx.requestPropagation()
@@ -1393,16 +1388,6 @@ class DatatypeTheoryComponent(
             }
             if (levels.size == head) clear()
         }
-    }
-
-    private fun literalTrue(context: SearchContext, literal: Int): Boolean {
-        val assigned = context.boolValue(literal ushr 1) ?: return false
-        return if ((literal and 1) == 0) assigned else !assigned
-    }
-
-    private fun literalFalse(context: SearchContext, literal: Int): Boolean {
-        val assigned = context.boolValue(literal ushr 1) ?: return false
-        return if ((literal and 1) == 0) !assigned else assigned
     }
 
     private class ArraySelectEdge(val array: Int, val term: Int)
