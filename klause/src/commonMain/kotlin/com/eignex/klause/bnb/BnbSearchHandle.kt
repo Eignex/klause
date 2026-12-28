@@ -160,7 +160,7 @@ internal abstract class BnbSearchHandle<A>(
         resumed = true
         val group = workers
         if (group != null) {
-            if (!slice.begin(sliceMillis, sliceNodes)) return null
+            if (!slice.begin(allowance.millis, sliceNodes)) return null
             val reached = advanceWorkers(group, stop, pause) { slice.expired() }
             if (reached == null) onSlicePause()
             return reached
