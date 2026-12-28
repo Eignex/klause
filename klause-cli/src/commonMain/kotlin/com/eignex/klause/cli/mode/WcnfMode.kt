@@ -1,10 +1,5 @@
 package com.eignex.klause.cli.mode
 
-import com.eignex.klause.cli.config.RunContext
-import com.eignex.klause.cli.driver.Solvable
-import com.eignex.klause.cli.driver.booleanSourceSolvable
-import com.eignex.klause.cli.output.OutputProtocol
-import com.eignex.klause.cli.output.ParsedWitness
 import com.eignex.klause.cli.output.parseWcnfWitness
 import com.eignex.klause.formats.dimacs.Dimacs
 import com.eignex.klause.formats.dimacs.wcnfSemantics
@@ -12,25 +7,16 @@ import com.eignex.klause.formats.dimacs.wcnfSemantics
 internal object WcnfMode : CliMode {
     override val names = listOf("wcnf", "maxsat")
     override val extensions = listOf("wcnf")
-    override fun newSession(): ModeSession = Session()
-
-    private class Session : ModeSession {
-        override fun load(path: String, context: RunContext): Solvable {
-            val document = context.readSource(path, wcnfSemantics) { source, overrides ->
-                Dimacs.parseWcnf(source, overrides)
-            }
-            val size = "vars=${document.numOriginalBoolVars} hard-clauses=${document.hardClauses.size} " +
-                "soft-clauses=${document.softClauses.size}"
-            return booleanSourceSolvable(path, document, size, context) {
-                renderWcnfModel(document.numOriginalBoolVars, it)
-            }
-        }
-
-        override fun output(context: RunContext): OutputProtocol =
-            CompetitionOutput(enumerate = context.options.enumerate)
-
-        override fun parseWitness(rendered: String): ParsedWitness = parseWcnfWitness(rendered)
-    }
+    override fun newSession(): ModeSession = BooleanSourceSession(
+        wcnfSemantics,
+        parse = { source, overrides -> Dimacs.parseWcnf(source, overrides) },
+        size = {
+            "vars=${it.numOriginalBoolVars} hard-clauses=${it.hardClauses.size} soft-clauses=${it.softClauses.size}"
+        },
+        render = { document, value -> renderWcnfModel(document.numOriginalBoolVars, value) },
+        protocol = { CompetitionOutput(enumerate = it) },
+        witness = ::parseWcnfWitness,
+    )
 }
 
 internal fun renderWcnfModel(numOriginalVars: Int, boolValue: (Int) -> Boolean): String = buildString {

@@ -1,10 +1,5 @@
 package com.eignex.klause.cli.mode
 
-import com.eignex.klause.cli.config.RunContext
-import com.eignex.klause.cli.driver.Solvable
-import com.eignex.klause.cli.driver.booleanSourceSolvable
-import com.eignex.klause.cli.output.OutputProtocol
-import com.eignex.klause.cli.output.ParsedWitness
 import com.eignex.klause.cli.output.parseOpbWitness
 import com.eignex.klause.formats.opb.Opb
 import com.eignex.klause.formats.opb.opbSemantics
@@ -13,21 +8,14 @@ import com.eignex.klause.formats.opb.opbSemantics
 internal object OpbMode : CliMode {
     override val names = listOf("opb", "pb", "wbo")
     override val extensions = listOf("opb", "wbo")
-    override fun newSession(): ModeSession = Session()
-
-    private class Session : ModeSession {
-        override fun load(path: String, context: RunContext): Solvable {
-            val document = context.readSource(path, opbSemantics) { source, overrides -> Opb.parse(source, overrides) }
-            val size = "bool=${document.numDeclaredVars} statements=${document.statements.size}"
-            // Only the declared x1..xN belong in the `v` line, not the auxiliary indicators.
-            return booleanSourceSolvable(path, document, size, context) { renderPbModel(document.numDeclaredVars, it) }
-        }
-
-        override fun output(context: RunContext): OutputProtocol =
-            CompetitionOutput(enumerate = context.options.enumerate)
-
-        override fun parseWitness(rendered: String): ParsedWitness = parseOpbWitness(rendered)
-    }
+    override fun newSession(): ModeSession = BooleanSourceSession(
+        opbSemantics,
+        parse = { source, overrides -> Opb.parse(source, overrides) },
+        size = { "bool=${it.numDeclaredVars} statements=${it.statements.size}" },
+        render = { document, value -> renderPbModel(document.numDeclaredVars, value) },
+        protocol = { CompetitionOutput(enumerate = it) },
+        witness = ::parseOpbWitness,
+    )
 }
 
 internal fun renderPbModel(numVars: Int, boolValue: (Int) -> Boolean): String = buildString {
