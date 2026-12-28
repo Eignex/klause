@@ -40,6 +40,11 @@ internal abstract class PbSlackRows<R : PbSlackRow>(state: PropagationState) : T
     // Every active row id, ascending, plus the ids retired since [activeRowIds] last dropped them.
     private val activeIds = IntArrayList()
 
+    // Membership of `state.boolPinOrder[pendingPinHead until pendingPinTail]`, kept across admissions in one batch.
+    private val pendingPins = IntHashSet()
+    private var pendingPinHead = -1
+    private var pendingPinTail = 0
+
     protected var retiredCount = 0
     protected var activePostings = 0L
 
@@ -68,13 +73,45 @@ internal abstract class PbSlackRows<R : PbSlackRow>(state: PropagationState) : T
         }
     }
 
-    // When `head` is short of the trail's end, only the pins strictly below it have already fired.
-    protected fun pinIndexBefore(v: Int, head: Int): Boolean {
-        val trail = state.boolPinOrder
-        for (i in head until trail.size) {
-            if (trail[i] == v) return false
+    protected fun invalidatePendingPins() {
+        if (pendingPinHead >= 0) {
+            pendingPinHead = -1
+            pendingPinTail = 0
+            pendingPins.clearToInitialCapacity()
         }
-        return true
+    }
+
+    // Indexes `state.boolPinOrder[head until trail.size)` once per pending batch so admission checks are O(1).
+    protected fun syncPendingPins(head: Int, interruptible: Boolean): IntHashSet {
+        val trail = state.boolPinOrder
+        val tail = trail.size
+        if (pendingPinHead < 0 || head < pendingPinHead || pendingPinTail > tail || head >= pendingPinTail) {
+            pendingPins.clearToInitialCapacity()
+            pendingPinHead = head
+            pendingPinTail = head
+        } else if (head > pendingPinHead) {
+            var i = pendingPinHead
+            try {
+                while (i < head) {
+                    if (interruptible) state.checkFiniteWork() else state.work++
+                    pendingPins.remove(trail[i])
+                    i++
+                }
+            } finally {
+                pendingPinHead = i
+            }
+        }
+        var i = pendingPinTail
+        try {
+            while (i < tail) {
+                if (interruptible) state.checkFiniteWork() else state.work++
+                pendingPins.add(trail[i])
+                i++
+            }
+        } finally {
+            pendingPinTail = i
+        }
+        return pendingPins
     }
 
     protected fun enqueuePendingCheck(rowId: Int, row: R) {
@@ -185,14 +222,22 @@ internal abstract class PbSlackRows<R : PbSlackRow>(state: PropagationState) : T
         weights: LongArray,
         limit: Long,
         head: Int,
+        interruptible: Boolean,
         isFalse: (Int) -> Boolean,
     ): Long {
         val allProcessed = head >= state.boolPinOrder.size
+        if (allProcessed) invalidatePendingPins()
+        var pending: IntHashSet? = null
         var slack = limit
         for (k in literals.indices) {
-            state.work++
+            if (interruptible) state.checkFiniteWork() else state.work++
             val lit = literals[k]
-            if (isFalse(lit) && (allProcessed || pinIndexBefore(Lit.variable(lit), head))) slack -= weights[k]
+            if (!isFalse(lit)) continue
+            if (!allProcessed) {
+                val indexed = pending ?: syncPendingPins(head, interruptible).also { pending = it }
+                if (Lit.variable(lit) in indexed) continue
+            }
+            slack -= weights[k]
         }
         return slack
     }
@@ -325,6 +370,7 @@ internal abstract class PbSlackRows<R : PbSlackRow>(state: PropagationState) : T
     // `resync` recomputes only the rows whose `baseTrailPos` exceeds the new trail end. Because
     // `unsyncedBaseRows` stays sorted ascending by `baseTrailPos`, non-root backtracks walk only the affected suffix.
     protected inline fun retractRows(newTrailSize: Int, newLevel: Int, resync: (Int, R) -> Unit) {
+        invalidatePendingPins()
         dropRetiredChecks()
         val count = unsyncedBaseRows.size
         if (count == 0) return

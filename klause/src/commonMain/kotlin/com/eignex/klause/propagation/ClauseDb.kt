@@ -105,20 +105,25 @@ internal fun PropagationState.addLearnedPb(
     origin: Int = OWN_ORIGIN,
 ): Int {
     nativeEngine?.let { return it.addLearnedPb(weights, literals, degree, lbd, permanent, origin) }
-    learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Constructed)
-    val (sortedWeights, sortedLiterals) = PbSlackRows.sortDescending(weights, literals)
     var total = 0L
-    for (w in sortedWeights) total += w
+    for (w in weights) {
+        checkFiniteWork()
+        total += w
+    }
+    val (sortedWeights, sortedLiterals) = PbSlackRows.sortDescending(weights, literals)
+    val pbRows = generalPbRows ?: GeneralPbRows(this).also { generalPbRows = it }
+    val limit = total - degree
+    val initialSlack = pbRows.computeAdmissionSlack(sortedLiterals, sortedWeights, limit)
+    learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Constructed)
     val prop = WatchedPseudoBooleanPropagator(
         sortedLiterals.litVars(),
         sortedWeights,
         sortedLiterals,
         degree,
-        total - degree,
+        limit,
     )
     val newFid = admitPbRow(prop, 16, lbd, permanent, origin)
-    val pbRows = generalPbRows ?: GeneralPbRows(this).also { generalPbRows = it }
-    pbRows.addRow(newFid, prop)
+    pbRows.addRow(newFid, prop, initialSlack)
     return newFid
 }
 
