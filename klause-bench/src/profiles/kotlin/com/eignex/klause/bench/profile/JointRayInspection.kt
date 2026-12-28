@@ -100,17 +100,17 @@ internal object JointRayInspection {
 
     private fun verify(model: Any, ray: DoubleArray, negated: Boolean, stop: ExecutionControl): JsonObject {
         val started = System.nanoTime()
-        val limits = createWithDefaults("ReconstructionLimits", 8192, 65536, 4096, WORK, BYTES, 0)
+        val limits = createWithDefaults(ENGINE + "ReconstructionLimits", 8192, 65536, 4096, WORK, BYTES, 0)
         val meter = create("ReconstructionMeter", limits, stop)
         var run: Any? = null
         var decline: Any? = null
         try {
-            val authority = createWithDefaults("ReconstructionAuthority", model, meter)
+            val authority = createWithDefaults(ENGINE + "ReconstructionAuthority", model, meter)
             val method = Class.forName(ENGINE + "ReconstructedCertificateKt").declaredMethods.single {
                 it.name == "reconstructIeee" && it.parameterCount == 2
             }.apply { isAccessible = true }
             val vector = method.invoke(null, ray, meter)
-            val current = createWithDefaults("ReconstructionRun", authority, meter)
+            val current = createWithDefaults(ENGINE + "ReconstructionRun", authority, meter)
             run = current
             call(current, "dual", vector, true, false, null)
         } catch (failure: InvocationTargetException) {
@@ -156,8 +156,8 @@ internal object JointRayInspection {
             .apply { isAccessible = true }.newInstance(*args)
 
     @Suppress("SpreadOperator")
-    private fun createWithDefaults(name: String, vararg supplied: Any?): Any {
-        val constructor = Class.forName(ENGINE + name).declaredConstructors.single {
+    internal fun createWithDefaults(type: String, vararg supplied: Any?): Any {
+        val constructor = Class.forName(type).declaredConstructors.single {
             it.parameterTypes.lastOrNull()?.simpleName == "DefaultConstructorMarker"
         }.apply { isAccessible = true }
         val count = constructor.parameterCount - 2

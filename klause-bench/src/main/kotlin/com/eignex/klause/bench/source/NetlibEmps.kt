@@ -148,27 +148,22 @@ internal object NetlibEmps {
                     if (!cursor.hasMore()) cursor.reset(requireNotNull(rdline()))
                     val colIdx = nrow + exindx(cursor)
                     row0 = namfetch(colIdx)
-                    val btIdx = n - 1
-                    if (n >= 4) {
-                        output.write(" ")
-                        output.write(BOUND_TYPES[btIdx])
-                        output.write(" ")
-                        writeFixed8(curCol)
-                        output.write("  ")
-                        output.write(row0.take(8))
-                        output.write("\n")
-                        continue
+                    if (n < 4) {
+                        if (!cursor.hasMore()) cursor.reset(requireNotNull(rdline()))
+                        rc1 = exform(cursor)
                     }
-                    if (!cursor.hasMore()) cursor.reset(requireNotNull(rdline()))
-                    rc1 = exform(cursor)
                     output.write(" ")
-                    output.write(BOUND_TYPES[btIdx])
+                    output.write(BOUND_TYPES[n - 1])
                     output.write(" ")
                     writeFixed8(curCol)
                     output.write("  ")
-                    writeFixed8(row0)
-                    output.write("  ")
-                    output.write(rc1.take(15))
+                    if (n >= 4) {
+                        output.write(row0.take(8))
+                    } else {
+                        writeFixed8(row0)
+                        output.write("  ")
+                        output.write(rc1.take(15))
+                    }
                     output.write("\n")
                 } else {
                     if (k == 0) row0 = namfetch(n) else row1 = namfetch(n)

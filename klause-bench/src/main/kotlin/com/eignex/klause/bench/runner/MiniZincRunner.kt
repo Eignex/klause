@@ -154,18 +154,17 @@ internal class MiniZincRunner(
         val log = File.createTempFile("${out.nameWithoutExtension}-", ".log", out.parentFile)
         val start = System.nanoTime()
         val proc = ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(log).start()
+        fun failure(diagnostic: String, killedAfterSec: Int? = null) = MiniZincCompileFailure(
+            proc.exitValue(), diagnostic, MiniZincCompatibility.compiler, cmd, System.nanoTime() - start, sourceHashes,
+            killedAfterSec,
+        )
         try {
             val finished = proc.waitFor(timeoutSec.toLong(), TimeUnit.SECONDS)
             if (!finished) {
                 proc.destroyForcibly().waitFor()
-                throw MiniZincCompileFailure(
-                    proc.exitValue(),
+                throw failure(
                     "minizinc compile timed out after ${timeoutSec}s for ${mzn.name}\n${log.readText()}".trimEnd(),
-                    MiniZincCompatibility.compiler,
-                    cmd,
-                    System.nanoTime() - start,
-                    sourceHashes,
-                    timeoutSec = timeoutSec,
+                    timeoutSec,
                 )
             }
             val output = log.readText()
@@ -173,16 +172,7 @@ internal class MiniZincRunner(
                 sourceHashes["model"] == MiniZincCompatibility.hash(mzn) &&
                     (dzn == null || sourceHashes["data"] == MiniZincCompatibility.hash(dzn)),
             ) { "MiniZinc source changed during compilation" }
-            if (proc.exitValue() != 0) {
-                throw MiniZincCompileFailure(
-                    proc.exitValue(),
-                    output,
-                    MiniZincCompatibility.compiler,
-                    cmd,
-                    System.nanoTime() - start,
-                    sourceHashes,
-                )
-            }
+            if (proc.exitValue() != 0) throw failure(output)
             require(tmp.exists()) { "minizinc compile produced no .fzn for ${mzn.name}" }
             require(tmpOzn.length() > 0) { "minizinc compile produced no output mapping" }
             Files.move(

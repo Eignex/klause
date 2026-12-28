@@ -231,18 +231,12 @@ internal object Suites {
                 ExternalCollections.satcompMedium,
                 SatCompMedium.instances,
             ),
-            DynamicSuite(
+            pinnedSatSuite(
                 "satcomp-xor-v1",
                 "SAT Competition graph XOR CNFs: 17 pinned satisfiable original and camouflaged encodings",
-            ) { sel ->
-                CorpusSelection.select(
-                    ExternalCollections.satcompXor,
-                    CorpusSelection.Layout.Flat("", "cnf"),
-                    sel,
-                    Category.SAT,
-                    format = Format.DIMACS,
-                ).map { it.copy(expected = Expected.Sat) }
-            },
+                ExternalCollections.satcompXor,
+                SatCompXor.instances,
+            ),
             flatSuite(
                 "pb-comp",
                 "Pseudo-Boolean Competition 2024 selected OPB set (fetched; 1/family by default)",
