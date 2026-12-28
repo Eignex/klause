@@ -13,7 +13,6 @@ import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.ExternalBnbIncumbent
 import com.eignex.klause.bnb.NumericalLsBudgetGate
 import com.eignex.klause.bnb.NumericalLsProfile
-import com.eignex.klause.bnb.SpatialProbeLeader
 import com.eignex.klause.bnb.NumericalSpatialBnbSearch
 import com.eignex.klause.bnb.NumericalSpatialLocalSearch
 import com.eignex.klause.bnb.SpatialBnbConfig
@@ -22,6 +21,7 @@ import com.eignex.klause.bnb.SpatialBnbGraphBuilder
 import com.eignex.klause.bnb.SpatialBnbGraphResult
 import com.eignex.klause.bnb.SpatialNumericalPresolve
 import com.eignex.klause.bnb.SpatialNumericalPresolveResult
+import com.eignex.klause.bnb.SpatialProbeLeader
 import com.eignex.klause.bnb.SpatialWitnessChecker
 import com.eignex.klause.bnb.SpatialWitnessOutcome
 import com.eignex.klause.bnb.closedBound
@@ -662,7 +662,10 @@ private class NumericalPolynomialExecution(
 
         fun addLsFactories() {
             val lsCount = if (bnbBuild == null) maxOf(1, cores) else if (cores <= 1) 1 else cores - 1
-            val leader = if (bnbBuild != null && objective != null && lsCount > 1) SpatialProbeLeader() else null
+            // Budgeted probes already retire through their common allowance and stall gate.
+            val leader = if (bnbBuild != null && objective != null && lsGate == null && lsCount > 1) {
+                SpatialProbeLeader()
+            } else null
             val lsParams = params.strategy.localSearch
             val configuredMaxMoves = minOf(lsParams.maxFlips, lsParams.maxInstructions ?: Long.MAX_VALUE)
             val profiles = arrayOf(

@@ -32,6 +32,29 @@ class NumericalSpatialLocalSearchTest {
 
     @Test
     fun `numerical spatial local search should optimize binary quadratic objective with unfolded epigraph`() {
+        val budget = NodeBudget(60)
+        val search = binarySearch(budget)
+        val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
+
+        val best = assertIs<MinimizeResult.BestFound>(result)
+        assertEquals(-3.0, best.objective, 1e-6)
+        assertTrue(best.sample.boolValue(0))
+        assertTrue(!best.sample.boolValue(1))
+        assertTrue(budget.spent > 0L)
+    }
+
+    @Test
+    fun `a trailing probe leaves a verified incumbent and frees its lane before the move limit`() {
+        val leader = SpatialProbeLeader()
+        leader.checked(1, -3.0)
+        val search = binarySearch(null, leader)
+        val result = search.use { it.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 60L) {} }
+        val best = assertIs<MinimizeResult.BestFound>(result)
+        assertEquals(-3.0, best.objective, 1e-6)
+        assertTrue(search.chargedInstructions in 1L until 60L)
+    }
+
+    private fun binarySearch(budget: NodeBudget?, leader: SpatialProbeLeader? = null): NumericalSpatialLocalSearch {
         // min obj s.t. obj = -3*x0 - 2*x1 + 10*(x0*x1), x0, x1 in {0, 1}.
         // Optimum: x0 = 1, x1 = 0 -> obj = -3.
         val cols = listOf(
@@ -71,21 +94,15 @@ class NumericalSpatialLocalSearchTest {
             val sample = Sample(booleanArrayOf(x0 >= 0.5, x1 >= 0.5), LongArray(0), doubleArrayOf(x0 * x1, obj))
             SpatialWitnessOutcome.Accepted(obj, BigFraction.ofDouble(obj), sample)
         }
-        val budget = NodeBudget(60)
-        val search = NumericalSpatialLocalSearch(
+        return NumericalSpatialLocalSearch(
             build = build,
             config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6),
             witnessChecker = checker,
             nodeBudget = budget,
             seed = 7L,
+            probeLeader = leader,
+            externalCutoff = { if (leader != null) -3.0 else Double.POSITIVE_INFINITY },
         )
-        val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
-
-        val best = assertIs<MinimizeResult.BestFound>(result)
-        assertEquals(-3.0, best.objective, 1e-6)
-        assertTrue(best.sample.boolValue(0))
-        assertTrue(!best.sample.boolValue(1))
-        assertTrue(budget.spent > 0L)
     }
 
     @Test

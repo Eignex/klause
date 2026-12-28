@@ -53,7 +53,7 @@ internal enum class NumericalLsProfile {
     INTENSIFY_POLISH,
 }
 
-// Keep all probes until one has a checked objective. Only the improving lane keeps
+// Keep all probes until one has a checked objective. Only the best probe keeps
 // searching through a stall, leaving the other lanes available for tree work.
 internal class SpatialProbeLeader {
     private val lock = Mutex(concurrent = true)
@@ -580,6 +580,7 @@ internal class NumericalSpatialLocalSearch(
 
     private fun budgetExhausted(): Boolean {
         if (moves >= maxMoves) return true
+        // Give each probe a full source-check window. A pending candidate is flushed before retirement.
         if (probeLeader != null && movesSinceGlobalImprovement >= tuning.spatialLsCheckCadence &&
             probeLeader.shouldYield(probeId)
         ) return true
