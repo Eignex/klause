@@ -2075,12 +2075,11 @@ internal class RevisedSimplex(
     ): CoreStepOutcome {
         val result = optimal(beta, checkedDuals)
         val updates = solver().updateCount
-        if (updates == 0 || progress.optimalResidualRecoveryTried) return CoreStepOutcome.Done(result)
-        val residualChecked = !deferUnscaledSourceDiagnostics || numerical.applied
-        if (!residualChecked) {
-            if (updates < tuning.optimalResidualCheckMinUpdates) return CoreStepOutcome.Done(result)
-            recordSourceResiduals(beta, result.duals)
+        if (updates < tuning.optimalResidualCheckMinUpdates || progress.optimalResidualRecoveryTried) {
+            return CoreStepOutcome.Done(result)
         }
+        val residualChecked = !deferUnscaledSourceDiagnostics || numerical.applied
+        if (!residualChecked) recordSourceResiduals(beta, result.duals)
         val primalBad = !observations.sourcePrimalResidual.isFinite() ||
             observations.sourcePrimalResidual > feasibilityTolerance
         val boundBad = !observations.sourceBoundViolation.isFinite() ||
