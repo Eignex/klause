@@ -999,47 +999,23 @@ internal class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancella
         (minOf(probeEnd ?: Long.MAX_VALUE, coupledEnd ?: Long.MAX_VALUE,
             envelopeEnd ?: Long.MAX_VALUE) - spent).coerceAtLeast(0L)
 
-    @Suppress("ThrowingExceptionFromFinally", "ThrowsCount") // cleanup preserves primary failures
     fun <T> envelope(allowance: Long, block: () -> T): T? {
         execution?.flush()
         check(envelopeEnd == null)
         if (allowance == 0L) return null
         envelopeEnd = spent + minOf(allowance, Long.MAX_VALUE - spent)
         envelopeParentStopped = false
-        var failure: Throwable? = null
-        return try {
-            block()
-        } catch (stop: PolynomialInterrupted) {
-            if (envelopeParentStopped) {
-                failure = stop
-                throw stop
-            }
-            null
-        } catch (_: TranscendentalInterrupted) {
-            if (envelopeParentStopped) {
-                val stop = PolynomialInterrupted()
-                failure = stop
-                throw stop
-            }
-            null
-        } catch (_: ArithmeticResourceLimit) {
-            null
-        } catch (caught: Throwable) {
-            failure = caught
-            throw caught
-        } finally {
-            failure.suppressing {
-                try {
-                    execution?.flush()
-                } finally {
-                    envelopeEnd = null
-                }
-                if (failure == null) {
-                    if (envelopeParentStopped) throw PolynomialInterrupted()
-                    execution?.resume()
-                }
+        val result = bounded({ envelopeParentStopped }, release = { envelopeEnd = null }) {
+            try {
+                block()
+            } catch (_: TranscendentalInterrupted) {
+                throw PolynomialInterrupted()
+            } catch (_: ArithmeticResourceLimit) {
+                null
             }
         }
+        if (envelopeParentStopped) throw PolynomialInterrupted()
+        return result
     }
     fun probe(block: () -> QfNraAssignment?): QfNraAssignment? {
         execution?.flush()
@@ -1049,30 +1025,14 @@ internal class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancella
         probeStart = spent
         probeEnd = spent + minOf(remaining, Long.MAX_VALUE - spent)
         probeParentStopped = false
-        var failure: Throwable? = null
-        return try {
-            block()
-        } catch (stop: PolynomialInterrupted) {
-            // An enclosing stop remains terminal even if its predicate later clears.
-            if (probeParentStopped) {
-                failure = stop
-                throw stop
-            }
-            null
-        } catch (_: PolynomialResourceLimit) {
-            null
-        } catch (caught: Throwable) {
-            failure = caught
-            throw caught
-        } finally {
-            failure.suppressing {
-                try {
-                    execution?.flush()
-                } finally {
-                    probeSpent += minOf(spent - probeStart, Long.MAX_VALUE - probeSpent)
-                    probeEnd = null
-                }
-                if (failure == null && !probeParentStopped) execution?.resume()
+        return bounded({ probeParentStopped }, release = {
+            probeSpent += minOf(spent - probeStart, Long.MAX_VALUE - probeSpent)
+            probeEnd = null
+        }) {
+            try {
+                block()
+            } catch (_: PolynomialResourceLimit) {
+                null
             }
         }
     }
@@ -1080,19 +1040,34 @@ internal class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancella
         execution?.flush()
         check(probeEnd != null && coupledEnd == null)
         coupledEnd = probeStart + minOf(witnessWork / 2, Long.MAX_VALUE - probeStart)
+        return bounded({ probeParentStopped }, release = {
+            coupledEnd = null
+            dyadicPreExtraction = false
+        }) {
+            try {
+                block()
+            } catch (stop: PolynomialInterrupted) {
+                if (!probeParentStopped && coupledEnd?.let { spent >= it } == true) {
+                    coupledWorkDeclines += minOf(1L, Long.MAX_VALUE - coupledWorkDeclines)
+                    if (dyadicPreExtraction) {
+                        dyadicPreExtractionDeclines += minOf(1L, Long.MAX_VALUE - dyadicPreExtractionDeclines)
+                    }
+                }
+                throw stop
+            }
+        }
+    }
+
+    // Runs one bounded phase. Its own end declines with null, while an enclosing stop stays terminal even if its
+    // predicate later clears.
+    private inline fun <T> bounded(parentStopped: () -> Boolean, release: () -> Unit, block: () -> T?): T? {
         var failure: Throwable? = null
         return try {
             block()
         } catch (stop: PolynomialInterrupted) {
-            if (probeParentStopped) {
+            if (parentStopped()) {
                 failure = stop
                 throw stop
-            }
-            if (coupledEnd?.let { spent >= it } == true) {
-                coupledWorkDeclines += minOf(1L, Long.MAX_VALUE - coupledWorkDeclines)
-                if (dyadicPreExtraction) {
-                    dyadicPreExtractionDeclines += minOf(1L, Long.MAX_VALUE - dyadicPreExtractionDeclines)
-                }
             }
             null
         } catch (caught: Throwable) {
@@ -1103,10 +1078,9 @@ internal class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancella
                 try {
                     execution?.flush()
                 } finally {
-                    coupledEnd = null
-                    dyadicPreExtraction = false
+                    release()
                 }
-                if (failure == null && !probeParentStopped) execution?.resume()
+                if (failure == null && !parentStopped()) execution?.resume()
             }
         }
     }
