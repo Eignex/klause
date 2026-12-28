@@ -552,7 +552,7 @@ private class SmtPrescanState {
             "QF_AUFNIA", "QF_AUFNRA", "QF_AUFNIRA",
             "QF_UFDTNIA", "QF_UFDTNRA", "QF_UFDTNIRA",
             "QF_AUFDTNIA", "QF_AUFDTNRA", "QF_AUFDTNIRA",
-            "QF_ABV", "QF_UFBV", "QF_AUFBV",
+            "QF_UFBV", "QF_AUFBV",
             "QF_BVDT", "QF_DTBV", "QF_ABVDT", "QF_ADTBV",
             "QF_UFBVDT", "QF_UFDTBV", "QF_AUFBVDT", "QF_AUFDTBV",
             "QF_ABVLIA", "QF_ABVLRA", "QF_ABVLIRA",

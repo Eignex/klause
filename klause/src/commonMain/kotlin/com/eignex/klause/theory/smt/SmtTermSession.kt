@@ -95,6 +95,7 @@ class SmtTermSession(
     private lateinit var datatypes: DatatypeTheoryComponent
     private lateinit var boolDomain: BoolDomainComponent
     private lateinit var nonlinear: IncrementalNonlinearComponent
+    private lateinit var lazyBv: IncrementalBitVectorOpComponent
     private lateinit var atoms: SearchAtomRegistry
     private lateinit var branching: HeuristicBooleanBranching
     private lateinit var search: SearchSession
@@ -175,6 +176,7 @@ class SmtTermSession(
         bvDomain = BitVectorDomainComponent(cc, ::syncAllocatedBools)
         boolDomain = BoolDomainComponent(cc)
         nonlinear = IncrementalNonlinearComponent(lira, ::syncAllocatedBools)
+        lazyBv = IncrementalBitVectorOpComponent(::syncAllocatedBools)
 
         sortIds.clear()
         idToSort.clear()
@@ -202,8 +204,9 @@ class SmtTermSession(
 
         atoms = SearchAtomRegistry(0)
         branching = HeuristicBooleanBranching(atoms = atoms, prioritizeSourceBools = false)
-        search = SearchComponentSet(listOf(cc, lira, sharer, bvDomain, arrays, datatypes, boolDomain, nonlinear))
-            .session(cancellation = combinedControl, atoms = atoms)
+        search = SearchComponentSet(
+            listOf(cc, lira, sharer, bvDomain, arrays, datatypes, boolDomain, nonlinear, lazyBv),
+        ).session(cancellation = combinedControl, atoms = atoms)
         when (search.initialize()) {
             ComponentResult.Consistent -> Unit
             ComponentResult.Indeterminate -> {
@@ -224,6 +227,7 @@ class SmtTermSession(
         lastCheckLearned = 0L
         trueLit = allocateBoolLit()
         bvDomain.configure(trueLit)
+        lazyBv.configure(trueLit)
         addPermanentClause(intArrayOf(trueLit))
 
         termSorts.clear()
@@ -441,6 +445,12 @@ class SmtTermSession(
             affine = null,
             bits = bits.copyOf(),
         )
+    }
+
+    internal fun registerLazyBvOp(kind: LazyBvOpKind, lhs: IntArray, rhs: IntArray): IntArray {
+        checkOpen()
+        require(lhs.size == rhs.size && lhs.isNotEmpty()) { "lazy bitvector op expects matching non-empty widths" }
+        return lazyBv.registerOp(kind, lhs, rhs, ::allocateBoolLit)
     }
 
     internal fun gateAndLit(a: Int, b: Int): Int {
@@ -1150,6 +1160,14 @@ class SmtTermSession(
                 }
                 ComponentResult.Indeterminate -> return unknownWithProbeStatus(controls, probe)
             }
+            when (lazyBv.flushPendingClauses(search)) {
+                ComponentResult.Consistent -> Unit
+                is ComponentResult.Conflict -> {
+                    rootUnsat = true
+                    return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
+                }
+                ComponentResult.Indeterminate -> return unknownWithProbeStatus(controls, probe)
+            }
             if (rootUnsat) {
                 return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
             }
@@ -1221,7 +1239,8 @@ class SmtTermSession(
             return when (result) {
                 is AssumptionSearchResult.Satisfied -> {
                     if (pendingBoolCcNodes.size > 0 || pendingBvCcNodes.size > 0 ||
-                        bvDomain.hasPendingClauses() || nonlinear.hasPendingClauses()
+                        bvDomain.hasPendingClauses() || nonlinear.hasPendingClauses() ||
+                        lazyBv.hasPendingClauses()
                     ) {
                         unknownWithProbeStatus(controls, probe)
                     } else {
