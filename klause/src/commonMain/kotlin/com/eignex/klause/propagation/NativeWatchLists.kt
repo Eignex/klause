@@ -188,13 +188,16 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         sizes[lit] = (size or flags) xor capacity
     }
 
-    private fun tail(lit: Int): NativeWatchEntries? =
-        if (smallTails != null) smallTails[lit]
+    private fun tail(lit: Int): NativeWatchEntries? {
+        val small = smallTails
+        return if (small != null) small[lit]
         else tailPages[lit ushr TAIL_SHIFT]?.entries?.get(lit and TAIL_MASK)
+    }
 
     private fun installTail(lit: Int, tail: NativeWatchEntries): Long {
-        if (smallTails != null) {
-            smallTails[lit] = tail
+        val small = smallTails
+        if (small != null) {
+            small[lit] = tail
             return 1L
         }
         val index = lit ushr TAIL_SHIFT
@@ -208,8 +211,9 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     }
 
     private fun clearTail(lit: Int) {
-        if (smallTails != null) {
-            smallTails[lit] = null
+        val small = smallTails
+        if (small != null) {
+            small[lit] = null
             return
         }
         val index = lit ushr TAIL_SHIFT
