@@ -212,7 +212,7 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
     internal fun affectedNodes(
         seedInts: IntArrayList,
         seedBools: IntArrayList,
-        assignment: Assignment,
+        assignment: Assignment?,
         traversal: DefinitionTraversal,
     ): IntArrayList = findAffectedNodes(
         seedInts.borrowBackingArray(),
