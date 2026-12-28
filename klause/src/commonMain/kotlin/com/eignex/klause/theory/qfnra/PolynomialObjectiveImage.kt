@@ -193,9 +193,7 @@ internal fun preparePolynomialObjectiveImage(
                 null -> PolynomialObjectiveResult.Infeasible(work.snapshot())
             }
         } catch (_: PolynomialInterrupted) {
-            PolynomialObjectiveResult.Unknown(
-                if (work.limitReached) QfNraReason.WorkLimit else QfNraReason.Interrupted, work.snapshot(),
-            )
+            PolynomialObjectiveResult.Unknown(work.interruptionReason, work.snapshot())
         } catch (stop: PolynomialResourceLimit) {
             PolynomialObjectiveResult.Unknown(QfNraReason.ResourceLimit, work.snapshot(), stop.resource)
         }

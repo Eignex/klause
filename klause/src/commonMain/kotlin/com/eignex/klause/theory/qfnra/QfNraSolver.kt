@@ -114,6 +114,12 @@ internal sealed interface QfNraResult {
         override val stats: QfNraStats,
         val resource: PolynomialResource? = null,
     ) : QfNraResult
+
+    fun withStats(stats: QfNraStats): QfNraResult = when (this) {
+        is Satisfiable -> copy(stats = stats)
+        is Unsatisfiable -> copy(stats = stats)
+        is Unknown -> copy(stats = stats)
+    }
 }
 
 @Suppress("LongParameterList")
@@ -330,8 +336,7 @@ internal class QfNraQuery(
                 yield(null)
             }
         } catch (_: PolynomialInterrupted) {
-            val reason = if (work.limitReached) QfNraReason.WorkLimit else QfNraReason.Interrupted
-            yield(QfNraResult.Unknown(reason, work.snapshot()))
+            yield(work.interrupted())
         } catch (stop: PolynomialResourceLimit) {
             yield(QfNraResult.Unknown(QfNraReason.ResourceLimit, work.snapshot(), stop.resource))
         }
@@ -934,22 +939,17 @@ internal class QfNraQuery(
                 next
             }
         } catch (_: PolynomialInterrupted) {
-            QfNraResult.Unknown(
-                if (work.limitReached) QfNraReason.WorkLimit else QfNraReason.Interrupted,
-                work.snapshot(),
-            )
+            work.interrupted()
         }
-        return when (next) {
-            is QfNraResult.Satisfiable -> next.copy(stats = work.snapshot())
-            is QfNraResult.Unsatisfiable -> next.copy(stats = work.snapshot())
-            is QfNraResult.Unknown -> next.copy(stats = work.snapshot())
-            null -> null
-        }.also {
+        return next?.withStats(work.snapshot()).also {
             result = it
             if (it != null) close()
         }
     }
 }
+
+internal val ArithmeticBudget.interruptionReason: QfNraReason
+    get() = if (limitReached) QfNraReason.WorkLimit else QfNraReason.Interrupted
 
 @Suppress("TooGenericExceptionCaught") // cleanup must retain the primary arithmetic or observer failure
 internal class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancellation, params.maximumWork) {
@@ -1084,6 +1084,7 @@ internal class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancella
             }
         }
     }
+    fun interrupted(): QfNraResult.Unknown = QfNraResult.Unknown(interruptionReason, snapshot())
     fun snapshot(): QfNraStats = QfNraStats(projectedPolynomials, liftedCells, spent,
         dyadicAttempts, dyadicBases, coupledWorkDeclines, dyadicPreExtractionDeclines,
         booleanTheoryRegions, booleanTheoryAtoms, booleanTheoryConstantRefutations,

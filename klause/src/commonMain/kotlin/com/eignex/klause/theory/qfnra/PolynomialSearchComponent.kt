@@ -73,24 +73,22 @@ internal class PolynomialSearchComponent(
             collectConflictCore = context.decisionLevel > 0)
         val result = awaitResult(pending)
         retain(current, result)
-        yield(when (result) {
-            is QfNraResult.Satisfiable -> ComponentResult.Consistent
-            is QfNraResult.Unsatisfiable -> ComponentResult.Conflict(explain(current, result, context))
-            is QfNraResult.Unknown -> ComponentResult.Indeterminate
-        })
+        yield(componentResult(current, result, context))
     }.iterator()
 
     override fun propagate(context: SearchContext): ComponentResult {
         val tightening = bounds.tighten(context)
         if (tightening != ComponentResult.Consistent) return tightening
         val current = bounds.signature(context)
-        return when (val result = evaluate(context, current)) {
+        return componentResult(current, evaluate(context, current), context)
+    }
+
+    private fun componentResult(current: PolynomialSignature, result: QfNraResult?, context: SearchContext) =
+        when (result) {
             is QfNraResult.Satisfiable -> ComponentResult.Consistent
             is QfNraResult.Unsatisfiable -> ComponentResult.Conflict(explain(current, result, context))
-            is QfNraResult.Unknown -> ComponentResult.Indeterminate
-            null -> ComponentResult.Indeterminate
+            is QfNraResult.Unknown, null -> ComponentResult.Indeterminate
         }
-    }
 
     override fun check(context: SearchContext): ComponentCheck {
         if ((0 until service.boolCount).any { context.boolValue(it) == null } ||
