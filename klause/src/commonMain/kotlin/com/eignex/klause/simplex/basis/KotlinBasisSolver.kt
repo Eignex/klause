@@ -50,6 +50,7 @@ internal class KotlinBasisSolver private constructor(
     private val retainedSpikeW = BasisWorkspace(n)
     private val reachWorkspace = BasisReachWorkspace(n)
     private val qualityProduct = DoubleArray(n)
+    private val qualityMagnitude = DoubleArray(n)
     private var cache: BasisSolveCache? = null
     private var columns = IntArray(0)
     private var unitRows = IntArray(0)
@@ -554,49 +555,94 @@ internal class KotlinBasisSolver private constructor(
 
     internal val lastUpdateWork: ForrestTomlinWork? get() = cache?.ft?.lastUpdateWork
 
-    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
+    // Componentwise backward error (Skeel / Oettli-Prager): scale each row's residual by the pre-cancellation
+    // sum of term magnitudes `(|B||x|)_i` and `|b_i|` (floored at 1.0) so rounding noise from cancelling large
+    // coefficients does not read as a 100% relative residual while real drift on normal-scale rows still triggers.
+    @Suppress("ReturnCount")
     override fun solveQuality(rhs: DoubleArray, solution: IndexedVector, transpose: Boolean): BasisSolveQuality {
         requireOpen()
         checkNotNull(cache) { "basis has no usable factors" }
         require(rhs.size == n && solution.size == n)
         val product = qualityProduct
+        val magnitude = qualityMagnitude
         product.fill(0.0)
-        if (transpose) {
-            if (solution.count > 0) {
-                for (j in 0 until n) {
-                    val unitRow = unitRows[j]
-                    if (unitRow >= 0) {
-                        product[j] = solution[unitRow]
-                    } else {
-                        product[j] = solution.dot(source, columns[j])
-                    }
-                }
-            }
+        magnitude.fill(0.0)
+        val finite = if (transpose) {
+            accumulateTransposeQuality(solution, product, magnitude)
         } else {
-            solution.forEachStored { j, xj ->
-                if (!xj.isFinite()) {
-                    return BasisSolveQuality(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
-                }
-                if (xj != 0.0) {
-                    val unitRow = unitRows[j]
-                    if (unitRow >= 0) {
-                        product[unitRow] += xj
-                    } else {
-                        source.axpyColumn(xj, columns[j], product)
-                    }
-                }
-            }
+            accumulatePrimalQuality(solution, product, magnitude)
         }
+        if (!finite) return BasisSolveQuality(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
         var residual = 0.0
-        var scale = 1.0
+        var relative = 0.0
         for (i in 0 until n) {
-            if (!product[i].isFinite() || !rhs[i].isFinite() || !solution[i].isFinite()) {
+            val prod = product[i]
+            val mag = magnitude[i]
+            val target = rhs[i]
+            if (!prod.isFinite() || !mag.isFinite() || !target.isFinite() || !solution[i].isFinite()) {
                 return BasisSolveQuality(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
             }
-            residual = max(residual, abs(product[i] - rhs[i]))
-            scale = max(scale, max(abs(product[i]), abs(rhs[i])))
+            val diff = abs(prod - target)
+            residual = max(residual, diff)
+            val scale = max(1.0, max(mag, abs(target)))
+            relative = max(relative, diff / scale)
         }
-        return BasisSolveQuality(residual, residual / scale)
+        return BasisSolveQuality(residual, relative)
+    }
+
+    private fun accumulateTransposeQuality(
+        solution: IndexedVector,
+        product: DoubleArray,
+        magnitude: DoubleArray,
+    ): Boolean {
+        if (solution.count == 0) return true
+        for (j in 0 until n) {
+            val unitRow = unitRows[j]
+            if (unitRow >= 0) {
+                val value = solution[unitRow]
+                product[j] = value
+                magnitude[j] = abs(value)
+            } else {
+                val col = columns[j]
+                var sum = 0.0
+                var absSum = 0.0
+                for (k in sourcePointers[col] until sourcePointers[col + 1]) {
+                    val term = sourceValues[k] * solution[sourceRows[k]]
+                    sum += term
+                    absSum += abs(term)
+                }
+                product[j] = sum
+                magnitude[j] = absSum
+            }
+        }
+        return true
+    }
+
+    private fun accumulatePrimalQuality(
+        solution: IndexedVector,
+        product: DoubleArray,
+        magnitude: DoubleArray,
+    ): Boolean {
+        solution.forEachStored { j, xj ->
+            if (!xj.isFinite()) return false
+            if (xj != 0.0) {
+                val unitRow = unitRows[j]
+                if (unitRow >= 0) {
+                    product[unitRow] += xj
+                    magnitude[unitRow] += abs(xj)
+                } else {
+                    val col = columns[j]
+                    val absX = abs(xj)
+                    for (k in sourcePointers[col] until sourcePointers[col + 1]) {
+                        val row = sourceRows[k]
+                        val value = sourceValues[k]
+                        product[row] += xj * value
+                        magnitude[row] += absX * abs(value)
+                    }
+                }
+            }
+        }
+        return true
     }
 
     override val factorCopy: BasisFactorCopy?
@@ -606,7 +652,7 @@ internal class KotlinBasisSolver private constructor(
         override val dimension: Int = n
         override val entries: Long = observed.factors.lower.nnz.toLong() +
             observed.ft.upperEntries + observed.ft.transformEntries
-        override val additionalWork: Long = 56L * n +
+        override val additionalWork: Long = 64L * n +
             2L * (observed.factors.lower.nnz.toLong() + observed.factors.upper.nnz) +
             4L * observed.ft.updateCount + 64L
 

@@ -572,4 +572,47 @@ class KotlinBasisSolverTest {
             }
         }
     }
+
+    @Test
+    fun `solve quality should scale cancelling large rows by pre-cancellation magnitude`() {
+        val big = 1.0e18
+        val source = SparseMatrix.ofColumns(
+            2,
+            arrayOf(
+                doubleArrayOf(big, 1.0),
+                doubleArrayOf(-big, 1.0),
+            ),
+        )
+        KotlinBasisSolver(source).use { solver ->
+            assertTrue(solver.refactorize(intArrayOf(0, 1)))
+            val perturbed = IndexedVector(2).also { it.scatter(doubleArrayOf(1.0 + 5e-16, 1.0)) }
+            val primal = solver.solveQuality(doubleArrayOf(0.0, 2.0), perturbed, transpose = false)
+            assertTrue(primal.residualInfinityNorm > 1.0)
+            assertTrue(primal.relativeResidual <= 1e-14)
+
+            val transposeSol = IndexedVector(2).also { it.scatter(doubleArrayOf(1.0 + 5e-16, big)) }
+            val transpose = solver.solveQuality(doubleArrayOf(2.0 * big, 0.0), transposeSol, transpose = true)
+            assertTrue(transpose.residualInfinityNorm > 1.0)
+            assertTrue(transpose.relativeResidual <= 1e-14)
+        }
+    }
+
+    @Test
+    fun `solve quality should keep normal row drift visible beside a large scale row`() {
+        val big = 1.0e18
+        val source = SparseMatrix.ofColumns(
+            3,
+            arrayOf(
+                doubleArrayOf(big, 1.0, 0.0),
+                doubleArrayOf(-big, 1.0, 0.0),
+                doubleArrayOf(0.0, 0.0, 1.0),
+            ),
+        )
+        KotlinBasisSolver(source).use { solver ->
+            assertTrue(solver.refactorize(intArrayOf(0, 1, 2)))
+            val drifted = IndexedVector(3).also { it.scatter(doubleArrayOf(1.0, 1.0, 1.0 + 1e-4)) }
+            val quality = solver.solveQuality(doubleArrayOf(0.0, 2.0, 1.0), drifted, transpose = false)
+            assertTrue(quality.relativeResidual >= 9e-5)
+        }
+    }
 }
