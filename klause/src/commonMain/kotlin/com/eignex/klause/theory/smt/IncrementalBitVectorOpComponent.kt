@@ -2,6 +2,8 @@ package com.eignex.klause.theory.smt
 
 import com.eignex.klause.lowering.BitVectorCircuit
 import com.eignex.klause.lowering.BitVectorGates
+import com.eignex.klause.lowering.GateClauses
+import com.eignex.klause.lowering.LiteralGates
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.NonAssertingBrancher
@@ -12,7 +14,6 @@ import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.toCheck
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
-import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -698,96 +699,14 @@ internal class IncrementalBitVectorOpComponent(
         }
     }
 
-    private fun buildBlastGates(state: BlastState): BitVectorGates<Int> = object : BitVectorGates<Int> {
-        override val zero: Int get() = trueLit xor 1
+    private fun buildBlastGates(state: BlastState): LiteralGates = object : LiteralGates(
+        GateClauses(state::allocTempGate, state::emit),
+    ) {
         override val one: Int get() = trueLit
 
         override fun step() {
             state.context.executionControls.cancellation.charge(1L)
             if (state.context.cancelled()) throw BlastAbort()
-        }
-
-        override fun not(value: Int): Int {
-            step()
-            return value xor 1
-        }
-
-        override fun and(left: Int, right: Int): Int {
-            step()
-            return when {
-                left == zero || right == zero || left == (right xor 1) -> zero
-                left == one -> right
-                right == one || left == right -> left
-                else -> cachedGate(state.andCache, left, right) { a, b ->
-                    val g = state.allocTempGate()
-                    emitAndEquivalence(g, a, b, state::emit)
-                    g
-                }
-            }
-        }
-
-        override fun or(left: Int, right: Int): Int {
-            step()
-            return when {
-                left == one || right == one || left == (right xor 1) -> one
-                left == zero -> right
-                right == zero || left == right -> left
-                else -> cachedGate(state.orCache, left, right) { a, b ->
-                    val g = state.allocTempGate()
-                    state.emit(intArrayOf(g, a xor 1))
-                    state.emit(intArrayOf(g, b xor 1))
-                    state.emit(intArrayOf(g xor 1, a, b))
-                    g
-                }
-            }
-        }
-
-        override fun xor(left: Int, right: Int): Int {
-            step()
-            return when {
-                left == right -> zero
-                left == (right xor 1) -> one
-                left == zero -> right
-                right == zero -> left
-                left == one -> right xor 1
-                right == one -> left xor 1
-                else -> {
-                    val posA = left and 1.inv()
-                    val posB = right and 1.inv()
-                    val flip = (left xor right) and 1
-                    cachedGate(state.xorCache, posA, posB) { a, b ->
-                        val g = state.allocTempGate()
-                        state.emit(intArrayOf(g xor 1, a, b))
-                        state.emit(intArrayOf(g xor 1, a xor 1, b xor 1))
-                        state.emit(intArrayOf(g, a xor 1, b))
-                        state.emit(intArrayOf(g, a, b xor 1))
-                        g
-                    } xor flip
-                }
-            }
-        }
-
-        override fun ite(condition: Int, yes: Int, no: Int): Int {
-            step()
-            return when {
-                condition == one -> yes
-                condition == zero -> no
-                yes == no -> yes
-                yes == one && no == zero -> condition
-                yes == zero && no == one -> condition xor 1
-                yes == one -> or(condition, no)
-                yes == zero -> and(condition xor 1, no)
-                no == one -> or(condition xor 1, yes)
-                no == zero -> and(condition, yes)
-                else -> {
-                    val g = state.allocTempGate()
-                    state.emit(intArrayOf(condition xor 1, yes xor 1, g))
-                    state.emit(intArrayOf(condition xor 1, yes, g xor 1))
-                    state.emit(intArrayOf(condition, no xor 1, g))
-                    state.emit(intArrayOf(condition, no, g xor 1))
-                    g
-                }
-            }
         }
     }
 
@@ -830,22 +749,6 @@ internal class IncrementalBitVectorOpComponent(
                 emit(intArrayOf(g, a xor 1, b xor 1))
             }
         }
-    }
-
-    private fun cachedGate(
-        cache: MutableLongIntMap,
-        left: Int,
-        right: Int,
-        build: (Int, Int) -> Int,
-    ): Int {
-        val lo = minOf(left, right)
-        val hi = maxOf(left, right)
-        val key = (lo.toLong() shl Int.SIZE_BITS) or (hi.toLong() and LOW_INT_MASK)
-        val existing = cache.getOrDefault(key, MISSING_GATE)
-        if (existing != MISSING_GATE) return existing
-        val gate = build(lo, hi)
-        cache.put(key, gate)
-        return gate
     }
 
     private fun resolveRootLevel(context: SearchContext, lit: Int): Int {
@@ -900,9 +803,6 @@ internal class IncrementalBitVectorOpComponent(
         val context: SearchContext,
     ) {
         val newClauses = ArrayList<IntArray>()
-        val andCache = MutableLongIntMap()
-        val orCache = MutableLongIntMap()
-        val xorCache = MutableLongIntMap()
         var tempGateCount = 0
             private set
 
@@ -948,8 +848,6 @@ internal class IncrementalBitVectorOpComponent(
 
     companion object {
         internal val EMPTY_INT_ARRAY = IntArray(0)
-        private const val LOW_INT_MASK = 0xFFFF_FFFFL
-        private const val MISSING_GATE = -1
         private const val OVERFLOW_BLAST_FACTOR = 4L
         private const val FULL_ADDER_CLAUSES_ESTIMATE = 17L
         private const val NEG_CLAUSES_ESTIMATE = 10L
