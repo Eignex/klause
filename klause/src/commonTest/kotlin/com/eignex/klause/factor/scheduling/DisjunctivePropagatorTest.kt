@@ -17,6 +17,7 @@ import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -24,6 +25,76 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DisjunctivePropagatorTest {
+
+    @Test
+    fun `a cancelled unary wake with open windows should finish within linear work on retry`() {
+        val n = 128
+        val factor = Cumulative.unary(IntArray(n) { it }, LongArray(n) { 1L })
+        val problem = intProblem(Array(n) { IntDomain(0, n.toLong()) }, factor)
+        val state = PropagationState(problem, Assumptions.None)
+        state.beginRootFixpoint().forEach { }
+        var polls = 0
+
+        assertNull(state.advanceRootFixpoint(ExecutionControl { ++polls >= 3 }))
+
+        assertTrue(state.rootFixpointPending)
+        state.workLimit = state.work + 20L * n
+        assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
+        assertFalse(state.rootFixpointPending)
+        for (domain in state.intDomains) assertEquals(IntDomain(0, n.toLong()), domain)
+    }
+
+    @Test
+    fun `a dense precedence scan should pause at its work limit and resume with the forced bound`() {
+        val n = 128
+        val factor = Cumulative.unary(
+            IntArray(n) { it }, LongArray(n) { 3L }, durationVars = IntArray(n) { n + it },
+        )
+        val problem = intProblem(Array(2 * n) {
+            when {
+                it == 2 * n - 1 -> IntDomain(2, 3)
+                it >= n -> IntDomain(1, 2)
+                it == 0 -> IntDomain(100, 101)
+                it < n / 2 -> IntDomain(0, 100)
+                it == n - 1 -> IntDomain(100, 300)
+                else -> IntDomain(150, 300)
+            }
+        }, factor)
+        val state = PropagationState(problem, Assumptions.None)
+        state.beginRootFixpoint().forEach { }
+        state.workLimit = state.work + 16L * n
+
+        assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
+
+        assertTrue(state.rootFixpointPending)
+        assertEquals(100L, state.intDomains[n - 1].min)
+        state.workLimit = Long.MAX_VALUE
+        while (state.rootFixpointPending) assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
+        assertEquals(101L, state.intDomains[n - 1].min)
+    }
+
+    @Test
+    fun `optional overload checks should yield after an exclusion and keep feasible presences open`() {
+        val n = 96
+        val factor = Cumulative.unary(
+            IntArray(n) { it }, LongArray(n) { 1L }, presents = IntArray(n) { Lit.make(it, true) },
+        )
+        val problem = intProblem(
+            Array(n) { if (it < 2) IntDomain(0, 0) else IntDomain(0, 100L + it) }, factor, numBoolVars = n,
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        check(state.pinBool(0, true))
+        state.beginRootFixpoint().forEach { }
+        val stopAfter = state.work + 16L * n
+
+        assertNull(state.advanceRootFixpoint(ExecutionControl { state.work >= stopAfter }))
+
+        assertTrue(state.rootFixpointPending)
+        assertEquals(false, state.boolValues[1])
+        while (state.rootFixpointPending) assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
+        assertEquals(false, state.boolValues[1])
+        for (i in 2 until n) assertNull(state.boolValues[i])
+    }
 
     @Test
     fun `disjunctive deductions over optional tasks should be implied by their reasons`() {
