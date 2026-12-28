@@ -18,12 +18,8 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.lp.LpTuning
-import com.eignex.klause.lp.engine.LpBuilder
 import com.eignex.klause.lp.engine.Relation
-import com.eignex.klause.lp.engine.Sense
-import com.eignex.klause.lp.engine.newLpSolver
 import com.eignex.klause.lp.relaxation.provesNumericalUnboundedWithinTolerance
-import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
@@ -91,43 +87,13 @@ internal class NumericalSourceRays(
     @Suppress("ReturnCount")
     private fun descends(cone: Cone, point: Sample, stop: ExecutionControl): Boolean {
         if (costs.any { !it.isFinite() }) return false
-        val builder = LpBuilder()
-        for (column in 0 until size) {
-            builder.addRealVar(
-                lower = if (cone.falls[column]) -1.0 else 0.0,
-                upper = if (cone.rises[column]) 1.0 else 0.0,
-                cost = costs[column],
-            )
-        }
-        for (row in cone.rows) {
-            if (stop.stoppedAfter()) return false
-            builder.addRealRow(row.columns, row.coefficients, row.relation, 0.0)
-        }
-        val model = builder.build(Sense.MINIMIZE)
-        val feasibilityTolerance = policy.simplexFeasibilityTolerance()
-        val result = newLpSolver(
-            model,
-            cancellation = stop,
-            numericalDeductions = true,
-            feasibilityTolerance = feasibilityTolerance,
-            tuning = lpTuning.engine,
-        ).use { solver ->
-            val solved = solver.solve()
-            stop.charge(solver.lastMetrics.workOps)
-            solved
-        } ?: return false
-        if (!result.optimal || !result.objective.isFinite() || result.objective >= 0.0) return false
-        val ray = result.primal.integralRay(reals, stop) ?: return false
+        if (stop.stoppedAfter(cone.rows.size.toLong())) return false
+        val direction = coneDescent(costs, cone.falls, cone.rises, cone.rows, policy, lpTuning, stop) ?: return false
+        val ray = direction.integralRay(reals, stop) ?: return false
         return source.provesNumericalUnboundedWithinTolerance(
             objective, point, ray.reals, policy, stop, integers = ray.integers,
         )
     }
-
-    private class HomogeneousRow(
-        val columns: IntArray,
-        val coefficients: DoubleArray,
-        val relation: Relation,
-    )
 
     private class Cone(val falls: BooleanArray, val rises: BooleanArray, val rows: List<HomogeneousRow>) {
         override fun equals(other: Any?): Boolean =
