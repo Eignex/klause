@@ -290,4 +290,33 @@ class RefactorPolicyTest {
         assertEquals(8, policy.effectiveResidualSampleInterval)
         assertEquals(DEFAULT_REFACTOR_RELATIVE_RESIDUAL_TOLERANCE, policy.effectiveResidualTolerance)
     }
+
+    @Test
+    fun `exported residual backoff should persist across warm started policies and arm fresh probe`() {
+        val parent = RefactorPolicy()
+        assertNull(parent.exportResidualBackoff())
+        val near = BasisSolveQuality(3e-8, 3e-8)
+        parent.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
+        parent.recordAcceptedUpdate(10L)
+        assertEquals(EngineRefactorTrigger.RESIDUAL, parent.chooseAtSafePoint(1, 20, quality = near))
+        parent.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
+        parent.recordFreshResidual(near)
+
+        val snapshot = parent.exportResidualBackoff()
+        assertTrue(snapshot != null && snapshot.level == 1 && snapshot.freshResidualFloor >= 1.2e-7)
+
+        val child = RefactorPolicy()
+        child.importResidualBackoff(snapshot)
+        child.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
+        child.recordBasisSolve(10L)
+
+        assertEquals(16, child.effectiveResidualSampleInterval)
+        assertTrue(child.effectiveResidualTolerance >= 1.2e-7)
+        assertTrue(child.shouldSample(cancelled = false, updateCount = 0))
+
+        // Importing an unbacked-off snapshot does not clear already-learned backoff.
+        child.importResidualBackoff(null)
+        assertEquals(16, child.effectiveResidualSampleInterval)
+        assertTrue(child.effectiveResidualTolerance >= 1.2e-7)
+    }
 }

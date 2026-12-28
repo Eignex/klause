@@ -12,6 +12,7 @@ internal class SimplexFactorCopy(
     columns: IntArray,
     unitRows: IntArray,
     dualWeights: DoubleArray? = null,
+    val residualBackoff: ResidualBackoffState? = null,
 ) {
     private val sourceHeadings = headings.copyOf()
     private val sourceColumns = columns.copyOf()

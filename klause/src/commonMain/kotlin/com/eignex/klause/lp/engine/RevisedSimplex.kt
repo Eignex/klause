@@ -669,6 +669,7 @@ internal class RevisedSimplex(
                 return@profiled SimplexBasisRefactor.FAILED
             }
             hasImportedFactors = true
+            refactorPolicy.importResidualBackoff(copied.residualBackoff)
             recordFactorization(checkNotNull(basisLifecycle.current), basisChanged = false)
             val weights = copied.dualWeights
             if (weights != null && weights.size == m) {
@@ -1100,6 +1101,7 @@ internal class RevisedSimplex(
         weightScaleVersion = numerical.prefixScaleVersion(),
         weightPrefixRows = m,
         weightPrefixCols = n,
+        residualBackoff = refactorPolicy.exportResidualBackoff(),
     )
 
     private fun isAllLogicalBasis(): Boolean {
@@ -1311,7 +1313,8 @@ internal class RevisedSimplex(
         val remaining = staging.startConstruction()
         val matrix = matrixView()
         val copy = SimplexFactorCopy(matrix.columns, factors, warm.basicVars,
-            basisLifecycle.columns, basisLifecycle.unitRows, pricingState.exportWeights())
+            basisLifecycle.columns, basisLifecycle.unitRows, pricingState.exportWeights(),
+            refactorPolicy.exportResidualBackoff())
         return LpScalarFork {
             RevisedSimplex(next, token, refactorUpdateLimit, iterationLimit, remaining,
                 trackDegeneracy, basisSolverFactory, forkPricing, reuseRationalOrder,
@@ -2792,6 +2795,7 @@ internal class RevisedSimplex(
         }
         warm.basicVars.copyInto(basicVar)
         warm.status.copyInto(status)
+        refactorPolicy.importResidualBackoff(warm.residualBackoff)
         if (installDualWeights) installWarmDualWeights(warm) else pricingState.invalidateWeights()
         return true
     }

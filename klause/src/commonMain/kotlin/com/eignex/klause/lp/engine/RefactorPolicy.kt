@@ -36,6 +36,16 @@ internal data class RefactorPolicyConfig(
     }
 }
 
+internal data class ResidualBackoffState(
+    val level: Int,
+    val freshResidualFloor: Double,
+) {
+    init {
+        require(level >= 0)
+        require(freshResidualFloor.isFinite() && freshResidualFloor >= 0.0)
+    }
+}
+
 internal data class RefactorPolicyMetrics(
     val successfulBasisSolves: Long = 0,
     val acceptedUpdates: Long = 0,
@@ -94,6 +104,21 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
             maxOf(levelResidualTolerance(residualBackoffLevel), freshResidualFloor),
         )
 
+    fun exportResidualBackoff(): ResidualBackoffState? =
+        if (residualBackoffLevel > 0 || freshResidualFloor > 0.0) {
+            ResidualBackoffState(residualBackoffLevel, freshResidualFloor)
+        } else {
+            null
+        }
+
+    fun importResidualBackoff(state: ResidualBackoffState?) {
+        if (state == null || config.maxResidualBackoffLevel == 0) return
+        val importedLevel = minOf(state.level, config.maxResidualBackoffLevel)
+        if (importedLevel > residualBackoffLevel) residualBackoffLevel = importedLevel
+        val importedFloor = minOf(residualToleranceCeiling(), state.freshResidualFloor)
+        if (importedFloor > freshResidualFloor) freshResidualFloor = importedFloor
+    }
+
     val metrics: RefactorPolicyMetrics
         get() = RefactorPolicyMetrics(
             successfulBasisSolves,
@@ -145,9 +170,13 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
             }
 
             else -> {
-                if (basisChanged) resetResidualBackoff()
+                if (basisChanged) {
+                    resetResidualBackoff()
+                    freshResidualProbeArmed = false
+                } else {
+                    freshResidualProbeArmed = residualBackoffLevel > 0 || freshResidualFloor > 0.0
+                }
                 lastFactorizationFromResidual = false
-                freshResidualProbeArmed = false
             }
         }
         freshFactorNnz = factorNnz
