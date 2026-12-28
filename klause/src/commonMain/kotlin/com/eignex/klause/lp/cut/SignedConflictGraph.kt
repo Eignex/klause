@@ -14,7 +14,7 @@ import com.eignex.util.collections.MutableIntObjectMap
 // linear in storage. The full source row is retained even when only part of it has positive LP weight.
 internal class SignedConflictGraph(
     problem: Problem,
-    private val work: CliqueSeparationWork,
+    private val work: SeparationWork,
     hasWeight: (Int) -> Boolean,
 ) {
     internal class Group(val source: IntArray, val members: IntArray)

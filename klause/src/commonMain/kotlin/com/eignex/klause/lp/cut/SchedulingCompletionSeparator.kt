@@ -37,18 +37,19 @@ internal class SchedulingCompletionSeparator(
     override fun separate(ctx: CutContext): List<Cut> {
         val sources = ctx.relaxation.sourceMap ?: return emptyList()
         if (sources.model !== ctx.problem) return emptyList()
-        val search = CompletionCutSearch(ctx, sources, proofTerms)
+        val work = SeparationWork(ctx)
+        val search = CompletionCutSearch(ctx, sources, work, proofTerms)
         val cuts = ArrayList<Cut>()
         try {
             for (id in resourceIds) {
-                search.checkpoint()
+                work.checkpoint()
                 val factor = ctx.problem.factors[id] as Cumulative
                 search.separate(id, factor)?.let(cuts::add)
             }
-        } catch (_: CompletionSeparationStopped) {
+        } catch (_: SeparationStopped) {
             // Only completed rows enter the pool.
         } finally {
-            search.flush()
+            work.flush()
         }
         return cuts
     }
@@ -57,11 +58,10 @@ internal class SchedulingCompletionSeparator(
 private class CompletionCutSearch(
     private val ctx: CutContext,
     private val sources: CutSourceMap,
+    private val work: SeparationWork,
     private val proofTerms: Int,
 ) {
     private val declaredOnly = ctx.session.decisionLevel == 0
-    private var pending = 0L
-    private var remaining = ctx.workLimit
 
     fun separate(id: Int, factor: Cumulative): Cut? {
         val maxProofTasks = maxProofTasks(factor)
@@ -70,12 +70,12 @@ private class CompletionCutSearch(
         if (capacity == null || capacity <= 0L) return null
         val tasks = ArrayList<CompletionTask>()
         for (i in factor.starts.indices) {
-            visit()
+            work.visit()
             task(factor, i, capacity)?.let(tasks::add)
         }
         if (tasks.size < 2) return null
         val sorted = argsortBy(tasks.size) { a, b ->
-            visit()
+            work.visit()
             tasks[a].midpoint.compareTo(tasks[b].midpoint).takeUnless { it == 0 } ?: a.compareTo(b)
         }
         val ordered = Array(tasks.size) { tasks[sorted[it]] }
@@ -132,7 +132,7 @@ private class CompletionCutSearch(
 
     private fun violatedPrefix(tasks: Array<CompletionTask>, capacity: Long, maxProofTasks: Int): CompletionPrefix? {
         val releases = LongArray(tasks.size) { tasks[it].release }
-        visit(tasks.size.toLong() * (Int.SIZE_BITS - tasks.size.countLeadingZeroBits()))
+        work.visit(tasks.size.toLong() * (Int.SIZE_BITS - tasks.size.countLeadingZeroBits()))
         releases.sort()
         var best: CompletionPrefix? = null
         var bestGap = ctx.tuning.schedulingCompletionMinGap
@@ -145,7 +145,7 @@ private class CompletionCutSearch(
             // At a minimizing subset of energy E, each included midpoint lies below r + E / C
             // and each excluded midpoint above it. Filtering by r therefore leaves a prefix.
             for (i in tasks.indices) {
-                visit()
+                work.visit()
                 val task = tasks[i]
                 if (task.release < release) continue
                 count++
@@ -176,7 +176,7 @@ private class CompletionCutSearch(
         var energy = BIG_ZERO
         var durationMoment = BIG_ZERO
         for (i in 0..prefix.last) {
-            visit()
+            work.visit()
             val task = tasks[i]
             if (task.release < prefix.release) continue
             val weight = bigIntOf(task.duration) * bigIntOf(task.demand)
@@ -219,7 +219,7 @@ private class CompletionCutSearch(
         facts.add(CutProofFact(resource, global = true))
         val proof = CutProvenance(sources.model, sources.epoch, facts.toList(), sources.assumptions,
             family = CutFamily.SCHEDULING_COMPLETION)
-        checkpoint()
+        work.checkpoint()
         return Cut(SparseLongRow.takeSorted(columns, coefficients), Relation.GE, rhs, proof.global, proof)
     }
 
@@ -230,26 +230,6 @@ private class CompletionCutSearch(
         val declared = ctx.problem.intBounds.schedulingEndpoint(variable, upper)
         val global = declared != null && if (upper) declared <= bound else declared >= bound
         facts.add(CutProofFact(premise, global))
-    }
-
-    private fun visit(units: Long = 1L) {
-        if (units > remaining) throw CompletionSeparationStopped()
-        remaining -= units
-        pending += units
-        if (pending >= SEPARATOR_POLL_BATCH) checkpoint()
-    }
-
-    fun checkpoint() {
-        flush()
-        if (ctx.cancellation()) throw CompletionSeparationStopped()
-    }
-
-    fun flush() {
-        if (pending == 0L) return
-        val units = pending
-        pending = 0L
-        ctx.cancellation.charge(units)
-        ctx.onWork(units)
     }
 }
 
@@ -268,8 +248,6 @@ private class CompletionTask(
 }
 
 private class CompletionPrefix(val release: Long, val last: Int)
-
-private class CompletionSeparationStopped : RuntimeException()
 
 internal fun IntBounds.schedulingEndpoint(variable: Int, upper: Boolean = false): Long? = when {
     upper && hasUpper(variable) -> this.upper(variable)
