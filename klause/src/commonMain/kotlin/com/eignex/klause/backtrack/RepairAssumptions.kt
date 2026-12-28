@@ -1,7 +1,9 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.propagation.CpRestrictionDecision
+import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchDecision
@@ -40,24 +42,32 @@ internal fun assumptionsToDecisions(assumptions: Assumptions): List<SearchDecisi
     return decisions
 }
 
-// Rebinds assumptions above a stable root by preserving the longest shared prefix on the search trail.
+// Rebinds assumptions above a stable root by preserving the longest shared prefix on the search trail. What is learned
+// between [conditionLearning] and the next [prepare] holds only under the binding in place.
 internal class RepairAssumptionBinder {
     private val appliedDecisions = ArrayList<SearchDecision>()
     private val appliedLevels = IntArrayList()
 
-    // [keptLevel] caps the shared level the retained prefix may reach.
+    // Shared and native levels of the binding top while a binding conditions learning, else -1.
+    private var sharedTop = -1
+    private var nativeTop = -1
+    val conditionsLearning: Boolean get() = sharedTop >= 0
+
+    // Retracts to the prefix shared with [desired] and returns its length. [withholdsExports] is what the session does
+    // while no binding conditions learning.
     fun prepare(
+        cp: CpSearchComponent,
         session: SearchSession,
         desired: List<SearchDecision>,
-        forceReset: Boolean,
-        keptLevel: Int = Int.MAX_VALUE,
+        lpEngine: LpEngine?,
+        withholdsExports: Boolean,
     ): Int {
         var keep = 0
-        if (!forceReset) {
+        if (!cp.session.fixpointCancelled) {
             while (keep < appliedDecisions.size && keep < desired.size && appliedDecisions[keep] == desired[keep]) {
                 keep++
             }
-            val ceiling = minOf(session.decisionLevel, keptLevel)
+            val ceiling = minOf(session.decisionLevel, keptLevel(cp))
             while (keep > 0 && appliedLevels[keep - 1] > ceiling) keep--
         }
         val targetLevel = if (keep == 0) 0 else appliedLevels[keep - 1]
@@ -66,7 +76,51 @@ internal class RepairAssumptionBinder {
             appliedDecisions.subList(keep, appliedDecisions.size).clear()
             appliedLevels.truncateTo(keep)
         }
+        endConditioning(cp, session, lpEngine, withholdsExports)
         return keep
+    }
+
+    // The highest shared level whose native level lies below the binding top. Retracting to it removes every fact a
+    // row learned under the binding, or a reason that skipped the binding's facts, could have produced.
+    private fun keptLevel(cp: CpSearchComponent): Int {
+        if (sharedTop < 0) return Int.MAX_VALUE
+        var level = sharedTop
+        while (level > 0 && cp.nativeLevelOf(level) >= nativeTop) level--
+        return level
+    }
+
+    // Everything learned from here on holds only under the binding just asserted: analysis drops the binding's facts,
+    // and the session withholds its exports until the binding ends. A binding that put no native level above the
+    // root conditions nothing, and its learning stays global as it always was.
+    fun conditionLearning(cp: CpSearchComponent, session: SearchSession) {
+        val shared = session.decisionLevel
+        if (shared == 0) return
+        val native = cp.nativeLevelOf(shared)
+        if (native <= cp.nativeLevelOf(0)) return
+        sharedTop = shared
+        nativeTop = native
+        cp.session.beginBindingScope(native)
+        session.beginBindingScope()
+        cp.session.withholdsExports = true
+    }
+
+    // The trail has retracted to [keptLevel], so no row learned under the binding is still a reason.
+    private fun endConditioning(
+        cp: CpSearchComponent,
+        session: SearchSession,
+        lpEngine: LpEngine?,
+        withholdsExports: Boolean,
+    ) {
+        if (sharedTop < 0) return
+        check(session.decisionLevel <= keptLevel(cp))
+        sharedTop = -1
+        nativeTop = -1
+        cp.session.endBindingScope()
+        session.endBindingScope()
+        // An LP nogood still pending was found under the ended binding, and draining it later would scope it to the
+        // next binding or admit it outside any. Dropping it loses only that clause.
+        lpEngine?.lpNogoods?.drain()
+        cp.session.withholdsExports = withholdsExports
     }
 
     fun pushOne(session: SearchSession, decision: SearchDecision): ComponentResult {

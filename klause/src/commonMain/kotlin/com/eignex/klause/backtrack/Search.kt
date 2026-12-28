@@ -211,8 +211,6 @@ internal class CpSatisfactionTraversal(
     private var rootPrepared = false
     private var initialization: Iterator<ComponentResult?>? = null
     private var deferredRoot = false
-    private var bindingSharedTop = -1
-    private var bindingNativeTop = -1
 
     // The verdict the root reached before any search, handed out by the first next().
     private var currentAssumptions = params.assumptions
@@ -399,8 +397,7 @@ internal class CpSatisfactionTraversal(
         check(canAddIncrementalClauses)
         if (!completePendingRootPreparation()) return false
         val session = checkNotNull(learningSession)
-        assumptionBinder.prepare(session, emptyList(), forceReset = true, keptLevel = 0)
-        endBindingScope(session)
+        assumptionBinder.prepare(cp, session, emptyList(), rootLp?.engine, withholdsExports = false)
         if (cp.session.fixpointCancelled) return false
         cp.session.growBoolVars(newNumBoolVars)
         traversal.brancher.onBoolVarsGrown(newNumBoolVars)
@@ -557,36 +554,6 @@ internal class CpSatisfactionTraversal(
         }
     }
 
-    private fun bindingKeptLevel(): Int {
-        if (bindingSharedTop < 0) return Int.MAX_VALUE
-        var level = bindingSharedTop
-        while (level > 0 && cp.nativeLevelOf(level) >= bindingNativeTop) level--
-        return level
-    }
-
-    private fun beginBindingScope(session: SearchSession) {
-        val sharedTop = session.decisionLevel
-        if (sharedTop == 0) return
-        val nativeTop = cp.nativeLevelOf(sharedTop)
-        if (nativeTop <= cp.nativeLevelOf(0)) return
-        bindingSharedTop = sharedTop
-        bindingNativeTop = nativeTop
-        cp.session.beginBindingScope(nativeTop)
-        session.beginBindingScope()
-        cp.session.withholdsExports = true
-    }
-
-    private fun endBindingScope(session: SearchSession) {
-        if (bindingSharedTop < 0) return
-        check(session.decisionLevel <= bindingKeptLevel())
-        bindingSharedTop = -1
-        bindingNativeTop = -1
-        cp.session.endBindingScope()
-        session.endBindingScope()
-        rootLp?.engine?.lpNogoods?.drain()
-        cp.session.withholdsExports = false
-    }
-
     private fun propagateUnitsAtCurrentLevel(session: SearchSession): ComponentResult =
         when (val result = cp.session.propagatePendingUnits()) {
             is PropagationResult.Implied -> {
@@ -622,10 +589,7 @@ internal class CpSatisfactionTraversal(
         runClauseExchange: Boolean,
     ): SearchOutcome? {
         val desired = assumptionsToDecisions(assumptions)
-        val start = assumptionBinder.prepare(
-            session, desired, forceReset = cp.session.fixpointCancelled, keptLevel = bindingKeptLevel(),
-        )
-        endBindingScope(session)
+        val start = assumptionBinder.prepare(cp, session, desired, rootLp?.engine, withholdsExports = false)
         val allTouched = IntArray(assumptions.numBools + assumptions.numInts) { it + 1 }
         prepareRootForBind(session, allTouched)?.let { return it }
 
@@ -661,7 +625,7 @@ internal class CpSatisfactionTraversal(
         ComponentResult.Consistent -> {
             val deductions = assumptions.deductions
             if (deductions.intHoleVarIds.isNotEmpty() || deductions.intSetKeys.isNotEmpty()) {
-                beginBindingScope(session)
+                assumptionBinder.conditionLearning(cp, session)
             }
             null
         }
@@ -760,7 +724,7 @@ internal class CpSatisfactionTraversal(
 
             SearchRunEvent.Exhausted -> {
                 val unconditioned = currentAssumptions.isEmpty && currentAssumptions.deductions.isEmpty
-                val rootContradiction = bindingSharedTop < 0 && !traversal.retainedRoot && (
+                val rootContradiction = !assumptionBinder.conditionsLearning && !traversal.retainedRoot && (
                     unconditioned ||
                         (cp.lastConflict?.learnedClause as? ConflictAnalyzer.AnalysisResult.LearnedConstraint)
                             ?.let { it.isContradiction && it.backjumpLevel == 0 } == true
