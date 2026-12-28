@@ -110,14 +110,18 @@ internal class SearchLearning(
         pendingAttachHead = 0
         sweepQueue(pendingRecheck, pendingRecheckHead)
         pendingRecheckHead = 0
+        retainDeferredRechecks { _, _ -> true }
+    }
+
+    // Keeps the deferred rechecks of live clauses that [keep] accepts, given the clause and its level.
+    private inline fun retainDeferredRechecks(keep: (Int, Int) -> Boolean) {
         var write = 0
         for (i in 0 until deferredRecheckClauses.size) {
             val id = deferredRecheckClauses[i]
-            if (!store.isRetired(id)) {
-                deferredRecheckLevels[write] = deferredRecheckLevels[i]
-                deferredRecheckClauses[write] = id
-                write++
-            }
+            val level = deferredRecheckLevels[i]
+            if (store.isRetired(id) || !keep(id, level)) continue
+            deferredRecheckLevels[write] = level
+            deferredRecheckClauses[write++] = id
         }
         deferredRecheckLevels.truncateTo(write)
         deferredRecheckClauses.truncateTo(write)
@@ -136,22 +140,9 @@ internal class SearchLearning(
         if (propagatedTrail > trailSize) propagatedTrail = trailSize
         unitsPending = store.unitCount > 0
         store.onRetraction(decisionLevel)
-        if (deferredRecheckClauses.size > 0) {
-            var write = 0
-            for (index in 0 until deferredRecheckClauses.size) {
-                val id = deferredRecheckClauses[index]
-                if (store.isRetired(id)) continue
-                val level = deferredRecheckLevels[index]
-                if (level > decisionLevel) {
-                    queueRecheck(id)
-                } else {
-                    deferredRecheckLevels[write] = level
-                    deferredRecheckClauses[write] = id
-                    write++
-                }
-            }
-            deferredRecheckLevels.truncateTo(write)
-            deferredRecheckClauses.truncateTo(write)
+        retainDeferredRechecks { id, level ->
+            if (level > decisionLevel) queueRecheck(id)
+            level <= decisionLevel
         }
     }
 
@@ -170,16 +161,20 @@ internal class SearchLearning(
             sparseReasons = null
             activeReasonCount = 0
         }
+        clearQueues()
+        bindingScopedClauses.clear()
+        inBindingScope = false
+        propagatedTrail = 0
+        unitsPending = false
+    }
+
+    private fun clearQueues() {
         pendingAttach.clear()
         pendingAttachHead = 0
         pendingRecheck.clear()
         pendingRecheckHead = 0
         deferredRecheckLevels.clear()
         deferredRecheckClauses.clear()
-        bindingScopedClauses.clear()
-        inBindingScope = false
-        propagatedTrail = 0
-        unitsPending = false
     }
 
     fun beginBindingScope() {
@@ -207,12 +202,7 @@ internal class SearchLearning(
         unitsPending = store.unitCount > 0
         if (store.size == 0) {
             store.clearAll()
-            pendingAttach.clear()
-            pendingAttachHead = 0
-            pendingRecheck.clear()
-            pendingRecheckHead = 0
-            deferredRecheckLevels.clear()
-            deferredRecheckClauses.clear()
+            clearQueues()
         } else if (store.shouldReclaim()) {
             val unbounded = SharedReclamationBudget(Long.MAX_VALUE, Long.MAX_VALUE, { false }, {})
             store.advanceReclamation(unbounded, ::sweepExternalQueues)
@@ -238,11 +228,15 @@ internal class SearchLearning(
         if (inBindingScope) bindingScopedClauses.add(id)
         store.setPendingAttach(id)
         pendingAttach.add(id)
+        noteAdmitted(lbd)
+        return lbd
+    }
+
+    private fun noteAdmitted(lbd: Int) {
         lifecycle.note(LearnedKind.Clause, LearnedStage.Admitted)
         learnedClauses++
         if (lbd <= GLUE_LBD) glueClauses++
         peakLearnedClauses = maxOf(peakLearnedClauses, size.toLong())
-        return lbd
     }
 
     fun addLemma(literals: IntArray, host: ClauseWatchHost): ComponentResult {
@@ -253,24 +247,28 @@ internal class SearchLearning(
         if (encoded == -1) return ComponentResult.Conflict(SearchExplanation(IntArray(0)))
         val id = store.decodeClauseId(encoded)
         if (!store.isExistingResult(encoded)) {
-            lifecycle.note(LearnedKind.Clause, LearnedStage.Admitted)
-            learnedClauses++
-            if (lbd <= GLUE_LBD) glueClauses++
-            peakLearnedClauses = maxOf(peakLearnedClauses, size.toLong())
+            noteAdmitted(lbd)
         } else if (store.isPendingAttach(id)) {
             store.clearPendingAttach(id)
         }
+        val result = assertClause(id, host)
+        deferRecheck(id, host)
+        return result
+    }
+
+    private fun assertClause(id: Int, host: ClauseWatchHost): ComponentResult {
         if (store.markAsserted(id)) {
             chargeOrdinary(4L)
             lifecycle.note(LearnedKind.Clause, LearnedStage.Asserted)
         }
-        val result = store.recheck(id, host, preserveReason)
-        val recheckLevel = store.watchRecheckLevel(id, host)
-        if (recheckLevel > 0) {
-            deferredRecheckLevels.add(recheckLevel)
-            deferredRecheckClauses.add(id)
-        }
-        return result
+        return store.recheck(id, host, preserveReason)
+    }
+
+    private fun deferRecheck(id: Int, host: ClauseWatchHost) {
+        val level = store.watchRecheckLevel(id, host)
+        if (level <= 0) return
+        deferredRecheckLevels.add(level)
+        deferredRecheckClauses.add(id)
     }
 
     private fun computeClauseLbd(literals: IntArray, host: ClauseWatchHost): Int {
@@ -311,17 +309,9 @@ internal class SearchLearning(
                 pendingAttachHead++
                 continue
             }
-            if (store.markAsserted(id)) {
-                chargeOrdinary(4L)
-                lifecycle.note(LearnedKind.Clause, LearnedStage.Asserted)
-            }
-            val result = store.recheck(id, host, preserveReason)
+            val result = assertClause(id, host)
             if (result is ComponentResult.Indeterminate) return result
-            val recheckLevel = store.watchRecheckLevel(id, host)
-            if (recheckLevel > 0) {
-                deferredRecheckLevels.add(recheckLevel)
-                deferredRecheckClauses.add(id)
-            }
+            deferRecheck(id, host)
             store.clearPendingAttach(id)
             pendingAttachHead++
             if (result !is ComponentResult.Consistent) return result
@@ -338,11 +328,7 @@ internal class SearchLearning(
             }
             val result = store.recheck(id, host, preserveReason)
             if (result is ComponentResult.Indeterminate) return result
-            val recheckLevel = store.watchRecheckLevel(id, host)
-            if (recheckLevel > 0) {
-                deferredRecheckLevels.add(recheckLevel)
-                deferredRecheckClauses.add(id)
-            }
+            deferRecheck(id, host)
             store.clearPendingRecheck(id)
             pendingRecheckHead++
             if (result !is ComponentResult.Consistent) return result
