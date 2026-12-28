@@ -40,6 +40,17 @@ class NumericalPolynomialPortfolioTest {
         End
     """.trimIndent()
 
+    private val continuousQpLp = """
+        Minimize
+         obj: -2 x0 - 2 x1 + [ 2 x0 ^ 2 + 2 x1 ^ 2 ] / 2
+        Subject To
+         c1: x0 + x1 <= 3
+        Bounds
+         0 <= x0 <= 2
+         0 <= x1 <= 2
+        End
+    """.trimIndent()
+
     @Test
     fun `numerical local search should find checked solution on binary quadratic source without claiming optimal`() {
         val parsed = Lp.parse(binaryQuboLp)
@@ -131,6 +142,54 @@ class NumericalPolynomialPortfolioTest {
         assertIs<SourceAnswer.Optimal>(result.answer)
         val checked = assertNotNull(result.linearSource?.incumbent?.objective)
         assertEquals(-7.0, checked.toDouble(), 1e-6)
+        assertEquals(0.0, result.stats.ls.moves.sum)
+    }
+
+    @Test
+    fun `numerical local search should find checked solution on continuous quadratic source`() {
+        val parsed = Lp.parse(continuousQpLp)
+        val invocation = prepareSource(
+            SourceAttachment(parsed, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.LOCAL_SEARCH,
+        )
+
+        val result = SourceSetup.execute(
+            SourceExecutionRequest(
+                invocation = invocation,
+                executionOptions = ExecutionOptions(),
+                cores = 1,
+                nodeBudget = NodeBudget(100),
+            ),
+        )
+
+        assertIs<SourceAnswer.Incumbent>(result.answer)
+        val checked = assertNotNull(result.linearSource?.incumbent?.objective)
+        assertTrue(checked.toDouble() <= 0.0 + 1e-6)
+        assertTrue(result.stats.ls.moves.sum > 0.0)
+    }
+
+    @Test
+    fun `numerical mixed portfolio should skip local search on purely continuous quadratic source`() {
+        val parsed = Lp.parse(continuousQpLp)
+        val invocation = prepareSource(
+            SourceAttachment(parsed, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.MIXED,
+        )
+
+        val result = SourceSetup.execute(
+            SourceExecutionRequest(
+                invocation = invocation,
+                executionOptions = ExecutionOptions(),
+                cores = 2,
+                nodeBudget = NodeBudget(200),
+            ),
+        )
+
+        assertIs<SourceAnswer.Optimal>(result.answer)
+        val checked = assertNotNull(result.linearSource?.incumbent?.objective)
+        assertEquals(-2.0, checked.toDouble(), 1e-5)
         assertEquals(0.0, result.stats.ls.moves.sum)
     }
 }
