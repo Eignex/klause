@@ -4,6 +4,7 @@ import com.eignex.util.collections.IntIntMap
 
 internal class LinearCoeffIndex(private val coeffs: LongArray, vars: IntArray) {
     private val coefficient = coeffs.firstOrNull() ?: 0L
+
     // A difference row needs only its two endpoints and the sign of the first term.
     private val difference = vars.takeIf {
         it.size == 2 && it[0] != it[1] && (coefficient == 1L || coefficient == -1L) && coeffs[1] == -coefficient
