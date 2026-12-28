@@ -105,7 +105,7 @@ internal class TableInvariant(
         val index = supportCache.supports {}
         if (index == null) {
             return tableRescanForChange(
-                s, tuples, arity, numTuples, singleColumnByVar, multiColumnsByVar, hi, intVar, old, newValue,
+                s, tuples, arity, singleColumnByVar, multiColumnsByVar, hi, intVar, old, newValue,
                 commit = false,
                 poll = state::checkScoringWork,
             ) - before
@@ -141,7 +141,7 @@ internal class TableInvariant(
         val index = supportCache.supports {}
         if (index == null) {
             tableRescanForChange(
-                s, tuples, arity, numTuples, singleColumnByVar, multiColumnsByVar, hi, intVar, oldValue, newVal,
+                s, tuples, arity, singleColumnByVar, multiColumnsByVar, hi, intVar, oldValue, newVal,
                 commit = true,
             )
         } else {
@@ -212,7 +212,6 @@ internal fun tableRescanForChange(
     s: TableLsState,
     tuples: LongArray,
     arity: Int,
-    numTuples: Int,
     singleColumnByVar: IntIntMap,
     multiColumnsByVar: MutableIntObjectMap<IntArray>,
     hi: LongArray?,
@@ -222,29 +221,24 @@ internal fun tableRescanForChange(
     commit: Boolean,
     poll: () -> Unit = {},
 ): Int {
-    var minD = arity
     val col = singleColumnByVar[intVar]
-    if (col >= 0) {
-        for (row in 0 until numTuples) {
+    return if (col >= 0) {
+        s.rescan(commit) { row ->
             poll()
-            val d = s.dist[row] + cellDistanceChange(tuples, hi, row * arity + col, oldV, newV)
-            if (commit) s.setDistance(row, d)
-            if (d < minD) minD = d
+            s.dist[row] + cellDistanceChange(tuples, hi, row * arity + col, oldV, newV)
         }
     } else {
         val cols = multiColumnsByVar.getValue(intVar)
-        for (row in 0 until numTuples) {
+        s.rescan(commit) { row ->
             poll()
             var d = s.dist[row]
             for (c in cols) {
                 poll()
                 d += cellDistanceChange(tuples, hi, row * arity + c, oldV, newV)
             }
-            if (commit) s.setDistance(row, d)
-            if (d < minD) minD = d
+            d
         }
     }
-    return minD
 }
 
 // Repeated occurrences must choose one value from the intersection of all their cells.
