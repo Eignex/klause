@@ -216,9 +216,7 @@ internal class FloatObjectiveBoundInvariant(
     private fun degree(state: LocalSearchState, sum: Double): Int {
         val overshoot = sum - bound.realLimit
         if (overshoot <= 0.0) return 0
-        val units = ceil(overshoot)
-        val raw = if (units >= Long.MAX_VALUE.toDouble()) Long.MAX_VALUE else units.toLong()
-        return compressViolation(raw, state.violationSoftCap)
+        return compressViolation(ceil(overshoot).toLong(), state.violationSoftCap)
     }
 
     override fun initialize(state: LocalSearchState, factorId: Int) {

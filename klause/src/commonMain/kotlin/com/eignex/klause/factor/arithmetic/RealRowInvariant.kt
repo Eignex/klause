@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.bool.internals.reifiedDegree
+import com.eignex.klause.factor.compressExcess
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
@@ -295,11 +296,7 @@ internal class FloatLinearInvariant private constructor(
         val miss = shortfall(hi, lo, tol, u)
         if (miss == 0.0) return 0
         if (!miss.isFinite()) return compressViolation(Long.MAX_VALUE, softCap)
-        val units = ceil(miss / u)
-        return compressViolation(
-            if (units >= Long.MAX_VALUE.toDouble()) Long.MAX_VALUE else maxOf(1L, units.toLong()),
-            softCap,
-        )
+        return compressExcess(miss, u, softCap)
     }
 
     private fun degree(sum: CompensatedDoubleSum, active: Boolean, state: LocalSearchState): Int {

@@ -396,9 +396,9 @@ internal class ExactLinearInvariant(
 
     private fun doubleTarget(c: Long, quotient: Double, want: Boolean): Long? = when {
         quotient.isNaN() || op == LinearOp.NE -> null
-        op == LinearOp.EQ -> saturatedLong(round(quotient))
-        roundsDown(c > 0L) -> saturatedAdd(saturatedLong(floor(quotient)), if (want) 0L else 1L)
-        else -> saturatedSub(saturatedLong(ceil(quotient)), if (want) 0L else 1L)
+        op == LinearOp.EQ -> round(quotient).toLong()
+        roundsDown(c > 0L) -> saturatedAdd(floor(quotient).toLong(), if (want) 0L else 1L)
+        else -> saturatedSub(ceil(quotient).toLong(), if (want) 0L else 1L)
     }
 
     // `remaining` is bound minus the rest of the row.
@@ -428,12 +428,6 @@ internal class ExactLinearInvariant(
             if (value.magnitudeBitLength() < Long.SIZE_BITS) magnitude(value.toLong()) else Long.MAX_VALUE
 
         fun clampExact(d: IntDomain, target: BigInt): Long = d.clamp(saturated(target))
-
-        fun saturatedLong(value: Double): Long = when {
-            value >= Long.MAX_VALUE.toDouble() -> Long.MAX_VALUE
-            value <= Long.MIN_VALUE.toDouble() -> Long.MIN_VALUE
-            else -> value.toLong()
-        }
 
         fun magnitude(value: Long): Long = if (value == Long.MIN_VALUE) Long.MAX_VALUE else abs(value)
     }

@@ -703,13 +703,7 @@ internal class LocalSearchEngine(
         val nInt = minOf(problem.numIntVars, point.intValues.size)
         for (v in 0 until nInt) {
             if (point.intKnown[v] && !state.assumptions.isFrozenInt(v)) {
-                val rounded = round(point.intValues[v])
-                val target = when {
-                    rounded >= Long.MAX_VALUE.toDouble() -> Long.MAX_VALUE
-                    rounded <= Long.MIN_VALUE.toDouble() -> Long.MIN_VALUE
-                    else -> rounded.toLong()
-                }
-                state.assignment.setInt(v, state.rootDomains[v].clamp(target))
+                state.assignment.setInt(v, state.rootDomains[v].clamp(round(point.intValues[v]).toLong()))
             }
         }
         val nReal = minOf(problem.numRealVars, point.realValues.size)
