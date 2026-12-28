@@ -49,10 +49,6 @@ import com.eignex.util.numbers.isZero
 internal abstract class LinearSourceSession(private val format: SourceFormat) : ModeSession {
     private var state = LinearSourceOutputState()
 
-    protected fun resetOutput() {
-        state = LinearSourceOutputState()
-    }
-
     protected fun describeObjective(sense: ObjectiveSense?, context: RunContext) {
         if (context.options.outputFormat == OutputFormat.AUTO) {
             println("c sourceObjectiveSense=${sense?.name ?: "SATISFY"}")

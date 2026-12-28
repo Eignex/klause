@@ -2,8 +2,13 @@ package com.eignex.klause.cli.mode
 
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.Solvable
+import com.eignex.klause.cli.openInputText
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.ParsedWitness
+import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.ir.SourceSemantics
+import com.eignex.util.io.CharSource
+import com.eignex.util.io.useSource
 
 // Matched in order by `--format` name or file extension.
 internal val MODES: List<CliMode> =
@@ -32,4 +37,14 @@ internal interface CliMode {
     val commentPrefix: String get() = "c"
 
     fun newSession(): ModeSession
+}
+
+// Reads and parses the input under the caller's semantic overrides of its declared semantics.
+internal fun <T> RunContext.readSource(
+    path: String,
+    declared: SourceSemantics,
+    parse: (CharSource, SemanticOverrides) -> T,
+): T {
+    val overrides = sourceOverrides(declared)
+    return openInputText(path).useSource { parse(it, overrides) }.also { clock.sourceRead() }
 }

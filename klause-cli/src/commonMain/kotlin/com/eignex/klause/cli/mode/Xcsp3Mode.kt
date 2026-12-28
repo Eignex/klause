@@ -5,7 +5,6 @@ import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.Solvable
 import com.eignex.klause.cli.driver.sourceSolvable
 import com.eignex.klause.cli.fileName
-import com.eignex.klause.cli.openInputText
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.ParsedWitness
 import com.eignex.klause.cli.output.parseXcspWitness
@@ -14,7 +13,6 @@ import com.eignex.klause.formats.xcsp3.xcsp3Semantics
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.toLinearObjective
-import com.eignex.util.io.useSource
 
 internal object Xcsp3Mode : CliMode {
     override val names = listOf("xcsp3", "xcsp")
@@ -23,12 +21,10 @@ internal object Xcsp3Mode : CliMode {
 
     private class Session : ModeSession {
         override fun load(path: String, context: RunContext): Solvable {
-            val overrides = context.sourceOverrides(xcsp3Semantics)
             // Parsing only reads; the base bake runs as presolve step 0, bounded by the presolve deadline.
-            val parsed = openInputText(path).useSource { source ->
+            val parsed = context.readSource(path, xcsp3Semantics) { source, overrides ->
                 Xcsp3.parse(source, context.config.problemSettings(), semanticOverrides = overrides)
             }
-            context.clock.sourceRead()
             cliLogger(context.options.verbose, context.diagnostic, context.commentPrefix).v {
                 "parsed ${fileName(path)}: bool=${parsed.problem.numBoolVars} int=${parsed.problem.numIntVars} " +
                     "factors=${parsed.problem.numFactors}"
