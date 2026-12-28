@@ -519,148 +519,100 @@ class DatatypeTheoryComponent(
     }
 
     private fun collapseActiveTrueTesters(context: SearchContext): ComponentCheck? {
-        if (collapseCursor >= activeTrueTesterTerms.size) return null
+        val start = collapseCursor
         val level = context.decisionLevel
-        val startCursor = collapseCursor
+        val outcome = collapseFromCursor(context)
+        if (collapseCursor > start && level > 0) undoStack.add(Undo.CollapseCursor(level, start))
+        return outcome
+    }
+
+    // Leaves the cursor on the term it stopped on.
+    private fun collapseFromCursor(context: SearchContext): ComponentCheck? {
         val collapsedReps = IntHashSet()
         var impliedAny = false
-        var cursor = startCursor
-        while (cursor < activeTrueTesterTerms.size) {
+        while (collapseCursor < activeTrueTesterTerms.size) {
             context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) {
-                commitCollapseCursor(startCursor, cursor, level)
-                return ComponentCheck.Indeterminate
-            }
-            val term = activeTrueTesterTerms[cursor]
+            if (context.cancelled()) return ComponentCheck.Indeterminate
+            val term = activeTrueTesterTerms[collapseCursor]
             val rep = cc.representative(term)
-            if (repCtor.getOrDefault(rep, -1) >= 0 || !collapsedReps.add(rep)) {
-                cursor++
-                continue
-            }
             val chosenCtor = trueTesterOfTerm.getOrDefault(term, -1)
-            if (chosenCtor < 0) {
-                cursor++
-                continue
-            }
             val sortId = cc.sortOf(term)
             val spec = sorts[sortId]
             val lits = termTesters[term]
-            if (spec == null || lits == null || lits[chosenCtor] < 0) {
-                cursor++
-                continue
-            }
-            val witness = constructorWitness(term, sortId, spec, chosenCtor)
-            if (!cc.areEqual(term, witness)) {
-                val eqLit = equalityLiteralProvider(context, term, witness) ?: run {
-                    commitCollapseCursor(startCursor, cursor, level)
-                    return ComponentCheck.Indeterminate
+            if (repCtor.getOrDefault(rep, -1) < 0 && collapsedReps.add(rep) &&
+                chosenCtor >= 0 && spec != null && lits != null && lits[chosenCtor] >= 0
+            ) {
+                val witness = constructorWitness(term, sortId, spec, chosenCtor)
+                if (!cc.areEqual(term, witness)) {
+                    val eqLit = equalityLiteralProvider(context, term, witness) ?: return ComponentCheck.Indeterminate
+                    val res = implyEquality(context, eqLit) { intArrayOf(lits[chosenCtor] xor 1) }
+                    if (res !is ComponentResult.Consistent) return res.toCheck()
+                    impliedAny = true
                 }
-                val res = implyEquality(context, eqLit) { intArrayOf(lits[chosenCtor] xor 1) }
-                if (res !is ComponentResult.Consistent) {
-                    commitCollapseCursor(startCursor, cursor, level)
-                    return res.toCheck()
-                }
-                impliedAny = true
             }
-            cursor++
+            collapseCursor++
         }
-        commitCollapseCursor(startCursor, cursor, level)
         return if (impliedAny) ComponentCheck.Feasible else null
     }
 
-    private fun commitCollapseCursor(startCursor: Int, newCursor: Int, level: Int) {
-        if (newCursor > startCursor) {
-            collapseCursor = newCursor
-            if (level > 0) undoStack.add(Undo.CollapseCursor(level, startCursor))
-        }
+    private fun splitNextTrackedClass(context: SearchContext): ComponentCheck? {
+        val start = splitCursor
+        val level = context.decisionLevel
+        val outcome = splitFromCursor(context)
+        if (splitCursor > start && level > 0) undoStack.add(Undo.SplitCursor(level, start))
+        return outcome
     }
 
-    private fun splitNextTrackedClass(context: SearchContext): ComponentCheck? {
-        if (splitCursor >= splitTrackedTerms.size) return null
-        val level = context.decisionLevel
-        val startCursor = splitCursor
-        var cursor = startCursor
+    // Leaves the cursor on the term it stopped on.
+    private fun splitFromCursor(context: SearchContext): ComponentCheck? {
         var collapsedSingleCtor = false
         val collapsedSingleReps = IntHashSet()
-        while (cursor < splitTrackedTerms.size) {
+        while (splitCursor < splitTrackedTerms.size) {
             context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) {
-                commitSplitCursor(startCursor, cursor, level)
-                return ComponentCheck.Indeterminate
-            }
-            val term = splitTrackedTerms[cursor]
+            if (context.cancelled()) return ComponentCheck.Indeterminate
+            val term = splitTrackedTerms[splitCursor]
             val rep = cc.representative(term)
-            if (repCtor.getOrDefault(rep, -1) >= 0 || repTrueTesterTerm.getOrDefault(rep, -1) >= 0) {
-                cursor++
-                continue
-            }
             val sortId = cc.sortOf(term)
             val spec = sorts[sortId]
-            if (spec == null) {
-                cursor++
+            if (spec == null || repCtor.getOrDefault(rep, -1) >= 0 || repTrueTesterTerm.getOrDefault(rep, -1) >= 0) {
+                splitCursor++
                 continue
             }
             if (spec.constructors.size == 1) {
-                if (!collapsedSingleReps.add(rep)) {
-                    cursor++
-                    continue
-                }
-                val table = termTesters[term]
-                if (table != null && table[0] >= 0 && !literalTrue(context, table[0])) {
-                    val res = injectLemma(context, intArrayOf(table[0]))
-                    if (res !is ComponentCheck.Feasible) {
-                        commitSplitCursor(startCursor, cursor, level)
-                        return res
-                    }
-                    collapsedSingleCtor = true
-                }
-                val witness = constructorWitness(term, sortId, spec, 0)
-                if (!cc.areEqual(term, witness)) {
-                    val eqLit = equalityLiteralProvider(context, term, witness) ?: run {
-                        commitSplitCursor(startCursor, cursor, level)
-                        return ComponentCheck.Indeterminate
-                    }
-                    val assigned = context.boolValue(eqLit ushr 1)
-                    val positive = (eqLit and 1) == 0
-                    if (assigned == positive) {
-                        context.requestPropagation()
+                if (collapsedSingleReps.add(rep)) {
+                    val table = termTesters[term]
+                    if (table != null && table[0] >= 0 && !literalTrue(context, table[0])) {
+                        val res = injectLemma(context, intArrayOf(table[0]))
+                        if (res !is ComponentCheck.Feasible) return res
                         collapsedSingleCtor = true
-                    } else {
-                        val res = injectLemma(context, intArrayOf(eqLit))
-                        if (res !is ComponentCheck.Feasible) {
-                            commitSplitCursor(startCursor, cursor, level)
-                            return res
+                    }
+                    val witness = constructorWitness(term, sortId, spec, 0)
+                    if (!cc.areEqual(term, witness)) {
+                        val eqLit = equalityLiteralProvider(context, term, witness)
+                            ?: return ComponentCheck.Indeterminate
+                        if (literalTrue(context, eqLit)) {
+                            context.requestPropagation()
+                        } else {
+                            val res = injectLemma(context, intArrayOf(eqLit))
+                            if (res !is ComponentCheck.Feasible) return res
                         }
                         collapsedSingleCtor = true
                     }
                 }
-                cursor++
+                splitCursor++
                 continue
             }
             val target = selectExhaustivenessTarget(term, rep)
             if (target in exhaustivenessEmitted) {
-                cursor++
+                splitCursor++
                 continue
             }
-            val emitCheck = ensureExhaustiveness(context, target, spec)
-            if (emitCheck != null) {
-                commitSplitCursor(startCursor, cursor, level)
-                return emitCheck
-            }
-            cursor++
-            commitSplitCursor(startCursor, cursor, level)
+            ensureExhaustiveness(context, target, spec)?.let { return it }
+            splitCursor++
             // Return after emitting one branching exhaustiveness clause so search resolves this class first.
             return ComponentCheck.Feasible
         }
-        commitSplitCursor(startCursor, cursor, level)
         return if (collapsedSingleCtor) ComponentCheck.Feasible else null
-    }
-
-    private fun commitSplitCursor(startCursor: Int, newCursor: Int, level: Int) {
-        if (newCursor > startCursor) {
-            splitCursor = newCursor
-            if (level > 0) undoStack.add(Undo.SplitCursor(level, startCursor))
-        }
     }
 
     // Prefer a term in `rep` that already carries exhaustiveness or tester literals to avoid duplicate Booleans.
@@ -942,7 +894,7 @@ class DatatypeTheoryComponent(
                 val anchor = repTrueTesterTerm.getOrDefault(rep, -1)
                 if (anchor < 0) {
                     repTrueTesterTerm.put(rep, term)
-                    if (level > 0) undoStack.add(Undo.RepTrueTesterIndex(level, rep))
+                    if (level > 0) undoStack.add(Undo.Anchor(level, repTrueTesterTerm, rep))
                     val classTesters = testersByRep[rep]
                     if (classTesters != null && classTesters.size > 1) {
                         for (k in 0 until classTesters.size) {
@@ -971,7 +923,7 @@ class DatatypeTheoryComponent(
         val existingIdx = repCtor.getOrDefault(rep, -1)
         if (existingIdx < 0) {
             repCtor.put(rep, ctorIdx)
-            if (level > 0) undoStack.add(Undo.CtorIndex(level, rep))
+            if (level > 0) undoStack.add(Undo.Anchor(level, repCtor, rep))
             selectorsByRep[rep]?.let { sels ->
                 for (i in 0 until sels.size) enqueueSelectorCheck(sels[i], level)
             }
@@ -987,9 +939,7 @@ class DatatypeTheoryComponent(
     private fun indexSelectorAtLevel(selIdx: Int, level: Int) {
         val sel = selectorApps[selIdx]
         val rep = cc.representative(sel.arg)
-        val list = selectorsByRep[rep] ?: IntArrayList(2).also { selectorsByRep.put(rep, it) }
-        list.add(selIdx)
-        if (level > 0) undoStack.add(Undo.SelectorIndex(level, rep))
+        addToClass(selectorsByRep, rep, selIdx, level)
         if (repCtor.getOrDefault(rep, -1) >= 0) {
             enqueueSelectorCheck(selIdx, level)
             context?.requestPropagation()
@@ -998,9 +948,7 @@ class DatatypeTheoryComponent(
 
     private fun indexTesterTermAtLevel(term: Int, level: Int) {
         val rep = cc.representative(term)
-        val list = testersByRep[rep] ?: IntArrayList(2).also { testersByRep.put(rep, it) }
-        list.add(term)
-        if (level > 0) undoStack.add(Undo.TesterTermIndex(level, rep))
+        addToClass(testersByRep, rep, term, level)
         if (repCtor.getOrDefault(rep, -1) >= 0) {
             enqueueCtorTesterCheck(term, level)
         }
@@ -1026,76 +974,75 @@ class DatatypeTheoryComponent(
         val trueA = repTrueTesterTerm.getOrDefault(absorbedRep, -1)
         val trueB = repTrueTesterTerm.getOrDefault(survivingRep, -1)
 
-        if (ctorA >= 0) {
-            repCtor.remove(absorbedRep)
-            if (ctorB >= 0) {
-                enqueueCtorMerge(ctorB, ctorA, level)
-            } else {
-                repCtor.put(survivingRep, ctorA)
-            }
-            if (level > 0) {
-                undoStack.add(Undo.CtorMove(level, absorbedRep, survivingRep, ctorA, ctorB))
-            }
+        if (ctorA >= 0 && ctorB >= 0) enqueueCtorMerge(ctorB, ctorA, level)
+        mergeAnchors(repCtor, absorbedRep, survivingRep, ctorA, ctorB, level)
+
+        val oldSelectors = mergeClasses(selectorsByRep, absorbedRep, survivingRep, level) { selIdx ->
+            if (ctorB >= 0 && ctorA < 0) enqueueSelectorCheck(selIdx, level)
+        }
+        if (ctorA >= 0 && ctorB < 0) {
+            for (i in 0 until oldSelectors) enqueueSelectorCheck(selectorsByRep[survivingRep]!![i], level)
         }
 
-        val selsA = selectorsByRep[absorbedRep]
-        val selsB = selectorsByRep[survivingRep]
-        val oldSelsSizeB = selsB?.size ?: 0
-        if (selsA != null && selsA.size > 0) {
-            val targetB = selsB ?: IntArrayList(selsA.size).also { selectorsByRep.put(survivingRep, it) }
-            for (i in 0 until selsA.size) {
-                val selIdx = selsA[i]
-                targetB.add(selIdx)
-                if (ctorB >= 0 && ctorA < 0) enqueueSelectorCheck(selIdx, level)
-            }
-            if (level > 0) {
-                undoStack.add(Undo.SelectorMerge(level, survivingRep, oldSelsSizeB))
-            }
+        val oldTesters = mergeClasses(testersByRep, absorbedRep, survivingRep, level) { term ->
+            if (ctorB >= 0 && ctorA < 0) enqueueCtorTesterCheck(term, level)
+            if (trueB >= 0 && trueA < 0) enqueueTesterCongruence(term, level)
         }
-        if (ctorA >= 0 && ctorB < 0 && oldSelsSizeB > 0 && selsB != null) {
-            for (i in 0 until oldSelsSizeB) {
-                enqueueSelectorCheck(selsB[i], level)
-            }
-        }
-
-        val testersA = testersByRep[absorbedRep]
-        val testersB = testersByRep[survivingRep]
-        val oldTestersSizeB = testersB?.size ?: 0
-        if (testersA != null && testersA.size > 0) {
-            val targetB = testersB ?: IntArrayList(testersA.size).also { testersByRep.put(survivingRep, it) }
-            for (i in 0 until testersA.size) {
-                val term = testersA[i]
-                targetB.add(term)
-                if (ctorB >= 0 && ctorA < 0) enqueueCtorTesterCheck(term, level)
-                if (trueB >= 0 && trueA < 0) enqueueTesterCongruence(term, level)
-            }
-            if (level > 0) {
-                undoStack.add(Undo.TesterTermMerge(level, survivingRep, oldTestersSizeB))
-            }
-        }
-        if (ctorA >= 0 && ctorB < 0 && oldTestersSizeB > 0 && testersB != null) {
-            for (i in 0 until oldTestersSizeB) {
-                enqueueCtorTesterCheck(testersB[i], level)
-            }
+        if (ctorA >= 0 && ctorB < 0) {
+            for (i in 0 until oldTesters) enqueueCtorTesterCheck(testersByRep[survivingRep]!![i], level)
         }
         if (trueA >= 0) {
-            repTrueTesterTerm.remove(absorbedRep)
             if (trueB >= 0) {
                 enqueueTesterClassConflict(trueB, trueA, level)
             } else {
-                repTrueTesterTerm.put(survivingRep, trueA)
-                if (oldTestersSizeB > 0 && testersB != null) {
-                    for (i in 0 until oldTestersSizeB) {
-                        enqueueTesterCongruence(testersB[i], level)
-                    }
-                }
-            }
-            if (level > 0) {
-                undoStack.add(Undo.RepTrueTesterMove(level, absorbedRep, survivingRep, trueA, trueB))
+                for (i in 0 until oldTesters) enqueueTesterCongruence(testersByRep[survivingRep]!![i], level)
             }
         }
+        mergeAnchors(repTrueTesterTerm, absorbedRep, survivingRep, trueA, trueB, level)
 
         if (hasPendingWork()) context?.requestPropagation()
+    }
+
+    private fun addToClass(classes: MutableIntObjectMap<IntArrayList>, rep: Int, entry: Int, level: Int) {
+        val list = classes[rep] ?: IntArrayList(2).also { classes.put(rep, it) }
+        list.add(entry)
+        if (level > 0) undoStack.add(Undo.ClassEntry(level, classes, rep))
+    }
+
+    // Copies the entries of the absorbed class to the surviving one. Answers how many the surviving class had.
+    private inline fun mergeClasses(
+        classes: MutableIntObjectMap<IntArrayList>,
+        absorbedRep: Int,
+        survivingRep: Int,
+        level: Int,
+        onMoved: (Int) -> Unit,
+    ): Int {
+        val kept = classes[survivingRep]
+        val keptSize = kept?.size ?: 0
+        val moved = classes[absorbedRep]
+        if (moved == null || moved.size == 0) return keptSize
+        val target = kept ?: IntArrayList(moved.size).also { classes.put(survivingRep, it) }
+        for (i in 0 until moved.size) {
+            target.add(moved[i])
+            onMoved(moved[i])
+        }
+        if (level > 0) undoStack.add(Undo.ClassMerge(level, classes, survivingRep, keptSize))
+        return keptSize
+    }
+
+    // The surviving class takes over the anchor of the absorbed one when it has none itself.
+    private fun mergeAnchors(
+        anchors: MutableIntIntMap,
+        absorbedRep: Int,
+        survivingRep: Int,
+        moved: Int,
+        kept: Int,
+        level: Int,
+    ) {
+        if (moved < 0) return
+        anchors.remove(absorbedRep)
+        if (kept < 0) anchors.put(survivingRep, moved)
+        if (level > 0) undoStack.add(Undo.AnchorMerge(level, anchors, absorbedRep, survivingRep, moved, kept))
     }
 
     private fun onCcRetract(decisionLevel: Int) {
@@ -1103,47 +1050,29 @@ class DatatypeTheoryComponent(
         dropPendingAbove(decisionLevel)
         while (undoStack.isNotEmpty() && undoStack.last().level > decisionLevel) {
             when (val undo = undoStack.removeAt(undoStack.lastIndex)) {
-                is Undo.CtorIndex -> repCtor.remove(undo.rep)
+                is Undo.Anchor -> undo.anchors.remove(undo.rep)
 
-                is Undo.CtorMove -> {
-                    if (undo.previousB < 0) {
-                        repCtor.remove(undo.survivingRep)
+                is Undo.AnchorMerge -> {
+                    if (undo.kept < 0) {
+                        undo.anchors.remove(undo.survivingRep)
                     } else {
-                        repCtor.put(undo.survivingRep, undo.previousB)
+                        undo.anchors.put(undo.survivingRep, undo.kept)
                     }
-                    repCtor.put(undo.absorbedRep, undo.movedCtor)
+                    undo.anchors.put(undo.absorbedRep, undo.moved)
                 }
 
-                is Undo.SelectorIndex -> {
-                    val list = selectorsByRep[undo.rep]
+                is Undo.ClassEntry -> {
+                    val list = undo.classes[undo.rep]
                     if (list != null && list.size > 0) list.truncateTo(list.size - 1)
                 }
 
-                is Undo.SelectorMerge -> selectorsByRep[undo.survivingRep]?.truncateTo(undo.oldSizeB)
-
-                is Undo.TesterTermIndex -> {
-                    val list = testersByRep[undo.rep]
-                    if (list != null && list.size > 0) list.truncateTo(list.size - 1)
-                }
-
-                is Undo.TesterTermMerge -> testersByRep[undo.survivingRep]?.truncateTo(undo.oldSizeB)
+                is Undo.ClassMerge -> undo.classes[undo.survivingRep]?.truncateTo(undo.keptSize)
 
                 is Undo.TermTrueTester -> {
                     trueTesterOfTerm.remove(undo.term)
                     if (activeTrueTesterTerms.size > 0) {
                         activeTrueTesterTerms.truncateTo(activeTrueTesterTerms.size - 1)
                     }
-                }
-
-                is Undo.RepTrueTesterIndex -> repTrueTesterTerm.remove(undo.rep)
-
-                is Undo.RepTrueTesterMove -> {
-                    if (undo.previousB < 0) {
-                        repTrueTesterTerm.remove(undo.survivingRep)
-                    } else {
-                        repTrueTesterTerm.put(undo.survivingRep, undo.previousB)
-                    }
-                    repTrueTesterTerm.put(undo.absorbedRep, undo.movedTerm)
                 }
 
                 is Undo.CollapseCursor -> collapseCursor = undo.previousCursor
@@ -1506,29 +1435,30 @@ class DatatypeTheoryComponent(
     private sealed interface Undo {
         val level: Int
 
-        class CtorIndex(override val level: Int, val rep: Int) : Undo
-        class CtorMove(
+        class Anchor(override val level: Int, val anchors: MutableIntIntMap, val rep: Int) : Undo
+        class AnchorMerge(
             override val level: Int,
+            val anchors: MutableIntIntMap,
             val absorbedRep: Int,
             val survivingRep: Int,
-            val movedCtor: Int,
-            val previousB: Int,
+            val moved: Int,
+            val kept: Int,
         ) : Undo
 
-        class SelectorIndex(override val level: Int, val rep: Int) : Undo
-        class SelectorMerge(override val level: Int, val survivingRep: Int, val oldSizeB: Int) : Undo
-        class TesterTermIndex(override val level: Int, val rep: Int) : Undo
-        class TesterTermMerge(override val level: Int, val survivingRep: Int, val oldSizeB: Int) : Undo
+        class ClassEntry(
+            override val level: Int,
+            val classes: MutableIntObjectMap<IntArrayList>,
+            val rep: Int,
+        ) : Undo
+
+        class ClassMerge(
+            override val level: Int,
+            val classes: MutableIntObjectMap<IntArrayList>,
+            val survivingRep: Int,
+            val keptSize: Int,
+        ) : Undo
+
         class TermTrueTester(override val level: Int, val term: Int) : Undo
-        class RepTrueTesterIndex(override val level: Int, val rep: Int) : Undo
-        class RepTrueTesterMove(
-            override val level: Int,
-            val absorbedRep: Int,
-            val survivingRep: Int,
-            val movedTerm: Int,
-            val previousB: Int,
-        ) : Undo
-
         class CollapseCursor(override val level: Int, val previousCursor: Int) : Undo
         class SplitCursor(override val level: Int, val previousCursor: Int) : Undo
     }
