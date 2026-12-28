@@ -369,7 +369,7 @@ class SmtFixedModelTest {
         )
 
         for ((source, ints) in cases) {
-            val model = SmtLib.parse(source).reconstructSessionModel(Sample(booleanArrayOf(), ints))
+            val model = admitSmt(source).reconstructSessionModel(Sample(booleanArrayOf(), ints))
 
             assertEquals("5", model.evaluate(SExprReader("(let ((c 5)) (as c Int))").readAll().single()))
         }
