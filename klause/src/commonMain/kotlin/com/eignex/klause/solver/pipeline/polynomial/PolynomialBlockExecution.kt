@@ -7,6 +7,7 @@ import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.execution.joinIndependentWitnesses
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryRequest
@@ -24,7 +25,6 @@ import com.eignex.klause.solver.open.polynomialRequest
 import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
-import com.eignex.klause.solver.pipeline.linear.joinIndependentWitnesses
 import com.eignex.klause.solver.pipeline.linear.solveFiniteBlock
 import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.plan.ExecutionOperation

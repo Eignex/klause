@@ -1,81 +1,25 @@
-package com.eignex.klause.solver.pipeline.linear
+package com.eignex.klause.solver.execution
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ceilingOrNull
-import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.relaxation.forProblem
-import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.propagation.bake
-import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.execution.openResult
 import com.eignex.klause.solver.open.OpenTheoryAssignment
-import com.eignex.klause.solver.open.OpenTheoryExecution
-import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.SourceCoordinateWitness
 import com.eignex.klause.solver.open.SourceRealCoordinate
-import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.algebraicRealValue
 import com.eignex.klause.solver.open.exactRational
-import com.eignex.klause.solver.open.preparationStopReason
 import com.eignex.klause.solver.open.symbolicRealValue
 import com.eignex.klause.solver.plan.IndependentSourceProjection
-import com.eignex.klause.solver.source.EngineTuning
-import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
-import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
-import kotlin.coroutines.cancellation.CancellationException
-
-internal fun solveIndependentFinite(
-    projections: PreparedFactorProjections,
-    params: TheoryParams,
-    tuning: EngineTuning = EngineTuning.DEFAULT,
-): OpenTheoryExecution {
-    val stop = params.cancellation.includingStop(params.timeout)
-    return OpenTheoryExecution.Satisfy(solveFiniteBlock(projections, BacktrackParams(
-        maxDecisions = params.maxDecisions,
-        maxInstructions = params.maxInstructions,
-        nodeBudget = params.nodeBudget,
-        randomSeed = params.randomSeed,
-        cancellation = stop,
-    ), tuning) { params.preparationStopReason(stop) })
-}
-
-internal fun solveFiniteBlock(
-    projections: PreparedFactorProjections,
-    params: BacktrackParams,
-    tuning: EngineTuning,
-    stopReason: () -> TerminationReason,
-): OpenTheoryResult {
-    val stop = params.cancellation
-    try {
-        if (!stop()) {
-            val solveContext = LpSolveContext.forProblem(
-                projections.problem,
-                projections.problem.semantics.relaxesFeasibility,
-                tuning = tuning.lp.engine,
-            )
-            return BacktrackSolver(
-                projections.problem.bake(projections, stop), solveContext, tuning = tuning.backtrack,
-                lpTuning = tuning.lp,
-            ).solve(params).openResult()
-        }
-    } catch (_: CancellationException) {
-        // Reported below as a stop before a verdict.
-    }
-    return OpenTheoryResult.Unknown(stopReason(), SolveStats.EMPTY)
-}
 
 internal fun joinIndependentWitnesses(
     source: Problem,
     points: List<Pair<IndependentSourceProjection, OpenTheoryAssignment>>,
     stop: ExecutionControl,
-): OpenTheoryAssignment? {
+): SourceCoordinateWitness? {
     require(points.all { it.first.source === source })
     ScanMeter(stop).use { scan ->
         if (!scan.visit(source.numBoolVars.toLong() + source.numIntVars + source.numRealVars)) return null

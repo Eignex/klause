@@ -4,9 +4,13 @@ import com.eignex.klause.portfolio.finiteObjectiveBound
 import com.eignex.klause.presolve.composeBlockModelSignatures
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.execution.BlockComposer
+import com.eignex.klause.solver.execution.BlockTurn
+import com.eignex.klause.solver.execution.blockTurn
+import com.eignex.klause.solver.execution.joinIndependentWitnesses
+import com.eignex.klause.solver.execution.smallestFirst
 import com.eignex.klause.solver.objective.closesGap
 import com.eignex.klause.solver.open.OpenEvidence
-import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryRequest
@@ -15,6 +19,7 @@ import com.eignex.klause.solver.open.SharedTheoryBudget
 import com.eignex.klause.solver.open.SourcePublicationObserver
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.preparationStopReason
+import com.eignex.klause.solver.open.refutedOpenExecution
 import com.eignex.klause.solver.open.shortenDeadline
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -30,11 +35,9 @@ import com.eignex.klause.solver.plan.projectBlocks
 import com.eignex.klause.solver.plan.weighs
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.stats.PresolveStats
-import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BigFraction
-import kotlin.time.TimeSource
 
 private sealed interface OpenBlockTarget {
     class Open(val request: OpenTheoryRequest) : OpenBlockTarget
@@ -69,13 +72,7 @@ internal fun solveOpenBlocks(
     val projected = layout.selection.projectBlocks(groups, stop) ?: return null
     fun hasObjective(block: IndependentSourceProjection): Boolean =
         objective?.weighs(block.bools, block.ints, block.reals) == true
-    val blocks = projected.sortedWith(
-        compareBy<IndependentSourceProjection>(
-            { if (hasObjective(it)) 1 else 0 },
-            { it.bools.size + it.ints.size + it.reals.size },
-            { it.factors.size },
-        ),
-    )
+    val blocks = projected.smallestFirst(::hasObjective)
     val targets = blocks.map { block ->
         val model = block.selection.problem
         val selected = model.componentPlan(block.selection, cancellation = stop)
@@ -120,105 +117,45 @@ internal fun composeOpenBlocks(
     publication: SourcePublicationObserver,
     solve: (Int, TheoryParams) -> OpenTheoryExecution,
 ): OpenTheoryExecution {
-    val started = TimeSource.Monotonic.markNow()
+    val composer = BlockComposer(blocks)
     val stop = params.cancellation.includingStop(params.timeout)
     val objective = request.minimizedObjective
     val budget = SharedTheoryBudget(params)
-    val points = ArrayList<Pair<IndependentSourceProjection, OpenTheoryAssignment>>()
-    val outcomes = ArrayList<String>()
     val blockSignatures = ArrayList<String?>(blocks.size)
-    var stats = SolveStats.EMPTY
     var presolve: PresolveStats? = null
-    var reason: TerminationReason? = null
-    var lower = objective?.let { BigFraction.ofLong(it.constant) }
     var ray = false
     var direction: List<BigFraction>? = null
-    fun report() = stats.copy(
-        run = stats.run.copy(wallMs = started.elapsedNow().inWholeMilliseconds),
+    fun report() = composer.stats().copy(
         presolve = (presolve ?: PresolveStats()).copy(
             modelSignature = composeBlockModelSignatures(blockSignatures),
-            components = layout.stats.copy(outcomes = outcomes.toList()),
+            components = layout.stats.copy(outcomes = composer.outcomes),
         ),
     )
-    for (index in blocks.indices) {
-        if (stop()) break
-        val block = blocks[index]
-        val remaining = blocks.size - index
+    val refuted = composer.pass(halted = { stop() }) { index, remaining ->
         val controls = budget.nextShare(remaining)
             .shortenDeadline(1.0 / remaining, OPEN_BLOCK_MIN_DEADLINE)
             .copy(nodeBudget = params.nodeBudget?.trackedChild())
-        val result = solve(index, controls)
-        val solvedStats = when (result) {
-            is OpenTheoryExecution.Satisfy -> result.result.stats
-            is OpenTheoryExecution.Optimize -> result.result.stats
-        }
-        budget.debit(controls, solvedStats)
-        stats = stats.mergedWith(solvedStats)
-        presolve = mergeBlockPresolve(presolve, solvedStats.presolve)
-        blockSignatures.add(solvedStats.presolve?.modelSignature)
-        when (result) {
-            is OpenTheoryExecution.Satisfy -> {
-                when (val solved = result.result) {
-                    is OpenTheoryResult.Unsat -> {
-                        outcomes.add("UNSAT")
-                        return if (objective == null) OpenTheoryExecution.Satisfy(OpenTheoryResult.Unsat(report()))
-                        else OpenTheoryExecution.Optimize(OpenTheoryOptimum.Infeasible(report()))
-                    }
-                    is OpenTheoryResult.Sat -> {
-                        outcomes.add(if (objective == null) "SAT" else "OPTIMAL")
-                        points.add(block to solved.assignment)
-                    }
-                    is OpenTheoryResult.Unknown -> {
-                        outcomes.add("UNKNOWN")
-                        reason = solved.reason
-                        lower = null
-                    }
-                }
-            }
+        val turn = when (val solved = solve(index, controls)) {
+            is OpenTheoryExecution.Satisfy -> solved.result.blockTurn(if (objective == null) "SAT" else "OPTIMAL")
             is OpenTheoryExecution.Optimize -> {
-                val bound = when (val solved = result.result) {
-                    is OpenTheoryOptimum.Infeasible -> {
-                        outcomes.add("UNSAT")
-                        return OpenTheoryExecution.Optimize(OpenTheoryOptimum.Infeasible(report()))
-                    }
-                    is OpenTheoryOptimum.Unbounded -> {
-                        outcomes.add("UNBOUNDED")
-                        ray = true
-                        result.evidence.recessionDirection?.let { local ->
-                            val n = request.model.numRealVars
-                            val lifted = MutableList(n + request.model.numIntVars) { BigFraction.ZERO }
-                            block.reals.forEachIndexed { k, id -> lifted[id] = local[k] }
-                            block.ints.forEachIndexed { k, id -> lifted[n + id] = local[block.reals.size + k] }
-                            direction = lifted
-                        }
-                        points.add(block to solved.witness)
-                        null
-                    }
-                    is OpenTheoryOptimum.Optimal -> {
-                        outcomes.add("OPTIMAL")
-                        points.add(block to solved.assignment)
-                        solved.gapBound ?: solved.value
-                    }
-                    is OpenTheoryOptimum.Bounded -> {
-                        outcomes.add(if (solved.incumbent == null) "UNKNOWN" else "BEST_FOUND")
-                        reason = solved.reason
-                        solved.incumbent?.let { points.add(block to it) }
-                        finiteObjectiveBound(solved.linearResult?.bound, mapping = null)?.value
-                    }
-                    is OpenTheoryOptimum.ExactOptimal -> {
-                        outcomes.add("UNKNOWN")
-                        reason = TerminationReason.RepresentationDeclined
-                        null
-                    }
+                if (solved.result is OpenTheoryOptimum.Unbounded) {
+                    ray = true
+                    solved.evidence.recessionDirection?.let { direction = blocks[index].liftDirection(it) }
                 }
-                lower = if (lower != null && bound != null) lower + bound else null
+                solved.result.optimumTurn()
             }
         }
+        budget.debit(controls, turn.stats)
+        presolve = mergeBlockPresolve(presolve, turn.stats.presolve)
+        blockSignatures.add(turn.stats.presolve?.modelSignature)
+        turn
     }
-    val joined = if (points.size == blocks.size && !params.cancellation()) {
-        joinIndependentWitnesses(request.model, points, params.cancellation)
+    if (refuted) return refutedOpenExecution(objective, report())
+    val joined = if (composer.undecided.isEmpty() && !params.cancellation()) {
+        joinIndependentWitnesses(request.model, composer.points, params.cancellation)
     } else null
-    val incomplete = if (stop()) params.preparationStopReason(stop) else reason ?: TerminationReason.BudgetExhausted
+    val incomplete = if (stop()) params.preparationStopReason(stop)
+    else composer.reason ?: TerminationReason.BudgetExhausted
     if (objective == null) {
         return OpenTheoryExecution.Satisfy(if (joined == null) OpenTheoryResult.Unknown(incomplete, report())
         else OpenTheoryResult.Sat(joined, report()))
@@ -226,6 +163,7 @@ internal fun composeOpenBlocks(
     val sample = joined?.toSample(request.model)
     val value = sample?.let { objective.evaluateExact(it) }
     if (sample != null) values?.publish(sample, publication)
+    val lower = composer.bound(BigFraction.ofLong(objective.constant))
     val result = when {
         joined == null || value == null -> OpenTheoryOptimum.Bounded(null, null, incomplete, report())
         ray -> OpenTheoryOptimum.Unbounded(joined, value, report())
@@ -235,9 +173,31 @@ internal fun composeOpenBlocks(
     }
     return OpenTheoryExecution.Optimize(result, OpenEvidence(
         publication = publication.latest,
-        componentBound = lower.takeIf { outcomes.size == blocks.size },
+        componentBound = lower,
         recessionDirection = direction,
     ))
+}
+
+private fun OpenTheoryOptimum.optimumTurn(): BlockTurn = when (this) {
+    is OpenTheoryOptimum.Infeasible -> BlockTurn("UNSAT", stats, refutes = true)
+    is OpenTheoryOptimum.Unbounded -> BlockTurn("UNBOUNDED", stats, witness)
+    is OpenTheoryOptimum.Optimal -> BlockTurn("OPTIMAL", stats, assignment, gapBound ?: value)
+    is OpenTheoryOptimum.Bounded -> BlockTurn(
+        if (incumbent == null) "UNKNOWN" else "BEST_FOUND",
+        stats,
+        incumbent,
+        finiteObjectiveBound(linearResult?.bound, mapping = null)?.value,
+        reason,
+    )
+    is OpenTheoryOptimum.ExactOptimal -> BlockTurn("UNKNOWN", stats, reason = TerminationReason.RepresentationDeclined)
+}
+
+// The real columns of the source come first, then its integer columns, as in the block's own direction.
+private fun IndependentSourceProjection.liftDirection(local: List<BigFraction>): List<BigFraction> {
+    val lifted = MutableList(source.numRealVars + source.numIntVars) { BigFraction.ZERO }
+    reals.forEachIndexed { k, id -> lifted[id] = local[k] }
+    ints.forEachIndexed { k, id -> lifted[source.numRealVars + id] = local[reals.size + k] }
+    return lifted
 }
 
 private fun mergeOpenFactorGroups(batch: List<IntArray>): IntArray {

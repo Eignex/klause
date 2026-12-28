@@ -176,3 +176,7 @@ internal fun TheoryParams.startRefusal(plan: PreparedSourcePlan, stop: Execution
 internal fun incompleteOpenExecution(objective: LinearObjective?, reason: TerminationReason): OpenTheoryExecution =
     if (objective == null) OpenTheoryExecution.Satisfy(OpenTheoryResult.Unknown(reason, SolveStats.EMPTY))
     else OpenTheoryExecution.Optimize(OpenTheoryOptimum.Bounded(null, null, reason, SolveStats.EMPTY))
+
+internal fun refutedOpenExecution(objective: LinearObjective?, stats: SolveStats): OpenTheoryExecution =
+    if (objective == null) OpenTheoryExecution.Satisfy(OpenTheoryResult.Unsat(stats))
+    else OpenTheoryExecution.Optimize(OpenTheoryOptimum.Infeasible(stats))
