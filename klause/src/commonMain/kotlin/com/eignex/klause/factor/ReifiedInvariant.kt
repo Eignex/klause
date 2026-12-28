@@ -5,7 +5,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
-import com.eignex.klause.localsearch.forEachCandidate
+import com.eignex.klause.localsearch.firstCandidate
 import com.eignex.util.collections.IntHashSet
 
 internal class ReifiedInvariant(
@@ -100,10 +100,7 @@ internal class ReifiedInvariant(
             for (v in bodyInts) {
                 state.checkScoringWork()
                 val cur = state.assignment.intValue(v)
-                var pick: Long? = null
-                state.rootDomains[v].forEachCandidate(state.rng, state.tuning.wideDomainDraws) { candidate ->
-                    if (pick == null && candidate != cur) pick = candidate
-                }
+                val pick = state.rootDomains[v].firstCandidate(state) { it != cur }
                 pick?.let { sink.addChannelingIntSet(state, v, it) }
             }
         }

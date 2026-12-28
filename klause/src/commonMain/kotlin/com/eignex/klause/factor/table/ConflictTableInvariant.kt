@@ -2,9 +2,9 @@ package com.eignex.klause.factor.table
 
 import com.eignex.klause.factor.CountedInvariant
 import com.eignex.klause.factor.violationChange
+import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
-import com.eignex.klause.localsearch.forEachCandidate
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 
@@ -82,13 +82,16 @@ internal class ConflictTableInvariant(
             if (!rowMatches(state, r)) continue
             val base = r * arity
             for (c in 0 until arity) {
+                state.checkScoringWork()
                 val lo = tuples[base + c]
                 val hiC = hi?.get(base + c) ?: lo
                 if (lo == Long.MIN_VALUE && hiC == Long.MAX_VALUE) continue
                 val v = xs[c]
-                var pick: Long? = null
-                state.rootDomains[v].forEachCandidate(state.rng, state.tuning.wideDomainDraws) { candidate ->
-                    if (pick == null && (candidate < lo || candidate > hiC)) pick = candidate
+                val d = state.rootDomains[v]
+                val pick = when {
+                    d.min < lo -> d.min
+                    d.max > hiC -> d.ceilingOrNull(hiC + 1L)
+                    else -> null
                 }
                 pick?.let { sink.addChannelingIntSet(state, v, it) }
             }

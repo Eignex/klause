@@ -1,6 +1,5 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.violationChange
 import com.eignex.klause.localsearch.Invariant
@@ -141,7 +140,7 @@ internal class AffineDistinctInvariant(private val vars: IntArray, private val o
         proposeSourceSwaps(state, variable, sink)
         val domain = state.rootDomains[variable]
         val targets = ValueSample(ALL_DIFFERENT_REPAIR_TARGETS, state.rng)
-        domain.forEachCandidate(state.rng, state.tuning.wideDomainDraws, DEFAULT_DOMAIN_WALK_CAP) { source ->
+        domain.forEachCandidate(state) { source ->
             if (!counts.contains(occupant, source)) targets.offer(source)
         }
         if (targets.propose(state, variable, sink)) return
