@@ -166,7 +166,7 @@ internal fun logRemainingDomainProduct(session: PropagationSession, visit: (() -
     var s = 0.0
     val p = session.problem
     val ln2 = ln(2.0)
-    for (v in 0 until p.numBoolVars) {
+    for (v in 0 until session.numBoolVars) {
         if (visit != null && !visit()) return null
         if (session.boolValue(v) == null) s += ln2
     }

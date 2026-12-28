@@ -175,6 +175,7 @@ internal class BacktrackBrancher(
 
     internal fun onBoolVarsGrown(newCount: Int) {
         phase.growBoolVars(newCount)
+        if (variables is RegressionVariableSelector) variables.growBoolVars(newCount)
     }
 
     internal fun resetForQuery(

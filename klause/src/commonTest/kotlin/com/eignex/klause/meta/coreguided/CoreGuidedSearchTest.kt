@@ -2,8 +2,10 @@ package com.eignex.klause.meta.coreguided
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.backtrack.selector.DomWdeg
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.InputOrder
+import com.eignex.klause.backtrack.selector.RegressionVariableSelector
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
@@ -1396,6 +1398,72 @@ class CoreGuidedSearchTest {
 
         val optimal = assertIs<MinimizeResult.Optimal>(terminal)
         assertEquals(9.0, optimal.objectiveValue)
+    }
+
+    @Test
+    fun `persistent core search should grow regression and domwdeg selectors across totalizers`() {
+        val clauses = buildList {
+            for (i in 0 until 6) {
+                add(Clause(intArrayOf(Lit.make(i, true), Lit.make((i + 1) % 6, true))))
+                add(Clause(intArrayOf(Lit.make(i, true), Lit.make((i + 2) % 6, true))))
+            }
+        }
+        val problem = boolProblem(6, *clauses.toTypedArray()).bake()
+        val objective = LinearObjective(LongArray(6) { 1L })
+        for (selector in listOf(RegressionVariableSelector.linUcb(), DomWdeg())) {
+            val params = BacktrackParams(randomSeed = 0L, variableSelector = selector)
+            val search = CoreGuidedSearch(problem, objective, params, LpSolveContext.Production)
+
+            val optimal = assertIs<MinimizeResult.Optimal>(
+                search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} },
+            )
+
+            assertEquals(4L, objective.evaluateLong(optimal.sample))
+        }
+    }
+
+    @Test
+    fun `boolean core search with explicit integer row learning should rebuild cleanly to optimum`() {
+        val clauses = buildList {
+            for (i in 0 until 5) {
+                add(Clause(intArrayOf(Lit.make(i, true), Lit.make((i + 1) % 5, true))))
+            }
+        }
+        val problem = boolProblem(5, *clauses.toTypedArray()).bake()
+        val objective = LinearObjective(LongArray(5) { 1L })
+        val params = BacktrackParams(randomSeed = 0L, integerRowLearning = true)
+        val search = CoreGuidedSearch(problem, objective, params, LpSolveContext.Production)
+
+        val optimal = assertIs<MinimizeResult.Optimal>(
+            search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} },
+        )
+
+        assertEquals(3L, objective.evaluateLong(optimal.sample))
+    }
+
+    @Test
+    fun `persistent core search with root probing enabled should handle incremental aux variables`() {
+        val clauses = buildList {
+            for (i in 0 until 6) {
+                add(Clause(intArrayOf(Lit.make(i, true), Lit.make((i + 1) % 6, true))))
+                add(Clause(intArrayOf(Lit.make(i, true), Lit.make((i + 2) % 6, true))))
+            }
+        }
+        val problem = boolProblem(6, *clauses.toTypedArray()).bake()
+        val objective = LinearObjective(LongArray(6) { 1L })
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            rootSimplification = true,
+            rootProbeBatch = 16,
+            inprocessingInterval = 1L,
+        )
+        val search = CoreGuidedSearch(problem, objective, params, LpSolveContext.Production)
+
+        val optimal = assertIs<MinimizeResult.Optimal>(
+            search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} },
+        )
+
+        assertEquals(4L, objective.evaluateLong(optimal.sample))
     }
 
     private class ClockJumpOnDecision(private val clock: TestTimeSource) : SearchComponent {

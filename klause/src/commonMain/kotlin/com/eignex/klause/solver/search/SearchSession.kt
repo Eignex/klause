@@ -191,6 +191,8 @@ class SearchSession(
 
     private fun acceptsLiteral(literal: Int): Boolean = atoms?.accepts(literal) ?: true
 
+    internal val hasDynamicBooleanNamespace: Boolean get() = atoms == null
+
     internal fun acceptsBooleanLiteral(literal: Int): Boolean = acceptsLiteral(literal)
 
     private fun namedExplanation(explanation: SearchExplanation?): SearchExplanation? =

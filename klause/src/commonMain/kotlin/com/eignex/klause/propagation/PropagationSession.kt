@@ -1035,8 +1035,8 @@ class PropagationSession private constructor(
         check(canSimplifyRoot)
         val variable = Lit.variable(literal)
         val positive = Lit.isPositive(literal)
-        if (variable < problem.numBoolVars) return probeBool(variable, positive)
-        val atom = variable - problem.numBoolVars
+        if (variable < numBoolVars) return probeBool(variable, positive)
+        val atom = variable - numBoolVars
         val intVar = state.atoms.intVar[atom]
         val threshold = state.atoms.threshold[atom]
         val kind = state.atoms.kind[atom]

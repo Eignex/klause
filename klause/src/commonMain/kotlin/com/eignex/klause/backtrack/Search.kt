@@ -388,7 +388,8 @@ internal class CpSatisfactionTraversal(
 
     val canAddIncrementalClauses: Boolean
         get() = rebindable && !closed && cp.session.usesNativeSat &&
-            problem.numIntVars == 0 && problem.numRealVars == 0
+            problem.numIntVars == 0 && problem.numRealVars == 0 &&
+            learningSession?.hasDynamicBooleanNamespace == true
 
     fun withholdClauseExports() {
         cp.session.withholdsExports = true

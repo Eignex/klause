@@ -459,7 +459,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     }
 
     private fun isPbRowPivot(v: Int): Boolean {
-        if (v !in 0 until state.problem.numBoolVars) return false
+        if (v !in 0 until state.numBoolVars) return false
         val fid = booleanReasons.factorAt(v)
         if (NativePbRows.isNativePbFactor(fid)) return true
         if (state.nativeEngine != null) {
@@ -470,7 +470,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
 
     private fun isLoadableGeneralPbFactor(fid: Int): Boolean {
         if (fid < 0 || fid >= state.totalFactorCount || state.nativeBaseClauseAt(fid)) return false
-        val numBools = state.problem.numBoolVars
+        val numBools = state.numBoolVars
         return when (val f = state.factorAt(fid)) {
             is ReifiedPseudoBooleanPropagator -> f.literals.all { Lit.variable(it) < numBools }
             is ExactPseudoBooleanPropagator -> f.literals.all { Lit.variable(it) < numBools }
@@ -486,7 +486,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
 
     // Checks whether [v] has an antecedent without expanding a lazy reason, while honoring binding cutoff declines.
     private fun hasAntecedent(v: Int): Boolean {
-        val numBoolVars = state.problem.numBoolVars
+        val numBoolVars = state.numBoolVars
         if (v < numBoolVars) {
             if (v < 0) return false
             val raw = booleanReasons.antecedentsAt(v)
