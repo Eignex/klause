@@ -343,18 +343,7 @@ private fun foldAffineIntoMatrixRow(row: MatrixRow.LongRow, ix: Int, c: AffineCa
     val shift = cX * c.constTerm
     val nextLower = if (row.hasLower || row.excluded) row.lower - shift else 0L
     val nextUpper = if (row.hasUpper) row.upper - shift else 0L
-    return MatrixRow.ofLong(
-        refs = newRefs,
-        coeffs = newCoeffs,
-        hasLower = row.hasLower,
-        lower = nextLower,
-        hasUpper = row.hasUpper,
-        upper = nextUpper,
-        lowerStrict = row.lowerStrict,
-        upperStrict = row.upperStrict,
-        excluded = row.excluded,
-        activator = row.activator,
-    )
+    return row.withTerms(newRefs, newCoeffs, nextLower, nextUpper, row.activator)
 }
 
 private fun aliasMatrixRow(row: MatrixRow, x: Int, y: Int): MatrixRow {
