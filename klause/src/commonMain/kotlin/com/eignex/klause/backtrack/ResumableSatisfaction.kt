@@ -122,6 +122,38 @@ internal class ResumableSatisfaction(
         return true
     }
 
+    internal val canAddIncrementalClauses: Boolean get() = traversal.canAddIncrementalClauses
+
+    internal fun withholdClauseExports() {
+        check(rebindable && !closed)
+        traversal.withholdClauseExports()
+    }
+
+    internal fun prepareIncrementalExtension(newNumBoolVars: Int, cancellation: ExecutionControl): Boolean {
+        check(canAddIncrementalClauses)
+        return try {
+            globalToken = (lifetimeToken or cancellation).bindStopControl()
+            slice.begin(Long.MAX_VALUE, -1L)
+            done = null
+            traversal.prepareIncrementalExtension(newNumBoolVars)
+        } catch (failure: Throwable) {
+            closeAfter(failure)
+            throw failure
+        }
+    }
+
+    internal fun addIncrementalClause(literals: IntArray, cancellation: ExecutionControl): Boolean {
+        check(canAddIncrementalClauses)
+        return try {
+            globalToken = (lifetimeToken or cancellation).bindStopControl()
+            slice.begin(Long.MAX_VALUE, -1L)
+            traversal.addIncrementalClause(literals)
+        } catch (failure: Throwable) {
+            closeAfter(failure)
+            throw failure
+        }
+    }
+
     internal fun rebind(assumptions: Assumptions, cancellation: ExecutionControl) {
         check(rebindable && !closed)
         try {

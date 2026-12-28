@@ -70,7 +70,7 @@ internal class BacktrackBrancher(
     private val values = if (!preferCompactDiffnEnds && params.valueSelector === IndomainCompactDiffnEnds) {
         IndomainRandom
     } else params.valueSelector.fresh()
-    private val phase = PhaseSaving(session.problem.numBoolVars, session.problem.numIntVars, params)
+    private val phase = PhaseSaving(session.numBoolVars, session.problem.numIntVars, params)
     private val rng = Random(params.randomSeed ?: Random.Default.nextLong())
     private var onEvent = params.onEvent
     private var branchObserver = params.branchObserver
@@ -88,10 +88,10 @@ internal class BacktrackBrancher(
             session.retractingListener = VariableUndoListener { phase.capture(it, session) }
         }
         if (variables.tracksUnassign) {
-            val numBool = session.problem.numBoolVars
             val primitive = variables.primitiveUnassignOrNull()
             session.primitiveUnassignListener = if (primitive != null) {
                 VariableUndoListener { encoded ->
+                    val numBool = session.numBoolVars
                     if (encoded < numBool) {
                         primitive.onUnassignBool(encoded)
                     } else {
@@ -100,6 +100,7 @@ internal class BacktrackBrancher(
                 }
             } else {
                 VariableUndoListener { encoded ->
+                    val numBool = session.numBoolVars
                     variables.onUnassign(
                         if (encoded < numBool) VarRef.Bool(encoded) else VarRef.IntVar(encoded - numBool),
                     )
@@ -170,6 +171,10 @@ internal class BacktrackBrancher(
     private fun clearHint() {
         hint = null
         hinted.clear()
+    }
+
+    internal fun onBoolVarsGrown(newCount: Int) {
+        phase.growBoolVars(newCount)
     }
 
     internal fun resetForQuery(
@@ -261,7 +266,7 @@ internal class BacktrackBrancher(
         sink?.search?.let { search ->
             if (search.nodeCount >= nextRootCount) {
                 search.observeRootFixed(session.fixedVariableCount())
-                nextRootCount = search.nodeCount + session.problem.numBoolVars + session.problem.numIntVars
+                nextRootCount = search.nodeCount + session.numBoolVars + session.problem.numIntVars
             }
         }
         onEvent?.invoke(SearchEvent.Restart(++restartCount, decisions))
@@ -279,7 +284,7 @@ internal class BacktrackBrancher(
 
     fun importPooledSolution(sample: Sample, guideValues: Boolean = false, replay: Boolean = false) {
         if (guideValues && values is SolutionGuided) values.onSolution(sample)
-        if (replay && sample.numBoolVars == session.problem.numBoolVars &&
+        if (replay && sample.numBoolVars == session.numBoolVars &&
             sample.numIntVars == session.problem.numIntVars
         ) {
             hint = sample

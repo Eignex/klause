@@ -75,6 +75,22 @@ class PropagationState private constructor(
     /** Immutable model data addressed by this state. */
     val problem: Problem get() = projection.problem
 
+    // Live Boolean variable count; equals `problem.numBoolVars` unless extended incrementally on a native SAT session.
+    internal var numBoolVars: Int = problem.numBoolVars
+        private set
+
+    internal fun growBoolVars(newCount: Int) {
+        if (newCount <= numBoolVars) return
+        check(usesNativeSat && problem.numIntVars == 0 && problem.numRealVars == 0 && atoms.intVar.isEmpty())
+        assignments.grow(newCount)
+        booleanReasons.grow(newCount)
+        nativeEngine?.growBoolVars(newCount)
+        numBoolVars = newCount
+    }
+
+    internal fun addIncrementalClause(lits: IntArray): Int =
+        checkNotNull(nativeEngine) { "incremental root clauses require native SAT" }.addIncrementalClause(lits)
+
     internal var cumulativeUnarySubsets: Boolean = false
 
     private val usesNativeSat = nativeSat && projection.isNativeSatEligible
@@ -121,10 +137,10 @@ class PropagationState private constructor(
     /** Indexable view of the Boolean assignment: reads `null` when unassigned, and writing `null` unassigns. */
     inner class BoolView {
         /** Number of Boolean variables. */
-        val size: Int get() = problem.numBoolVars
+        val size: Int get() = numBoolVars
 
         /** Valid Boolean variable id range. */
-        val indices: IntRange get() = 0 until problem.numBoolVars
+        val indices: IntRange get() = 0 until numBoolVars
 
         /** Current value of bool `v`, or null if unassigned. */
         operator fun get(v: Int): Boolean? = assignments[v]
@@ -616,13 +632,13 @@ class PropagationState private constructor(
 
     private fun readLitTruth(lit: Int, atomWork: Long): Boolean? {
         val v = Lit.variable(lit)
-        val numBoolVars = problem.numBoolVars
-        val raw = if (v < numBoolVars) {
+        val boolCount = numBoolVars
+        val raw = if (v < boolCount) {
             work++
             boolValues[v]
         } else {
             work += atomWork
-            atomCurrentTruth(v - numBoolVars)
+            atomCurrentTruth(v - boolCount)
         }
         if (raw == null) return null
         return Lit.evaluate(lit, raw)
@@ -636,21 +652,21 @@ class PropagationState private constructor(
 
     private fun hasLiteralTruth(lit: Int, expected: Boolean): Boolean {
         val v = Lit.variable(lit)
-        val numBoolVars = problem.numBoolVars
+        val boolCount = numBoolVars
         val raw = Lit.isPositive(lit) == expected
-        if (v < numBoolVars) {
+        if (v < boolCount) {
             work++
             return assignments.assignedAt(v) && assignments.valueAt(v) == raw
         }
         work += 2L
-        return atomCurrentTruth(v - numBoolVars) == raw
+        return atomCurrentTruth(v - boolCount) == raw
     }
 
     /** Assign [lit] true, recording [antecedents] (the forcing clause's other literals); false on conflict. */
     fun pinLit(lit: Int, antecedents: IntArray? = null): Boolean {
         val v = Lit.variable(lit)
         val pos = Lit.isPositive(lit)
-        if (v < problem.numBoolVars) return pinBoolImpl(v, pos, antecedents)
+        if (v < numBoolVars) return pinBoolImpl(v, pos, antecedents)
         return pinAtomLit(atomIdOf(v), pos, antecedents)
     }
 

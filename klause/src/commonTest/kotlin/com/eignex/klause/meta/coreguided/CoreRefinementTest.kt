@@ -187,4 +187,82 @@ class CoreRefinementTest {
 
         assertEquals(1.0, assertIs<MinimizeResult.Optimal>(result).objective)
     }
+
+    @Test
+    fun `standalone refinement shrinks cores larger than previous literal cap when work funded`() {
+        val n = 40
+        val literals = IntArray(n) { Lit.make(it, true) }
+        val problem = Problem(n, 0, emptyArray(), arrayOf(
+            Clause(intArrayOf(Lit.make(n - 2, true), Lit.make(n - 1, true))),
+        )).bake()
+
+        val refined = CoreRefinement.refine(
+            problem, literals, Assumptions.None, ExecutionControl.Never, workLimit = 100_000L,
+        ) {}
+
+        assertContentEquals(intArrayOf(literals[n - 2], literals[n - 1]), refined)
+    }
+
+    @Test
+    fun `oll shrinks a large core via persistent session probes without static size caps`() {
+        val n = 50
+        val problem = Problem(n, 0, emptyArray(), arrayOf(
+            Clause(intArrayOf(Lit.make(n - 3, true), Lit.make(n - 2, true), Lit.make(n - 1, true))),
+        )).bake()
+        val weights = LongArray(n) { if (it >= n - 3) 100L else 1L }
+        val search = CoreGuidedSearch(
+            problem, LinearObjective(weights), BacktrackParams(randomSeed = 0L),
+            LpSolveContext.Production, stratify = false,
+        )
+
+        val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
+
+        val optimal = assertIs<MinimizeResult.Optimal>(result)
+        assertEquals(100.0, optimal.objective)
+        assertEquals(3, search.stats.coreGuided.largestCore)
+        assertEquals(1L, search.stats.coreGuided.cores)
+    }
+
+    @Test
+    fun `oll shrinks a large tree refuted core using the persistent query session`() {
+        // Cheap softs 0..139 imply auxiliary `y` through a 141-literal clause (exceeding reason-projection width),
+        // while expensive soft 140 also implies `y`. A tree conflict on `(~y v x140 v x141 v +-a v +-b)` leaves
+        // all 142 softs unprojected; persistent-session minimization shrinks the core to `{x140, x141}`.
+        val cheapCount = 140
+        val y = cheapCount + 2
+        val a = cheapCount + 3
+        val b = cheapCount + 4
+        val clauses = ArrayList<Clause>(6)
+        clauses.add(Clause(IntArray(cheapCount + 1) { if (it < cheapCount) Lit.make(it, true) else Lit.make(y, true) }))
+        clauses.add(Clause(intArrayOf(Lit.make(cheapCount, true), Lit.make(y, true))))
+        for (signs in 0..3) {
+            clauses.add(Clause(intArrayOf(
+                Lit.make(y, false),
+                Lit.make(cheapCount, true),
+                Lit.make(cheapCount + 1, true),
+                Lit.make(a, signs and 1 == 0),
+                Lit.make(b, signs and 2 == 0),
+            )))
+        }
+        val problem = Problem(cheapCount + 5, 0, emptyArray(), clauses).bake()
+        val weights = LongArray(cheapCount + 5) {
+            when {
+                it in cheapCount..(cheapCount + 1) -> 100L
+                it < cheapCount -> 1L
+                else -> 0L
+            }
+        }
+        val search = CoreGuidedSearch(
+            problem, LinearObjective(weights), BacktrackParams(randomSeed = 0L),
+            LpSolveContext.Production, stratify = false,
+        )
+
+        val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
+
+        val optimal = assertIs<MinimizeResult.Optimal>(result)
+        assertEquals(100.0, optimal.objective)
+        assertEquals(2, search.stats.coreGuided.largestCore)
+        assertEquals(1L, search.stats.coreGuided.cores)
+        assertTrue(search.stats.search.nodes.sum > 0)
+    }
 }

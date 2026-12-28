@@ -441,7 +441,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
     private fun booleanLiterals(literals: IntArray): Boolean =
         literals.all {
             budget.spend()
-            Lit.variable(it) in 0 until state.problem.numBoolVars
+            Lit.variable(it) in 0 until state.numBoolVars
         }
 
     private fun admitSource(literals: IntArray): Boolean = booleanLiterals(literals).also {

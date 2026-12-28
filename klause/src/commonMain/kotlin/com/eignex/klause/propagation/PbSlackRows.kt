@@ -16,9 +16,19 @@ internal abstract class PbSlackRow(var slack: Long, var prefix: Int, var baseTra
 // logical: a retired row's postings are dropped when their literal is next touched, and `compactRows` frees its slot.
 internal abstract class PbSlackRows<R : PbSlackRow>(protected val state: PropagationState) : Trailed {
     protected val rows = ArrayList<R>()
-    private val literalCount = state.problem.numBoolVars * 2
-    protected val watches: Array<LongArrayList?> = arrayOfNulls(literalCount)
-    protected val watchHasRetired = BooleanArray(literalCount)
+    private var literalCount = state.numBoolVars * 2
+    protected var watches: Array<LongArrayList?> = arrayOfNulls(literalCount)
+    protected var watchHasRetired = BooleanArray(literalCount)
+
+    fun growLiterals(newLiteralCount: Int) {
+        if (newLiteralCount <= literalCount) return
+        if (newLiteralCount > watches.size) {
+            val nextCap = maxOf(newLiteralCount, watches.size * 2)
+            watches = watches.copyOf(nextCap)
+            watchHasRetired = watchHasRetired.copyOf(nextCap)
+        }
+        literalCount = newLiteralCount
+    }
 
     // Rows admitted above level 0 whose `baseTrailPos` exceeds 0, kept sorted ascending by `baseTrailPos` so
     // non-root retractions inspect only the affected suffix instead of rescanning every learned row.

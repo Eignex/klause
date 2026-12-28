@@ -14,7 +14,7 @@ import kotlin.random.Random
 // Biere and Fleury, "Chasing Target Phases", POS 2020 (https://fmv.jku.at/papers/BiereFleury-POS20.pdf).
 //
 // Target phasing can fall back to saved polarities, so both modes keep Boolean saves.
-internal class PhaseSaving(private val numBoolVars: Int, numIntVars: Int, private val params: BacktrackParams) {
+internal class PhaseSaving(private var numBoolVars: Int, numIntVars: Int, private val params: BacktrackParams) {
     private val boolPhase = if (params.phaseSaving || params.targetPhasing) PagedByteColumn(numBoolVars) else null
     private val intPhase: LongArray? = if (params.phaseSaving) LongArray(numIntVars) else null
     private val intPhaseSet: BooleanArray? = if (params.phaseSaving) BooleanArray(numIntVars) else null
@@ -22,6 +22,13 @@ internal class PhaseSaving(private val numBoolVars: Int, numIntVars: Int, privat
     private var solutionBools: BooleanArray? = null
     private val solutionInts: LongArray? = if (params.solutionPhasing) LongArray(numIntVars) else null
     private var hasSolution = false
+
+    fun growBoolVars(newCount: Int) {
+        if (newCount <= numBoolVars) return
+        boolPhase?.grow(newCount)
+        boolTarget?.grow(newCount)
+        numBoolVars = newCount
+    }
 
     private var bestTrailSize = -1
     private var rephaseMode = RephaseMode.TARGET
@@ -74,7 +81,12 @@ internal class PhaseSaving(private val numBoolVars: Int, numIntVars: Int, privat
 
     fun onSolution(sample: Sample) {
         if (!params.solutionPhasing) return
-        val bools = solutionBools ?: BooleanArray(numBoolVars).also { solutionBools = it }
+        val existing = solutionBools
+        val bools = if (existing != null && existing.size >= numBoolVars) {
+            existing
+        } else {
+            BooleanArray(numBoolVars).also { solutionBools = it }
+        }
         sample.copyBoolsInto(bools, minOf(bools.size, sample.numBoolVars))
         solutionInts?.let { sample.copyIntsInto(it, minOf(it.size, sample.numIntVars)) }
         hasSolution = true
@@ -83,18 +95,18 @@ internal class PhaseSaving(private val numBoolVars: Int, numIntVars: Int, privat
     fun capture(varRef: VarRef, session: PropagationSession) = capture(
         when (varRef) {
             is VarRef.Bool -> varRef.varId
-            is VarRef.IntVar -> session.problem.numBoolVars + varRef.varId
+            is VarRef.IntVar -> session.numBoolVars + varRef.varId
         },
         session,
     )
 
     fun capture(variable: Int, session: PropagationSession) {
-        if (variable < session.problem.numBoolVars) {
+        if (variable < session.numBoolVars) {
             if (boolPhase == null || !session.boolAssignedAt(variable)) return
             boolPhase[variable] = encodePhase(session.boolValueAt(variable))
         } else {
             if (intPhase == null || intPhaseSet == null) return
-            val id = variable - session.problem.numBoolVars
+            val id = variable - session.numBoolVars
             val domain = session.intDomain(id)
             if (!domain.isFixed) return
             intPhase[id] = domain.min

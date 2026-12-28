@@ -126,7 +126,7 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
                 uipCount++
             }
         }
-        if (uipCount != 1 || Lit.variable(uip) >= state.problem.numBoolVars) return clause
+        if (uipCount != 1 || Lit.variable(uip) >= state.numBoolVars) return clause
 
         val universeSize = graph.universeSize()
         val litUniverse = universeSize * 2
@@ -168,7 +168,7 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
     // absent from the learned clause's abstract level mask makes it non-redundant. The per-call cache keeps total
     // work linear in the graph reached.
     private fun isRedundant(root: Int, inClause: BitSet, abstractLevels: Long, cache: MutableIntIntMap): Boolean {
-        val numBoolVars = state.problem.numBoolVars
+        val numBoolVars = state.numBoolVars
         val bindingTop = state.bindingTop
         val cachedRoot = cache.getOrDefault(root, -1)
         if (cachedRoot >= 0) return cachedRoot == 1

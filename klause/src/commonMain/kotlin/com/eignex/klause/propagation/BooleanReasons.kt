@@ -17,6 +17,13 @@ internal class BooleanReasons private constructor(
 ) {
     val storesAntecedents: Boolean get() = nativePremises != null || premises != null
 
+    fun grow(newSize: Int) {
+        nativeLevels?.grow(newSize)
+        nativeFactors?.grow(newSize)
+        nativePremises?.grow(newSize)
+        nativePositions?.grow(newSize)
+    }
+
     fun materializeFactors(): IntArray = nativeFactors?.materialize() ?: checkNotNull(factors)
 
     fun levelAt(variable: Int): Int =

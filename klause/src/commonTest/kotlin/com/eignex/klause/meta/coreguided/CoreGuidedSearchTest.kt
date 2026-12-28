@@ -92,7 +92,7 @@ class CoreGuidedSearchTest {
     fun `the next objective query consumes an incidental clause after extension`() {
         val source = repeatedQueryProblem()
         val objective = LinearObjective(longArrayOf(0, 0, 0, 1, 2))
-        val params = inputOrderParams()
+        val params = inputOrderParams().copy(nativeSat = false)
         val retained = CoreGuidedSearch(source, objective, params, LpSolveContext.Production, stratify = false)
         val control = CoreGuidedSearch(source, objective, params,
             LpSolveContext.Production, stratify = false, retainQueryLearning = false)
@@ -114,7 +114,7 @@ class CoreGuidedSearchTest {
         val source = repeatedQueryProblem(conditional = true)
         val objective = LinearObjective(longArrayOf(0, 0, 0, 1, 2))
         val search = CoreGuidedSearch(
-            source, objective, inputOrderParams(), LpSolveContext.Production, stratify = false,
+            source, objective, inputOrderParams().copy(nativeSat = false), LpSolveContext.Production, stratify = false,
         )
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
@@ -164,6 +164,7 @@ class CoreGuidedSearchTest {
         val objective = LinearObjective(longArrayOf(0, 0, 0, 1, 2, 0, 0, 1))
         var stopped = false
         val params = inputOrderParams().copy(
+            nativeSat = false,
             assumptions = Assumptions(bools = mapOf(7 to false)), objectiveLowerBoundSink = { stopped = true },
         )
         val search = CoreGuidedSearch(source, objective, params, LpSolveContext.Production, stratify = false)
@@ -180,6 +181,120 @@ class CoreGuidedSearchTest {
         assertFalse(optimum.sample.boolValue(7))
         assertTrue(search.work >= beforeResume)
         assertTrue(checkNotNull(search.stats.search.learning["coreQueryLearningConsumed"]) > 0L)
+    }
+
+    @Test
+    fun `persistent native session survives totalizer extensions and retains learned clauses`() {
+        val source = repeatedQueryProblem()
+        val objective = LinearObjective(longArrayOf(0, 0, 0, 1, 2))
+        var sessionsOpened = 0
+        val selector = object : VariableSelector by InputOrder {
+            override fun fresh(): VariableSelector = this
+            override fun onSessionCreated(session: PropagationSession) {
+                sessionsOpened++
+            }
+        }
+        val persistent = CoreGuidedSearch(
+            source, objective, inputOrderParams(selector), LpSolveContext.Production, stratify = false,
+        )
+        val control = CoreGuidedSearch(
+            source, objective, inputOrderParams().copy(nativeSat = false), LpSolveContext.Production,
+            stratify = false, retainQueryLearning = false,
+        )
+
+        val persistentResult = persistent.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
+        val controlResult = control.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
+
+        val optimum = assertIs<MinimizeResult.Optimal>(persistentResult)
+        assertEquals(1.0, optimum.objective)
+        assertEquals(1.0, assertIs<MinimizeResult.Optimal>(controlResult).objective)
+        assertEquals(1, sessionsOpened)
+        assertTrue(persistent.stats.search.nodes.sum < control.stats.search.nodes.sum)
+    }
+
+    @Test
+    fun `persistent native session grows across page boundaries and totalizer tails to exact optimum`() {
+        // 8 cliques of 6 variables where at least 3 variables per clique must be true (exact optimum = 24),
+        // allocating > 260 totalizer auxiliary Booleans across watch and column page boundaries under a tight cap.
+        val cliques = 8
+        val cliqueSize = 6
+        val numVars = cliques * cliqueSize
+        val clauses = ArrayList<Factor>()
+        for (c in 0 until cliques) {
+            val base = c * cliqueSize
+            for (i in 0 until cliqueSize) {
+                for (j in i + 1 until cliqueSize) {
+                    for (k in j + 1 until cliqueSize) {
+                        for (l in k + 1 until cliqueSize) {
+                            clauses.add(Clause(intArrayOf(
+                                Lit.make(base + i, true),
+                                Lit.make(base + j, true),
+                                Lit.make(base + k, true),
+                                Lit.make(base + l, true),
+                            )))
+                        }
+                    }
+                }
+            }
+        }
+        val problem = Problem(numVars, 0, emptyArray(), clauses).bake()
+        val objective = LinearObjective(LongArray(numVars) { 1L })
+        var sessionsOpened = 0
+        val defaultSelector = BacktrackParams(randomSeed = 0L).variableSelector
+        val countingSelector = object : VariableSelector by defaultSelector {
+            override fun fresh(): VariableSelector = this
+            override fun onSessionCreated(session: PropagationSession) {
+                sessionsOpened++
+                defaultSelector.onSessionCreated(session)
+            }
+        }
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            variableSelector = countingSelector,
+            maxLearnedClauses = 8,
+            phaseSaving = true,
+            targetPhasing = true,
+        )
+        val search = CoreGuidedSearch(problem, objective, params, LpSolveContext.Production, stratify = false)
+
+        val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
+
+        val optimum = assertIs<MinimizeResult.Optimal>(result)
+        assertEquals(24L, objective.evaluateLong(optimum.sample))
+        assertEquals(BigFraction.ofLong(24L), search.lowerBound)
+        assertEquals(1, sessionsOpened)
+    }
+
+    @Test
+    fun `persistent native session preserves caller pins across incremental totalizer additions`() {
+        val clauses = arrayOf<Factor>(
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(3, true))),
+        )
+        val problem = Problem(4, 0, emptyArray(), clauses).bake()
+        val objective = LinearObjective(longArrayOf(1, 2, 3, 4))
+        var sessionsOpened = 0
+        val selector = object : VariableSelector by InputOrder {
+            override fun fresh(): VariableSelector = this
+            override fun onSessionCreated(session: PropagationSession) {
+                sessionsOpened++
+            }
+        }
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            variableSelector = selector,
+            assumptions = Assumptions(bools = mapOf(0 to false)),
+        )
+        val search = CoreGuidedSearch(problem, objective, params, LpSolveContext.Production, stratify = false)
+
+        val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
+
+        val optimum = assertIs<MinimizeResult.Optimal>(result)
+        assertFalse(optimum.sample.boolValue(0))
+        assertEquals(5L, objective.evaluateLong(optimum.sample))
+        assertEquals(1, sessionsOpened)
     }
 
     private fun repeatedQueryProblem(conditional: Boolean = false) =
@@ -1018,7 +1133,7 @@ class CoreGuidedSearchTest {
                 var sawAugmented = false
                 val exchange = object : ClauseExchange {
                     private fun drain(session: PropagationSession) {
-                        if (session.problem.numBoolVars > base.numBoolVars) {
+                        if (session.numBoolVars > base.numBoolVars) {
                             sawAugmented = true
                             // Inject both an auxiliary-variable clause and a permanent clause to prove the query
                             // boundary withholds both even if an unconfigured exchange asks for them.

@@ -100,7 +100,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
     }
 
     private fun uipLit(pivot: Int): Int {
-        val numBoolVars = state.problem.numBoolVars
+        val numBoolVars = state.numBoolVars
         return if (pivot < numBoolVars) {
             val pinned = state.boolValues[pivot] ?: error("UIP bool var $pivot unpinned")
             Lit.make(pivot, !pinned)
@@ -138,7 +138,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
             resolvePureBoolSlice(data, start, end, currentLevel)
             return
         }
-        val numBoolVars = state.problem.numBoolVars
+        val numBoolVars = state.numBoolVars
         val bindingTop = state.bindingTop
         for (i in start until end) pending.add(data[i])
         while (pending.size > 0) {
@@ -194,7 +194,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
     // resolved and cost the clause its literals. Resolving it where it is cited puts its premises below the
     // citing literal. A decision move gives no reason, and literals below the conflict level stay leaves.
     private fun substituteOffTrail(v: Int, currentLevel: Int): Boolean {
-        val atomId = v - state.problem.numBoolVars
+        val atomId = v - state.numBoolVars
         if (atomId >= state.atoms.intVar.size || state.atoms.lvl[atomId] >= 0) return false
         if (substituted.contains(v)) return true
         if (graph.levelOf(v) != currentLevel) return false
@@ -206,7 +206,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
     }
 
     override fun drainFrontier() {
-        val numBoolVars = state.problem.numBoolVars
+        val numBoolVars = state.numBoolVars
         for (v in 0 until universe) {
             if (!seen[v]) continue
             val lit: Int = if (v < numBoolVars) {

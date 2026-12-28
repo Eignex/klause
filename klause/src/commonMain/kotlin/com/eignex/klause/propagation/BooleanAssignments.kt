@@ -5,8 +5,8 @@ import com.eignex.klause.util.PagedByteColumn
 import com.eignex.util.collections.Bits
 
 internal class BooleanAssignments private constructor(
-    private val assigned: Bits,
-    private val values: Bits,
+    private var assigned: Bits,
+    private var values: Bits,
     val nativeTruth: PagedByteColumn?,
 ) {
     constructor(size: Int, mirror: Boolean, promotion: ContiguousColumnPromotion?) : this(
@@ -17,6 +17,22 @@ internal class BooleanAssignments private constructor(
 
     var assignedCount: Int = 0
         private set
+
+    fun grow(newSize: Int) {
+        if (newSize > assigned.size) {
+            val nextCap = maxOf(newSize, assigned.size * 2)
+            val nextAssigned = Bits(nextCap)
+            val nextValues = Bits(nextCap)
+            val oldValues = values
+            assigned.forEachSet { v ->
+                nextAssigned.set(v)
+                if (oldValues.get(v)) nextValues.set(v)
+            }
+            assigned = nextAssigned
+            values = nextValues
+        }
+        nativeTruth?.grow(newSize)
+    }
 
     fun assignedAt(v: Int): Boolean = assigned.get(v)
 

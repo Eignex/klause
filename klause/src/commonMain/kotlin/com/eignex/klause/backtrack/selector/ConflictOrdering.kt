@@ -34,7 +34,7 @@ internal class ConflictOrdering(private val base: VariableSelector) :
 
     override fun pick(session: PropagationSession, rng: Random): VarRef? {
         val problem = session.problem
-        ensureSized(problem.numBoolVars, problem.numIntVars)
+        ensureSized(session.numBoolVars, problem.numIntVars)
         return pickByPositiveScore(session, { boolStamp[it] }, { intStamp[it] }) ?: base.pick(session, rng)
     }
 

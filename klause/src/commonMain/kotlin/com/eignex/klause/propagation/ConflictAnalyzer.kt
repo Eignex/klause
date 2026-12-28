@@ -227,7 +227,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             state.noteLearnedUse(handle)
             recomputeLearnedLbd(handle, seedSlice.data, seedSlice.start, seedSlice.end)
         }
-        universe = state.problem.numBoolVars + state.atoms.intVar.size
+        universe = state.numBoolVars + state.atoms.intVar.size
         if (pbResolvent != null && state.hasPbRowSource) {
             return@boundedAnalysis analyzeFromSeed(native.clauseLitsCopy(handle), level)
         }
@@ -337,7 +337,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             state.arithmeticLearningTrace?.record("analysis.decline.root")
             return AnalysisResult.NotApplicable
         }
-        universe = state.problem.numBoolVars + state.atoms.intVar.size
+        universe = state.numBoolVars + state.atoms.intVar.size
         // Resolving clauses by cutting planes rebuilds the 1UIP clause the clause resolvent derives, at a higher cost
         // and without its minimization, so the PB resolvent runs only while the session holds a row it loads with
         // coefficients.
@@ -631,7 +631,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
 
     // The next frontier literal at `currentLevel` to resolve out, `NO_PIVOT` once none is left, or `PIVOT_DECLINED`.
     private fun nextPivot(resolvent: ConflictResolvent, currentLevel: Int, buildReasons: Boolean): Int {
-        val numBoolVars = state.problem.numBoolVars
+        val numBoolVars = state.numBoolVars
         val scanFrom = if (rescanFromTop) state.boolPinOrder.size - 1 else pinCursor
         val pivotPos = trailPivotPosition(resolvent, scanFrom, currentLevel, numBoolVars)
         val pivot = if (pivotPos >= 0) state.boolPinOrder[pivotPos] else -1
@@ -719,7 +719,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     // Out-of-range atom ids are reachable only through the minimizer's redundancy DFS; treating them as leaves
     // keeps the literal, which is sound, rather than indexing past the atom table.
     override fun antecedentsOf(v: Int): IntArray? {
-        val numBoolVars = state.problem.numBoolVars
+        val numBoolVars = state.numBoolVars
         return if (v < numBoolVars) {
             if (v < 0) null else state.boolAntecedentsOf(v)
         } else {
@@ -729,7 +729,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     }
 
     override fun reasonSliceOf(v: Int, out: ReasonSlice): Boolean {
-        val numBoolVars = state.problem.numBoolVars
+        val numBoolVars = state.numBoolVars
         if (v < numBoolVars) {
             if (v < 0) return false
             val raw = booleanReasons.antecedentsAt(v)
@@ -765,7 +765,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     }
 
     override fun levelOf(v: Int): Int {
-        val numBoolVars = state.problem.numBoolVars
+        val numBoolVars = state.numBoolVars
         return if (v < numBoolVars) {
             booleanReasons.levelAt(v)
         } else {
@@ -774,7 +774,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     }
 
     private fun noteResolvedClauseUse(pivot: Int, slice: ReasonSlice) {
-        if (pivot !in 0 until state.problem.numBoolVars) return
+        if (pivot !in 0 until state.numBoolVars) return
         val fid = booleanReasons.factorAt(pivot)
         if (fid < state.problem.numFactors) return
         state.noteLearnedUse(fid)
