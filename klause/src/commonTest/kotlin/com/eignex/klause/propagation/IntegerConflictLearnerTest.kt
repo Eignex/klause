@@ -273,7 +273,10 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
         assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(cp.lastConflict?.learnedClause)
         assertTrue(cp.prefersNativeConflictAnalysis)
         assertIs<SearchLearnedConflictResult.Resume>(applyLearnedConflict(cp, shared))
-        assertEquals(1, assertNotNull(native.explanationState.learned.integerRows).size)
+        assertEquals(1L, shared.intUpperBound(0))
+        shared.popTo(0)
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(2, 11)))
+        assertEquals(2L, shared.intUpperBound(0))
     }
 
     @Test
