@@ -28,7 +28,7 @@ class ProbingTest {
     private fun probeSource(
         problem: Problem,
         control: ExecutionControl = ExecutionControl.Never,
-        resume: ProbeResumeState = ProbeResumeState(),
+        resume: PassResume = PassResume(),
     ): Pair<PresolveMatrix, MatrixPassResult> {
         val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
         val result = Probing.probeIntervalOnMatrix(matrix, matrix.newCursor(), control, resume)
@@ -285,7 +285,7 @@ class ProbingTest {
         val problem = Problem(22, 0, emptyArray(), clauses)
         val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
         val cursor = matrix.newCursor()
-        val resume = ProbeResumeState()
+        val resume = PassResume()
 
         val firstBudget = PresolveBudget(3500L)
         val first = Probing.probeIntervalOnMatrix(matrix, cursor, firstBudget.orSpent(ExecutionControl.Never), resume)
@@ -310,7 +310,7 @@ class ProbingTest {
         val problem = Problem(4, 0, emptyArray(), clauses)
         val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
         val cursor = matrix.newCursor()
-        val resume = ProbeResumeState()
+        val resume = PassResume()
 
         val firstBudget = PresolveBudget(530L)
         val first = Probing.probeIntervalOnMatrix(matrix, cursor, firstBudget.orSpent(ExecutionControl.Never), resume)
@@ -657,7 +657,7 @@ class ProbingTest {
         val slicedTuning = PresolveTuning(probeLiftSliceFloor = 1, probeLiftSliceRatio = 0.0)
         val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false, tuning = slicedTuning))
         val cursor = matrix.newCursor()
-        val resume = ProbeResumeState()
+        val resume = PassResume()
 
         val first = Probing.probeIntervalOnMatrix(matrix, cursor, resume = resume)
         assertTrue(first.changed)
@@ -703,7 +703,7 @@ class ProbingTest {
         val slicedTuning = PresolveTuning(probeLiftSliceFloor = 1, probeLiftSliceRatio = 0.0)
         val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false, tuning = slicedTuning))
         val cursor = matrix.newCursor()
-        val resume = ProbeResumeState()
+        val resume = PassResume()
 
         val first = Probing.probeFiniteOnMatrix(matrix, cursor, baked, resume = resume)
         assertTrue(first.changed)

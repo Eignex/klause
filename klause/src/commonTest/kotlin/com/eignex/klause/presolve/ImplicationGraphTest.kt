@@ -261,7 +261,7 @@ class ImplicationGraphTest {
         val baked = Problem(18, 0, emptyArray(), clauses).bake()
         val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false))
         val cursor = matrix.newCursor()
-        val resume = ImplicationResumeState()
+        val resume = ImplicationResume()
 
         val firstBudget = PresolveBudget(600L)
         val first = ImplicationGraph.reduceOnMatrix(

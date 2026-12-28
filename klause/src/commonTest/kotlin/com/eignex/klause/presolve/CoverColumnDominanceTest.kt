@@ -260,7 +260,7 @@ class CoverColumnDominanceTest {
         val costs = (0 until width).associateWith { it.toLong() + 1L } +
             mapOf(width to 5L, width + 1 to 1L, width + 2 to 1L)
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
-        val resume = CoverDominanceResumeState()
+        val resume = PassResume()
 
         val firstBudget = PresolveBudget(6_000L)
         val first = CoverColumnDominance.pinOnMatrix(
