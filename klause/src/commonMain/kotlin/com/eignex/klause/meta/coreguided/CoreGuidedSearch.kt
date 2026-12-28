@@ -630,7 +630,7 @@ internal class CoreGuidedSearch(
                 finish(MinimizeResult.Infeasible(stats = stats))
             } else {
                 // Every feasible point violates a hardened literal and therefore costs at least `floor`.
-                val integerFloor = ceilInteger(floor)
+                val integerFloor = floor.ceilInteger()
                 if (integerFloor > lower) {
                     lower = integerFloor
                     completedCores++
@@ -807,7 +807,7 @@ internal class CoreGuidedSearch(
 
     private suspend fun SequenceScope<Unit>.hardenSofts() {
         val upper = effectiveUpperBound() ?: return
-        val upperCeil = ceilInteger(upper)
+        val upperCeil = upper.ceilInteger()
         val minWeight = upperCeil - lower
         if (minWeight <= BIG_ZERO) return
         for (index in 0 until weightOrder.size) {
@@ -1160,9 +1160,6 @@ internal class CoreGuidedSearch(
         querySofts = IntArray(0)
         closed = true
     }
-
-    private fun ceilInteger(value: BigFraction): BigInt =
-        if (value.den == BIG_ONE) value.num else value.floorInteger() + BIG_ONE
 
     companion object {
         fun scalarProofs(problem: BakedProblem, objective: LinearObjective): Boolean {

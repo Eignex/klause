@@ -42,8 +42,8 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.isZero
+import com.eignex.util.numbers.lcm
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.rem
@@ -308,9 +308,9 @@ internal fun buildExactIntervalRow(
     val shiftedLower = lower?.let { it - shift }
     val shiftedUpper = if (excluded) null else upper?.let { it - shift }
 
-    val lowerScale = shiftedLower?.let { lcmBig(norm.denominator, it.den) } ?: BIG_ONE
-    val upperScale = shiftedUpper?.let { lcmBig(norm.denominator, it.den) } ?: BIG_ONE
-    val scale = lcmBig(lowerScale, upperScale)
+    val lowerScale = shiftedLower?.let { norm.denominator.lcm(it.den) } ?: BIG_ONE
+    val upperScale = shiftedUpper?.let { norm.denominator.lcm(it.den) } ?: BIG_ONE
+    val scale = lowerScale.lcm(upperScale)
     val scaleFrac = BigFraction.ofInteger(scale)
 
     val scaledCoeffs = Array(norm.coefficients.size) { (norm.coefficients[it] * scaleFrac).num }
@@ -615,7 +615,7 @@ private fun normalizeExactTerms(refs: IntArray, coefficients: List<BigFraction>)
                 else -> realOut[realCount++] = Term.realVar(ref)
             }
             terms.add(sum)
-            denominator = lcmBig(denominator, sum.den)
+            denominator = denominator.lcm(sum.den)
         }
     }
     return NormalizedTerms(
@@ -641,8 +641,6 @@ internal fun validateActivation(reification: Linear.Reification, activatorLit: I
 private fun validSourceDivisor(bound: BigInt?, values: Array<BigInt>, divisor: BigInt): Boolean =
     divisor == BIG_ONE || (bound != null && divisor > BIG_ONE &&
         bound % divisor == BIG_ZERO && values.all { it % divisor == BIG_ZERO })
-
-private fun lcmBig(left: BigInt, right: BigInt): BigInt = left / left.gcd(right) * right
 
 // Emits structural key words for unified Linear. Preserves fast zero-allocation hashing for plain Int64 rows.
 internal fun emitLinearKey(

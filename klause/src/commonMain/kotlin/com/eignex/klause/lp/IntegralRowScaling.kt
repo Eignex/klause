@@ -6,6 +6,7 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.gcd
+import com.eignex.util.numbers.lcm
 import com.eignex.util.numbers.times
 
 internal inline fun commonRowDenominator(
@@ -16,7 +17,7 @@ internal inline fun commonRowDenominator(
     var denominator = BIG_ONE
     for (value in values) {
         before(denominator, value)
-        denominator = denominator / denominator.gcd(value.den) * value.den
+        denominator = denominator.lcm(value.den)
         if (!accept(denominator)) return null
     }
     return denominator

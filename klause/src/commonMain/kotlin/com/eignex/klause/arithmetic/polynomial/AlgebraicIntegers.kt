@@ -6,8 +6,7 @@ import com.eignex.util.numbers.BIG_TWO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.div
-import com.eignex.util.numbers.gcd
+import com.eignex.util.numbers.lcm
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
@@ -48,7 +47,7 @@ private fun AlgebraicArithmetic.rationalCandidateDenominator(value: AlgebraicRea
     defining.forEachCoefficient { _, coefficient ->
         arithmetic.step(coefficient, inverse)
         val factor = (coefficient * inverse).den
-        denominator = denominator / denominator.gcd(factor) * factor
+        denominator = denominator.lcm(factor)
     }
     val scale = BigFraction.ofInteger(denominator)
     val numeratorBits = maxOf(

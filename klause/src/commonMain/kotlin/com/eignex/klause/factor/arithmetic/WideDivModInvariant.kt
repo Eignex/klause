@@ -8,7 +8,6 @@ import com.eignex.klause.lowering.wideDivModRows
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.isZero
@@ -16,6 +15,7 @@ import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
+import com.eignex.util.numbers.toLongSaturated
 
 internal class WideDivModInvariant(private val relation: DivMod) : RescoredInvariant() {
     private val wideDividend = checkNotNull(relation.wideDividend)
@@ -30,8 +30,7 @@ internal class WideDivModInvariant(private val relation: DivMod) : RescoredInvar
             ?: return compressViolation(Long.MAX_VALUE, state.violationSoftCap)
         val error = (expected.first - wideQuotient.evaluate(at)).abs() +
             (expected.second - wideRemainder.evaluate(at)).abs()
-        return compressViolation(if (error > bigIntOf(Long.MAX_VALUE)) Long.MAX_VALUE else error.toLongExact(),
-            state.violationSoftCap)
+        return compressViolation(error.toLongSaturated(), state.violationSoftCap)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

@@ -32,10 +32,8 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.gcd
-import com.eignex.util.numbers.times
+import com.eignex.util.numbers.lcm
 
 internal class LinearSourceView(
     val source: LinearSourceProblem,
@@ -375,7 +373,7 @@ internal fun lowerLinearSource(
             if (onlyDiscrete) {
                 for (value in integral + boolIntegral + original.constant.fraction()) {
                     if (stop.stoppedAfter()) return null
-                    multiplier = (multiplier / multiplier.gcd(value.den)) * value.den
+                    multiplier = multiplier.lcm(value.den)
                     if (!multiplier.fitsLong()) break
                 }
             }

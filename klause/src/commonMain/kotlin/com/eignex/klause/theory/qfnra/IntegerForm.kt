@@ -11,6 +11,7 @@ import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.isZero
+import com.eignex.util.numbers.lcm
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.times
 
@@ -49,7 +50,7 @@ internal fun Polynomial.integerForm(arithmetic: PolynomialArithmetic, maxBits: I
         arithmetic.step()
         val den = term.coefficient.den
         if (den != BIG_ONE) {
-            lcm = (lcm / lcm.gcd(den)) * den
+            lcm = lcm.lcm(den)
             if (lcm.magnitudeBitLength() > maxBits) return null
         }
     }
