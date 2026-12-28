@@ -1,7 +1,9 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.importVarBounds
 import com.eignex.klause.backtrack.selector.boundsMidpoint
+import com.eignex.klause.backtrack.timed
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
@@ -123,7 +125,6 @@ import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.round
-import kotlin.time.TimeSource
 
 // Pluggable finite-domain propagation and LP adapter for `BnbEngine`.
 //
@@ -2508,13 +2509,6 @@ internal class FiniteBnbAdapter(
             return OpenOutcome.Ready(adapter)
         }
 
-        private inline fun timed(params: BacktrackParams, channel: SharingChannel, block: () -> Unit) {
-            val timer = params.sharingTimer ?: return block()
-            val start = TimeSource.Monotonic.markNow()
-            block()
-            timer(channel, start.elapsedNow().inWholeNanoseconds)
-        }
-
         private fun importGlobalVarBounds(
             problem: BakedProblem,
             session: PropagationSession,
@@ -2523,37 +2517,15 @@ internal class FiniteBnbAdapter(
             lastPublishedHi: LongArray,
             onUnsat: () -> Unit,
         ): Boolean {
-            val lower = params.globalVarLowerSupplier ?: return false
-            val upper = params.globalVarUpperSupplier ?: return false
-            if (session.decisionLevel != 0) return false
+            if (session.fixpointCancelled) return false
             var tightened = false
-            timed(params, SharingChannel.Bounds) {
-                val used = params.globalVarImportSink
-                for (v in 0 until problem.numIntVars) {
-                    if (session.fixpointCancelled) break
-                    val lo = lower(v)
-                    if (lo != Long.MIN_VALUE && lo > session.intDomain(v).min) {
-                        lastPublishedLo[v] = maxOf(lastPublishedLo[v], lo)
-                        val res = session.implyIntAtLeast(v, lo)
-                        used?.invoke(v, true)
-                        tightened = true
-                        if (res is PropagationResult.Unsat) {
-                            onUnsat()
-                            return@timed
-                        }
-                        if (session.fixpointCancelled) break
-                    }
-                    val hi = upper(v)
-                    if (hi != Long.MAX_VALUE && hi < session.intDomain(v).max) {
-                        lastPublishedHi[v] = minOf(lastPublishedHi[v], hi)
-                        val res = session.implyIntAtMost(v, hi)
-                        used?.invoke(v, false)
-                        tightened = true
-                        if (res is PropagationResult.Unsat) {
-                            onUnsat()
-                            return@timed
-                        }
-                    }
+            params.timed(SharingChannel.Bounds) {
+                params.importVarBounds(session, problem.numIntVars) { v, lower, bound, result ->
+                    if (lower) lastPublishedLo[v] = maxOf(lastPublishedLo[v], bound)
+                    else lastPublishedHi[v] = minOf(lastPublishedHi[v], bound)
+                    tightened = true
+                    if (result is PropagationResult.Unsat) onUnsat()
+                    result !is PropagationResult.Unsat && !session.fixpointCancelled
                 }
             }
             return tightened
@@ -2568,7 +2540,7 @@ internal class FiniteBnbAdapter(
         ) {
             val sink = params.globalVarBoundSink ?: return
             if (session.decisionLevel != 0) return
-            timed(params, SharingChannel.Bounds) {
+            params.timed(SharingChannel.Bounds) {
                 for (v in 0 until problem.numIntVars) {
                     val d = session.intDomain(v)
                     if (d.min > lastPublishedLo[v] || d.max < lastPublishedHi[v]) {
