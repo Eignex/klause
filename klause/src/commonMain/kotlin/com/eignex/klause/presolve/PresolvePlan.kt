@@ -1,5 +1,8 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.util.emphasisOf
+import com.eignex.klause.util.parseEmphasisSpec
+
 // Public preset defaults for bake-time SAC `propagate` call caps on PresolveEmphasis; pipeline execution
 // additionally bounds integer SAC work through a PresolveBudget slice.
 private const val STANDARD_PROBE_BUDGET_PER_VAR = 256
@@ -67,14 +70,9 @@ enum class PresolveEmphasis(
 
     /** Preset-token lookup. */
     companion object {
-        private val byToken: Map<String, PresolveEmphasis> =
-            entries.flatMap { e -> (listOf(e.id) + e.aliases).map { it to e } }.toMap()
-
         /** Parse a preset token, returning [DEFAULT] for no token. */
-        fun fromId(id: String?): PresolveEmphasis? {
-            val token = id?.trim()?.lowercase()
-            return if (token.isNullOrEmpty()) DEFAULT else byToken[token]
-        }
+        fun fromId(id: String?): PresolveEmphasis? =
+            emphasisOf(id, entries, DEFAULT) { level, token -> token == level.id || token in level.aliases }
 
         /** Canonical preset ids, joined for command-line help and errors. */
         fun ids(): String = entries.joinToString(" | ") { it.id }
@@ -250,29 +248,11 @@ class PresolveConfig(
         val NONE = PresolveConfig(PresolveEmphasis.OFF)
 
         /** Parse an effort level plus optional `+pass` / `-pass` overrides. */
-        fun parse(spec: String?): PresolveConfig {
-            val source = spec?.trim()?.lowercase().orEmpty()
-            if (source.isEmpty()) return AUTO
-            if (source == "all") return PresolveConfig(overrides = PresolvePass.entries.associateWith { true })
-            val tokens = source.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-            PresolveEmphasis.fromId(tokens.first())?.let { base ->
-                val overrides = HashMap<PresolvePass, Boolean>()
-                for (token in tokens.drop(1)) {
-                    val enabled = when (token.firstOrNull()) {
-                        '+' -> true
-                        '-' -> false
-                        else -> error("after an emphasis, `$token` must be +<pass> or -<pass>")
-                    }
-                    overrides[passOf(token.substring(1))] = enabled
-                }
-                return PresolveConfig(base, overrides)
-            }
-            val enabled = tokens.map { passOf(it) }.toSet()
-            return PresolveConfig(overrides = PresolvePass.entries.associateWith { it in enabled })
-        }
-
-        private fun passOf(id: String): PresolvePass =
+        fun parse(spec: String?): PresolveConfig = parseEmphasisSpec(
+            spec, { PresolveEmphasis.fromId(it) }, PresolveEmphasis.DEFAULT, PresolvePass.entries, "pass",
+        ) { id ->
             PresolvePass.fromId(id) ?: error("unknown presolve pass `$id`; expected ${PresolvePass.ids()}")
+        }?.let { (emphasis, overrides) -> PresolveConfig(emphasis, overrides) } ?: AUTO
 
         private fun defaultMaxRounds(
             emphasis: PresolveEmphasis,
