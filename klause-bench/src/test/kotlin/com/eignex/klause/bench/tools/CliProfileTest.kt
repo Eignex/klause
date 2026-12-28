@@ -154,7 +154,7 @@ class CliProfileTest {
             "com.eignex.klause.lp.engine.LpExactState.<init>",
             "com.eignex.klause.lp.lattice.IntegerEchelon.reduce",
             "com.eignex.util.numbers.BigFraction.plus",
-            "com.eignex.klause.arithmetic.difference.DifferenceGraph.potentials",
+            "com.eignex.klause.arithmetic.difference.DifferenceGraph.shortestPaths",
             "com.eignex.klause.theory.qflra.LiveQfLraSystem.assertComparison",
             "com.eignex.klause.solver.search.SearchSession.propagate",
         ))
@@ -189,7 +189,7 @@ class CliProfileTest {
             "com.eignex.klause.lp.engine.LpExactState.<init>",
             "com.eignex.klause.lp.lattice.IntegerEchelon.reduce",
             "com.eignex.util.numbers.BigFraction.plus",
-            "com.eignex.klause.arithmetic.difference.DifferenceGraph.potentials",
+            "com.eignex.klause.arithmetic.difference.DifferenceGraph.shortestPaths",
         ))) {
             val callers = CliProfile.cliModelCallers(stack)
 

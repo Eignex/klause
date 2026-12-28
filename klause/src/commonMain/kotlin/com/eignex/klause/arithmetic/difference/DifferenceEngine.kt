@@ -13,28 +13,29 @@ import com.eignex.util.numbers.signum
 
 private val HALF = BigFraction.of(1L, 2L)
 
-internal sealed interface RealActivationResult {
-    data object Consistent : RealActivationResult
+internal sealed interface DifferenceActivation {
+    data object Consistent : DifferenceActivation
 
-    class Conflict(val cycleEdges: IntArray) : RealActivationResult
+    class Conflict(val cycleEdges: IntArray) : DifferenceActivation
 
-    data object Abandoned : RealActivationResult
+    data object Abandoned : DifferenceActivation
 }
 
-// Potentials of the real difference constraints `to - from <= c` (eps = 0) and `to - from < c` (eps = -1) over
+// Potentials of the difference constraints `to - from <= c` (eps = 0) and `to - from < c` (eps = -1) over
 // infinitesimal weights `(c, eps)` representing `c + eps * delta` for arbitrarily small `delta > 0`.
-// Incremental real-difference potential engine using Cotton and Maler's reduced-weight Dijkstra
+// Incremental potential engine using Cotton and Maler's reduced-weight Dijkstra
 // (SAT 2006, https://doi.org/10.1007/11814948_19). Operates in scaled 64-bit integer space when a
 // common denominator fits safely, promoting seamlessly to arbitrary-precision BigFraction on overflow.
+// Integer constraints have no strict edges, so their potentials and witnesses stay integral.
 @Suppress("TooManyFunctions")
-internal class RealDifferenceEngine private constructor(
-    val numNodes: Int,
+internal class DifferenceEngine private constructor(
+    private val system: DifferenceSystem<*>,
     val source: IntArray,
     val target: IntArray,
     val strict: BooleanArray,
-    val exactWeights: Array<BigFraction>,
     private var lane: DifferenceLane,
 ) {
+    val numNodes: Int = system.numNodes
     private val active = BooleanArray(source.size)
     private val activeHead = IntArray(numNodes) { -1 }
     private val activeNext = IntArray(source.size) { -1 }
@@ -42,7 +43,7 @@ internal class RealDifferenceEngine private constructor(
     private val activeTrail = IntArrayList()
     private val activeLevels = IntArrayList()
 
-    private val scratch = RealDifferencePathScratch(numNodes)
+    private val scratch = DifferencePathScratch(numNodes)
     private val settledNodes = IntArrayList()
     private val bucketNeeded = IntArrayList()
     private val bfsQueue = IntArray(numNodes)
@@ -71,46 +72,45 @@ internal class RealDifferenceEngine private constructor(
         }
     }
 
-    fun activateEdge(edge: Int, level: Int, stop: ExecutionControl): RealActivationResult {
-        if (active[edge]) return RealActivationResult.Consistent
+    fun activateEdge(edge: Int, level: Int, stop: ExecutionControl): DifferenceActivation {
+        if (active[edge]) return DifferenceActivation.Consistent
         val result = repair(edge, stop) ?: if (lane.recenter()) repair(edge, stop) else null
         if (result == null) {
-            lane = lane.promoted(exactWeights) ?: return RealActivationResult.Abandoned
+            lane = lane.promoted(system) ?: return DifferenceActivation.Abandoned
             return activateEdge(edge, level, stop)
         }
-        if (result === RealActivationResult.Consistent) linkActive(edge, level)
+        if (result === DifferenceActivation.Consistent) linkActive(edge, level)
         return result
     }
 
     // Moves the potentials so that they satisfy `edge` besides the active edges. Null when the lane cannot represent
     // a sum on the way, which leaves the potentials as they were.
     @Suppress("ReturnCount")
-    private fun repair(edge: Int, stop: ExecutionControl): RealActivationResult? {
+    private fun repair(edge: Int, stop: ExecutionControl): DifferenceActivation? {
         val u = source[edge]
         val v = target[edge]
         val accounting = stop.accounting
         lane.clear()
         if (!lane.reduce(edge, u, v, accounting)) return null
-        if (!lane.reducedIsNegative()) return RealActivationResult.Consistent
+        if (!lane.reducedIsNegative()) return DifferenceActivation.Consistent
         if (!lane.raiseLimit()) return null
         scratch.begin(v, EMPTY_ENDPOINTS, lane.exact, stop)
         settledNodes.clear()
-        // The endpoint left pending is never planted, so the query ends at `u` or when nothing is left below the limit.
-        val completion = scratch.settleEndpoints(1, scratch.queue, stop, { scratch.queue.pop(stop) }) { x ->
+        val completion = scratch.settle(stop) { x ->
             settledNodes.add(x)
             if (x == u) {
                 scratch.completion = DifferencePathCompletion.Completed
-                val path = scratch.pathTo(u, source, stop) ?: return RealActivationResult.Abandoned
-                return RealActivationResult.Conflict(path + edge)
+                val path = scratch.pathTo(u, source, stop) ?: return DifferenceActivation.Abandoned
+                return DifferenceActivation.Conflict(path + edge)
             }
             relax(
                 x, scratch, bounded = true, stop, accounting,
-                interrupted = { return RealActivationResult.Abandoned },
+                interrupted = { return DifferenceActivation.Abandoned },
                 undecided = { return null },
             )
         }
-        if (completion == DifferencePathCompletion.Abandoned) return RealActivationResult.Abandoned
-        return if (lane.shift(settledNodes, scratch, accounting)) RealActivationResult.Consistent else null
+        if (completion == DifferencePathCompletion.Abandoned) return DifferenceActivation.Abandoned
+        return if (lane.shift(settledNodes, scratch, accounting)) DifferenceActivation.Consistent else null
     }
 
     // Checks whether the current feasible potential satisfies `x[t] - x[s] == bound` exactly in
@@ -269,7 +269,7 @@ internal class RealDifferenceEngine private constructor(
         origin: Int,
         openEdges: IntArrayList,
         violatedEdges: IntArrayList,
-        paths: RealDifferencePathScratch,
+        paths: DifferencePathScratch,
         stop: ExecutionControl,
     ): DifferencePathCompletion {
         violatedEdges.clear()
@@ -288,8 +288,8 @@ internal class RealDifferenceEngine private constructor(
             if (!reduced || !lane.raiseLimit()) bounded = false
         }
         if (violatedEdges.isEmpty()) return DifferencePathCompletion.Declined
-        val pending = paths.begin(origin, bucketNeeded, lane.exact, stop)
-        return paths.settleEndpoints(pending, paths.queue, stop, { paths.queue.pop(stop) }) { x ->
+        paths.begin(origin, bucketNeeded, lane.exact, stop)
+        return paths.settle(stop) { x ->
             relax(
                 x, paths, bounded, stop, accounting,
                 interrupted = { return DifferencePathCompletion.Abandoned.also { paths.completion = it } },
@@ -302,7 +302,7 @@ internal class RealDifferenceEngine private constructor(
     @Suppress("LongParameterList")
     private inline fun relax(
         x: Int,
-        paths: RealDifferencePathScratch,
+        paths: DifferencePathScratch,
         bounded: Boolean,
         stop: ExecutionControl,
         accounting: WorkMeter?,
@@ -316,14 +316,8 @@ internal class RealDifferenceEngine private constructor(
             val y = target[e]
             if (!paths.settled(y)) {
                 when (lane.offer(e, x, y, paths, bounded, accounting)) {
-                    DifferenceOffer.Improved -> {
-                        paths.reach(y)
-                        paths.predecessor[y] = e
-                        paths.queue.push(y, stop)
-                    }
-
+                    DifferenceOffer.Improved -> paths.reach(y, e, stop)
                     DifferenceOffer.Rejected -> Unit
-
                     DifferenceOffer.Undecided -> undecided()
                 }
             }
@@ -336,7 +330,7 @@ internal class RealDifferenceEngine private constructor(
     fun mayCloseNegativeCycle(
         origin: Int,
         edge: Int,
-        paths: RealDifferencePathScratch,
+        paths: DifferencePathScratch,
         stop: ExecutionControl,
     ): Boolean {
         val node = source[edge]
@@ -359,11 +353,16 @@ internal class RealDifferenceEngine private constructor(
         return current == target[edge] && lane.addWeight(edge, accounting) && lane.sumIsNegative()
     }
 
-    fun isExactComplement(edge: Int, other: Int): Boolean =
-        source[other] == target[edge] &&
-            target[other] == source[edge] &&
-            strict[other] != strict[edge] &&
-            exactWeights[other] == exactWeights[edge].negated()
+    // Whether `other` holds exactly when `edge` does not.
+    fun isExactComplement(edge: Int, other: Int): Boolean {
+        if (source[other] != target[edge] || target[other] != source[edge]) return false
+        val negated = system.exactBound(edge).negated()
+        return if (system.integral) {
+            system.exactBound(other) == negated - BigFraction.ONE
+        } else {
+            strict[other] != strict[edge] && system.exactBound(other) == negated
+        }
+    }
 
     @Suppress("ReturnCount")
     fun extractWitness(zeroNode: Int, stop: ExecutionControl): Array<BigFraction>? {
@@ -399,8 +398,9 @@ internal class RealDifferenceEngine private constructor(
             val rise = bigIntOf(eps[target[e]]) - bigIntOf(eps[source[e]])
             if (rise.signum() <= 0) continue
             val difference = lane.difference(target[e], source[e])
-            stop.charge(lane.work(exactWeights[e], difference))
-            val slack = exactWeights[e] - difference
+            val weight = system.exactBound(e)
+            stop.charge(lane.work(weight, difference))
+            val slack = weight - difference
             if (slack.signum() <= 0) return null
             val ratio = slack * BigFraction.of(BIG_ONE, rise)
             if (minRatio == null || ratio < minRatio) minRatio = ratio
@@ -443,7 +443,7 @@ internal class RealDifferenceEngine private constructor(
             val v = target[e]
             val dr = sccId[v] - sccId[u]
             if (dr <= 0) continue
-            val w = exactWeights[e]
+            val w = system.exactBound(e)
             if (stop.stoppedAfter(exactWorkUnits(base[v], base[u]) + exactWorkUnits(w, base[v]))) return null
             val slack = w - (base[v] - base[u])
             if (slack.signum() <= 0) return null
@@ -512,43 +512,41 @@ internal class RealDifferenceEngine private constructor(
         private val EMPTY_INT_ARRAY = IntArray(0)
         private val EMPTY_BOOLEAN_ARRAY = BooleanArray(0)
 
+        // Without an active edge any potentials are feasible. Those of `prior`, an engine over the same nodes, already
+        // satisfy the edges active in it.
         fun create(
-            fragment: RealDifferenceFragment,
-            scale: RealDifferenceLongScale?,
+            system: DifferenceSystem<*>,
+            scale: DifferenceLongScale?,
             stop: ExecutionControl,
-        ): RealDifferenceEngine? {
-            val edgeCount = fragment.edges.size
+            prior: DifferenceEngine? = null,
+        ): DifferenceEngine? {
+            val edgeCount = system.edges.size
             val source = IntArray(edgeCount)
             val target = IntArray(edgeCount)
             val strict = BooleanArray(edgeCount)
-            val exactWeights = Array(edgeCount) { BigFraction.ZERO }
             for (i in 0 until edgeCount) {
                 if (stop.stoppedAfter(2)) return null
-                val edge = fragment.edges[i]
-                val s = fragment.nodeOf(edge.source)
-                val t = fragment.nodeOf(edge.target)
+                val edge = system.edges[i]
+                val s = system.nodeOf(edge.source)
+                val t = system.nodeOf(edge.target)
                 if (s < 0 || t < 0) return null
                 source[i] = s
                 target[i] = t
                 strict[i] = edge.strict
-                exactWeights[i] = edge.bound
             }
-            if (stop.stoppedAfter(edgeCount * 6L + fragment.numNodes * 10L)) return null
-            val potentialEps = LongArray(fragment.numNodes)
-            return RealDifferenceEngine(
-                numNodes = fragment.numNodes,
-                source = source,
-                target = target,
-                strict = strict,
-                exactWeights = exactWeights,
-                lane = if (scale != null) {
-                    LongDifferenceLane(scale.edgeWeights, scale.denominator, strict, potentialEps)
-                } else {
-                    ExactDifferenceLane(
-                        exactWeights, strict, potentialEps, Array(fragment.numNodes) { BigFraction.ZERO },
-                    )
-                },
-            )
+            val numNodes = system.numNodes
+            if (stop.stoppedAfter(edgeCount * 6L + numNodes * 10L)) return null
+            val lane = if (scale != null) {
+                val start = (prior?.lane as? LongDifferenceLane)?.takeIf { it.potential.size == numNodes }
+                LongDifferenceLane(
+                    scale.edgeWeights, scale.denominator, strict,
+                    start?.potentialEps?.copyOf() ?: LongArray(numNodes),
+                    start?.potential?.copyOf() ?: LongArray(numNodes),
+                )
+            } else {
+                ExactDifferenceLane(system, strict, LongArray(numNodes), Array(numNodes) { BigFraction.ZERO })
+            }
+            return DifferenceEngine(system, source, target, strict, lane)
         }
     }
 }

@@ -41,7 +41,7 @@ internal sealed class DifferenceLane(protected val strict: BooleanArray, val pot
         reduceEps(edge, from, to) && reducedEps == 0L && reduceValue(edge, from, to, accounting) && reducedSign() == 0
 
     // Sets the sum to the distance of `node` plus the reduced weight.
-    fun extend(paths: RealDifferencePathScratch, node: Int, accounting: WorkMeter?): Boolean {
+    fun extend(paths: DifferencePathScratch, node: Int, accounting: WorkMeter?): Boolean {
         val distance = paths.distanceEps[node]
         sumEps = distance + reducedEps
         return !addOverflows(distance, reducedEps) && extendValue(paths, node, accounting)
@@ -62,7 +62,7 @@ internal sealed class DifferenceLane(protected val strict: BooleanArray, val pot
         edge: Int,
         from: Int,
         to: Int,
-        paths: RealDifferencePathScratch,
+        paths: DifferencePathScratch,
         bounded: Boolean,
         accounting: WorkMeter?,
     ): DifferenceOffer {
@@ -78,7 +78,7 @@ internal sealed class DifferenceLane(protected val strict: BooleanArray, val pot
     }
 
     // Moves every node by its distance less the limit. The sums are checked first, so false moves none of them.
-    fun shift(nodes: IntArrayList, paths: RealDifferencePathScratch, accounting: WorkMeter?): Boolean {
+    fun shift(nodes: IntArrayList, paths: DifferencePathScratch, accounting: WorkMeter?): Boolean {
         for (i in 0 until nodes.size) {
             val node = nodes[i]
             val step = paths.distanceEps[node] - limitEps
@@ -114,19 +114,19 @@ internal sealed class DifferenceLane(protected val strict: BooleanArray, val pot
     abstract fun work(a: BigFraction, b: BigFraction): Long
 
     // The lane that continues from these potentials without a range, or null when this one has none.
-    abstract fun promoted(exactWeights: Array<BigFraction>): DifferenceLane?
+    abstract fun promoted(system: DifferenceSystem<*>): DifferenceLane?
 
     protected abstract fun clearValues()
     protected abstract fun reduceValue(edge: Int, from: Int, to: Int, accounting: WorkMeter?): Boolean
     protected abstract fun reducedSign(): Int
-    protected abstract fun extendValue(paths: RealDifferencePathScratch, node: Int, accounting: WorkMeter?): Boolean
+    protected abstract fun extendValue(paths: DifferencePathScratch, node: Int, accounting: WorkMeter?): Boolean
     protected abstract fun addWeightValue(edge: Int, accounting: WorkMeter?): Boolean
     protected abstract fun sumSign(): Int
     protected abstract fun compareSumToLimit(): Int
-    protected abstract fun compareSumToDistance(paths: RealDifferencePathScratch, node: Int): Int
-    protected abstract fun storeSum(paths: RealDifferencePathScratch, node: Int)
-    protected abstract fun shiftFits(node: Int, paths: RealDifferencePathScratch): Boolean
-    protected abstract fun shiftValue(node: Int, paths: RealDifferencePathScratch, accounting: WorkMeter?)
+    protected abstract fun compareSumToDistance(paths: DifferencePathScratch, node: Int): Int
+    protected abstract fun storeSum(paths: DifferencePathScratch, node: Int)
+    protected abstract fun shiftFits(node: Int, paths: DifferencePathScratch): Boolean
+    protected abstract fun shiftValue(node: Int, paths: DifferencePathScratch, accounting: WorkMeter?)
     protected abstract fun recenterValues(): Boolean
 
     private fun weightEps(edge: Int): Long = if (strict[edge]) -1L else 0L
@@ -144,8 +144,8 @@ internal class LongDifferenceLane(
     private val denominator: Long,
     strict: BooleanArray,
     potentialEps: LongArray,
+    val potential: LongArray,
 ) : DifferenceLane(strict, potentialEps) {
-    private val potential = LongArray(potentialEps.size)
     private var reduced = 0L
     private var sum = 0L
     private var limit = 0L
@@ -180,8 +180,8 @@ internal class LongDifferenceLane(
 
     override fun work(a: BigFraction, b: BigFraction): Long = 0L
 
-    override fun promoted(exactWeights: Array<BigFraction>): DifferenceLane = ExactDifferenceLane(
-        exactWeights, strict, potentialEps, Array(potential.size) { BigFraction.of(potential[it], denominator) },
+    override fun promoted(system: DifferenceSystem<*>): DifferenceLane = ExactDifferenceLane(
+        system, strict, potentialEps, Array(potential.size) { BigFraction.of(potential[it], denominator) },
     )
 
     override fun clearValues() {
@@ -197,7 +197,7 @@ internal class LongDifferenceLane(
 
     override fun reducedSign(): Int = reduced.compareTo(0L)
 
-    override fun extendValue(paths: RealDifferencePathScratch, node: Int, accounting: WorkMeter?): Boolean {
+    override fun extendValue(paths: DifferencePathScratch, node: Int, accounting: WorkMeter?): Boolean {
         val distance = paths.longDistance[node]
         sum = distance + reduced
         return !addOverflows(distance, reduced)
@@ -211,19 +211,19 @@ internal class LongDifferenceLane(
 
     override fun sumSign(): Int = sum.compareTo(0L)
     override fun compareSumToLimit(): Int = sum.compareTo(limit)
-    override fun compareSumToDistance(paths: RealDifferencePathScratch, node: Int): Int =
+    override fun compareSumToDistance(paths: DifferencePathScratch, node: Int): Int =
         sum.compareTo(paths.longDistance[node])
 
-    override fun storeSum(paths: RealDifferencePathScratch, node: Int) {
+    override fun storeSum(paths: DifferencePathScratch, node: Int) {
         paths.longDistance[node] = sum
     }
 
-    override fun shiftFits(node: Int, paths: RealDifferencePathScratch): Boolean {
+    override fun shiftFits(node: Int, paths: DifferencePathScratch): Boolean {
         val step = paths.longDistance[node] - limit
         return !addOverflows(limit, step) && !addOverflows(potential[node], step)
     }
 
-    override fun shiftValue(node: Int, paths: RealDifferencePathScratch, accounting: WorkMeter?) {
+    override fun shiftValue(node: Int, paths: DifferencePathScratch, accounting: WorkMeter?) {
         potential[node] += paths.longDistance[node] - limit
     }
 
@@ -236,11 +236,12 @@ internal class LongDifferenceLane(
 
 // Rational values without a range; every sum is charged by the size of its operands.
 internal class ExactDifferenceLane(
-    private val weights: Array<BigFraction>,
+    system: DifferenceSystem<*>,
     strict: BooleanArray,
     potentialEps: LongArray,
     private val potential: Array<BigFraction>,
 ) : DifferenceLane(strict, potentialEps) {
+    private val weights = Array(system.edges.size) { system.exactBound(it) }
     private var reduced = BigFraction.ZERO
     private var sum = BigFraction.ZERO
     private var limit = BigFraction.ZERO
@@ -263,7 +264,7 @@ internal class ExactDifferenceLane(
 
     override fun difference(node: Int, base: Int): BigFraction = potential[node] - potential[base]
     override fun work(a: BigFraction, b: BigFraction): Long = exactWorkUnits(a, b)
-    override fun promoted(exactWeights: Array<BigFraction>): DifferenceLane? = null
+    override fun promoted(system: DifferenceSystem<*>): DifferenceLane? = null
 
     override fun clearValues() {
         sum = BigFraction.ZERO
@@ -279,7 +280,7 @@ internal class ExactDifferenceLane(
 
     override fun reducedSign(): Int = reduced.signum()
 
-    override fun extendValue(paths: RealDifferencePathScratch, node: Int, accounting: WorkMeter?): Boolean {
+    override fun extendValue(paths: DifferencePathScratch, node: Int, accounting: WorkMeter?): Boolean {
         accounting?.charge(exactWorkUnits(paths.exactDistance[node], reduced))
         sum = paths.exactDistance[node] + reduced
         return true
@@ -293,16 +294,16 @@ internal class ExactDifferenceLane(
 
     override fun sumSign(): Int = sum.signum()
     override fun compareSumToLimit(): Int = sum.compareTo(limit)
-    override fun compareSumToDistance(paths: RealDifferencePathScratch, node: Int): Int =
+    override fun compareSumToDistance(paths: DifferencePathScratch, node: Int): Int =
         sum.compareTo(paths.exactDistance[node])
 
-    override fun storeSum(paths: RealDifferencePathScratch, node: Int) {
+    override fun storeSum(paths: DifferencePathScratch, node: Int) {
         paths.exactDistance[node] = sum
     }
 
-    override fun shiftFits(node: Int, paths: RealDifferencePathScratch): Boolean = true
+    override fun shiftFits(node: Int, paths: DifferencePathScratch): Boolean = true
 
-    override fun shiftValue(node: Int, paths: RealDifferencePathScratch, accounting: WorkMeter?) {
+    override fun shiftValue(node: Int, paths: DifferencePathScratch, accounting: WorkMeter?) {
         accounting?.charge(exactWorkUnits(potential[node], paths.exactDistance[node]))
         potential[node] = potential[node] + paths.exactDistance[node] - limit
     }

@@ -1,11 +1,10 @@
 package com.eignex.klause.theory.qflra
 
-import com.eignex.klause.arithmetic.difference.RealActivationResult
-import com.eignex.klause.arithmetic.difference.RealDifferenceEdge
-import com.eignex.klause.arithmetic.difference.RealDifferenceEngine
-import com.eignex.klause.arithmetic.difference.RealDifferenceFragment
+import com.eignex.klause.arithmetic.difference.DifferenceActivation
+import com.eignex.klause.arithmetic.difference.DifferenceEdge
+import com.eignex.klause.arithmetic.difference.DifferenceEngine
+import com.eignex.klause.arithmetic.difference.DifferenceSystem
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchExplanation
@@ -14,16 +13,17 @@ import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 
-// Incremental real difference-logic propagator discharging pure QF_RDL conflicts, guard implications
-// and rational witnesses without constructing or pivoting a dual simplex tableau.
+// Incremental difference-logic propagator discharging conflicts, guard implications and exact witnesses of pure
+// integer and pure real difference problems without constructing or pivoting a dual simplex tableau.
 @Suppress("LongParameterList")
-internal class RealDifferencePropagation private constructor(
-    private val fragment: RealDifferenceFragment,
-    private val engine: RealDifferenceEngine,
-    private val guards: RealDifferenceGuards?,
+internal class DifferencePropagation private constructor(
+    private val fragment: DifferenceSystem<*>,
+    private val engine: DifferenceEngine,
+    private val guards: DifferenceGuards?,
     private val alwaysEdges: IntArray,
     private val guardEdgeStart: IntArray,
     private val guardEdge: IntArray,
+    private val registeredEdges: IntArray,
     private val alwaysDisequalities: IntArray,
     private val guardDiseqStart: IntArray,
     private val guardDiseq: IntArray,
@@ -33,12 +33,15 @@ internal class RealDifferencePropagation private constructor(
 ) {
     private var alwaysActivated = false
     private var processedTrailPos = 0
+    private var changed = false
     private var activeDiseqChecked = false
     private val activeDiseq = IntArrayList()
     private val activeDiseqLevels = IntArrayList()
     private val premises = GuardPremises()
     private val entailedEdges = IntArray(fragment.edges.size)
     private var entailedStamp = 1
+
+    val hasGuards: Boolean get() = guards != null
 
     fun retract(decisionLevel: Int, newBoolTrailSize: Int) {
         engine.retractTo(decisionLevel)
@@ -63,23 +66,15 @@ internal class RealDifferencePropagation private constructor(
         context: SearchContext,
         stop: ExecutionControl,
         imply: ((Int, SearchExplanation) -> ComponentResult)?,
-    ): ComponentResult? {
+    ): ComponentResult {
         val localStop = DifferenceGuardStop(context, stop)
         if (localStop.forcePoll()) return ComponentResult.Indeterminate
-        var changed = false
+        changed = false
         var diseqAdded = false
         if (!alwaysActivated) {
             for (edge in alwaysEdges) {
                 if (localStop.stoppedAfter()) return ComponentResult.Indeterminate
-                when (val result = engine.activateEdge(edge, level = 0, stop = localStop)) {
-                    RealActivationResult.Consistent -> Unit
-                    RealActivationResult.Abandoned -> return ComponentResult.Indeterminate
-                    is RealActivationResult.Conflict -> {
-                        val explanation = cycleConflict(result.cycleEdges, localStop)
-                            ?: return ComponentResult.Indeterminate
-                        return ComponentResult.Conflict(explanation)
-                    }
-                }
+                activate(edge, level = 0, localStop)?.let { return it }
             }
             for (d in alwaysDisequalities) {
                 activeDiseq.add(d)
@@ -99,17 +94,7 @@ internal class RealDifferencePropagation private constructor(
                 val from = guardEdgeStart[lit]
                 val to = guardEdgeStart[lit + 1]
                 for (pos in from until to) {
-                    val edge = guardEdge[pos]
-                    if (!engine.isActive(edge) && entailedEdges[edge] != entailedStamp) changed = true
-                    when (val result = engine.activateEdge(edge, level, localStop)) {
-                        RealActivationResult.Consistent -> Unit
-                        RealActivationResult.Abandoned -> return ComponentResult.Indeterminate
-                        is RealActivationResult.Conflict -> {
-                            val explanation = cycleConflict(result.cycleEdges, localStop)
-                                ?: return ComponentResult.Indeterminate
-                            return ComponentResult.Conflict(explanation)
-                        }
-                    }
+                    activate(guardEdge[pos], level, localStop)?.let { return it }
                 }
                 val dFrom = guardDiseqStart[lit]
                 val dTo = guardDiseqStart[lit + 1]
@@ -120,6 +105,15 @@ internal class RealDifferencePropagation private constructor(
                 }
             }
             processedTrailPos++
+        }
+        // Registered atoms are not on the source trail. Their edges join at the current level, so a retraction can drop
+        // an edge whose atom still holds, and each call looks for the ones to activate again.
+        for (edge in registeredEdges) {
+            if (localStop.stoppedAfter()) return ComponentResult.Indeterminate
+            val guard = fragment.edges[edge].guard
+            if (context.boolValue(Lit.variable(guard)) == Lit.isPositive(guard)) {
+                activate(edge, context.decisionLevel, localStop)?.let { return it }
+            }
         }
         if (changed || diseqAdded) activeDiseqChecked = false
         if (!activeDiseq.isEmpty() && !activeDiseqChecked) {
@@ -139,6 +133,19 @@ internal class RealDifferencePropagation private constructor(
                 onImpliedEdge = ::markEntailedComplement,
                 onImpliedDiseq = ::markEntailedDiseqComplement,
             ) ?: ComponentResult.Consistent
+        }
+    }
+
+    // Null once `edge` is active.
+    private fun activate(edge: Int, level: Int, stop: ExecutionControl): ComponentResult? {
+        if (!engine.isActive(edge) && entailedEdges[edge] != entailedStamp) changed = true
+        return when (val result = engine.activateEdge(edge, level, stop)) {
+            DifferenceActivation.Consistent -> null
+            DifferenceActivation.Abandoned -> ComponentResult.Indeterminate
+            is DifferenceActivation.Conflict -> {
+                val explanation = cycleConflict(result.cycleEdges, stop) ?: return ComponentResult.Indeterminate
+                ComponentResult.Conflict(explanation)
+            }
         }
     }
 
@@ -162,9 +169,9 @@ internal class RealDifferencePropagation private constructor(
         for (pos in from until to) {
             val edge = guardEdge[pos]
             if (engine.strict[edge]) continue
-            val forward = engine.source[edge] == s && engine.target[edge] == t && engine.exactWeights[edge] == bound
-            val backward =
-                engine.source[edge] == t && engine.target[edge] == s && engine.exactWeights[edge] == bound.negated()
+            val weight = fragment.exactBound(edge)
+            val forward = engine.source[edge] == s && engine.target[edge] == t && weight == bound
+            val backward = engine.source[edge] == t && engine.target[edge] == s && weight == bound.negated()
             if (forward || backward) entailedEdges[edge] = entailedStamp
         }
     }
@@ -212,48 +219,59 @@ internal class RealDifferencePropagation private constructor(
         return if (stop()) null else premises.explanation()
     }
 
+    // The witness over `count` source variables, with those outside the constraints at one of their bounds. Null when a
+    // value leaves its bounds.
     @Suppress("ReturnCount")
-    fun sourcePoint(model: Problem, stop: ExecutionControl): List<BigFraction>? {
+    fun sourcePoint(
+        count: Int,
+        lower: (Int) -> BigFraction?,
+        upper: (Int) -> BigFraction?,
+        stop: ExecutionControl,
+    ): List<BigFraction>? {
         val witness = engine.extractWitness(
             fragment.zeroNode, activeDiseq, diseqSource, diseqTarget, fragment.disequalities, stop,
         ) ?: return null
-        val candidate = ArrayList<BigFraction>(model.numRealVars)
+        val candidate = ArrayList<BigFraction>(count)
         var node = 0
-        for (variable in 0 until model.numRealVars) {
+        for (variable in 0 until count) {
             if (stop.stoppedAfter(2)) return null
-            val loDouble = model.realLower[variable]
-            val hiDouble = model.realUpper[variable]
-            val lower = if (loDouble.isFinite()) BigFraction.ofDouble(loDouble) ?: return null else null
-            val upper = if (hiDouble.isFinite()) BigFraction.ofDouble(hiDouble) ?: return null else null
+            val low = lower(variable)
+            val high = upper(variable)
             val value = if (fragment.nodes.getOrNull(node) == variable) {
                 witness[node++]
             } else {
-                lower ?: upper ?: BigFraction.ZERO
+                low ?: high ?: BigFraction.ZERO
             }
-            if ((lower != null && value < lower) || (upper != null && value > upper)) return null
+            if ((low != null && value < low) || (high != null && value > high)) return null
             candidate += value
         }
         return candidate
     }
 
     companion object {
+        // Guards below `sourceBools` arrive on the source trail; the others name registered atoms.
+        // `prior` ran over fewer edges between the same nodes, and its potentials start the new propagation.
         @Suppress("ReturnCount")
         fun prepare(
-            fragment: RealDifferenceFragment,
+            fragment: DifferenceSystem<*>,
             numBools: Int,
             stop: ExecutionControl,
-        ): RealDifferencePropagation? {
+            sourceBools: Int = numBools,
+            prior: DifferencePropagation? = null,
+        ): DifferencePropagation? {
             val litCount = numBools * 2
             val guardEdgeCounts = IntArray(litCount)
+            val registeredEdges = IntArrayList()
             var alwaysEdgeCount = 0
-            for (edge in fragment.edges) {
+            for (index in fragment.edges.indices) {
                 if (stop.stoppedAfter()) return null
-                val guard = edge.guard
-                if (guard == RealDifferenceEdge.ALWAYS) {
+                val guard = fragment.edges[index].guard
+                if (guard == DifferenceEdge.ALWAYS) {
                     alwaysEdgeCount++
                 } else {
                     if (Lit.variable(guard) !in 0 until numBools) return null
                     guardEdgeCounts[guard]++
+                    if (Lit.variable(guard) >= sourceBools) registeredEdges.add(index)
                 }
             }
             val guardDiseqCounts = IntArray(litCount)
@@ -269,7 +287,7 @@ internal class RealDifferencePropagation private constructor(
                 diseqSource[i] = s
                 diseqTarget[i] = t
                 val guard = d.guard
-                if (guard == RealDifferenceEdge.ALWAYS) {
+                if (guard == DifferenceEdge.ALWAYS) {
                     alwaysDiseqCount++
                 } else {
                     if (Lit.variable(guard) !in 0 until numBools) return null
@@ -278,8 +296,8 @@ internal class RealDifferencePropagation private constructor(
             }
             val scale = fragment.longScale(stop)
             if (stop()) return null
-            val engine = RealDifferenceEngine.create(fragment, scale, stop) ?: return null
-            val guards = RealDifferenceGuards.create(
+            val engine = DifferenceEngine.create(fragment, scale, stop, prior?.engine) ?: return null
+            val guards = DifferenceGuards.create(
                 fragment, engine, scale, diseqSource, diseqTarget, numBools, stop,
             )
             if (stop()) return null
@@ -291,7 +309,7 @@ internal class RealDifferencePropagation private constructor(
             var alwaysEdgeWrite = 0
             for (i in fragment.edges.indices) {
                 val guard = fragment.edges[i].guard
-                if (guard == RealDifferenceEdge.ALWAYS) {
+                if (guard == DifferenceEdge.ALWAYS) {
                     alwaysEdges[alwaysEdgeWrite++] = i
                 } else {
                     guardEdge[edgeCursor[guard]++] = i
@@ -305,7 +323,7 @@ internal class RealDifferencePropagation private constructor(
             var alwaysDiseqWrite = 0
             for (i in fragment.disequalities.indices) {
                 val guard = fragment.disequalities[i].guard
-                if (guard == RealDifferenceEdge.ALWAYS) {
+                if (guard == DifferenceEdge.ALWAYS) {
                     alwaysDisequalities[alwaysDiseqWrite++] = i
                 } else {
                     guardDiseq[diseqCursor[guard]++] = i
@@ -315,13 +333,14 @@ internal class RealDifferencePropagation private constructor(
             return if (stop()) {
                 null
             } else {
-                RealDifferencePropagation(
+                DifferencePropagation(
                     fragment = fragment,
                     engine = engine,
                     guards = guards,
                     alwaysEdges = alwaysEdges,
                     guardEdgeStart = guardEdgeStart,
                     guardEdge = guardEdge,
+                    registeredEdges = registeredEdges.toIntArray(),
                     alwaysDisequalities = alwaysDisequalities,
                     guardDiseqStart = guardDiseqStart,
                     guardDiseq = guardDiseq,

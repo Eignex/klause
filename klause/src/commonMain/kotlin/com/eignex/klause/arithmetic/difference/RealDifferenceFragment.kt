@@ -2,47 +2,23 @@ package com.eignex.klause.arithmetic.difference
 
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
-import com.eignex.util.arrays.binarySearchInt
-import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.gcdMagnitude
 import com.eignex.util.numbers.mulExactOrNull
 
-internal class RealDifferenceLongScale(
-    val denominator: Long,
-    val edgeWeights: LongArray,
-    val disequalityBounds: LongArray,
-)
-
 internal class RealDifferenceFragment(
-    val edges: List<RealDifferenceEdge>,
-    val disequalities: List<RealDifferenceDisequality> = emptyList(),
-) {
-    val nodes: IntArray = run {
-        val seen = IntHashSet()
-        for (e in edges) {
-            if (e.source != ZERO) seen.add(e.source)
-            if (e.target != ZERO) seen.add(e.target)
-        }
-        for (d in disequalities) {
-            if (d.source != ZERO) seen.add(d.source)
-            if (d.target != ZERO) seen.add(d.target)
-        }
-        seen.toIntArray().also { it.sort() }
-    }
+    edges: List<RealDifferenceEdge>,
+    disequalities: List<RealDifferenceDisequality> = emptyList(),
+) : DifferenceSystem<RealDifferenceEdge>(edges, disequalities) {
+    override val integral: Boolean get() = false
 
-    val numNodes: Int get() = nodes.size + 1
-
-    val zeroNode: Int get() = nodes.size
-
-    fun nodeOf(endpoint: Int): Int =
-        if (endpoint == ZERO) zeroNode else nodes.binarySearchInt(endpoint).coerceAtLeast(-1)
+    override fun exactBound(edge: Int): BigFraction = edges[edge].bound
 
     // Scales every rational bound by a single positive integer denominator when the resulting
     // weights stay inside the safe potential margin, keeping the hot path in primitive Longs.
     @Suppress("ReturnCount")
-    fun longScale(stop: ExecutionControl = ExecutionControl.Never): RealDifferenceLongScale? {
-        val room = Long.MAX_VALUE / (8L * (numNodes + 1).toLong())
+    override fun longScale(stop: ExecutionControl): DifferenceLongScale? {
+        val room = weightRoom
         var commonDen = 1L
         for (e in edges) {
             if (stop.stoppedAfter()) return null
@@ -66,11 +42,11 @@ internal class RealDifferenceFragment(
             val scaled = scaleBoundOrNull(disequalities[i].bound, commonDen, room) ?: return null
             disequalityBounds[i] = scaled
         }
-        return RealDifferenceLongScale(commonDen, edgeWeights, disequalityBounds)
+        return DifferenceLongScale(commonDen, edgeWeights, disequalityBounds)
     }
 
     internal companion object {
-        const val ZERO: Int = -1
+        const val ZERO: Int = DifferenceFragment.ZERO
     }
 }
 

@@ -1,32 +1,22 @@
 package com.eignex.klause.arithmetic.difference
 
-import com.eignex.util.arrays.binarySearchInt
-import com.eignex.util.collections.IntHashSet
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
+import com.eignex.util.numbers.BigFraction
 
-internal class DifferenceFragment(val edges: List<DifferenceEdge>) {
-    val nodes: IntArray = run {
-        val seen = IntHashSet()
-        for (e in edges) {
-            if (e.source != ZERO) seen.add(e.source)
-            if (e.target != ZERO) seen.add(e.target)
-        }
-        seen.toIntArray().also { it.sort() }
+internal class DifferenceFragment(edges: List<DifferenceEdge>) : DifferenceSystem<DifferenceEdge>(edges, emptyList()) {
+    override val integral: Boolean get() = true
+
+    fun carriesAPotential(): Boolean {
+        val room = weightRoom
+        return edges.all { it.bound in -room..room }
     }
 
-    val numNodes: Int get() = nodes.size + 1
+    override fun exactBound(edge: Int): BigFraction = BigFraction.ofLong(edges[edge].bound)
 
-    val zeroNode: Int get() = nodes.size
-
-    fun nodeOf(endpoint: Int): Int =
-        if (endpoint == ZERO) zeroNode else nodes.binarySearchInt(endpoint).coerceAtLeast(-1)
-
-    fun carriesAPotential(): Boolean = numNodes > 0 && edges.none { it.exceedsPotentialBound() }
-
-    private fun potentialBoundLimit(): Long = Long.MAX_VALUE / (8L * (numNodes + 1).toLong())
-
-    private fun DifferenceEdge.exceedsPotentialBound(): Boolean {
-        val limit = potentialBoundLimit()
-        return bound < -limit || bound > limit
+    override fun longScale(stop: ExecutionControl): DifferenceLongScale? {
+        if (stop.stoppedAfter(edges.size.toLong()) || !carriesAPotential()) return null
+        return DifferenceLongScale(1L, LongArray(edges.size) { edges[it].bound }, LongArray(0))
     }
 
     fun graph(): DifferenceGraph {

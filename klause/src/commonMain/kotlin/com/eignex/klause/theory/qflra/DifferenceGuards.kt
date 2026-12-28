@@ -1,11 +1,11 @@
 package com.eignex.klause.theory.qflra
 
+import com.eignex.klause.arithmetic.difference.DifferenceEdge
+import com.eignex.klause.arithmetic.difference.DifferenceEngine
+import com.eignex.klause.arithmetic.difference.DifferenceLongScale
 import com.eignex.klause.arithmetic.difference.DifferencePathCompletion
-import com.eignex.klause.arithmetic.difference.RealDifferenceEdge
-import com.eignex.klause.arithmetic.difference.RealDifferenceEngine
-import com.eignex.klause.arithmetic.difference.RealDifferenceFragment
-import com.eignex.klause.arithmetic.difference.RealDifferenceLongScale
-import com.eignex.klause.arithmetic.difference.RealDifferencePathScratch
+import com.eignex.klause.arithmetic.difference.DifferencePathScratch
+import com.eignex.klause.arithmetic.difference.DifferenceSystem
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchContext
@@ -14,13 +14,13 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 
-// Theory propagation of open real-difference guards whose edge would close a negative cycle (or whose
+// Theory propagation of open difference guards whose edge would close a negative cycle (or whose
 // disequality is refuted by entailed equality), following Cotton and Maler, "Fast and Flexible
 // Difference Constraint Propagation for DPLL(T)", SAT 2006, https://doi.org/10.1007/11814948_19.
 @Suppress("ReturnCount", "LongParameterList")
-internal class RealDifferenceGuards private constructor(
-    private val base: RealDifferenceFragment,
-    private val engine: RealDifferenceEngine,
+internal class DifferenceGuards private constructor(
+    private val base: DifferenceSystem<*>,
+    private val engine: DifferenceEngine,
     private val diseqSource: IntArray,
     private val diseqTarget: IntArray,
     private val diseqScaledBounds: LongArray?,
@@ -31,7 +31,7 @@ internal class RealDifferenceGuards private constructor(
 ) {
     private val openEdges = IntArrayList()
     private val violatedEdges = IntArrayList()
-    private val scratch = RealDifferencePathScratch(base.numNodes)
+    private val scratch = DifferencePathScratch(base.numNodes)
     private val premises = GuardPremises()
     private var cursor = 0
     private var sweptSinceChange = 0
@@ -229,20 +229,20 @@ internal class RealDifferenceGuards private constructor(
     internal companion object {
         @Suppress("LongParameterList")
         fun create(
-            base: RealDifferenceFragment,
-            engine: RealDifferenceEngine,
-            scale: RealDifferenceLongScale?,
+            base: DifferenceSystem<*>,
+            engine: DifferenceEngine,
+            scale: DifferenceLongScale?,
             diseqSource: IntArray,
             diseqTarget: IntArray,
             numBools: Int,
             stop: ExecutionControl,
-        ): RealDifferenceGuards? {
+        ): DifferenceGuards? {
             val bucketStart = IntArray(base.numNodes + 1)
             var guardedEdges = 0
             for (edgeIndex in base.edges.indices) {
                 if (stop.stoppedAfter()) return null
                 val guard = base.edges[edgeIndex].guard
-                if (guard == RealDifferenceEdge.ALWAYS) continue
+                if (guard == DifferenceEdge.ALWAYS) continue
                 if (Lit.variable(guard) !in 0 until numBools) return null
                 bucketStart[engine.target[edgeIndex] + 1]++
                 guardedEdges++
@@ -251,7 +251,7 @@ internal class RealDifferenceGuards private constructor(
             for (index in base.disequalities.indices) {
                 if (stop.stoppedAfter()) return null
                 val guard = base.disequalities[index].guard
-                if (guard == RealDifferenceEdge.ALWAYS) continue
+                if (guard == DifferenceEdge.ALWAYS) continue
                 if (Lit.variable(guard) !in 0 until numBools) return null
                 guardedDiseqList.add(index)
             }
@@ -266,13 +266,13 @@ internal class RealDifferenceGuards private constructor(
             for (edgeIndex in base.edges.indices) {
                 if (stop.stoppedAfter()) return null
                 val guard = base.edges[edgeIndex].guard
-                if (guard != RealDifferenceEdge.ALWAYS) {
+                if (guard != DifferenceEdge.ALWAYS) {
                     val slot = incoming[engine.target[edgeIndex]]++
                     bucketEdge[slot] = edgeIndex
                     bucketGuard[slot] = guard
                 }
             }
-            val prepared = RealDifferenceGuards(
+            val prepared = DifferenceGuards(
                 base = base,
                 engine = engine,
                 diseqSource = diseqSource,

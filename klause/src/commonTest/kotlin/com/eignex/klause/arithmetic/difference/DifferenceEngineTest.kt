@@ -14,11 +14,11 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class RealDifferenceEngineTest {
-    private fun engineOf(edges: List<RealDifferenceEdge>): Pair<RealDifferenceFragment, RealDifferenceEngine> {
+class DifferenceEngineTest {
+    private fun engineOf(edges: List<RealDifferenceEdge>): Pair<RealDifferenceFragment, DifferenceEngine> {
         val fragment = RealDifferenceFragment(edges)
         val scale = fragment.longScale()
-        val engine = assertNotNull(RealDifferenceEngine.create(fragment, scale, ExecutionControl.Never))
+        val engine = assertNotNull(DifferenceEngine.create(fragment, scale, ExecutionControl.Never))
         return fragment to engine
     }
 
@@ -31,16 +31,16 @@ class RealDifferenceEngineTest {
                 RealDifferenceEdge(2, 0, BigFraction.ofLong(3L), strict = strict),
             )
             val (_, engine) = engineOf(edges)
-            assertIs<RealActivationResult.Consistent>(engine.activateEdge(0, 0, ExecutionControl.Never))
-            assertIs<RealActivationResult.Consistent>(engine.activateEdge(1, 0, ExecutionControl.Never))
+            assertIs<DifferenceActivation.Consistent>(engine.activateEdge(0, 0, ExecutionControl.Never))
+            assertIs<DifferenceActivation.Consistent>(engine.activateEdge(1, 0, ExecutionControl.Never))
 
             val last = engine.activateEdge(2, 1, ExecutionControl.Never)
 
             if (strict) {
-                val conflict = assertIs<RealActivationResult.Conflict>(last)
+                val conflict = assertIs<DifferenceActivation.Conflict>(last)
                 assertEquals(setOf(0, 1, 2), conflict.cycleEdges.toSet())
             } else {
-                assertIs<RealActivationResult.Consistent>(last)
+                assertIs<DifferenceActivation.Consistent>(last)
             }
         }
     }
@@ -57,7 +57,7 @@ class RealDifferenceEngineTest {
         )
         val (fragment, engine) = engineOf(edges)
         for (i in edges.indices) {
-            assertIs<RealActivationResult.Consistent>(engine.activateEdge(i, 0, ExecutionControl.Never))
+            assertIs<DifferenceActivation.Consistent>(engine.activateEdge(i, 0, ExecutionControl.Never))
         }
 
         val witness = assertNotNull(engine.extractWitness(fragment.zeroNode, ExecutionControl.Never))
@@ -84,15 +84,15 @@ class RealDifferenceEngineTest {
         )
         val (fragment, engine) = engineOf(edges)
         assertNull(fragment.longScale())
-        assertIs<RealActivationResult.Consistent>(engine.activateEdge(0, 0, ExecutionControl.Never))
-        assertIs<RealActivationResult.Consistent>(engine.activateEdge(1, 0, ExecutionControl.Never))
+        assertIs<DifferenceActivation.Consistent>(engine.activateEdge(0, 0, ExecutionControl.Never))
+        assertIs<DifferenceActivation.Consistent>(engine.activateEdge(1, 0, ExecutionControl.Never))
 
         val witness = assertNotNull(engine.extractWitness(fragment.zeroNode, ExecutionControl.Never))
         val x0 = witness[fragment.nodeOf(0)]
         assertTrue(x0 > bound)
         assertTrue(x0 < BigFraction.ONE)
 
-        val conflict = assertIs<RealActivationResult.Conflict>(engine.activateEdge(2, 1, ExecutionControl.Never))
+        val conflict = assertIs<DifferenceActivation.Conflict>(engine.activateEdge(2, 1, ExecutionControl.Never))
         assertEquals(setOf(0, 2), conflict.cycleEdges.toSet())
     }
 
@@ -105,12 +105,12 @@ class RealDifferenceEngineTest {
             RealDifferenceEdge(0, zero, BigFraction.ofLong(-2L), strict = true),
         )
         val (fragment, engine) = engineOf(edges)
-        assertIs<RealActivationResult.Consistent>(engine.activateEdge(0, 1, ExecutionControl.Never))
-        assertIs<RealActivationResult.Conflict>(engine.activateEdge(1, 2, ExecutionControl.Never))
+        assertIs<DifferenceActivation.Consistent>(engine.activateEdge(0, 1, ExecutionControl.Never))
+        assertIs<DifferenceActivation.Conflict>(engine.activateEdge(1, 2, ExecutionControl.Never))
         engine.retractTo(0)
 
-        assertIs<RealActivationResult.Consistent>(engine.activateEdge(1, 1, ExecutionControl.Never))
-        assertIs<RealActivationResult.Consistent>(engine.activateEdge(2, 1, ExecutionControl.Never))
+        assertIs<DifferenceActivation.Consistent>(engine.activateEdge(1, 1, ExecutionControl.Never))
+        assertIs<DifferenceActivation.Consistent>(engine.activateEdge(2, 1, ExecutionControl.Never))
         val witness = assertNotNull(engine.extractWitness(fragment.zeroNode, ExecutionControl.Never))
         assertTrue(witness[fragment.nodeOf(0)] >= BigFraction.ofLong(10L))
     }
@@ -126,7 +126,7 @@ class RealDifferenceEngineTest {
         assertNotNull(fragment.longScale())
         repeat(101) { step ->
             engine.retractTo(0)
-            assertIs<RealActivationResult.Consistent>(engine.activateEdge(step % 2, 1, ExecutionControl.Never))
+            assertIs<DifferenceActivation.Consistent>(engine.activateEdge(step % 2, 1, ExecutionControl.Never))
         }
 
         val witness = assertNotNull(engine.extractWitness(fragment.zeroNode, ExecutionControl.Never))
@@ -135,7 +135,7 @@ class RealDifferenceEngineTest {
         val x1 = witness[fragment.nodeOf(1)]
         assertTrue(x0 < BigFraction.ofLong(Long.MIN_VALUE))
         assertTrue(x1 - x0 <= BigFraction.ofLong(-bound))
-        assertIs<RealActivationResult.Conflict>(engine.activateEdge(1, 2, ExecutionControl.Never))
+        assertIs<DifferenceActivation.Conflict>(engine.activateEdge(1, 2, ExecutionControl.Never))
     }
 
     @Test
@@ -148,11 +148,11 @@ class RealDifferenceEngineTest {
         val (fragment, engine) = engineOf(edges)
         val n0 = fragment.nodeOf(0)
         val n2 = fragment.nodeOf(2)
-        assertIs<RealActivationResult.Consistent>(engine.activateEdge(0, 0, ExecutionControl.Never))
-        assertIs<RealActivationResult.Consistent>(engine.activateEdge(1, 0, ExecutionControl.Never))
+        assertIs<DifferenceActivation.Consistent>(engine.activateEdge(0, 0, ExecutionControl.Never))
+        assertIs<DifferenceActivation.Consistent>(engine.activateEdge(1, 0, ExecutionControl.Never))
         assertNull(engine.zeroReducedPath(n2, n0, ExecutionControl.Never))
 
-        assertIs<RealActivationResult.Consistent>(engine.activateEdge(2, 0, ExecutionControl.Never))
+        assertIs<DifferenceActivation.Consistent>(engine.activateEdge(2, 0, ExecutionControl.Never))
         assertTrue(engine.potentialEquals(n0, n2, BigFraction.ofLong(7L), 7L))
         assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
         assertTrue(engine.sameZeroReducedScc(n0, n2))
@@ -171,12 +171,12 @@ class RealDifferenceEngineTest {
         val n0 = fragment.nodeOf(0)
         val n1 = fragment.nodeOf(1)
         val n2 = fragment.nodeOf(2)
-        assertIs<RealActivationResult.Consistent>(engine.activateEdge(0, 0, ExecutionControl.Never))
-        assertIs<RealActivationResult.Consistent>(engine.activateEdge(1, 1, ExecutionControl.Never))
+        assertIs<DifferenceActivation.Consistent>(engine.activateEdge(0, 0, ExecutionControl.Never))
+        assertIs<DifferenceActivation.Consistent>(engine.activateEdge(1, 1, ExecutionControl.Never))
         assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
         assertFalse(engine.sameZeroReducedScc(n0, n2))
 
-        assertIs<RealActivationResult.Consistent>(engine.activateEdge(2, 2, ExecutionControl.Never))
+        assertIs<DifferenceActivation.Consistent>(engine.activateEdge(2, 2, ExecutionControl.Never))
         assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
         assertTrue(engine.sameZeroReducedScc(n0, n1))
         assertTrue(engine.sameZeroReducedScc(n0, n2))
@@ -193,16 +193,16 @@ class RealDifferenceEngineTest {
         }
         val (_, engine) = engineOf(edges)
         for (i in 0 until 19) {
-            assertIs<RealActivationResult.Consistent>(engine.activateEdge(i, 0, ExecutionControl.Never))
+            assertIs<DifferenceActivation.Consistent>(engine.activateEdge(i, 0, ExecutionControl.Never))
         }
         var work = 0L
         val stop = ExecutionControl(Cancellation { work >= 5L }, WorkMeter { work += it })
 
         val abandoned = engine.activateEdge(19, 1, stop)
 
-        assertEquals(RealActivationResult.Abandoned, abandoned)
+        assertEquals(DifferenceActivation.Abandoned, abandoned)
         assertTrue(work >= 5L)
-        assertIs<RealActivationResult.Conflict>(engine.activateEdge(19, 1, ExecutionControl.Never))
+        assertIs<DifferenceActivation.Conflict>(engine.activateEdge(19, 1, ExecutionControl.Never))
     }
 
     @Test
@@ -220,9 +220,9 @@ class RealDifferenceEngineTest {
             RealDifferenceDisequality(0, 1, BigFraction.of(1L, 2L)),
         )
         val fragment = RealDifferenceFragment(edges, disequalities)
-        val engine = assertNotNull(RealDifferenceEngine.create(fragment, fragment.longScale(), ExecutionControl.Never))
+        val engine = assertNotNull(DifferenceEngine.create(fragment, fragment.longScale(), ExecutionControl.Never))
         for (i in edges.indices) {
-            assertIs<RealActivationResult.Consistent>(engine.activateEdge(i, 0, ExecutionControl.Never))
+            assertIs<DifferenceActivation.Consistent>(engine.activateEdge(i, 0, ExecutionControl.Never))
         }
         val activeDiseq = IntArrayList().apply {
             add(0)
@@ -246,5 +246,112 @@ class RealDifferenceEngineTest {
         assertTrue(x2 < x0)
         assertTrue(x0 != x1)
         assertTrue(x1 - x0 != BigFraction.of(1L, 2L))
+    }
+
+    private fun integerEngineOf(vararg edges: DifferenceEdge): Pair<DifferenceFragment, DifferenceEngine> {
+        val fragment = DifferenceFragment(edges.asList())
+        val engine = assertNotNull(DifferenceEngine.create(fragment, fragment.longScale(), ExecutionControl.Never))
+        return fragment to engine
+    }
+
+    @Test
+    fun `integer witnesses should be integral and satisfy cycles with incoming paths`() {
+        for (returnWeight in listOf(2L, 3L)) {
+            val (fragment, engine) = integerEngineOf(
+                DifferenceEdge(3, 2, -4L),
+                DifferenceEdge(2, 0, -3L),
+                DifferenceEdge(0, 1, -2L),
+                DifferenceEdge(1, 0, returnWeight),
+            )
+            for (edge in fragment.edges.indices) {
+                assertIs<DifferenceActivation.Consistent>(engine.activateEdge(edge, 0, ExecutionControl.Never))
+            }
+
+            val witness = assertNotNull(engine.extractWitness(fragment.zeroNode, ExecutionControl.Never))
+
+            assertTrue(witness.all { it.isInteger })
+            for (edge in fragment.edges) {
+                val difference = witness[fragment.nodeOf(edge.target)] - witness[fragment.nodeOf(edge.source)]
+                assertTrue(difference <= BigFraction.ofLong(edge.bound))
+            }
+        }
+    }
+
+    @Test
+    fun `a negative cycle should be named without the edges beside it`() {
+        val (_, engine) = integerEngineOf(
+            DifferenceEdge(3, 2, -4L), DifferenceEdge(0, 1, -2L), DifferenceEdge(1, 0, 1L),
+        )
+        assertIs<DifferenceActivation.Consistent>(engine.activateEdge(0, 0, ExecutionControl.Never))
+        assertIs<DifferenceActivation.Consistent>(engine.activateEdge(1, 0, ExecutionControl.Never))
+
+        val conflict = assertIs<DifferenceActivation.Conflict>(engine.activateEdge(2, 0, ExecutionControl.Never))
+
+        assertEquals(setOf(1, 2), conflict.cycleEdges.toSet())
+    }
+
+    @Test
+    fun `extreme integer bounds should not wrap into a false conflict`() {
+        val (fragment, engine) = integerEngineOf(
+            DifferenceEdge(0, 1, Long.MIN_VALUE), DifferenceEdge(1, 2, Long.MIN_VALUE),
+            DifferenceEdge(1, 0, Long.MAX_VALUE), DifferenceEdge(2, 1, Long.MAX_VALUE),
+        )
+        assertNull(fragment.longScale())
+        for (edge in 0..1) {
+            assertIs<DifferenceActivation.Consistent>(engine.activateEdge(edge, 0, ExecutionControl.Never))
+        }
+
+        val witness = assertNotNull(engine.extractWitness(fragment.zeroNode, ExecutionControl.Never))
+
+        val lowest = BigFraction.ofLong(Long.MIN_VALUE)
+        assertTrue(witness[fragment.nodeOf(2)] - witness[fragment.nodeOf(0)] <= lowest + lowest)
+        assertIs<DifferenceActivation.Conflict>(engine.activateEdge(2, 0, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a later engine should accept the edges its predecessor satisfied`() {
+        val edges = listOf(DifferenceEdge(0, 1, -2L), DifferenceEdge(1, 2, -3L))
+        val (_, prior) = integerEngineOf(*edges.toTypedArray())
+        for (edge in edges.indices) {
+            assertIs<DifferenceActivation.Consistent>(prior.activateEdge(edge, 0, ExecutionControl.Never))
+        }
+        val extended = DifferenceFragment(edges + DifferenceEdge(2, 0, 4L))
+
+        val engine = assertNotNull(
+            DifferenceEngine.create(extended, extended.longScale(), ExecutionControl.Never, prior),
+        )
+
+        assertFalse(engine.isActive(0))
+        for (edge in edges.indices) {
+            assertIs<DifferenceActivation.Consistent>(engine.activateEdge(edge, 0, ExecutionControl.Never))
+        }
+        assertIs<DifferenceActivation.Conflict>(engine.activateEdge(2, 0, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a cancelled path query should withhold a previously completed path`() {
+        val (_, engine) = integerEngineOf(
+            DifferenceEdge(0, 1, -2L), DifferenceEdge(1, 2, -3L), DifferenceEdge(2, 0, 4L),
+        )
+        assertIs<DifferenceActivation.Consistent>(engine.activateEdge(0, 0, ExecutionControl.Never))
+        assertIs<DifferenceActivation.Consistent>(engine.activateEdge(1, 0, ExecutionControl.Never))
+        val paths = DifferencePathScratch(engine.numNodes)
+        val open = IntArrayList().apply { add(2) }
+        val violated = IntArrayList()
+        assertEquals(
+            DifferencePathCompletion.Completed,
+            engine.shortestPathsForOpenBucket(engine.target[2], open, violated, paths, ExecutionControl.Never),
+        )
+        val path = assertNotNull(paths.pathTo(engine.source[2], engine.source))
+        assertEquals(listOf(1, 0), path.toList())
+        assertTrue(engine.verifyNegativeCycle(2, path, ExecutionControl.Never))
+        var work = 0L
+        val stop = ExecutionControl(Cancellation { work >= 3L }, WorkMeter { work += it })
+
+        val result = engine.shortestPathsForOpenBucket(engine.target[2], open, violated, paths, stop)
+
+        assertEquals(DifferencePathCompletion.Abandoned, result)
+        assertNull(paths.pathTo(engine.source[2], engine.source))
+        assertTrue(work >= 3L)
     }
 }

@@ -3,15 +3,6 @@ package com.eignex.klause.arithmetic.difference
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 
-internal sealed interface Potentials {
-    class Found(val values: LongArray) : Potentials
-
-    data object Infeasible : Potentials
-
-    // The budget or arithmetic range prevented a completed sweep, so nothing is claimed.
-    data object Abandoned : Potentials
-}
-
 internal sealed interface ShortestPaths {
     class Found(val values: LongArray, val reachable: BooleanArray) : ShortestPaths
 
@@ -20,8 +11,8 @@ internal sealed interface ShortestPaths {
     data object Abandoned : ShortestPaths
 }
 
-// Difference constraints `to - from <= weight` as a weighted edge list. Cycle and potential searches are
-// Bellman-Ford relaxations (R. Bellman, "On a routing problem", Quart. Appl. Math. 16(1), 1958,
+// Difference constraints `to - from <= weight` as a weighted edge list. Path searches are Bellman-Ford
+// relaxations (R. Bellman, "On a routing problem", Quart. Appl. Math. 16(1), 1958,
 // https://doi.org/10.1090/qam/102435).
 internal class DifferenceGraph(val numVars: Int) {
     private val from = IntArrayList()
@@ -35,108 +26,6 @@ internal class DifferenceGraph(val numVars: Int) {
         to.add(target)
         weight.add(bound)
         return from.size - 1
-    }
-
-    fun potentials(
-        active: BooleanArray? = null,
-        cancelled: () -> Boolean = { false },
-        initial: LongArray? = null,
-        onNegativeCycle: ((IntArray) -> Unit)? = null,
-        onWork: ((Long) -> Unit)? = null,
-    ): Potentials {
-        require(initial == null || initial.size == numVars)
-        onWork?.invoke(numVars.toLong() * 2L)
-        val dist = initial?.copyOf() ?: LongArray(numVars)
-        val predecessor = IntArray(numVars) { -1 }
-        var untilPoll = DIFFERENCE_RELAXATION_POLL_INTERVAL
-        repeat(numVars) {
-            onWork?.invoke(size.toLong())
-            if (cancelled()) return Potentials.Abandoned
-            var changed = false
-            for (e in 0 until size) {
-                if (--untilPoll <= 0) {
-                    untilPoll = DIFFERENCE_RELAXATION_POLL_INTERVAL
-                    if (cancelled()) return Potentials.Abandoned
-                }
-                if (active != null && !active[e]) continue
-                val u = from[e]
-                val v = to[e]
-                if (addOverflows(dist[u], weight[e])) return Potentials.Abandoned
-                val relaxed = dist[u] + weight[e]
-                if (relaxed < dist[v]) {
-                    dist[v] = relaxed
-                    predecessor[v] = e
-                    changed = true
-                }
-            }
-            if (!changed) return Potentials.Found(dist)
-            val negative = hasNegativePredecessorCycle(predecessor, cancelled, onNegativeCycle, onWork)
-                ?: return Potentials.Abandoned
-            if (cancelled()) return Potentials.Abandoned
-            if (negative) return Potentials.Infeasible
-        }
-        return Potentials.Infeasible
-    }
-
-    private fun hasNegativePredecessorCycle(
-        predecessor: IntArray,
-        cancelled: () -> Boolean,
-        onNegativeCycle: ((IntArray) -> Unit)?,
-        onWork: ((Long) -> Unit)?,
-    ): Boolean? {
-        // One allocation and bounded node, predecessor, cycle and explanation walks.
-        onWork?.invoke(numVars.toLong() * 6L)
-        if (cancelled()) return null
-        val visited = IntArray(numVars) { -1 }
-        var untilPoll = DIFFERENCE_RELAXATION_POLL_INTERVAL
-        for (start in 0 until numVars) {
-            if (--untilPoll <= 0) {
-                untilPoll = DIFFERENCE_RELAXATION_POLL_INTERVAL
-                if (cancelled()) return null
-            }
-            var vertex = start
-            while (visited[vertex] == -1 && predecessor[vertex] >= 0) {
-                if (--untilPoll <= 0) {
-                    untilPoll = DIFFERENCE_RELAXATION_POLL_INTERVAL
-                    if (cancelled()) return null
-                }
-                visited[vertex] = start
-                vertex = from[predecessor[vertex]]
-            }
-            if (visited[vertex] != start) continue
-            val cycleStart = vertex
-            var sum = 0L
-            var overflow = false
-            do {
-                if (--untilPoll <= 0) {
-                    untilPoll = DIFFERENCE_RELAXATION_POLL_INTERVAL
-                    if (cancelled()) return null
-                }
-                val edge = predecessor[vertex]
-                if (addOverflows(sum, weight[edge])) overflow = true
-                sum += weight[edge]
-                vertex = from[edge]
-            } while (vertex != cycleStart)
-            if (!overflow && sum < 0L) {
-                if (onNegativeCycle != null) {
-                    // The predecessor walk already verified a simple, closed cycle with a checked negative sum.
-                    val edges = IntArrayList()
-                    do {
-                        if (--untilPoll <= 0) {
-                            untilPoll = DIFFERENCE_RELAXATION_POLL_INTERVAL
-                            if (cancelled()) return null
-                        }
-                        val edge = predecessor[vertex]
-                        edges.add(edge)
-                        vertex = from[edge]
-                    } while (vertex != cycleStart)
-                    if (cancelled()) return null
-                    onNegativeCycle(edges.toIntArray())
-                }
-                return true
-            }
-        }
-        return false
     }
 
     // Shortest paths from `source`, optionally following every edge backwards.
