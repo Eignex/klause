@@ -1,12 +1,16 @@
 package com.eignex.klause.bench.profile
 
+import com.eignex.klause.bench.metric.sha256
 import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class JointRepairLpCaptureTest {
     companion object {
@@ -110,5 +114,57 @@ class JointRepairLpCaptureTest {
 
         assertEquals(listOf(0, 1), captured)
         assertEquals(2, window.size)
+    }
+
+    @Test
+    fun `inspect should construct joint linear repair and emit capture artifacts`(@TempDir out: File) {
+        val mps = """
+            NAME          MIXED
+            ROWS
+             N  OBJ
+             G  R1
+             G  R2
+             G  R3
+            COLUMNS
+                M0        'MARKER'                 'INTORG'
+                X1        OBJ       2.0
+                X1        R1        2.0
+                X1        R2        1.0
+                X2        OBJ       3.0
+                X2        R1        3.0
+                X2        R2        2.0
+                M1        'MARKER'                 'INTEND'
+                Y1        OBJ       1.5
+                Y1        R1        1.0
+                Y1        R3        1.0
+                Y2        OBJ       2.5
+                Y2        R2        2.0
+                Y2        R3        1.0
+            RHS
+                RHS1      R1        5.0
+                RHS1      R2        4.0
+                RHS1      R3        1.5
+            BOUNDS
+             UP BND1      X1        3.0
+             UP BND1      X2        3.0
+             UP BND1      Y1        5.0
+             UP BND1      Y2        5.0
+            ENDATA
+        """.trimIndent().encodeToByteArray()
+        val options = mapOf(
+            "suite" to "fixture",
+            "problem" to "mixed",
+            "sha256" to sha256(mps),
+            "seed" to "1",
+            "handoff" to "true",
+            "capture-mode" to "joint-before",
+            "captures" to "1",
+            "timeout-ms" to "1000",
+        )
+
+        JointRepairLpCapture.inspect(options, mps, out)
+
+        assertTrue(out.resolve("result.json").isFile)
+        assertTrue(out.resolve("source-queries.json").isFile)
     }
 }

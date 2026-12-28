@@ -246,4 +246,12 @@ class ExecutionOptionsTest {
         assertTrue(first.dryRun)
         assertNotSame(first.params.variableSelector, second.params.variableSelector)
     }
+
+    @Test
+    fun `arms option default description should match autoArms`() {
+        assertEquals("max(6, cores + 2)", ExecutionOption.arms.defaultValue)
+        for (cores in listOf(1, 4, 5, 8)) {
+            assertEquals(maxOf(6, cores + 2), autoArms(cores))
+        }
+    }
 }

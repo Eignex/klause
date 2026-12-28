@@ -554,7 +554,7 @@ class ExecutionOption<T> private constructor(
         /** The `arms` execution setting. */
         val arms: ExecutionOption<Int> = int(
             "arms", CAT_PORTFOLIO,
-            "Total portfolio arm pool size (overrides auto-tuning from -p).", "max(6, 2 * cores)",
+            "Total portfolio arm pool size (overrides auto-tuning from -p).", "max(6, cores + 2)",
             PORTFOLIO, ARM_COUNTS,
         )
 
