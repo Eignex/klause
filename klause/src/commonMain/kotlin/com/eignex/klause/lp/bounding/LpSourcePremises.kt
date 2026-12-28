@@ -66,23 +66,13 @@ internal class LpSourcePremises(private val root: Any) {
         val direct = names[fact]?.takeIf { active(it, context) }
         if (direct != null) return SearchAtomPremise.Asserted(direct)
         if (fact is CutPremise.Fixed) {
-            val expression = CutExpression(mapOf(fact.source to BigFraction.ONE))
             return SearchAtomPremise.All(
-                listOf(
-                    premise(CutPremise.Bound(expression, false, fact.value), context),
-                    premise(CutPremise.Bound(expression, true, fact.value), context),
-                ),
+                listOf(premise(fact.side(upper = false), context), premise(fact.side(upper = true), context)),
             )
         }
         if (fact is CutPremise.Bound) {
             for ((candidate, decision) in names) {
-                if (candidate !is CutPremise.Bound || candidate.expression != fact.expression ||
-                    candidate.upper != fact.upper || !active(decision, context)
-                ) {
-                    continue
-                }
-                val stronger = if (fact.upper) candidate.value < fact.value else candidate.value > fact.value
-                if (stronger || (candidate.value == fact.value && (!fact.strict || candidate.strict))) {
+                if (candidate is CutPremise.Bound && fact.followsFrom(candidate) && active(decision, context)) {
                     return SearchAtomPremise.Asserted(decision)
                 }
             }

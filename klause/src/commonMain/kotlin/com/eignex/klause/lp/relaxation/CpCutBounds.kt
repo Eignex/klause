@@ -25,9 +25,7 @@ internal class CpCutBounds private constructor(
         if (term.key.kind != CutSourceKind.INTEGER || term.value != BigFraction.ONE ||
             term.key.id !in lower.indices
         ) return false
-        val endpoint = BigFraction.ofLong(if (premise.upper) upper[term.key.id] else lower[term.key.id])
-        val stronger = if (premise.upper) endpoint < premise.value else endpoint > premise.value
-        return stronger || (endpoint == premise.value && !premise.strict)
+        return premise.followsFrom(BigFraction.ofLong(if (premise.upper) upper[term.key.id] else lower[term.key.id]))
     }
 
     companion object {

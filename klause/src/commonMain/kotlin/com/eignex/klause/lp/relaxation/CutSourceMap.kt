@@ -154,9 +154,7 @@ internal class CutSourceMap private constructor(
     private fun impliedActive(premise: CutPremise): Boolean {
         if (premise in activeSnapshot) return true
         if (premise is CutPremise.Fixed) {
-            val expression = CutExpression(mapOf(premise.source to BigFraction.ONE))
-            return impliedActive(CutPremise.Bound(expression, false, premise.value)) &&
-                impliedActive(CutPremise.Bound(expression, true, premise.value))
+            return impliedActive(premise.side(upper = false)) && impliedActive(premise.side(upper = true))
         }
         if (cpBounds?.implies(premise) == true || implied(premise, activeSnapshot)) return true
         return (premise is CutPremise.Bound || premise is CutPremise.Literal) &&
@@ -166,16 +164,10 @@ internal class CutSourceMap private constructor(
     private fun implied(premise: CutPremise, facts: Set<CutPremise>): Boolean {
         if (premise in facts) return true
         if (premise is CutPremise.Fixed) {
-            val expression = CutExpression(mapOf(premise.source to BigFraction.ONE))
-            return implied(CutPremise.Bound(expression, false, premise.value), facts) &&
-                implied(CutPremise.Bound(expression, true, premise.value), facts)
+            return implied(premise.side(upper = false), facts) && implied(premise.side(upper = true), facts)
         }
         if (premise !is CutPremise.Bound) return false
-        return facts.filterIsInstance<CutPremise.Bound>().any {
-            val matching = it.expression == premise.expression && it.upper == premise.upper
-            val stronger = if (it.upper) it.value < premise.value else it.value > premise.value
-            matching && (stronger || (it.value == premise.value && (!premise.strict || it.strict)))
-        }
+        return facts.any { it is CutPremise.Bound && premise.followsFrom(it) }
     }
 
     fun withBounds(
@@ -183,9 +175,7 @@ internal class CutSourceMap private constructor(
         active: Set<CutPremise> = emptySet(),
         onWork: ((CutSourceWork) -> Unit)? = null,
     ): CutSourceMap = measureCutSourceWork(onWork) { work ->
-        val lp = captureBounds(bounds.exactState?.boundSnapshotIdentity, work) { column ->
-            bounds.exactBounds(column) to bounds.exactShift(column)
-        }
+        val lp = captureBounds(bounds, work)
         work.structural(active.size.toLong())
         withBoundSnapshot(active.toSet(), lp = lp)
     }
@@ -195,9 +185,7 @@ internal class CutSourceMap private constructor(
         domains: RelaxationDomains,
         onWork: ((CutSourceWork) -> Unit)? = null,
     ): CutSourceMap = measureCutSourceWork(onWork) { work ->
-        val lp = captureBounds(model.exactState?.boundSnapshotIdentity, work) { column ->
-            model.exactBounds(column) to model.exactShift(column)
-        }
+        val lp = captureBounds(model, work)
         withBoundSnapshot(domainExclusions(domains, work), lp = lp)
     }
 
@@ -213,6 +201,11 @@ internal class CutSourceMap private constructor(
         work.structural(parents.size.toLong() + 1L)
         CutSourceMap(model, epoch, sourceDefinition, active, parents.toMap(), null, lp)
     }
+
+    private fun captureBounds(model: LpModel, work: CutSourceWorkMeter): CutLpBounds =
+        captureBounds(model.exactState?.boundSnapshotIdentity, work) { column ->
+            model.exactBounds(column) to model.exactShift(column)
+        }
 
     private fun captureBounds(
         identity: Any?,
@@ -278,9 +271,7 @@ internal class CutSourceMap private constructor(
         session: com.eignex.klause.propagation.PropagationSession,
         onWork: ((CutSourceWork) -> Unit)? = null,
     ): CutSourceMap = measureCutSourceWork(onWork) { work ->
-        val lp = captureBounds(model.exactState?.boundSnapshotIdentity, work) { column ->
-            model.exactBounds(column) to model.exactShift(column)
-        }
+        val lp = captureBounds(model, work)
         val cp = CpCutBounds.capture(session, work)
         withBoundSnapshot(domainExclusions(SessionDomains(session), work), cp, lp)
     }
@@ -486,11 +477,7 @@ internal fun cutProofApplies(
         fact.global || when (premise) {
             is CutPremise.Bound -> {
                 val endpoint = sourceEndpoint(premise.expression, premise.upper, problem, domains)
-                endpoint != null && if (premise.upper) {
-                    endpoint < premise.value || (!premise.strict && endpoint == premise.value)
-                } else {
-                    endpoint > premise.value || (!premise.strict && endpoint == premise.value)
-                }
+                endpoint != null && premise.followsFrom(endpoint)
             }
 
             is CutPremise.Fixed -> {
