@@ -13,15 +13,14 @@ import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.lp.statesBothBounds
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.LocalCoordinates
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.klause.util.siftHeapDown
 import com.eignex.klause.util.siftHeapUp
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
-import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntLongMap
-import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
@@ -803,41 +802,36 @@ internal fun extractFiniteQuadraticProducts(
     }
 
     // 5. Build BQP graph from binary-binary off-diagonal products.
-    val colToVertex = MutableIntIntMap()
-    val vertexCols = IntArrayList()
-    val bqpEdges = ArrayList<BqpEdge>()
-    val edgeSeen = MutableLongIntMap()
+    val bqpGraph = BqpGraphBuilder()
     for (entry in pairMap.values) {
         if (entry.colA == entry.colB) continue
         if (!isBinary[entry.colA] || !isBinary[entry.colB]) continue
-        val u = colToVertex.getOrDefault(entry.colA, -1).let { existing ->
-            if (existing >= 0) existing else vertexCols.size.also {
-                vertexCols.add(entry.colA)
-                colToVertex.put(entry.colA, it)
-            }
-        }
-        val v = colToVertex.getOrDefault(entry.colB, -1).let { existing ->
-            if (existing >= 0) existing else vertexCols.size.also {
-                vertexCols.add(entry.colB)
-                colToVertex.put(entry.colB, it)
-            }
-        }
-        val lo = minOf(u, v)
-        val hi = maxOf(u, v)
-        val key = (lo.toLong() shl 32) or (hi.toLong() and 0xFFFF_FFFFL)
-        if (!edgeSeen.containsKey(key)) {
-            edgeSeen.put(key, bqpEdges.size)
-            val cu = if (u < v) entry.ca else entry.cb
-            val cv = if (u < v) entry.cb else entry.ca
-            bqpEdges.add(BqpEdge(lo, hi, entry.wCol, entry.sign, cu, cv, entry.c0))
-        }
+        bqpGraph.add(entry.colA, entry.colB, entry.wCol, entry.sign, entry.ca, entry.cb, entry.c0)
     }
     return FiniteQuadraticProducts(
         canonicalCol = canonical,
         isBinaryCol = isBinary,
-        bqpGraph = BqpProductGraph(vertexCols.toIntArray(), bqpEdges),
+        bqpGraph = bqpGraph.build(),
         productMap = pairMap,
     )
+}
+
+// Numbers binary columns as vertices in the order they appear and keeps the first product of each pair.
+internal class BqpGraphBuilder {
+    private val vertices = LocalCoordinates()
+    private val edges = ArrayList<BqpEdge>()
+    private val seen = LongHashSet()
+
+    fun add(a: Int, b: Int, wCol: Int, sign: Long = 1L, ca: Long = 0L, cb: Long = 0L, c0: Long = 0L) {
+        val u = vertices.local(a)
+        val v = vertices.local(b)
+        val lo = minOf(u, v)
+        val hi = maxOf(u, v)
+        if (!seen.add((lo.toLong() shl 32) or hi.toLong())) return
+        edges.add(BqpEdge(lo, hi, wCol, sign, if (u < v) ca else cb, if (u < v) cb else ca, c0))
+    }
+
+    fun build(): BqpProductGraph = BqpProductGraph(vertices.coordinates.toIntArray(), edges)
 }
 
 internal class BqpCutSeparator : CutSeparator {
