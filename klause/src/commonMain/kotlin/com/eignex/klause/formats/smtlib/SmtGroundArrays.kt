@@ -177,9 +177,9 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
     private fun reconstruct(array: ArrayTerm, checks: MutableList<SmtSourceCheck>) {
         val sort = array.term.sort as SmtSort.Array
         val name = array.term.expressionName()
-        if (array.operator != "base") {
-            checks += SmtArrayOperationCheck(name, array.operator, array.arguments.map { it.expressionName() })
-        }
+        val operation = if (array.operator == "base") null
+        else SmtArrayOperation(array.operator, array.arguments.map { it.expressionName() })
+        if (operation != null) checks += SmtArrayOperationCheck(name, operation)
         val entries = if (array.operator == "base") {
             array.reads.values.map { read ->
                 step()
@@ -195,19 +195,8 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
             }
             emptyList()
         }
-        val recipe: SmtReconstruction = when (array.operator) {
-            "store" -> SmtStoreArrayReconstruction(
-                array.arguments[0].expressionName(),
-                array.arguments[1].expressionName(),
-                array.arguments[2].expressionName(),
-            )
-            "ite" -> SmtIteArrayReconstruction(
-                array.arguments[0].expressionName(),
-                array.arguments[1].expressionName(),
-                array.arguments[2].expressionName(),
-            )
-            "alias" -> SmtAliasArrayReconstruction(array.arguments[0].expressionName())
-            else -> {
+        val recipe: SmtReconstruction = when (operation) {
+            null -> {
                 val parent = array.baseParent
                 val parentIndex = array.baseParentIndex
                 if (parent != null && parentIndex != null && !parent.extensionalChildren) {
@@ -233,6 +222,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
                     SmtArrayReconstruction(sort, defaults.getValue(sort.element).expressionName(), entries)
                 }
             }
+            else -> SmtArrayOperationReconstruction(operation)
         }
         privateBindings[name] = recipe
         val key = polynomialSymbol(name)
@@ -456,7 +446,8 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
 
     private fun combine(head: SExpr, args: List<Term>): Term {
         val resolved = smtBuiltinIdentifier(head)
-        val qualification = (head as? SExpr.SList)?.takeIf { it.headText == "as" }?.let { sortScope.sourceSort(it.items[2]) }
+        val qualification = (head as? SExpr.SList)?.takeIf { it.headText == "as" }
+            ?.let { sortScope.sourceSort(it.items[2]) }
         val name = (resolved as? SExpr.Atom)?.text
         name?.let(symbols::get)?.let { binding ->
             if (args.isEmpty()) return binding
@@ -1414,33 +1405,22 @@ private data class SmtArrayReconstruction(val sort: SmtSort.Array, val default: 
     }
 }
 
-private data class SmtStoreArrayReconstruction(
-    val base: String,
-    val index: String,
-    val value: String,
-) : SmtReconstruction {
-    override fun reconstruct(values: SmtModelValues): SmtValue {
-        values.checkpoint()
-        val array = values.value(base) as SmtValue.Array
-        return array.copy(entries = array.entries + (values.value(index) to values.value(value)))
+private data class SmtArrayOperation(val operator: String, val arguments: List<String>) {
+    fun value(values: SmtModelValues): SmtValue = when (operator) {
+        "store" -> {
+            val base = values.value(arguments[0]) as SmtValue.Array
+            base.copy(entries = base.entries + (values.value(arguments[1]) to values.value(arguments[2])))
+        }
+        "ite" -> values.value(arguments[if (values.boolean(arguments[0])) 1 else 2])
+        "alias" -> values.value(arguments[0])
+        else -> error("unsupported array operator '$operator'")
     }
 }
 
-private data class SmtIteArrayReconstruction(
-    val condition: String,
-    val thenBranch: String,
-    val elseBranch: String,
-) : SmtReconstruction {
+private data class SmtArrayOperationReconstruction(val operation: SmtArrayOperation) : SmtReconstruction {
     override fun reconstruct(values: SmtModelValues): SmtValue {
         values.checkpoint()
-        return values.value(if (values.boolean(condition)) thenBranch else elseBranch)
-    }
-}
-
-private data class SmtAliasArrayReconstruction(val target: String) : SmtReconstruction {
-    override fun reconstruct(values: SmtModelValues): SmtValue {
-        values.checkpoint()
-        return values.value(target)
+        return operation.value(values)
     }
 }
 
@@ -1508,18 +1488,9 @@ private data class SmtArrayReadCheck(val array: String, val index: String, val v
     }
 }
 
-private data class SmtArrayOperationCheck(val result: String, val operator: String,
-    val arguments: List<String>) : SmtSourceCheck {
+private data class SmtArrayOperationCheck(val result: String, val operation: SmtArrayOperation) : SmtSourceCheck {
     override fun check(values: SmtModelValues): Boolean {
-        val expected = when (operator) {
-            "store" -> {
-                val base = values.value(arguments[0]) as SmtValue.Array
-                base.copy(entries = base.entries + (values.value(arguments[1]) to values.value(arguments[2])))
-            }
-            "ite" -> values.value(arguments[if (values.boolean(arguments[0])) 1 else 2])
-            "alias" -> values.value(arguments[0])
-            else -> error("unsupported array operator '$operator'")
-        }
+        val expected = operation.value(values)
         return values.equal(values.value(result), expected) ?: throw SmtSourceCheckingUnavailable()
     }
 }
