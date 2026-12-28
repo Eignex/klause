@@ -245,8 +245,12 @@ internal data class ExactBox(
     override fun magnitude(): ExactBox = if (isEmpty) EMPTY else ExactBox(nearestMagnitude(), farthestMagnitude())
 
     override fun minWith(other: ExactBox): ExactBox = ExactBox(
-        lower = if (lower == null || other.lower == null) null else minOf(lower, other.lower),
-        upper = if (upper == null) other.upper else if (other.upper == null) upper else minOf(upper, other.upper),
+        lower = when {
+            lower == null || other.lower == null -> null
+            lower <= other.lower -> lower
+            else -> other.lower
+        },
+        upper = if (upper == null || (other.upper != null && other.upper < upper)) other.upper else upper,
     )
 
     override fun maxWith(other: ExactBox): ExactBox = negate().minWith(other.negate()).negate()
