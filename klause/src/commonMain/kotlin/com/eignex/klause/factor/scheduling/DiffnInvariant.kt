@@ -132,7 +132,7 @@ internal class DiffnInvariant(
         span: Long,
         horizontal: Boolean,
     ): Int {
-        if (from == to || nonStrict && (size == 0L || span == 0L)) return 0
+        if (from == to || (nonStrict && (size == 0L || span == 0L))) return 0
         val along = if (horizontal) xs else ys
         val across = if (horizontal) ys else xs
         var delta = 0
