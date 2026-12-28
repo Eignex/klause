@@ -53,18 +53,12 @@ internal data class NlSyntaxBounds(
 
 internal data class NlComplementarity(val column: Int, val lower: Boolean, val upper: Boolean)
 
-internal fun NlLine.readBounds(code: Int, exact: Boolean, checkpoint: (Long) -> Unit = {}): NlBounds? = when (code) {
-    0 -> NlBounds(fraction(1, exact, checkpoint), fraction(2, exact, checkpoint))
-    1 -> NlBounds(null, fraction(1, exact, checkpoint))
-    2 -> NlBounds(fraction(1, exact, checkpoint), null)
-    3 -> NlBounds(null, null)
-    4 -> fraction(1, exact, checkpoint).let { NlBounds(it, it) }
-    5 -> {
-        val flags = count(1)
-        NlBounds(null, null, NlComplementarity(count(2) - 1, flags and 1 != 0, flags and 2 != 0))
+internal fun NlLine.readBounds(code: Int, exact: Boolean, checkpoint: (Long) -> Unit = {}): NlBounds? =
+    readSyntaxBounds(code, exact)?.let { sides ->
+        val lower = sides.lower?.toFraction(checkpoint)
+        val upper = if (sides.upper === sides.lower) lower else sides.upper?.toFraction(checkpoint)
+        NlBounds(lower, upper, sides.complementarity)
     }
-    else -> null
-}
 
 internal fun NlLine.readSyntaxBounds(code: Int, exact: Boolean): NlSyntaxBounds? = when (code) {
     0 -> NlSyntaxBounds(number(1, exact), number(2, exact))

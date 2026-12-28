@@ -303,21 +303,12 @@ internal class NlNumericalPolynomialSource(
     }
 
     private fun sharedGuards(stop: ExecutionControl): Set<NlEvaluationGuard> {
-        val expressions = sequenceOf(
-            definitions.values.asSequence(),
-            bodies.values.asSequence(),
-            objective?.let { sequenceOf(it) }.orEmpty(),
-        ).flatten()
-        val guards = sequenceOf(
-            expressions.flatMap { expr ->
-                expr.definitions.asSequence().mapNotNull { (it as? NlNumericalDefinition.Partial)?.activeWhen } +
-                    expr.commonUses.asSequence().mapNotNull { it.activeWhen }
-            },
-            logicalRows.asSequence().flatMap { row ->
-                row.definitions.asSequence().mapNotNull { (it as? NlNumericalDefinition.Partial)?.activeWhen } +
-                    row.commonUses.asSequence().mapNotNull { it.activeWhen }
-            },
-        ).flatten()
+        val evaluations: List<NlNumericalEvaluation> =
+            definitions.values + bodies.values + listOfNotNull(objective) + logicalRows
+        val guards = evaluations.asSequence().flatMap { evaluation ->
+            evaluation.definitions.asSequence().mapNotNull { (it as? NlNumericalDefinition.Partial)?.activeWhen } +
+                evaluation.commonUses.asSequence().mapNotNull { it.activeWhen }
+        }
         val visited = HashSet<NlEvaluationGuard>()
         val shared = HashSet<NlEvaluationGuard>()
         for (initial in guards) {
@@ -337,17 +328,22 @@ internal class NlEvaluationGuard(val condition: PolynomialRealFormula, val paren
 
 internal data class NlCommonUse(val commonId: Int, val activeWhen: NlEvaluationGuard?)
 
+internal sealed interface NlNumericalEvaluation {
+    val definitions: List<NlNumericalDefinition>
+    val commonUses: List<NlCommonUse>
+}
+
 internal data class NlNumericalExpression(
     val expression: PolynomialExpression,
-    val definitions: List<NlNumericalDefinition>,
-    val commonUses: List<NlCommonUse> = emptyList(),
-)
+    override val definitions: List<NlNumericalDefinition>,
+    override val commonUses: List<NlCommonUse> = emptyList(),
+) : NlNumericalEvaluation
 
 internal data class NlNumericalLogicalRow(
     val formula: PolynomialRealFormula,
-    val definitions: List<NlNumericalDefinition>,
-    val commonUses: List<NlCommonUse> = emptyList(),
-)
+    override val definitions: List<NlNumericalDefinition>,
+    override val commonUses: List<NlCommonUse> = emptyList(),
+) : NlNumericalEvaluation
 
 internal sealed interface NlUnaryOperation {
     data object PrincipalRoot : NlUnaryOperation
@@ -484,17 +480,9 @@ private fun LinearSourceExtension.Logical.withNonzeroTest(
     column: Int,
     implication: Boolean,
 ): LinearSourceExtension.Logical {
-    val predicates = nodes.toMutableList()
-    val condition = if (!implication) root else predicates.size.also { predicates += LinearSourcePredicate.Not(root) }
-    val nonzero = predicates.size
-    val operand = LinearSourcePredicate.Affine(listOf(LinearSourceTerm(column, SemanticRational.ONE)), BigFraction.ZERO)
-    predicates += LinearSourcePredicate.Comparison(operand, PolynomialRelation.NE)
-    val result = predicates.size
-    predicates += LinearSourcePredicate.Junction(listOf(condition, nonzero), conjunction = !implication)
-    return LinearSourceExtension.Logical(predicates, result)
+    val nonzero = columnComparison(column, PolynomialRelation.NE)
+    return if (implication) implyLogical(this, nonzero) else conjoinLogical(listOf(this, nonzero))
 }
 
 private fun SemanticRational.subtract(value: BigFraction): SemanticRational =
     (BigFraction.of(numerator, denominator) - value).semantic()
-
-private fun BigFraction.semantic(): SemanticRational = SemanticRational.of(num, den)
