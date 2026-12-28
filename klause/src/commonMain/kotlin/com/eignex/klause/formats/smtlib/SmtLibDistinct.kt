@@ -48,10 +48,7 @@ private fun Compiler.Builder.distinctOperand(value: Res): AllDifferent.Operand {
     val term = when (value) {
         is Res.B -> return AllDifferent.Operand(intArrayOf(Term.ofLit(value.lit)), listOf(BigFraction.ONE))
         is Res.R -> value.comb
-        is Res.I -> when (val integer = value.term) {
-            is IntComb.Narrow -> integer.lin.toRealComb()
-            is IntComb.Wide -> integer.lin.toRealComb()
-        }
+        is Res.I -> value.term.toRealComb()
     }
     val references = ArrayList<Int>()
     val coefficients = ArrayList<BigFraction>()

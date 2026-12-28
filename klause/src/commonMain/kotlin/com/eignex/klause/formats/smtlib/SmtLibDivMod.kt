@@ -4,7 +4,7 @@ import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.DivisionConvention
 import com.eignex.klause.factor.arithmetic.WideAffineInt
 import com.eignex.klause.lowering.IntComb
-import com.eignex.klause.lowering.LinComb
+import com.eignex.klause.lowering.intVariableTerm
 import com.eignex.klause.lowering.toWide
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.abs
@@ -52,6 +52,6 @@ private fun Compiler.Builder.divModColumn(expression: IntComb): Int {
         } ?: (null to null)
     }
     val column = newInt(range.first, range.second)
-    assertRelation("=", IntComb.Narrow(LinComb(mapOf(column to 1L), 0L)), expression)
+    assertRelation("=", intVariableTerm(column), expression)
     return column
 }

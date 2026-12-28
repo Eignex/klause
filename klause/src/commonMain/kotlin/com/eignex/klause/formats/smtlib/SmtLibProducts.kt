@@ -5,6 +5,7 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinComb
+import com.eignex.klause.lowering.intVariableTerm
 import com.eignex.klause.lowering.isConstant
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.lowering.productBounds
@@ -34,7 +35,7 @@ internal fun Compiler.Builder.integerProduct(parts: List<IntComb>): IntComb {
             }
             val value = newInt(bounds?.first, bounds?.last)
             factors.add(Product(productIntColumn(left, a), productIntColumn(right, b), value))
-            IntComb.Narrow(LinComb(mapOf(value to 1L), 0))
+            intVariableTerm(value)
         }
     }
     return result
@@ -51,9 +52,12 @@ internal fun Compiler.Builder.productRange(term: LinComb): LongRange? {
     return lo.toLongExact()..hi.toLongExact()
 }
 
-internal fun Compiler.Builder.productIntColumn(term: LinComb, bounds: LongRange?): Int {
+internal fun Compiler.Builder.productIntColumn(term: LinComb, bounds: LongRange?): Int =
+    integerColumn(term, bounds?.first, bounds?.last)
+
+internal fun Compiler.Builder.integerColumn(term: LinComb, lower: Long?, upper: Long?): Int {
     term.asSimpleVar()?.let { return it }
-    val value = newInt(bounds?.first, bounds?.last)
+    val value = newInt(lower, upper)
     postLinearRel(LinComb(mapOf(value to 1L), 0), term, LinearOp.EQ)
     return value
 }
@@ -70,10 +74,7 @@ internal fun Compiler.Builder.realProduct(parts: List<RealComb>): Res.R {
                 val leftInt = result.toLinCombOrNull()
                 val rightInt = part.toLinCombOrNull()
                 if (leftInt != null && rightInt != null) {
-                    when (val product = integerProduct(listOf(IntComb.Narrow(leftInt), IntComb.Narrow(rightInt)))) {
-                        is IntComb.Narrow -> product.lin.toRealComb()
-                        is IntComb.Wide -> product.lin.toRealComb()
-                    }
+                    integerProduct(listOf(IntComb.Narrow(leftInt), IntComb.Narrow(rightInt))).toRealComb()
                 } else {
                     val value = nextReal++
                     val left = if (leftInt != null) mixedProductIntColumn(leftInt) else productRealColumn(result)
