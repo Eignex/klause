@@ -111,6 +111,11 @@ to choose a coordinate, but the two branches always use the exact floor and its 
 Even when these two integers round to the same floating-point number, the split covers
 every integer exactly once.
 
+For exact satisfaction the workers share a single tree. The first worker prepares the root.
+After a split each worker can take a different child, with its own arithmetic, query and
+cache. A paused query stays with its owner and still counts as unfinished. A refutation
+requires both an empty queue and no active or paused children.
+
 For example, `x*x + y*y = 3` has real solutions but no integer ones. The constraint itself
 limits both variables to -1, 0 and 1. A few splits exhaust those values, and every case
 fails. That is a complete proof.

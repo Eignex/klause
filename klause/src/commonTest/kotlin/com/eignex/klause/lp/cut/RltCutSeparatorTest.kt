@@ -39,12 +39,14 @@ class RltCutSeparatorTest {
         val hi = doubleArrayOf(1.0, 1.0, 1.0, 1.0, 1.0)
         val isBin = booleanArrayOf(true, true, true, true, true)
 
-        val cuts = system.separateNumerical(
-            primal = primal,
-            lowerBounds = lo,
-            upperBounds = hi,
-            isBinary = isBin,
-            feasibilityTolerance = 1e-7,
+        val cuts = system.separate(
+            NumericalRltLane(
+                primal = primal,
+                lowerBounds = lo,
+                upperBounds = hi,
+                isBinary = isBin,
+                feasibilityTolerance = 1e-7,
+            ),
             maxCuts = 8,
             workLimit = 100_000L,
             stop = ExecutionControl.Never,
@@ -67,12 +69,14 @@ class RltCutSeparatorTest {
             products = listOf(RltProductRep(0, 1, wCol = 3)),
         )
         val primal = doubleArrayOf(0.5, 0.8, 0.3, 0.0)
-        val cuts = system.separateNumerical(
-            primal = primal,
-            lowerBounds = doubleArrayOf(0.0, 0.0, 0.0, 0.0),
-            upperBounds = doubleArrayOf(1.0, 1.0, 1.0, 1.0),
-            isBinary = booleanArrayOf(true, true, true, true),
-            feasibilityTolerance = 1e-7,
+        val cuts = system.separate(
+            NumericalRltLane(
+                primal = primal,
+                lowerBounds = doubleArrayOf(0.0, 0.0, 0.0, 0.0),
+                upperBounds = doubleArrayOf(1.0, 1.0, 1.0, 1.0),
+                isBinary = booleanArrayOf(true, true, true, true),
+                feasibilityTolerance = 1e-7,
+            ),
             maxCuts = 8,
             workLimit = 100_000L,
             stop = ExecutionControl.Never,
@@ -105,12 +109,14 @@ class RltCutSeparatorTest {
             products = listOf(RltProductRep(0, 1, wCol = 3), RltProductRep(0, 2, wCol = 4)),
         )
         val primal = doubleArrayOf(2.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0)
-        val cuts = system.separateNumerical(
-            primal = primal,
-            lowerBounds = DoubleArray(5) { 0.0 },
-            upperBounds = DoubleArray(5) { 1.0 },
-            isBinary = BooleanArray(5) { true },
-            feasibilityTolerance = 1e-7,
+        val cuts = system.separate(
+            NumericalRltLane(
+                primal = primal,
+                lowerBounds = DoubleArray(5) { 0.0 },
+                upperBounds = DoubleArray(5) { 1.0 },
+                isBinary = BooleanArray(5) { true },
+                feasibilityTolerance = 1e-7,
+            ),
             maxCuts = 4,
             workLimit = 100_000L,
             stop = ExecutionControl.Never,

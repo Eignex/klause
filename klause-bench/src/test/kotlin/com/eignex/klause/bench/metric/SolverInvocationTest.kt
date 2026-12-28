@@ -585,6 +585,44 @@ class SolverInvocationTest {
         assertEquals(listOf(false, true), listOf(r.feasible, r.proven))
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `a MiniZinc UNBOUNDED verdict should retain unbounded status without reporting an optimum`(
+        withIncumbent: Boolean,
+    ) {
+        val lines = if (withIncumbent) {
+            listOf("_objective = 0.0;", "----------", "=====UNBOUNDED=====")
+        } else {
+            listOf("=====UNBOUNDED=====")
+        }
+        val result = SolverInvocation.invoke(
+            listOf("fake"),
+            SolverInvocation.Dialect.MINIZINC,
+            startProcess = {
+                SolverInvocationFakeProcess("".byteInputStream(), stdout = lines.joinToString("\n", postfix = "\n"))
+            },
+        )
+
+        assertEquals(true, result.feasible)
+        assertEquals("unbounded", result.stats["optimizationStatus"])
+        assertFalse(result.proven)
+    }
+
+    @Test
+    fun `a MiniZinc UNBOUNDED verdict should retain the last incumbent objective`() {
+        val lines = listOf("_objective = 0.0;", "----------", "=====UNBOUNDED=====")
+        val result = SolverInvocation.invoke(
+            listOf("fake"),
+            SolverInvocation.Dialect.MINIZINC,
+            startProcess = {
+                SolverInvocationFakeProcess("".byteInputStream(), stdout = lines.joinToString("\n", postfix = "\n"))
+            },
+        )
+
+        assertEquals(0.0, result.objective)
+        assertEquals("0", result.exactObjective)
+    }
+
     @Test
     fun `flattening infeasibility should retain wall clock without an incumbent time`() {
         val r = SolverInvocation.invoke(

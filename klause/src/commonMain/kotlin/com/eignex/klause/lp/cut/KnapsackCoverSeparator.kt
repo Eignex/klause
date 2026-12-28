@@ -10,7 +10,6 @@ import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.statesBinary
 import com.eignex.klause.model.PbOp
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
@@ -32,7 +31,7 @@ internal class KnapsackCoverSeparator : CutSeparator {
     @Suppress("CyclomaticComplexMethod")
     override fun separate(ctx: CutContext): List<Cut> {
         if (ctx.workLimit <= 0L || ctx.cancellation()) return emptyList()
-        val work = KnapsackCoverWork(ctx.cancellation, ctx.onWork, ctx.workLimit)
+        val work = SeparationWork(ctx)
         val cuts = ArrayList<Cut>()
         val conflict by lazy(LazyThreadSafetyMode.NONE) { ConflictGraph(ctx.problem, work) }
         try {
@@ -62,7 +61,7 @@ internal class KnapsackCoverSeparator : CutSeparator {
                     separatePbKnapsack(ctx, conflict, work, factor, flip = true)?.let(cuts::add)
                 }
             }
-        } catch (_: KnapsackCoverStopped) {
+        } catch (_: SeparationStopped) {
             // Only complete cuts reach the output.
         } finally {
             work.flush()
@@ -74,7 +73,7 @@ internal class KnapsackCoverSeparator : CutSeparator {
     private fun separatePbKnapsack(
         ctx: CutContext,
         conflict: ConflictGraph,
-        work: KnapsackCoverWork,
+        work: SeparationWork,
         factor: PseudoBoolean,
         flip: Boolean,
     ): Cut? = try {
@@ -158,7 +157,7 @@ internal class KnapsackCoverSeparator : CutSeparator {
         b: Long,
         xstar: DoubleArray,
         maxLiftCapacity: Long,
-        work: KnapsackCoverWork,
+        work: SeparationWork,
         groups: () -> IntArray,
     ): LiftedCover? {
         val k = weights.size
@@ -234,7 +233,7 @@ internal class KnapsackCoverSeparator : CutSeparator {
         weights: LongArray,
         groupOf: IntArray,
         cap: Int,
-        work: KnapsackCoverWork,
+        work: SeparationWork,
     ): Long {
         work.visit(lifted.size.toLong() + cap + 1L)
         val byGroup = MutableIntObjectMap<IntArrayList>()
@@ -265,7 +264,7 @@ internal class KnapsackCoverSeparator : CutSeparator {
     private fun separateLinearKnapsack(
         ctx: CutContext,
         conflict: ConflictGraph,
-        work: KnapsackCoverWork,
+        work: SeparationWork,
         vars: IntArray,
         rawBound: Long,
         flip: Boolean,
@@ -326,36 +325,3 @@ internal class KnapsackCoverSeparator : CutSeparator {
         null
     }
 }
-
-internal class KnapsackCoverWork(
-    private val cancellation: ExecutionControl,
-    private val onWork: (Long) -> Unit,
-    workLimit: Long = CutTuning.DEFAULT.separatorWorkLimit,
-) {
-    private var remaining = workLimit
-    private var pending = 0L
-
-    fun visit(units: Int = 1) = visit(units.toLong())
-
-    fun visit(units: Long) {
-        if (units > remaining) throw KnapsackCoverStopped()
-        remaining -= units
-        pending += units
-        if (pending >= SEPARATOR_POLL_BATCH) checkpoint()
-    }
-
-    fun checkpoint() {
-        flush()
-        if (cancellation()) throw KnapsackCoverStopped()
-    }
-
-    fun flush() {
-        if (pending == 0L) return
-        val units = pending
-        pending = 0L
-        cancellation.charge(units)
-        onWork(units)
-    }
-}
-
-private class KnapsackCoverStopped : RuntimeException()

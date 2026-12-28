@@ -487,6 +487,11 @@ internal object SolverInvocation {
                             proven = true
                         }
 
+                        UNBOUNDED -> {
+                            stats["optimizationStatus"] = "unbounded"
+                            markFeasible()
+                        }
+
                         UNKNOWN, ERROR -> Unit
 
                         else -> when {
@@ -712,6 +717,7 @@ internal object SolverInvocation {
     private const val KLAUSE_CLI_BIN = "klause-cli/build/install/klause-cli-jvm/bin/klause-cli"
     private const val SEARCH_COMPLETE = "=========="
     private const val UNSATISFIABLE = "=====UNSATISFIABLE====="
+    private const val UNBOUNDED = "=====UNBOUNDED====="
     private const val UNKNOWN = "=====UNKNOWN====="
     private const val ERROR = "=====ERROR====="
     private const val OBJECTIVE_KEY = "objective ="

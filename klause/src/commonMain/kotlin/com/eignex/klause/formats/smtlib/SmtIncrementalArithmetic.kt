@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.theory.smt.SmtFunctionSymbol
 import com.eignex.klause.theory.smt.SmtTerm
 import com.eignex.klause.theory.smt.SmtTermModel
@@ -209,8 +210,8 @@ internal class SmtIncrementalArithmetic(
         val q = termSession.declareConst(".toint.${nextAux++}", SmtTermSort.Int)
         val qReal = termSession.toReal(q)
         val qPlus1 = termSession.add(listOf(qReal, termSession.realConst(BigFraction.ONE)))
-        termSession.assertPermanent(termSession.le(qReal, x))
-        termSession.assertPermanent(termSession.lt(x, qPlus1))
+        termSession.assertPermanentLinearRelation(qReal, LinearOp.LE, x)
+        termSession.assertPermanentLinearRelation(x, LinearOp.LE, qPlus1, strict = true)
         frames.last().toInt.put(x.id, q)
         return q
     }
@@ -342,13 +343,9 @@ internal class SmtIncrementalArithmetic(
             val key = a.id to d
             findConstDivMod(key)?.let { return it }
             val q = termSession.declareConst(".idiv.${nextAux++}", SmtTermSort.Int)
-            val r = termSession.declareConst(".imod.${nextAux++}", SmtTermSort.Int)
-            val zero = termSession.intConst(BIG_ZERO)
-            val upper = termSession.intConst(d.abs() - BIG_ONE)
+            val r = termSession.declareBoundedIntConst(lower = BIG_ZERO, upper = d.abs() - BIG_ONE)
             val dqPlusR = termSession.add(listOf(termSession.mul(d, q), r))
-            termSession.assertPermanent(termSession.eq(a, dqPlusR))
-            termSession.assertPermanent(termSession.ge(r, zero))
-            termSession.assertPermanent(termSession.le(r, upper))
+            termSession.assertPermanentLinearRelation(a, LinearOp.EQ, dqPlusR)
             val pair = q to r
             frames.last().constDivMod[key] = pair
             return pair

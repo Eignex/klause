@@ -17,7 +17,7 @@ import com.eignex.util.collections.MutableIntObjectMap
 
 // A source row witnesses every pair of distinct members without storing its edges.
 // Supports signed Boolean literals (`>= 0`) and signed binary integer keys (`< 0`, via `intLiteralKey`).
-internal class ConflictGraph(problem: Problem, private val work: KnapsackCoverWork? = null) {
+internal class ConflictGraph(problem: Problem, private val work: SeparationWork? = null) {
     private val incidence = MutableIntObjectMap<IntArrayList>()
 
     init {
@@ -156,7 +156,7 @@ private inline fun addConflictGroups(
     problem: Problem,
     factor: Factor,
     source: Int,
-    work: KnapsackCoverWork?,
+    work: SeparationWork?,
     emit: (sourceId: Int, members: IntArray) -> Unit,
 ) {
     val baseId = source * 2
@@ -194,7 +194,7 @@ private inline fun addConflictGroups(
     }
 }
 
-private fun unitPbAtMostOne(factor: PseudoBoolean, flip: Boolean, work: KnapsackCoverWork?): IntArray? {
+private fun unitPbAtMostOne(factor: PseudoBoolean, flip: Boolean, work: SeparationWork?): IntArray? {
     work?.visit(factor.literals.size)
     val expected = if (flip) -1L else 1L
     var complemented = 0L
@@ -224,7 +224,7 @@ private inline fun unitLinearAtMostOne(
     vars: IntArray,
     rawBound: Long,
     flip: Boolean,
-    work: KnapsackCoverWork?,
+    work: SeparationWork?,
     coeffOf: (Int) -> Long,
 ): IntArray? {
     work?.visit(vars.size)
@@ -249,7 +249,7 @@ private inline fun unitLinearAtMostOne(
     }
 }
 
-private fun sharesSource(first: IntArrayList, second: IntArrayList, work: KnapsackCoverWork?): Boolean {
+private fun sharesSource(first: IntArrayList, second: IntArrayList, work: SeparationWork?): Boolean {
     val shorter = if (first.size <= second.size) first else second
     val longer = if (shorter === first) second else first
     val cost = searchCost(longer.size)

@@ -1,0 +1,85 @@
+package com.eignex.klause.bnb
+
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.runAll
+import com.eignex.klause.util.suppressing
+import com.eignex.util.concurrent.AtomicCells
+import com.eignex.util.concurrent.ExecutionScope
+import kotlin.time.TimeSource
+
+// The coordinator owns the roster. A worker owns every mutable continuation of a node it
+// starts. Only fresh children enter the shared heap. A wave joins before changing the roster,
+// reading counters or deciding whether a containing slice has run out.
+internal class BnbWorkers<A : BnbNodeAdapter>(
+    private val config: BnbConfig,
+    private val scope: ExecutionScope?,
+    private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
+    private val create: (Int, A?) -> A,
+) : AutoCloseable {
+    private val finished = AtomicCells.newLong()
+    val stopped: Boolean get() = scope != null && (scope.isCancelled || finished.load() != 0L)
+    val shared = BnbSharedTree(
+        dfsTieBreak = config.dfsTieBreak,
+        reliabilityThreshold = config.reliabilityThreshold,
+        integralityTolerance = config.integralityTolerance,
+        boundPruningTolerance = config.boundPruningTolerance,
+        concurrent = scope != null,
+        onTerminal = { finished.store(1) },
+    )
+
+    class Lane<A>(val adapter: A, val engine: BnbEngine) : AutoCloseable {
+        override fun close() = runAll(engine::close, { (adapter as? AutoCloseable)?.close() })
+    }
+
+    private val owned = mutableListOf<Lane<A>>()
+    val lanes: List<Lane<A>> get() = owned
+    private var closed = false
+
+    @Suppress("TooGenericExceptionCaught")
+    fun openLane(): Lane<A> {
+        check(!closed && owned.size < (scope?.parallelism ?: 1))
+        val adapter = create(owned.size, owned.firstOrNull()?.adapter)
+        try {
+            val engine = BnbEngine(
+                adapter, config, shared.pseudocosts, clock, shared, retainPausedNode = scope != null,
+            )
+            return Lane(adapter, engine).also { owned.add(it) }
+        } catch (failure: Throwable) {
+            failure.suppressing { (adapter as? AutoCloseable)?.close() }
+            throw failure
+        }
+    }
+
+    fun advance(
+        stop: ExecutionControl,
+        expired: () -> Boolean = { false },
+        prepare: (A, Int, Int) -> Unit = { _, _, _ -> },
+    ): BnbTerminal? {
+        val executor = checkNotNull(scope)
+        check(!closed)
+        do {
+            shared.terminal?.let { return it }
+            if (stop()) return shared.finishStopped(TerminationReason.Cancelled)
+            val paused = owned.filter { it.engine.hasPausedNode }
+            val width = (paused.size + shared.openCount).coerceIn(1, executor.parallelism)
+            while (owned.size < width) openLane()
+            val wave = paused + owned.filterNot { it.engine.hasPausedNode }.take(width - paused.size)
+            wave.forEachIndexed { index, lane -> prepare(lane.adapter, index, width) }
+            executor.forkJoin(width) { wave[it].engine.runSlice(stop, sliceNodes = 1) }
+            shared.terminal?.let { return it }
+            if (shared.isExhaustedIdle()) return shared.finishExhausted(owned.first().adapter)
+        } while (!expired())
+        return null
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        try {
+            owned.runAll { it.close() }
+        } finally {
+            owned.clear()
+        }
+    }
+}

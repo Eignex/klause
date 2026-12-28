@@ -17,6 +17,7 @@ import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.suppressing
 import com.eignex.klause.util.workScheduled
+import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.TimeSource
 
@@ -39,6 +40,7 @@ internal data class PortfolioInvocationControls(
     val onProgress: ((PortfolioEvent) -> Unit)? = null,
     val booleanProofTasks: Boolean? = false,
     val reproducible: Boolean = false,
+    val executionScope: ExecutionScope? = null,
 )
 
 // Reserves `share` of the schedule for the backtrack arms, which divide it evenly.
@@ -143,6 +145,7 @@ internal class PortfolioInvocation(
             it.workerExitReporting = controls.onProgress != null
             it.invocationStarted = started
             it.nodeBudget = controls.nodeBudget
+            it.executionScope = controls.executionScope
             it.exactLinearObjective = objective
             it.evidenceVerification = evidence
             it.reserveBeforeIncumbentOnly = selected.reserveBeforeIncumbentOnly

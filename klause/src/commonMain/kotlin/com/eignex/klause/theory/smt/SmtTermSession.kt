@@ -156,6 +156,13 @@ class SmtTermSession(
         private set
     internal var lastCheckLearned: Long = 0L
         private set
+    internal var lastCheckProbeExhausted: Boolean = false
+        private set
+
+    internal fun hasNonlinearProducts(): Boolean = nonlinear.hasProducts
+
+    internal fun bothHaveCcNodes(lhs: SmtTerm, rhs: SmtTerm): Boolean =
+        termCcNode[lhs.id] >= 0 && termCcNode[rhs.id] >= 0
 
     init {
         initEngine()
@@ -474,6 +481,39 @@ class SmtTermSession(
         checkOpen()
         require(formula.sort == SmtTermSort.Bool) { "assertPermanent expects Bool, got ${formula.sort}" }
         addPermanentClause(intArrayOf(termBoolLit[formula.id]))
+    }
+
+    internal fun declareBoundedIntConst(lower: BigInt? = null, upper: BigInt? = null): SmtTerm {
+        checkOpen()
+        val v = lira.addIntVariable(lower = lower, upper = upper)
+        return linearTerm(SmtTermSort.Int, AffineForm.singleInt(v))
+    }
+
+    internal fun assertPermanentLinearRelation(
+        lhs: SmtTerm,
+        op: LinearOp,
+        rhs: SmtTerm,
+        strict: Boolean = false,
+    ) {
+        checkOpen()
+        require(lhs.sort == rhs.sort && (lhs.sort == SmtTermSort.Int || lhs.sort == SmtTermSort.Real)) {
+            "linear relation expects matching Int or Real terms"
+        }
+        if (rootUnsat) return
+        val diff = requireNotNull(termAffine[lhs.id]) - requireNotNull(termAffine[rhs.id])
+        if (diff.terms.isEmpty()) {
+            val holds = when (op) {
+                LinearOp.EQ -> diff.constant == BigFraction.ZERO
+                LinearOp.NE -> diff.constant != BigFraction.ZERO
+                LinearOp.LE -> if (strict) diff.constant < BigFraction.ZERO else diff.constant <= BigFraction.ZERO
+                LinearOp.GE -> if (strict) diff.constant > BigFraction.ZERO else diff.constant >= BigFraction.ZERO
+            }
+            if (!holds) rootUnsat = true
+            return
+        }
+        check(lira.addRow(diff.toBoundTerms(), op, diff.constant.negated(), strict = strict)) {
+            "failed to register unconditional linear relation"
+        }
     }
 
     internal fun constantRationalOrNull(term: SmtTerm): BigFraction? {
@@ -1046,6 +1086,23 @@ class SmtTermSession(
         workLimit: Long = 0L,
         minimizeCore: Boolean = true,
         nodeBudget: NodeBudget? = null,
+    ): SmtTermCheckResult = checkSatWithProbe(
+        assumptions = assumptions,
+        controls = SmtIncrementalQueryControls(
+            cancellation = queryCancellation,
+            nodeBudget = nodeBudget,
+            maxDecisions = maxDecisions,
+            workLimit = workLimit,
+        ),
+        minimizeCore = minimizeCore,
+        probe = SmtProbeLimits.None,
+    )
+
+    internal fun checkSatWithProbe(
+        assumptions: List<SmtTerm> = emptyList(),
+        controls: SmtIncrementalQueryControls = SmtIncrementalQueryControls(),
+        minimizeCore: Boolean = true,
+        probe: SmtProbeLimits = SmtProbeLimits.None,
     ): SmtTermCheckResult {
         checkOpen()
         for (assumption in assumptions) {
@@ -1055,17 +1112,27 @@ class SmtTermSession(
         lastCheckConflicts = 0L
         lastCheckRestarts = 0L
         lastCheckLearned = 0L
+        lastCheckProbeExhausted = false
         if (rootUnsat) {
             return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
         }
+        val queryCancellation = controls.cancellation
+        val maxDecisions = controls.maxDecisions
+        val workLimit = controls.workLimit
+        val nodeBudget = controls.nodeBudget
         queryStop = queryCancellation
         hasQueryStop = queryCancellation !== ExecutionControl.Never
         hasQueryAccounting = queryCancellation.accounting != null
-        queryWorkLimit = workLimit
+        queryWorkLimit = when {
+            workLimit > 0L && probe.workLimit > 0L -> minOf(workLimit, probe.workLimit)
+            workLimit > 0L -> workLimit
+            else -> probe.workLimit
+        }
         queryWorkUsed = 0L
+        nonlinear.beginQuery(probe.maxRefinements)
         try {
             if (!flushPendingPermanentClauses()) {
-                return SmtTermCheckResult.Unknown(indeterminateReason(nodeBudget, workLimit))
+                return unknownWithProbeStatus(controls, probe)
             }
             when (bvDomain.flushPendingClauses(search)) {
                 ComponentResult.Consistent -> Unit
@@ -1073,9 +1140,7 @@ class SmtTermSession(
                     rootUnsat = true
                     return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
                 }
-                ComponentResult.Indeterminate -> {
-                    return SmtTermCheckResult.Unknown(indeterminateReason(nodeBudget, workLimit))
-                }
+                ComponentResult.Indeterminate -> return unknownWithProbeStatus(controls, probe)
             }
             when (nonlinear.flushPendingClauses(search)) {
                 ComponentResult.Consistent -> Unit
@@ -1083,15 +1148,13 @@ class SmtTermSession(
                     rootUnsat = true
                     return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
                 }
-                ComponentResult.Indeterminate -> {
-                    return SmtTermCheckResult.Unknown(indeterminateReason(nodeBudget, workLimit))
-                }
+                ComponentResult.Indeterminate -> return unknownWithProbeStatus(controls, probe)
             }
             if (rootUnsat) {
                 return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
             }
             if (!flushPendingBoolCcNodes() || !flushPendingBvCcNodes()) {
-                return SmtTermCheckResult.Unknown(indeterminateReason(nodeBudget, workLimit))
+                return unknownWithProbeStatus(controls, probe)
             }
             val activeLits = IntArrayList()
             val namedLitToName = HashMap<Int, String>()
@@ -1144,7 +1207,8 @@ class SmtTermSession(
                     available
                 }
             } ?: SearchDecisionBudget.Unlimited
-            val effectiveMaxDecisions = minOf(maxDecisions, nodeBudget?.decisionsLeft() ?: Long.MAX_VALUE)
+            val callerMaxDecisions = minOf(maxDecisions, nodeBudget?.decisionsLeft() ?: Long.MAX_VALUE)
+            val effectiveMaxDecisions = minOf(callerMaxDecisions, probe.maxDecisions)
 
             val result = search.solveWithAssumptions(
                 assumptions = activeLits.toIntArray(),
@@ -1159,7 +1223,7 @@ class SmtTermSession(
                     if (pendingBoolCcNodes.size > 0 || pendingBvCcNodes.size > 0 ||
                         bvDomain.hasPendingClauses() || nonlinear.hasPendingClauses()
                     ) {
-                        SmtTermCheckResult.Unknown(indeterminateReason(nodeBudget, workLimit))
+                        unknownWithProbeStatus(controls, probe)
                     } else {
                         val model = capturedModel ?: error("model observer did not capture satisfying leaf")
                         SmtTermCheckResult.Satisfiable(model)
@@ -1194,17 +1258,34 @@ class SmtTermSession(
                     SmtTermCheckResult.Unsatisfiable(coreNames, coreAssumptions)
                 }
 
-                AssumptionSearchResult.Indeterminate -> {
-                    SmtTermCheckResult.Unknown(indeterminateReason(nodeBudget, workLimit))
-                }
+                AssumptionSearchResult.Indeterminate -> unknownWithProbeStatus(controls, probe)
             }
         } finally {
+            nonlinear.endQuery()
             queryStop = ExecutionControl.Never
             hasQueryStop = false
             hasQueryAccounting = false
             queryWorkLimit = 0L
             queryWorkUsed = 0L
         }
+    }
+
+    private fun unknownWithProbeStatus(
+        controls: SmtIncrementalQueryControls,
+        probe: SmtProbeLimits,
+    ): SmtTermCheckResult.Unknown {
+        val callerStopped = cancellation() ||
+            queryStop() ||
+            controls.nodeBudget?.exhausted() == true ||
+            (controls.workLimit > 0L && queryWorkUsed >= controls.workLimit) ||
+            (controls.maxDecisions < Long.MAX_VALUE && lastCheckDecisions >= controls.maxDecisions)
+        lastCheckProbeExhausted = !callerStopped && (
+            nonlinear.stalled ||
+                (probe.workLimit > 0L && queryWorkUsed >= probe.workLimit) ||
+                (probe.maxDecisions < Long.MAX_VALUE &&
+                    (search.decisionBudgetExhausted() || lastCheckDecisions >= probe.maxDecisions))
+            )
+        return SmtTermCheckResult.Unknown(indeterminateReason(controls.nodeBudget, controls.workLimit))
     }
 
     private fun indeterminateReason(nodeBudget: NodeBudget?, workLimit: Long): String = when {
