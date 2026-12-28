@@ -384,7 +384,7 @@ internal fun canUseIncrementalSession(context: RunContext): Boolean {
         val value = entry.substringAfter('=', "")
         when (key) {
             ExecutionOption.nodeLimit.id -> value.toLongOrNull()?.let { it >= 0L } == true
-            ExecutionOption.portfolioProgress.id -> value == "true" || value == "false"
+            ExecutionOption.reproducible.id, ExecutionOption.portfolioProgress.id -> value == "true" || value == "false"
             else -> false
         }
     }
