@@ -230,9 +230,7 @@ internal object BinaryColumnSubstitution {
             var anySubstitutable = false
             for (v in 0 until numInts) {
                 if (!scan.visit(1L)) return null
-                if (columns.isIntClosed(v) && columns.intLower(v) == 0L && columns.intUpper(v) == 1L &&
-                    v !in objectiveIntVars
-                ) {
+                if (columns.isIntBinary(v) && v !in objectiveIntVars) {
                     substitutable[v] = true
                     anySubstitutable = true
                 }

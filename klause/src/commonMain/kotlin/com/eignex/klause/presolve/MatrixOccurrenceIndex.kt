@@ -184,15 +184,6 @@ internal class MatrixOccurrenceIndex(
         out: IntArrayList,
     ) {
         out.clear()
-        val list = bools.slots(v) ?: return
-        if (list.size == 0) return
-        if (bools.degree(v) == 0) {
-            if (!matrix.inTransaction) {
-                bools.takeDirty(v)
-                list.truncateTo(0)
-            }
-            return
-        }
         forEachLiveSlot(bools, v, matrix, control, { slot -> matrix.slotMentionsBool(slot, v) }) { slot ->
             out.add(slot)
             true
@@ -233,15 +224,7 @@ internal class MatrixOccurrenceIndex(
         control: ExecutionControl,
         mentions: (Int) -> Boolean,
     ): IntArray {
-        val list = columns.slots(variable)
-        if (list == null || list.size == 0) return EMPTY_SLOTS
-        if (columns.degree(variable) == 0) {
-            if (!matrix.inTransaction) {
-                columns.takeDirty(variable)
-                list.truncateTo(0)
-            }
-            return EMPTY_SLOTS
-        }
+        if (columns.isUnread(variable, matrix)) return EMPTY_SLOTS
         val out = IntArrayList(columns.degree(variable))
         forEachLiveSlot(columns, variable, matrix, control, mentions) { slot ->
             out.add(slot)
@@ -258,14 +241,8 @@ internal class MatrixOccurrenceIndex(
         mentions: (Int) -> Boolean,
         action: (Int) -> Boolean,
     ): Boolean {
+        if (columns.isUnread(variable, matrix)) return true
         val list = columns.slots(variable) ?: return true
-        if (columns.degree(variable) == 0) {
-            if (!matrix.inTransaction) {
-                columns.takeDirty(variable)
-                list.truncateTo(0)
-            }
-            return true
-        }
         if (columns.takeDirty(variable)) {
             if (compact(list, matrix, mentions, keepTombstoned = matrix.inTransaction)) {
                 columns.markDirty(variable)
@@ -346,6 +323,16 @@ internal class ColumnOccurrences(
 
     fun takeDirty(v: Int): Boolean = dirty[v].also { if (it) dirty.clear(v) }
 
+    // Whether no live slot reads column v, whose dead entries are then dropped unless a rollback may restore them.
+    fun isUnread(v: Int, matrix: PresolveMatrix): Boolean {
+        if (degrees[v] != 0) return false
+        if (!matrix.inTransaction) {
+            dirty.clear(v)
+            slots[v]?.truncateTo(0)
+        }
+        return true
+    }
+
     fun resize(count: Int) {
         val kept = minOf(count, slots.size)
         slots = slots.copyOf(count)
@@ -361,10 +348,15 @@ internal class ColumnOccurrences(
         degrees[v] += delta
     }
 
-    fun markTombstoned(v: Int) {
+    private fun dropDegree(v: Int): Int {
         val next = degrees[v] - 1
         degrees[v] = next
         if (next == 2) droppedToTwo?.add(v)
+        return next
+    }
+
+    fun markTombstoned(v: Int) {
+        val next = dropDegree(v)
         val list = slots[v] ?: return
         if (list.size.toLong() >= next.toLong() * compactRatio) dirty.set(v)
     }
@@ -376,17 +368,13 @@ internal class ColumnOccurrences(
     }
 
     fun removeOnEdit(v: Int, slot: Int) {
-        val next = degrees[v] - 1
-        degrees[v] = next
-        if (next == 2) droppedToTwo?.add(v)
+        dropDegree(v)
         val list = slots[v] ?: return
         if (list.size <= eagerRemoveLimit) list.removeValueSwap(slot) else dirty.set(v)
     }
 
     fun removeEagerly(v: Int, slot: Int) {
-        val next = degrees[v] - 1
-        degrees[v] = next
-        if (next == 2) droppedToTwo?.add(v)
+        dropDegree(v)
         slots[v]?.removeValueSwap(slot)
     }
 }

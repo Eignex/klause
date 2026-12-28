@@ -185,13 +185,10 @@ internal object Probing {
                     val commit = lifter.commit(matrix, control, startVar, matrix.numBoolVars)
                     if (commit.changed) changed = true
                     val total = matrix.numBoolVars
-                    var resumeAt = stoppedNextVar ?: total
-                    if (lifter.firstInterruptedVar >= 0) {
-                        resumeAt = earlierInSweep(resumeAt, lifter.firstInterruptedVar, startVar, total)
-                    }
-                    if (commit.earliestUncommitted >= 0) {
-                        resumeAt = earlierInSweep(resumeAt, commit.earliestUncommitted, startVar, total)
-                    }
+                    val resumeAt = earliestResumeCandidate(
+                        stoppedNextVar ?: total, lifter.firstInterruptedVar, commit.earliestUncommitted,
+                        startVar, total,
+                    )
                     if (resumeAt < total) stoppedNextVar = resumeAt
                 }
             }
@@ -202,10 +199,8 @@ internal object Probing {
         ) {
             val realRes = probeIntervalOnMatrix(matrix, matrix.newCursor(), control, realResume)
             if (realRes.infeasible) {
-                resume.clear()
                 realResume.clear()
-                matrix.syncCursor(cursor)
-                return MatrixPassResult.REFUTED
+                return refuted(matrix, cursor, resume)
             }
             if (realRes.changed) changed = true
             if (realRes.interrupted) {
@@ -291,13 +286,8 @@ internal fun hasLiveUnfixedBool(matrix: PresolveMatrix): Boolean {
 }
 
 internal fun hasLiveUnfixedBinaryInt(matrix: PresolveMatrix): Boolean {
-    val cols = matrix.columns
     for (v in 0 until matrix.numIntVars) {
-        if (cols.isIntClosed(v) && cols.intLower(v) == 0L && cols.intUpper(v) == 1L &&
-            matrix.occurrences.intDegree(v) > 0
-        ) {
-            return true
-        }
+        if (matrix.columns.isIntBinary(v) && matrix.occurrences.intDegree(v) > 0) return true
     }
     return false
 }
@@ -940,9 +930,8 @@ private class MatrixIntervalProbe(
                     c1 != currentProbeCol && branchStamp[c1] == branchId -> c1
                     else -> return ENTRY_PURE_2CLAUSE
                 }
-                val fromNon2 = (branchLoTag[src] != ENTRY_UNTOUCHED && branchLoTag[src] != ENTRY_PURE_2CLAUSE) ||
-                    (branchHiTag[src] != ENTRY_UNTOUCHED && branchHiTag[src] != ENTRY_PURE_2CLAUSE)
-                return if (fromNon2) ENTRY_INDIRECT else ENTRY_PURE_2CLAUSE
+                val clauseOnly = isClauseOnly(branchLoTag[src]) && isClauseOnly(branchHiTag[src])
+                return if (clauseOnly) ENTRY_PURE_2CLAUSE else ENTRY_INDIRECT
             }
             0 -> {
                 val guard = rowGuard[idx]
@@ -990,10 +979,7 @@ private class MatrixIntervalProbe(
         if (col == currentProbeCol || branchStamp[col] != branchId) return false
         val l = branchLoTag[col]
         val h = branchHiTag[col]
-        val has2 = l == ENTRY_PURE_2CLAUSE || h == ENTRY_PURE_2CLAUSE
-        val hasNon2 = (l != ENTRY_UNTOUCHED && l != ENTRY_PURE_2CLAUSE) ||
-            (h != ENTRY_UNTOUCHED && h != ENTRY_PURE_2CLAUSE)
-        return has2 && !hasNon2
+        return isClauseOnly(l) && isClauseOnly(h) && (l == ENTRY_PURE_2CLAUSE || h == ENTRY_PURE_2CLAUSE)
     }
 
     private fun processLongHalf(h: Int) {
@@ -1473,7 +1459,7 @@ private class MatrixIntervalProbe(
     }
 
     private fun isBinaryTagUseful(tag: Int): Boolean = when {
-        tag == ENTRY_UNTOUCHED || tag == ENTRY_PURE_2CLAUSE -> false
+        isClauseOnly(tag) -> false
         tag == ENTRY_INDIRECT -> true
         entryKind[tag] == 0 -> !rowIsAmoClique[entryIdx[tag]]
         else -> true
@@ -1487,7 +1473,7 @@ private class MatrixIntervalProbe(
         isUpper: Boolean,
         branchBound: Long,
     ): Boolean {
-        if (tag == ENTRY_UNTOUCHED || tag == ENTRY_PURE_2CLAUSE) return false
+        if (isClauseOnly(tag)) return false
         if (tag == ENTRY_INDIRECT) return true
         val delta = if (isUpper) subExactOrNull(hi[yCol], branchBound) else subExactOrNull(branchBound, lo[yCol])
         if (delta == null || delta <= 0L) return false
@@ -1511,7 +1497,7 @@ private class MatrixIntervalProbe(
     }
 
     private fun isRealVBoundTagUseful(tag: Int, pCol: Int, yAllCol: Int, delta: Double): Boolean {
-        if (tag == ENTRY_UNTOUCHED || tag == ENTRY_PURE_2CLAUSE) return false
+        if (isClauseOnly(tag)) return false
         if (tag == ENTRY_INDIRECT) return true
         if (entryKind[tag] != 2) return true
         return isFloatDirectCutUseful(entryIdx[tag], pCol, yAllCol, delta)
@@ -1836,7 +1822,7 @@ private class FiniteProbeLifter private constructor(
             if (col >= numInts) {
                 !cols.isBoolPinned(col - numInts)
             } else {
-                cols.isIntClosed(col) && cols.intLower(col) == 0L && cols.intUpper(col) == 1L
+                cols.isIntBinary(col)
             }
 
         @Suppress("ReturnCount")
@@ -1850,9 +1836,7 @@ private class FiniteProbeLifter private constructor(
             val rCols = IntArray(row.size) { k ->
                 val c = termToDiscreteOrNeg(row.refs[k], numInts)
                 if (c < 0) return true
-                if (c < numInts && (!cols.isIntClosed(c) || cols.intLower(c) != 0L || cols.intUpper(c) != 1L)) {
-                    return true
-                }
+                if (c < numInts && !cols.isIntBinary(c)) return true
                 if (row.coeffs[k] != 1L && row.coeffs[k] != -1L) return true
                 c
             }

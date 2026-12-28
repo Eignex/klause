@@ -397,7 +397,7 @@ internal sealed class MatrixRow(
     fun foldUnconditional(columns: MatrixColumns, journal: MatrixUndoJournal? = null): RowFoldResult {
         if (size == 0) {
             return if (activator == LinearRow.ALWAYS) {
-                foldZeroVar(this, columns, journal)
+                foldZeroVar(this, columns)
             } else {
                 foldZeroVarActivated(this, activator, columns, journal)
             }
@@ -1220,16 +1220,8 @@ private fun exactSubDouble(bound: Double, shift: BigFraction?): Double? {
     return BigFraction.ofDouble(bound)?.let { exactBinary64OrNull(it - shift) }
 }
 
-private fun foldZeroVar(
-    row: MatrixRow,
-    columns: MatrixColumns,
-    journal: MatrixUndoJournal?,
-): RowFoldResult {
-    val ok = satisfies(row, atOne = false, columns)
-    if (!ok) {
-        journal?.recordMatrixInfeasible()
-        columns.markInfeasible()
-    }
+private fun foldZeroVar(row: MatrixRow, columns: MatrixColumns): RowFoldResult {
+    if (!satisfies(row, atOne = false, columns)) columns.markInfeasible()
     return RowFoldResult.Tombstone()
 }
 
@@ -1320,7 +1312,6 @@ private fun foldSingleBool(
     val holds1 = satisfies(row, atOne = true, columns)
     return when {
         !holds0 && !holds1 -> {
-            journal?.recordMatrixInfeasible()
             columns.markInfeasible()
             RowFoldResult.Tombstone()
         }
@@ -1467,7 +1458,6 @@ private fun foldDerivedInt(
     journal: MatrixUndoJournal?,
 ): RowFoldResult {
     fun infeasible(): RowFoldResult {
-        journal?.recordMatrixInfeasible()
         columns.markInfeasible()
         return RowFoldResult.Tombstone(changedInt = v)
     }
