@@ -330,6 +330,20 @@ internal class BasisTriangularMatrix private constructor(
     fun overrideOrNull(j: Int): BasisSlice? = overrides?.get(j)
     fun baseOffset(j: Int): Int = basePointers[j]
     fun baseCount(j: Int): Int = basePointers[j + 1] - basePointers[j]
+
+    // Reads the entries of column `j` as (indices, values, offset, count) from `override`, or from the base arrays
+    // where there is none, without allocating a slice.
+    inline fun <R> readColumn(
+        j: Int,
+        override: BasisSlice? = overrideOrNull(j),
+        read: (IntArray, DoubleArray, Int, Int) -> R,
+    ): R = read(
+        override?.indices ?: baseIndices,
+        override?.values ?: baseValues,
+        override?.offset ?: baseOffset(j),
+        override?.count ?: baseCount(j),
+    )
+
     fun columnCount(j: Int): Int = overrides?.get(j)?.count ?: baseCount(j)
 
     fun entry(j: Int, row: Int): Double {

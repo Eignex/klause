@@ -135,21 +135,14 @@ internal class BasisFactors private constructor(private val ownedSource: BasisSo
                 return result
             }
 
-            val proposal = proposedOrder?.let { copyOrderProposal(it, dimension) }
-            if (proposal != null) {
-                val proposed = attempt(proposal)
-                if (proposed is LuAttemptResult.Built) {
-                    return proposed.result(LuBuildReport(true, true, false, null, proposed.work))
-                }
-                val fallback = attempt(null)
-                return fallback.result(LuBuildReport(true, false, true, proposed.work, fallback.work))
-            }
-            if (proposedOrder != null) {
-                val fallback = attempt(null)
-                return fallback.result(LuBuildReport(true, false, true, EMPTY_LU_BUILD_WORK, fallback.work))
+            val proposed = proposedOrder?.let { copyOrderProposal(it, dimension) }?.let(::attempt)
+            if (proposed is LuAttemptResult.Built) {
+                return proposed.result(LuBuildReport(true, true, false, null, proposed.work))
             }
             val fresh = attempt(null)
-            return fresh.result(LuBuildReport(false, false, false, null, fresh.work))
+            val fallback = proposedOrder != null
+            val proposedWork = if (fallback) proposed?.work ?: EMPTY_LU_BUILD_WORK else null
+            return fresh.result(LuBuildReport(fallback, false, fallback, proposedWork, fresh.work))
         } finally {
             if (reuseScratch) {
                 incidence?.reset()
