@@ -210,6 +210,7 @@ internal class CoreGuidedSearch(
     internal var queryCount = 0L
         private set
     private var querySofts = IntArray(0)
+    private var hasLowerStratum = false
     private var completedStats = SolveStats.EMPTY
     private var completedWork = 0L
     private var completedPropagation = 0L
@@ -437,11 +438,11 @@ internal class CoreGuidedSearch(
                 queryNeedsRebind = false
                 queryCount = saturatedAdd(queryCount, 1L)
             }
-            // Disjoint cores are optional. Consume a root refutation, but install the pending counters
-            // before branching so search can also prove costs that overlap an extracted core.
-            val disjoint = queryRebindable && pendingCores.isNotEmpty()
+            // A disjoint witness can guide the next weight stratum. In the last stratum only a root
+            // conflict is worth collecting before branching with all the pending costs represented.
+            val rootOnly = queryRebindable && pendingCores.isNotEmpty() && !hasLowerStratum
             val result = try {
-                handle.runSlice(traversalToken.withLifetime(lifetime), millis, if (disjoint) 0L else remaining)
+                handle.runSlice(traversalToken.withLifetime(lifetime), millis, if (rootOnly) 0L else remaining)
             } catch (failure: SearchInitializationCancelled) {
                 handle.close()
                 recordPreparation(1L)
@@ -451,7 +452,7 @@ internal class CoreGuidedSearch(
                 return stopIfExhausted()
             }
             if (result == null) {
-                if (disjoint) {
+                if (rootOnly) {
                     scheduleRelaxation()
                     continue
                 }
@@ -935,6 +936,7 @@ internal class CoreGuidedSearch(
         val literals = IntArrayList()
         var live = 0
         val currentThreshold = threshold ?: BIG_ZERO
+        hasLowerStratum = false
         for (index in 0 until weightOrder.size) {
             val literal = weightOrder[index]
             val weight = weights[literal]
@@ -945,14 +947,16 @@ internal class CoreGuidedSearch(
             }
             weightOrder[live++] = literal
             thresholdVisits = saturatedAdd(thresholdVisits, 1L)
-            if (weight >= currentThreshold && !excludedInRound.contains(literal)) {
+            if (weight < currentThreshold) {
+                hasLowerStratum = true
+            } else if (!excludedInRound.contains(literal)) {
                 literals.add(literal)
                 recordPreparation(1L)
             }
             yield(Unit)
         }
         weightOrder.truncateTo(live)
-        if (literals.isEmpty() && pendingCores.isNotEmpty()) {
+        if (literals.isEmpty() && pendingCores.isNotEmpty() && (!hasLowerStratum || best != null)) {
             scheduleRelaxation()
             return@sequence
         }
