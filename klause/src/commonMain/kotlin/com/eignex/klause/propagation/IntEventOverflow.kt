@@ -58,11 +58,8 @@ internal class IntEventOverflow {
             var write = 0
             for (index in 0 until posting.size) {
                 work += 3L
-                val factor = posting.factor(index)
-                val next = if (factor < base) factor else remap.getOrNull(factor - base)?.let {
-                    if (it < 0) null else base + it
-                }
-                if (next != null) {
+                val next = remappedFactor(posting.factor(index), remap, base)
+                if (next >= 0) {
                     posting.keep(index, write++, next)
                     work += 2L
                 }

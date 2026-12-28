@@ -407,16 +407,8 @@ internal fun PropagationState.forgetLearnedClauses(
         var wi = 0
         for (r in 0 until watches.postingSize(lit)) {
             work++
-            val fid = watches.factorAt(lit, r)
-            val blocker = watches.blockerAt(lit, r)
-            if (fid < refBase) {
-                watches.overwrite(lit, wi++, fid, blocker)
-            } else {
-                val newLearnedIdx = remap[fid - refBase]
-                if (newLearnedIdx >= 0) {
-                    watches.overwrite(lit, wi++, refBase + newLearnedIdx, blocker)
-                }
-            }
+            val fid = remappedFactor(watches.factorAt(lit, r), remap, refBase)
+            if (fid >= 0) watches.overwrite(lit, wi++, fid, watches.blockerAt(lit, r))
         }
         watches.truncateAndTrim(lit, wi)
     }
@@ -431,17 +423,10 @@ internal fun PropagationState.forgetLearnedClauses(
         var wi = 0
         for (r in 0 until list.size) {
             work++
-            val fid = list[r]
-            val blocker = blockers[r]
-            if (fid < refBase) {
-                blockers[wi] = blocker
+            val fid = remappedFactor(list[r], remap, refBase)
+            if (fid >= 0) {
+                blockers[wi] = blockers[r]
                 list[wi++] = fid
-            } else {
-                val newLearnedIdx = remap[fid - refBase]
-                if (newLearnedIdx >= 0) {
-                    blockers[wi] = blocker
-                    list[wi++] = refBase + newLearnedIdx
-                }
             }
         }
         list.truncateTo(wi)
@@ -488,8 +473,8 @@ internal fun PropagationState.forgetLearnedClauses(
     for (i in 0 until undo.size) {
         if (undo.tagAt(i) == 1) {
             work++
-            undo.minReason[i] = remappedReason(undo.minReason[i], remap, refBase)
-            undo.maxReason[i] = remappedReason(undo.maxReason[i], remap, refBase)
+            undo.minReason[i] = remappedFactor(undo.minReason[i], remap, refBase)
+            undo.maxReason[i] = remappedFactor(undo.maxReason[i], remap, refBase)
         }
     }
     for (column in listOf(learned.units, learned.pendingAttach, learned.capCandidates)) {
@@ -529,11 +514,7 @@ internal fun PropagationState.noteLearnedBoolReason(factor: Int, delta: Int) {
 internal fun PropagationState.remapReasons(reasons: IntArray, remap: IntArray, refBase: Int) {
     for (i in reasons.indices) {
         work++
-        val fid = reasons[i]
-        if (fid >= refBase) {
-            val idx = fid - refBase
-            reasons[i] = if (idx < remap.size && remap[idx] >= 0) refBase + remap[idx] else -1
-        }
+        reasons[i] = remappedFactor(reasons[i], remap, refBase)
     }
 }
 
@@ -623,5 +604,9 @@ internal fun PropagationState.forEachLearnedReference(count: Int, visit: () -> U
     }
 }
 
-private fun remappedReason(fid: Int, remap: IntArray, base: Int): Int =
-    if (fid < base) fid else remap.getOrNull(fid - base)?.takeIf { it >= 0 }?.let { base + it } ?: -1
+// The factor id after a learned-store compaction, or -1 when the compaction dropped the row.
+internal fun remappedFactor(fid: Int, remap: IntArray, base: Int): Int {
+    if (fid < base) return fid
+    val index = remap.getOrElse(fid - base) { -1 }
+    return if (index >= 0) base + index else -1
+}
