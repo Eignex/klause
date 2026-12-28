@@ -29,6 +29,19 @@ internal class IndexedVector(val size: Int, internal val retainForUpdate: Boolea
 
     fun dot(matrix: SparseMatrix, column: Int): Double = matrix.dotColumn(column, values)
 
+    fun dotWithMagnitude(
+        matrix: SparseMatrix,
+        column: Int,
+        slot: Int,
+        product: DoubleArray,
+        magnitude: DoubleArray,
+    ) {
+        matrix.dotColumnWithMagnitude(column, values) { dot, mag ->
+            product[slot] = dot
+            magnitude[slot] = mag
+        }
+    }
+
     fun nrm2(): Double {
         if (count >= DENSE_NORM_DENSITY * size) return SparseSlices.nrm2(values)
         return euclideanNorm(count) { values[indices[it]] }

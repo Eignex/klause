@@ -567,12 +567,11 @@ internal class KotlinBasisSolver private constructor(
         val magnitude = qualityMagnitude
         product.fill(0.0)
         magnitude.fill(0.0)
-        val finite = if (transpose) {
+        if (transpose) {
             accumulateTransposeQuality(solution, product, magnitude)
-        } else {
-            accumulatePrimalQuality(solution, product, magnitude)
+        } else if (!accumulatePrimalQuality(solution, product, magnitude)) {
+            return BasisSolveQuality(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
         }
-        if (!finite) return BasisSolveQuality(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
         var residual = 0.0
         var relative = 0.0
         for (i in 0 until n) {
@@ -594,8 +593,8 @@ internal class KotlinBasisSolver private constructor(
         solution: IndexedVector,
         product: DoubleArray,
         magnitude: DoubleArray,
-    ): Boolean {
-        if (solution.count == 0) return true
+    ) {
+        if (solution.count == 0) return
         for (j in 0 until n) {
             val unitRow = unitRows[j]
             if (unitRow >= 0) {
@@ -603,19 +602,9 @@ internal class KotlinBasisSolver private constructor(
                 product[j] = value
                 magnitude[j] = abs(value)
             } else {
-                val col = columns[j]
-                var sum = 0.0
-                var absSum = 0.0
-                for (k in sourcePointers[col] until sourcePointers[col + 1]) {
-                    val term = sourceValues[k] * solution[sourceRows[k]]
-                    sum += term
-                    absSum += abs(term)
-                }
-                product[j] = sum
-                magnitude[j] = absSum
+                solution.dotWithMagnitude(source, columns[j], j, product, magnitude)
             }
         }
-        return true
     }
 
     private fun accumulatePrimalQuality(
@@ -631,14 +620,7 @@ internal class KotlinBasisSolver private constructor(
                     product[unitRow] += xj
                     magnitude[unitRow] += abs(xj)
                 } else {
-                    val col = columns[j]
-                    val absX = abs(xj)
-                    for (k in sourcePointers[col] until sourcePointers[col + 1]) {
-                        val row = sourceRows[k]
-                        val value = sourceValues[k]
-                        product[row] += xj * value
-                        magnitude[row] += absX * abs(value)
-                    }
+                    source.axpyColumnWithMagnitude(xj, columns[j], product, magnitude)
                 }
             }
         }
