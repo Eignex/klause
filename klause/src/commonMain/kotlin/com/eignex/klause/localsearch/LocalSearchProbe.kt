@@ -6,6 +6,7 @@ import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.pollStop
@@ -45,8 +46,19 @@ internal class LocalSearchProbe(
 
     // Definition outputs are saved even when the inverse definition cannot write a value.
     private val slots = IntArrayList()
-    private val slotSet = IntHashSet()
+    internal var slotMarks: GenerationMarks? = null
+        private set
     private var savedValues: LongArray = emptyLongArray()
+
+    private fun resetSlotMarks(): GenerationMarks {
+        val marks = slotMarks
+        if (marks != null) {
+            marks.clear()
+            return marks
+        }
+        val totalSlots = problem.numBoolVars + problem.numIntVars + problem.numRealVars
+        return GenerationMarks(totalSlots).also { slotMarks = it }
+    }
 
     private val cumulativeFactors: IntArray by lazy(LazyThreadSafetyMode.NONE) {
         problem.factors.indices.filter { problem.factors[it] is Cumulative }.toIntArray()
@@ -158,9 +170,9 @@ internal class LocalSearchProbe(
             realDelta = addLinearObjectivePart(key, operand, obj)
             return objectiveDeltaSum.toDouble() + realDelta
         }
-        slotSet.clear()
+        val marks = resetSlotMarks()
         for (part in move.parts) {
-            if (!slotSet.add(state.slotOf(part))) return evaluate(move, obj).objectiveDelta
+            if (!marks.add(state.slotOf(part))) return evaluate(move, obj).objectiveDelta
             realDelta += addLinearObjectivePart(MoveSink.keyOf(part), MoveSink.operandOf(part), obj)
         }
         return objectiveDeltaSum.toDouble() + realDelta
@@ -190,9 +202,9 @@ internal class LocalSearchProbe(
 
     private fun saveProbeCoordinates(move: Move): IntArrayList? {
         slots.clear()
-        slotSet.clear()
+        val marks = resetSlotMarks()
         fun saveSlot(slot: Int) {
-            if (slotSet.add(slot)) slots.add(slot)
+            if (marks.add(slot)) slots.add(slot)
         }
         if (move is Move.Compound) {
             for (part in move.parts) saveSlot(state.slotOf(part))
@@ -425,7 +437,7 @@ internal class LocalSearchProbe(
         targets[cell] = value
         if (assignment.intValue(cell) == value) return true
         if (value !in state.rootDomains[cell] || !eligibility.allowsInt(cell) ||
-            problem.numBoolVars + cell in slotSet
+            problem.numBoolVars + cell in checkNotNull(slotMarks)
         ) return false
         return true
     }
