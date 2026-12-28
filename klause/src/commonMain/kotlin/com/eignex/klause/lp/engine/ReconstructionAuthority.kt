@@ -250,8 +250,12 @@ internal class ReconstructionMeter(
     }
 
     fun fraction(value: BigFraction): BigFraction {
-        val numerator = value.numeratorBitLength()
-        val denominator = value.denominatorBitLength()
+        if (value.isZero) chargeFraction(0, 1)
+        else chargeFraction(value.numeratorBitLength(), value.denominatorBitLength())
+        return value
+    }
+
+    private fun chargeFraction(numerator: Int, denominator: Int) {
         val bits = maxOf(numerator, denominator)
         val bytes = integerBytes(numerator) + integerBytes(denominator)
         // Each integer costs one width check and one storage charge. Keep their order at any stop boundary.
@@ -265,7 +269,6 @@ internal class ReconstructionMeter(
             integerBits(numerator)
             integerBits(denominator)
         }
-        return value
     }
 
     fun admitFixedBits(bits: Int) {
