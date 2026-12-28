@@ -108,6 +108,9 @@ internal class FlatZincValues private constructor(
 
     fun floatValue(b: FloatCoordinate): Double =
         realValue(b.varId)
+
+    fun members(layout: SetVarLayout): List<Int> =
+        layout.elements.filterIndexed { i, _ -> boolValue(layout.indicatorBoolIds[i]) }
 }
 
 // Algebraic coordinates narrowed on first display, all under one private allowance for the solution.
@@ -243,19 +246,8 @@ private fun renderScalar(program: FlatZincProgram, sample: FlatZincValues, name:
 }
 
 // Reconstruct MiniZinc set output `{a, b, c}` from indicator bools.
-private fun renderSet(sample: FlatZincValues, layout: SetVarLayout): String {
-    val sb = StringBuilder("{")
-    var first = true
-    for (i in layout.elements.indices) {
-        if (sample.boolValue(layout.indicatorBoolIds[i])) {
-            if (!first) sb.append(", ")
-            sb.append(layout.elements[i])
-            first = false
-        }
-    }
-    sb.append("}")
-    return sb.toString()
-}
+private fun renderSet(sample: FlatZincValues, layout: SetVarLayout): String =
+    sample.members(layout).joinToString(", ", "{", "}")
 
 private fun renderArray(program: FlatZincProgram, sample: FlatZincValues, name: String): String {
     val arr = program.arraysByName[name]
@@ -270,12 +262,7 @@ private fun renderArray(program: FlatZincProgram, sample: FlatZincValues, name: 
 
         is FlatZincArray.IntSetParam -> arr.values.joinTo(sb, ", ") { it.render() }
 
-        is FlatZincArray.SetVars -> {
-            for ((i, layout) in arr.layouts.withIndex()) {
-                if (i > 0) sb.append(", ")
-                sb.append(renderSet(sample, layout))
-            }
-        }
+        is FlatZincArray.SetVars -> arr.layouts.joinTo(sb, ", ") { renderSet(sample, it) }
 
         is FlatZincArray.Vars -> {
             for (i in arr.varIds.indices) {
