@@ -130,30 +130,42 @@ class DomainCandidatesTest {
     }
 
     @Test
-    fun `wide domain gcc value precede and lex less repairs should stay bounded`() {
-        val gccFactor = GlobalCardinality(
+    fun `wide domain global cardinality repair should stay bounded`() {
+        val factor = GlobalCardinality(
             intArrayOf(0, 1),
             longArrayOf(0L),
             countLow = intArrayOf(0),
             countHigh = intArrayOf(1),
         )
-        val gccProblem = Problem(0, 2, arrayOf(wide, wide), arrayOf(gccFactor))
-        val gccState = LocalSearchState(LocalSearchModel.open(gccProblem), Random(0))
-        gccState.assignAndRecompute(0L, 0L)
-        gccState.factors[0].proposeRepairMoves(gccState, 0, gccState.moveSink)
-        assertTrue(gccState.moveSink.list.any { it is Move.IntSet && it.newValue != 0L })
+        val problem = Problem(0, 2, arrayOf(wide, wide), arrayOf(factor))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        state.assignAndRecompute(0L, 0L)
 
-        val vpProblem = Problem(0, 2, arrayOf(wide, wide), arrayOf(ValuePrecede(1L, 2L, intArrayOf(0, 1))))
-        val vpState = LocalSearchState(LocalSearchModel.open(vpProblem), Random(0))
-        vpState.assignAndRecompute(0L, 0L)
-        vpState.factors[0].proposeStructuredMoves(vpState, 0, vpState.moveSink)
-        assertTrue(vpState.moveSink.list.isNotEmpty())
+        state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
 
-        val lexProblem = Problem(0, 4, Array(4) { wide }, arrayOf(LexLess(intArrayOf(0, 1), intArrayOf(2, 3), true)))
-        val lexState = LocalSearchState(LocalSearchModel.open(lexProblem), Random(0))
-        lexState.assignAndRecompute(0L, 5L, 1L, 5L)
-        lexState.factors[0].proposeStructuredMoves(lexState, 0, lexState.moveSink)
-        assertTrue(lexState.moveSink.list.isNotEmpty())
+        assertTrue(state.moveSink.list.any { it is Move.IntSet && it.newValue != 0L })
+    }
+
+    @Test
+    fun `wide domain value precede structured moves should stay bounded`() {
+        val problem = Problem(0, 2, arrayOf(wide, wide), arrayOf(ValuePrecede(1L, 2L, intArrayOf(0, 1))))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        state.assignAndRecompute(0L, 0L)
+
+        state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
+
+        assertTrue(state.moveSink.list.isNotEmpty())
+    }
+
+    @Test
+    fun `wide domain lex less structured moves should stay bounded`() {
+        val problem = Problem(0, 4, Array(4) { wide }, arrayOf(LexLess(intArrayOf(0, 1), intArrayOf(2, 3), true)))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        state.assignAndRecompute(0L, 5L, 1L, 5L)
+
+        state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
+
+        assertTrue(state.moveSink.list.isNotEmpty())
     }
 
     @Test
