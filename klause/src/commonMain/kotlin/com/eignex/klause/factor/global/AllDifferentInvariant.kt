@@ -27,6 +27,8 @@ internal class AllDifferentInvariant(
     private val occurrencesByVar: IntIntMap,
     private val presentInvFn: (LocalSearchState, Int) -> Boolean,
 ) : Invariant {
+    // The swap limit makes the first occurrence order significant.
+    private val swapHolders = if (occurrencesByVar.size == vars.size) vars else vars.distinct().toIntArray()
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
         val counts = MutableLongIntMap()
@@ -263,7 +265,7 @@ internal class AllDifferentInvariant(
             return
         }
         var swapsAdded = 0
-        for (holder in vars.distinct()) {
+        for (holder in swapHolders) {
             if (swapsAdded >= ALL_DIFFERENT_MAX_REPAIR_SWAPS) break
             val wLong = state.assignment.intValue(holder)
             if (wLong == value || wLong !in d || s.counts.getOrDefault(wLong, 0) != 1) continue
