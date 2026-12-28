@@ -87,7 +87,7 @@ private fun solveNonlinearIntegerBlocks(
         layout,
         polynomial,
         engine,
-        params.nodeBudget ?: polynomial.strategy.backtrack.nodeBudget ?: polynomial.strategy.localSearch.nodeBudget,
+        params.nodeBudget ?: polynomial.strategy.nodeBudget,
         if (engine.usesBacktrack()) {
             minOf(params.maximumCandidates, polynomial.activeBacktrackCap(engine))
         } else {

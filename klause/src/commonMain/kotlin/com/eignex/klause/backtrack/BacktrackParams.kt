@@ -373,6 +373,9 @@ data class BacktrackParams(
         }
     }
 
+    // The decisions a run may take when it charges one instruction per decision.
+    internal val decisionLimit: Long get() = minOf(maxDecisions, maxInstructions ?: Long.MAX_VALUE)
+
     override fun withAssumptions(assumptions: Assumptions): BacktrackParams =
         if (assumptions.isEmpty && assumptions.deductions.isEmpty) this
         else copy(assumptions = merge(this.assumptions, assumptions))

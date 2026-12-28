@@ -69,6 +69,9 @@ data class LocalSearchParams(
     /** Record active preparation, seeding, selection and application time. */
     val reportPhaseTimes: Boolean = false,
 ) : SolverParams {
+    // The moves a walk may take when it charges one instruction per move.
+    internal val moveLimit: Long get() = minOf(maxFlips, maxInstructions ?: Long.MAX_VALUE)
+
     override fun withAssumptions(assumptions: Assumptions): LocalSearchParams =
         if (assumptions.isEmpty && assumptions.deductions.isEmpty) this
         else copy(assumptions = merge(this.assumptions, assumptions))

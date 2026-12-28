@@ -130,7 +130,7 @@ private fun solvePolynomialBlocks(
         layout,
         params,
         engine,
-        params.strategy.backtrack.nodeBudget ?: params.strategy.localSearch.nodeBudget,
+        params.strategy.nodeBudget,
         params.activeBacktrackCap(engine),
         params.activeLocalSearchCap(engine),
         preparationStats = { request.preparationStats(it) },
@@ -550,18 +550,10 @@ internal fun FiniteEngine.usesLocalSearch(): Boolean =
     this == FiniteEngine.LOCAL_SEARCH || this == FiniteEngine.ALNS || this == FiniteEngine.MIXED
 
 internal fun PolynomialTheoryParams.activeBacktrackCap(engine: FiniteEngine): Long =
-    if (engine.usesBacktrack()) {
-        minOf(strategy.backtrack.maxDecisions, strategy.backtrack.maxInstructions ?: Long.MAX_VALUE)
-    } else {
-        Long.MAX_VALUE
-    }
+    if (engine.usesBacktrack()) strategy.backtrack.decisionLimit else Long.MAX_VALUE
 
 internal fun PolynomialTheoryParams.activeLocalSearchCap(engine: FiniteEngine): Long =
-    if (engine.usesLocalSearch()) {
-        minOf(strategy.localSearch.maxFlips, strategy.localSearch.maxInstructions ?: Long.MAX_VALUE)
-    } else {
-        Long.MAX_VALUE
-    }
+    if (engine.usesLocalSearch()) strategy.localSearch.moveLimit else Long.MAX_VALUE
 
 internal fun engineCancellation(
     params: PolynomialTheoryParams,

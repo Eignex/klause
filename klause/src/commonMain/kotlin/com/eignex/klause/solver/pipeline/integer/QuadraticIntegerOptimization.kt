@@ -2,7 +2,6 @@ package com.eignex.klause.solver.pipeline.integer
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.ceilInteger
 import com.eignex.klause.arithmetic.polynomial.exactInteger
 import com.eignex.klause.backtrack.searchWork
@@ -112,8 +111,7 @@ internal fun OpenTheoryPipeline.minimize(
                     worker.onAccepted = { point -> publication.accepted(point) }
                 }.execute()
             } else {
-                val budget = params.nodeBudget ?: controls.strategy.backtrack.nodeBudget
-                    ?: controls.strategy.localSearch.nodeBudget
+                val budget = params.nodeBudget ?: controls.strategy.nodeBudget
                 val prepared = request.preparedPlan
                 val affine = prepared.objective
                 val operation = if (affine != null && affine.toQuadraticObjectiveSpec() == objective &&
@@ -163,11 +161,8 @@ internal class QuadraticIntegerOptimization(
     private val tuning: EngineTuning = EngineTuning.DEFAULT,
 ) : AutoCloseable {
     private val controls = params.polynomial
-    private val budget = params.nodeBudget ?: controls.strategy.backtrack.nodeBudget
-        ?: controls.strategy.localSearch.nodeBudget
-    private val preparation = PolynomialArithmetic(
-        native.polynomial, PolynomialLimits(controls.maximumDenseCoefficients, controls.maximumMatrixCells),
-    )
+    private val budget = params.nodeBudget ?: controls.strategy.nodeBudget
+    private val preparation = PolynomialArithmetic(native.polynomial, controls.polynomialLimits)
     private lateinit var relaxation: QuadraticSourceRelaxation
     private val algebraic: AlgebraicArithmetic get() = relaxation.algebraic
     private lateinit var root: PolynomialCondition
@@ -351,8 +346,7 @@ internal class QuadraticIntegerOptimization(
         }
         val candidates = if (global) params.maximumCandidates
         else minOf(params.maximumCandidates, neighborhoodDecisions)
-        val maxDecisions = minOf(candidates, controls.strategy.backtrack.maxDecisions,
-            controls.strategy.backtrack.maxInstructions ?: Long.MAX_VALUE)
+        val maxDecisions = minOf(candidates, controls.strategy.backtrack.decisionLimit)
         val branching = BooleanBranching { context ->
             relevantBooleans.firstOrNull { it !in condition.bools && context.boolValue(it) == null }?.let { id ->
                 listOf(SearchDecision.Bool((id shl 1) or 1), SearchDecision.Bool(id shl 1))
@@ -556,7 +550,7 @@ internal class QuadraticIntegerOptimization(
         val intCount = source.integerCoordinates.size
         val total = source.boolCount + intCount + source.realCoordinates.size
         return QuadraticNeighborhoodCursor(total, adaptive, worker.randomSeed ?: 1L,
-            QuadraticNeighborhoodAllowance(maximum, minOf(worker.maxFlips, worker.maxInstructions ?: Long.MAX_VALUE),
+            QuadraticNeighborhoodAllowance(maximum, worker.moveLimit,
                 budget?.allowance), stop, { native.work }, propose = { released, radius, random ->
                 readIncumbent()?.let { ledger.accept(it, heuristic = true) }
                 val lower = mutableMapOf<Int, BigFraction>()

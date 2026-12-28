@@ -133,7 +133,7 @@ internal class PolynomialStrategyAdapters(
         val seed = if (complete) params.backtrack.randomSeed else params.localSearch.randomSeed
         val budget = when (engine) {
             FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS -> params.localSearch.nodeBudget
-            else -> params.backtrack.nodeBudget ?: params.localSearch.nodeBudget
+            else -> params.nodeBudget
         }
         return PortfolioInvocation(plan, factories,
             PortfolioInvocationControls(parallelism = parallelism,

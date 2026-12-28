@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline.integer
 
-import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResource
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
@@ -65,9 +64,8 @@ internal fun executeFiniteNonlinearInteger(
         backtrack.cancellation() -> TerminationReason.Cancelled
         else -> scope.reason()
     }
-    val budget = params.nodeBudget ?: backtrack.nodeBudget ?: polynomial.strategy.localSearch.nodeBudget
-    val candidateLimit = minOf(params.maximumCandidates, backtrack.maxDecisions,
-        backtrack.maxInstructions ?: Long.MAX_VALUE)
+    val budget = params.nodeBudget ?: polynomial.strategy.nodeBudget
+    val candidateLimit = minOf(params.maximumCandidates, backtrack.decisionLimit)
     if (stop() || candidateLimit == 0L || budget?.exhausted() == true) return unknown(stopReason())
     val traversalStop = stop or ExecutionControl { budget?.exhausted() == true }
 
@@ -105,8 +103,9 @@ internal fun executeFiniteNonlinearInteger(
         cp.problem, LpSolveContext.Production.copy(tuning = tuning.lp.engine), tuning = tuning.backtrack,
         lpTuning = tuning.lp,
     )
-    val solved = solveDeepening(minOf(backtrack.maxDecisions, backtrack.maxInstructions ?: Long.MAX_VALUE),
-        stopped = { traversalStop() }, deepen = work::deepen) { decisions ->
+    val solved = solveDeepening(
+        backtrack.decisionLimit, stopped = { traversalStop() }, deepen = work::deepen,
+    ) { decisions ->
         solver.solve(controls.copy(maxDecisions = decisions))
     }
     val verdict = when {
@@ -182,9 +181,8 @@ private class FiniteNonlinearIntegerComponent(
     private val shared = projection.attributions.flatMap { it.integerEmbeddings.entries }
         .filter { cp.cpId(it.key.index) >= 0 }
         .associate { (id, column) -> cp.cpId(id.index) to column.index }
-    private val arithmetic = QfNraParams(stop, polynomialLimits = PolynomialLimits(
-        params.polynomial.maximumDenseCoefficients, params.polynomial.maximumMatrixCells,
-    ), bnbTuning = tuning.bnb, lpEngineTuning = tuning.lpEngine)
+    private val arithmetic = QfNraParams(stop, polynomialLimits = params.polynomial.polynomialLimits,
+        bnbTuning = tuning.bnb, lpEngineTuning = tuning.lpEngine)
     private val sharedState = NonlinearIntegerSharedState()
     private val invocation = PolynomialTheoryService(source.formula, source.boolCount, source.numericCount)
         .invocation(
