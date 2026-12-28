@@ -2,6 +2,7 @@ package com.eignex.klause.bnb
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackTuning
+import com.eignex.klause.backtrack.stopReason
 import com.eignex.klause.engine.GapBoundedSearch
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
@@ -202,7 +203,7 @@ internal class FiniteBnbSearch(
     override fun budgetTerminal(engine: BnbEngine): BnbTerminal.Stopped = stopped(TerminationReason.BudgetExhausted)
 
     override fun stoppedReason(terminal: BnbTerminal.Stopped, stop: ExecutionControl): TerminationReason =
-        if (terminal.reason == TerminationReason.Cancelled) stopReason(stop) else terminal.reason
+        if (terminal.reason == TerminationReason.Cancelled) nodeBudget.stopReason(stop) else terminal.reason
 
     private fun externalBound(): Double = if (objective == null) {
         Double.POSITIVE_INFINITY
