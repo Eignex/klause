@@ -1,0 +1,80 @@
+package com.eignex.klause.backtrack.selector
+
+import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.search.VarRef
+import kotlin.random.Random
+
+// Visits the variables that still need a decision, bools before ints. Null arrays stand for every variable in id
+// order; given arrays restrict the scan to their variables, in their order.
+internal inline fun PropagationSession.forEachOpenVariable(
+    boolVars: IntArray? = null,
+    intVars: IntArray? = null,
+    onBool: (Int) -> Unit,
+    onInt: (Int) -> Unit,
+) {
+    for (i in 0 until (boolVars?.size ?: numBoolVars)) {
+        val v = if (boolVars == null) i else boolVars[i]
+        if (needsBoolDecision(v)) onBool(v)
+    }
+    for (i in 0 until (intVars?.size ?: problem.numIntVars)) {
+        val v = if (intVars == null) i else intVars[i]
+        if (needsIntDecision(v)) onInt(v)
+    }
+}
+
+internal fun PropagationSession.firstOpenVariable(boolVars: IntArray? = null, intVars: IntArray? = null): VarRef? {
+    forEachOpenVariable(
+        boolVars,
+        intVars,
+        onBool = { return VarRef.Bool(it) },
+        onInt = { return VarRef.IntVar(it) },
+    )
+    return null
+}
+
+internal fun PropagationSession.randomOpenVariable(
+    rng: Random,
+    boolVars: IntArray? = null,
+    intVars: IntArray? = null,
+): VarRef? {
+    val candidates = ArrayList<VarRef>()
+    forEachOpenVariable(
+        boolVars,
+        intVars,
+        onBool = { candidates.add(VarRef.Bool(it)) },
+        onInt = { candidates.add(VarRef.IntVar(it)) },
+    )
+    return if (candidates.isEmpty()) null else candidates[rng.nextInt(candidates.size)]
+}
+
+// The open variable with the highest score above `floor`, or null when none exceeds it. Ties keep the earliest
+// visited. A caller that wants the lowest score inverts its bits, which negation would overflow at the minimum.
+internal inline fun PropagationSession.highestOpenVariable(
+    boolVars: IntArray? = null,
+    intVars: IntArray? = null,
+    floor: Long = Long.MIN_VALUE,
+    boolScore: (Int) -> Long,
+    intScore: (Int) -> Long,
+): VarRef? {
+    var best: VarRef? = null
+    var bestScore = floor
+    forEachOpenVariable(
+        boolVars,
+        intVars,
+        onBool = { v ->
+            val score = boolScore(v)
+            if (score > bestScore) {
+                best = VarRef.Bool(v)
+                bestScore = score
+            }
+        },
+        onInt = { v ->
+            val score = intScore(v)
+            if (score > bestScore) {
+                best = VarRef.IntVar(v)
+                bestScore = score
+            }
+        },
+    )
+    return best
+}

@@ -9,5 +9,5 @@ object LargestUpperBound : VariableSelector {
     override fun fresh() = this
 
     override fun pick(session: PropagationSession, rng: Random): VarRef? =
-        pickByDomainMetric(session, maximize = true, boolScore = 1L) { it.max }
+        session.highestOpenVariable(boolScore = { 1L }) { session.intDomain(it).max }
 }

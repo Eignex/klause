@@ -8,14 +8,5 @@ import kotlin.random.Random
 object InputOrder : VariableSelector {
     override fun fresh() = this
 
-    override fun pick(session: PropagationSession, rng: Random): VarRef? {
-        val problem = session.problem
-        for (v in 0 until session.numBoolVars) {
-            if (session.needsBoolDecision(v)) return VarRef.Bool(v)
-        }
-        for (v in 0 until problem.numIntVars) {
-            if (session.needsIntDecision(v)) return VarRef.IntVar(v)
-        }
-        return null
-    }
+    override fun pick(session: PropagationSession, rng: Random): VarRef? = session.firstOpenVariable()
 }
