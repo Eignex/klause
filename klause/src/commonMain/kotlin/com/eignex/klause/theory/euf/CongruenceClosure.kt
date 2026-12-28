@@ -31,6 +31,7 @@ internal class CongruenceClosure {
     private val proofEdgeQ = IntArrayList()
 
     private val lcaMarks = GenerationMarks(16)
+    private var lcaInUse = false
 
     private val pendingA = IntArrayList()
     private val pendingB = IntArrayList()
@@ -358,18 +359,38 @@ internal class CongruenceClosure {
     }
 
     private fun lowestCommonAncestor(x: Int, y: Int, charge: (Long) -> Unit): Int {
-        lcaMarks.ensureCapacity(nodeCount)
-        lcaMarks.clear()
+        // A work meter callback can re-enter explainEquality during the walk; keep the shared marks exclusive.
+        if (lcaInUse) {
+            val marks = IntHashSet()
+            return findLowestCommonAncestor(x, y, charge, { marks.add(it) }, { it in marks })
+        }
+        lcaInUse = true
+        try {
+            lcaMarks.ensureCapacity(nodeCount)
+            lcaMarks.clear()
+            return findLowestCommonAncestor(x, y, charge, { lcaMarks.add(it) }, { it in lcaMarks })
+        } finally {
+            lcaInUse = false
+        }
+    }
+
+    private inline fun findLowestCommonAncestor(
+        x: Int,
+        y: Int,
+        charge: (Long) -> Unit,
+        mark: (Int) -> Unit,
+        isMarked: (Int) -> Boolean,
+    ): Int {
         var cursor = x
         while (cursor >= 0) {
             charge(1L)
-            lcaMarks.add(cursor)
+            mark(cursor)
             cursor = proofParent[cursor]
         }
         cursor = y
         while (cursor >= 0) {
             charge(1L)
-            if (cursor in lcaMarks) return cursor
+            if (isMarked(cursor)) return cursor
             cursor = proofParent[cursor]
         }
         error("nodes $x and $y are in the same equivalence class without a common proof-forest root")

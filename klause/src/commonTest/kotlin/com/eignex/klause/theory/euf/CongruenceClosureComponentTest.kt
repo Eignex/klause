@@ -404,4 +404,49 @@ class CongruenceClosureComponentTest {
         assertIs<ComponentResult.Conflict>(session.propagate())
         assertIs<ComponentResult.Conflict>(session.propagate())
     }
+
+    @Test
+    fun `nested equality explanation from work meter should preserve outer explanation`() {
+        val cc = CongruenceClosureComponent()
+        val a = cc.addConstant()
+        val b = cc.addConstant()
+        val x = cc.addConstant()
+        val y = cc.addConstant()
+        val u = cc.addConstant()
+        val v = cc.addConstant()
+
+        assertTrue(cc.addEqualityLiteral(Lit.make(0, true), a, b))
+        assertTrue(cc.addEqualityLiteral(Lit.make(1, true), x, y))
+        assertTrue(cc.addEqualityLiteral(Lit.make(2, true), u, v))
+
+        var armed = false
+        var explainCharges = 0
+        var firstNested: IntArray? = null
+        var secondNested: IntArray? = null
+        val control = ExecutionControl(
+            cancellationPredicate = { false },
+            accounting = WorkMeter {
+                if (!armed) return@WorkMeter
+                explainCharges++
+                when (explainCharges) {
+                    3 -> firstNested = cc.explainEquality(x, y)
+                    6 -> secondNested = cc.explainEquality(u, v)
+                }
+            },
+        )
+        val session = SearchSession(listOf(cc), atoms = SearchAtomRegistry(3))
+        session.attachExecutionControls(SearchExecutionControlAdapter(control))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
+
+        armed = true
+        val outer = assertNotNull(cc.explainEquality(a, b))
+        armed = false
+
+        assertEquals(listOf(Lit.make(2, false)), assertNotNull(secondNested).toList())
+        assertEquals(listOf(Lit.make(1, false)), assertNotNull(firstNested).toList())
+        assertEquals(listOf(Lit.make(0, false)), outer.toList())
+    }
 }
