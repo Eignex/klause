@@ -22,6 +22,7 @@ import com.eignex.klause.realProblem
 import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solution.rationalSample
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
@@ -36,9 +37,7 @@ import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.source.sourceRoute
-import com.eignex.klause.theory.qflra.ExactLiraAssignment
 import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
-import com.eignex.klause.theory.qflra.ExactLraAssignment
 import com.eignex.klause.theory.qfnra.ExactNraAssignment
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
@@ -559,7 +558,7 @@ class OpenTheorySolverTest {
     @Test
     fun `linear real witnesses should keep their rational compatibility surface`() {
         val third = BigFraction.ofLong(3).reciprocal()
-        val assignment = OpenTheoryAssignment.ExactLra(ExactLraAssignment(BooleanArray(0), listOf(third)))
+        val assignment = OpenTheoryAssignment.Sampled(rationalSample(BooleanArray(0), emptyList(), listOf(third)))
 
         assertEquals("1/3", assignment.realValue(0))
         assertNull(assignment.algebraicRealValue(0))
@@ -567,7 +566,7 @@ class OpenTheorySolverTest {
 
     @Test
     fun `recovered witness coordinates should resist external mutation`() {
-        val base = OpenTheoryAssignment.Difference(Sample(booleanArrayOf(false), longArrayOf(1)))
+        val base = OpenTheoryAssignment.Sampled(Sample(booleanArrayOf(false), longArrayOf(1)))
         val bools = booleanArrayOf(true)
         val ints = arrayOf(parseBigInt("9223372036854775808"))
         val rebuilt = OpenTheoryAssignment.Rebuilt(base, bools, ints)
@@ -584,7 +583,7 @@ class OpenTheorySolverTest {
     private fun pos(v: Int) = Lit.make(v, true)
 
     private fun witness(bools: BooleanArray, ints: LongArray = longArrayOf()) =
-        OpenTheoryAssignment.Difference(Sample(bools, ints))
+        OpenTheoryAssignment.Sampled(Sample(bools, ints))
 
     @Test
     fun `a rebuild should recover an eliminated column of an open witness`() {
@@ -602,12 +601,8 @@ class OpenTheorySolverTest {
         val rebuild = SourceRebuilds(
             listOf(RebuildStep.AffineValue(0, 1L, intArrayOf(1), longArrayOf(2L), divisor = 1L)),
         )
-        val base = OpenTheoryAssignment.ExactLira(
-            ExactLiraAssignment(
-                bools = booleanArrayOf(),
-                ints = arrayOf(BIG_ZERO, huge),
-                reals = emptyList(),
-            ),
+        val base = OpenTheoryAssignment.Sampled(
+            rationalSample(booleanArrayOf(), listOf(BIG_ZERO, huge), emptyList()),
         )
 
         val lifted = rebuild.lift(base, numBoolVars = 0, numIntVars = 2)

@@ -17,7 +17,6 @@ import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.source.sourceRoute
 import com.eignex.klause.theory.qflra.ExactLiraAssignment
-import com.eignex.klause.theory.qflra.ExactLraAssignment
 import com.eignex.klause.theory.qflra.supportsExactLra
 import com.eignex.klause.util.perCharSource
 import com.eignex.util.io.CharSource
@@ -57,10 +56,11 @@ class SmtLibTest : RuntimeInitializedTest() {
         assertIs<OpenTheoryResult.Unsat>(openSolve(model, params))
     }
 
-    private fun lraSat(model: com.eignex.klause.ir.Problem): ExactLraAssignment {
+    private fun lraSat(model: com.eignex.klause.ir.Problem): ExactLiraAssignment {
         val witness = assertIs<OpenTheoryResult.Sat>(openSolve(model)).assignment
-        return ExactLraAssignment(
+        return ExactLiraAssignment(
             BooleanArray(model.numBoolVars) { witness.boolValue(it) },
+            emptyArray(),
             List(model.numRealVars) { TheoryCompletion.parseRational(witness.realValue(it)) },
         )
     }

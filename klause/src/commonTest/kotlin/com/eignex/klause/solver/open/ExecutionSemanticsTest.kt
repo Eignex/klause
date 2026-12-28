@@ -136,7 +136,7 @@ class ExecutionSemanticsTest {
     fun `qualifying an open optimum should preserve its point and checked linear result`() {
         val semantics = SourceSemantics(SourceFormat.IR).resolve()
         val point = Sample(booleanArrayOf(), longArrayOf(2))
-        val assignment = OpenTheoryAssignment.Difference(point)
+        val assignment = OpenTheoryAssignment.Sampled(point)
         val scope = SourceScope(SourceRevision("retained-context", "klause-ir-exact-v1"))
         val linear = LinearOptimizationResult(scope, null, null, point, BigFraction.ofLong(2),
             TerminationReason.BudgetExhausted, SolveStats.EMPTY, semantics)

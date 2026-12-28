@@ -18,6 +18,7 @@ import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solution.rationalSample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
@@ -34,7 +35,6 @@ import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.validation.verifyOpenWitness
-import com.eignex.klause.theory.qflra.ExactLiraAssignment
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BigFraction
@@ -151,8 +151,8 @@ class OpenWitnessTest {
             numBoolVars = 1,
             intBounds = openBounds(),
         )
-        val witness = OpenTheoryAssignment.ExactLira(
-            ExactLiraAssignment(booleanArrayOf(true), arrayOf(wide), listOf(third)),
+        val witness = OpenTheoryAssignment.Sampled(
+            rationalSample(booleanArrayOf(true), listOf(wide), listOf(third)),
         ).toSample(source).copy()
         val objective = LinearObjective(intCoefficients = longArrayOf(1), realCoefficients = doubleArrayOf(1.0))
         val exchange = PortfolioIncumbents<BigFraction>(

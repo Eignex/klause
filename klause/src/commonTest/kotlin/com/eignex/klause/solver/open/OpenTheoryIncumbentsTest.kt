@@ -1,8 +1,8 @@
 package com.eignex.klause.solver.open
 
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solution.rationalSample
 import com.eignex.klause.solver.incumbent.Publication
-import com.eignex.klause.theory.qflra.ExactLiraAssignment
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.parseBigInt
@@ -14,14 +14,15 @@ class OpenTheoryIncumbentsTest {
     @Test
     fun `published exact witnesses should keep their authoritative integer value`() {
         val wide = value("9223372036854775808")
-        val ints = arrayOf(wide)
-        val assignment = ExactLiraAssignment(booleanArrayOf(true), ints, emptyList())
+        val bools = booleanArrayOf(true)
+        val ints = mutableListOf(wide)
+        val sample = rationalSample(bools, ints, emptyList())
         val exchange = minimizingWitnessExchange()
-        exchange.offer(OpenTheoryAssignment.ExactLira(assignment), wide)
+        exchange.offer(OpenTheoryAssignment.Sampled(sample), wide)
 
         ints[0] = BIG_ZERO
-        assignment.ints[0] = BIG_ZERO
-        assignment.bools[0] = false
+        bools[0] = false
+        sample.bools[0] = false
 
         val published = checkNotNull(exchange.current())
         assertEquals(published.objective.toString(), published.assignment.intValue(0))
@@ -29,7 +30,7 @@ class OpenTheoryIncumbentsTest {
     }
 
     private fun witness(x: Long): OpenTheoryAssignment =
-        OpenTheoryAssignment.Difference(Sample(BooleanArray(0), longArrayOf(x)))
+        OpenTheoryAssignment.Sampled(Sample(BooleanArray(0), longArrayOf(x)))
 
     private fun value(text: String): BigInt = parseBigInt(text)
 

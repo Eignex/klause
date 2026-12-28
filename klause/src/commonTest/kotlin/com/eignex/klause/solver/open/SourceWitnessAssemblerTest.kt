@@ -185,11 +185,8 @@ class SourceWitnessAssemblerTest {
     @Test
     fun `approximate compatibility coordinates should decline rational ray conversion`() {
         val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
-        val assignments = listOf(OpenTheoryAssignment.Difference(sample), OpenTheoryAssignment.Sampled(sample))
 
-        for (assignment in assignments) {
-            assertNull(assignment.exactWitness(1))
-        }
+        assertNull(OpenTheoryAssignment.Sampled(sample).exactWitness(1))
     }
 
     @Test

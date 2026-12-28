@@ -249,11 +249,7 @@ class SourceStrategy internal constructor(
         return when (val answer = execution.answer) {
             is SourceAnswer.Satisfied -> {
                 val binding = compiledSchema?.sourceBinding
-                val sample = when (val point = answer.point) {
-                    is OpenTheoryAssignment.Sampled -> point.sample
-                    is OpenTheoryAssignment.Difference -> point.sample
-                    else -> null
-                }
+                val sample = (answer.point as? OpenTheoryAssignment.Sampled)?.sample
                 if (binding == null || sample == null) return OpenTheoryResult.Sat(answer.point, stats)
                 val bound = binding.bindOriginalSample(sample, stop) ?: return interrupted()
                 OpenTheoryResult.Sat(OpenTheoryAssignment.Sampled(bound), stats)

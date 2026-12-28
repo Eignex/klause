@@ -146,7 +146,7 @@ class QfLiraSolverLpTest {
             session.push(SearchDecision.Bool(Lit.make(0, false)))
             val result = assertIs<SearchResult.Satisfied>(session.solve(1))
 
-            val value = assertNotNull(result.model.valueOf(component.realAssignmentKey)).reals.single()
+            val value = assertNotNull(result.model.valueOf(component.assignmentKey)).reals.single()
             assertEquals(BigFraction.ofLong(8).reciprocal(), value)
         }
     }
@@ -263,7 +263,7 @@ class QfLiraSolverLpTest {
                     session.popTo(0)
                     assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
                     val result = assertIs<SearchResult.Satisfied>(session.solve(1))
-                    val value = assertNotNull(result.model.valueOf(component.realAssignmentKey)).reals.single()
+                    val value = assertNotNull(result.model.valueOf(component.assignmentKey)).reals.single()
                     assertTrue(value >= BigFraction.ZERO && value <= BigFraction.ofLong(2))
                     assertTrue(
                         coefficients.fold(BigFraction.ZERO) { sum, coefficient ->
@@ -510,7 +510,7 @@ class QfLiraSolverLpTest {
             val session = startedSession(0, component)
 
             val result = assertIs<SearchResult.Satisfied>(session.solve(0))
-            val point = assertNotNull(result.model.valueOf(component.realAssignmentKey)).reals
+            val point = assertNotNull(result.model.valueOf(component.assignmentKey)).reals
             assertEquals(BigFraction.ONE, BigFraction.ofLong(3) * point[0] + BigFraction.ofLong(5) * point[1])
             assertTrue(injectedFailures > 0)
         }
