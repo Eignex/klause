@@ -325,8 +325,7 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
             if (ce > 0 && level[v] == level[u] + 1) {
                 val pushed = blockingDfs(v, sink, minOf(limit, ce), level, iter, repairing)
                 if (pushed > 0) {
-                    capSet(eIdx, capGet(eIdx) - pushed)
-                    capSet(eIdx xor 1, capGet(eIdx xor 1) + pushed)
+                    push(eIdx, pushed)
                     return pushed
                 }
             }
