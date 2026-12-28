@@ -5,9 +5,7 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.div
-import com.eignex.util.numbers.gcd
-import com.eignex.util.numbers.times
+import com.eignex.util.numbers.lcm
 import kotlin.time.Duration
 
 internal fun exactPointWitness(
@@ -30,7 +28,7 @@ internal fun exactPointWitness(
                     maxTerms = tuning.reconstructionMaxTerms,
                 ) ?: return@run null
                 val denominator = bigIntOf(part.denominator)
-                common = common / common.gcd(denominator) * denominator
+                common = common.lcm(denominator)
                 if (common > limit) return@run null
                 part.fraction()
             }

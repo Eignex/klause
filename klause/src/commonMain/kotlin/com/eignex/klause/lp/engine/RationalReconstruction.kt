@@ -9,9 +9,9 @@ import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
-import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.gcdMagnitude
 import com.eignex.util.numbers.isZero
+import com.eignex.util.numbers.lcm
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.maxOf
 import com.eignex.util.numbers.plus
@@ -254,12 +254,6 @@ private fun reconstructLongVector(
     return parts.toList()
 }
 
-private fun lcm(a: BigInt, b: BigInt): BigInt = when {
-    b == BIG_ONE || a == b -> a
-    a == BIG_ONE -> b
-    else -> a / a.gcd(b) * b
-}
-
 private fun reconstructBigVector(
     values: List<BigFraction>,
     denominator: BigInt,
@@ -293,7 +287,7 @@ private fun reconstructBigVector(
             n = d
             d = rest
         }
-        common = meter.integer(lcm(common, q1))
+        common = meter.integer(common.lcm(q1))
         if (common > denominator) {
             meter.vectorRejection = ReconstructionVectorRejection(common, denominator)
             return null

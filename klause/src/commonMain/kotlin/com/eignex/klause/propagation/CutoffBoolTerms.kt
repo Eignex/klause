@@ -13,6 +13,7 @@ import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.toLongExact
+import com.eignex.util.numbers.toLongSaturated
 import com.eignex.util.numbers.unaryMinus
 
 // The Boolean terms `weights(k)·bool(vars(k))` of an objective cutoff. A term off its minimizing value raises the least
@@ -223,8 +224,4 @@ internal class CutoffBoolTerms private constructor(val vars: IntArray, val weigh
 }
 
 // The overshoot a reason may leave uncited, which an exact bound can put past 64 bits; citing more stays sound.
-internal fun cutoffExcess(overshoot: BigInt): Long = when {
-    overshoot <= BIG_ZERO -> 0L
-    overshoot.fitsLong() -> overshoot.toLongExact()
-    else -> Long.MAX_VALUE
-}
+internal fun cutoffExcess(overshoot: BigInt): Long = overshoot.toLongSaturated().coerceAtLeast(0L)

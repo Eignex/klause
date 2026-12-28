@@ -10,7 +10,7 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
-import com.eignex.util.numbers.gcd
+import com.eignex.util.numbers.lcm
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
@@ -365,7 +365,7 @@ private fun projectBasisConflict(rows: Int, conflict: BigRationalConflict, meter
         meter.fraction(value)
         val bits = denominator.magnitudeBitLength().toLong() + value.denominatorBitLength()
         meter.charge((bits + 63L) / 64L, 1024L + bits * 64L)
-        denominator = denominator / denominator.gcd(value.den) * value.den
+        denominator = denominator.lcm(value.den)
         meter.fraction(BigFraction.ofInteger(denominator))
     }
     meter.charge(rows.toLong(), rows * 16L)

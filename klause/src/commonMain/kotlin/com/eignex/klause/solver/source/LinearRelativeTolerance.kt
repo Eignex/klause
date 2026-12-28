@@ -13,8 +13,7 @@ import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.div
-import com.eignex.util.numbers.gcd
+import com.eignex.util.numbers.lcm
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.times
@@ -285,7 +284,7 @@ internal fun Collection<BigFraction>.commonDenominator(stop: ExecutionControl): 
     var denominator = BIG_ONE
     for (value in this) {
         if (stop.stoppedAfter()) return null
-        denominator = denominator / denominator.gcd(value.den) * value.den
+        denominator = denominator.lcm(value.den)
     }
     return denominator
 }

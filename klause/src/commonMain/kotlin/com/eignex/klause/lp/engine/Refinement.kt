@@ -5,8 +5,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.div
-import com.eignex.util.numbers.gcd
+import com.eignex.util.numbers.lcm
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.times
 import kotlin.time.Duration
@@ -734,7 +733,7 @@ private fun exactRecession(
             meter.number(ray[j])
             meter.number(BigFraction.ofInteger(denominator))
             meter.charge()
-            denominator = denominator / denominator.gcd(ray[j].den) * ray[j].den
+            denominator = denominator.lcm(ray[j].den)
             meter.number(BigFraction.ofInteger(denominator))
         }
     }

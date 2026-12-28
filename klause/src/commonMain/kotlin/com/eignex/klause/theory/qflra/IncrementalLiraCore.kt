@@ -69,6 +69,7 @@ import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.isZero
+import com.eignex.util.numbers.lcm
 import com.eignex.util.numbers.times
 import kotlin.math.abs
 
@@ -694,11 +695,7 @@ internal class IncrementalLiraCore(
         val ordered = relation.ordered
         var lcmDen = BIG_ONE
         for (i in 0 until ordered.size) {
-            val den = ordered.coefficientAt(i).den
-            if (den != BIG_ONE) {
-                val g = lcmDen.gcd(den)
-                lcmDen = (lcmDen / g) * den
-            }
+            lcmDen = lcmDen.lcm(ordered.coefficientAt(i).den)
         }
         val intCoeffs = Array<BigInt>(ordered.size) { i ->
             val coeff = ordered.coefficientAt(i)

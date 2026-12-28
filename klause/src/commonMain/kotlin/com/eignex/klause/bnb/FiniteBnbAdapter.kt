@@ -127,6 +127,7 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedMul
+import com.eignex.util.numbers.toLongSaturated
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.round
@@ -452,11 +453,11 @@ internal class FiniteBnbAdapter(
             val lpBounds = colSpec.bounds
             val curLo = lpBounds.lower?.let { side ->
                 val shifted = if (origin.isZero) side.number.value else origin + side.number.value
-                shifted.ceilLongOrNull() ?: if (shifted.signum() > 0) Long.MAX_VALUE else Long.MIN_VALUE
+                shifted.ceilInteger().toLongSaturated()
             } ?: Long.MIN_VALUE
             val curHi = lpBounds.upper?.let { side ->
                 val shifted = if (origin.isZero) side.number.value else origin + side.number.value
-                shifted.floorLongOrNull() ?: if (shifted.signum() < 0) Long.MIN_VALUE else Long.MAX_VALUE
+                shifted.floorInteger().toLongSaturated()
             } ?: Long.MAX_VALUE
             addTightenedBounds(col, v, curLo, curHi, changes)
         }

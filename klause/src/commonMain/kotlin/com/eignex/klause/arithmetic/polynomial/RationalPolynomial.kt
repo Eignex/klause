@@ -18,6 +18,7 @@ import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.isZero
+import com.eignex.util.numbers.lcm
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
@@ -624,7 +625,7 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
             if (arithmetic.execution.batching && denominator.magnitudeBitLength() > POLYNOMIAL_CHECKPOINT_BITS) {
                 arithmetic.checkpoint()
             }
-            denominator = denominator / denominator.gcd(coefficient.den) * coefficient.den
+            denominator = denominator.lcm(coefficient.den)
         }
         return denominator
     }

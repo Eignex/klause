@@ -23,8 +23,8 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.isZero
+import com.eignex.util.numbers.lcm
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.mulExactOrNull
 import com.eignex.util.numbers.plus
@@ -746,7 +746,7 @@ internal sealed class MatrixRow(
         ): MatrixRow {
             var scale = BIG_ONE
             fun absorb(f: BigFraction?) {
-                if (f != null && f.den != BIG_ONE) scale = (scale / scale.gcd(f.den)) * f.den
+                if (f != null) scale = scale.lcm(f.den)
             }
             for (c in coeffs) absorb(c)
             absorb(lower)

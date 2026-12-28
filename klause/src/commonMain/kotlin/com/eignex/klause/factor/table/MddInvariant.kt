@@ -28,6 +28,7 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedDistance
 import com.eignex.util.numbers.toLongExact
+import com.eignex.util.numbers.toLongSaturated
 
 @Suppress("LongParameterList", "TooManyFunctions")
 internal class MddInvariant(
@@ -464,13 +465,10 @@ internal class MddInvariant(
                 if (d < best) best = d
             }
         }
-        return if (best.fitsLong()) best.toLongExact() else Long.MAX_VALUE
+        return best.toLongSaturated()
     }
 
-    private fun bigDistanceSaturated(a: BigInt, b: BigInt): Long {
-        val diff = (a - b).abs()
-        return if (diff.fitsLong()) diff.toLongExact() else Long.MAX_VALUE
-    }
+    private fun bigDistanceSaturated(a: BigInt, b: BigInt): Long = (a - b).abs().toLongSaturated()
 
     private fun unreachedDistances(): Array<IntArray> =
         Array(seq.size + 1) { layer -> IntArray(numStatesPerLayer[layer]) { seq.size + 1 } }

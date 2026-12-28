@@ -20,6 +20,7 @@ import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
+import com.eignex.util.numbers.toLongSaturated
 import com.eignex.util.numbers.unaryMinus
 
 internal class AffineAbsInvariant(factor: Abs) : RescoredInvariant() {
@@ -39,8 +40,7 @@ internal class AffineAbsInvariant(factor: Abs) : RescoredInvariant() {
 
     override fun score(state: LocalSearchState, changed: Int, value: Long): Int {
         val residual = residual(state, changed, value)
-        return compressViolation(if (residual.fitsLong()) residual.toLongExact() else Long.MAX_VALUE,
-            state.violationSoftCap)
+        return compressViolation(residual.toLongSaturated(), state.violationSoftCap)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
