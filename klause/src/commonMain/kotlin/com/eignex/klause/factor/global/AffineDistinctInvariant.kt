@@ -9,6 +9,7 @@ import com.eignex.klause.localsearch.ValueSample
 import com.eignex.klause.localsearch.forEachCandidate
 import com.eignex.klause.localsearch.movesource.PairSwap
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.BigInt
@@ -18,6 +19,7 @@ import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.toLongExact
+import kotlin.random.Random
 
 internal class AffineDistinctInvariant(private val vars: IntArray, private val offsets: List<BigInt>) : Invariant {
     private val positions = MutableIntObjectMap<IntArrayList>()
@@ -41,6 +43,7 @@ internal class AffineDistinctInvariant(private val vars: IntArray, private val o
     // can still produce the same key as a word-sized offset.
     private inner class Counts {
         private val words = MutableLongIntMap()
+        private val duplicateWords = LongArrayList()
         private val exact = HashMap<BigInt, Int>()
         var excess = 0
 
@@ -49,11 +52,24 @@ internal class AffineDistinctInvariant(private val vars: IntArray, private val o
             return words.containsKey(key)
         }
 
-        fun duplicates(): List<BigInt> {
+        fun chooseDuplicate(rng: Random): BigInt {
+            if (exact.isEmpty()) {
+                duplicateWords.clear()
+                words.forEach { key, count -> if (count > 1) duplicateWords.add(key) }
+                duplicateWords.sort()
+                return bigIntOf(duplicateWords[sampleIndex(duplicateWords.size, rng)])
+            }
             val keys = exact.filterValues { it > 1 }.keys.toMutableList()
             words.forEach { key, count -> if (count > 1) keys.add(bigIntOf(key)) }
             keys.sortWith { a, b -> a.compareTo(b) }
-            return keys
+            return keys[sampleIndex(keys.size, rng)]
+        }
+
+        private fun sampleIndex(size: Int, rng: Random): Int {
+            // Preserve the reservoir draws so the rest of a seeded repair follows the same path.
+            var selected = 0
+            for (i in 0 until size) if (rng.nextInt(i + 1) == 0) selected = i
+            return selected
         }
 
         fun change(position: Int, source: Long, delta: Int): Int {
@@ -116,9 +132,7 @@ internal class AffineDistinctInvariant(private val vars: IntArray, private val o
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         val counts = state.refPayload[factorId] as Counts
         if (counts.excess == 0) return
-        val duplicates = counts.duplicates()
-        var selected = duplicates.first()
-        for (i in duplicates.indices) if (state.rng.nextInt(i + 1) == 0) selected = duplicates[i]
+        val selected = counts.chooseDuplicate(state.rng)
         val selectedWord = if (wordOffsets != null && selected.fitsLong()) selected.toLongExact() else null
         var occupant = -1
         var seen = 0
