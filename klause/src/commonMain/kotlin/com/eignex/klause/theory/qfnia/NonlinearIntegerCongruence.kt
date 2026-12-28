@@ -264,12 +264,7 @@ internal fun prepareFormulaCongruenceSimplification(
             atom.polynomial.isPureInteger(integerCoordinates, arithmetic)
         if (canCheck && refuteSinglePolynomialZero(atom.polynomial, condition, arithmetic)) {
             changed = true
-            val constantRelation = if (atom.relation == PolynomialRelation.EQ) {
-                PolynomialRelation.EQ
-            } else {
-                PolynomialRelation.NE
-            }
-            replacements.add(PolynomialAtom(Polynomial.ONE, constantRelation))
+            replacements.add(PolynomialAtom(Polynomial.ONE, atom.relation))
         } else {
             replacements.add(atom)
         }

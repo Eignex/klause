@@ -444,15 +444,8 @@ private fun applyEquationDivisibility(
         }
         if (e <= INTEGER_ROOT_MAX_DEGREE) {
             val even = (e and 1) == 0
-            if (even && rhs.signum() < 0) return false
-            val mag = rhs.abs()
-            val root = floorKthRoot(mag, e, arithmetic)
-            if (powBounded(root, e, mag, arithmetic) != mag) return false
-            if (!even) {
-                val signed = if (rhs.signum() < 0) -root else root
-                return tightenVar(v, signed, signed) >= 0
-            }
-            if (root.isZero()) return tightenVar(v, BIG_ZERO, BIG_ZERO) >= 0
+            val root = exactKthRoot(rhs, e, arithmetic) ?: return false
+            if (!even || root.isZero()) return tightenVar(v, root, root) >= 0
             if (tightenVar(v, -root, root) < 0) return false
             val curLo = lo[v]
             val curHi = hi[v]
@@ -676,21 +669,8 @@ private fun propagatePureIntDisequality(
         if (e == 1) {
             if (!forbidValue(v, rhs)) return false
         } else if (e <= INTEGER_ROOT_MAX_DEGREE) {
-            val even = (e and 1) == 0
-            if (even) {
-                if (rhs.signum() < 0) continue
-                val r = floorKthRoot(rhs, e, arithmetic)
-                if (powBounded(r, e, rhs, arithmetic) == rhs) {
-                    if (!forbidValue(v, r) || !forbidValue(v, -r)) return false
-                }
-            } else {
-                val mag = rhs.abs()
-                val r = floorKthRoot(mag, e, arithmetic)
-                if (powBounded(r, e, mag, arithmetic) == mag) {
-                    val signed = if (rhs.signum() < 0) -r else r
-                    if (!forbidValue(v, signed)) return false
-                }
-            }
+            val root = exactKthRoot(rhs, e, arithmetic) ?: continue
+            if (!forbidValue(v, root) || ((e and 1) == 0 && !forbidValue(v, -root))) return false
         }
     }
     return true
@@ -991,6 +971,15 @@ private fun floorKthRoot(n: BigInt, k: Int, arithmetic: PolynomialArithmetic): B
         }
     }
     return lo
+}
+
+// The integer `r` with `r^k = value`, the nonnegative one of two, or null when there is none.
+private fun exactKthRoot(value: BigInt, k: Int, arithmetic: PolynomialArithmetic): BigInt? {
+    if (value.signum() < 0 && (k and 1) == 0) return null
+    val magnitude = value.abs()
+    val root = floorKthRoot(magnitude, k, arithmetic)
+    if (powBounded(root, k, magnitude, arithmetic) != magnitude) return null
+    return if (value.signum() < 0) -root else root
 }
 
 private fun ceilKthRoot(n: BigInt, k: Int, arithmetic: PolynomialArithmetic): BigInt {
