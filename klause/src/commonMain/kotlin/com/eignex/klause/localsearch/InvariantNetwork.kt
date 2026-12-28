@@ -237,9 +237,13 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
         val work = traversal.nodes
         fun seedInt(v: Int) {
             if (v < 0) return
+            if (assignment == null || !hasDynamicReaders) {
+                for (i in intReaders[v]) traversal.add(i)
+                return
+            }
             for (i in intReaders[v]) {
                 val node = nodeArr[i]
-                if (assignment != null && node is ElementResultDefinition && !node.reads(v, assignment)) continue
+                if (node is ElementResultDefinition && !node.reads(v, assignment)) continue
                 traversal.add(i)
             }
         }
