@@ -464,7 +464,7 @@ class Portfolio(
         onImprovement: ((AttributedImprovement) -> Unit)?,
         incumbents: PortfolioIncumbents<V>,
         terminalCheck: PortfolioTerminalCheck? = null,
-        onAccepted: ((AcceptedPortfolioIncumbent<V>) -> Unit)? = null,
+        onAccepted: ((VerifiedIncumbent<Sample, V>) -> Unit)? = null,
     ): MinimizeResult =
         openMinimize(cancellation, onImprovement, incumbents, terminalCheck, onAccepted).use(::runToEnd)
 
@@ -486,7 +486,7 @@ class Portfolio(
         onImprovement: ((AttributedImprovement) -> Unit)?,
         incumbents: PortfolioIncumbents<V>,
         terminalCheck: PortfolioTerminalCheck? = null,
-        onAccepted: ((AcceptedPortfolioIncumbent<V>) -> Unit)? = null,
+        onAccepted: ((VerifiedIncumbent<Sample, V>) -> Unit)? = null,
     ): PortfolioMinimizeHandle {
         val bnbTokens = beginSharedBnbInvocation()
         val run = Schedule(cancellation, arrayOfNulls<ResumableSearch>(workers.size))
@@ -510,7 +510,6 @@ class Portfolio(
         var gapFloor = Double.POSITIVE_INFINITY
         val stopReasons = ArrayList<TerminationReason>()
         var terminalPublished = false
-        var acceptedVersion = 0L
         var sliceIncumbent: ((MinimizeResult.WithSample) -> Unit)? = null
 
         // Install a strictly-improving incumbent and credit it to `claim`'s arm. Called under the run's lock, so the
@@ -521,14 +520,14 @@ class Portfolio(
             val before = incumbent.current()
             if (!incumbents.isImproving(candidate.objective)) return
             val worker = workers[claim.arm]
-            if (incumbent.offer(r.sample, candidate.objective) !is Publication.Installed) return
+            val published = incumbent.offer(r.sample, candidate.objective)
+            if (published !is Publication.Installed) return
             claim.acceptedIncumbents++
             run.scheduler.endFeasibilityCoverage()
             run.scheduler.incumbentImproved()
             run.incumbentAvailable(incumbent.current()?.version ?: 0)
             try {
-                acceptedVersion++
-                onAccepted?.invoke(AcceptedPortfolioIncumbent(acceptedVersion, r.sample, candidate.objective))
+                onAccepted?.invoke(published.incumbent)
                 onImprovement?.invoke(AttributedImprovement(worker.label, worker.armId, start.elapsedNow(), r))
                 sliceIncumbent?.invoke(r)
             } catch (failure: Throwable) {

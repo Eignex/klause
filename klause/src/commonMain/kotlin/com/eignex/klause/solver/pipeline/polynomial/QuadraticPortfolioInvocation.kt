@@ -9,7 +9,6 @@ import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.QuadraticObjectiveSpec
-import com.eignex.klause.portfolio.AcceptedPortfolioIncumbent
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioIncumbents
@@ -24,12 +23,14 @@ import com.eignex.klause.portfolio.completeShares
 import com.eignex.klause.portfolio.family
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.QuadraticEngineInvocation
 import com.eignex.klause.solver.evidence.quadraticEngineInvocation
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.incumbent.refusal
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.closesDeclaredGap
@@ -94,7 +95,7 @@ internal class QuadraticPortfolioInvocation(
     private var sharedBound: QuadraticObjectiveBound? = null
 
     fun execute(
-        onAccepted: ((AcceptedPortfolioIncumbent<QuadraticIncumbent>) -> Unit)? = null,
+        onAccepted: ((VerifiedIncumbent<Sample, QuadraticIncumbent>) -> Unit)? = null,
         create: (
             ExecutionStrategy, PortfolioWorkerSlot, QuadraticNativeScope, () -> QuadraticIncumbent?,
         ) -> PortfolioWorker,
@@ -134,8 +135,8 @@ internal class QuadraticPortfolioInvocation(
                         ?: return@PortfolioTerminalCheck null
                     PortfolioTerminalPublication(checked) { if (terminal == null) terminal = completed }
                 }, onAccepted = { accepted ->
-                    onAccepted?.invoke(AcceptedPortfolioIncumbent(accepted.version, accepted.assignment,
-                        QuadraticIncumbent(accepted.assignment, accepted.objective.source)))
+                    onAccepted?.invoke(VerifiedIncumbent(accepted.assignment,
+                        QuadraticIncumbent(accepted.assignment, accepted.objective.source), accepted.version))
                 })
         }
         terminal?.let { return it.withAcceptedValue().withStats(scalar.stats) }
