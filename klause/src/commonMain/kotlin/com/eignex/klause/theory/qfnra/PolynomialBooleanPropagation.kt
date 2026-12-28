@@ -310,15 +310,22 @@ internal class PolynomialBooleanPropagation(
         )
     }
 
-    override fun truth(literal: Int): Boolean? = literalTruth(literal)
+    override fun truth(literal: Int): Int {
+        val v = trail.rawBoolValue(literal ushr 1)
+        return when {
+            v < 0 -> BooleanRegionState.TRUTH_UNASSIGNED
+            v == ((literal and 1) xor 1) -> BooleanRegionState.TRUTH_TRUE
+            else -> BooleanRegionState.TRUTH_FALSE
+        }
+    }
 
     override fun recordAssumptionConflict(literal: Int) {
         assumptionConflict = computeAssumptionConflict(literal, currentLevel)
     }
 
-    override fun chooseLiteral(): Int? {
-        val leaf = pickUnassignedLeaf() ?: return null
-        return lit(leaf, savedPhase[leaf])
+    override fun chooseLiteral(): Int {
+        val leaf = pickUnassignedLeaf()
+        return if (leaf < 0) BooleanRegionState.NO_LITERAL else lit(leaf, savedPhase[leaf])
     }
 
     override fun enter(literal: Int, implied: Boolean) {
@@ -451,8 +458,8 @@ internal class PolynomialBooleanPropagation(
 
     // Decide Boolean leaves ahead of numeric atoms so satisfied guard branches avoid spurious partial checks.
     // Before the first conflict all VSIDS activities are equal, so source-order scanning avoids heap work.
-    private fun pickUnassignedLeaf(): Int? {
-        if (leaves.size == 0) return null
+    private fun pickUnassignedLeaf(): Int {
+        if (leaves.size == 0) return -1
         if (conflicts == 0L) {
             while (boolScanCursor < boolLeafCount) {
                 arithmetic.step()
@@ -465,10 +472,10 @@ internal class PolynomialBooleanPropagation(
                 val node = leaves[boolLeafCount + atomScanCursor++]
                 if (trail.rawBoolValue(node) == UNASSIGNED) return node
             }
-            return null
+            return -1
         }
-        val heuristic = ensureVsids() ?: return null
-        val picked = heuristic.pick(leafBranchingState, vsidsRng) as? VarRef.Bool ?: return null
+        val heuristic = ensureVsids() ?: return -1
+        val picked = heuristic.pick(leafBranchingState, vsidsRng) as? VarRef.Bool ?: return -1
         return leaves[picked.varId]
     }
 

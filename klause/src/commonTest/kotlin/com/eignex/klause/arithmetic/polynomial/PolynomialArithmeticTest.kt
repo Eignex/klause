@@ -525,6 +525,46 @@ class PolynomialArithmeticTest {
         assertFailsWith<PolynomialInterrupted> { cursor.next() }
     }
 
+    @Test
+    fun `sum of polynomials should match pairwise addition and cancel opposing terms`() {
+        val wide = arithmetic.power(x, 1_000)
+        val operands = listOf(
+            wide,
+            y,
+            arithmetic.scale(x, fraction(3)),
+            arithmetic.negate(y),
+            Polynomial.ZERO,
+            arithmetic.scale(x, fraction(-3)),
+        )
+
+        val summed = arithmetic.sum(operands)
+        val folded = operands.fold(Polynomial.ZERO, arithmetic::add)
+
+        assertEquals(Polynomial.ZERO, arithmetic.sum(emptyList()))
+        assertEquals(y, arithmetic.sum(listOf(y)))
+        assertEquals(folded, summed)
+        assertEquals(wide, summed)
+        assertEquals(0, summed.wideUnivariateVariable)
+    }
+
+    @Test
+    fun `monomial operations should preserve exponents across multiplication quotient and removal`() {
+        val left = Monomial.of(mapOf(0 to 2, 5 to 3))
+        val right = Monomial.of(mapOf(2 to 1, 5 to 2))
+
+        val product = left.times(right)
+
+        assertEquals(Monomial.of(mapOf(0 to 2, 2 to 1, 5 to 5)), product)
+        assertEquals(right, product.quotient(left))
+        assertEquals(left, product.quotient(right))
+        assertEquals(Monomial.ONE, product.quotient(product))
+        assertNull(left.quotient(right))
+        assertEquals(Monomial.of(mapOf(0 to 2, 2 to 1)), product.without(5))
+        assertEquals(Monomial.ONE, Monomial.variable(4).without(4))
+        assertEquals(5, product.exponent(5))
+        assertEquals(0, product.exponent(3))
+    }
+
     private fun fraction(value: Long): BigFraction = BigFraction.ofLong(value)
     private fun constant(value: Long): Polynomial = Polynomial.constant(fraction(value))
 }
