@@ -29,6 +29,10 @@ internal class DecisionHeap(
         restoreAll()
     }
 
+    fun deferPendingPick() {
+        lastPickedBool = -1
+    }
+
     fun restoreAll() {
         lastPickedBool = -1
         for (slot in 0 until boolCount + intCount) heap.restore(slot)
