@@ -849,14 +849,16 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         }
         for (k in keys.indices) {
             step()
-            val key = keys[k]
-            if (definitelyDistinct(key, index)) continue
-            if (definitelyEqual(key, index)) {
-                requireEqual(ATOM_TRUE, slots[k], value)
-                return
-            }
-            requireEqual(equal(key, index), slots[k], value)
+            if (requireCongruent(keys[k], slots[k], index, value)) return
         }
+    }
+
+    // Returns whether the indexes are certainly equal, so the known value alone fixes the read.
+    private fun requireCongruent(known: Term, knownValue: Term, index: Term, value: Term): Boolean {
+        if (definitelyDistinct(known, index)) return false
+        val same = definitelyEqual(known, index)
+        requireEqual(if (same) ATOM_TRUE else equal(known, index), knownValue, value)
+        return same
     }
 
     private fun emitBaseCongruence(array: ArrayTerm, read: Read) {
@@ -876,12 +878,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
             }
             for (previous in array.symbolicReads) {
                 step()
-                if (definitelyDistinct(previous.index, index)) continue
-                if (definitelyEqual(previous.index, index)) {
-                    requireEqual(ATOM_TRUE, previous.value, value)
-                } else {
-                    requireEqual(equal(previous.index, index), previous.value, value)
-                }
+                requireCongruent(previous.index, previous.value, index, value)
             }
             array.constantReads[offset] = read
             return
@@ -906,17 +903,11 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         }
         for (previous in array.constantReads.values) {
             step()
-            if (definitelyDistinct(previous.index, index)) continue
-            if (definitelyEqual(previous.index, index)) {
-                requireEqual(ATOM_TRUE, previous.value, value)
-                return
-            }
-            requireEqual(equal(previous.index, index), previous.value, value)
+            if (requireCongruent(previous.index, previous.value, index, value)) return
         }
         for (previous in array.symbolicReads) {
             step()
-            if (definitelyDistinct(previous.index, index)) continue
-            requireEqual(equal(previous.index, index), previous.value, value)
+            requireCongruent(previous.index, previous.value, index, value)
         }
         array.symbolicReads.add(read)
     }
@@ -1076,17 +1067,20 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         else -> INVALID_WIDTH
     }
 
-    private fun definitelyEqual(left: Term, right: Term): Boolean {
-        if (left.id == right.id) return true
+    private fun definitelyEqual(left: Term, right: Term): Boolean =
+        left.id == right.id || equalOffsets(left, right) == true
+
+    // Null when the terms do not sit at known offsets from one base.
+    private fun equalOffsets(left: Term, right: Term): Boolean? {
         val leftOffset = offsets[left.id]
         val rightOffset = offsets[right.id]
-        if (leftOffset == null && rightOffset == null) return false
+        if (leftOffset == null && rightOffset == null) return null
         val leftBase = leftOffset?.baseId ?: left.id
         val rightBase = rightOffset?.baseId ?: right.id
-        if (leftBase != rightBase) return false
+        if (leftBase != rightBase) return null
         val leftWidth = leftOffset?.width ?: naturalOffsetWidth(left.sort)
         val rightWidth = rightOffset?.width ?: naturalOffsetWidth(right.sort)
-        if (leftWidth == INVALID_WIDTH || leftWidth != rightWidth) return false
+        if (leftWidth == INVALID_WIDTH || leftWidth != rightWidth) return null
         return (leftOffset?.offset ?: BIG_ZERO) == (rightOffset?.offset ?: BIG_ZERO)
     }
 
@@ -1103,19 +1097,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
             val rightGroups = distinctGroups[rightCanon]
             if (leftGroups != null && rightGroups != null && shareDistinctGroup(leftGroups, rightGroups)) return true
         }
-        val leftOffset = offsets[left.id]
-        val rightOffset = offsets[right.id]
-        if (leftOffset != null || rightOffset != null) {
-            val leftBase = leftOffset?.baseId ?: left.id
-            val rightBase = rightOffset?.baseId ?: right.id
-            if (leftBase == rightBase) {
-                val leftWidth = leftOffset?.width ?: naturalOffsetWidth(left.sort)
-                val rightWidth = rightOffset?.width ?: naturalOffsetWidth(right.sort)
-                if (leftWidth != INVALID_WIDTH && leftWidth == rightWidth &&
-                    (leftOffset?.offset ?: BIG_ZERO) != (rightOffset?.offset ?: BIG_ZERO)
-                ) return true
-            }
-        }
+        if (equalOffsets(left, right) == false) return true
         if (depth >= ARRAY_MAX_DISTINCT_DEPTH) return false
         val leftConcat = concats[left.id]
         val rightConcat = concats[right.id]
@@ -1135,6 +1117,8 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
                 }
             }
         }
+        val leftOffset = offsets[left.id]
+        val rightOffset = offsets[right.id]
         if (leftConcat != null && rightOffset != null && rightOffset.baseId == CONSTANT_BASE) {
             if (concatDistinctFromConstant(leftConcat, rightOffset)) return true
         }
