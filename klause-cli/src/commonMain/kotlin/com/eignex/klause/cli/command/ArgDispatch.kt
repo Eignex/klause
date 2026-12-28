@@ -1,6 +1,7 @@
 package com.eignex.klause.cli.command
 
 import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.defaultEngine
 import com.eignex.klause.cli.usageError
 import com.github.ajalt.clikt.core.parse
 
@@ -12,9 +13,18 @@ private val LEGACY_BOOL_FLAGS = mapOf(
 
 // Routes direct shorthand (`klause [options] <file>`) to `solve` and normalizes legacy `flag true|false` pairs.
 internal fun parseCliCommand(args: Array<String>): CliAction {
+    val rootArgs = prepareRootArgs(args)
+    if (rootArgs.size == 2 && rootArgs.first() == "solve") {
+        val file = rootArgs.last()
+        // A lone path needs only the solve defaults. Leave options and argument files to Clikt.
+        if (file.isNotEmpty() && !file.startsWith('-') && !file.startsWith('@')) {
+            defaultEngine() // Validate the environment just as constructing the engine options does.
+            return CliAction.Solve(CliOptions(inputPath = file))
+        }
+    }
     var result: CliAction? = null
     val root = KlauseRootCommand { result = it }
-    root.parse(prepareRootArgs(args))
+    root.parse(rootArgs)
     return checkNotNull(result) { "CLI command completed without an action" }
 }
 
