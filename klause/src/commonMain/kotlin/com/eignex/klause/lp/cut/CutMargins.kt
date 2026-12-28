@@ -1,6 +1,9 @@
 package com.eignex.klause.lp.cut
 
 import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
+import com.eignex.klause.lp.engine.TABLEAU_CUT_MAX_COEFF
+import com.eignex.klause.lp.engine.TABLEAU_CUT_MAX_DYNAMISM
+import com.eignex.klause.lp.engine.TABLEAU_CUT_MIN_COEFF
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 
 // Every float margin of cut separation and the cut pool, in one place so that each can be read against the
@@ -34,11 +37,11 @@ internal fun minCutEfficacy(
 // (1e-6..1e-4, 3 seeds) lost objective quality on 6/42 cases at 1e-4 and tied at 1e-6 with slightly higher time.
 internal const val DEFAULT_CUT_TAILING_OFF_RELATIVE: Double = 1e-5
 
-// Coefficient range of a numerical model cut: smallest and largest magnitude and max ratio (<=1e8 dynamism
-// keeps row conditioning well inside binary64's ~16-digit precision above the 1e-7 feasibility tolerance).
-internal const val MODEL_CUT_MIN_COEFF: Double = 1e-9
-internal const val MODEL_CUT_MAX_COEFF: Double = 1e9
-internal const val MODEL_CUT_MAX_DYNAMISM: Double = 1e8
+// Coefficient range of a numerical model cut: the smallest and largest magnitude and their largest ratio, the same
+// range `NumericalCutRow` holds every finished cut to.
+internal const val MODEL_CUT_MIN_COEFF: Double = TABLEAU_CUT_MIN_COEFF
+internal const val MODEL_CUT_MAX_COEFF: Double = TABLEAU_CUT_MAX_COEFF
+internal const val MODEL_CUT_MAX_DYNAMISM: Double = TABLEAU_CUT_MAX_DYNAMISM
 
 // Numerical c-MIR pivot divisor floor and RHS fractionality margin: pivots or fractional parts inside these margins
 // are skipped to avoid ill-conditioned division.

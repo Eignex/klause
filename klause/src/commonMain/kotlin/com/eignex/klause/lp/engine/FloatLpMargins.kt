@@ -119,9 +119,9 @@ internal const val EXACT_DUAL_TERMS_FLOOR: Double = 5.421010862427522e-20
 // objectives); effective floor also respects 10x simplex feasibility tolerance.
 internal const val DEFAULT_TABLEAU_MIN_VIOLATION: Double = 1e-4
 
-// Numerical mixed-integer GMI tableau cut conditioning bounds: match cut-pool coefficient range
-// (<=1e8 dynamism stays well inside binary64 precision above the 1e-7 feasibility tolerance), skip
-// near-integral RHS fractional parts below 1e-4, and require basic-row accuracy within 1e-4 of 1.
+// Conditioning bounds of a numerical mixed-integer cut row, from the tableau or from model rows: a coefficient range
+// of <=1e8 dynamism stays well inside binary64 precision above the 1e-7 feasibility tolerance. A tableau cut also
+// skips near-integral RHS fractional parts below 1e-4 and requires basic-row accuracy within 1e-4 of 1.
 internal const val TABLEAU_CUT_MIN_COEFF: Double = 1e-9
 internal const val TABLEAU_CUT_MAX_COEFF: Double = 1e9
 internal const val TABLEAU_CUT_MAX_DYNAMISM: Double = 1e8
