@@ -200,7 +200,6 @@ internal class CpSatisfactionTraversal(
     private var initialization: Iterator<ComponentResult?>? = null
     private var deferredRoot = false
     private var currentAssumptions = params.assumptions
-    private val assumptionBinder = RepairAssumptionBinder()
     private var boundNativeLevel = 0
     private var seedConflict: PropagationResult.Unsat? = null
     val hasRootOutcome: Boolean get() = finite.rootOutcome != null
@@ -317,8 +316,7 @@ internal class CpSatisfactionTraversal(
     fun prepareIncrementalExtension(newNumBoolVars: Int): Boolean {
         check(canAddIncrementalClauses)
         if (!completePendingRootPreparation()) return false
-        val session = finite.session
-        assumptionBinder.prepare(cp, session, emptyList(), rootLp?.engine, withholdsExports = false)
+        finite.binder.prepare(Assumptions.None, rootLp?.engine, withholdsExports = false)
         if (cp.session.fixpointCancelled) return false
         cp.session.growBoolVars(newNumBoolVars)
         traversal.brancher.onBoolVarsGrown(newNumBoolVars)
@@ -513,55 +511,44 @@ internal class CpSatisfactionTraversal(
         assumptions: Assumptions,
         runClauseExchange: Boolean,
     ): SearchOutcome? {
-        val desired = assumptionsToDecisions(assumptions)
-        val start = assumptionBinder.prepare(cp, session, desired, rootLp?.engine, withholdsExports = false)
+        val binding = finite.binder.prepare(assumptions, rootLp?.engine, withholdsExports = false)
         val allTouched = IntArray(assumptions.numBools + assumptions.numInts) { it + 1 }
         prepareRootForBind(session, allTouched)?.let { return it }
 
         var status: ComponentResult = ComponentResult.Consistent
-        var conflictIndex = -1
-        var preConflictAtRoot = false
-        for (index in start until desired.size) {
+        while (status is ComponentResult.Consistent && binding.pending) {
             if (params.cancellation()) return SearchOutcome.BudgetCapped(executionControls.stopCause)
-            val decision = desired[index]
-            preConflictAtRoot = decision is SearchDecision.Bool &&
-                session.boolValue(decision.literal ushr 1) == (decision.literal and 1 != 0) &&
-                session.levelOf(decision.literal) == 0
-            status = assumptionBinder.pushOne(session, decision)
-            if (status !is ComponentResult.Consistent) {
-                conflictIndex = index
-                break
-            }
+            status = finite.binder.pushNext(binding)
         }
         if (status is ComponentResult.Consistent) status = propagateUnitsAtCurrentLevel(session)
         if (status is ComponentResult.Consistent) status = session.propagate()
         if (status is ComponentResult.Consistent && runClauseExchange) params.clauseExchange?.onSearchStart(cp.session)
-        return finalizeBindStatus(session, assumptions, status, conflictIndex, preConflictAtRoot, allTouched)
+        return finalizeBindStatus(session, binding, status, allTouched)
     }
 
     private fun finalizeBindStatus(
         session: SearchSession,
-        assumptions: Assumptions,
+        binding: AssumptionBinding,
         status: ComponentResult,
-        conflictIndex: Int,
-        preConflictAtRoot: Boolean,
         allTouched: IntArray,
     ): SearchOutcome? = when (status) {
         ComponentResult.Consistent -> {
-            val deductions = assumptions.deductions
+            val deductions = binding.assumptions.deductions
             if (deductions.intHoleVarIds.isNotEmpty() || deductions.intSetKeys.isNotEmpty()) {
-                assumptionBinder.conditionLearning(cp, session)
+                finite.binder.conditionLearning()
             }
             null
         }
         is ComponentResult.Conflict -> {
-            if (conflictIndex < 0 && session.decisionLevel == 0) {
+            if (!binding.pending && session.decisionLevel == 0) {
                 SearchOutcome.Exhausted().also { finite.baseRootOutcome = it }
-            } else if (conflictIndex >= 0 && assumptions.deductions.isEmpty &&
-                conflictIndex < assumptions.numBools + assumptions.numInts
-            ) {
-                val touched = if (preConflictAtRoot) intArrayOf(conflictIndex + 1)
-                else IntArray(conflictIndex + 1) { it + 1 }
+            } else if (binding.pending && binding.assumptions.deductions.isEmpty) {
+                val refuted = binding.decisions[binding.asserted]
+                val refutedAtRoot = refuted is SearchDecision.Bool &&
+                    session.boolValue(refuted.literal ushr 1) == (refuted.literal and 1 != 0) &&
+                    session.levelOf(refuted.literal) == 0
+                val touched = if (refutedAtRoot) intArrayOf(binding.asserted + 1)
+                else IntArray(binding.asserted + 1) { it + 1 }
                 SearchOutcome.Exhausted(touchedAssumptionLevels = touched)
             } else {
                 SearchOutcome.Exhausted(touchedAssumptionLevels = allTouched)
@@ -632,7 +619,7 @@ internal class CpSatisfactionTraversal(
 
             SearchRunEvent.Exhausted -> {
                 val unconditioned = currentAssumptions.isEmpty && currentAssumptions.deductions.isEmpty
-                val rootContradiction = !assumptionBinder.conditionsLearning && !traversal.retainedRoot && (
+                val rootContradiction = !finite.binder.conditionsLearning && !traversal.retainedRoot && (
                     unconditioned ||
                         (cp.lastConflict?.learnedClause as? ConflictAnalyzer.AnalysisResult.LearnedConstraint)
                             ?.let { it.isContradiction && it.backjumpLevel == 0 } == true
