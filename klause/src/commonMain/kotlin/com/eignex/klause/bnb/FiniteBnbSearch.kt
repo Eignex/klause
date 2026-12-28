@@ -241,15 +241,7 @@ internal class FiniteBnbSearch(
             is BnbTerminal.ExhaustedByCutoff -> {
                 terminalAppliedGap = terminal.gapClosed
                 terminalGapFloor = if (terminal.gapClosed) terminal.dualBound else Double.POSITIVE_INFINITY
-                val sharedSample = terminal.incumbentWitness as? Sample
-                val sharedObj = terminal.incumbentObjective
-                val (sample, obj) = when {
-                    bestSample != null && (sharedObj == null || bestObjective <= sharedObj) ->
-                        bestSample to bestObjective
-                    sharedSample != null && sharedObj != null && sharedObj.isFinite() ->
-                        sharedSample to sharedObj
-                    else -> bestSample to bestObjective
-                }
+                val (sample, obj) = bestKnown(terminal.incumbentWitness, terminal.incumbentObjective)
                 recordedExhaustionBound = minOf(terminalGapFloor, terminal.dualBound, terminal.cutoff, obj)
                 if (sample != null && obj.isFinite()) {
                     MinimizeResult.BestFound(sample, obj, TerminationReason.SearchExhausted, snapshot)
@@ -272,15 +264,7 @@ internal class FiniteBnbSearch(
             }
             is BnbTerminal.Stopped -> {
                 val reason = stoppedReason(terminal, stop)
-                val sharedSample = terminal.incumbentWitness as? Sample
-                val sharedObj = terminal.incumbentObjective
-                val (sample, obj) = when {
-                    bestSample != null && (sharedObj == null || bestObjective <= sharedObj) ->
-                        bestSample to bestObjective
-                    sharedSample != null && sharedObj != null && sharedObj.isFinite() ->
-                        sharedSample to sharedObj
-                    else -> bestSample to bestObjective
-                }
+                val (sample, obj) = bestKnown(terminal.incumbentWitness, terminal.incumbentObjective)
                 if (sample != null && obj.isFinite()) {
                     MinimizeResult.BestFound(sample, obj, reason, snapshot)
                 } else {
@@ -288,6 +272,14 @@ internal class FiniteBnbSearch(
                 }
             }
         }
+    }
+
+    // The better of this worker's own incumbent and the tree's, which a peer may have found.
+    private fun bestKnown(treeWitness: Any?, treeObjective: Double?): Pair<Sample?, Double> {
+        val shared = treeWitness as? Sample
+        val takesShared = shared != null && treeObjective != null && treeObjective.isFinite() &&
+            (bestSample == null || treeObjective < bestObjective)
+        return if (takesShared) shared to treeObjective else bestSample to bestObjective
     }
 
     private fun buildStats(): SolveStats {
