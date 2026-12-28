@@ -3,6 +3,7 @@ package com.eignex.klause.formats.mps
 import com.eignex.klause.formats.FormatException
 import com.eignex.klause.formats.MipExpressionSections
 import com.eignex.klause.formats.MipExpressionTree
+import com.eignex.klause.formats.SourceNumber
 import com.eignex.klause.formats.parseSignedDecimalDouble
 import com.eignex.klause.formats.parseUnsignedDecimal
 import com.eignex.klause.ir.NumericAuthority
@@ -14,9 +15,6 @@ import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
 import com.eignex.util.io.lineSequence
-import com.eignex.util.numbers.magnitudeBitLength
-import com.eignex.util.numbers.toLongExact
-import com.eignex.util.numbers.unaryMinus
 import kotlin.math.abs
 
 /** Raised when an MPS file is malformed or uses a construct outside the supported subset. */
@@ -188,7 +186,7 @@ object Mps {
             private set
         private var maxCol: Int = -1
         private var posByCol: MutableIntIntMap? = null
-        private var duplicateBinarySums: HashMap<Int, MpsSourceNumber>? = null
+        private var duplicateBinarySums: HashMap<Int, SourceNumber>? = null
 
         var rhsDouble: Double = 0.0
         var rhsExact: MpsSourceNumber = MpsSourceNumber.ZERO
@@ -262,11 +260,20 @@ object Mps {
         }
 
         private fun mergeBinaryDuplicate(slot: Int, value: Double) {
-            val sums = duplicateBinarySums ?: HashMap<Int, MpsSourceNumber>().also { duplicateBinarySums = it }
-            val previous = sums[slot] ?: MpsSourceNumber.binaryProjection(doubleCoeffs[slot])
-            val next = previous.addBinaryCoefficient(MpsSourceNumber.binaryProjection(value))
-            sums[slot] = next
-            doubleCoeffs[slot] = next.double
+            val sums = duplicateBinarySums ?: HashMap<Int, SourceNumber>().also { duplicateBinarySums = it }
+            val current = doubleCoeffs[slot]
+            val previous = sums[slot]
+            val added = SourceNumber.ofDouble(value)
+            // The first addition rounds two binary64 inputs once by itself. A later one rounds the exact sum once,
+            // even when an intermediate sum exceeds binary64.
+            if (previous == null) {
+                sums[slot] = SourceNumber.ofDouble(current) + added
+                doubleCoeffs[slot] = current + value
+            } else {
+                val sum = previous.toFraction() + added.toFraction()
+                sums[slot] = SourceNumber.of(sum)
+                doubleCoeffs[slot] = if (current == 0.0 && value == 0.0) current + value else sum.toDouble()
+            }
         }
 
         private fun growBinary() {
@@ -387,7 +394,7 @@ object Mps {
                 if (section == Section.NLCONS) {
                     if (fields.size != 1 || nonlinearRows != null) mpsError("invalid or repeated NLCONS section")
                     nonlinearRows = MpsNonlinearRows(varByName::containsKey) {
-                        parseNum(it, "nonlinear constraint number", keepDecimals).toSourceNumber()
+                        parseSourceNumber(it, "nonlinear constraint number", keepDecimals)
                     }
                 }
                 // Some files append non-model sections, such as branching priorities, after ENDATA.
@@ -444,25 +451,25 @@ object Mps {
                 Section.SOS -> checkNotNull(orderedSets).read(
                     lineFields.toList(rawLine), lineFields.firstNonWhitespace, varByName::containsKey,
                 ) {
-                    parseNum(it, "SOS weight", keepDecimals = true).toSourceNumber()
+                    parseSourceNumber(it, "SOS weight", keepDecimals = true)
                 }
 
                 Section.GENCONS -> checkNotNull(general).read(
                     lineFields.toList(rawLine), lineFields.firstNonWhitespace, varByName::containsKey,
-                    number = { parseNum(it, "general constraint constant", keepDecimals).toSourceNumber() },
-                    exactNumber = { parseNum(it, "polynomial degree", keepDecimals = true).toSourceNumber() },
+                    number = { parseSourceNumber(it, "general constraint constant", keepDecimals) },
+                    exactNumber = { parseSourceNumber(it, "polynomial degree", keepDecimals = true) },
                 )
 
                 Section.QUADOBJ, Section.QMATRIX, Section.QCMATRIX ->
                     checkNotNull(quadratics).read(lineFields.toList(rawLine), varByName::containsKey) {
-                        parseNum(it, "quadratic coefficient", keepDecimals).toSourceNumber()
+                        parseSourceNumber(it, "quadratic coefficient", keepDecimals)
                     }
 
                 Section.NLOBJ -> {
                     checkNotNull(nonlinearObjective).readMpsExpressionNode(
                         lineFields.toList(rawLine), varByName::containsKey,
                     ) {
-                        parseNum(it, "nonlinear objective constant", keepDecimals).toSourceNumber()
+                        parseSourceNumber(it, "nonlinear objective constant", keepDecimals)
                     }
                 }
 
@@ -656,7 +663,7 @@ object Mps {
                 )
                 row.addBinary(v.index, value)
             } else {
-                val number = parseNum(fields.text(line, i + 1), "coefficient", keepDecimals = true)
+                val number = parseDecimal(fields.text(line, i + 1), "coefficient")
                 row.addExact(v.index, number)
             }
             i += 2
@@ -752,8 +759,8 @@ object Mps {
             }
             val row = rowByName.get(line, fields.starts[i], fields.ends[i])
                 ?: throw MpsFormatException("$section references unknown row '${fields.text(line, i)}'")
-            val number = parseNum(
-                fields.text(line, i + 1), "$section value", keepDecimals = true, marker = row.type != RowType.OBJECTIVE,
+            val number = parseDecimal(
+                fields.text(line, i + 1), "$section value", marker = row.type != RowType.OBJECTIVE,
             )
             if (admitted) apply(row, number)
             i += 2
@@ -768,7 +775,7 @@ object Mps {
         }
         val row = rowByName.get(rest[0]) ?: mpsError("INDICATORS references unknown row '${rest[0]}'")
         val v = varByName.get(rest[1]) ?: mpsError("INDICATORS references unknown column '${rest[1]}'")
-        val whenOne = when (parseNum(rest[2], "INDICATORS value", keepDecimals = true).smallIntOrNull()) {
+        val whenOne = when (parseSourceNumber(rest[2], "INDICATORS value", keepDecimals = true).smallIntOrNull()) {
             1L -> true
             0L -> false
             else -> mpsError("INDICATORS value must be 0 or 1, got '${rest[2]}'")
@@ -836,7 +843,7 @@ object Mps {
                 }
                 MpsSourceNumber.ZERO
             } else {
-                parseNum(fields.text(line, fields.count - 1), "bound value", keepDecimals = true, marker = true)
+                parseDecimal(fields.text(line, fields.count - 1), "bound value", marker = true)
             }
             val admitted = if (columnAt == 2) vector.admits(line, fields.starts[1], fields.ends[1])
             else vector.admits(line, -1, -1)
@@ -1145,26 +1152,17 @@ object Mps {
         return value
     }
 
-    private fun parseNum(token: String, role: String, keepDecimals: Boolean, marker: Boolean = false): MpsSourceNumber {
-        if (!keepDecimals) {
-            val projection = parseSignedDecimalDouble(token, 0, token.length, allowDExponent = true,
-                allowInfinite = marker)
-            if (projection.isNaN()) invalidNumber(role, token)
-            return MpsSourceNumber.binaryProjection(projection)
-        }
+    private fun parseSourceNumber(token: String, role: String, keepDecimals: Boolean): SourceNumber =
+        if (keepDecimals) parseDecimal(token, role).source
+        else SourceNumber.ofDouble(parseDoubleNum(token, 0, token.length, role, marker = false))
+
+    private fun parseDecimal(token: String, role: String, marker: Boolean = false): MpsSourceNumber {
         val normalized = token.replace('D', 'E').replace('d', 'E')
         val projection = normalized.toDoubleOrNull()?.takeIf { it.isFinite() || (marker && !it.isNaN()) }
             ?: invalidNumber(role, token)
-        val negative = normalized.startsWith('-')
         val unsigned = normalized.removePrefix("-").removePrefix("+")
         val parsed = parseUnsignedDecimal(unsigned) ?: invalidNumber(role, token)
-        if (parsed.isZero) return MpsSourceNumber.decimal(0L, 0, projection)
-        val signed = if (negative) -parsed.significand else parsed.significand
-        return if (signed.magnitudeBitLength() < Long.SIZE_BITS) {
-            MpsSourceNumber.decimal(signed.toLongExact(), parsed.scale, projection)
-        } else {
-            MpsSourceNumber.decimal(signed, parsed.scale, projection)
-        }
+        return MpsSourceNumber.decimal(if (normalized.startsWith('-')) parsed.negated() else parsed, projection)
     }
 
     private fun invalidNumber(role: String, token: String): Nothing =
