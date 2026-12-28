@@ -543,3 +543,110 @@ internal class LpAssertionTrail private constructor(
         }
     }
 }
+
+// Persistent skew-binary random-access stack of scope assertion marks.
+// Push is O(1) time and allocates one node while sharing the entire prefix;
+// random lookup and truncation to any depth take O(log depth) time without allocation.
+internal class LpScopeMarks private constructor(
+    val size: Int,
+    private val value: Int,
+    private val prev: LpScopeMarks?,
+    private val jump: LpScopeMarks?,
+) {
+    fun lastMark(): Int {
+        if (size == 0) throw NoSuchElementException("Empty scope marks")
+        return value
+    }
+
+    fun push(mark: Int): LpScopeMarks {
+        check(size < Int.MAX_VALUE)
+        val nextJump = if (jump != null && jump.jump != null && size - jump.size == jump.size - jump.jump.size) {
+            jump.jump
+        } else {
+            this
+        }
+        return LpScopeMarks(size + 1, mark, prev = this, jump = nextJump)
+    }
+
+    fun pop(): LpScopeMarks {
+        if (size == 0) throw NoSuchElementException("Empty scope marks")
+        return checkNotNull(prev)
+    }
+
+    operator fun get(index: Int): Int {
+        if (index !in 0 until size) throw IndexOutOfBoundsException("index=$index size=$size")
+        return truncate(index + 1).value
+    }
+
+    fun truncate(newSize: Int): LpScopeMarks {
+        require(newSize in 0..size)
+        if (newSize == 0) return EMPTY
+        var current = this
+        while (current.size > newSize) {
+            val target = current.jump
+            current = if (target != null && target.size >= newSize) target else checkNotNull(current.prev)
+        }
+        return current
+    }
+
+    fun isMonotoneWithin(limit: Int): Boolean {
+        var upper = limit
+        var current = this
+        while (current.size > 0) {
+            val mark = current.value
+            if (mark < 0 || mark > upper) return false
+            upper = mark
+            current = checkNotNull(current.prev)
+        }
+        return true
+    }
+
+    fun toIntArray(): IntArray {
+        if (size == 0) return EMPTY_SCOPE_MARKS
+        val out = IntArray(size)
+        var current = this
+        for (i in size - 1 downTo 0) {
+            out[i] = current.value
+            current = checkNotNull(current.prev)
+        }
+        return out
+    }
+
+    fun toList(): List<Int> = if (size == 0) emptyList() else toIntArray().asList()
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is LpScopeMarks || size != other.size) return false
+        var left = this
+        var right: LpScopeMarks = other
+        while (left !== right) {
+            if (left.value != right.value) return false
+            left = checkNotNull(left.prev)
+            right = checkNotNull(right.prev)
+        }
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = size
+        var current = this
+        while (current.size > 0) {
+            result = 31 * result + current.value
+            current = checkNotNull(current.prev)
+        }
+        return result
+    }
+
+    companion object {
+        private val EMPTY_SCOPE_MARKS = intArrayOf()
+
+        val EMPTY = LpScopeMarks(size = 0, value = 0, prev = null, jump = null)
+
+        fun of(marks: List<Int>): LpScopeMarks {
+            if (marks.isEmpty()) return EMPTY
+            var result = EMPTY
+            for (mark in marks) result = result.push(mark)
+            return result
+        }
+    }
+}
