@@ -2179,4 +2179,76 @@ class FiniteBnbAdapterTest {
             it.onInRootRestart(ExecutionControl.Never)
         }
     }
+
+    @Test
+    fun `root cut rounds should tighten a numerical mip with open-sided continuous columns`() {
+        // Compact 3-player, 2-bin max-min ball distribution:
+        // min -z s.t. z - x_i <= 0, 2*x_i - sum_j y_{i,j} = 0, sum_i y_{i,j} = 2,
+        // with open-above continuous z, x_i in [0, +inf) and binary y_{i,j} in [0, 1].
+        // Root LP optimum is -2/3; integer optimum is -0.5.
+        val factors = buildList {
+            for (i in 0 until 3) {
+                add(
+                    Linear.real(
+                        intArrayOf(),
+                        doubleArrayOf(),
+                        intArrayOf(0, i + 1),
+                        doubleArrayOf(1.0, -1.0),
+                        LinearOp.LE,
+                        0.0,
+                    ),
+                )
+                add(
+                    Linear.real(
+                        intArrayOf(i * 2, i * 2 + 1),
+                        doubleArrayOf(-1.0, -1.0),
+                        intArrayOf(i + 1),
+                        doubleArrayOf(2.0),
+                        LinearOp.EQ,
+                        0.0,
+                    ),
+                )
+            }
+            for (j in 0 until 2) {
+                add(Linear(intArrayOf(1, 1, 1), intArrayOf(j, 2 + j, 4 + j), LinearOp.EQ, 2))
+            }
+        }
+        val problem = Problem.of(
+            numBoolVars = 0,
+            numIntVars = 6,
+            intDomains = Array(6) { IntDomain(0, 1) },
+            factors = factors,
+            numRealVars = 4,
+            realLower = DoubleArray(4) { 0.0 },
+            realUpper = DoubleArray(4) { Double.POSITIVE_INFINITY },
+        ).bake()
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0, 0.0, 0.0, 0.0))
+        val lpConfig = LpConfig(LpEmphasis.DEFAULT)
+        val open = FiniteBnbAdapter.open(
+            problem = problem,
+            objective = objective,
+            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
+            lpConfig = lpConfig,
+            solveContext = LpSolveContext.finite(true),
+            sink = SolveStatsSink(backend = "bnb"),
+            boundSupplier = { Double.POSITIVE_INFINITY },
+            onLocalIncumbent = { _, _ -> },
+            onDualBound = {},
+            stop = ExecutionControl.Never,
+        )
+        val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(open).adapter
+        adapter.use {
+            val root = rootNode(id = 0L)
+            assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(root, ExecutionControl.Never))
+            val rootLp = assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(root, null, ExecutionControl.Never))
+            val tightened = assertIs<BnbNodeLpResult.Optimal>(
+                it.separateRootCuts(root, rootLp, ExecutionControl.Never),
+            )
+
+            assertTrue(it.rootCutRoundsRun >= 1)
+            assertTrue(it.rootCutsAddedCount >= 1)
+            assertTrue(tightened.certifiedBound > rootLp.certifiedBound + 1e-3)
+            assertTrue(tightened.certifiedBound <= -0.5 + 1e-6)
+        }
+    }
 }

@@ -2772,6 +2772,26 @@ internal class RevisedSimplex(
                 }
                 return view.sourceTransposeRow(basis.basicVars[slot], unit.gather(row))
             }
+
+            override fun solveTranspose(slots: IntArray, values: DoubleArray, count: Int, row: DoubleArray): Boolean {
+                unit.clear()
+                for (k in 0 until count) {
+                    val slot = slots[k]
+                    val scaled = view.scaleTransposeRhsEntry(basis.basicVars[slot], values[k])
+                    if (!scaled.isFinite()) return false
+                    if (scaled != 0.0) unit.store(slot, scaled)
+                }
+                if (unit.count == 0) {
+                    row.fill(0.0)
+                    return true
+                }
+                try {
+                    factors.btran(unit, expectedDensity = expectedDensity)
+                } catch (_: ArithmeticException) {
+                    return false
+                }
+                return view.unscaleTransposeRow(unit.gather(row))
+            }
         }
     }
 
