@@ -2,10 +2,8 @@ package com.eignex.klause.theory.smt
 
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.NonAssertingBrancher
 import com.eignex.klause.solver.search.SearchBranchKind
-import com.eignex.klause.solver.search.SearchBranchProposal
-import com.eignex.klause.solver.search.SearchBrancher
-import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExplanation
@@ -24,9 +22,7 @@ import com.eignex.util.collections.MutableLongIntMap
 internal class BitVectorDomainComponent(
     private val cc: CongruenceClosureComponent,
     private val onBoolAllocated: (Int) -> Unit,
-) : SearchComponent,
-    SearchBrancher,
-    SearchBranchProposal {
+) : NonAssertingBrancher() {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Finite
 
     private var trueLit = -1

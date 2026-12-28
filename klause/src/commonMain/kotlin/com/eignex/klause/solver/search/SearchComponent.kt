@@ -157,6 +157,13 @@ interface SearchBrancher : SearchComponent {
     fun nextBranch(context: SearchContext): List<SearchDecision>?
 }
 
+// These branchers observe changes through the shared state and peer callbacks. The final no-op
+// lets a session omit them from assertion delivery without skipping any propagation or checks.
+internal abstract class NonAssertingBrancher : SearchBrancher, SearchBranchProposal {
+    final override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult =
+        ComponentResult.Consistent
+}
+
 /** A component that can exclude the model it contributed after the caller consumes it. */
 interface SearchModelBlocker : SearchComponent {
     /** Post a permanent root-level exclusion for the current model. */

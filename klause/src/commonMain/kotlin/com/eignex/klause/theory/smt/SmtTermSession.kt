@@ -8,11 +8,9 @@ import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.EmaSearchRestart
 import com.eignex.klause.solver.search.HeuristicBooleanBranching
+import com.eignex.klause.solver.search.NonAssertingBrancher
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchBranchKind
-import com.eignex.klause.solver.search.SearchBranchProposal
-import com.eignex.klause.solver.search.SearchBrancher
-import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchComponentSet
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
@@ -2746,9 +2744,7 @@ class SmtTermSession(
     // Ensures every Bool-sorted congruence node belongs to either ccTrue or ccFalse before a leaf is accepted.
     private class BoolDomainComponent(
         private val cc: CongruenceClosureComponent,
-    ) : SearchComponent,
-        SearchBrancher,
-        SearchBranchProposal {
+    ) : NonAssertingBrancher() {
         override val branchKind: SearchBranchKind get() = SearchBranchKind.Finite
 
         private var ccTrue = -1
