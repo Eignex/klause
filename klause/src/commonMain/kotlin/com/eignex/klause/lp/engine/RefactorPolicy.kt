@@ -69,6 +69,7 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
     private var basisSolvesSinceFactorization = 0L
     private var acceptedUpdates = 0L
     private var updatesSinceFactorization = 0
+    private var carriedUpdates = 0
     private var qualitySamples = 0L
     private var residualTriggers = 0L
     private var boundUpdateFtranWork = 0L
@@ -189,6 +190,7 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
         adaptiveWorkUsable = buildWork != Long.MAX_VALUE
         this.pivotSpread = pivotSpread.takeIf { it.isFinite() && it >= 0.0 }
         updatesSinceFactorization = 0
+        carriedUpdates = 0
         basisSolvesSinceFactorization = 0L
         samplesSinceFactorization = 0
         maxSampledResidualSinceFactorization = 0.0
@@ -198,6 +200,10 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
             generation = saturatedAdd(generation, 1L)
             consumedGeneration = -1L
         }
+    }
+
+    fun startSolve() {
+        carriedUpdates = updatesSinceFactorization
     }
 
     fun recordBasisSolve(work: Long?, boundUpdateFtran: Boolean = false) {

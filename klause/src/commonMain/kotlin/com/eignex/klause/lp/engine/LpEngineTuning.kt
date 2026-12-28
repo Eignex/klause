@@ -48,6 +48,10 @@ internal const val COMPACT_AUTHORITY_SCALAR_RADIUS: Int = 8
 internal const val REFACTOR_RESIDUAL_SAMPLE_INTERVAL: Int = 8
 internal const val REFACTOR_MAX_RESIDUAL_BACKOFF_LEVEL: Int = 3
 
+// A 160-update chain reduced pivots on long root LPs. Rebuild here only if one solve made all
+// the updates, so short warm starts can still amortize a rebuild across nodes.
+internal const val SINGLE_SOLVE_REFACTOR_UPDATES: Int = 160
+
 // Work-flush and cancellation-poll batch during open-column dual repair in `FloatDeductionCertificate`; matches the
 // 256-step poll cadence used across simplex and retained-line scans.
 internal const val FLOAT_DUAL_REPAIR_POLL_BATCH: Int = 256

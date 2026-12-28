@@ -112,14 +112,29 @@ class RefactorPolicyTest {
     }
 
     @Test
-    fun `default hard update cap should allow two hundred clean updates before rebuilding`() {
+    fun `a continuous chain of updates should rebuild within a single solve`() {
+        val policy = RefactorPolicy()
+        val limit = SINGLE_SOLVE_REFACTOR_UPDATES
+        policy.recordFactorization(factorNnz = 200, buildWork = 10_000L, pivotSpread = 0.5)
+        repeat(limit - 1) { policy.recordAcceptedUpdate(10L) }
+
+        assertNull(policy.chooseAtSafePoint(limit - 1, factorNnz = 400))
+        policy.recordAcceptedUpdate(10L)
+        assertEquals(EngineRefactorTrigger.HARD_UPDATE_CAP, policy.chooseAtSafePoint(limit, factorNnz = 400))
+    }
+
+    @Test
+    fun `a carried basis should keep the hard update cap across solves`() {
+        val cap = LpEngineTuning.DEFAULT.defaultRefactorUpdateLimit
         val policy = RefactorPolicy()
         policy.recordFactorization(factorNnz = 200, buildWork = 10_000L, pivotSpread = 0.5)
-        repeat(199) { policy.recordAcceptedUpdate(10L) }
+        repeat(cap / 2) { policy.recordAcceptedUpdate(10L) }
+        policy.startSolve()
+        repeat(cap - cap / 2 - 1) { policy.recordAcceptedUpdate(10L) }
 
-        assertNull(policy.chooseAtSafePoint(199, factorNnz = 400))
+        assertNull(policy.chooseAtSafePoint(cap - 1, factorNnz = 400))
         policy.recordAcceptedUpdate(10L)
-        assertEquals(EngineRefactorTrigger.HARD_UPDATE_CAP, policy.chooseAtSafePoint(200, factorNnz = 400))
+        assertEquals(EngineRefactorTrigger.HARD_UPDATE_CAP, policy.chooseAtSafePoint(cap, factorNnz = 400))
     }
 
     @Test
