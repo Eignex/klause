@@ -105,6 +105,19 @@ internal class MddIncrementalState(
         }
     }
 
+    // Visits the transition record and target state of every edge out of `src` in `layer`, charging one step per edge.
+    private inline fun forEachEdge(layer: Int, src: Int, action: (Int, Int) -> Unit) {
+        val head = fwdHead[layer]
+        val ptr = fwdPtr[layer]
+        val numN = numStatesPerLayer[layer + 1]
+        for (k in head[src] until head[src + 1]) {
+            owner.checkFiniteWork()
+            val p = ptr[k]
+            val dst = transitions[p + 2].toInt()
+            if (dst in 0 until numN) action(p, dst)
+        }
+    }
+
     private fun layerEmpty(rev: RevLongArray, layer: Int): Boolean {
         val base = layerBase[layer]
         for (k in 0 until layerWords[layer]) if (rev[base + k] != 0L) return false
@@ -128,22 +141,11 @@ internal class MddIncrementalState(
     private fun recomputeForward(state: PropagationState, i: Int, scratch: LongArray): Boolean {
         scratch.fill(0L)
         val d = state.intDomains[seq[i]]
-        val numN = numStatesPerLayer[i + 1]
-        val head = fwdHead[i]
-        val ptr = fwdPtr[i]
         forEachState(fwd, i, numStatesPerLayer[i]) { src ->
-            var k = head[src]
-            val e = head[src + 1]
-            while (k < e) {
-                owner.checkFiniteWork()
-                val p = ptr[k]
-                val lo = transitions[p + 1]
-                val hi = recordHi(p)
-                val dst = transitions[p + 2].toInt()
-                if (dst in 0 until numN && edgeMatches(d, lo, hi)) {
+            forEachEdge(i, src) { p, dst ->
+                if (edgeMatches(d, transitions[p + 1], recordHi(p))) {
                     scratch[dst ushr 6] = scratch[dst ushr 6] or (1L shl (dst and 63))
                 }
-                k++
             }
         }
         return writeLayer(fwd, i + 1, scratch)
@@ -280,18 +282,12 @@ internal class MddIncrementalState(
     // Returns false once `visit` does; the remaining states are then only charged.
     private inline fun allSupportedIntervals(i: Int, d: IntDomain, visit: (Long, Long) -> Boolean): Boolean {
         var open = true
-        val numN = numStatesPerLayer[i + 1]
-        val head = fwdHead[i]
-        val ptr = fwdPtr[i]
         forEachState(fwd, i, numStatesPerLayer[i]) { src ->
             if (!open) return@forEachState
-            for (k in head[src] until head[src + 1]) {
-                owner.checkFiniteWork()
-                val p = ptr[k]
+            forEachEdge(i, src) { p, dst ->
                 val lo = transitions[p + 1]
                 val hi = recordHi(p)
-                val dst = transitions[p + 2].toInt()
-                if (dst in 0 until numN && testBit(bwd, i + 1, dst) && edgeMatches(d, lo, hi) &&
+                if (testBit(bwd, i + 1, dst) && edgeMatches(d, lo, hi) &&
                     !visit(maxOf(lo, d.min), minOf(hi, d.max))
                 ) {
                     open = false
@@ -409,25 +405,15 @@ internal class MddIncrementalState(
         for (i in 0 until n) {
             owner.checkFiniteWork()
             val d = state.intDomains[seq[i]]
-            val numN = numStatesPerLayer[i + 1]
-            val head = fwdHead[i]
-            val ptr = fwdPtr[i]
             forEachState(fwd, i, numStatesPerLayer[i]) { src ->
                 if (!reached[i][src]) return@forEachState
                 val srcMin = minCost[i][src]
                 val srcMax = maxCost[i][src]
-                var k = head[src]
-                val e = head[src + 1]
-                while (k < e) {
-                    owner.checkFiniteWork()
-                    val p = ptr[k]
-                    val lo = transitions[p + 1]
-                    val hi = recordHi(p)
-                    val dst = transitions[p + 2].toInt()
-                    val ww = transitions[p + 3]
-                    if (dst in 0 until numN && testBit(fwd, i + 1, dst) && testBit(bwd, i + 1, dst) &&
-                        edgeMatches(d, lo, hi)
+                forEachEdge(i, src) { p, dst ->
+                    if (testBit(fwd, i + 1, dst) && testBit(bwd, i + 1, dst) &&
+                        edgeMatches(d, transitions[p + 1], recordHi(p))
                     ) {
+                        val ww = transitions[p + 3]
                         val nm = addExactOrNull(srcMin, ww)
                         val nM = addExactOrNull(srcMax, ww)
                         if (nm == null || nM == null) return tightenCostBig(state, ant)
@@ -440,7 +426,6 @@ internal class MddIncrementalState(
                             if (nM > maxCost[i + 1][dst]) maxCost[i + 1][dst] = nM
                         }
                     }
-                    k++
                 }
             }
         }
@@ -482,22 +467,12 @@ internal class MddIncrementalState(
         for (i in 0 until n) {
             owner.checkFiniteWork()
             val d = state.intDomains[seq[i]]
-            val numN = numStatesPerLayer[i + 1]
-            val head = fwdHead[i]
-            val ptr = fwdPtr[i]
             forEachState(fwd, i, numStatesPerLayer[i]) { src ->
                 val srcMin = minCost[i][src] ?: return@forEachState
                 val srcMax = requireNotNull(maxCost[i][src])
-                var k = head[src]
-                val e = head[src + 1]
-                while (k < e) {
-                    owner.checkFiniteWork()
-                    val p = ptr[k]
-                    val lo = transitions[p + 1]
-                    val hi = recordHi(p)
-                    val dst = transitions[p + 2].toInt()
-                    if (dst in 0 until numN && testBit(fwd, i + 1, dst) && testBit(bwd, i + 1, dst) &&
-                        edgeMatches(d, lo, hi)
+                forEachEdge(i, src) { p, dst ->
+                    if (testBit(fwd, i + 1, dst) && testBit(bwd, i + 1, dst) &&
+                        edgeMatches(d, transitions[p + 1], recordHi(p))
                     ) {
                         val bw = bigIntOf(transitions[p + 3])
                         val nm = srcMin + bw
@@ -507,7 +482,6 @@ internal class MddIncrementalState(
                         val prevMax = maxCost[i + 1][dst]
                         if (prevMax == null || nM > prevMax) maxCost[i + 1][dst] = nM
                     }
-                    k++
                 }
             }
         }
@@ -555,17 +529,9 @@ internal class MddIncrementalState(
         for (i in n - 1 downTo 0) {
             owner.checkFiniteWork()
             val sym = state.intDomains[seq[i]].min
-            val numN = numStatesPerLayer[i + 1]
-            val head = fwdHead[i]
-            val ptr = fwdPtr[i]
             forEachState(fwd, i, numStatesPerLayer[i]) { src ->
-                for (k in head[src] until head[src + 1]) {
-                    owner.checkFiniteWork()
-                    val p = ptr[k]
-                    val dst = transitions[p + 2].toInt()
-                    if (dst !in 0 until numN || !bwdReached[i + 1][dst] || sym !in transitions[p + 1]..recordHi(p)) {
-                        continue
-                    }
+                forEachEdge(i, src) { p, dst ->
+                    if (!bwdReached[i + 1][dst] || sym !in transitions[p + 1]..recordHi(p)) return@forEachEdge
                     val ww = transitions[p + 3]
                     val nm = addExactOrNull(minTo[i + 1][dst], ww)
                     val nM = addExactOrNull(maxTo[i + 1][dst], ww)
@@ -588,19 +554,11 @@ internal class MddIncrementalState(
         for (i in 0 until n) {
             owner.checkFiniteWork()
             val sym = state.intDomains[seq[i]].min
-            val numN = numStatesPerLayer[i + 1]
-            val head = fwdHead[i]
-            val ptr = fwdPtr[i]
-            val next = arrayOfNulls<LongHashSet>(numN)
+            val next = arrayOfNulls<LongHashSet>(numStatesPerLayer[i + 1])
             for (src in current.indices) {
                 val weights = current[src] ?: continue
-                for (k in head[src] until head[src + 1]) {
-                    owner.checkFiniteWork()
-                    val p = ptr[k]
-                    val dst = transitions[p + 2].toInt()
-                    if (dst !in 0 until numN || !bwdReached[i + 1][dst] || sym !in transitions[p + 1]..recordHi(p)) {
-                        continue
-                    }
+                forEachEdge(i, src) { p, dst ->
+                    if (!bwdReached[i + 1][dst] || sym !in transitions[p + 1]..recordHi(p)) return@forEachEdge
                     val ww = transitions[p + 3]
                     val dstMin = minTo[i + 1][dst]
                     val dstMax = maxTo[i + 1][dst]
@@ -642,16 +600,10 @@ internal class MddIncrementalState(
         for (i in n - 1 downTo 0) {
             owner.checkFiniteWork()
             val sym = state.intDomains[seq[i]].min
-            val numN = numStatesPerLayer[i + 1]
-            val head = fwdHead[i]
-            val ptr = fwdPtr[i]
             forEachState(fwd, i, numStatesPerLayer[i]) { src ->
-                for (k in head[src] until head[src + 1]) {
-                    owner.checkFiniteWork()
-                    val p = ptr[k]
-                    val dst = transitions[p + 2].toInt()
-                    if (dst !in 0 until numN || sym !in transitions[p + 1]..recordHi(p)) continue
-                    val dstMin = minTo[i + 1][dst] ?: continue
+                forEachEdge(i, src) { p, dst ->
+                    if (sym !in transitions[p + 1]..recordHi(p)) return@forEachEdge
+                    val dstMin = minTo[i + 1][dst] ?: return@forEachEdge
                     val dstMax = requireNotNull(maxTo[i + 1][dst])
                     val bw = bigIntOf(transitions[p + 3])
                     val nm = dstMin + bw
@@ -672,18 +624,12 @@ internal class MddIncrementalState(
         for (i in 0 until n) {
             owner.checkFiniteWork()
             val sym = state.intDomains[seq[i]].min
-            val numN = numStatesPerLayer[i + 1]
-            val head = fwdHead[i]
-            val ptr = fwdPtr[i]
-            val next = arrayOfNulls<HashSet<BigInt>>(numN)
+            val next = arrayOfNulls<HashSet<BigInt>>(numStatesPerLayer[i + 1])
             for (src in current.indices) {
                 val weights = current[src] ?: continue
-                for (k in head[src] until head[src + 1]) {
-                    owner.checkFiniteWork()
-                    val p = ptr[k]
-                    val dst = transitions[p + 2].toInt()
-                    if (dst !in 0 until numN || sym !in transitions[p + 1]..recordHi(p)) continue
-                    val dstMin = minTo[i + 1][dst] ?: continue
+                forEachEdge(i, src) { p, dst ->
+                    if (sym !in transitions[p + 1]..recordHi(p)) return@forEachEdge
+                    val dstMin = minTo[i + 1][dst] ?: return@forEachEdge
                     val dstMax = requireNotNull(maxTo[i + 1][dst])
                     val bw = bigIntOf(transitions[p + 3])
                     for (w in weights) {
