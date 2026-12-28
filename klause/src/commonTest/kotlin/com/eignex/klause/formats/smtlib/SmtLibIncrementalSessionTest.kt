@@ -816,6 +816,37 @@ class SmtLibIncrementalSessionTest {
     }
 
     @Test
+    fun `incremental session should defer wide 256-bit variable shifts soundly across push and pop`() {
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (set-logic QF_AUFBV)
+            (declare-const arr (Array (_ BitVec 256) (_ BitVec 256)))
+            (declare-fun h ((_ BitVec 256)) (_ BitVec 256))
+            (declare-const x (_ BitVec 256))
+            (declare-const s (_ BitVec 256))
+            (assert (= (select arr (bvshl x s)) (h (bvlshr x s))))
+            (assert (= x (_ bv20 256)))
+            (assert (= s (_ bv2 256)))
+            (check-sat)
+            (get-value ((bvshl x s) (bvlshr x s) (bvashr (bvneg x) s)))
+            (push 1)
+            (assert (distinct (bvshl x s) (_ bv80 256)))
+            (check-sat)
+            (pop 1)
+            (push 1)
+            (assert (distinct (bvlshr x s) (_ bv5 256)))
+            (check-sat)
+            (pop 1)
+            """.trimIndent(),
+        )
+
+        assertEquals("sat", replies[0])
+        assertEquals("unsat", replies[2])
+        assertEquals("unsat", replies[3])
+    }
+
+    @Test
     fun `incremental session should lower root disjunctions implications and distinct directly across push and pop`() {
         val replies = nativeReplies(
             """

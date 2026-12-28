@@ -127,4 +127,89 @@ class IncrementalBitVectorOpComponentTest {
             s.pop(1)
         }
     }
+
+    @Test
+    fun `lazy shifts bitwise comparisons and word ite match exact semantics and refute mismatches`() {
+        SmtTermSession().use { s ->
+            val sort = SmtTermSort.BitVector(8)
+            val x = s.declareConst("x", sort)
+            val y = s.declareConst("y", sort)
+            val cond = s.declareConst("c", SmtTermSort.Bool)
+
+            val shl = s.bvFromLiterals(s.registerLazyBvOp(LazyBvOpKind.SHL, s.bvLiterals(x), s.bvLiterals(y)))
+            val lshr = s.bvFromLiterals(s.registerLazyBvOp(LazyBvOpKind.LSHR, s.bvLiterals(x), s.bvLiterals(y)))
+            val ashr = s.bvFromLiterals(s.registerLazyBvOp(LazyBvOpKind.ASHR, s.bvLiterals(x), s.bvLiterals(y)))
+            val add = s.bvFromLiterals(s.registerLazyBvOp(LazyBvOpKind.ADD, s.bvLiterals(x), s.bvLiterals(y)))
+            val sub = s.bvFromLiterals(s.registerLazyBvOp(LazyBvOpKind.SUB, s.bvLiterals(x), s.bvLiterals(y)))
+            val neg = s.bvFromLiterals(s.registerLazyBvOp(LazyBvOpKind.NEG, s.bvLiterals(x)))
+            val andTerm = s.bvFromLiterals(s.registerLazyBvOp(LazyBvOpKind.AND, s.bvLiterals(x), s.bvLiterals(y)))
+            val orTerm = s.bvFromLiterals(s.registerLazyBvOp(LazyBvOpKind.OR, s.bvLiterals(x), s.bvLiterals(y)))
+            val xorTerm = s.bvFromLiterals(s.registerLazyBvOp(LazyBvOpKind.XOR, s.bvLiterals(x), s.bvLiterals(y)))
+            val iteTerm = s.bvFromLiterals(
+                s.registerLazyBvOp(LazyBvOpKind.ITE, s.bvLiterals(x), s.bvLiterals(y), s.boolLiteralOf(cond)),
+            )
+            val ult = s.boolTermOf(s.registerLazyBvOp(LazyBvOpKind.ULT, s.bvLiterals(y), s.bvLiterals(x))[0])
+            val slt = s.boolTermOf(s.registerLazyBvOp(LazyBvOpKind.SLT, s.bvLiterals(x), s.bvLiterals(y))[0])
+            val redor = s.boolTermOf(s.registerLazyBvOp(LazyBvOpKind.REDOR, s.bvLiterals(x))[0])
+            val redand = s.boolTermOf(s.registerLazyBvOp(LazyBvOpKind.REDAND, s.bvLiterals(x))[0])
+
+            s.assertRootBitVectorEqual(x, s.bvConst("10110100"))
+            s.assertRootBitVectorEqual(y, s.bvConst("00000010"))
+            s.assertFormula(cond)
+            s.assertFormula(ult)
+            s.assertFormula(slt)
+            s.assertFormula(redor)
+            s.assertFormula(s.not(redand))
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(s.checkSat())
+            assertEquals("11010000", sat.model.bitVectorValue(shl))
+            assertEquals("00101101", sat.model.bitVectorValue(lshr))
+            assertEquals("11101101", sat.model.bitVectorValue(ashr))
+            assertEquals("10110110", sat.model.bitVectorValue(add))
+            assertEquals("10110010", sat.model.bitVectorValue(sub))
+            assertEquals("01001100", sat.model.bitVectorValue(neg))
+            assertEquals("00000000", sat.model.bitVectorValue(andTerm))
+            assertEquals("10110110", sat.model.bitVectorValue(orTerm))
+            assertEquals("10110110", sat.model.bitVectorValue(xorTerm))
+            assertEquals("10110100", sat.model.bitVectorValue(iteTerm))
+
+            s.push(1)
+            s.assertFormula(s.distinct(listOf(ashr, s.bvConst("11101101"))))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(s.checkSat())
+            s.pop(1)
+        }
+    }
+
+    @Test
+    fun `lazy overflow predicates and oversized shifts evaluate exact SMT-LIB edge cases`() {
+        val width = 8
+        val minSigned = bigIntOf(128L)
+        val minusOne = bigIntOf(255L)
+        val ten = bigIntOf(10L)
+
+        assertEquals(BIG_ZERO, IncrementalBitVectorOpComponent.evaluateExact(LazyBvOpKind.SHL, minSigned, ten, width))
+        assertEquals(BIG_ZERO, IncrementalBitVectorOpComponent.evaluateExact(LazyBvOpKind.LSHR, minSigned, ten, width))
+        assertEquals(minusOne, IncrementalBitVectorOpComponent.evaluateExact(LazyBvOpKind.ASHR, minSigned, ten, width))
+        assertEquals(BIG_ZERO, IncrementalBitVectorOpComponent.evaluateExact(LazyBvOpKind.ASHR, ten, ten, width))
+        assertEquals(
+            BIG_ONE,
+            IncrementalBitVectorOpComponent.evaluateExact(LazyBvOpKind.NEGO, minSigned, BIG_ZERO, width),
+        )
+        assertEquals(
+            BIG_ONE,
+            IncrementalBitVectorOpComponent.evaluateExact(LazyBvOpKind.UADDO, minusOne, BIG_ONE, width),
+        )
+        assertEquals(
+            BIG_ONE,
+            IncrementalBitVectorOpComponent.evaluateExact(LazyBvOpKind.SADDO, minSigned, minSigned, width),
+        )
+        assertEquals(
+            BIG_ONE,
+            IncrementalBitVectorOpComponent.evaluateExact(LazyBvOpKind.SSUBO, minSigned, BIG_ONE, width),
+        )
+        assertEquals(
+            BIG_ONE,
+            IncrementalBitVectorOpComponent.evaluateExact(LazyBvOpKind.SDIVO, minSigned, minusOne, width),
+        )
+    }
 }
