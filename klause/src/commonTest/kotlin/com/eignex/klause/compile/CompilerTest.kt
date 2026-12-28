@@ -241,33 +241,35 @@ class CompilerTest {
     }
 
     @Test
-    fun `large-coefficient scale domain overflow should be a clean error`() {
-        // 1_000_000 * [0, 100_000] = [0, 1e11] is past Int; abs() forces the domain computation.
-        class S : VariableSchema() {
+    fun `coefficients and constants beyond 32 bits should keep their exact value`() {
+        class ScaledOperand : VariableSchema() {
             val x by intVar(min = 0, max = 100_000)
             val c by constraint { (1_000_000 * x).abs() le 5 }
         }
-        assertFailsWith<IllegalArgumentException> { S().compile() }
+
+        class NestedScale : VariableSchema() {
+            val x by intVar(min = 0, max = 10)
+            val c by constraint { (100_000 * (100_000 * x + 1)) le 100_000 }
+        }
+
+        for (compiled in listOf(ScaledOperand().compile(), NestedScale().compile())) {
+            val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0))
+
+            val assignment = assertIs<SolveResult.Sat>(result).assignment
+            assertEquals(0L, assignment.intValue(compiled.intVarIdByName.getValue("x")))
+        }
     }
 
     @Test
-    fun `large-literal affine sum overflow should be a clean error`() {
-        // The running constant 2e9 + 2e9 = 4e9 overflows a 32-bit accumulator.
+    fun `a constant sum beyond 32 bits should refute the comparison it breaks`() {
         class S : VariableSchema() {
             val x by intVar(min = 0, max = 10)
             val c by constraint { (x + 2_000_000_000 + 2_000_000_000) le 0 }
         }
-        assertFailsWith<IllegalArgumentException> { S().compile() }
-    }
 
-    @Test
-    fun `nested scale coefficient fold overflow should be a clean error`() {
-        // 100_000 * 100_000 = 1e10 overflows Int.
-        class S : VariableSchema() {
-            val x by intVar(min = 0, max = 10)
-            val c by constraint { (100_000 * (100_000 * x)) le 0 }
-        }
-        assertFailsWith<IllegalArgumentException> { S().compile() }
+        val result = BacktrackSolver(S().compile().problem.bake()).solve(BacktrackParams(randomSeed = 0))
+
+        assertIs<SolveResult.Unsat>(result)
     }
 
     @Test

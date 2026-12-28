@@ -128,7 +128,7 @@ private fun flattenSum(left: IntExpr, right: IntExpr): IntExpr {
 }
 
 // `-Int.MIN_VALUE` has no Int representation, so that constant stays under an explicit `-1` scale
-// rather than wrapping back to itself; lowering narrows the exact value or rejects it.
+// rather than wrapping back to itself; lowering keeps the exact value.
 private fun negate(expr: IntExpr): IntExpr = when {
     expr is IntLit && expr.value != Int.MIN_VALUE -> IntLit(-expr.value)
     expr is IntScale && expr.coeff != Int.MIN_VALUE -> IntScale(-expr.coeff, expr.child)

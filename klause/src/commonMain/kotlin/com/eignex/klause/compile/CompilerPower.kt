@@ -10,8 +10,7 @@ internal fun Lowering.liftPower(base: IntExpr, exponent: Int): IntExpr {
     val operand = materializeIntVar(lift(base))
     val domain = intDomains[operand]
     val bounds = requireNotNull(powerBounds(domain.min, domain.max, exponent)) { "Power domain overflows Long" }
-    val result = newIntVar(IntDomain(checkedInt(bounds.first) { "Power domain min" }.toLong(),
-        checkedInt(bounds.last) { "Power domain max" }.toLong()))
+    val result = newIntVar(IntDomain(bounds.first, bounds.last))
     factors += Power(operand, exponent, result)
     return IntColumn(result)
 }

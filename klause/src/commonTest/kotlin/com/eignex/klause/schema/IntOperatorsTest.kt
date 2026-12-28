@@ -1,13 +1,17 @@
 package com.eignex.klause.schema
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.compile.compile
 import com.eignex.klause.model.IntLit
 import com.eignex.klause.model.IntRef
 import com.eignex.klause.model.IntScale
 import com.eignex.klause.model.IntSum
+import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.SolveResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 
 class IntOperatorsTest {
     @Test
@@ -34,11 +38,14 @@ class IntOperatorsTest {
     }
 
     @Test
-    fun `subtracting Int MIN_VALUE should fail compilation instead of wrapping`() {
+    fun `subtracting Int MIN_VALUE should refute an upper bound instead of wrapping`() {
         class S : VariableSchema() {
             val x by intVar(min = 0, max = 10)
             val cap by constraint { x - Int.MIN_VALUE le 0 }
         }
-        assertFailsWith<IllegalArgumentException> { S().compile() }
+
+        val result = BacktrackSolver(S().compile().problem.bake()).solve(BacktrackParams(randomSeed = 0))
+
+        assertIs<SolveResult.Unsat>(result)
     }
 }
