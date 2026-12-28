@@ -946,6 +946,38 @@ class QfLiraSolverTest {
             assertTrue(assignment.reals[0] >= BigFraction.ofLong(3))
         }
     }
+
+    @Test
+    fun `partial linear implication should fire after retracting an activator above a base bound`() {
+        val model = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0),
+            reifiedRealRow(Lit.make(1, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 2.0),
+            reifiedRealRow(Lit.make(2, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 5.0),
+            reifiedRealRow(Lit.make(3, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.5),
+            numBoolVars = 5,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        )
+        ExactLiraSearchComponent(model).use { component ->
+            component.observeCompleteTraversal()
+            component.useIncrementalLinearPropagation()
+            val session = startedSession(5, component)
+
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(2, true))))
+            session.popTo(1)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(2, true))))
+            session.popTo(1)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(3, true))))
+
+            assertEquals(true, session.boolValue(1))
+            assertEquals(
+                setOf(Lit.make(0, false), Lit.make(1, true)),
+                assertNotNull(session.reasonFor(1)).literals.toSet(),
+            )
+        }
+    }
 }
 
 internal fun partialModel(): Problem = intProblem(

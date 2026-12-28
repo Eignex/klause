@@ -62,9 +62,9 @@ internal class PartialLinearPropagation(
         }
     }
 
-    fun markChangedIntVar(variable: Int) {
+    fun markChangedIntVar(variable: Int, decisionLevel: Int) {
         candidateIndex?.let {
-            it.markColumn(model.numRealVars + variable, bools)
+            it.markColumn(model.numRealVars + variable, decisionLevel, bools, boolLevels)
             it.markIntVar(variable)
         }
     }
@@ -85,7 +85,7 @@ internal class PartialLinearPropagation(
         val index = candidateIndex ?: return
         if (ordered.size == 0) return
         if (ordered.size == 1) {
-            index.markColumn(ordered.columnAt(0), bools)
+            index.markColumn(ordered.columnAt(0), decisionLevel, bools, boolLevels)
             return
         }
         val core = coreProvider()
@@ -104,9 +104,9 @@ internal class PartialLinearPropagation(
             ordered
         }
         if (reduced.size == 1) {
-            index.markColumn(reduced.columnAt(0), bools)
+            index.markColumn(reduced.columnAt(0), decisionLevel, bools, boolLevels)
         } else if (reduced.size > 1 && index.hasAffine) {
-            index.markAffine(canonicalDirection(reduced), bools)
+            index.markAffine(canonicalDirection(reduced), decisionLevel, bools, boolLevels)
         }
     }
 
@@ -517,18 +517,22 @@ internal class PartialLinearPropagation(
         val deferredWhileAssigned = BooleanArray(activators.size)
         val hasAffine: Boolean get() = byAffine.isNotEmpty() || guardedByAffine.isNotEmpty()
 
-        // Bounds asserted while an activator is already assigned are popped before that activator can be retracted.
-        private fun markIfUnassigned(candidate: Int, bools: IntArray) {
+        // Bounds asserted at a strictly lower level than an assigned activator survive its retraction, so record
+        // deferred re-evaluation for that activator without visiting it while assigned.
+        private fun markIfRelevant(candidate: Int, decisionLevel: Int, bools: IntArray, boolLevels: IntArray) {
             val activator = activators[candidate]
-            if (activator in bools.indices && bools[activator] == UNASSIGNED_BOOL) {
+            if (activator !in bools.indices) return
+            if (bools[activator] == UNASSIGNED_BOOL) {
                 pending.mark(candidate)
+            } else if (boolLevels[activator] > decisionLevel) {
+                deferredWhileAssigned[candidate] = true
             }
         }
 
-        fun markColumn(column: Int, bools: IntArray) {
+        fun markColumn(column: Int, decisionLevel: Int, bools: IntArray, boolLevels: IntArray) {
             if (column in byColumn.indices) {
                 byColumn[column]?.let { list ->
-                    for (i in 0 until list.size) markIfUnassigned(list[i], bools)
+                    for (i in 0 until list.size) markIfRelevant(list[i], decisionLevel, bools, boolLevels)
                 }
             }
             if (column in guardedByColumn.indices) {
@@ -538,9 +542,9 @@ internal class PartialLinearPropagation(
             }
         }
 
-        fun markAffine(key: ExactOrderedTerms, bools: IntArray) {
+        fun markAffine(key: ExactOrderedTerms, decisionLevel: Int, bools: IntArray, boolLevels: IntArray) {
             byAffine[key]?.let { list ->
-                for (i in 0 until list.size) markIfUnassigned(list[i], bools)
+                for (i in 0 until list.size) markIfRelevant(list[i], decisionLevel, bools, boolLevels)
             }
             guardedByAffine[key]?.let { list ->
                 for (i in 0 until list.size) guardedPending.mark(list[i])
@@ -550,7 +554,13 @@ internal class PartialLinearPropagation(
         fun markBool(variable: Int, bools: IntArray) {
             if (variable in byBool.indices) {
                 byBool[variable]?.let { list ->
-                    for (i in 0 until list.size) markIfUnassigned(list[i], bools)
+                    for (i in 0 until list.size) {
+                        val candidate = list[i]
+                        val activator = activators[candidate]
+                        if (activator in bools.indices && bools[activator] == UNASSIGNED_BOOL) {
+                            pending.mark(candidate)
+                        }
+                    }
                 }
             }
         }

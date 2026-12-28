@@ -1004,7 +1004,7 @@ class ExactLiraSearchComponent internal constructor(
                     }
                     val integer = payload.payload as? SearchIntegerBound
                     val atom = if (integer != null) {
-                        markChangedIntVar(integer.variable)
+                        markChangedIntVar(integer.variable, context.decisionLevel)
                         SourceBoundAtom.side(
                             listOf(SourceBoundTerm(SearchIntValue(integer.variable), BigFraction.ONE)),
                             integer.exactThreshold().asFraction(),
@@ -1051,7 +1051,7 @@ class ExactLiraSearchComponent internal constructor(
                 if (integerDifference != null && publishedIntegerBoundLevel == null) {
                     publishedIntegerBoundLevel = context.decisionLevel
                 }
-                markChangedIntVar(decision.variable)
+                markChangedIntVar(decision.variable, context.decisionLevel)
                 node = node.copy(retainedReduction = null)
             }
 
@@ -1059,7 +1059,7 @@ class ExactLiraSearchComponent internal constructor(
                 if (integerDifference != null && publishedIntegerBoundLevel == null) {
                     publishedIntegerBoundLevel = context.decisionLevel
                 }
-                markChangedIntVar(decision.variable)
+                markChangedIntVar(decision.variable, context.decisionLevel)
                 node = node.copy(retainedReduction = null)
             }
 
@@ -1067,7 +1067,7 @@ class ExactLiraSearchComponent internal constructor(
                 if (integerDifference != null && publishedIntegerBoundLevel == null) {
                     publishedIntegerBoundLevel = context.decisionLevel
                 }
-                markChangedIntVar(decision.variable)
+                markChangedIntVar(decision.variable, context.decisionLevel)
                 node = node.copy(retainedReduction = null)
             }
         }
@@ -1075,8 +1075,8 @@ class ExactLiraSearchComponent internal constructor(
         return ComponentResult.Consistent
     }
 
-    private fun markChangedIntVar(variable: Int) {
-        partialLinear.markChangedIntVar(variable)
+    private fun markChangedIntVar(variable: Int, decisionLevel: Int) {
+        partialLinear.markChangedIntVar(variable, decisionLevel)
         rowIndex.markChangedIntVar(variable)
     }
 
