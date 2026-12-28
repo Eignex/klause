@@ -1,6 +1,8 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.ir.LinearOp
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
@@ -111,18 +113,34 @@ internal fun extremumRepair(
         return false
     }
     if (!solve(output, target, LinearOp.EQ) || writes.isEmpty()) return null
-    val evaluated = LinkedHashMap(writes)
-    for (i in net.affectedNodes(writes.keys.toIntArray(), IntArray(0))) {
-        val node = net.node(i)
-        if (node.outIsBool || state.assumptions.isFrozenInt(node.out)) continue
-        val definition = net.intDefinition(node.out) ?: continue
-        evaluated[node.out] = state.rootDomains[node.out].clamp(
-            definition.compute { evaluated[it] ?: state.assignment.intValue(it) },
-        )
-    }
     // Shared inputs can undo another branch's target; verify the complete maintained cone.
-    val definition = net.intDefinition(output) ?: return null
-    if (definition.compute { evaluated[it] ?: state.assignment.intValue(it) } != target) return null
-    if ((evaluated[output] ?: state.assignment.intValue(output)) != target) return null
-    return writes
+    val evaluation = state.extremumEvaluation ?: ExtremumEvaluation(net).also { state.extremumEvaluation = it }
+    return writes.takeIf { evaluation.reaches(state, writes, output, target) }
+}
+
+internal class ExtremumEvaluation(private val net: InvariantNetwork) {
+    private val traversal = DefinitionTraversal(net)
+    private val inputs = IntArrayList()
+    private val noBooleans = IntArrayList(0)
+    private val evaluated = MutableIntLongMap()
+
+    fun reaches(state: LocalSearchState, writes: Map<Int, Long>, output: Int, target: Long): Boolean {
+        inputs.clear()
+        evaluated.clear()
+        for ((variable, value) in writes) {
+            inputs.add(variable)
+            evaluated.put(variable, value)
+        }
+        val read: (Int) -> Long = { evaluated.getOrDefault(it, state.assignment.intValue(it)) }
+        // A proposed write may change an element index, so the current assignment cannot filter readers.
+        val affected = net.affectedNodes(inputs, noBooleans, null, traversal)
+        for (position in 0 until affected.size) {
+            val node = net.node(affected[position])
+            if (node.outIsBool || state.assumptions.isFrozenInt(node.out)) continue
+            val definition = net.intDefinition(node.out) ?: continue
+            evaluated.put(node.out, state.rootDomains[node.out].clamp(definition.compute(read)))
+        }
+        val definition = net.intDefinition(output) ?: return false
+        return definition.compute(read) == target && read(output) == target
+    }
 }
