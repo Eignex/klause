@@ -229,8 +229,8 @@ internal class LpCheckedDirectionalHistory(
         val first = alternatives[0]
         val second = alternatives[1]
         val split = floor(value)
-        val firstIsUp = side(variable, first, split) ?: return alternatives
-        val secondIsUp = side(variable, second, split) ?: return alternatives
+        val firstIsUp = branchSide(variable, first, split) ?: return alternatives
+        val secondIsUp = branchSide(variable, second, split) ?: return alternatives
         if (firstIsUp == secondIsUp) return alternatives
         if (!probesRetired && current === optimalPoint && !history.estimate(variable, value).isFinite()) {
             initialize(engine, current, variable, value)
@@ -253,20 +253,6 @@ internal class LpCheckedDirectionalHistory(
         expectedFirst = second
         return listOf(second, first)
     }
-
-    private fun side(variable: VarRef, decision: SearchDecision, split: Double): Boolean? =
-        when (decision) {
-            is SearchDecision.IntAtMost -> false.takeIf {
-                variable == VarRef.IntVar(decision.variable) && decision.upper.toDouble() == split
-            }
-            is SearchDecision.IntAtLeast -> true.takeIf {
-                variable == VarRef.IntVar(decision.variable) && decision.lower.toDouble() == split + 1.0
-            }
-            is SearchDecision.Bool -> (decision.literal and 1 == 0).takeIf {
-                variable == VarRef.Bool(decision.literal ushr 1)
-            }
-            else -> null
-        }
 
     private fun initialize(
         engine: LpEngine, current: LpRelaxation, variable: VarRef, value: Double, retainDeductions: Boolean = true,
