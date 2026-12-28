@@ -25,7 +25,11 @@ internal class DefinitionTraversal(val network: InvariantNetwork) {
     fun clear() {
         seedInt = -1
         seedBool = -1
-        for (position in 0 until nodes.size) marked.clear(nodes[position])
+        if (nodes.size <= marked.wordCount) {
+            for (position in 0 until nodes.size) marked.clear(nodes[position])
+        } else {
+            marked.clear()
+        }
         nodes.clear()
     }
 
