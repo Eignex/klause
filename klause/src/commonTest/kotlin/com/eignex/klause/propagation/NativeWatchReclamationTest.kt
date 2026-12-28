@@ -96,4 +96,37 @@ class NativeWatchReclamationTest {
         session.popLast()
         assertEquals(reason, assertNotNull(session.boolReasonClause(1)).toList())
     }
+
+    @Test
+    fun `retired watch sweeps after a large peak should stay bounded by live postings`() {
+        val baseline = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = true)
+        baseline.addLearnedClause(Clause(intArrayOf(0, 2)), 2, permanent = true)
+        baseline.addLearnedClause(Clause(intArrayOf(0, 4)), 9)
+        baseline.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
+        val baselineBefore = baseline.work
+        baseline.pinBool(0, false)
+        val baselineSweepWork = baseline.work - baselineBefore
+        assertEquals(true, baseline.boolValue(1))
+        baseline.popLast()
+
+        val peaked = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = true)
+        peaked.addLearnedClause(Clause(intArrayOf(0, 2)), 2, permanent = true)
+        repeat(4_097) { peaked.addLearnedClause(Clause(intArrayOf(0, 4)), 9) }
+        repeat(4) { peaked.maintainCapWindow(0, 10_000_000L, 10_000_000L, { false }) { false } }
+        assertEquals(1, peaked.activeLearnedClauseCount)
+        peaked.pinBool(0, false)
+        assertEquals(true, peaked.boolValue(1))
+        peaked.popLast()
+
+        repeat(8) {
+            peaked.addLearnedClause(Clause(intArrayOf(0, 4)), 9)
+            peaked.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
+            val before = peaked.work
+            peaked.pinBool(0, false)
+            val sweepWork = peaked.work - before
+            assertEquals(true, peaked.boolValue(1))
+            peaked.popLast()
+            assertTrue(sweepWork <= baselineSweepWork * 2L)
+        }
+    }
 }
