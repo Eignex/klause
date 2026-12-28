@@ -86,6 +86,7 @@ internal class SolveProgress(
     var dualEscalations: Int = 0,
     var restarts: Int = 0,
     var dualNumericalRecoveryTried: Boolean = false,
+    var optimalResidualRecoveryTried: Boolean = false,
     var dualCarriedPricingUsed: Boolean = false,
     var primalBlandActive: Boolean = false,
 ) {

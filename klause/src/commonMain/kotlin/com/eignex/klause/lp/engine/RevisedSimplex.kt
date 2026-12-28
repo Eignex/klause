@@ -1892,8 +1892,8 @@ internal class RevisedSimplex(
                         CoreStepOutcome.Done(solvePrimalCore(null, reuse = true, reset = false, progress = progress))
                     }
                     perturbed || progress.dualCarriedPricingUsed ->
-                        finishCarriedDual(beta, progress, allowStoppedBound = !perturbed)
-                    else -> CoreStepOutcome.Done(optimal(beta))
+                        finishCarriedDual(beta, progress, enforced, allowStoppedBound = !perturbed)
+                    else -> finishOptimal(beta, progress, enforced)
                 }
             }
             DualPhaseResult.RESTART -> {
@@ -2008,6 +2008,7 @@ internal class RevisedSimplex(
     private suspend fun finishCarriedDual(
         beta: DoubleArray,
         progress: SolveProgress,
+        enforced: BooleanArray?,
         allowStoppedBound: Boolean = true,
     ): CoreStepOutcome {
         fun stoppedBound(reason: LpFloatTermination, duals: DoubleArray? = null): CoreStepOutcome =
@@ -2046,7 +2047,43 @@ internal class RevisedSimplex(
             }
             start = end
         }
-        return CoreStepOutcome.Done(optimal(beta, y))
+        return finishOptimal(beta, progress, enforced, y)
+    }
+
+    @Suppress("ReturnCount")
+    private suspend fun finishOptimal(
+        beta: DoubleArray,
+        progress: SolveProgress,
+        enforced: BooleanArray?,
+        checkedDuals: DoubleArray? = null,
+    ): CoreStepOutcome {
+        val result = optimal(beta, checkedDuals)
+        val updates = solver().updateCount
+        val residualChecked = !deferUnscaledSourceDiagnostics || numerical.applied
+        val depth = model.exactState?.depth ?: 0
+        val minUpdates = if (depth == 0 && residualChecked) 1 else tuning.optimalResidualCheckMinUpdates
+        if (updates < minUpdates || progress.optimalResidualRecoveryTried) {
+            return CoreStepOutcome.Done(result)
+        }
+        if (!residualChecked) recordSourceResiduals(beta, result.duals)
+        val primalBad = !observations.sourcePrimalResidual.isFinite() ||
+            observations.sourcePrimalResidual > feasibilityTolerance
+        val boundBad = !observations.sourceBoundViolation.isFinite() ||
+            observations.sourceBoundViolation > feasibilityTolerance
+        if (!primalBad && !boundBad) return CoreStepOutcome.Done(result)
+        if (cancellation() || solveControl.workExhausted() ||
+            !resourcesRemain(progress) || solveControl.restartsExhausted(progress)
+        ) {
+            return CoreStepOutcome.Done(result)
+        }
+        progress.optimalResidualRecoveryTried = true
+        basicValueCache.invalidate()
+        clearNumericalPublication()
+        pauseNumerical(progress.iterations)
+        return when (refactorize(LpRefactorReason.NUMERICAL_RECOVERY)) {
+            SimplexBasisRefactor.UNCHANGED, SimplexBasisRefactor.BASIS_CHANGED -> CoreStepOutcome.Restart(enforced)
+            SimplexBasisRefactor.FAILED -> CoreStepOutcome.Done(null)
+        }
     }
 
     private suspend fun terminalPricingStop(): LpFloatTermination? {
@@ -2978,14 +3015,12 @@ internal class RevisedSimplex(
             model, numerical, progress, beta, primalPricingTolerance, rowPtr, rowCols, rowVals,
             canRetryUnscaled = allowUnscaledFallback && numerical.applied && !solveControl.restartsExhausted(progress),
         )) {
-            PrimalPhaseResult.COMPLETE -> CoreStepOutcome.Done(
-                if (model.exactState == null && !primalFeasible(beta)) {
-                    numericalFailure = true
-                    null
-                } else {
-                    optimal(beta)
-                },
-            )
+            PrimalPhaseResult.COMPLETE -> if (model.exactState == null && !primalFeasible(beta)) {
+                numericalFailure = true
+                CoreStepOutcome.Done(null)
+            } else {
+                finishOptimal(beta, progress, enforced = null)
+            }
             PrimalPhaseResult.RESTART, PrimalPhaseResult.BASIS_CHANGED -> CoreStepOutcome.Restart(null)
             PrimalPhaseResult.UNBOUNDED -> CoreStepOutcome.Done(finishPrimalRecession(beta))
             PrimalPhaseResult.NUMERICAL_FAILURE -> {

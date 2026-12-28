@@ -57,8 +57,16 @@ internal const val FLOAT_DUAL_REPAIR_POLL_BATCH: Int = 256
 // `FloatLpMargins.kt` so they can be read beside the engine tolerances.
 @Suppress("LongParameterList")
 internal data class LpEngineTuning(
-    // Updates folded into the basis before it is rebuilt; bounds fill and rounding drift.
-    val defaultRefactorUpdateLimit: Int = 64,
+    // Updates folded into the basis before a routine UPDATE_LIMIT rebuild. Fixed-node multi-seed MIP A/B across
+    // 39 MIPLIB/OR-Lib instances cut root UPDATE_LIMIT refactors ~69% on large bases (`acc-tight5`) and improved
+    // proven optima (+6) while residual sampling, fill-growth (5x), and solve-work-growth (2x) triggers still
+    // rebuild earlier whenever accuracy or sparsity degrades.
+    val defaultRefactorUpdateLimit: Int = 200,
+    // Minimum basis update count at optimality on non-root child solves (depth > 0) before checking source
+    // primal/bound residuals for a single fresh basis recovery rebuild. Root and standalone solves with checked
+    // residuals verify on any updated basis (updates >= 1); 64 keeps short warm-started child LPs free of
+    // extra refactors while catching primal drift over longer chains up to defaultRefactorUpdateLimit (200).
+    val optimalResidualCheckMinUpdates: Int = 64,
     // Relative residual tolerance and adaptive backoff ceiling for basis refactorization (`FloatLpMargins.kt`).
     val refactorRelativeResidualTolerance: Double = DEFAULT_REFACTOR_RELATIVE_RESIDUAL_TOLERANCE,
     val refactorMaxRelativeResidualTolerance: Double = DEFAULT_REFACTOR_MAX_RELATIVE_RESIDUAL_TOLERANCE,
@@ -204,6 +212,7 @@ internal data class LpEngineTuning(
 
     private fun validateSimplex() {
         require(defaultRefactorUpdateLimit >= 1) { "defaultRefactorUpdateLimit must be positive" }
+        require(optimalResidualCheckMinUpdates >= 1) { "optimalResidualCheckMinUpdates must be positive" }
         require(refactorRelativeResidualTolerance.isFinite() && refactorRelativeResidualTolerance > 0.0) {
             "refactorRelativeResidualTolerance must be positive"
         }

@@ -105,18 +105,30 @@ class RefactorPolicyTest {
 
     @Test
     fun `backend advice should precede hard cap and numerical policy triggers`() {
+        val cap = LpEngineTuning.DEFAULT.defaultRefactorUpdateLimit
         val policy = RefactorPolicy()
         policy.recordFactorization(factorNnz = 1, buildWork = 1L, pivotSpread = 1.0)
-        repeat(64) { policy.recordAcceptedUpdate(1L) }
+        repeat(cap) { policy.recordAcceptedUpdate(1L) }
 
         assertEquals(
             EngineRefactorTrigger.BACKEND_SINGULAR,
-            policy.chooseAtSafePoint(64, 10, backendRequested = true, backendSingular = true),
+            policy.chooseAtSafePoint(cap, 10, backendRequested = true, backendSingular = true),
         )
         assertEquals(
             EngineRefactorTrigger.BACKEND_SINGULAR,
-            policy.chooseAtSafePoint(64, 10, backendRequested = true, backendSingular = true),
+            policy.chooseAtSafePoint(cap, 10, backendRequested = true, backendSingular = true),
         )
+    }
+
+    @Test
+    fun `default hard update cap should allow two hundred clean updates before rebuilding`() {
+        val policy = RefactorPolicy()
+        policy.recordFactorization(factorNnz = 200, buildWork = 10_000L, pivotSpread = 0.5)
+        repeat(199) { policy.recordAcceptedUpdate(10L) }
+
+        assertNull(policy.chooseAtSafePoint(199, factorNnz = 400))
+        policy.recordAcceptedUpdate(10L)
+        assertEquals(EngineRefactorTrigger.HARD_UPDATE_CAP, policy.chooseAtSafePoint(200, factorNnz = 400))
     }
 
     @Test
@@ -180,16 +192,17 @@ class RefactorPolicyTest {
         assertEquals(16, policy.effectiveResidualSampleInterval)
 
         // Elevated samples during a routine cap cycle keep the backed-off level without oscillating.
-        repeat(64) { policy.recordAcceptedUpdate(10L) }
-        assertEquals(EngineRefactorTrigger.HARD_UPDATE_CAP, policy.chooseAtSafePoint(64, 20, quality = near))
+        val cap = LpEngineTuning.DEFAULT.defaultRefactorUpdateLimit
+        repeat(cap) { policy.recordAcceptedUpdate(10L) }
+        assertEquals(EngineRefactorTrigger.HARD_UPDATE_CAP, policy.chooseAtSafePoint(cap, 20, quality = near))
         policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
         assertEquals(16, policy.effectiveResidualSampleInterval)
 
         // A clean routine cap cycle restores base sensitivity.
-        repeat(64) { policy.recordAcceptedUpdate(10L) }
+        repeat(cap) { policy.recordAcceptedUpdate(10L) }
         assertEquals(
             EngineRefactorTrigger.HARD_UPDATE_CAP,
-            policy.chooseAtSafePoint(64, 20, quality = BasisSolveQuality(1e-13, 1e-13)),
+            policy.chooseAtSafePoint(cap, 20, quality = BasisSolveQuality(1e-13, 1e-13)),
         )
         policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
         assertEquals(8, policy.effectiveResidualSampleInterval)

@@ -534,6 +534,45 @@ class FloatEvidenceTest {
             assertTrue(exhaustedWork > 0L)
         }
     }
+
+    @Test
+    fun `citation free float deduction certificate matches bounds and reduced costs`() {
+        val model = LpBuilder().apply {
+            val x = addRealVar(0.0, Double.POSITIVE_INFINITY, cost = -1.0)
+            val y = addVar(0L, 4L, cost = 3L)
+            val z = addVar(0L, 4L, cost = 5L)
+            addRealRow(intArrayOf(x, y), doubleArrayOf(1.0, -2.0), Relation.LE, 0.0)
+            addRealRow(intArrayOf(y, z), doubleArrayOf(1.0, 1.0), Relation.GE, 1.0)
+        }.build(Sense.MINIMIZE).authorityWorkingModel()
+        RevisedSimplex(model).use { simplex ->
+            val sol = assertNotNull(simplex.solve())
+            val full = assertNotNull(FloatDeductionCertificate.of(model, sol.duals, retainCitations = true))
+            val light = assertNotNull(FloatDeductionCertificate.of(model, sol.duals, retainCitations = false))
+
+            assertEquals(full.lowerBound, light.lowerBound)
+            assertEquals(full.continuousLowerBound, light.continuousLowerBound)
+            assertEquals(full.roundedLowerBound, light.roundedLowerBound)
+            for (j in 0 until model.numVars) {
+                assertEquals(full.reducedCost(j), light.reducedCost(j))
+            }
+        }
+    }
+
+    @Test
+    fun `uncited numerical refutation returns infeasible without folding a farkas ray`() {
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 6L) { addVar(0L, 5L) }
+        RevisedSimplex(model).use { simplex ->
+            assertNull(simplex.solve())
+            val uncited = assertNotNull(
+                numericalLpRefutation(
+                    model, simplex, result = null, cancellation = ExecutionControl.Never,
+                    observer = null, citeRay = false,
+                ),
+            )
+            assertEquals(LpVerdict.INFEASIBLE, uncited.verdict)
+            assertTrue(assertNotNull(uncited.floatInfeasibility).isEmpty())
+        }
+    }
 }
 
 private const val UPPER_SIDE = 2
