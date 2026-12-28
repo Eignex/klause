@@ -623,7 +623,7 @@ internal class ParityGateFolder(
         val idx = subsetIdxScratch
         for (k in 0 until subLen) idx[k] = k
         while (true) {
-            if (!chargeSubsetWork(4, budget)) return -1
+            if (!chargeSubsetWork(PARITY_SUBSET_PROBE_WORK_STEPS, budget)) return -1
             for (k in 0 until subLen) subBuf[k] = pool[supStart + idx[k]]
             val subMask = remTable.findMask(subBuf, subLen)
             if ((subMask and needed) != 0) {
@@ -675,9 +675,9 @@ internal class ParityGateFolder(
 
     private fun chargeSubsetWork(steps: Int, budget: InprocessingBudget): Boolean {
         subsetWorkSteps += steps
-        if (subsetWorkSteps < 16) return true
-        val units = subsetWorkSteps ushr 4
-        subsetWorkSteps = subsetWorkSteps and 15
+        if (subsetWorkSteps < PARITY_SUBSET_SCAN_STEPS_PER_WORK) return true
+        val units = subsetWorkSteps / PARITY_SUBSET_SCAN_STEPS_PER_WORK
+        subsetWorkSteps %= PARITY_SUBSET_SCAN_STEPS_PER_WORK
         return budget.visit(units)
     }
 

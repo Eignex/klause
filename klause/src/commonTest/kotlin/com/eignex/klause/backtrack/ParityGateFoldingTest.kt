@@ -7,6 +7,7 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
+import com.eignex.util.collections.IntArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -233,14 +234,31 @@ class ParityGateFoldingTest {
 
     @Test
     fun `tight root work budget during subset weakening should stop without false unsat`() {
-        val clauses = ArrayList<Clause>()
-        val count = 120
-        clauses.add(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true), Lit.make(3, true))))
-        for (i in 0 until count) {
-            val s = 2 + i
+        // Build the clause buffer directly so the tight folder budget reaches weakenFromSubsetProbes
+        // (1,101 clauses spend ~3,452 units before polarity selection and ~1,000 units inside subset probing).
+        val shortCount = 50
+        val longCount = 1_000
+        val shortBase = 2
+        val longBase = shortBase + shortCount
+        val numVars = longBase + longCount + 3
+        val clauses = ArrayList<Clause>(shortCount * 2 + longCount + 1)
+        clauses.add(
+            Clause(
+                intArrayOf(
+                    Lit.make(0, false),
+                    Lit.make(1, false),
+                    Lit.make(shortBase, true),
+                    Lit.make(longBase, true),
+                ),
+            ),
+        )
+        for (i in 0 until shortCount) {
+            val s = shortBase + i
             clauses.add(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(s, true))))
             clauses.add(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(s, true))))
-            val b = 2 + count + i
+        }
+        for (i in 0 until longCount) {
+            val b = longBase + i
             clauses.add(
                 Clause(
                     intArrayOf(
@@ -249,15 +267,31 @@ class ParityGateFoldingTest {
                         Lit.make(b, true),
                         Lit.make(b + 1, true),
                         Lit.make(b + 2, true),
+                        Lit.make(b + 3, true),
                     ),
                 ),
             )
         }
-        val problem = parityProblem(2 + count * 2 + 2, clauses)
+        val problem = parityProblem(numVars, clauses)
         val session = PropagationSession(problem, nativeSat = true)
+        val params = BacktrackParams(randomSeed = 0L)
+        val fillBudget = InprocessingBudget(session, params, null, InprocessingKind.Parity, Long.MAX_VALUE)
+        val buffer = ParityClauseBuffer()
+        val scratch = IntArray(BacktrackTuning.DEFAULT.parityMaxClauseWidth)
+        for (clause in clauses) {
+            assertTrue(buffer.addSortedGlobalClause(clause.literals, clause.literals.size, scratch, fillBudget))
+        }
+        val folder = ParityGateFolder(buffer, BacktrackTuning.DEFAULT, BacktrackTuning.DEFAULT.parityMaxBytes)
+        val tightBudget = InprocessingBudget(session, params, null, InprocessingKind.Parity, 4_000L)
+        val foldedTable = ParityCubeTable(PARITY_INITIAL_TABLE_CAPACITY, 1 shl 29)
+        val rowsBuilder = ExtractedRowsBuilder(numVars)
+        val directPins = IntArrayList()
+        val zeroGates = IntArrayList()
 
-        ParityInprocessingPass().run(session, BacktrackParams(randomSeed = 0L, inprocessingRootWork = 250L), null)
+        val completed = folder.foldPriority(foldedTable, null, rowsBuilder, directPins, zeroGates, tightBudget)
 
+        assertFalse(completed)
+        assertTrue(tightBudget.stopped())
         assertFalse(session.isUnsatAtRoot)
     }
 }
