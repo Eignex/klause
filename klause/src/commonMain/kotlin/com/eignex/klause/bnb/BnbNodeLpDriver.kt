@@ -214,18 +214,7 @@ internal class BnbNodeLpDriver(
         return localRows.mapIndexed { index, local ->
             val row = local.row
             val id = firstId + index
-            if (row.id == id) {
-                row
-            } else {
-                LpScopedRow(
-                    id = id,
-                    terms = row.terms,
-                    rhs = row.rhs,
-                    logical = row.logical,
-                    metadata = row.metadata,
-                    cost = row.cost,
-                )
-            }
+            if (row.id == id) row else row.withId(id)
         }
     }
 
