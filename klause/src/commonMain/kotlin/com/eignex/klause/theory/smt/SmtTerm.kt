@@ -227,9 +227,7 @@ class SmtTermModel internal constructor(
         require(term.sort == SmtTermSort.Bool) { "expected Bool term, got ${term.sort}" }
         val lit = termBoolLiteral[term.id]
         require(lit >= 0) { "term ${term.id} has no Boolean literal" }
-        val variable = lit ushr 1
-        val assigned = if (variable < boolValues.size) boolValues[variable] else false
-        return if ((lit and 1) == 0) assigned else !assigned
+        return boolValues.truth(lit)
     }
 
     /** Exact integer value assigned to an `Int`-sorted [term]. */
@@ -251,15 +249,7 @@ class SmtTermModel internal constructor(
         require(term.sort is SmtTermSort.BitVector) { "expected BitVector term, got ${term.sort}" }
         val bits = termBitLiterals.getOrNull(term.id)
             ?: error("term ${term.id} has no bitvector literals")
-        val chars = CharArray(bits.size)
-        for (i in bits.indices) {
-            val lit = bits[i]
-            val variable = lit ushr 1
-            val assigned = if (variable < boolValues.size) boolValues[variable] else false
-            val truth = if ((lit and 1) == 0) assigned else !assigned
-            chars[bits.size - 1 - i] = if (truth) '1' else '0'
-        }
-        return chars.concatToString()
+        return boolValues.bitString(bits)
     }
 
     /** Canonical congruence equivalence-class representative for [term], or `-1` when not in EUF. */
@@ -358,3 +348,13 @@ data class SmtIncrementalQueryControls(
     /** Deterministic per-query work limit (`0L` when unlimited). */
     val workLimit: Long = 0L,
 )
+
+// The truth of a literal under the values by variable. A variable beyond them is false.
+internal fun BooleanArray.truth(literal: Int): Boolean {
+    val variable = literal ushr 1
+    return (variable < size && this[variable]) == ((literal and 1) == 0)
+}
+
+// Most significant bit first, from literals with the least significant one first.
+internal fun BooleanArray.bitString(bits: IntArray): String =
+    CharArray(bits.size) { if (truth(bits[bits.lastIndex - it])) '1' else '0' }.concatToString()
