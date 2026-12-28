@@ -92,8 +92,9 @@ class LocalSearchState private constructor(
             assumptions: Assumptions,
             projection: LocalSearchProblem,
             tuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
+            work: WorkMeter? = null,
         ): Sequence<LocalSearchState?> = sequence {
-            for (buffers in LocalSearchBuffers.preparation(model.problem)) {
+            for (buffers in LocalSearchBuffers.preparation(model.problem, work)) {
                 yield(buffers?.let { LocalSearchState(model, rng, assumptions, projection, it, tuning) })
             }
         }
@@ -157,7 +158,7 @@ class LocalSearchState private constructor(
 
     /** The problem's invariants, aliased so the hot LS loops read `factors` directly. */
     val factors: Array<out Invariant> = projection.invariants
-    internal val hasSteppedInvariants: Boolean = factors.any { it is SteppedIntInvariant }
+    internal val hasSteppedInvariants: Boolean get() = projection.hasSteppedInvariants
     internal val realDefinitions: RealLinearDefinitions? =
         RealLinearDefinitions.detect(problem, projection, factors)
 
@@ -253,14 +254,22 @@ class LocalSearchState private constructor(
     }
 
     // Repair keeps payloads and scores current, but its transient activity epoch is discarded.
-    internal fun repairInitialization(repair: () -> Unit) {
+    internal fun repairInitialization(work: WorkMeter?, repair: () -> Unit) {
         val wasInitializing = repairInitializing
+        val oldWork = inspectionWork
+        val oldRefreshes = chargeFactorRefreshes
         repairInitializing = true
+        if (work != null) {
+            inspectionWork = work
+            chargeFactorRefreshes = true
+        }
         try {
             repair()
         } finally {
             repairInitializing = wasInitializing
-            resetStepCounters()
+            inspectionWork = oldWork
+            chargeFactorRefreshes = oldRefreshes
+            if (step != 0L) resetStepCounters()
         }
     }
 
@@ -284,31 +293,37 @@ class LocalSearchState private constructor(
         resetStepCounters()
     }
 
-    internal fun initialAssignmentSteps(sample: Sample?): Sequence<Unit> = sequence {
+    internal fun initialAssignmentSteps(sample: Sample?, work: WorkMeter? = null): Sequence<Unit> = sequence {
         weightedScoring?.invalidate()
         val carried = sample != null && sample.numBoolVars == problem.numBoolVars &&
             sample.numIntVars == problem.numIntVars
         if (carried) {
             for (b in 0 until problem.numBoolVars) {
                 assignment.setBool(b, checkNotNull(sample).boolValue(b))
+                work?.charge(1L)
                 if ((b + 1) % INITIALIZATION_BATCH == 0) yield(Unit)
             }
             for (v in rootDomains.indices) {
                 assignment.setInt(v, rootDomains[v].clamp(checkNotNull(sample).intValue(v)))
+                work?.charge(1L)
                 if ((v + 1) % INITIALIZATION_BATCH == 0) yield(Unit)
             }
         } else {
             for (from in 0 until assignment.boolWordCount step INITIALIZATION_BATCH) {
-                assignment.randomizeBoolWords(rng, from, minOf(from + INITIALIZATION_BATCH, assignment.boolWordCount))
+                val end = minOf(from + INITIALIZATION_BATCH, assignment.boolWordCount)
+                assignment.randomizeBoolWords(rng, from, end)
+                work?.charge((end - from).toLong())
                 yield(Unit)
             }
             for (v in rootDomains.indices) {
                 assignment.setInt(v, rootDomains[v].randomValue(rng))
+                work?.charge(1L)
                 if ((v + 1) % INITIALIZATION_BATCH == 0) yield(Unit)
             }
             if (model.anchoredSampling) {
                 for (v in rootDomains.indices) {
                     assignment.setInt(v, anchoredValue(rootDomains[v], rootDomains[v].clamp(0L)))
+                    work?.charge(1L)
                     if ((v + 1) % INITIALIZATION_BATCH == 0) yield(Unit)
                 }
             }
@@ -317,15 +332,18 @@ class LocalSearchState private constructor(
         // Pins are applied after every random draw, including the anchored pass.
         for (i in assumptions.boolKeys.indices) {
             assignment.setBool(assumptions.boolKeys[i], assumptions.boolValues[i])
+            work?.charge(1L)
             if ((i + 1) % INITIALIZATION_BATCH == 0) yield(Unit)
         }
         for (i in assumptions.intKeys.indices) {
             assignment.setInt(assumptions.intKeys[i], assumptions.intValues[i])
+            work?.charge(1L)
             if ((i + 1) % INITIALIZATION_BATCH == 0) yield(Unit)
         }
         val carriedReals = carried && checkNotNull(sample).numRealVars == problem.numRealVars
         for (r in 0 until problem.numRealVars) {
             assignment.setReal(r, if (carriedReals) checkNotNull(sample).approximateRealValue(r) else restartingReal(r))
+            work?.charge(1L)
             if ((r + 1) % INITIALIZATION_BATCH == 0) yield(Unit)
         }
         // A fresh state has an empty activity epoch and configuration flags already set.
@@ -436,10 +454,16 @@ class LocalSearchState private constructor(
         }
     }
 
-    internal fun initializeFactors(from: Int = 0, end: Int = problem.numFactors) {
+    private fun initializationWork(id: Int): Long {
+        val factor = problem.factors[id]
+        return if (factor is Clause) 1L + factor.literals.size else 1L + factor.structuralKeyWeight
+    }
+
+    internal fun initializeFactors(from: Int = 0, end: Int = problem.numFactors, work: WorkMeter? = null) {
         for (id in from until end) {
             val factor = factors[id]
             factor.initialize(this, id)
+            work?.charge(initializationWork(id))
             val deg = factor.violationDegree(this, id)
             factorDegree[id] = deg
             if (deg > 0) {
@@ -449,7 +473,7 @@ class LocalSearchState private constructor(
         }
     }
 
-    internal fun initializeFactorSteps(from: Int, end: Int): Sequence<Unit> = sequence {
+    internal fun initializeFactorSteps(from: Int, end: Int, work: WorkMeter): Sequence<Unit> = sequence {
         for (id in from until end) {
             val factor = factors[id]
             if (factor is SteppedIntInvariant) {
@@ -457,6 +481,7 @@ class LocalSearchState private constructor(
             } else {
                 factor.initialize(this@LocalSearchState, id)
             }
+            work.charge(initializationWork(id))
             val deg = factor.violationDegree(this@LocalSearchState, id)
             factorDegree[id] = deg
             if (deg > 0) {

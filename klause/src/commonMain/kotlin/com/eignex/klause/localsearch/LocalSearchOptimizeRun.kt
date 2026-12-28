@@ -16,8 +16,6 @@ internal class LocalSearchOptimizeRun(
     release: () -> Unit,
     private val semantics: EffectiveSourceSemantics,
 ) : LocalSearchRun<MinimizeResult>(sink, control, release), InstructionSlicedSearch {
-    private var started = false
-
     override fun runSlice(
         allowance: SliceAllowance,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
@@ -33,7 +31,7 @@ internal class LocalSearchOptimizeRun(
         val instructions = control.offer(allowance, available)
         if (control.token() || instructions == 0L) return null
         if (available == 0L) {
-            if (!started) {
+            if (control.preparing) {
                 sink.timedOut = true
                 sink.stop()
                 return finish(MinimizeResult.Unknown(TerminationReason.BudgetExhausted, stats)
@@ -42,7 +40,6 @@ internal class LocalSearchOptimizeRun(
             // The suspended loop checks its containing allowance before making another move.
             control.allowCompletion()
         } else if (!control.hasSliceAllowance) return null
-        started = true
         val live = checkNotNull(cursor)
         while (live.hasNext()) {
             val result = live.next()?.withSourceSemantics(semantics) ?: return null

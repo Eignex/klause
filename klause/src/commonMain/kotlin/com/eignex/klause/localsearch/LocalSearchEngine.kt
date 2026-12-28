@@ -9,6 +9,7 @@ import com.eignex.klause.engine.asSearchStream
 import com.eignex.klause.factor.objective.MutableObjectiveBound
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.movesource.GreedyInit
+import com.eignex.klause.localsearch.scoring.MoveScoring
 import com.eignex.klause.localsearch.strategy.Cbls
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
@@ -180,7 +181,7 @@ internal class LocalSearchEngine(
             restarts.restart(state, bestSoFar = null)
             return
         }
-        prepareSteps(state.initialAssignmentSteps(null), params, checkpoint)
+        prepareSteps(state.initialAssignmentSteps(null, checkpoint), params, checkpoint)
         prepareInitialAssignment(state, params, checkpoint)
         recomputeInitial(state, params, checkpoint)
         (configuredRestart as? LubyRestart)?.advanceCadence()
@@ -194,7 +195,7 @@ internal class LocalSearchEngine(
         params: LocalSearchParams,
         checkpoint: LocalSearchCheckpoint?,
     ) {
-        if (!slicedInitialization(checkpoint)) {
+        if (checkpoint == null) {
             state.recompute()
             return
         }
@@ -202,17 +203,19 @@ internal class LocalSearchEngine(
         if (!state.hasSteppedInvariants) {
             for (from in 0 until problem.numFactors step INITIAL_FACTOR_BATCH) {
                 while (params.cancellation()) yield(null)
-                state.initializeFactors(from, minOf(from + INITIAL_FACTOR_BATCH, problem.numFactors))
+                state.initializeFactors(from, minOf(from + INITIAL_FACTOR_BATCH, problem.numFactors), checkpoint)
             }
         } else {
             for (from in 0 until problem.numFactors step INITIAL_FACTOR_BATCH) {
+                val end = minOf(from + INITIAL_FACTOR_BATCH, problem.numFactors)
                 prepareSteps(
-                    state.initializeFactorSteps(from, minOf(from + INITIAL_FACTOR_BATCH, problem.numFactors)),
+                    state.initializeFactorSteps(from, end, checkpoint),
                     params,
                     checkpoint,
                 )
             }
         }
+        while (params.cancellation()) yield(null)
         state.finishRecompute()
     }
 
@@ -222,7 +225,7 @@ internal class LocalSearchEngine(
     ): LocalSearchProblem {
         if (checkpoint == null) return checkNotNull(projection.get(ExecutionControl.Never))
         while (true) {
-            projection.get(params.cancellation)?.let { return it }
+            projection.get(params.cancellation, checkpoint)?.let { return it }
             yield(null)
         }
     }
@@ -319,7 +322,7 @@ internal class LocalSearchEngine(
     ): LocalSearchState {
         val prepared = preparedProjection(params, checkpoint)
         val state = preparedValue(
-            LocalSearchState.preparation(model, Random(seed), effectiveAssumptions, prepared, tuning),
+            LocalSearchState.preparation(model, Random(seed), effectiveAssumptions, prepared, tuning, checkpoint),
             params,
             checkpoint,
         )
@@ -356,7 +359,7 @@ internal class LocalSearchEngine(
             if (reconcile) sweepDefinitions(state)
             state.recompute()
         } else {
-            prepareSteps(state.initialAssignmentSteps(sample), params, checkpoint)
+            prepareSteps(state.initialAssignmentSteps(sample, checkpoint), params, checkpoint)
             if (reconcile) sweepDefinitionSteps(state, params, checkpoint)
             recomputeInitial(state, params, checkpoint)
         }
@@ -449,11 +452,11 @@ internal class LocalSearchEngine(
     ): InstructionSlicedSolve {
         val sink = SolveStatsSink(backend = "ls")
         sink.start()
-        val supported = localSearchSupports(model, completion != null)
         val maxInstructions = moveCap(params)
-        val control = LocalSearchRunControl(params.cancellation)
+        val control = LocalSearchRunControl(params.cancellation, params.nodeBudget)
         return LocalSearchSolveRun(
-            params, supported, model.refutesModel, maxInstructions,
+            params, localSearchSupportSteps(model, completion != null, control).iterator(),
+            model.refutesModel, maxInstructions,
             resolvePins = { model.pinsUnder(params.assumptions, control.pinsControl) },
             openCursor = { effective ->
                 streamImpl(
@@ -543,7 +546,8 @@ internal class LocalSearchEngine(
         fun unknown(reason: TerminationReason) = ended { MinimizeResult.Unknown(reason, sink.snapshot()) }
         sink.start()
         val scorer = scorerOf(objective)
-        if (!localSearchSupports(model, completion != null || completesByDefault(scorer))) {
+        val support = localSearchSupportSteps(model, completion != null || completesByDefault(scorer), checkpoint)
+        if (!preparedValue(support, params, checkpoint)) {
             // Same soundness boundary as `solve`: an incumbent could violate factors local search cannot score.
             yield(unknown(TerminationReason.Unsupported))
             return@sequence
@@ -591,7 +595,7 @@ internal class LocalSearchEngine(
         ownership: SearchOwnership,
     ): InstructionSlicedSearch {
         val sink = SolveStatsSink(backend = "ls")
-        val control = LocalSearchRunControl(params.cancellation)
+        val control = LocalSearchRunControl(params.cancellation, params.nodeBudget)
         val cursor = minimizeStream(
             objective,
             params.copy(cancellation = control.cancellation),
@@ -649,6 +653,7 @@ internal class LocalSearchEngine(
         // Greedy repair is objective-blind, so on a feasible warm seed it would wander across equal-cost
         // assignments and discard the seed's objective.
         if (greedyRepairOnRestart && isLargeEnoughForGreedy() && !seeded) greedyRepairPass(state, params, checkpoint)
+        finishPreparation(state, (optimizeStrategy ?: strategy).scoring, params, checkpoint)
         state
     }
 
@@ -669,7 +674,30 @@ internal class LocalSearchEngine(
         // A caller-supplied starting point stands in for the first random restart; later restarts are the policy's.
         val seeded = seedInitial(state, params, checkpoint, reconcile = false)
         if (!seeded) initialRestart(state, params, checkpoint)
+        finishPreparation(state, strategy.scoring, params, checkpoint)
         state
+    }
+
+    private suspend fun <T> SequenceScope<T?>.finishPreparation(
+        state: LocalSearchState,
+        scoring: MoveScoring,
+        params: LocalSearchParams,
+        checkpoint: LocalSearchCheckpoint?,
+    ) {
+        if (checkpoint == null) return
+        // Build focused walks' first break scores after greedy repair so its trial flips need no cache updates.
+        if (scoring == MoveScoring.Break && !state.boolScoresInitialized && problem.numBoolVars > 0 &&
+            (state.cost != 0L || objectiveBound != null)
+        ) {
+            state.boolScoresInitialized = true
+            for (from in 0 until problem.numFactors step INITIAL_FACTOR_BATCH) {
+                while (params.cancellation()) yield(null)
+                val end = minOf(from + INITIAL_FACTOR_BATCH, problem.numFactors)
+                for (id in from until end) state.adjustBoolBreakMake(id, +1, checkpoint)
+            }
+        }
+        while (params.cancellation()) yield(null)
+        checkpoint.finishPreparation()
     }
 
     // Every minimize restart site pairs the restart with the size-gated greedy repair.
@@ -741,7 +769,7 @@ internal class LocalSearchEngine(
             greedyInit.pass(state).advance { params.cancellation() }
             return
         }
-        val pass = preparedValue(greedyInit.preparation(state), params, checkpoint, onPause)
+        val pass = preparedValue(greedyInit.preparation(state, checkpoint), params, checkpoint, onPause)
         while (!pass.advance { params.cancellation() }) {
             onPause()
             yield(null)

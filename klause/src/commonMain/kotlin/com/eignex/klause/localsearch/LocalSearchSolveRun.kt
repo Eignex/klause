@@ -13,7 +13,7 @@ import com.eignex.klause.stats.SolveStatsSink
 @Suppress("LongParameterList")
 internal class LocalSearchSolveRun(
     private val params: LocalSearchParams,
-    private val supported: Boolean,
+    private var support: Iterator<Boolean?>?,
     private val refutesModel: Boolean,
     private val maxInstructions: Long,
     private var resolvePins: (() -> Assumptions?)?,
@@ -31,11 +31,22 @@ internal class LocalSearchSolveRun(
     private fun advance(allowance: SliceAllowance): SolveResult? {
         verdict?.let { return it }
         checkOpen()
-        if (!supported) return unknown(TerminationReason.Unsupported)
         val available = params.nodeBudget?.allowance?.movesLeft() ?: Long.MAX_VALUE
         if (available == 0L) return unknown(TerminationReason.BudgetExhausted)
         control.offer(allowance, available)
         if (control.instructions >= control.limit || control.token() || !control.hasSliceAllowance) return null
+        support?.let { steps ->
+            while (true) {
+                val supported = steps.next()
+                if (supported != null) {
+                    support = null
+                    if (!supported) return unknown(TerminationReason.Unsupported)
+                    break
+                }
+                if (control.token()) return null
+            }
+            if (control.token()) return null
+        }
         if (!pinsResolved) {
             resolvePinsOnce()?.let { return it }
             if (control.token()) return null
@@ -77,6 +88,7 @@ internal class LocalSearchSolveRun(
 
     override fun discardCursor() {
         cursor = null
+        support = null
         resolvePins = null
         openCursor = null
     }

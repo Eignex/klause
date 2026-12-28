@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PROPAGATION_WORK_PER_NODE
 import com.eignex.klause.backtrack.SliceBudget
 import com.eignex.klause.engine.InstructionSliced
@@ -22,6 +23,8 @@ internal fun interface LocalSearchCheckpoint : WorkMeter {
     fun shouldPause(moves: Long): Boolean
 
     override fun charge(units: Long) = Unit
+    fun settleWork() = Unit
+    fun finishPreparation() = Unit
 
     val inspectionVisits: Long get() = 0L
     val inspectionBudgetExhausted: Boolean get() = false
@@ -30,7 +33,13 @@ internal fun interface LocalSearchCheckpoint : WorkMeter {
     val repairWork: WorkMeter get() = this
 }
 
-internal class LocalSearchRunControl(private val lifetime: ExecutionControl) : LocalSearchCheckpoint {
+internal class LocalSearchRunControl(
+    private val lifetime: ExecutionControl,
+    private val budget: NodeBudget? = null,
+) : LocalSearchCheckpoint {
+    var preparing = true
+        private set
+    private var settled = 0L
     var token: ExecutionControl = ExecutionControl.Never
         private set
     var instructions: Long = 0L
@@ -109,6 +118,18 @@ internal class LocalSearchRunControl(private val lifetime: ExecutionControl) : L
         if (units > 0L) scoringVisits += minOf(units, Long.MAX_VALUE - scoringVisits)
     }
 
+    // Preparation can suspend before the walk has a progress recorder, or be abandoned at that pause.
+    override fun settleWork() {
+        val total = auxiliaryWork
+        if (token.workScheduled) budget?.allowance?.spendWork(total - settled)
+        settled = total
+    }
+
+    override fun finishPreparation() {
+        settleWork()
+        preparing = false
+    }
+
     override fun shouldPause(moves: Long): Boolean {
         pricedInstructions += (moves - instructions).coerceAtLeast(0L) / instructionsPerWork
         instructions = moves
@@ -125,15 +146,17 @@ internal class LocalSearchRunControl(private val lifetime: ExecutionControl) : L
         hasSliceAllowance = slice.begin(millis, allowance.nodes)
         sliceGlobal = global
         val base = lifetime.lifetimeCancellation() or global
-        token = (if (millis == Long.MAX_VALUE) {
-            if (global.workScheduled && slice.workBounded && available > 0L) {
-                base or ExecutionControl { inspectionBudgetExhausted }
-            } else {
-                base
-            }
-        } else {
+        val timed = if (millis == Long.MAX_VALUE) base else {
             base or ExecutionControl.until(TimeSource.Monotonic.markNow() + millis.milliseconds)
-        }).bindStopControl()
+        }
+        val scheduled = global.workScheduled && millis == Long.MAX_VALUE
+        val setupLimit = if (global.workScheduled) budget?.decisionsLeft() else null
+        token = (if (available > 0L && (slice.workBounded || setupLimit != null)) {
+            timed or ExecutionControl {
+                ((preparing || scheduled) && inspectionBudgetExhausted) ||
+                    (preparing && setupLimit != null && auxiliaryWork - settled >= setupLimit)
+            }
+        } else timed).bindStopControl()
         limit = instructions + minOf(offered, available, Long.MAX_VALUE - instructions)
         return offered
     }
@@ -159,6 +182,7 @@ internal abstract class LocalSearchRun<V>(
     protected var closed: Boolean = false
         private set
     override val isDone: Boolean get() = verdict != null
+    override val preparationPending: Boolean get() = !isDone && !closed && control.preparing
     override val stats: SolveStats get() = sink.snapshot()
     override val work: Long get() = control.work
     override val auxiliaryWork: Long get() = control.auxiliaryWork
@@ -174,9 +198,13 @@ internal abstract class LocalSearchRun<V>(
         check(!closed) { "the local-search handle is closed" }
     }
 
-    protected inline fun closingOnFailure(slice: () -> V?): V? = runCatching(slice).getOrElse {
-        close()
-        throw it
+    protected inline fun closingOnFailure(slice: () -> V?): V? = try {
+        runCatching(slice).getOrElse {
+            close()
+            throw it
+        }
+    } finally {
+        control.settleWork()
     }
 
     protected abstract fun discardCursor()
