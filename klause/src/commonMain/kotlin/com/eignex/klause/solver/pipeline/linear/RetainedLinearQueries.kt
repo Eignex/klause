@@ -63,9 +63,7 @@ internal class RetainedLinearQueries(
     private var closed = false
     private val marker = object : SearchTheoryDecision {}
     val work: Long get() = state.work.spent
-    val stats: SolveStats get() = SolveStats(openTheory = state.work.snapshot(), smt = state.smt.snapshot(),
-        openTheoryClauses = planned?.session?.learnedClauseStats() ?: state.clauses, openHints = state.hints,
-        search = state.progress(planned?.session))
+    val stats: SolveStats get() = state.stats(planned?.session)
     val declined: Boolean get() = sourceDeclined
     val exhausted: Boolean get() = sourceDeclined || !state.work.hasAllowance() ||
         state.work.acceptedChecks >= params.maxLeaves
