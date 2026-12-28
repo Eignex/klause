@@ -294,13 +294,6 @@ private class MatrixRoundHost(
         }
     }
 
-    private fun isLinearSweepSlot(m: PresolveMatrix, slot: Int): Boolean {
-        if (!m.isLive(slot)) return false
-        if (m.isRow(slot) || m.isIndicatorSlot(slot)) return true
-        val f = m.factorOrNull(slot) ?: return false
-        return f !is Clause && f.linearForm != null
-    }
-
     private inline fun anyTouchedSlot(
         m: PresolveMatrix,
         cursor: MatrixChangeCursor,
@@ -343,8 +336,8 @@ private class MatrixRoundHost(
         val cursor = strengthenWatchCursor
         if (log.unchangedSince(cursor, bools = true, ints = true, reals = true)) return strengthenRevision
         val relevant = log.hasPendingIntCols(cursor) || log.hasPendingRealCols(cursor) ||
-            anyTouchedSlot(m, cursor) { isLinearSweepSlot(m, it) } ||
-            anySlotOfTouchedBools(m, cursor) { isLinearSweepSlot(m, it) }
+            anyTouchedSlot(m, cursor) { MatrixRowSweep.isSweepSlot(m, it) } ||
+            anySlotOfTouchedBools(m, cursor) { MatrixRowSweep.isSweepSlot(m, it) }
         m.syncCursor(cursor)
         if (relevant) strengthenRevision++
         return strengthenRevision
@@ -412,10 +405,7 @@ private class MatrixRoundHost(
             if (invocation?.input?.occurrences == null) {
                 invocation.recordEntries(m.liveSlotCount.toLong() + m.liveTermCount)
             }
-            val slotLogBefore = m.changeLog.slotLogSize
-            val boolLogBefore = m.changeLog.boolColLogSize
-            val intLogBefore = m.changeLog.intColLogSize
-            val realLogBefore = m.changeLog.realColLogSize
+            val passCursor = m.syncedCursor()
             val finiteReconstructsBefore = state.finiteReconstructs.size
 
             val result = pass.applyMatrix(m, state, ctx, token)
@@ -435,16 +425,10 @@ private class MatrixRoundHost(
             if (invocation != null) {
                 invocation.outputOccurrences = m.liveTermCount
             }
-            val tempCursor = MatrixChangeCursor(
-                slotPos = slotLogBefore,
-                boolColPos = boolLogBefore,
-                intColPos = intLogBefore,
-                realColPos = realLogBefore,
-            )
-            val touchedSlots = m.changeLog.drainSlotIds(tempCursor, m.slotCount) { m.isLive(it) }
-            val touchedBools = m.changeLog.drainBoolCols(tempCursor)
-            val touchedInts = m.changeLog.drainIntCols(tempCursor)
-            val touchedReals = m.changeLog.drainRealCols(tempCursor)
+            val touchedSlots = m.changeLog.drainSlotIds(passCursor, m.slotCount) { m.isLive(it) }
+            val touchedBools = m.changeLog.drainBoolCols(passCursor)
+            val touchedInts = m.changeLog.drainIntCols(passCursor)
+            val touchedReals = m.changeLog.drainRealCols(passCursor)
 
             var deltaUnits = touchedSlots.size.toLong()
             while (reportedPinnedBool.size < m.numBoolVars) reportedPinnedBool.add(false)

@@ -85,15 +85,15 @@ internal object MatrixRowSweep {
         if (control.presolveStopped()) return MatrixPassResult.INTERRUPTED
 
         val savedCursor = cursor.copy()
-        val slotLogStart = matrix.changeLog.slotLogSize
-        val boolLogStart = matrix.changeLog.boolColLogSize
-        val intLogStart = matrix.changeLog.intColLogSize
-        val realLogStart = matrix.changeLog.realColLogSize
+        val start = matrix.syncedCursor()
+
+        fun changedSinceStart(): Boolean = matrix.infeasible ||
+            !matrix.changeLog.unchangedSince(start, bools = true, ints = true, reals = true)
 
         fun interruptedSweep(): MatrixPassResult {
             cursor.restoreFrom(savedCursor)
             return MatrixPassResult(
-                changed = hasChangedSince(matrix, slotLogStart, boolLogStart, intLogStart, realLogStart),
+                changed = changedSinceStart(),
                 infeasible = matrix.infeasible,
                 interrupted = true,
             )
@@ -114,7 +114,6 @@ internal object MatrixRowSweep {
             }
 
             fun enqueue(slot: Int) {
-                if (!matrix.isLive(slot)) return
                 if (!isSweepSlot(matrix, slot)) return
                 ensureCapacity(slot)
                 if (queued[slot] || visitCounts[slot] >= options.maxRevisitsPerRow) return
@@ -243,8 +242,7 @@ internal object MatrixRowSweep {
             }
 
             // Watch cursor tracks mutations caused during this sweep so newly dirtied rows cascade to fixpoint.
-            val watch = MatrixChangeCursor()
-            matrix.syncCursor(watch)
+            val watch = matrix.syncedCursor()
 
             var head = 0
             while ((head < queue.size || pinnedBoolHead < pinnedBoolQueue.size) && !matrix.infeasible) {
@@ -274,31 +272,20 @@ internal object MatrixRowSweep {
 
             matrix.syncCursor(cursor)
             return MatrixPassResult(
-                changed = hasChangedSince(matrix, slotLogStart, boolLogStart, intLogStart, realLogStart),
+                changed = changedSinceStart(),
                 infeasible = matrix.infeasible,
                 interrupted = false,
             )
         }
     }
 
-    private fun isSweepSlot(matrix: PresolveMatrix, slot: Int): Boolean {
+    fun isSweepSlot(matrix: PresolveMatrix, slot: Int): Boolean {
+        if (!matrix.isLive(slot)) return false
         if (matrix.isRow(slot)) return true
         val factor = matrix.factorOrNull(slot) ?: return false
         if (factor is Clause) return false
         return matrix.isIndicatorSlot(slot) || factor.linearForm != null
     }
-
-    private fun hasChangedSince(
-        matrix: PresolveMatrix,
-        slotStart: Int,
-        boolStart: Int,
-        intStart: Int,
-        realStart: Int,
-    ): Boolean = matrix.infeasible ||
-        matrix.changeLog.slotLogSize > slotStart ||
-        matrix.changeLog.boolColLogSize > boolStart ||
-        matrix.changeLog.intColLogSize > intStart ||
-        matrix.changeLog.realColLogSize > realStart
 
     private sealed interface RowOutcome {
         data object Infeasible : RowOutcome
