@@ -1643,7 +1643,7 @@ class FiniteBnbAdapterTest {
                 lpConfig = lpConfig,
                 solveContext = LpSolveContext.finite(numerical),
             )
-            val result = FiniteBnbSolve(search).use { solve ->
+            val result = BnbSolve(search).use { solve ->
                 var polls = 0
                 val clock = ExecutionControl { ++polls > 20_000 }
                 var done: SolveResult? = null
@@ -1687,7 +1687,7 @@ class FiniteBnbAdapterTest {
                     lpConfig = lpConfig,
                     solveContext = LpSolveContext.finite(numerical),
                 )
-                val result = FiniteBnbSolve(search).use { solve ->
+                val result = BnbSolve(search).use { solve ->
                     solve.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L)
                 }
                 val unsat = assertIs<SolveResult.Unsat>(result)
@@ -1732,7 +1732,7 @@ class FiniteBnbAdapterTest {
             lpConfig = lpConfig,
             solveContext = LpSolveContext.finite(true),
         )
-        val result = FiniteBnbSolve(search).use { solve ->
+        val result = BnbSolve(search).use { solve ->
             var polls = 0
             val clock = ExecutionControl { ++polls > 20_000 }
             var done: SolveResult? = null
@@ -1792,7 +1792,7 @@ class FiniteBnbAdapterTest {
             lpConfig = lpConfig,
             solveContext = LpSolveContext.finite(false),
         )
-        val result = FiniteBnbSolve(search).use { solve ->
+        val result = BnbSolve(search).use { solve ->
             solve.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L)
         }
         assertIs<SolveResult.Unsat>(result)

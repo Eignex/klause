@@ -13,9 +13,9 @@ import com.eignex.klause.backtrack.freshWithTuning
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.bnb.BnbBranchingMode
 import com.eignex.klause.bnb.BnbConfig
+import com.eignex.klause.bnb.BnbSolve
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.FiniteBnbSearch
-import com.eignex.klause.bnb.FiniteBnbSolve
 import com.eignex.klause.bnb.bnbBoundPruningTolerance
 import com.eignex.klause.engine.StatelessSession
 import com.eignex.klause.factor.arithmetic.Linear
@@ -325,10 +325,10 @@ internal data class BacktrackWorkerConfig(
                 PortfolioWorker.ofSolve(
                     label = workerLabel,
                     armId = site.armId,
-                    resumable = { FiniteBnbSolve(bnbSearch(bnbParams) { Double.POSITIVE_INFINITY }) },
+                    resumable = { BnbSolve(bnbSearch(bnbParams) { Double.POSITIVE_INFINITY }) },
                     assumptions = bnbParams.assumptions,
                 ) { cancel, _ ->
-                    FiniteBnbSolve(bnbSearch(bnbParams.withCancellation(cancel)) { Double.POSITIVE_INFINITY })
+                    BnbSolve(bnbSearch(bnbParams.withCancellation(cancel)) { Double.POSITIVE_INFINITY })
                         .use { search ->
                             search.runSlice(cancel, Long.MAX_VALUE, -1L)
                                 ?: com.eignex.klause.result.SolveResult.Unknown(

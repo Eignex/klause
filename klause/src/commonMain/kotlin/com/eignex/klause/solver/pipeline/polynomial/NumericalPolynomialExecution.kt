@@ -7,13 +7,13 @@ import com.eignex.klause.arithmetic.transcendental.inverseNear
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.bnb.BnbColumnKind
+import com.eignex.klause.bnb.BnbSolve
 import com.eignex.klause.bnb.BnbTerminal
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.ExternalBnbIncumbent
 import com.eignex.klause.bnb.NumericalLsBudgetGate
 import com.eignex.klause.bnb.NumericalLsProfile
 import com.eignex.klause.bnb.NumericalSpatialBnbSearch
-import com.eignex.klause.bnb.NumericalSpatialBnbSolve
 import com.eignex.klause.bnb.NumericalSpatialLocalSearch
 import com.eignex.klause.bnb.SpatialBnbConfig
 import com.eignex.klause.bnb.SpatialBnbGraphBuild
@@ -24,7 +24,6 @@ import com.eignex.klause.bnb.SpatialNumericalPresolveResult
 import com.eignex.klause.bnb.SpatialWitnessChecker
 import com.eignex.klause.bnb.SpatialWitnessOutcome
 import com.eignex.klause.bnb.linear.NumericalSourceRays
-import com.eignex.klause.bnb.runNumericalSpatialBnb
 import com.eignex.klause.bnb.toOutwardUpperDouble
 import com.eignex.klause.bnb.trySolveDirectNumericalConvexQp
 import com.eignex.klause.evidence.SourceValue
@@ -510,7 +509,7 @@ private class NumericalPolynomialExecution(
                         rayChecker = rayChecker,
                     )
                 }
-                val terminal = runNumericalSpatialBnb(
+                val terminal = NumericalSpatialBnbSearch(
                     build = build,
                     bakedFinite = baked,
                     backtrack = backtrack,
@@ -519,10 +518,10 @@ private class NumericalPolynomialExecution(
                     witnessChecker = checker,
                     checkUnboundedRay = rayChecker,
                     extraPrimalProposals = null,
-                    stop = stop,
+                    lifetimeStop = stop,
                     externalCutoff = ::currentCutoff,
                     externalExactCutoff = ::currentExactCutoff,
-                )
+                ).use { it.runToEnd() }
                 return recordBnbTerminal(terminal)
             }
             SpatialBnbGraphResult.Unsupported -> return false
@@ -664,7 +663,7 @@ private class NumericalPolynomialExecution(
                         bnbLabel,
                         bnbArmId,
                         countsInstructions = false,
-                        resumable = { NumericalSpatialBnbSolve(openHandle()) },
+                        resumable = { BnbSolve(openHandle()) },
                     ) { _, _ -> error("spatial bnb runs by slice") }
                 }.bindSource(bnbBinding)
             }

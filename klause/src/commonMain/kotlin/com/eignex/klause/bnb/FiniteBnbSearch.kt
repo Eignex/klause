@@ -2,7 +2,6 @@ package com.eignex.klause.bnb
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackTuning
-import com.eignex.klause.backtrack.SliceBudget
 import com.eignex.klause.engine.GapBoundedSearch
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
@@ -23,9 +22,8 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.includingStop
 
-// `ResumableSearch` (and `FiniteBnbSolve` for satisfaction) backed by `BnbEngine` and
+// `ResumableSearch` (and `BnbSolve` for satisfaction) backed by `BnbEngine` and
 // `FiniteBnbAdapter` for finite LP workers (`bt/lp-default`, `bt/lp-aggressive`).
 internal class FiniteBnbSearch(
     private val problem: BakedProblem,
@@ -51,39 +49,21 @@ internal class FiniteBnbSearch(
     ),
     private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
     private val sharedBnbTrees: SharedBnbTrees? = null,
-) : SlicePausableSearch, GapBoundedSearch {
+) : BnbSearchHandle<FiniteBnbAdapter>(
+    sink = SolveStatsSink(backend = "bnb", lpProbeRoute = LpRoute.NODE),
+    lifetimeStop = params.cancellation,
+    nodeBudget = params.nodeBudget,
+    lpWorkPerNode = bnbConfig.tuning.bnbLpWorkPerNode,
+    opensOnEmptySlice = true,
+), GapBoundedSearch {
 
-    private val sink = SolveStatsSink(backend = "bnb", lpProbeRoute = LpRoute.NODE)
-    private var adapter: FiniteBnbAdapter? = null
-    private var engine: BnbEngine? = null
     private var fallback: ResumableSearch? = null
     private var fallbackSolve: ResumableSolve? = null
-    private var initialized = false
-    private var hasRunSlice = false
-    private var closed = false
-    private var result: MinimizeResult? = null
-    private var solveResult: SolveResult? = null
-    private var bestSample: Sample? = null
-    private var bestObjective: Double = Double.POSITIVE_INFINITY
     private var recordedExhaustionBound: Double = Double.NEGATIVE_INFINITY
     private var terminalAppliedGap: Boolean = false
     private var terminalGapFloor: Double = Double.POSITIVE_INFINITY
     private var cachedRootCutRounds: Long = 0L
     private var cachedRootCutsAdded: Long = 0L
-    private var retainedNodes: Long = 0L
-    private var retainedBnbStats: BnbStats? = null
-    private var retainedLpWork: Long = 0L
-    private var retainedPropagationWork: Long = 0L
-    private var pendingCallback: ((MinimizeResult.WithSample) -> Unit)? = null
-    private val slice = SliceBudget(
-        nodeCount = { engine?.stats?.nodesProcessed ?: retainedNodes },
-        lpWork = { adapter?.totalLpWork ?: retainedLpWork },
-        propagationWork = { adapter?.propagationWork ?: retainedPropagationWork },
-        ownsWorkDebt = false,
-        lpWorkPerNode = bnbConfig.tuning.bnbLpWorkPerNode,
-    )
-
-    override val isDone: Boolean get() = result != null || solveResult != null
 
     override val appliedOptimalityGap: Boolean
         get() = (fallback as? GapBoundedSearch)?.appliedOptimalityGap ?: terminalAppliedGap
@@ -95,7 +75,7 @@ internal class FiniteBnbSearch(
         get() = (fallback as? GapBoundedSearch)?.exhaustionBound ?: recordedExhaustionBound
 
     override val work: Long
-        get() = fallback?.work ?: fallbackSolve?.work ?: slice.spent()
+        get() = fallback?.work ?: fallbackSolve?.work ?: super.work
 
     override val stats: SolveStats
         get() = fallback?.stats ?: fallbackSolve?.stats ?: buildStats()
@@ -107,97 +87,35 @@ internal class FiniteBnbSearch(
         pause: Cancellation,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? {
-        require(objective != null) { "use FiniteBnbSolve for satisfaction searches without an objective" }
-        result?.let { return it }
-        check(!closed) { "cannot advance a closed branch-and-bound search" }
-        if (pause.isCancelled()) return null
-        val stop = params.cancellation.includingStop(global)
-
-        pendingCallback = onIncumbent
-        try {
-            if (!initialized) {
-                openIfNeeded(stop)?.let { outcome ->
-                    return when (outcome) {
-                        is OpenTerminal.Stopped -> finish(MinimizeResult.Unknown(outcome.reason, buildStats()))
-                        OpenTerminal.Infeasible -> finish(MinimizeResult.Infeasible(stats = buildStats()))
-                        is OpenTerminal.ExhaustedByCutoff -> {
-                            recordedExhaustionBound = outcome.cutoff
-                            finish(MinimizeResult.Unknown(TerminationReason.SearchExhausted, buildStats()))
-                        }
-                    }
-                }
-            }
-
-            fallback?.let { cp ->
-                val done = if (cp is SlicePausableSearch) {
-                    cp.runSliceWithPause(global, sliceMillis, sliceNodes, pause, onIncumbent)
-                } else {
-                    cp.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
-                }
-                if (done != null) result = done
-                return done
-            }
-
-            return when (val step = advanceEngineSlice(stop, sliceMillis, sliceNodes, pause)) {
-                EngineStep.Paused -> null
-                EngineStep.BudgetExhausted -> finish(stopResult(TerminationReason.BudgetExhausted))
-                is EngineStep.Finished -> finish(convertTerminal(step.terminal, stop))
-            }
-        } finally {
-            pendingCallback = null
-        }
+        require(objective != null) { "use BnbSolve for satisfaction searches without an objective" }
+        return super.runSliceWithPause(global, sliceMillis, sliceNodes, pause, onIncumbent)
     }
 
-    internal fun runSolveSlice(
+    override fun runSolveSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
+        require(objective == null) { "BnbSolve requires a null objective" }
+        return super.runSolveSlice(global, sliceMillis, sliceNodes)
+    }
+
+    override fun delegateSlice(
         global: ExecutionControl,
         sliceMillis: Long,
         sliceNodes: Long,
-    ): SolveResult? {
-        require(objective == null) { "FiniteBnbSolve requires a null objective" }
-        solveResult?.let { return it }
-        check(!closed) { "cannot advance a closed branch-and-bound search" }
-        val stop = params.cancellation.includingStop(global)
-
-        if (!initialized) {
-            openIfNeeded(stop)?.let { outcome ->
-                return when (outcome) {
-                    is OpenTerminal.Stopped -> finishSolve(SolveResult.Unknown(outcome.reason, buildStats()))
-                    OpenTerminal.Infeasible -> finishSolve(SolveResult.Unsat(stats = buildStats()))
-                    is OpenTerminal.ExhaustedByCutoff ->
-                        finishSolve(SolveResult.Unknown(TerminationReason.SearchExhausted, buildStats()))
-                }
-            }
-        }
-
-        fallbackSolve?.let { cp ->
-            val done = cp.runSlice(global, sliceMillis, sliceNodes)
-            if (done != null) solveResult = done
-            return done
-        }
-
-        return when (val step = advanceEngineSlice(stop, sliceMillis, sliceNodes, Cancellation.Never)) {
-            EngineStep.Paused -> null
-            EngineStep.BudgetExhausted -> finishSolve(stopSolveResult(TerminationReason.BudgetExhausted))
-            is EngineStep.Finished -> finishSolve(convertSolveTerminal(step.terminal, stop))
+        pause: Cancellation,
+        onIncumbent: (MinimizeResult.WithSample) -> Unit,
+    ): MinimizeResult? {
+        val cp = checkNotNull(fallback)
+        return if (cp is SlicePausableSearch) {
+            cp.runSliceWithPause(global, sliceMillis, sliceNodes, pause, onIncumbent)
+        } else {
+            cp.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
         }
     }
 
-    private sealed interface OpenTerminal {
-        data class Stopped(val reason: TerminationReason) : OpenTerminal
-        data object Infeasible : OpenTerminal
-        data class ExhaustedByCutoff(val cutoff: Double) : OpenTerminal
-    }
+    override fun delegateSolveSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
+        checkNotNull(fallbackSolve).runSlice(global, sliceMillis, sliceNodes)
 
-    private sealed interface EngineStep {
-        data object Paused : EngineStep
-        data object BudgetExhausted : EngineStep
-        data class Finished(val terminal: BnbTerminal) : EngineStep
-    }
-
-    private fun openIfNeeded(stop: ExecutionControl): OpenTerminal? {
-        initialized = true
-        sink.start()
-        if (stop()) return OpenTerminal.Stopped(stopReason(stop))
+    override fun openTree(stop: ExecutionControl): BnbTerminal? {
+        if (stop()) return stopped(TerminationReason.Cancelled)
         return when (val opened = FiniteBnbAdapter.open(
             problem = problem,
             objective = objective,
@@ -207,20 +125,9 @@ internal class FiniteBnbSearch(
             sink = sink,
             boundSupplier = ::externalBound,
             onLocalIncumbent = { sample, value ->
-                if (value < bestObjective) {
-                    bestSample = sample
-                    bestObjective = value
-                    if (objective != null) {
-                        params.improvedSolutionSink?.invoke(sample, value)
-                        pendingCallback?.invoke(
-                            MinimizeResult.BestFound(
-                                sample,
-                                value,
-                                TerminationReason.BudgetExhausted,
-                                buildStats(),
-                            ),
-                        )
-                    }
+                if (keepIfBetter(sample, value) && objective != null) {
+                    params.improvedSolutionSink?.invoke(sample, value)
+                    publishIncumbent(sample, value)
                 }
             },
             onDualBound = { bound ->
@@ -231,23 +138,17 @@ internal class FiniteBnbSearch(
             lpTuning = bnbConfig.lpTuning,
         )) {
             is FiniteBnbAdapter.OpenOutcome.Ready -> {
-                val readyAdapter = opened.adapter
-                adapter = readyAdapter
-                val registry = sharedBnbTrees
-                val hasAssumptions = !params.assumptions.isEmpty || !params.assumptions.deductions.isEmpty
-                engine = if (registry != null && !hasAssumptions) {
-                    val shared = registry.getOrCreate(readyAdapter.layoutKey(), bnbConfig)
-                    readyAdapter.attachSharedTree(shared)
-                    BnbEngine(readyAdapter, bnbConfig, shared.pseudocosts, shared = shared)
-                } else {
-                    BnbEngine(readyAdapter, bnbConfig)
-                }
+                attach(opened.adapter) { createEngine(opened.adapter) }
                 null
             }
             FiniteBnbAdapter.OpenOutcome.Infeasible ->
-                if (stop()) OpenTerminal.Stopped(stopReason(stop)) else OpenTerminal.Infeasible
+                if (stop()) stopped(TerminationReason.Cancelled) else BnbTerminal.Infeasible
             is FiniteBnbAdapter.OpenOutcome.ExhaustedByExternalCutoff ->
-                if (stop()) OpenTerminal.Stopped(stopReason(stop)) else OpenTerminal.ExhaustedByCutoff(opened.cutoff)
+                if (stop()) {
+                    stopped(TerminationReason.Cancelled)
+                } else {
+                    BnbTerminal.ExhaustedByCutoff(opened.cutoff, dualBound = opened.cutoff, exactDualBound = null)
+                }
             FiniteBnbAdapter.OpenOutcome.Unsupported -> {
                 // Model had no LP-emittable relaxation; delegate cleanly to standard CP backtrack.
                 val cpSolver = com.eignex.klause.backtrack.BacktrackSolver(
@@ -264,71 +165,44 @@ internal class FiniteBnbSearch(
         }
     }
 
-    private fun advanceEngineSlice(
-        stop: ExecutionControl,
-        sliceMillis: Long,
-        sliceNodes: Long,
-        pause: Cancellation,
-    ): EngineStep {
-        if (pause.isCancelled() || sliceNodes == 0L) return EngineStep.Paused
-        val eng = checkNotNull(engine)
-        val nodesBefore = eng.stats.nodesProcessed
-        if (nodesBefore > 0L && params.nodeBudget?.exhausted() == true) {
-            return EngineStep.BudgetExhausted
-        }
-        if (hasRunSlice) {
-            adapter?.onSliceResume(stop)
-        }
-        hasRunSlice = true
-        var chargedNodes = nodesBefore
-        fun flushNodes() {
-            val delta = eng.stats.nodesProcessed - chargedNodes
-            if (delta > 0L) {
-                chargedNodes = eng.stats.nodesProcessed
-                params.nodeBudget?.allowance?.spendWork(delta)
-            }
-        }
-        // Always allow the root node (node 1, 0 search branches) even if a peer exhausted nodeBudget.
-        val budgetedStop = if (params.nodeBudget != null) {
-            val budget = params.nodeBudget
-            stop.includingStop(ExecutionControl { eng.stats.nodesProcessed > 1L && budget.exhausted() })
-        } else stop
-        val effectiveSliceNodes = params.nodeBudget?.let { nb ->
-            val rem = nb.decisionsLeft().coerceAtLeast(if (nodesBefore == 0L) 1L else 0L)
-            if (sliceNodes < 0L) rem else minOf(sliceNodes, rem)
-        } ?: sliceNodes
+    private fun createEngine(tree: FiniteBnbAdapter): BnbEngine {
+        val registry = sharedBnbTrees
+        val hasAssumptions = !params.assumptions.isEmpty || !params.assumptions.deductions.isEmpty
+        if (registry == null || hasAssumptions) return BnbEngine(tree, bnbConfig)
+        val shared = registry.getOrCreate(tree.layoutKey(), bnbConfig)
+        tree.attachSharedTree(shared)
+        return BnbEngine(tree, bnbConfig, shared.pseudocosts, shared = shared)
+    }
 
-        slice.begin(sliceMillis, sliceNodes)
+    override fun lpWork(adapter: FiniteBnbAdapter): Long = adapter.totalLpWork
+
+    override fun propagationWork(adapter: FiniteBnbAdapter): Long = adapter.propagationWork
+
+    override fun onSliceResume(stop: ExecutionControl) {
+        adapter?.onSliceResume(stop)
+    }
+
+    override fun onSlicePause() {
+        adapter?.onSlicePause()
+    }
+
+    override fun lpPause(sliceNodes: Long, pause: Cancellation): () -> Boolean {
         val lpStart = adapter?.totalLpWork ?: 0L
         val lpPerNode = bnbConfig.tuning.bnbLpWorkPerNode
         val lpAllowance = if (sliceNodes > 0L) {
             sliceNodes.coerceAtMost(Long.MAX_VALUE / lpPerNode) * lpPerNode
         } else 0L
-        val terminal = eng.runSlice(
-            budgetedStop,
-            sliceMillis,
-            effectiveSliceNodes,
-            lpPause = {
-                pause.isCancelled() ||
-                    (lpAllowance > 0L && ((adapter?.totalLpWork ?: 0L) - lpStart) >= lpAllowance)
-            },
-        ) {
-            flushNodes()
-            slice.charge()
-            slice.workExpired() || pause.isCancelled()
+        return {
+            pause.isCancelled() ||
+                (lpAllowance > 0L && ((adapter?.totalLpWork ?: 0L) - lpStart) >= lpAllowance)
         }
-        slice.charge()
-        flushNodes()
-
-        if (terminal == null) {
-            if (params.nodeBudget?.exhausted() == true) {
-                return EngineStep.BudgetExhausted
-            }
-            adapter?.onSlicePause()
-            return EngineStep.Paused
-        }
-        return EngineStep.Finished(terminal)
     }
+
+    // Names no incumbent, since a shared tree may hold a peer's: the verdict falls back to this worker's own.
+    override fun budgetTerminal(engine: BnbEngine): BnbTerminal.Stopped = stopped(TerminationReason.BudgetExhausted)
+
+    override fun stoppedReason(terminal: BnbTerminal.Stopped, stop: ExecutionControl): TerminationReason =
+        if (terminal.reason == TerminationReason.Cancelled) stopReason(stop) else terminal.reason
 
     private fun externalBound(): Double = if (objective == null) {
         Double.POSITIVE_INFINITY
@@ -336,37 +210,21 @@ internal class FiniteBnbSearch(
         minOf(readExternalBound(), params.objectiveBoundSupplier?.invoke() ?: Double.POSITIVE_INFINITY)
     }
 
-    private fun convertSolveTerminal(terminal: BnbTerminal, stop: ExecutionControl): SolveResult {
-        val snapshot = buildStats()
-        return when (terminal) {
-            is BnbTerminal.Optimal -> SolveResult.Sat(terminal.witness as Sample, snapshot)
-            BnbTerminal.Infeasible -> SolveResult.Unsat(stats = snapshot)
-            is BnbTerminal.ExhaustedByCutoff -> {
-                val sample = bestSample ?: terminal.incumbentWitness as? Sample
-                if (sample != null) SolveResult.Sat(sample, snapshot)
-                else SolveResult.Unknown(TerminationReason.SearchExhausted, snapshot)
-            }
-            is BnbTerminal.Unbounded -> SolveResult.Unknown(TerminationReason.Unsupported, snapshot)
-            is BnbTerminal.Stopped -> {
-                val reason = if (terminal.reason == TerminationReason.Cancelled) stopReason(stop) else terminal.reason
-                val sample = bestSample ?: terminal.incumbentWitness as? Sample
-                if (sample != null) SolveResult.Sat(sample, snapshot)
-                else SolveResult.Unknown(reason, snapshot)
-            }
-        }
+    override fun solveVerdict(terminal: BnbTerminal, stop: ExecutionControl): SolveResult {
+        val verdict = super.solveVerdict(terminal, stop)
+        endSearch()
+        return verdict.withSourceSemantics(problem.semantics)
     }
 
-    private fun stopSolveResult(reason: TerminationReason): SolveResult {
-        val snapshot = buildStats()
-        return bestSample?.let { SolveResult.Sat(it, snapshot) } ?: SolveResult.Unknown(reason, snapshot)
+    override fun minimizeVerdict(terminal: BnbTerminal, stop: ExecutionControl): MinimizeResult {
+        val verdict = convertTerminal(terminal, stop)
+        endSearch()
+        return verdict.withSourceSemantics(problem.semantics)
     }
 
-    private fun finishSolve(verdict: SolveResult): SolveResult {
+    private fun endSearch() {
         adapter?.onSearchEnd()
         sink.stop()
-        val qualified = verdict.withSourceSemantics(problem.semantics)
-        solveResult = qualified
-        return qualified
     }
 
     private fun convertTerminal(terminal: BnbTerminal, stop: ExecutionControl): MinimizeResult {
@@ -400,7 +258,8 @@ internal class FiniteBnbSearch(
                 }
             }
             BnbTerminal.Infeasible -> {
-                recordedExhaustionBound = Double.POSITIVE_INFINITY
+                // A refutation while opening leaves no tree, and reports no bound.
+                if (adapter != null) recordedExhaustionBound = Double.POSITIVE_INFINITY
                 MinimizeResult.Infeasible(stats = snapshot)
             }
             is BnbTerminal.Unbounded -> {
@@ -412,7 +271,7 @@ internal class FiniteBnbSearch(
                 }
             }
             is BnbTerminal.Stopped -> {
-                val reason = if (terminal.reason == TerminationReason.Cancelled) stopReason(stop) else terminal.reason
+                val reason = stoppedReason(terminal, stop)
                 val sharedSample = terminal.incumbentWitness as? Sample
                 val sharedObj = terminal.incumbentObjective
                 val (sample, obj) = when {
@@ -431,40 +290,10 @@ internal class FiniteBnbSearch(
         }
     }
 
-    private fun stopResult(reason: TerminationReason): MinimizeResult {
-        val snapshot = buildStats()
-        val sample = bestSample
-        return if (sample != null && bestObjective.isFinite()) {
-            MinimizeResult.BestFound(sample, bestObjective, reason, snapshot)
-        } else {
-            MinimizeResult.Unknown(reason, snapshot)
-        }
-    }
-
-    private fun stopReason(stop: ExecutionControl): TerminationReason = when {
-        stop.deadline()?.hasPassedNow() == true -> TerminationReason.Timeout
-        params.nodeBudget?.exhausted() == true -> TerminationReason.BudgetExhausted
-        stop() -> TerminationReason.Cancelled
-        else -> TerminationReason.BudgetExhausted
-    }
-
-    private fun finish(verdict: MinimizeResult): MinimizeResult {
-        adapter?.onSearchEnd()
-        sink.stop()
-        val qualified = verdict.withSourceSemantics(problem.semantics)
-        result = qualified
-        return qualified
-    }
-
     private fun buildStats(): SolveStats {
-        val s = engine?.stats ?: retainedBnbStats
-        val ad = adapter
         val base = sink.snapshot()
-        if (s == null) return base
-        if (ad != null) {
-            cachedRootCutRounds = ad.rootCutRoundsRun.toLong()
-            cachedRootCutsAdded = ad.rootCutsAddedCount.toLong()
-        }
+        val s = treeStats ?: return base
+        cacheRootCuts()
         val bnbTelemetry = s.telemetry(cachedRootCutRounds, cachedRootCutsAdded) + ("bnbRestarts" to s.restarts)
         return base.copy(
             search = base.search.copy(
@@ -479,39 +308,19 @@ internal class FiniteBnbSearch(
         )
     }
 
+    private fun cacheRootCuts() {
+        adapter?.let {
+            cachedRootCutRounds = it.rootCutRoundsRun.toLong()
+            cachedRootCutsAdded = it.rootCutsAddedCount.toLong()
+        }
+    }
+
     override fun close() {
-        if (closed) return
-        closed = true
-        sink.stop()
+        cacheRootCuts()
+        super.close()
         fallback?.close()
         fallback = null
         fallbackSolve?.close()
         fallbackSolve = null
-        engine?.let {
-            retainedNodes = it.stats.nodesProcessed
-            retainedBnbStats = it.stats
-            it.close()
-        }
-        engine = null
-        adapter?.let {
-            cachedRootCutRounds = it.rootCutRoundsRun.toLong()
-            cachedRootCutsAdded = it.rootCutsAddedCount.toLong()
-            retainedLpWork = it.totalLpWork
-            retainedPropagationWork = it.propagationWork
-            it.close()
-        }
-        adapter = null
     }
-}
-
-// Satisfaction-only `ResumableSolve` handle backed by a zero-objective `FiniteBnbSearch`.
-internal class FiniteBnbSolve(private val search: FiniteBnbSearch) : ResumableSolve {
-    override val isDone: Boolean get() = search.isDone
-    override val stats: SolveStats get() = search.stats
-    override val work: Long get() = search.work
-
-    override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
-        search.runSolveSlice(global, sliceMillis, sliceNodes)
-
-    override fun close() = search.close()
 }
