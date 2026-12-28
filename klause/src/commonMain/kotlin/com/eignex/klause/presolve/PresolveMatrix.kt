@@ -219,6 +219,11 @@ internal class PresolveMatrix internal constructor(
         modified = true
     }
 
+    // The real bounds in force, which are the source's own arrays while no pass has moved one.
+    fun currentRealLower(): DoubleArray = if (columns.realColumnsModified) columns.copyRealLower() else source.realLower
+
+    fun currentRealUpper(): DoubleArray = if (columns.realColumnsModified) columns.copyRealUpper() else source.realUpper
+
     fun markInfeasible() {
         activeTransaction?.recordMatrixInfeasible()
         matrixInfeasible = true

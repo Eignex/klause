@@ -518,7 +518,7 @@ enum class PresolvePass(
         }
 
         BREAK_OBJECTIVE_SYMMETRIES -> {
-            val r = SymmetryBreaking.breakOnMatrix(
+            SymmetryBreaking.breakOnMatrix(
                 matrix,
                 state.objSymmetryCursor,
                 isFinite = true,
@@ -530,8 +530,7 @@ enum class PresolvePass(
                 solutionSetSensitive = ctx.solutionSetSensitive,
                 modelBreaksSymmetry = ctx.modelBreaksSymmetry,
                 control = control,
-            )
-            MatrixPassResult(r.changed, r.infeasible, r.interrupted)
+            ).pass
         }
 
         BREAK_SYMMETRIES -> {
@@ -549,7 +548,7 @@ enum class PresolvePass(
             if (!state.isFinite && r.changed && r.clippedValueSets.isNotEmpty()) {
                 for ((v, dom) in r.clippedValueSets) matrix.restrictIntDomain(v, dom, control)
             }
-            MatrixPassResult(r.changed, r.infeasible, r.interrupted)
+            r.pass
         }
 
         DUAL_FIX -> DominatedVariables.fixOnMatrix(

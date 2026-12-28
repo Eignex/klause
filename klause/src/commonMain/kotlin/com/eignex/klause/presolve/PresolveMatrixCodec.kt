@@ -190,21 +190,13 @@ internal object PresolveMatrixCodec {
             scan.charge(columns.numIntVars.toLong() + columns.numRealVars)
             if (scan.poll()) return null
             val newIntDomains = columns.buildIntDomains(source.declaredIntDomains)
-            val newRealLower = if (columns.realColumnsModified) columns.copyRealLower() else source.realLower
-            val newRealUpper = if (columns.realColumnsModified) columns.copyRealUpper() else source.realUpper
-            val newMask = if (anyImplied) BooleanArray(outFactors.size) { outImplied[it] } else null
-            Problem(
+            source.copy(
                 numBoolVars = columns.numBoolVars,
-                numIntVars = source.numIntVars,
                 declaredIntDomains = newIntDomains,
                 factors = outFactors.toTypedArray(),
-                impliedFactorMask = newMask,
-                hasSymmetryBreaking = source.hasSymmetryBreaking,
-                numRealVars = source.numRealVars,
-                realLower = newRealLower,
-                realUpper = newRealUpper,
-                settings = source.settings,
-                semantics = source.semantics,
+                impliedFactorMask = if (anyImplied) BooleanArray(outFactors.size) { outImplied[it] } else null,
+                realLower = matrix.currentRealLower(),
+                realUpper = matrix.currentRealUpper(),
             )
         }
     }

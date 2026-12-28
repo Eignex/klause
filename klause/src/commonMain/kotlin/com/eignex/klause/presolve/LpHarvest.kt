@@ -2,6 +2,7 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
@@ -120,22 +121,14 @@ internal fun lpRootBoundsReporting(
         if (problem.intBounds.hasUpper(variable)) bounds.atMost(variable, domain.max)
     }
     return LpRootBoundsResult(
-        Problem(
-            settings = problem.settings,
-            semantics = problem.semantics,
-            numBoolVars = problem.numBoolVars,
-            numIntVars = problem.numIntVars,
-            intDomains = domains,
-            factors = problem.factors,
-            impliedFactorMask = problem.impliedFactorMask,
-            hasSymmetryBreaking = problem.hasSymmetryBreaking,
-            numRealVars = problem.numRealVars,
-            realLower = problem.realLower,
-            realUpper = problem.realUpper,
-            // See PresolveShared.rebuildProblem: the open-side marks address a namespace presolve keeps.
-            packedOpenIntLo = problem.intBounds.openLowerBits,
-            packedOpenIntHi = problem.intBounds.openUpperBits,
-            modelBounds = bounds.build() ?: problem.intBounds,
+        problem.withDeclaredIntDomains(
+            SourceIntDomains.ofDomains(
+                domains,
+                // See PresolveShared.rebuildProblem: the open-side marks address a namespace presolve keeps.
+                packedOpenLo = problem.intBounds.openLowerBits,
+                packedOpenHi = problem.intBounds.openUpperBits,
+                modelBounds = bounds.build() ?: problem.intBounds,
+            ),
         ),
         stats,
     )
