@@ -1,32 +1,19 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.backtrack.selector.IndomainMin
-import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.addLearnedClause
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.boolReasonClause
 import com.eignex.klause.propagation.exportGlueClauses
 import com.eignex.klause.propagation.twoIntVars
-import com.eignex.klause.result.SolveResult
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.times
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
-import kotlin.test.assertNotEquals
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SharedClausePoolTest {
@@ -181,164 +168,6 @@ class SharedClausePoolTest {
     }
 
     @Test
-    fun `a cooperative pause should drain peer use credit without double counting at search end`() {
-        for (native in listOf(false, true)) {
-            val problem = Problem(4, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
-            val pool = SharedClausePool(booleanOnly = true)
-            val tally = ContributionTally()
-            val exchange = PoolClauseExchange(pool, origin = 1, tally = tally)
-            val session = PropagationSession(problem, nativeSat = native)
-            pool.publish(listOf(sharedPoolTestClause(0, 1)), origin = 2)
-            exchange.onSearchStart(session)
-            session.pinBool(0, false)
-            val credited = HashMap<Pair<Contribution, Int>, Double>()
-
-            exchange.onSearchPause(session)
-            tally.drain { kind, origin, amount -> credited[kind to origin] = amount }
-            assertEquals(mapOf((Contribution.Clause to 2) to 1.0), credited)
-
-            credited.clear()
-            exchange.onSearchEnd(session)
-            tally.drain { kind, origin, amount -> credited[kind to origin] = amount }
-            assertTrue(credited.isEmpty())
-        }
-    }
-
-    @Test
-    fun `a cooperative pause at root should export without importing unsettled peer clauses`() {
-        for (native in listOf(false, true)) {
-            val problem = Problem(6, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
-            val pool = SharedClausePool()
-            val exchange = PoolClauseExchange(pool, origin = 1)
-            val session = PropagationSession(problem, nativeSat = native)
-            exchange.onSearchStart(session)
-            val peerUnit = SharedClause(intArrayOf(Lit.make(2, true)), LongArray(0), lbd = 1)
-            pool.publish(listOf(peerUnit), origin = 2)
-            session.addLearnedClause(Clause(intArrayOf(0, 2)), 1)
-
-            exchange.onSearchPause(session)
-
-            assertEquals(1, session.learnedClauseCount)
-            assertNull(session.boolValue(2))
-            assertEquals(
-                listOf(peerUnit.boolLits.toList(), listOf(0, 2)),
-                pool.drainSince(0).clauses.map { it.boolLits.toList() },
-            )
-        }
-    }
-
-    @Test
-    fun `a cancelled cooperative pause should withhold exchange and peer use credit`() {
-        for (native in listOf(false, true)) {
-            var cancelled = false
-            val problem = Problem(6, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
-            val pool = SharedClausePool(booleanOnly = true)
-            val tally = ContributionTally()
-            val exchange = PoolClauseExchange(pool, origin = 1, tally = tally)
-            val session = PropagationSession(problem, nativeSat = native, cancellation = ExecutionControl { cancelled })
-            pool.publish(listOf(sharedPoolTestClause(0, 1)), origin = 2)
-            exchange.onSearchStart(session)
-            session.pinBool(0, false)
-            session.addLearnedClause(Clause(intArrayOf(4, 6)), 1)
-            pool.publish(listOf(sharedPoolTestClause(4, 1)), origin = 2)
-            val before = pool.drainSince(0).clauses.size
-            cancelled = true
-
-            exchange.onSearchPause(session)
-
-            assertEquals(before, pool.drainSince(0).clauses.size)
-            val credited = HashMap<Pair<Contribution, Int>, Double>()
-            tally.drain { kind, origin, amount -> credited[kind to origin] = amount }
-            assertTrue(credited.isEmpty())
-        }
-    }
-
-    @Test
-    fun `a resumable slice pause without restart should export sound glue clauses and credit peer uses`() {
-        // Guard PHP(5, 4) by selector s = var 0 (so s = true is SAT, while s = false enters PHP(5, 4) conflicts).
-        // InputOrder + IndomainMin explores s = false first so slices pause mid-conflict without restarting.
-        val selector = 0
-        val pigeons = 5
-        val holes = 4
-        val phpOffset = 1
-        val clauses = ArrayList<Clause>()
-        for (i in 0 until pigeons) {
-            clauses += Clause(
-                IntArray(holes + 1) { idx ->
-                    if (idx == 0) Lit.make(selector, true) else Lit.make(phpOffset + i * holes + (idx - 1), true)
-                },
-            )
-        }
-        var nextVar = phpOffset + pigeons * holes
-        val impliedPairs = ArrayList<SharedClause>()
-        for (h in 0 until holes) {
-            for (i in 0 until pigeons) {
-                for (k in i + 1 until pigeons) {
-                    val litS = Lit.make(selector, true)
-                    val litI = Lit.make(phpOffset + i * holes + h, false)
-                    val litK = Lit.make(phpOffset + k * holes + h, false)
-                    if (i == 0 && k == 1) {
-                        val bridge = nextVar++
-                        clauses += Clause(intArrayOf(litS, litI, Lit.make(bridge, true)))
-                        clauses += Clause(intArrayOf(litS, Lit.make(bridge, false), litK))
-                        impliedPairs += SharedClause(intArrayOf(litS, litI, litK), LongArray(0), lbd = 1)
-                    } else {
-                        clauses += Clause(intArrayOf(litS, litI, litK))
-                    }
-                }
-            }
-        }
-        val problem = Problem(nextVar, 0, emptyArray(), clauses).bake()
-        val pool = SharedClausePool(booleanOnly = true)
-        pool.publish(impliedPairs, origin = 2)
-        val initialCursor = pool.drainSince(0).cursor
-        val tally = ContributionTally()
-        val solver = BacktrackSolver(problem)
-        val params = BacktrackParams(
-            randomSeed = 1L,
-            variableSelector = InputOrder,
-            valueSelector = IndomainMin,
-            lubyRestartBase = null,
-            adaptiveRestart = false,
-            clauseExchange = PoolClauseExchange(pool, origin = 1, tally = tally),
-        )
-        val search = solver.resumableSolve(params)
-        var exportedOnPause = false
-        var creditedOnPause = false
-        var verdict: SolveResult? = null
-        try {
-            repeat(64) {
-                verdict = search.runSlice(ExecutionControl.Never, sliceMillis = Long.MAX_VALUE, sliceNodes = 4L)
-                if (verdict != null) return@repeat
-                if (pool.drainSince(initialCursor).clauses.isNotEmpty()) exportedOnPause = true
-                tally.drain { kind, origin, amount ->
-                    if (kind == Contribution.Clause && origin == 2 && amount > 0.0) creditedOnPause = true
-                }
-                if (exportedOnPause && creditedOnPause) return@repeat
-            }
-            assertTrue(exportedOnPause, "expected slice pause to export learned glue clauses without restarting")
-            assertTrue(creditedOnPause, "expected slice pause to drain peer clause use credit without restarting")
-            // A fresh peer importing every pause-exported clause must still find a valid SAT witness (s = true).
-            val peerResult = assertIs<SolveResult.Sat>(
-                solver.solve(
-                    BacktrackParams(
-                        randomSeed = 2L,
-                        clauseExchange = PoolClauseExchange(pool, origin = 3),
-                    ),
-                ),
-            )
-            assertTrue(peerResult.assignment.bools[selector])
-            while (verdict == null) {
-                verdict = search.runSlice(ExecutionControl.Never, sliceMillis = Long.MAX_VALUE, sliceNodes = 256L)
-            }
-            val resumedResult = assertIs<SolveResult.Sat>(verdict)
-            assertTrue(resumedResult.assignment.bools[selector])
-        } finally {
-            search.close()
-        }
-    }
-
-    @Test
     fun `a duplicate at capacity should preserve the generation`() {
         val pool = SharedClausePool(cap = 2)
         val clause = sharedPoolTestClause(0, 1)
@@ -378,21 +207,6 @@ class SharedClausePoolTest {
                 session.learnedClauseLiterals(it).contentEquals(evicted.boolLits)
             })
         }
-    }
-
-    @Test
-    fun `a preparation pause should preserve exports before the first search start`() {
-        val problem = Problem(4, 0, emptyArray(), emptyList())
-        val pool = SharedClausePool()
-        val exchange = PoolClauseExchange(pool)
-        val session = PropagationSession(problem)
-        session.addLearnedClause(Clause(intArrayOf(0, 2)), 1)
-        exchange.onSearchEnd(session)
-
-        exchange.onSearchStart(session)
-
-        assertEquals(1, session.learnedClauseCount)
-        assertEquals(1, pool.drainSince(0).clauses.size)
     }
 
     @Test
@@ -518,187 +332,6 @@ class SharedClausePoolTest {
             val fresh = PropagationSession(problem, nativeSat = native)
             exchange.onSearchStart(fresh)
             assertEquals(1, fresh.learnedClauseCount)
-        }
-    }
-
-    @Test
-    fun `short learned PB rows should share across arms and credit peer uses`() {
-        for (native in listOf(false, true)) {
-            val problem = Problem(6, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(5, true), Lit.make(5, false)))))
-            val pool = SharedClausePool(booleanOnly = true)
-            val tally = ContributionTally()
-            val producerExchange = PoolClauseExchange(pool, origin = 1, tally = tally)
-            val consumerExchange = PoolClauseExchange(pool, origin = 2, tally = tally)
-            val producer = PropagationSession(problem, nativeSat = native, pbLearning = true)
-            assertEquals(native, producer.usesNativeSat)
-            // 2·x0 + 2·x1 + x2 >= 3 (limit = 2): falsifying either x0 or x1 forces the other two.
-            assertIs<PropagationResult.Implied>(
-                producer.addLearnedPb(
-                    longArrayOf(2L, 2L, 1L),
-                    intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)),
-                    degree = 3L,
-                    lbd = 2,
-                ),
-            )
-
-            producerExchange.onSearchEnd(producer)
-            val consumer = PropagationSession(problem, nativeSat = native, pbLearning = false)
-            consumerExchange.onSearchStart(consumer)
-            assertIs<PropagationResult.Implied>(consumer.pinBool(0, false))
-            assertEquals(true, consumer.boolValue(1))
-            assertEquals(true, consumer.boolValue(2))
-
-            consumer.popToLevel(0)
-            assertIs<PropagationResult.Implied>(consumer.pinBool(1, false))
-            assertEquals(true, consumer.boolValue(0))
-            assertEquals(true, consumer.boolValue(2))
-
-            consumerExchange.onSearchEnd(consumer)
-            val credited = HashMap<Pair<Contribution, Int>, Double>()
-            tally.drain { kind, origin, amount -> credited[kind to origin] = amount }
-            assertEquals(mapOf((Contribution.Clause to 1) to 1.0), credited)
-        }
-    }
-
-    @Test
-    fun `wide learned PB rows should share across both lanes`() {
-        val scale = bigIntOf(Long.MAX_VALUE) + bigIntOf(1)
-        for (native in listOf(false, true)) {
-            val problem = Problem(5, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(4, true), Lit.make(4, false)))))
-            val pool = SharedClausePool(booleanOnly = true)
-            val producer = PropagationSession(problem, nativeSat = native, pbLearning = true)
-            assertIs<PropagationResult.Implied>(
-                producer.addLearnedPb(
-                    arrayOf(scale * bigIntOf(2), scale * bigIntOf(2), scale),
-                    intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)),
-                    scale * bigIntOf(3),
-                    lbd = 2,
-                ),
-            )
-
-            PoolClauseExchange(pool, origin = 1).onSearchEnd(producer)
-            val consumer = PropagationSession(problem, nativeSat = native, pbLearning = false)
-            PoolClauseExchange(pool, origin = 2).onSearchStart(consumer)
-            assertIs<PropagationResult.Implied>(consumer.pinBool(0, false))
-
-            assertEquals(true, consumer.boolValue(1))
-            assertEquals(true, consumer.boolValue(2))
-        }
-    }
-
-    @Test
-    fun `long learned PB rows should export a weakened clausal projection when the heaviest prefix suffices`() {
-        for (native in listOf(false, true)) {
-            val problem = Problem(8, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(7, true), Lit.make(7, false)))))
-            val pool = SharedClausePool(shareMaxLbd = 6, shareMaxLen = 4, booleanOnly = true)
-            val producer = PropagationSession(problem, nativeSat = native, pbLearning = true)
-            // 5·x0 + 4·x1 + x2 + x3 + x4 + x5 >= 7 (total = 13, limit = 6, len = 6 > 4):
-            // heaviest prefix 5 + 4 = 9 > 6 implies (x0 ∨ x1).
-            assertIs<PropagationResult.Implied>(
-                producer.addLearnedPb(
-                    longArrayOf(5L, 4L, 1L, 1L, 1L, 1L),
-                    intArrayOf(
-                        Lit.make(0, true), Lit.make(1, true), Lit.make(2, true),
-                        Lit.make(3, true), Lit.make(4, true), Lit.make(5, true),
-                    ),
-                    degree = 7L,
-                    lbd = 3,
-                ),
-            )
-            // Uniform long row x0 + x1 + x2 + x3 + x4 + x5 >= 1 (limit = 5): no 4-literal prefix exceeds 5.
-            assertIs<PropagationResult.Implied>(
-                producer.addLearnedPb(
-                    longArrayOf(1L, 1L, 1L, 1L, 1L, 1L),
-                    intArrayOf(
-                        Lit.make(0, false), Lit.make(1, false), Lit.make(2, false),
-                        Lit.make(3, false), Lit.make(4, false), Lit.make(5, false),
-                    ),
-                    degree = 1L,
-                    lbd = 3,
-                ),
-            )
-
-            PoolClauseExchange(pool, origin = 1).onSearchEnd(producer)
-            val drained = pool.drainSince(0).clauses
-            assertEquals(1, drained.size)
-            assertNull(drained.single().pb)
-            assertEquals(setOf(Lit.make(0, true), Lit.make(1, true)), drained.single().boolLits.toSet())
-
-            val consumer = PropagationSession(problem, nativeSat = native)
-            PoolClauseExchange(pool, origin = 2).onSearchStart(consumer)
-            assertIs<PropagationResult.Implied>(consumer.pinBool(0, false))
-            assertEquals(true, consumer.boolValue(1))
-        }
-    }
-
-    @Test
-    fun `PB sharing keys should be order independent and distinct from clauses over the same literals`() {
-        val clause = SharedClause(intArrayOf(0, 2, 4), LongArray(0), lbd = 2)
-        val pbA = SharedClause.compactPb(intArrayOf(0, 2, 4), longArrayOf(2L, 1L, 1L), degree = 2L, lbd = 2)
-        val pbReordered = SharedClause.compactPb(intArrayOf(4, 0, 2), longArrayOf(1L, 2L, 1L), degree = 2L, lbd = 2)
-        val pbHigherDegree = SharedClause.compactPb(intArrayOf(0, 2, 4), longArrayOf(2L, 1L, 1L), degree = 3L, lbd = 2)
-
-        assertEquals(pbA.key, pbReordered.key)
-        assertNotEquals(clause.key, pbA.key)
-        assertNotEquals(pbA.key, pbHigherDegree.key)
-
-        val pool = SharedClausePool(booleanOnly = true)
-        assertEquals(3, pool.publish(listOf(clause, pbA, pbReordered, pbHigherDegree)))
-    }
-
-    @Test
-    fun `conditioned exchanges should withhold permanent learned PB rows`() {
-        for (native in listOf(false, true)) {
-            val problem = Problem(5, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(4, true), Lit.make(4, false)))))
-            val pool = SharedClausePool(booleanOnly = true)
-            val exchange = PoolClauseExchange(pool).conditioned()
-            val session = PropagationSession(problem, nativeSat = native, pbLearning = true)
-            assertIs<PropagationResult.Implied>(
-                session.addLearnedPb(
-                    longArrayOf(2L, 2L, 1L),
-                    intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)),
-                    degree = 3L,
-                    lbd = 1,
-                    permanent = true,
-                ),
-            )
-
-            exchange.onSearchStart(session)
-
-            assertTrue(pool.drainSince(0).clauses.isEmpty())
-        }
-    }
-
-    @Test
-    fun `interrupted wide PB import should flag cancellation and defer the row`() {
-        val scale = bigIntOf(Long.MAX_VALUE) + bigIntOf(1)
-        val widePb = SharedClause.exactPb(
-            intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)),
-            arrayOf(scale * bigIntOf(2), scale * bigIntOf(2), scale),
-            scale * bigIntOf(3),
-            lbd = 2,
-        )
-        for (native in listOf(false, true)) {
-            val problem = Problem(5, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(4, true), Lit.make(4, false)))))
-            val pool = SharedClausePool(booleanOnly = true)
-            pool.publish(listOf(widePb), origin = 1)
-            val exchange = PoolClauseExchange(pool, origin = 2)
-            val consumer = PropagationSession(problem, nativeSat = native)
-            consumer.withWorkLimit(0L) {
-                exchange.onRestart(consumer)
-            }
-            assertTrue(consumer.fixpointCancelled)
-            assertEquals(0, consumer.learnedClauseCount)
-            assertEquals(0, nativePbRowCount(consumer))
-
-            exchange.onRestart(consumer)
-            assertEquals(1, if (native) nativePbRowCount(consumer) else consumer.learnedClauseCount)
-
-            val fresh = PropagationSession(problem, nativeSat = native)
-            exchange.onSearchStart(fresh)
-            assertIs<PropagationResult.Implied>(fresh.pinBool(0, false))
-            assertEquals(true, fresh.boolValue(1))
-            assertEquals(true, fresh.boolValue(2))
         }
     }
 
@@ -852,80 +485,8 @@ class SharedClausePoolTest {
         assertTrue(drained.any { it.atomQuads.isNotEmpty() })
     }
 
-    @Test
-    fun `repeated cooperative pauses should export incrementally without rescanning prior clauses`() {
-        val count = 1_000
-        val maxPolls = count * 20
-        for (native in listOf(false, true)) {
-            val problem = Problem(count + 3, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
-            val pool = SharedClausePool(cap = count * 2, booleanOnly = true)
-            val exchange = PoolClauseExchange(pool, origin = 1)
-            var counting = false
-            var polls = 0
-            val session = PropagationSession(
-                problem,
-                nativeSat = native,
-                cancellation = ExecutionControl { counting && ++polls > maxPolls },
-            )
-            exchange.onSearchStart(session)
-
-            for (i in 0 until count) {
-                session.addLearnedClause(Clause(intArrayOf(Lit.make(i, true), Lit.make(i + 1, true))), lbd = 1)
-                counting = true
-                exchange.onSearchPause(session)
-                counting = false
-            }
-            counting = true
-            repeat(count) { exchange.onSearchPause(session) }
-            counting = false
-            session.addLearnedClause(Clause(intArrayOf(Lit.make(count, true), Lit.make(count + 1, true))), lbd = 1)
-            counting = true
-            exchange.onSearchPause(session)
-            counting = false
-
-            assertEquals(count + 1, pool.drainSince(0).clauses.size)
-        }
-    }
-
-    @Test
-    fun `cancellation during pause export scan should abort without publishing or advancing cursor`() {
-        val count = 500
-        for (native in listOf(false, true)) {
-            val problem = Problem(count + 2, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
-            val pool = SharedClausePool(cap = count * 2, booleanOnly = true)
-            val exchange = PoolClauseExchange(pool, origin = 1)
-            var polls = 0
-            var allowCancel = false
-            val session = PropagationSession(
-                problem,
-                nativeSat = native,
-                cancellation = ExecutionControl { allowCancel && ++polls >= 5 },
-            )
-            exchange.onSearchStart(session)
-            for (i in 0 until count) {
-                session.addLearnedClause(Clause(intArrayOf(Lit.make(i, true), Lit.make(i + 1, true))), lbd = 1)
-            }
-
-            allowCancel = true
-            exchange.onSearchPause(session)
-
-            assertTrue(polls >= 5)
-            assertTrue(pool.drainSince(0).clauses.isEmpty())
-
-            allowCancel = false
-            exchange.onSearchPause(session)
-            assertEquals(count, pool.drainSince(0).clauses.size)
-        }
-    }
-
-    private fun nativePbRowCount(session: PropagationSession): Int =
-        session.explanationState.nativeEngine?.pbRows?.count ?: 0
-
     private class PortfolioExchangeFixture(problem: Problem, pool: SharedClausePool) {
         val session = PropagationSession(problem)
         val exchange = PoolClauseExchange(pool)
     }
 }
-
-internal fun sharedPoolTestClause(id: Int, lbd: Int, len: Int = 2): SharedClause =
-    SharedClause(IntArray(len) { (id + it) * 2 }, LongArray(0), lbd = lbd)
