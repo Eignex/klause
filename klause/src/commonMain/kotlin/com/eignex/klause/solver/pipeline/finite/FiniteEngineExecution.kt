@@ -78,6 +78,8 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.suppressing
+import com.eignex.util.concurrent.ExecutionScope
+import com.eignex.util.concurrent.executionScope
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration
 import kotlin.time.TimeMark
@@ -658,7 +660,10 @@ private sealed class PreparedPortfolioExecution {
     class Ready(val executor: PortfolioInvocation) : PreparedPortfolioExecution()
 }
 
-private fun preparePortfolioExecution(request: FiniteExecutionRequest): PreparedPortfolioExecution {
+private fun preparePortfolioExecution(
+    request: FiniteExecutionRequest,
+    scope: ExecutionScope? = null,
+): PreparedPortfolioExecution {
     val requestedBooleanTasks = request.executionOptions.bound[ExecutionOption.booleanProofTasks]
     val booleanTaskScope = !request.optimize &&
         (request.engine == FiniteEngine.MIXED || request.engine == FiniteEngine.BACKTRACK)
@@ -779,6 +784,7 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
             }
         },
         booleanProofTasks = booleanProofTasks,
+        scope = scope,
         weightedSource = request.preparedPlan.weightedClauses,
         scorer = request.scorer,
         bnbTuning = request.executionOptions.tuning.bnb,
@@ -792,7 +798,18 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
 private fun executePortfolio(
     request: FiniteExecutionRequest,
     callbacks: FiniteExecutionCallbacks,
-): FiniteExecutionResult = when (val prepared = preparePortfolioExecution(request)) {
+): FiniteExecutionResult {
+    val model = request.problem
+    return if (request.cores > 1 && model.numRealVars > 0 && model.numIntVars == 0 && model.numBoolVars == 0) {
+        executionScope(request.cores) { executePortfolio(request, callbacks, preparePortfolioExecution(request, it)) }
+    } else executePortfolio(request, callbacks, preparePortfolioExecution(request))
+}
+
+private fun executePortfolio(
+    request: FiniteExecutionRequest,
+    callbacks: FiniteExecutionCallbacks,
+    prepared: PreparedPortfolioExecution,
+): FiniteExecutionResult = when (prepared) {
     is PreparedPortfolioExecution.Immediate -> prepared.result
 
     is PreparedPortfolioExecution.Enumerate -> {

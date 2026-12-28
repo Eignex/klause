@@ -147,6 +147,12 @@ whole matrix at every step. The factors peel singleton columns in waves, switch 
 completion when the active kernel fills in, update as the basis changes and rebuild when
 they become too large or too inaccurate.
 
+On a continuous model the solve can lend idle lanes to a wide pricing scan. Each lane
+looks for the best entering column in its own range. The owner compares the winners
+in column order, so an equal score still picks the first column. It alone changes the basis.
+When the pivot rule asks for the first improving column, the owner scans in order and
+stops there.
+
 Much of the engineering goes into staying accurate. Rows and columns are scaled by powers
 of two, which changes no digits. Pivots that are too small are refused. When progress
 stalls on a degenerate corner, costs are perturbed slightly, and the perturbation is

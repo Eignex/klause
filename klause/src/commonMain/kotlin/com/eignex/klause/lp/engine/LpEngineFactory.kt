@@ -2,6 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.concurrent.ExecutionScope
 import kotlin.jvm.JvmOverloads
 
 internal data class LpPricingOptions @JvmOverloads constructor(
@@ -56,15 +57,16 @@ internal interface LpEngineFactory {
 internal fun LpEngineFactory.withTuning(
     tuning: LpEngineTuning,
     numericalMode: Boolean = false,
+    scope: ExecutionScope? = null,
 ): LpEngineFactory = when {
-    tuning == LpEngineTuning.DEFAULT && !numericalMode -> this
+    tuning == LpEngineTuning.DEFAULT && !numericalMode && scope == null -> this
     this === ProductionLpEngineFactory ->
-        ScalingLpEngineFactory(LpScalingOptions(numericalMode = numericalMode), tuning, numericalMode)
+        ScalingLpEngineFactory(LpScalingOptions(numericalMode = numericalMode), tuning, numericalMode, scope)
     this is ScalingLpEngineFactory ->
         if (tuning == this.tuning && numericalMode == this.numericalMode &&
-            scalingOptions.numericalMode == numericalMode
+            scalingOptions.numericalMode == numericalMode && (scope == null || scope === this.scope)
         ) this else ScalingLpEngineFactory(
-            scalingOptions.copy(numericalMode = numericalMode), tuning, numericalMode,
+            scalingOptions.copy(numericalMode = numericalMode), tuning, numericalMode, scope ?: this.scope,
         )
     else -> this
 }
@@ -76,6 +78,7 @@ private class ScalingLpEngineFactory(
     val scalingOptions: LpScalingOptions,
     val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     val numericalMode: Boolean = scalingOptions.numericalMode,
+    val scope: ExecutionScope? = null,
 ) : LpEngineFactory,
     LpScalarForkFactory,
     LpScalarAdoptionFactory {
@@ -135,6 +138,7 @@ private class ScalingLpEngineFactory(
             feasibilityTolerance = feasibilityTolerance,
             tuning = tuning,
             numericalMode = effectiveNumerical,
+            scope = scope,
         )
     }
 }
@@ -154,13 +158,10 @@ internal data class LpSolveContext(
     val reconstructionLimits: ReconstructionLimits? = null,
     val basisLimits: ExactBasisLimits = ExactBasisLimits(),
     val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    val scope: ExecutionScope? = null,
 ) {
     val tunedEngineFactory: LpEngineFactory
-        get() = if (tuning == LpEngineTuning.DEFAULT && !numericalDeductions) {
-            engineFactory
-        } else {
-            engineFactory.withTuning(tuning, numericalDeductions)
-        }
+        get() = engineFactory.withTuning(tuning, numericalDeductions, scope)
 
     val continuationLimits get() = exactContinuationLimits ?: ExactContinuationLimits()
 

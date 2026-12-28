@@ -12,6 +12,9 @@ import kotlin.math.ln
 // Loop steps between two cancellation polls in simplex phases.
 internal const val SIMPLEX_CANCEL_POLL: Int = 32
 
+// Amortize a fork and join over thousands of reduced-cost comparisons per lane. Smaller scans stay inline.
+internal const val PRICING_COLUMNS_PER_LANE: Int = 4096
+
 // Smallest active slice partitioned by the dual bound-flipping ratio test before finishing with an in-place
 // insertion sort. Below 16 elements, linear insertion sort beats another 3-way partition pass.
 internal const val DUAL_BFRT_PARTITION_CUTOFF: Int = 16

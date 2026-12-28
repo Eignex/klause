@@ -49,6 +49,7 @@ import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.theory.requiresRealCompletionSearch
 import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.concurrent.ExecutionScope
 
 // The recipe owns the search config; this adapter owns only the run-time wiring (shared pools, bound
 // pruning, event sink).
@@ -64,6 +65,7 @@ internal data class BacktrackWorkerConfig(
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
     private val lpTuning: LpTuning = LpTuning.DEFAULT,
+    private val lpScope: ExecutionScope? = null,
 ) : WorkerConfig {
 
     fun withToleranceCheck(check: (Sample) -> Boolean): BacktrackWorkerConfig = copy(toleranceCheck = check)
@@ -89,7 +91,8 @@ internal data class BacktrackWorkerConfig(
 
     fun withBacktrackTuning(tuning: BacktrackTuning): BacktrackWorkerConfig = copy(backtrackTuning = tuning)
 
-    fun withLpTuning(tuning: LpTuning): BacktrackWorkerConfig = copy(lpTuning = tuning)
+    fun withLpTuning(tuning: LpTuning, scope: ExecutionScope? = null): BacktrackWorkerConfig =
+        copy(lpTuning = tuning, lpScope = scope)
 
     fun withSessionObserver(observer: (String, PropagationSession) -> Unit): BacktrackWorkerConfig {
         fun observing(delegate: VariableSelector): VariableSelector =
@@ -277,7 +280,7 @@ internal data class BacktrackWorkerConfig(
                 objective = objective,
                 params = searchParams,
                 lpConfig = cfg,
-                solveContext = context,
+                solveContext = context.copy(scope = lpScope),
                 readExternalBound = {
                     readBound().also { observedCutoff = it }
                 },

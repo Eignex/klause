@@ -17,6 +17,7 @@ import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.runFinally
 import com.eignex.klause.util.suppressing
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.linalg.SparseMatrix
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
@@ -82,6 +83,7 @@ internal class RevisedSimplex(
     private var initialFactorCopy: SimplexFactorCopy? = null,
     internal val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     private val numericalMode: Boolean = scalingOptions.numericalMode || pricing.numericalMode,
+    private val scope: ExecutionScope? = null,
 ) : TableauCutSolver,
     PersistentLpSolver,
     ResumableLpSolver,
@@ -270,7 +272,7 @@ internal class RevisedSimplex(
     }
     private val primalPhases = PrimalSimplexPhases(
         basisLifecycle, workspace, solveControl, observations, primalOperations, phaseMonitor,
-        tolerance = tolerance, feasibilityTolerance = feasibilityTolerance, tuning = tuning,
+        tolerance = tolerance, feasibilityTolerance = feasibilityTolerance, tuning = tuning, scope = scope,
     )
 
     private val artificialBounds = SimplexArtificialBounds(status, observations, tuning)
