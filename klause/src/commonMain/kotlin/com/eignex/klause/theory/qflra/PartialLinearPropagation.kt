@@ -26,6 +26,7 @@ internal class PartialLinearPropagation(
     private val model: Problem,
     private val rowIndex: StaticSourceRowIndex,
     private val bools: IntArray,
+    private val boolLevels: IntArray,
     private val coreProvider: () -> IncrementalLiraCore,
     private val lpProvider: () -> LpPropagator,
 ) {
@@ -48,20 +49,22 @@ internal class PartialLinearPropagation(
     }
 
     fun markBool(variable: Int) {
-        candidateIndex?.markBool(variable)
+        candidateIndex?.markBool(variable, bools)
     }
 
     fun markRetractedBool(variable: Int) {
         candidateIndex?.let { index ->
             val activated = index.byActivator[variable]
-            if (activated >= 0) index.pending.mark(activated)
-            index.markBool(variable)
+            if (activated >= 0 && index.deferredWhileAssigned[activated]) {
+                index.deferredWhileAssigned[activated] = false
+                index.pending.mark(activated)
+            }
         }
     }
 
     fun markChangedIntVar(variable: Int) {
         candidateIndex?.let {
-            it.markColumn(model.numRealVars + variable)
+            it.markColumn(model.numRealVars + variable, bools)
             it.markIntVar(variable)
         }
     }
@@ -69,6 +72,7 @@ internal class PartialLinearPropagation(
     fun markAll() {
         candidateIndex?.let {
             it.pending.all = true
+            it.deferredWhileAssigned.fill(false)
             it.guardedPending.all = rowIndex.indexGuardedDisjunctions.isNotEmpty()
         }
     }
@@ -81,7 +85,7 @@ internal class PartialLinearPropagation(
         val index = candidateIndex ?: return
         if (ordered.size == 0) return
         if (ordered.size == 1) {
-            index.markColumn(ordered.columnAt(0))
+            index.markColumn(ordered.columnAt(0), bools)
             return
         }
         val core = coreProvider()
@@ -100,9 +104,9 @@ internal class PartialLinearPropagation(
             ordered
         }
         if (reduced.size == 1) {
-            index.markColumn(reduced.columnAt(0))
+            index.markColumn(reduced.columnAt(0), bools)
         } else if (reduced.size > 1 && index.hasAffine) {
-            index.markAffine(canonicalDirection(reduced))
+            index.markAffine(canonicalDirection(reduced), bools)
         }
     }
 
@@ -142,7 +146,12 @@ internal class PartialLinearPropagation(
                 }
                 visited++
                 val variable = prepared.row.activator
-                if (current.boolValue(variable) != null) continue
+                if (current.boolValue(variable) != null) {
+                    if (index != null && variable in boolLevels.indices && boolLevels[variable] != 0) {
+                        index.deferredWhileAssigned[candPos] = true
+                    }
+                    continue
+                }
                 val row = prepared.row
                 operationAccounting?.charge(row.size.toLong() + prepared.booleans.size)
                 if (prepared.booleans.any { it != variable && bools[it] == UNASSIGNED_BOOL }) continue
@@ -306,9 +315,11 @@ internal class PartialLinearPropagation(
         val byAffine = HashMap<ExactOrderedTerms, IntArrayList>()
         val byBool = arrayOfNulls<IntArrayList>(model.numBoolVars)
         val byActivator = IntArray(model.numBoolVars) { -1 }
+        val activators = IntArray(candidateList.size)
         for (idx in candidateList.indices) {
             val prepared = candidateList[idx]
             val activator = prepared.row.activator
+            activators[idx] = activator
             if (activator in byActivator.indices) byActivator[activator] = idx
             val ordered = prepared.form.ordered
             for (c in ordered.columns) {
@@ -351,6 +362,7 @@ internal class PartialLinearPropagation(
             byAffine = byAffine,
             byBool = byBool,
             byActivator = byActivator,
+            activators = activators,
             pending = PendingIndices(candidateList.size, all = true),
             guardedByColumn = guardedByColumn,
             guardedByAffine = guardedByAffine,
@@ -494,18 +506,29 @@ internal class PartialLinearPropagation(
         val byAffine: HashMap<ExactOrderedTerms, IntArrayList>,
         val byBool: Array<IntArrayList?>,
         val byActivator: IntArray,
+        val activators: IntArray,
         val pending: PendingIndices,
         val guardedByColumn: Array<IntArrayList?>,
         val guardedByAffine: HashMap<ExactOrderedTerms, IntArrayList>,
         val guardedByIntVar: Array<IntArrayList?>,
         val guardedPending: PendingIndices,
     ) {
+        // Candidates skipped while their activator was assigned above root, so retraction re-queues them once.
+        val deferredWhileAssigned = BooleanArray(activators.size)
         val hasAffine: Boolean get() = byAffine.isNotEmpty() || guardedByAffine.isNotEmpty()
 
-        fun markColumn(column: Int) {
+        // Bounds asserted while an activator is already assigned are popped before that activator can be retracted.
+        private fun markIfUnassigned(candidate: Int, bools: IntArray) {
+            val activator = activators[candidate]
+            if (activator in bools.indices && bools[activator] == UNASSIGNED_BOOL) {
+                pending.mark(candidate)
+            }
+        }
+
+        fun markColumn(column: Int, bools: IntArray) {
             if (column in byColumn.indices) {
                 byColumn[column]?.let { list ->
-                    for (i in 0 until list.size) pending.mark(list[i])
+                    for (i in 0 until list.size) markIfUnassigned(list[i], bools)
                 }
             }
             if (column in guardedByColumn.indices) {
@@ -515,19 +538,19 @@ internal class PartialLinearPropagation(
             }
         }
 
-        fun markAffine(key: ExactOrderedTerms) {
+        fun markAffine(key: ExactOrderedTerms, bools: IntArray) {
             byAffine[key]?.let { list ->
-                for (i in 0 until list.size) pending.mark(list[i])
+                for (i in 0 until list.size) markIfUnassigned(list[i], bools)
             }
             guardedByAffine[key]?.let { list ->
                 for (i in 0 until list.size) guardedPending.mark(list[i])
             }
         }
 
-        fun markBool(variable: Int) {
+        fun markBool(variable: Int, bools: IntArray) {
             if (variable in byBool.indices) {
                 byBool[variable]?.let { list ->
-                    for (i in 0 until list.size) pending.mark(list[i])
+                    for (i in 0 until list.size) markIfUnassigned(list[i], bools)
                 }
             }
         }
