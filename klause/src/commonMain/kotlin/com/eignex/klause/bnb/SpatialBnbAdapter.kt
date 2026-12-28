@@ -569,10 +569,10 @@ internal class SpatialBnbAdapter(
                     BnbNodeLpResult.Infeasible(exactCertified = false, iterations = iters)
                 }
                 stop() -> cancelledNodeLp(iters)
-                else -> fallbackNodeResult(node, null, iters, boxMidpointPrimal())
+                else -> fallbackNodeResult(node, null, iters, stop, boxMidpointPrimal())
             }
             LpFloatTermination.OPTIMAL_CANDIDATE -> {
-                val res = floatRes ?: return fallbackNodeResult(node, null, iters)
+                val res = floatRes ?: return fallbackNodeResult(node, null, iters, stop)
                 val certBound = computeNumericalDualBound(workingModel, res, stop)
                 BnbNodeLpResult.Optimal(
                     objective = res.objective,
@@ -594,7 +594,7 @@ internal class SpatialBnbAdapter(
             else -> if (stop()) {
                 cancelledNodeLp(iters)
             } else {
-                fallbackNodeResult(node, floatRes, iters)
+                fallbackNodeResult(node, floatRes, iters, stop)
             }
         }
     }
@@ -634,7 +634,7 @@ internal class SpatialBnbAdapter(
             return if (stop()) {
                 cancelledNodeLp(iters)
             } else {
-                fallbackNodeResult(node, null, iters)
+                fallbackNodeResult(node, null, iters, stop)
             }
         }
         return when (certified.verdict) {
@@ -698,7 +698,7 @@ internal class SpatialBnbAdapter(
                         )
                     }
                 }
-                fallbackNodeResult(node, floatRes, iters)
+                fallbackNodeResult(node, floatRes, iters, stop)
             }
         }
     }
@@ -3750,10 +3750,11 @@ internal class SpatialBnbAdapter(
         node: BnbNode,
         floatRes: FloatLpResult?,
         iters: Int,
+        stop: ExecutionControl,
         fallbackPrimal: DoubleArray? = null,
     ): BnbNodeLpResult.Optimal {
         val stoppedBound = if (numericalMode && floatRes != null && floatRes.duals.isNotEmpty()) {
-            computeNumericalDualBound(driver.solver.state.ownerWorkingModel(), floatRes)
+            computeNumericalDualBound(driver.solver.state.ownerWorkingModel(), floatRes, stop)
         } else {
             Double.NEGATIVE_INFINITY
         }
