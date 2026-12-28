@@ -254,6 +254,12 @@ private fun reconstructLongVector(
     return parts.toList()
 }
 
+private fun lcm(a: BigInt, b: BigInt): BigInt = when {
+    b == BIG_ONE || a == b -> a
+    a == BIG_ONE -> b
+    else -> a / a.gcd(b) * b
+}
+
 private fun reconstructBigVector(
     values: List<BigFraction>,
     denominator: BigInt,
@@ -265,31 +271,35 @@ private fun reconstructBigVector(
     var common = BIG_ONE
     for (value in values) {
         meter.fraction(value)
-        var n = value.num.abs()
+        val magnitude = value.num.abs()
+        var n = magnitude
         var d = value.den
         var p0 = BIG_ZERO
         var p1 = BIG_ONE
         var q0 = BIG_ONE
         var q1 = BIG_ZERO
         while (!d.isZero()) {
-            val a = meter.integer(n / d)
-            val p = meter.integer(a * p1 + p0)
-            val q = meter.integer(a * q1 + q0)
+            // A reduced input ends at divisor one. Its final convergent is the input itself.
+            val last = d == BIG_ONE
+            val a = meter.integer(if (last) n else n / d)
+            val p = meter.integer(if (last) magnitude else a * p1 + p0)
+            val q = meter.integer(if (last) value.den else a * q1 + q0)
             if (q > denominator) break
             p0 = p1
             p1 = p
             q0 = q1
             q1 = q
-            val rest = meter.integer(n.remainderOf(d))
+            val rest = meter.integer(if (last) BIG_ZERO else n.remainderOf(d))
             n = d
             d = rest
         }
-        common = meter.integer(common / common.gcd(q1) * q1)
+        common = meter.integer(lcm(common, q1))
         if (common > denominator) {
             meter.vectorRejection = ReconstructionVectorRejection(common, denominator)
             return null
         }
-        parts += meter.fraction(BigFraction.of(if (value.signum() < 0) -p1 else p1, q1))
+        val part = if (d.isZero()) value else BigFraction.of(if (value.signum() < 0) -p1 else p1, q1)
+        parts += meter.fraction(part)
     }
     return parts.toList()
 }
