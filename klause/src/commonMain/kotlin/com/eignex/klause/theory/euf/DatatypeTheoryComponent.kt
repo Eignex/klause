@@ -9,6 +9,7 @@ import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.toCheck
 import com.eignex.klause.theory.LateEntry
 import com.eignex.klause.theory.retractLate
+import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
@@ -147,9 +148,11 @@ class DatatypeTheoryComponent(
     private val acycStackEdgeFrom = IntArrayList()
     private val acycStackEdgeTo = IntArrayList()
 
-    private var nextDistinctGroup = INITIAL_DISTINCT_GROUP
+    private var ccListenersAttached = false
 
-    init {
+    private fun ensureCcListenersAttached() {
+        if (ccListenersAttached) return
+        ccListenersAttached = true
         cc.addMergeListener { absorbedRep, survivingRep ->
             val level = context?.decisionLevel ?: 0
             onClassMerge(absorbedRep, survivingRep, level)
@@ -193,8 +196,9 @@ class DatatypeTheoryComponent(
         }
         require(founded.size == groupIds.size) { "datatype group is not well founded" }
 
+        ensureCcListenersAttached()
         for ((sortId, ctors) in group) {
-            val distinctGroup = nextDistinctGroup++
+            val distinctGroup = cc.allocateDistinctGroup()
             val ctorSymbols = IntArray(ctors.size)
             val nullaryNodes = IntArray(ctors.size) { -1 }
             val selectorSymbols = Array(ctors.size) { c ->
@@ -236,6 +240,16 @@ class DatatypeTheoryComponent(
 
     /** True when [sortId] has been registered as an algebraic datatype sort. */
     fun isDatatypeSort(sortId: Int): Boolean = sorts[sortId] != null
+
+    internal fun nullaryNodeOf(sortId: Int, ctorIndex: Int): Int {
+        val nodes = sorts[sortId]?.nullaryNodes ?: return -1
+        return if (ctorIndex in nodes.indices) nodes[ctorIndex] else -1
+    }
+
+    internal fun constructorIndexOf(term: Int, sortId: Int): Int {
+        val app = constructorAppByTerm[term] ?: return -1
+        return if (app.sortId == sortId) app.ctorIndex else -1
+    }
 
     /** True when [sortId] can reach itself through constructor field sorts. */
     fun isRecursiveSort(sortId: Int): Boolean {
@@ -436,20 +450,23 @@ class DatatypeTheoryComponent(
 
     override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
         this.context = context
-        if (context.cancelled()) return ComponentResult.Indeterminate
-        if (decision !is SearchDecision.Bool) return ComponentResult.Consistent
-        val conflict = onTesterLiteralAssigned(decision.literal, context.decisionLevel)
+        if (decision !is SearchDecision.Bool || testerWatchesByBoolVar.size == 0) return ComponentResult.Consistent
+        val bucket = testerWatchesByBoolVar[decision.literal ushr 1] ?: return ComponentResult.Consistent
+        if (context.executionControls.cancellation.pollStop()) return ComponentResult.Indeterminate
+        val conflict = onTesterLiteralBucket(bucket, decision.literal, context.decisionLevel)
         if (conflict != null) return ComponentResult.Conflict(conflict)
         return ComponentResult.Consistent
     }
 
     override fun retract(decisionLevel: Int) {
+        if (sorts.size == 0) return
         pendingConflict = null
         dropPendingAbove(decisionLevel)
     }
 
     override fun propagate(context: SearchContext): ComponentResult {
         this.context = context
+        if (pendingConflict == null && !hasPendingWork()) return ComponentResult.Consistent
         if (context.cancelled()) return ComponentResult.Indeterminate
         takePendingConflict()?.let { return it }
         while (hasPendingWork()) {
@@ -467,6 +484,7 @@ class DatatypeTheoryComponent(
 
     override fun check(context: SearchContext): ComponentCheck {
         this.context = context
+        if (sorts.size == 0) return ComponentCheck.Feasible
         if (context.cancelled()) return ComponentCheck.Indeterminate
         val ccCheck = cc.check(context)
         if (ccCheck !is ComponentCheck.Feasible) return ccCheck
@@ -977,6 +995,14 @@ class DatatypeTheoryComponent(
 
     private fun onTesterLiteralAssigned(literal: Int, level: Int): SearchExplanation? {
         val bucket = testerWatchesByBoolVar[literal ushr 1] ?: return null
+        return onTesterLiteralBucket(bucket, literal, level)
+    }
+
+    private fun onTesterLiteralBucket(
+        bucket: ArrayList<TesterWatch>,
+        literal: Int,
+        level: Int,
+    ): SearchExplanation? {
         for (i in 0 until bucket.size) {
             val watch = bucket[i]
             val term = watch.term
@@ -1360,9 +1386,26 @@ class DatatypeTheoryComponent(
         val m = spec.constructors.size
         val table = testerTableFor(term, m)
         for (c in 0 until m) {
+            val nullary = spec.nullaryNodes[c]
             if (table[c] < 0) {
-                val variable = context.allocateBoolean() ?: return ComponentCheck.Indeterminate
-                bindTesterLiteral(term, c, variable shl 1, table)
+                val lit = if (nullary >= 0 && term != nullary) {
+                    equalityLiteralProvider(context, term, nullary) ?: return ComponentCheck.Indeterminate
+                } else {
+                    val variable = context.allocateBoolean() ?: return ComponentCheck.Indeterminate
+                    variable shl 1
+                }
+                bindTesterLiteral(term, c, lit, table)
+                takePendingConflict()?.let { return it.toCheck() }
+            }
+            if (nullary >= 0 && term != nullary && cc.areDisequal(term, nullary)) {
+                val lit = table[c]
+                val assigned = context.boolValue(lit ushr 1)
+                val positive = (lit and 1) == 0
+                if (assigned == null || assigned == positive) {
+                    val proof = cc.explainDisequality(term, nullary) ?: return ComponentCheck.Indeterminate
+                    val res = implyTesterLiteral(context, lit xor 1, proof)
+                    if (res !is ComponentResult.Consistent) return res.toCheck()
+                }
             }
         }
         val exhaustClause = IntArray(m) { table[it] }
@@ -1590,9 +1633,5 @@ class DatatypeTheoryComponent(
 
         class CollapseCursor(override val level: Int, val previousCursor: Int) : Undo
         class SplitCursor(override val level: Int, val previousCursor: Int) : Undo
-    }
-
-    private companion object {
-        const val INITIAL_DISTINCT_GROUP = 10_000
     }
 }

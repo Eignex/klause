@@ -2,6 +2,7 @@ package com.eignex.klause.solver.search
 
 import com.eignex.klause.stats.GLUE_LBD
 import com.eignex.klause.stats.OpenTheoryClauseStats
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
@@ -9,10 +10,11 @@ import kotlin.time.TimeSource
 
 internal class SearchLearning(
     private val learnedDb: SearchLearnedDbParams,
-    private val chargeWork: (Long) -> Unit = {},
+    private val chargeWork: WorkMeter? = null,
+    private val meterSource: (() -> WorkMeter?)? = null,
 ) {
     val lifecycle = LearnedLifecycle()
-    private var store = FlatLearnedClauseStore(learnedDb.glueLbd, ::chargeOrdinary)
+    private var store = FlatLearnedClauseStore(learnedDb.glueLbd, chargeWork, meterSource)
 
     // Variable -> learned clauseId currently justifying that variable on the trail (-1 when absent).
     private var denseReasons = EMPTY_INT_ARRAY
@@ -49,7 +51,7 @@ internal class SearchLearning(
     private var releasedWatchVisits = 0L
 
     private fun chargeOrdinary(work: Long) {
-        chargeWork(work)
+        (chargeWork ?: meterSource?.invoke())?.charge(work)
     }
 
     val size: Int get() = store.size
@@ -158,7 +160,7 @@ internal class SearchLearning(
         if (store.allocatedSlots > 0 || activeReasonCount > 0) {
             chargeOrdinary(96L)
             releasedWatchVisits += store.watchVisits
-            store = FlatLearnedClauseStore(learnedDb.glueLbd, ::chargeOrdinary)
+            store = FlatLearnedClauseStore(learnedDb.glueLbd, chargeWork, meterSource)
             denseReasons = EMPTY_INT_ARRAY
             sparseReasons = null
             activeReasonCount = 0
@@ -196,6 +198,7 @@ internal class SearchLearning(
             }
         }
         bindingScopedClauses.clear()
+        store.sweepRetiredUnits()
         unitsPending = store.unitCount > 0
         if (store.size == 0) {
             store.clearAll()

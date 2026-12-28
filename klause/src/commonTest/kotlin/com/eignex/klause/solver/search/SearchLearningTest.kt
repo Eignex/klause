@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.search
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.IntArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -545,5 +546,35 @@ class SearchLearningTest {
 
         assertEquals(1, session.learnedClauseCount)
         assertEquals(true, session.boolValue(2))
+    }
+
+    @Test
+    fun `level zero satisfied unit clauses should stay true across backjumps without repropagating`() {
+        var charged = 0L
+        val control = ExecutionControl(
+            cancellationPredicate = { false },
+            accounting = WorkMeter { charged += it },
+        )
+        val session = SearchSession(emptyList(), cancellation = control)
+        val unitCount = 80
+        for (i in 0 until unitCount) {
+            assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(i * 2))))
+        }
+        assertIs<ComponentResult.Consistent>(session.propagate())
+
+        val workBeforeBackjumps = charged
+        val scratchVar = unitCount + 1
+        repeat(20) {
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(scratchVar * 2)))
+            session.popTo(0)
+            assertIs<ComponentResult.Consistent>(session.propagate())
+        }
+        val backjumpWork = charged - workBeforeBackjumps
+
+        // Root-satisfied units must not be re-walked on every backjump (80 * 20 = 1600 if re-walked).
+        assertTrue(backjumpWork < 200L, "Expected level-0 units to skip backjump recheck, got work $backjumpWork")
+        for (i in 0 until unitCount) {
+            assertEquals(true, session.boolValue(i))
+        }
     }
 }

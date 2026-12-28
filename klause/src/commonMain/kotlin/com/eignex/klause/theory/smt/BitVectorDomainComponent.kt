@@ -43,8 +43,13 @@ internal class BitVectorDomainComponent(
     private var pendingSplit: List<SearchDecision.Bool>? = null
     private var context: SearchContext? = null
 
-    init {
+    private var ccListenersAttached = false
+
+    private fun ensureCcListenersAttached() {
+        if (ccListenersAttached) return
+        ccListenersAttached = true
         cc.addMergeListener { absorbedRep, survivingRep ->
+            if (repBvNode.size == 0) return@addMergeListener
             onClassMerge(absorbedRep, survivingRep, context?.decisionLevel ?: 0)
         }
         cc.addRetractListener { decisionLevel ->
@@ -57,6 +62,7 @@ internal class BitVectorDomainComponent(
     }
 
     fun register(ccNode: Int, sortId: Int, bits: IntArray) {
+        ensureCcListenersAttached()
         if (nodeToEntry[ccNode] != null) return
         val entry = BvEntry(ccNode, sortId, bits)
         entries.add(entry)
@@ -178,6 +184,7 @@ internal class BitVectorDomainComponent(
 
     override fun propagate(context: SearchContext): ComponentResult {
         this.context = context
+        if (pendingClauses.isEmpty() && pendingMerges.isEmpty()) return ComponentResult.Consistent
         if (context.cancelled()) return ComponentResult.Indeterminate
         val flushed = flushPendingClauses(context)
         if (flushed !is ComponentResult.Consistent) return flushed
@@ -194,6 +201,7 @@ internal class BitVectorDomainComponent(
 
     override fun check(context: SearchContext): ComponentCheck {
         this.context = context
+        if (entries.isEmpty() && pendingClauses.isEmpty() && pendingMerges.isEmpty()) return ComponentCheck.Feasible
         if (context.cancelled()) return ComponentCheck.Indeterminate
         when (val flushed = flushPendingClauses(context)) {
             ComponentResult.Consistent -> Unit

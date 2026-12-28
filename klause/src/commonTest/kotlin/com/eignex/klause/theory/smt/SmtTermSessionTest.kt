@@ -747,4 +747,72 @@ class SmtTermSessionTest {
             assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
         }
     }
+
+    @Test
+    fun `root clauses and distinct over uninterpreted and datatype sorts preserve soundness across push and pop`() {
+        SmtTermSession().use { smt ->
+            val u = SmtTermSort.Uninterpreted("U")
+            val color = SmtTermSort.Datatype("Color")
+            smt.declareDatatypes(
+                listOf(
+                    SmtDatatypeDeclaration(
+                        sort = color,
+                        constructors = listOf(
+                            SmtDatatypeConstructor("red"),
+                            SmtDatatypeConstructor("green"),
+                            SmtDatatypeConstructor("blue"),
+                        ),
+                    ),
+                ),
+            )
+            val cs = List(5) { i -> smt.declareConst("u$i", u) }
+            val c = smt.declareConst("c", color)
+            val red = smt.construct(color, 0, emptyList())
+            val green = smt.construct(color, 1, emptyList())
+            val blue = smt.construct(color, 2, emptyList())
+
+            // Direct constructor tester applications constant-fold cleanly.
+            assertEquals(smt.boolConst(true), smt.isConstructor(red, 0))
+            assertEquals(smt.boolConst(false), smt.isConstructor(green, 0))
+
+            smt.assertRootDistinct(cs)
+            smt.assertRootClause(listOf(smt.isConstructor(c, 0), smt.isConstructor(c, 2)))
+            smt.assertFormula(smt.not(smt.eq(c, red)))
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            val distinctVals = cs.map { sat.model.value(it) }.toSet()
+            assertEquals(5, distinctVals.size)
+            assertEquals("blue", sat.model.datatypeValue(c).constructor)
+
+            smt.push()
+            smt.assertFormula(smt.eq(cs[1], cs[4]))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+            smt.pop()
+
+            smt.push()
+            smt.assertFormula(smt.or(listOf(smt.eq(c, red), smt.eq(c, green))))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+            smt.pop()
+
+            assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            assertEquals(blue, smt.construct(color, 2, emptyList()))
+        }
+    }
+
+    @Test
+    fun `root distinctness conflict on already equated constants should persist across repeated queries`() {
+        SmtTermSession().use { smt ->
+            val u = SmtTermSort.Uninterpreted("U")
+            val a = smt.declareConst("a", u)
+            val b = smt.declareConst("b", u)
+            val c = smt.declareConst("c", u)
+
+            smt.assertFormula(smt.eq(a, b))
+            assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+
+            smt.assertRootDistinct(listOf(a, b, c))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+        }
+    }
 }

@@ -54,7 +54,11 @@ class ArrayTheoryComponent(
     private val sharedArrayTermsBySort = MutableIntObjectMap<IntArrayList>()
     private val sharedArraySortIds = IntArrayList()
 
-    init {
+    private var ccListenersAttached = false
+
+    private fun ensureCcListenersAttached() {
+        if (ccListenersAttached) return
+        ccListenersAttached = true
         cc.addDisequalityListener(::onDisequality)
         cc.addRetractListener(::onCcRetract)
         cc.addDistinctConstantListener(::onDistinctConstant)
@@ -63,6 +67,7 @@ class ArrayTheoryComponent(
 
     /** Register [arraySort] as the sort of arrays mapping [indexSort] to [elementSort]. */
     fun registerArraySort(arraySort: Int, indexSort: Int, elementSort: Int) {
+        ensureCcListenersAttached()
         val isNew = arraySorts[arraySort] == null
         arraySorts.put(arraySort, ArraySortSpec(indexSort, elementSort))
         if (isNew) syncExistingSortState(arraySort)
@@ -116,6 +121,12 @@ class ArrayTheoryComponent(
     }
 
     override fun check(context: SearchContext): ComponentCheck {
+        if (arraySorts.size == 0 ||
+            (stores.isEmpty() && activeDiseqLhs.size == 0 &&
+                distinctArrayGroupIds.size == 0 && sharedArraySortIds.size == 0)
+        ) {
+            return ComponentCheck.Feasible
+        }
         if (context.cancelled()) return ComponentCheck.Indeterminate
         val ccCheck = cc.check(context)
         if (ccCheck !is ComponentCheck.Feasible) return ccCheck
