@@ -143,19 +143,16 @@ internal class DiffnInvariant(
         return state.violationChange(before = current, after = after)
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        if (state.assignment.intValue(intVar) == oldValue) return 0
-        val before = state.longPayload[factorId]
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
+        if (state.assignment.intValue(intVar) == oldValue) return
         // The move is already applied, so the after-pairs are read from the current assignment and the
         // before-pairs by overriding the moved variable back to oldValue.
         val r = varToRectOf(intVar)
-        val after = if (r < 0) {
-            countOverlaps(state, ov = -1, nv = 0L)
+        if (r < 0) {
+            state.longPayload[factorId] = countOverlaps(state, ov = -1, nv = 0L)
         } else {
-            before - overlapDelta(state, r, intVar, oldValue)
+            state.longPayload[factorId] -= overlapDelta(state, r, intVar, oldValue)
         }
-        state.longPayload[factorId] = after
-        return state.violationChange(before = before, after = after)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

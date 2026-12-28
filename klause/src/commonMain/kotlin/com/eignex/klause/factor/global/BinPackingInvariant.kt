@@ -206,29 +206,23 @@ internal class BinPackingInvariant(
         return state.violationChange(before = before, after = after)
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
         val newValue = state.assignment.intValue(intVar)
-        if (oldValue == newValue) return 0
+        if (oldValue == newValue) return
         if (fitsLong) {
             val size = varSizes.getOrDefault(intVar, 0L)
-            if (size == 0L) return 0
+            if (size == 0L) return
             val s = state.refPayload[factorId] as BinPackingState
-            val before = s.overage
             val oldLoad = s.loadOf(oldValue)
             val reduced = oldLoad - size
             s.setLoad(oldValue, reduced)
             val newLoad = s.loadOf(newValue)
             val raised = newLoad + size
             s.setLoad(newValue, raised)
-            s.overage = before +
-                (excess(reduced) - excess(oldLoad)) +
-                (excess(raised) - excess(newLoad))
-            return state.violationChange(before = before, after = s.overage)
+            s.overage += (excess(reduced) - excess(oldLoad)) + (excess(raised) - excess(newLoad))
+            return
         }
-        val before = state.longPayload[factorId]
-        val after = computeWideOverage(state)
-        state.longPayload[factorId] = after
-        return state.violationChange(before = before, after = after)
+        state.longPayload[factorId] = computeWideOverage(state)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

@@ -345,10 +345,11 @@ internal class FloatLinearInvariant private constructor(
         return degree(acc.candidate, active, state) - state.factorDegree[factorId]
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
         val c = intCoeff(intVar)
-        if (c == 0.0) return 0
-        return replaceTerm(state, factorId, c * oldValue.toDouble(), c * state.assignment.intValue(intVar).toDouble())
+        if (c == 0.0) return
+        val newTerm = c * state.assignment.intValue(intVar).toDouble()
+        commitStep(state, factorId, sumOf(state, factorId), c * oldValue.toDouble(), newTerm)
     }
 
     override fun deltaIfRealSet(state: LocalSearchState, factorId: Int, realVar: Int, newValue: Double): Int {
@@ -363,18 +364,11 @@ internal class FloatLinearInvariant private constructor(
         return degree(acc.candidate, active, state) - state.factorDegree[factorId]
     }
 
-    override fun applyRealSet(state: LocalSearchState, factorId: Int, realVar: Int, oldValue: Double): Int {
+    override fun applyRealSet(state: LocalSearchState, factorId: Int, realVar: Int, oldValue: Double) {
         val c = realCoeff(realVar)
-        if (c == 0.0) return 0
-        return replaceTerm(state, factorId, c * oldValue, c * state.assignment.realValue(realVar))
-    }
-
-    private fun replaceTerm(state: LocalSearchState, factorId: Int, oldTerm: Double, newTerm: Double): Int {
-        val acc = sumOf(state, factorId)
-        val active = isActive(state)
-        val before = degree(acc.sum, active, state)
-        commitStep(state, factorId, acc, oldTerm, newTerm)
-        return degree(acc.sum, active, state) - before
+        if (c == 0.0) return
+        val newTerm = c * state.assignment.realValue(realVar)
+        commitStep(state, factorId, sumOf(state, factorId), c * oldValue, newTerm)
     }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
@@ -390,15 +384,9 @@ internal class FloatLinearInvariant private constructor(
         }
     }
 
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
+    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
         val (removed, added) = boolStep(state, boolVar, alreadyFlipped = true)
-        if (boolVar != activatorVar && removed == added) return 0
-        val acc = sumOf(state, factorId)
-        val activeNow = isActive(state)
-        val activeBefore = if (boolVar == activatorVar) !activeNow else activeNow
-        val before = degree(acc.sum, activeBefore, state)
-        if (removed != added) commitStep(state, factorId, acc, removed, added)
-        return degree(acc.sum, activeNow, state) - before
+        if (removed != added) commitStep(state, factorId, sumOf(state, factorId), removed, added)
     }
 
     private fun commitStep(
@@ -701,24 +689,11 @@ internal class RealProductInvariant(
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int =
         if (intVar == intOperand) current(state, newValue) - state.factorDegree[factorId] else 0
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int =
-        if (intVar == intOperand) current(state) - current(state, oldValue) else 0
-
     override fun deltaIfRealSet(state: LocalSearchState, factorId: Int, realVar: Int, newValue: Double): Int {
         val k = state.assignment.intValue(intOperand)
         val x = if (realVar == realOperand) newValue else state.assignment.realValue(realOperand)
         val y = if (realVar == result) newValue else state.assignment.realValue(result)
         return degree(k, x, y, state.violationSoftCap, state.realSolveTolerance) - state.factorDegree[factorId]
-    }
-
-    override fun applyRealSet(state: LocalSearchState, factorId: Int, realVar: Int, oldValue: Double): Int {
-        val k = state.assignment.intValue(intOperand)
-        val x = state.assignment.realValue(realOperand)
-        val y = state.assignment.realValue(result)
-        val oldX = if (realVar == realOperand) oldValue else x
-        val oldY = if (realVar == result) oldValue else y
-        return degree(k, x, y, state.violationSoftCap, state.realSolveTolerance) -
-            degree(k, oldX, oldY, state.violationSoftCap, state.realSolveTolerance)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

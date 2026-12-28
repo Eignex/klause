@@ -97,7 +97,7 @@ private inline fun LocalSearchState.adjustBruteForceBreakMake(
     }
 }
 
-// Each factor updates its own payload and supplies an exact degree; apply* status deltas are not cost inputs.
+// Each factor updates its own payload and then supplies its exact degree.
 // Stopping mid-refresh leaves the coordinate updated ahead of untouched factors, so interruption rolls back the
 // coordinate, the updated prefix, and any retracted brute-force break/make counts before probe restore runs.
 private inline fun LocalSearchState.refreshFactors(
@@ -312,7 +312,6 @@ private fun LocalSearchState.markNeighborConfChange(factorIds: IntArray) {
     }
 }
 
-// Reconcile exact degrees independently of apply status deltas; fused updates avoid a second degree read.
 internal fun LocalSearchState.updateViolation(
     factorId: Int,
     newDegree: Int = factors[factorId].violationDegree(this, factorId),

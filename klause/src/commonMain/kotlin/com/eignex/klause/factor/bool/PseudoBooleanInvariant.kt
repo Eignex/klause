@@ -86,14 +86,9 @@ internal class PseudoBooleanInvariant(
         ) - pbDegree(sum, op, bound, state.violationSoftCap)
     }
 
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
+    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
         val signed = signedForVar(boolVar)
-        val nowTrue = state.assignment.boolValue(boolVar)
-        val change = if (nowTrue) signed else -signed
-        val oldSum = state.longPayload[factorId]
-        val newSum = oldSum + change
-        state.longPayload[factorId] = newSum
-        return pbDegree(newSum, op, bound, state.violationSoftCap) - pbDegree(oldSum, op, bound, state.violationSoftCap)
+        state.longPayload[factorId] += if (state.assignment.boolValue(boolVar)) signed else -signed
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

@@ -97,19 +97,8 @@ internal class LinearInvariant(
         return degreeFor(newSum, active, state.violationSoftCap) - state.factorDegree[factorId]
     }
 
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        if (boolVar != activatorVar) return 0
-        val sum = state.longPayload[factorId]
-        val active = isActive(state)
-        return degreeFor(sum, active, state.violationSoftCap) - degreeFor(sum, !active, state.violationSoftCap)
-    }
-
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        val oldSum = state.longPayload[factorId]
-        val newSum = updateSum(state, factorId, intVar, oldValue)
-        val active = isActive(state)
-        if (reification == Linear.Reification.IMPLIED && !active) return 0
-        return degreeFor(newSum, active, state.violationSoftCap) - degreeFor(oldSum, active, state.violationSoftCap)
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
+        updateSum(state, factorId, intVar, oldValue)
     }
 
     override fun applyBoolFlipDegree(state: LocalSearchState, factorId: Int, boolVar: Int): Int =

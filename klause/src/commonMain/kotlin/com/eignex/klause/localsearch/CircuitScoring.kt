@@ -73,32 +73,22 @@ internal class CircuitScoring(private val succ: IntArray, private val subcircuit
         return newCost - state.intPayload[factorId]
     }
 
-    fun applyIntSet(state: LocalSearchState, factorId: Int, pos: Int): Int {
-        if (n == 0) return 0
-        val oldCost = state.intPayload[factorId]
+    fun applyIntSet(state: LocalSearchState, factorId: Int, pos: Int) {
+        if (n == 0) return
         if (n == 1) {
-            val newCost = singleNodeCost(state.assignment.intValue(succ[0]))
-            state.intPayload[factorId] = newCost
-            return newCost - oldCost
+            state.intPayload[factorId] = singleNodeCost(state.assignment.intValue(succ[0]))
+            return
         }
         val ls = state.refPayload[factorId] as CircuitLsState
-        if (hasAliasedVars) {
-            rebuild(state, ls)
-            val newCost = currentCost(ls)
-            state.intPayload[factorId] = newCost
-            return newCost - oldCost
-        }
         val newVal = state.assignment.intValue(succ[pos])
         val oldVal = ls.raw[pos]
-        if (oldVal == newVal) return 0
-        if (subcircuit) {
-            applySubcircuitEdge(state, ls, pos, oldVal, newVal)
-        } else {
-            applyCircuitEdge(state, ls, pos, oldVal, newVal)
+        when {
+            hasAliasedVars -> rebuild(state, ls)
+            oldVal == newVal -> return
+            subcircuit -> applySubcircuitEdge(state, ls, pos, oldVal, newVal)
+            else -> applyCircuitEdge(state, ls, pos, oldVal, newVal)
         }
-        val newCost = currentCost(ls)
-        state.intPayload[factorId] = newCost
-        return newCost - oldCost
+        state.intPayload[factorId] = currentCost(ls)
     }
 
     private fun singleNodeCost(value: Long): Int = if (value == 0L) 0 else 1

@@ -60,11 +60,8 @@ internal class CardinalityInvariant(
         return cardDegree(n + change, state.violationSoftCap) - cardDegree(n, state.violationSoftCap)
     }
 
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        val oldN = state.longPayload[factorId]
-        val newN = oldN + signedFlipDelta(state, signedByVar, boolVar, current = false)
-        state.longPayload[factorId] = newN
-        return cardDegree(newN, state.violationSoftCap) - cardDegree(oldN, state.violationSoftCap)
+    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
+        state.longPayload[factorId] += signedFlipDelta(state, signedByVar, boolVar, current = false)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
