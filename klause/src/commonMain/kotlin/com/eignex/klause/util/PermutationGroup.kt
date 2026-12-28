@@ -108,12 +108,12 @@ object PermutationGroup {
         for (i in p.indices) if (p[i] != i) return false
         return true
     }
+}
 
-    // The sets live only for the traversal, which never mutates a generator.
-    private class PermutationKey(private val images: IntArray) {
-        override fun hashCode(): Int = images.contentHashCode()
+// Compares by content. The images are borrowed, so nobody may change them while a set holds the key.
+internal class PermutationKey(private val images: IntArray) {
+    override fun hashCode(): Int = images.contentHashCode()
 
-        override fun equals(other: Any?): Boolean =
-            this === other || (other is PermutationKey && images.contentEquals(other.images))
-    }
+    override fun equals(other: Any?): Boolean =
+        this === other || (other is PermutationKey && images.contentEquals(other.images))
 }

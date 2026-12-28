@@ -6,6 +6,7 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.checkFiniteWork
+import com.eignex.klause.util.PermutationKey
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 
@@ -28,13 +29,6 @@ internal class SymmetryPropagator(
 
     // Position k compares leftVar(k) against its image rightVar(k), both Boolean when isBool(k).
     class Generator(val leftVar: IntArray, val rightVar: IntArray, val isBool: BooleanArray)
-
-    private class PermKey(private val images: IntArray) {
-        override fun hashCode(): Int = images.contentHashCode()
-
-        override fun equals(other: Any?): Boolean =
-            this === other || (other is PermKey && images.contentEquals(other.images))
-    }
 
     private class OrbitCache(
         state: PropagationState,
@@ -59,7 +53,7 @@ internal class SymmetryPropagator(
         // prefix-preserving subgroup `K_depth`; remaining entries lie in `A_depth \ K_depth`.
         val activePerms = ArrayList<IntArray>()
         val activeMaxFixedImg = IntArrayList()
-        val seenActive = HashSet<PermKey>()
+        val seenActive = HashSet<PermutationKey>()
 
         // Dynamic subgroup Schreier tree for `Orb_{<K_depth ∪ H_depth>}(depth)`.
         val dynSubgroupGens = ArrayList<IntArray>()
@@ -377,7 +371,7 @@ internal class SymmetryPropagator(
                 cache.activePerms[w] = g
                 cache.activeMaxFixedImg[w] = newMax
             } else {
-                cache.seenActive.remove(PermKey(g))
+                cache.seenActive.remove(PermutationKey(g))
             }
         }
         while (cache.activePerms.size > cache.filterWriteIdx) {
@@ -449,7 +443,7 @@ internal class SymmetryPropagator(
     }
 
     private fun addActivePerm(cache: OrbitCache, perm: IntArray, maxFixedImg: Int) {
-        if (!cache.seenActive.add(PermKey(perm))) return
+        if (!cache.seenActive.add(PermutationKey(perm))) return
         cache.activePerms.add(perm)
         cache.activeMaxFixedImg.add(maxFixedImg)
     }
