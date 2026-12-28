@@ -784,10 +784,16 @@ class AmplNlTest {
 
     @Test
     fun `binary suffix records should reject oversized names from the length prefix`() {
-        val body = "53000000000000000001000000000000007f000000".hexToByteArray()
-        assertFailsWith<AmplNlFormatException> {
-            AmplNl.parse(singleRowHeader('h', 1).encodeToByteArray() + body)
-        }
+        val word = "0000000000000000"
+        val body = "430000000000000000730000723400000000000000406233" +
+            "4a00000000000000000100000000000000000000000000000000000000000000000000000000000440"
+        fun parse(length: String) = AmplNl.parse(
+            singleRowHeader('h', 1).encodeToByteArray() + "53${word}0100000000000000$length".hexToByteArray() +
+                "priority".encodeToByteArray() + "${word}0100000000000000$body".hexToByteArray(),
+        )
+
+        assertFailsWith<AmplNlFormatException> { parse("7f000000") }
+        parse("08000000")
     }
 
     private fun singleRowHeader(encoding: Char, arithmetic: Int): String =

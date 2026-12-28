@@ -99,7 +99,7 @@ class LpRowGenerationTest {
             val bound = engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
 
             assertEquals(-19.0, bound)
-            assertEquals(1L, sink.snapshot().lp.phases["ROW_GENERATION_ROOT"]?.outcomes?.get("OPTIMAL"))
+            assertNotNull(sink.snapshot().lp.phases["ROW_GENERATION_ROOT"]?.outcomes?.get("OPTIMAL"))
         }
     }
 

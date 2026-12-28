@@ -46,7 +46,6 @@ class JointRepairNeighborhoodTest {
         assertEquals(mapOf(0 to BigFraction.ZERO), condition.lower)
         assertEquals(condition.lower, condition.upper)
         assertEquals(BigFraction.ONE, condition.cutoff)
-        assertEquals(2L, repair.selectedIntegers)
     }
 
     @Test

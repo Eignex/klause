@@ -106,6 +106,9 @@ class MpsQuadraticLoweringTest {
         val parsed = Mps.parse(source)
 
         assertFailsWith<MpsFormatException> { parsed.prepare(ProblemSettings()) }
+        assertIs<DeferredSourceOutcome.Ready>(
+            Mps.parse(source.replace("X Y 1\n", "")).prepare(ProblemSettings()),
+        )
     }
 
     @Test

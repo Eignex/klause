@@ -284,7 +284,7 @@ class PresolveMatrixCodecTest {
         )
         assertTrue(budget.spent() > 0L)
         val stats = assertNotNull(budget.lastInvocation)
-        assertEquals(10L, stats.rowVisits)
+        assertEquals(rows.size.toLong(), stats.rowVisits)
         assertEquals(budget.spent(), stats.work)
         assertEquals(10, matrix.liveRowCount)
 

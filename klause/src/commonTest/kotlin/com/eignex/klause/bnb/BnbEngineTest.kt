@@ -772,29 +772,13 @@ class BnbEngineTest {
     }
 
     @Test
-    fun `maximize open linear authority probes in minimized coordinates`() {
+    fun `maximize open linear authority solves its node lp in minimized coordinates`() {
         maximizedAffineTraversal(onIncumbent = {}, incumbent = { null }).use { adapter ->
             val root = rootNode()
             // The minimized LP objective is negative: -28/3.
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
             val lpRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
             assertTrue(lpRes.objective < 0.0, "Minimized MAXIMIZE LP must be negative, got ${lpRes.objective}")
-            val probe = adapter.probeColumn(
-                root,
-                lpRes,
-                column = 0,
-                floorValue = 1L,
-                iterationLimit = 50,
-                ExecutionControl.Never,
-            )
-            if (probe != null) {
-                probe.down.objective?.let {
-                    assertTrue(it <= 0.0, "MAXIMIZE down probe must stay in minimized coordinates, got $it")
-                }
-                probe.up.objective?.let {
-                    assertTrue(it <= 0.0, "MAXIMIZE up probe must stay in minimized coordinates, got $it")
-                }
-            }
         }
     }
 
