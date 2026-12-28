@@ -13,6 +13,7 @@ import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.VariableJumpInvariant
+import com.eignex.klause.util.ceilDivLong
 import com.eignex.util.collections.IntIntMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -27,6 +28,8 @@ import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.remainderOf
+import com.eignex.util.numbers.saturatedAdd
+import com.eignex.util.numbers.saturatedSub
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLong
@@ -379,74 +382,40 @@ internal class ExactLinearInvariant(
         return doubleTarget(c, remaining.toDouble() / c.toDouble(), want)
     }
 
-    private fun longTarget(c: Long, remaining: Long, want: Boolean): Long? {
-        val positive = c > 0L
-        val floor = remaining.floorDiv(c)
-        val ceil = if (remaining % c == 0L) floor else floor + 1L
-        return when (op) {
-            LinearOp.EQ -> if (remaining % c == 0L) floor else null
+    private fun longTarget(c: Long, remaining: Long, want: Boolean): Long? = when (op) {
+        LinearOp.EQ -> if (remaining % c == 0L) remaining / c else null
 
-            LinearOp.LE -> when {
-                want -> if (positive) floor else ceil
-                positive -> floor + 1L
-                else -> ceil - 1L
-            }
-
-            LinearOp.GE -> when {
-                want -> if (positive) ceil else floor
-                positive -> ceil - 1L
-                else -> floor + 1L
-            }
-
-            LinearOp.NE -> null
+        LinearOp.LE, LinearOp.GE -> if (roundsDown(c > 0L)) {
+            remaining.floorDiv(c) + if (want) 0L else 1L
+        } else {
+            ceilDivLong(remaining, c) - if (want) 0L else 1L
         }
+
+        LinearOp.NE -> null
     }
 
-    private fun doubleTarget(c: Long, quotient: Double, want: Boolean): Long? {
-        if (quotient.isNaN()) return null
-        val positive = c > 0L
-        val floor = saturatedLong(floor(quotient))
-        val ceil = saturatedLong(ceil(quotient))
-        return when (op) {
-            LinearOp.EQ -> saturatedLong(round(quotient))
-
-            LinearOp.LE -> when {
-                want -> if (positive) floor else ceil
-                positive -> floor + if (floor == Long.MAX_VALUE) 0L else 1L
-                else -> ceil - if (ceil == Long.MIN_VALUE) 0L else 1L
-            }
-
-            LinearOp.GE -> when {
-                want -> if (positive) ceil else floor
-                positive -> ceil - if (ceil == Long.MIN_VALUE) 0L else 1L
-                else -> floor + if (floor == Long.MAX_VALUE) 0L else 1L
-            }
-
-            LinearOp.NE -> null
-        }
+    private fun doubleTarget(c: Long, quotient: Double, want: Boolean): Long? = when {
+        quotient.isNaN() || op == LinearOp.NE -> null
+        op == LinearOp.EQ -> saturatedLong(round(quotient))
+        roundsDown(c > 0L) -> saturatedAdd(saturatedLong(floor(quotient)), if (want) 0L else 1L)
+        else -> saturatedSub(saturatedLong(ceil(quotient)), if (want) 0L else 1L)
     }
 
-    // `remaining` is bound minus the rest of the row. Mirrors snapLinearTarget.
-    private fun target(c: BigInt, remaining: BigInt, want: Boolean): BigInt? {
-        val positive = c > BIG_ZERO
-        return when (op) {
-            LinearOp.EQ -> if (remaining.remainderOf(c) == BIG_ZERO) remaining / c else null
+    // `remaining` is bound minus the rest of the row.
+    private fun target(c: BigInt, remaining: BigInt, want: Boolean): BigInt? = when (op) {
+        LinearOp.EQ -> if (remaining.remainderOf(c) == BIG_ZERO) remaining / c else null
 
-            LinearOp.LE -> when {
-                want -> if (positive) floorDiv(remaining, c) else ceilDiv(remaining, c)
-                positive -> floorDiv(remaining, c) + BIG_ONE
-                else -> ceilDiv(remaining, c) - BIG_ONE
-            }
-
-            LinearOp.GE -> when {
-                want -> if (positive) ceilDiv(remaining, c) else floorDiv(remaining, c)
-                positive -> ceilDiv(remaining, c) - BIG_ONE
-                else -> floorDiv(remaining, c) + BIG_ONE
-            }
-
-            LinearOp.NE -> null
+        LinearOp.LE, LinearOp.GE -> if (roundsDown(c > BIG_ZERO)) {
+            floorDiv(remaining, c) + if (want) BIG_ZERO else BIG_ONE
+        } else {
+            ceilDiv(remaining, c) - if (want) BIG_ZERO else BIG_ONE
         }
+
+        LinearOp.NE -> null
     }
+
+    // Whether a variable of this coefficient sign meets the inequality at or below the quotient.
+    private fun roundsDown(positive: Boolean): Boolean = (op == LinearOp.LE) == positive
 
     private companion object {
         fun saturated(value: BigInt): Long = when {
