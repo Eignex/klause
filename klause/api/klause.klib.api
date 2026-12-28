@@ -8478,27 +8478,12 @@ final class com.eignex.klause.factor.symmetry/SymmetryHandling : com.eignex.klau
     final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.symmetry/SymmetryHandling.structuralKey|structuralKey(){}[0]
 }
 
-final class com.eignex.klause.factor.table/ConflictTable : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.table/ConflictTable|null[0]
+final class com.eignex.klause.factor.table/ConflictTable : com.eignex.klause.factor.table/TupleTable { // com.eignex.klause.factor.table/ConflictTable|null[0]
     constructor <init>(kotlin/IntArray, kotlin/LongArray) // com.eignex.klause.factor.table/ConflictTable.<init>|<init>(kotlin.IntArray;kotlin.LongArray){}[0]
     constructor <init>(kotlin/IntArray, kotlin/LongArray, kotlin/LongArray?) // com.eignex.klause.factor.table/ConflictTable.<init>|<init>(kotlin.IntArray;kotlin.LongArray;kotlin.LongArray?){}[0]
 
-    final val arity // com.eignex.klause.factor.table/ConflictTable.arity|{}arity[0]
-        final fun <get-arity>(): kotlin/Int // com.eignex.klause.factor.table/ConflictTable.arity.<get-arity>|<get-arity>(){}[0]
-    final val hi // com.eignex.klause.factor.table/ConflictTable.hi|{}hi[0]
-        final fun <get-hi>(): kotlin/LongArray? // com.eignex.klause.factor.table/ConflictTable.hi.<get-hi>|<get-hi>(){}[0]
-    final val numTuples // com.eignex.klause.factor.table/ConflictTable.numTuples|{}numTuples[0]
-        final fun <get-numTuples>(): kotlin/Int // com.eignex.klause.factor.table/ConflictTable.numTuples.<get-numTuples>|<get-numTuples>(){}[0]
-    final val tuples // com.eignex.klause.factor.table/ConflictTable.tuples|{}tuples[0]
-        final fun <get-tuples>(): kotlin/LongArray // com.eignex.klause.factor.table/ConflictTable.tuples.<get-tuples>|<get-tuples>(){}[0]
-    final val variables // com.eignex.klause.factor.table/ConflictTable.variables|{}variables[0]
-        final fun <get-variables>(): com.eignex.klause.ir/VarList // com.eignex.klause.factor.table/ConflictTable.variables.<get-variables>|<get-variables>(){}[0]
-    final val xs // com.eignex.klause.factor.table/ConflictTable.xs|{}xs[0]
-        final fun <get-xs>(): kotlin/IntArray // com.eignex.klause.factor.table/ConflictTable.xs.<get-xs>|<get-xs>(){}[0]
-
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.table/ConflictTable.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
-    final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.table/ConflictTable.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
     final fun remapValues(kotlin/Function1<kotlin/Long, kotlin/Long>): com.eignex.klause.ir/Factor? // com.eignex.klause.factor.table/ConflictTable.remapValues|remapValues(kotlin.Function1<kotlin.Long,kotlin.Long>){}[0]
-    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.table/ConflictTable.structuralKey|structuralKey(){}[0]
 }
 
 final class com.eignex.klause.factor.table/Element : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.table/Element|null[0]
@@ -8617,30 +8602,13 @@ final class com.eignex.klause.factor.table/SparseRegular : com.eignex.klause.ir/
     final fun remapValues(kotlin/Function1<kotlin/Long, kotlin/Long>): com.eignex.klause.ir/Factor? // com.eignex.klause.factor.table/SparseRegular.remapValues|remapValues(kotlin.Function1<kotlin.Long,kotlin.Long>){}[0]
 }
 
-final class com.eignex.klause.factor.table/Table : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.table/Table|null[0]
+final class com.eignex.klause.factor.table/Table : com.eignex.klause.factor.table/TupleTable { // com.eignex.klause.factor.table/Table|null[0]
     constructor <init>(kotlin/IntArray, kotlin/LongArray) // com.eignex.klause.factor.table/Table.<init>|<init>(kotlin.IntArray;kotlin.LongArray){}[0]
     constructor <init>(kotlin/IntArray, kotlin/LongArray, kotlin/LongArray?) // com.eignex.klause.factor.table/Table.<init>|<init>(kotlin.IntArray;kotlin.LongArray;kotlin.LongArray?){}[0]
 
-    final val arity // com.eignex.klause.factor.table/Table.arity|{}arity[0]
-        final fun <get-arity>(): kotlin/Int // com.eignex.klause.factor.table/Table.arity.<get-arity>|<get-arity>(){}[0]
-    final val hi // com.eignex.klause.factor.table/Table.hi|{}hi[0]
-        final fun <get-hi>(): kotlin/LongArray? // com.eignex.klause.factor.table/Table.hi.<get-hi>|<get-hi>(){}[0]
-    final val numTuples // com.eignex.klause.factor.table/Table.numTuples|{}numTuples[0]
-        final fun <get-numTuples>(): kotlin/Int // com.eignex.klause.factor.table/Table.numTuples.<get-numTuples>|<get-numTuples>(){}[0]
-    final val structuralKeyWeight // com.eignex.klause.factor.table/Table.structuralKeyWeight|{}structuralKeyWeight[0]
-        final fun <get-structuralKeyWeight>(): kotlin/Int // com.eignex.klause.factor.table/Table.structuralKeyWeight.<get-structuralKeyWeight>|<get-structuralKeyWeight>(){}[0]
-    final val tuples // com.eignex.klause.factor.table/Table.tuples|{}tuples[0]
-        final fun <get-tuples>(): kotlin/LongArray // com.eignex.klause.factor.table/Table.tuples.<get-tuples>|<get-tuples>(){}[0]
-    final val variables // com.eignex.klause.factor.table/Table.variables|{}variables[0]
-        final fun <get-variables>(): com.eignex.klause.ir/VarList // com.eignex.klause.factor.table/Table.variables.<get-variables>|<get-variables>(){}[0]
-    final val xs // com.eignex.klause.factor.table/Table.xs|{}xs[0]
-        final fun <get-xs>(): kotlin/IntArray // com.eignex.klause.factor.table/Table.xs.<get-xs>|<get-xs>(){}[0]
-
     final fun canSubstituteAffine(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int): kotlin/Boolean // com.eignex.klause.factor.table/Table.canSubstituteAffine|canSubstituteAffine(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.table/Table.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
-    final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.table/Table.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
     final fun remapValues(kotlin/Function1<kotlin/Long, kotlin/Long>): com.eignex.klause.ir/Factor? // com.eignex.klause.factor.table/Table.remapValues|remapValues(kotlin.Function1<kotlin.Long,kotlin.Long>){}[0]
-    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.table/Table.structuralKey|structuralKey(){}[0]
     final fun structuralReduce(kotlin/Array<com.eignex.klause.ir/IntDomain>): com.eignex.klause.ir/FactorReduction // com.eignex.klause.factor.table/Table.structuralReduce|structuralReduce(kotlin.Array<com.eignex.klause.ir.IntDomain>){}[0]
     final fun substituteAffine(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int): com.eignex.klause.ir/Factor? // com.eignex.klause.factor.table/Table.substituteAffine|substituteAffine(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
 }
@@ -18493,6 +18461,26 @@ open class com.eignex.klause.util/ExecutionControl { // com.eignex.klause.util/E
         final fun until(kotlin.time/ComparableTimeMark): com.eignex.klause.util/ExecutionControl // com.eignex.klause.util/ExecutionControl.Companion.until|until(kotlin.time.ComparableTimeMark){}[0]
         final fun workScheduled(com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.util/ExecutionControl // com.eignex.klause.util/ExecutionControl.Companion.workScheduled|workScheduled(com.eignex.klause.util.ExecutionControl){}[0]
     }
+}
+
+sealed class com.eignex.klause.factor.table/TupleTable : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.table/TupleTable|null[0]
+    final val arity // com.eignex.klause.factor.table/TupleTable.arity|{}arity[0]
+        final fun <get-arity>(): kotlin/Int // com.eignex.klause.factor.table/TupleTable.arity.<get-arity>|<get-arity>(){}[0]
+    final val hi // com.eignex.klause.factor.table/TupleTable.hi|{}hi[0]
+        final fun <get-hi>(): kotlin/LongArray? // com.eignex.klause.factor.table/TupleTable.hi.<get-hi>|<get-hi>(){}[0]
+    final val numTuples // com.eignex.klause.factor.table/TupleTable.numTuples|{}numTuples[0]
+        final fun <get-numTuples>(): kotlin/Int // com.eignex.klause.factor.table/TupleTable.numTuples.<get-numTuples>|<get-numTuples>(){}[0]
+    final val tuples // com.eignex.klause.factor.table/TupleTable.tuples|{}tuples[0]
+        final fun <get-tuples>(): kotlin/LongArray // com.eignex.klause.factor.table/TupleTable.tuples.<get-tuples>|<get-tuples>(){}[0]
+    final val xs // com.eignex.klause.factor.table/TupleTable.xs|{}xs[0]
+        final fun <get-xs>(): kotlin/IntArray // com.eignex.klause.factor.table/TupleTable.xs.<get-xs>|<get-xs>(){}[0]
+    open val structuralKeyWeight // com.eignex.klause.factor.table/TupleTable.structuralKeyWeight|{}structuralKeyWeight[0]
+        open fun <get-structuralKeyWeight>(): kotlin/Int // com.eignex.klause.factor.table/TupleTable.structuralKeyWeight.<get-structuralKeyWeight>|<get-structuralKeyWeight>(){}[0]
+    open val variables // com.eignex.klause.factor.table/TupleTable.variables|{}variables[0]
+        open fun <get-variables>(): com.eignex.klause.ir/VarList // com.eignex.klause.factor.table/TupleTable.variables.<get-variables>|<get-variables>(){}[0]
+
+    open fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.table/TupleTable.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
+    open fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.table/TupleTable.structuralKey|structuralKey(){}[0]
 }
 
 sealed class com.eignex.klause.ir/LinearForm { // com.eignex.klause.ir/LinearForm|null[0]
