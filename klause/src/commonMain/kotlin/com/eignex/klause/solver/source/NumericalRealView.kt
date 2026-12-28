@@ -145,14 +145,7 @@ internal fun Problem.withNumericalRealSemantics(
             }
         }
         val relations = rewritten.toTypedArray()
-        val model = if (numBoolVars == numBools) {
-            withFactors(relations, mask)
-        } else {
-            Problem(
-                numBools, numIntVars, declaredIntDomains,
-                relations, mask, hasSymmetryBreaking, numRealVars, realLower, realUpper, settings, semantics,
-            )
-        }
+        val model = copy(numBoolVars = numBools, factors = relations, impliedFactorMask = mask)
         return if (scan.check()) NumericalRealView(model, loweredChoices) else null
     }
 }
