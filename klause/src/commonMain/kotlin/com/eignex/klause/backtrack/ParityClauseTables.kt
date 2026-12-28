@@ -34,29 +34,7 @@ internal fun parityRecordSortedLiterals(
     budget: InprocessingBudget,
 ): Boolean {
     if (width < 2) return true
-    if (width == 2) {
-        val a = sortedLits[0]
-        val b = sortedLits[1]
-        val c0 = Lit.variable(a)
-        val c1 = Lit.variable(b)
-        if (c0 == c1) return true
-        val forbidden = (if (Lit.isPositive(a)) 0 else 1) or (if (Lit.isPositive(b)) 0 else 2)
-        return binaryTernary.record(c0, c1, PARITY_BINARY_SENTINEL, forbidden, budget)
-    }
-    if (width == 3) {
-        val a = sortedLits[0]
-        val b = sortedLits[1]
-        val c = sortedLits[2]
-        val c0 = Lit.variable(a)
-        val c1 = Lit.variable(b)
-        val c2 = Lit.variable(c)
-        if (c0 == c1 || c1 == c2) return true
-        val forbidden = (if (Lit.isPositive(a)) 0 else 1) or
-            (if (Lit.isPositive(b)) 0 else 2) or
-            (if (Lit.isPositive(c)) 0 else 4)
-        return binaryTernary.record(c0, c1, c2, forbidden, budget)
-    }
-    if (wide == null || width > PARITY_MAX_CUBE_WIDTH) return true
+    if (width > 3 && (wide == null || width > PARITY_MAX_CUBE_WIDTH)) return true
     var forbidden = 0
     for (i in 0 until width) {
         val lit = sortedLits[i]
@@ -65,7 +43,9 @@ internal fun parityRecordSortedLiterals(
         colsScratch[i] = col
         if (!Lit.isPositive(lit)) forbidden = forbidden or (1 shl i)
     }
-    return wide.record(colsScratch, width, forbidden, budget)
+    if (wide != null && width > 3) return wide.record(colsScratch, width, forbidden, budget)
+    val third = if (width == 3) colsScratch[2] else PARITY_BINARY_SENTINEL
+    return binaryTernary.record(colsScratch[0], colsScratch[1], third, forbidden, budget)
 }
 
 internal class ParityCubeTable(initialCapacity: Int, private val maxCapacity: Int) {
@@ -377,40 +357,26 @@ internal class ExtractedRowsBuilder(private val numBoolVars: Int) {
     }
 
     fun addRow1(c0: Int, targetParity: Int) {
-        vars.add(c0)
-        markGateSeen(c0)
-        offsets.add(vars.size)
-        rhs.add(targetParity)
+        addColumn(c0)
+        endRow(targetParity)
     }
 
     fun addRow2(c0: Int, c1: Int, targetParity: Int) {
-        vars.add(c0)
-        vars.add(c1)
-        markGateSeen(c0)
-        markGateSeen(c1)
-        offsets.add(vars.size)
-        rhs.add(targetParity)
+        addColumn(c0)
+        addColumn(c1)
+        endRow(targetParity)
     }
 
     fun addRow3(c0: Int, c1: Int, c2: Int, targetParity: Int) {
-        vars.add(c0)
-        vars.add(c1)
-        vars.add(c2)
-        markGateSeen(c0)
-        markGateSeen(c1)
-        markGateSeen(c2)
-        offsets.add(vars.size)
-        rhs.add(targetParity)
+        addColumn(c0)
+        addColumn(c1)
+        addColumn(c2)
+        endRow(targetParity)
     }
 
     fun addRowSlice(source: IntArray, start: Int, width: Int, targetParity: Int) {
-        for (i in 0 until width) {
-            val col = source[start + i]
-            vars.add(col)
-            markGateSeen(col)
-        }
-        offsets.add(vars.size)
-        rhs.add(targetParity)
+        for (i in 0 until width) addColumn(source[start + i])
+        endRow(targetParity)
     }
 
     fun build(): ExtractedRows = ExtractedRows(
@@ -423,7 +389,13 @@ internal class ExtractedRowsBuilder(private val numBoolVars: Int) {
         gateAlreadyBinaryZero = gateBinaryZero.copyOf(gateLit1.size),
     )
 
-    private fun markGateSeen(col: Int) {
+    private fun endRow(targetParity: Int) {
+        offsets.add(vars.size)
+        rhs.add(targetParity)
+    }
+
+    private fun addColumn(col: Int) {
+        vars.add(col)
         if (col >= numBoolVars) {
             val index = col - numBoolVars
             if (index in gateSeenInRow.indices) gateSeenInRow[index] = true
