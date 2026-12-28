@@ -360,6 +360,7 @@ private fun LpEngine.retainedRootLowerBound(
         val cert = FloatDeductionCertificate.of(
             model, duals, null, FloatNodeView(model, cancellation),
             feasibilityTolerance = solveContext.feasibilityTolerance,
+            onWork = { work -> noteNodeOverhead(work) },
         ) ?: return null
         return if (cancellation.pollStop()) null else cert.roundedLowerBound
     }

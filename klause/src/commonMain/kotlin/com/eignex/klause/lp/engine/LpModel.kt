@@ -89,6 +89,7 @@ internal class LpModel(
 
     // What one exact pass over the matrix multiplies by.
     val coefficientBits: Int by lazy {
+        exactState?.let { return@lazy it.model.coefficientBits }
         var widest = 1
         for (j in 0 until n) {
             forEachRationalColumn(j) { _, value ->

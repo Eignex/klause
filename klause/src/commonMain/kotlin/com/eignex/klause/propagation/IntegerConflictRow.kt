@@ -5,6 +5,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.ceilDivLong
 import com.eignex.util.arrays.binarySearchInt
+import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -71,8 +72,9 @@ internal class IntegerConflictRow private constructor(
     val variables: IntArray,
     val coefficients: Array<BigInt>,
     val bound: BigInt,
-    val guard: Int = Lit.NONE,
+    val guards: IntArray = emptyIntArray(),
 ) {
+    val guard: Int get() = if (guards.size == 1) guards[0] else Lit.NONE
     val directionHash: Int = 31 * variables.contentHashCode() + coefficients.contentHashCode()
 
     // Signed-word coefficients whose magnitudes sum within a word, with a word bound, or null.
@@ -122,7 +124,7 @@ internal class IntegerConflictRow private constructor(
 
     fun subsumes(other: IntegerConflictRow): Boolean =
         directionHash == other.directionHash &&
-            (guard == Lit.NONE || guard == other.guard) && bound <= other.bound &&
+            guardsSubsetOf(guards, other.guards) && bound <= other.bound &&
             variables.contentEquals(other.variables) && coefficients.contentEquals(other.coefficients)
 
     fun minimum(state: PropagationState, trail: Int? = null, budget: ArithmeticLearningBudget? = null): BigInt =
@@ -144,7 +146,21 @@ internal class IntegerConflictRow private constructor(
     }
 
     fun assertsAt(state: PropagationState, trail: Int, budget: ArithmeticLearningBudget? = null): Boolean {
-        if (!state.integerGuardTrueAt(guard, trail)) return false
+        var unassignedGuard = Lit.NONE
+        for (guard in guards) {
+            visit(state, budget)
+            when (state.integerGuardTruthAt(guard, trail)) {
+                true -> Unit
+                false -> return false
+                null -> {
+                    if (unassignedGuard != Lit.NONE) return false
+                    unassignedGuard = guard
+                }
+            }
+        }
+        if (unassignedGuard != Lit.NONE) {
+            return state.canPropagateGuardRefutation(unassignedGuard) && minimum(state, trail, budget) > bound
+        }
         budget?.spend(bytes = variables.size.toLong() * 48)
         val domains = Array(variables.size) {
             visit(state, budget)
@@ -213,7 +229,9 @@ internal class IntegerConflictRow private constructor(
 
     fun resolve(other: IntegerConflictRow, variable: Int,
         budget: ArithmeticLearningBudget? = null): IntegerConflictRow? =
-        withPivotScales(other, variable, budget) { left, right -> combine(other, left, right, budget) }
+        withPivotScales(other, variable, budget) { left, right, mergedGuards ->
+            combine(other, left, right, mergedGuards, budget)
+        }
 
     fun liveExcess(state: PropagationState, budget: ArithmeticLearningBudget?): BigInt {
         val minimum = minimum(state, budget = budget)
@@ -224,10 +242,10 @@ internal class IntegerConflictRow private constructor(
     fun resolveConflict(other: IntegerConflictRow, variable: Int, state: PropagationState,
         budget: ArithmeticLearningBudget? = null,
         excess: ((IntegerConflictRow) -> BigInt)? = null): ConflictCombination? =
-        withPivotScales(other, variable, budget) { left, right ->
+        withPivotScales(other, variable, budget) { left, right, mergedGuards ->
             val leftExcess = excess?.invoke(this) ?: liveExcess(state, budget)
             val rightExcess = excess?.invoke(other) ?: other.liveExcess(state, budget)
-            val words = wordConflict(other, left, right, leftExcess, rightExcess, state, budget)
+            val words = wordConflict(other, left, right, leftExcess, rightExcess, mergedGuards, state, budget)
             if (words !== WORD_OVERFLOW) return@withPivotScales words as ConflictCombination?
             val minimum = combinationMinimum(other, left, right, leftExcess, rightExcess, state, budget)
             when (minimum) {
@@ -237,7 +255,7 @@ internal class IntegerConflictRow private constructor(
                     ConflictCombination.Nonconflicting
                 }
                 // The normalized bound is floored and every combined activity is a multiple of the divisor.
-                CombinationMinimum.Violated -> combine(other, left, right, budget)?.let {
+                CombinationMinimum.Violated -> combine(other, left, right, mergedGuards, budget)?.let {
                     ConflictCombination.Violated(it)
                 }
             }
@@ -313,8 +331,10 @@ internal class IntegerConflictRow private constructor(
     // The word tier of [resolveConflict]: the same combination in word arithmetic in a single pass per phase.
     // Charges are accumulated locally and committed only once every intermediate value fits a word; on overflow
     // nothing is charged and the exact path runs as if this had not.
+    @Suppress("LongParameterList")
     private fun wordConflict(other: IntegerConflictRow, left: BigInt, right: BigInt, leftExcess: BigInt,
-        rightExcess: BigInt, state: PropagationState, budget: ArithmeticLearningBudget?): Any? {
+        rightExcess: BigInt, mergedGuards: IntArray, state: PropagationState,
+        budget: ArithmeticLearningBudget?): Any? {
         if (!affords(state, budget, variables.size.toLong() + other.variables.size)) return WORD_OVERFLOW
         if (!coefficientsFitWords() || !other.coefficientsFitWords() ||
             !left.fitsLong() || !right.fitsLong() || !leftExcess.fitsLong() || !rightExcess.fitsLong() ||
@@ -342,7 +362,7 @@ internal class IntegerConflictRow private constructor(
                 CombinationMinimum.Violated -> error("unreachable")
             }
         }
-        return wordCombineSinglePass(other, leftWord, rightWord, state, budget, pendingWork, pendingBytes)
+        return wordCombineSinglePass(other, leftWord, rightWord, mergedGuards, state, budget, pendingWork, pendingBytes)
     }
 
     // Single-pass [combinationMinimum] in words. Returns -1L on overflow, else packed
@@ -429,6 +449,7 @@ internal class IntegerConflictRow private constructor(
         other: IntegerConflictRow,
         left: Long,
         right: Long,
+        mergedGuards: IntArray,
         state: PropagationState,
         budget: ArithmeticLearningBudget?,
         priorWork: Long,
@@ -499,9 +520,8 @@ internal class IntegerConflictRow private constructor(
             for (k in 0 until size) mergedCoefficients[k] /= divisor
         }
         val finalBound = if (divisor == 1L) total else total.floorDiv(divisor)
-        val mergedGuard = if (guard != Lit.NONE) guard else other.guard
         return ConflictCombination.Violated(
-            fromWords(mergedVariables, mergedCoefficients, size, finalBound, mergedGuard),
+            fromWords(mergedVariables, mergedCoefficients, size, finalBound, mergedGuards),
         )
     }
 
@@ -534,8 +554,8 @@ internal class IntegerConflictRow private constructor(
     }
 
     private inline fun <T> withPivotScales(other: IntegerConflictRow, variable: Int, budget: ArithmeticLearningBudget?,
-        action: (BigInt, BigInt) -> T?): T? {
-        if (guard != Lit.NONE && other.guard != Lit.NONE && guard != other.guard) return null
+        action: (BigInt, BigInt, IntArray) -> T?): T? {
+        val mergedGuards = mergeGuards(guards, other.guards, budget) ?: return null
         if (variables.size.toLong() + other.variables.size > Int.MAX_VALUE) return null
         val a = coefficient(variable)
         val b = other.coefficient(variable)
@@ -546,10 +566,10 @@ internal class IntegerConflictRow private constructor(
         val divisor = aMagnitude.gcd(bMagnitude)
         val left = if (bMagnitude == divisor) BIG_ONE else bMagnitude / divisor
         val right = if (aMagnitude == divisor) BIG_ONE else aMagnitude / divisor
-        return action(left, right)
+        return action(left, right, mergedGuards)
     }
 
-    private fun combine(other: IntegerConflictRow, left: BigInt, right: BigInt,
+    private fun combine(other: IntegerConflictRow, left: BigInt, right: BigInt, mergedGuards: IntArray,
         budget: ArithmeticLearningBudget?): IntegerConflictRow? {
         val required = variables.size.toLong() + other.variables.size
         budget?.spend(bytes = required * 16)
@@ -592,25 +612,33 @@ internal class IntegerConflictRow private constructor(
         val secondBound = if (right == BIG_ONE) other.bound else other.bound * right
         if (size == 0) return null
         return normalizedSorted(mergedVariables, mergedCoefficients, size, firstBound + secondBound,
-            if (guard != Lit.NONE) guard else other.guard, budget)
+            mergedGuards, budget)
     }
 
     companion object {
         fun source(factor: LinearPropagator, useLo: Boolean, guard: Int = Lit.NONE,
+            budget: ArithmeticLearningBudget? = null): IntegerConflictRow? =
+            source(factor, useLo, singleGuardArray(guard), budget)
+
+        fun source(factor: LinearPropagator, useLo: Boolean, guards: IntArray,
             budget: ArithmeticLearningBudget? = null): IntegerConflictRow? {
             val wide = factor.wideCoeffsOrNull
-            if (wide != null) return source(factor.vars, wide, factor.exactBound, useLo, guard, budget)
+            if (wide != null) return source(factor.vars, wide, factor.exactBound, useLo, guards, budget)
             val compact = factor.coeffs
             budget?.spend(bytes = factor.vars.size.toLong() * 40)
             val coefficients = Array(compact.size) {
                 budget?.spend()
                 bigIntOf(compact[it])
             }
-            return source(factor.vars, coefficients, bigIntOf(factor.bound), useLo, guard, budget)
+            return source(factor.vars, coefficients, bigIntOf(factor.bound), useLo, guards, budget)
         }
 
         fun source(variables: IntArray, coefficients: Array<BigInt>, bound: BigInt, useLo: Boolean,
-            guard: Int = Lit.NONE, budget: ArithmeticLearningBudget? = null): IntegerConflictRow? {
+            guard: Int = Lit.NONE, budget: ArithmeticLearningBudget? = null): IntegerConflictRow? =
+            source(variables, coefficients, bound, useLo, singleGuardArray(guard), budget)
+
+        fun source(variables: IntArray, coefficients: Array<BigInt>, bound: BigInt, useLo: Boolean,
+            guards: IntArray, budget: ArithmeticLearningBudget? = null): IntegerConflictRow? {
             var ordered = true
             for (index in variables.indices) {
                 budget?.spend()
@@ -620,13 +648,13 @@ internal class IntegerConflictRow private constructor(
                 }
             }
             if (ordered && variables.isNotEmpty()) {
-                if (useLo) return normalizedSorted(variables, coefficients, variables.size, bound, guard, budget)
+                if (useLo) return normalizedSorted(variables, coefficients, variables.size, bound, guards, budget)
                 budget?.spend(bytes = variables.size.toLong() * 16 + 64)
                 val reversed = Array(variables.size) {
                     budget?.scalar(coefficients[it])
                     -coefficients[it]
                 }
-                return normalizedSorted(variables, reversed, variables.size, -bound, guard, budget)
+                return normalizedSorted(variables, reversed, variables.size, -bound, guards, budget)
             }
             budget?.spend(bytes = variables.size.toLong() * 80)
             val terms = mutableMapOf<Int, BigInt>()
@@ -637,10 +665,10 @@ internal class IntegerConflictRow private constructor(
                 val next = (terms[variable] ?: BIG_ZERO) + coefficient
                 if (next == BIG_ZERO) terms.remove(variable) else terms[variable] = next
             }
-            return normalized(terms, if (useLo) bound else -bound, guard, budget)
+            return normalized(terms, if (useLo) bound else -bound, guards, budget)
         }
 
-        private fun normalized(terms: Map<Int, BigInt>, bound: BigInt, guard: Int,
+        private fun normalized(terms: Map<Int, BigInt>, bound: BigInt, guards: IntArray,
             budget: ArithmeticLearningBudget?): IntegerConflictRow? {
             if (terms.isEmpty()) return null
             var divisor = BIG_ZERO
@@ -663,13 +691,13 @@ internal class IntegerConflictRow private constructor(
                     coefficient / divisor
                 }
             }
-            if (divisor == BIG_ONE) return IntegerConflictRow(variables, coefficients, bound, guard)
+            if (divisor == BIG_ONE) return IntegerConflictRow(variables, coefficients, bound, guards)
             budget?.scalar(bound, divisor)
-            return IntegerConflictRow(variables, coefficients, floorDiv(bound, divisor), guard)
+            return IntegerConflictRow(variables, coefficients, floorDiv(bound, divisor), guards)
         }
 
         private fun normalizedSorted(variables: IntArray, coefficients: Array<BigInt>, size: Int,
-            bound: BigInt, guard: Int, budget: ArithmeticLearningBudget?): IntegerConflictRow? {
+            bound: BigInt, guards: IntArray, budget: ArithmeticLearningBudget?): IntegerConflictRow? {
             if (size == 0) return null
             var divisor = BIG_ZERO
             for (index in 0 until size) {
@@ -680,14 +708,14 @@ internal class IntegerConflictRow private constructor(
             budget?.spend(work = size.toLong(), bytes = size.toLong() * 16)
             if (divisor == BIG_ONE) {
                 for (index in 0 until size) budget?.scalar(coefficients[index], BIG_ONE)
-                return IntegerConflictRow(variables.copyOf(size), coefficients.copyOfRange(0, size), bound, guard)
+                return IntegerConflictRow(variables.copyOf(size), coefficients.copyOfRange(0, size), bound, guards)
             }
             val normalized = Array(size) {
                 budget?.scalar(coefficients[it], divisor)
                 coefficients[it] / divisor
             }
             budget?.scalar(bound, divisor)
-            return IntegerConflictRow(variables.copyOf(size), normalized, floorDiv(bound, divisor), guard)
+            return IntegerConflictRow(variables.copyOf(size), normalized, floorDiv(bound, divisor), guards)
         }
 
         // A word-tier pass found a value outside a word; the exact path decides instead.
@@ -696,7 +724,7 @@ internal class IntegerConflictRow private constructor(
 
         // [source] in words for rows with strictly increasing [variables]: [WORD_OVERFLOW] when a value leaves a
         // word, otherwise the row, or a marker when not [build]. Charges, when [build], match [source].
-        internal fun sourceWords(variables: IntArray, coefficients: LongArray, bound: Long, guard: Int,
+        internal fun sourceWords(variables: IntArray, coefficients: LongArray, bound: Long, guards: IntArray,
             budget: ArithmeticLearningBudget?, build: Boolean): Any? {
             var ordered = true
             for (index in variables.indices) {
@@ -707,7 +735,7 @@ internal class IntegerConflictRow private constructor(
                 }
             }
             if (ordered && variables.isNotEmpty()) {
-                return normalizedSortedWords(variables, coefficients, variables.size, bound, guard, budget, build)
+                return normalizedSortedWords(variables, coefficients, variables.size, bound, guards, budget, build)
             }
             for (index in 1 until variables.size) if (variables[index - 1] >= variables[index]) return WORD_OVERFLOW
             if (!build) {
@@ -746,14 +774,14 @@ internal class IntegerConflictRow private constructor(
                 budget?.scalarWords()
                 keptCoefficients[index] /= divisor
             }
-            if (divisor == 1L) return fromWords(kept, keptCoefficients, size, bound, guard)
+            if (divisor == 1L) return fromWords(kept, keptCoefficients, size, bound, guards)
             budget?.scalarWords()
-            return fromWords(kept, keptCoefficients, size, bound.floorDiv(divisor), guard)
+            return fromWords(kept, keptCoefficients, size, bound.floorDiv(divisor), guards)
         }
 
         // [normalizedSorted] in words, as [sourceWords] returns.
         internal fun normalizedSortedWords(variables: IntArray, coefficients: LongArray, size: Int, bound: Long,
-            guard: Int, budget: ArithmeticLearningBudget?, build: Boolean): Any? {
+            guards: IntArray, budget: ArithmeticLearningBudget?, build: Boolean): Any? {
             if (size == 0) return null
             var divisor = 0L
             for (index in 0 until size) {
@@ -767,20 +795,20 @@ internal class IntegerConflictRow private constructor(
             if (!build) return WORD_FITS
             if (divisor == 1L) {
                 for (index in 0 until size) budget?.scalarWords()
-                return fromWords(variables, coefficients, size, bound, guard)
+                return fromWords(variables, coefficients, size, bound, guards)
             }
             val normalized = LongArray(size) {
                 budget?.scalarWords()
                 coefficients[it] / divisor
             }
             budget?.scalarWords()
-            return fromWords(variables, normalized, size, bound.floorDiv(divisor), guard)
+            return fromWords(variables, normalized, size, bound.floorDiv(divisor), guards)
         }
 
         private fun fromWords(variables: IntArray, coefficients: LongArray, size: Int, bound: Long,
-            guard: Int): IntegerConflictRow =
+            guards: IntArray): IntegerConflictRow =
             IntegerConflictRow(variables.copyOf(size), Array(size) { bigIntOf(coefficients[it]) }, bigIntOf(bound),
-                guard)
+                guards)
 
         private fun poll(state: PropagationState, budget: ArithmeticLearningBudget?) {
             if (budget == null) state.finiteWork.check() else budget.poll()
@@ -827,4 +855,81 @@ internal class IntegerConflictRow private constructor(
             if (budget == null) state.checkFiniteWork() else budget.spend()
         }
     }
+}
+
+internal fun guardsSubsetOf(sub: IntArray, sup: IntArray): Boolean {
+    if (sub.isEmpty()) return true
+    if (sub.size > sup.size) return false
+    if (sub.size == 1 && sup.size == 1) return sub[0] == sup[0]
+    var i = 0
+    var j = 0
+    while (i < sub.size && j < sup.size) {
+        val s = sub[i]
+        val t = sup[j]
+        when {
+            s == t -> {
+                i++
+                j++
+            }
+            s > t -> j++
+            else -> return false
+        }
+    }
+    return i == sub.size
+}
+
+internal fun guardsCompatible(left: IntArray, right: IntArray): Boolean {
+    if (left.isEmpty() || right.isEmpty()) return true
+    var i = 0
+    var j = 0
+    while (i < left.size && j < right.size) {
+        val a = left[i]
+        val b = right[j]
+        if (a == (b xor 1)) return false
+        if (a < b) i++ else if (b < a) j++ else {
+            i++
+            j++
+        }
+    }
+    return true
+}
+
+internal fun mergeGuards(
+    left: IntArray,
+    right: IntArray,
+    budget: ArithmeticLearningBudget? = null,
+): IntArray? {
+    if (left.isEmpty()) return right
+    if (right.isEmpty()) return left
+    if (left.size == 1 && right.size == 1) {
+        val a = left[0]
+        val b = right[0]
+        if (a == b) return left
+        if (a == (b xor 1)) return null
+        budget?.spend(work = 2L, bytes = 24L)
+        return if (a < b) intArrayOf(a, b) else intArrayOf(b, a)
+    }
+    val maxSize = left.size + right.size
+    budget?.spend(work = maxSize.toLong(), bytes = maxSize.toLong() * Int.SIZE_BYTES + 16L)
+    val merged = IntArray(maxSize)
+    var i = 0
+    var j = 0
+    var count = 0
+    var prev = -1
+    while (i < left.size || j < right.size) {
+        val next = when {
+            i == left.size -> right[j++]
+            j == right.size -> left[i++]
+            left[i] < right[j] -> left[i++]
+            right[j] < left[i] -> right[j++]
+            else -> {
+                i++
+                right[j++]
+            }
+        }
+        if (count > 0 && prev == (next xor 1)) return null
+        merged[count++] = next
+        prev = next
+    }
+    return if (count == maxSize) merged else merged.copyOf(count)
 }

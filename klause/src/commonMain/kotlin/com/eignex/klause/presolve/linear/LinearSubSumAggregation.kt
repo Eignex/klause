@@ -6,6 +6,7 @@ import com.eignex.klause.presolve.MatrixColumns
 import com.eignex.klause.presolve.MatrixPassResult
 import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
+import com.eignex.klause.presolve.SweepResume
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.arrays.argsortBy
@@ -22,36 +23,6 @@ import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
 import kotlin.math.abs
-
-// Resumable ordered candidate slots retained across interrupted sub-sum / sparsify rounds on one PresolveMatrix.
-internal class LinearSubSumResumeState {
-    var pendingSlots: IntArray? = null
-    var nextIndex: Int = 0
-    var wrapAfter: Boolean = false
-    var slotLogAtStop: Int = -1
-    var intLogAtStop: Int = -1
-
-    val hasPending: Boolean get() = pendingSlots != null
-
-    fun unchangedSinceStop(matrix: PresolveMatrix): Boolean =
-        slotLogAtStop == matrix.changeLog.slotLogSize && intLogAtStop == matrix.changeLog.intColLogSize
-
-    fun recordStop(matrix: PresolveMatrix, slots: IntArray, index: Int, wrap: Boolean) {
-        pendingSlots = slots
-        nextIndex = index
-        wrapAfter = wrap
-        slotLogAtStop = matrix.changeLog.slotLogSize
-        intLogAtStop = matrix.changeLog.intColLogSize
-    }
-
-    fun clear() {
-        pendingSlots = null
-        nextIndex = 0
-        wrapAfter = false
-        slotLogAtStop = -1
-        intLogAtStop = -1
-    }
-}
 
 // The contracting counterpart of `AffineSingletons`: given a definition y = B + sum(A_j * x_j), a row containing
 // the whole sub-sum at a common multiplier k has k * sum(A_j * x_j) replaced by k * y, shrinking its arity.
@@ -91,7 +62,7 @@ internal object LinearSubSumAggregation {
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
         control: ExecutionControl = ExecutionControl.Never,
-        resume: LinearSubSumResumeState = LinearSubSumResumeState(),
+        resume: SweepResume = SweepResume(),
     ): MatrixPassResult {
         unvisited(matrix, cursor, minimumIntVars = 3, resume, control)?.let { return it }
 
@@ -119,94 +90,45 @@ internal object LinearSubSumAggregation {
         }
         val defIndexBySlot = MutableIntIntMap(definitions.size)
         for (i in definitions.indices) defIndexBySlot.put(definitions[i].defSlot, i)
-        val orderedSlots: IntArray
-        val startIdx: Int
-        var wrap: Boolean
-        if (resume.pendingSlots != null && resume.unchangedSinceStop(matrix)) {
-            orderedSlots = resume.pendingSlots!!
-            startIdx = resume.nextIndex.coerceIn(0, orderedSlots.size)
-            wrap = resume.wrapAfter
-        } else {
+        val sweep = resume.begin(matrix, ints = true) {
             val order = argsortBy(definitions.size) { a, b ->
                 val cmp = estimates[a].compareTo(estimates[b])
                 if (cmp != 0) cmp else definitions[a].defSlot.compareTo(definitions[b].defSlot)
             }
-            orderedSlots = IntArray(order.size) { definitions[order[it]].defSlot }
-            startIdx = 0
-            wrap = false
+            IntArray(order.size) { definitions[order[it]].defSlot }
         }
 
-        var changed = false
         val rewritten = IntHashSet()
         val retainedDefinitions = IntHashSet()
-        var stoppedIdx = -1
-
-        fun scanRange(from: Int, to: Int): Boolean {
-            var pos = from
-            while (pos < to) {
-                if (!work.visit()) {
-                    stoppedIdx = pos
-                    return false
-                }
-                val defSlot = orderedSlots[pos]
-                val idx = defIndexBySlot.getOrDefault(defSlot, -1)
-                if (idx < 0) {
-                    pos++
+        val completed = sweep.visitAll { defSlot ->
+            if (!work.visit()) return@visitAll false
+            val idx = defIndexBySlot.getOrDefault(defSlot, -1)
+            if (idx < 0) return@visitAll true
+            val def = definitions[idx]
+            val anchorVar = anchors[idx]
+            if (anchorVar < 0 || def.defSlot in rewritten) return@visitAll true
+            val candidates = matrix.liveIntSlots(anchorVar, ExecutionControl.Never)
+            for (targetSlot in candidates) {
+                if (!work.visit()) break
+                if (targetSlot == def.defSlot || targetSlot in rewritten || targetSlot in retainedDefinitions) {
                     continue
                 }
-                val def = definitions[idx]
-                val anchorVar = anchors[idx]
-                if (anchorVar < 0 || def.defSlot in rewritten) {
-                    pos++
-                    continue
-                }
-                val candidates = matrix.liveIntSlots(anchorVar, ExecutionControl.Never)
-                for (targetSlot in candidates) {
-                    if (!work.visit()) break
-                    if (targetSlot == def.defSlot || targetSlot in rewritten || targetSlot in retainedDefinitions) {
-                        continue
-                    }
-                    val row = matrix.rowOrNull(targetSlot) ?: continue
-                    if (!isExactIntMatrixRow(row, matrix.columns)) continue
-                    PresolveMatrix.recordRowVisit(control, 1L)
-                    val longRow = row as MatrixRow.LongRow
-                    val k = matchMatrixMultiplier(longRow, def, work) ?: continue
-                    val replacement = rewriteMatrixRow(longRow, def, k, work) ?: continue
-                    matrix.replaceRow(
-                        targetSlot, replacement, foldSingleVar = false, control = ExecutionControl.Never,
-                    )
-                    rewritten.add(targetSlot)
-                    retainedDefinitions.add(def.defSlot)
-                    changed = true
-                    if (startIdx > 0) wrap = true
-                }
-                if (work.stopped) {
-                    stoppedIdx = pos
-                    return false
-                }
-                pos++
+                val row = matrix.rowOrNull(targetSlot) ?: continue
+                if (!isExactIntMatrixRow(row, matrix.columns)) continue
+                PresolveMatrix.recordRowVisit(control, 1L)
+                val longRow = row as MatrixRow.LongRow
+                val k = matchMatrixMultiplier(longRow, def, work) ?: continue
+                val replacement = rewriteMatrixRow(longRow, def, k, work) ?: continue
+                matrix.replaceRow(
+                    targetSlot, replacement, foldSingleVar = false, control = ExecutionControl.Never,
+                )
+                rewritten.add(targetSlot)
+                retainedDefinitions.add(def.defSlot)
+                sweep.markChanged()
             }
-            return true
+            !work.stopped
         }
-
-        val completedFirst = scanRange(startIdx, orderedSlots.size)
-        val completedAll = if (!completedFirst) {
-            false
-        } else if (wrap) {
-            wrap = false
-            scanRange(0, startIdx)
-        } else {
-            true
-        }
-        val interrupted = !completedAll || work.stopped
-        if (!interrupted) {
-            resume.clear()
-            matrix.syncCursor(cursor)
-        } else {
-            val resumeAt = if (stoppedIdx >= 0) stoppedIdx else startIdx
-            resume.recordStop(matrix, orderedSlots, resumeAt, wrap = wrap || changed)
-        }
-        return MatrixPassResult(changed = changed, infeasible = matrix.infeasible, interrupted = interrupted)
+        return resume.end(matrix, cursor, sweep, completed)
     }
 
     // --- Matrix-native row sparsification ---
@@ -215,7 +137,7 @@ internal object LinearSubSumAggregation {
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
         control: ExecutionControl = ExecutionControl.Never,
-        resume: LinearSubSumResumeState = LinearSubSumResumeState(),
+        resume: SweepResume = SweepResume(),
     ): MatrixPassResult {
         unvisited(matrix, cursor, minimumIntVars = 1, resume, control)?.let { return it }
 
@@ -257,121 +179,64 @@ internal object LinearSubSumAggregation {
         }
         val eqIndexBySlot = MutableIntIntMap(equalities.size)
         for (e in 0 until equalities.size) eqIndexBySlot.put(equalities[e], e)
-        val orderedSlots: IntArray
-        val startIdx: Int
-        var wrap: Boolean
-        if (resume.pendingSlots != null && resume.unchangedSinceStop(matrix)) {
-            orderedSlots = resume.pendingSlots!!
-            startIdx = resume.nextIndex.coerceIn(0, orderedSlots.size)
-            wrap = resume.wrapAfter
-        } else {
+        val sweep = resume.begin(matrix, ints = true) {
             val order = argsortBy(equalities.size) { a, b ->
                 val cmp = estimates[a].compareTo(estimates[b])
                 if (cmp != 0) cmp else equalities[a].compareTo(equalities[b])
             }
-            orderedSlots = IntArray(order.size) { equalities[order[it]] }
-            startIdx = 0
-            wrap = false
+            IntArray(order.size) { equalities[order[it]] }
         }
 
-        var changed = false
         val rewritten = IntHashSet()
         val retained = IntHashSet()
-        var stoppedIdx = -1
-
-        fun scanRange(from: Int, to: Int): Boolean {
-            var pos = from
-            while (pos < to) {
-                if (!work.visit() || matrix.infeasible) {
-                    stoppedIdx = pos
-                    return false
-                }
-                val premiseSlot = orderedSlots[pos]
-                val e = eqIndexBySlot.getOrDefault(premiseSlot, -1)
-                if (e < 0 || premiseSlot in rewritten) {
-                    pos++
-                    continue
-                }
-                val eqRow = matrix.rowOrNull(premiseSlot) as? MatrixRow.LongRow
-                if (eqRow == null) {
-                    pos++
-                    continue
-                }
-                val eqMag = equalityMagnitudes[e]
-                val pivots = MutableIntLongMap(eqRow.size)
-                for (term in 0 until eqRow.size) {
-                    if (!work.visit()) break
-                    pivots.put(Term.intVar(eqRow.refs[term]), eqRow.coeffs[term])
-                }
-                if (work.stopped) {
-                    stoppedIdx = pos
-                    return false
-                }
-                val seen = IntHashSet()
-                for (term in 0 until eqRow.size) {
-                    if (!work.visit() || matrix.infeasible) break
-                    val variable = Term.intVar(eqRow.refs[term])
-                    val candidates = matrix.liveIntSlots(variable, ExecutionControl.Never)
-                    for (targetSlot in candidates) {
-                        if (!work.visit() || matrix.infeasible) break
-                        if (targetSlot == premiseSlot || targetSlot in rewritten ||
-                            targetSlot in retained || !seen.add(targetSlot)
-                        ) {
-                            continue
-                        }
-                        val targetRow = matrix.rowOrNull(targetSlot) ?: continue
-                        if (!isSparsifiableTarget(targetRow, matrix.columns) ||
-                            eqRow.size > targetRow.size + 1
-                        ) {
-                            continue
-                        }
-                        PresolveMatrix.recordRowVisit(control, 1L)
-                        val targetLong = targetRow as MatrixRow.LongRow
-                        val targetMag = rowMagnitudeIfSafe(targetLong, work) ?: continue
-                        val replacement = sparsifyMatrixRow(
-                            targetLong, targetMag, eqRow, eqMag, pivots, maxScale, work,
-                        ) ?: continue
-                        val foldEmpty = replacement.size == 0
-                        matrix.replaceRow(
-                            targetSlot, replacement, foldSingleVar = foldEmpty, control = ExecutionControl.Never,
-                        )
-                        rewritten.add(targetSlot)
-                        retained.add(premiseSlot)
-                        changed = true
-                        if (startIdx > 0) wrap = true
-                    }
-                }
-                if (work.stopped || matrix.infeasible) {
-                    stoppedIdx = pos
-                    return false
-                }
-                pos++
+        val completed = sweep.visitAll { premiseSlot ->
+            if (!work.visit()) return@visitAll false
+            val e = eqIndexBySlot.getOrDefault(premiseSlot, -1)
+            if (e < 0 || premiseSlot in rewritten) return@visitAll true
+            val eqRow = matrix.rowOrNull(premiseSlot) as? MatrixRow.LongRow ?: return@visitAll true
+            val eqMag = equalityMagnitudes[e]
+            val pivots = MutableIntLongMap(eqRow.size)
+            for (term in 0 until eqRow.size) {
+                if (!work.visit()) return@visitAll false
+                pivots.put(Term.intVar(eqRow.refs[term]), eqRow.coeffs[term])
             }
-            return true
+            val seen = IntHashSet()
+            for (term in 0 until eqRow.size) {
+                if (!work.visit() || matrix.infeasible) break
+                val variable = Term.intVar(eqRow.refs[term])
+                val candidates = matrix.liveIntSlots(variable, ExecutionControl.Never)
+                for (targetSlot in candidates) {
+                    if (!work.visit() || matrix.infeasible) break
+                    if (targetSlot == premiseSlot || targetSlot in rewritten ||
+                        targetSlot in retained || !seen.add(targetSlot)
+                    ) {
+                        continue
+                    }
+                    val targetRow = matrix.rowOrNull(targetSlot) ?: continue
+                    if (!isSparsifiableTarget(targetRow, matrix.columns) ||
+                        eqRow.size > targetRow.size + 1
+                    ) {
+                        continue
+                    }
+                    PresolveMatrix.recordRowVisit(control, 1L)
+                    val targetLong = targetRow as MatrixRow.LongRow
+                    val targetMag = rowMagnitudeIfSafe(targetLong, work) ?: continue
+                    val replacement = sparsifyMatrixRow(
+                        targetLong, targetMag, eqRow, eqMag, pivots, maxScale, work,
+                    ) ?: continue
+                    val foldEmpty = replacement.size == 0
+                    matrix.replaceRow(
+                        targetSlot, replacement, foldSingleVar = foldEmpty, control = ExecutionControl.Never,
+                    )
+                    rewritten.add(targetSlot)
+                    retained.add(premiseSlot)
+                    sweep.markChanged()
+                }
+            }
+            !work.stopped && !matrix.infeasible
         }
-
-        val completedFirst = scanRange(startIdx, orderedSlots.size)
-        val completedAll = if (!completedFirst) {
-            false
-        } else if (wrap && !matrix.infeasible) {
-            wrap = false
-            scanRange(0, startIdx)
-        } else {
-            true
-        }
-        val interrupted = !matrix.infeasible && (!completedAll || work.stopped)
-        if (!interrupted) {
-            resume.clear()
-            matrix.syncCursor(cursor)
-        } else {
-            val resumeAt = if (stoppedIdx >= 0) stoppedIdx else startIdx
-            resume.recordStop(matrix, orderedSlots, resumeAt, wrap = wrap || changed)
-        }
-        return MatrixPassResult(
-            changed = changed || matrix.infeasible,
-            infeasible = matrix.infeasible,
-            interrupted = interrupted,
-        )
+        // A refuted matrix leaves nothing to resume.
+        return resume.end(matrix, cursor, sweep, completed || matrix.infeasible)
     }
 
     // --- Helpers ---
@@ -381,7 +246,7 @@ internal object LinearSubSumAggregation {
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
         minimumIntVars: Int,
-        resume: LinearSubSumResumeState,
+        resume: SweepResume,
         control: ExecutionControl,
     ): MatrixPassResult? {
         if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)

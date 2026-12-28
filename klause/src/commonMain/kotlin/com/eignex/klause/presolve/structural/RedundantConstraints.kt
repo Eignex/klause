@@ -2,7 +2,6 @@ package com.eignex.klause.presolve.structural
 
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.bool.internals.maximalPersistentAmoCliquesFromBase
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearForm
@@ -11,13 +10,12 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.AMO_COLLECT_WORK_PER_SLOT
 import com.eignex.klause.presolve.AMO_FOOTPRINT_WORK_PER_LITERAL
-import com.eignex.klause.presolve.AMO_INDEX_WORK_PER_LITERAL
 import com.eignex.klause.presolve.AMO_MATCH_WORK_WEIGHT
-import com.eignex.klause.presolve.AmoCliqueMerge.amoWorkFunding
 import com.eignex.klause.presolve.MatrixChangeCursor
 import com.eignex.klause.presolve.MatrixColumns
 import com.eignex.klause.presolve.MatrixPassResult
 import com.eignex.klause.presolve.MatrixRow
+import com.eignex.klause.presolve.PersistentAmoCliques
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.presolveBudget
 import com.eignex.klause.presolve.presolveStopped
@@ -133,37 +131,21 @@ internal object RedundantConstraints {
             return MatrixPassResult.UNCHANGED
         }
 
-        val fundWork = cancellation.amoWorkFunding()
-        val fundOrTrue: (Long) -> Boolean = fundWork ?: { true }
-        val baseCliques = collectPersistentBaseCliques(matrix, cancellation, fundOrTrue)
+        val amo = PersistentAmoCliques(matrix, cancellation)
+        val baseCliques = collectPersistentBaseCliques(matrix, cancellation, amo)
             ?: return MatrixPassResult.INTERRUPTED
         if (baseCliques.isEmpty()) {
             matrix.syncCursor(cursor)
             return MatrixPassResult.UNCHANGED
         }
 
-        var mergeStopped = false
-        val trackedFund: ((Long) -> Boolean)? = fundWork?.let { base ->
-            { work ->
-                val ok = base(work)
-                if (!ok) mergeStopped = true
-                ok
-            }
-        }
-        val cliques = maximalPersistentAmoCliquesFromBase(
-            cliques = baseCliques,
-            cancellation = cancellation,
-            fundWork = trackedFund,
-            slotCountForCharge = matrix.liveSlotCount,
-        )
-        if (mergeStopped || cancellation()) return MatrixPassResult.INTERRUPTED
+        val cliques = amo.maximalCliques(baseCliques) ?: return MatrixPassResult.INTERRUPTED
         if (cliques.isEmpty()) {
             matrix.syncCursor(cursor)
             return MatrixPassResult.UNCHANGED
         }
 
-        val litToCliques = indexCliquesByLiteral(cliques, cancellation, fundOrTrue)
-            ?: return MatrixPassResult.INTERRUPTED
+        val litToCliques = amo.indexByLiteral(cliques) ?: return MatrixPassResult.INTERRUPTED
         val (changed, completed) = tombstoneCliqueImplied(matrix, candidates, cliques, litToCliques, cancellation)
         val interrupted = !completed || cancellation()
         if (!interrupted) matrix.syncCursor(cursor)
@@ -217,7 +199,7 @@ internal object RedundantConstraints {
                 }
                 val origin = matrix.originOrNull(slot)
                 // A row used as a clique premise must survive even when its source was a knapsack.
-                if (origin is Cardinality || isUnitAmoRow(row)) continue
+                if (origin is Cardinality || PersistentAmoCliques.isAtMostOne(row)) continue
                 extractPositiveKnapsack(slot, row, origin)?.let(candidates::add)
             }
             scan.check()
@@ -233,14 +215,16 @@ internal object RedundantConstraints {
     private fun collectPersistentBaseCliques(
         matrix: PresolveMatrix,
         cancellation: ExecutionControl,
-        fund: (Long) -> Boolean,
+        amo: PersistentAmoCliques,
     ): List<Set<Int>>? {
         val baseCliques = ArrayList<Set<Int>>()
         val ok = ScanMeter(cancellation).use { scan ->
             for (slot in 0 until matrix.slotCount) {
                 if (!matrix.isLive(slot)) continue
-                if (!fund(AMO_COLLECT_WORK_PER_SLOT) || !scan.check()) return@use false
-                if (!collectSlotClique(matrix, slot, fund, baseCliques)) return@use false
+                if (!amo.fund(AMO_COLLECT_WORK_PER_SLOT) || !scan.check()) return@use false
+                val literals = amo.literalsOf(slot, rowsOfAnySource = true) ?: continue
+                if (!amo.fund(literals.size * AMO_FOOTPRINT_WORK_PER_LITERAL)) return@use false
+                baseCliques.add(literals)
             }
             scan.check()
         }
@@ -249,58 +233,6 @@ internal object RedundantConstraints {
             return null
         }
         return baseCliques
-    }
-
-    private fun collectSlotClique(
-        matrix: PresolveMatrix,
-        slot: Int,
-        fund: (Long) -> Boolean,
-        out: MutableList<Set<Int>>,
-    ): Boolean {
-        val factor = matrix.factorOrNull(slot)
-        if (factor is Clause) {
-            if (factor.literals.size == 2) {
-                if (!fund(2L * AMO_FOOTPRINT_WORK_PER_LITERAL)) return false
-                out.add(hashSetOf(Lit.negate(factor.literals[0]), Lit.negate(factor.literals[1])))
-            }
-            return true
-        }
-        val origin = matrix.originOrNull(slot)
-        if (origin is Cardinality) {
-            if (origin.max == 1) {
-                val distinct = origin.distinctLiterals
-                if (!fund(distinct.size.toLong() * AMO_FOOTPRINT_WORK_PER_LITERAL)) return false
-                out.add(distinct.toHashSet())
-            }
-            return true
-        }
-        val row = matrix.rowOrNull(slot)
-        if (row is MatrixRow.LongRow && row.isUnconditional && row.isBoolOnly &&
-            !row.excluded && row.hasUpper && isUnitAmoRow(row)
-        ) {
-            if (!fund(row.size.toLong() * AMO_FOOTPRINT_WORK_PER_LITERAL)) return false
-            val lits = HashSet<Int>(row.size)
-            for (k in 0 until row.size) {
-                lits.add(Lit.make(Lit.variable(Term.lit(row.refs[k])), row.coeffs[k] > 0L))
-            }
-            out.add(lits)
-        }
-        return true
-    }
-
-    private fun indexCliquesByLiteral(
-        cliques: List<Set<Int>>,
-        cancellation: ExecutionControl,
-        fund: (Long) -> Boolean,
-    ): MutableIntObjectMap<IntArrayList>? {
-        val litToCliques = MutableIntObjectMap<IntArrayList>()
-        for (ci in cliques.indices) {
-            if ((ci and 0x3F) == 0 && cancellation()) return null
-            val clique = cliques[ci]
-            if (!fund(clique.size.toLong() * AMO_INDEX_WORK_PER_LITERAL)) return null
-            for (lit in clique) litToCliques.getOrPut(lit) { IntArrayList() }.add(ci)
-        }
-        return litToCliques
     }
 
     private fun tombstoneCliqueImplied(
@@ -346,21 +278,6 @@ internal object RedundantConstraints {
             }
         }
         return if (touched.isEmpty()) null else touched.toIntArray().also { it.sort() }
-    }
-
-    private fun isUnitAmoRow(row: MatrixRow.LongRow): Boolean {
-        if (row.size < 2) return false
-        var negCount = 0L
-        for (k in 0 until row.size) {
-            val c = row.coeffs[k]
-            if (c == 1L) continue
-            if (c == -1L) {
-                negCount++
-            } else {
-                return false
-            }
-        }
-        return row.upper + negCount == 1L
     }
 
     private fun extractPositiveKnapsack(slot: Int, row: MatrixRow.LongRow, origin: Factor?): KnapsackCandidate? {

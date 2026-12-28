@@ -96,7 +96,7 @@ internal fun IntegerConflictRow.reduced(
         nextBound += contribution
         signed
     }
-    return IntegerConflictRow.source(variables, nextCoefficients, nextBound, useLo = true, guard, budget)
+    return IntegerConflictRow.source(variables, nextCoefficients, nextBound, useLo = true, guards, budget)
 }
 
 // Divides a reason by its [variable] coefficient so that resolution adds it to the conflict side without scaling
@@ -166,7 +166,7 @@ internal fun IntegerConflictRow.dividedAtPivot(
         nextBound += contribution
         signed
     }
-    return IntegerConflictRow.source(variables, nextCoefficients, nextBound, useLo = true, guard, budget)
+    return IntegerConflictRow.source(variables, nextCoefficients, nextBound, useLo = true, guards, budget)
 }
 
 // [dividedAtPivot] in words for a divisor of at least two: [IntegerConflictRow.WORD_OVERFLOW] when a value leaves a
@@ -245,7 +245,7 @@ private fun IntegerConflictRow.dividedWords(
         nextBound = addExactOrNull(nextBound, contribution) ?: return overflow
         nextCoefficients[index] = signed
     }
-    return IntegerConflictRow.sourceWords(variables, nextCoefficients, nextBound, guard, budget, build)
+    return IntegerConflictRow.sourceWords(variables, nextCoefficients, nextBound, guards, budget, build)
 }
 
 // Scaled MIR for nonnegative integer distances from the declared box endpoint.

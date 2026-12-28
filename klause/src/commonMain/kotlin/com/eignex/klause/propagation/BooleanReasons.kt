@@ -5,10 +5,10 @@ import com.eignex.klause.util.ContiguousColumnPromotion
 
 internal class BooleanReasons private constructor(
     private val assignments: BooleanAssignments,
-    private val size: Int,
-    private val levels: IntArray? = null,
-    private val factors: IntArray? = null,
-    private val premises: Array<IntArray?>? = null,
+    private var size: Int,
+    private var levels: IntArray? = null,
+    private var factors: IntArray? = null,
+    private var premises: Array<IntArray?>? = null,
     private var positions: IntArray? = null,
     private val nativeLevels: PagedPropagationInts? = null,
     private val nativeFactors: PagedPropagationInts? = null,
@@ -16,7 +16,7 @@ internal class BooleanReasons private constructor(
     private var nativePositions: PagedPropagationInts? = null,
     private val rootFactors: RootBoolReasons? = null,
     private val positionPromotion: ContiguousColumnPromotion? = null,
-    private val binaryAntecedents: IntArray? = null,
+    private var binaryAntecedents: IntArray? = null,
 ) {
     internal val denseLevels: IntArray? get() = levels
     internal val denseFactors: IntArray? get() = factors
@@ -28,10 +28,35 @@ internal class BooleanReasons private constructor(
 
     val storesAntecedents: Boolean get() = nativePremises != null || premises != null
 
+    fun grow(newSize: Int) {
+        if (newSize <= size) return
+        val nextCap = maxOf(newSize, size * 2)
+        levels?.let { arr ->
+            if (newSize > arr.size) levels = arr.copyOf(nextCap).apply { fill(-1, arr.size, nextCap) }
+        }
+        factors?.let { arr ->
+            if (newSize > arr.size) factors = arr.copyOf(nextCap).apply { fill(-1, arr.size, nextCap) }
+        }
+        binaryAntecedents?.let { arr ->
+            if (newSize > arr.size) binaryAntecedents = arr.copyOf(nextCap).apply { fill(-1, arr.size, nextCap) }
+        }
+        positions?.let { arr ->
+            if (newSize > arr.size) positions = arr.copyOf(nextCap)
+        }
+        premises?.let { arr ->
+            if (newSize > arr.size) premises = arr.copyOf(nextCap)
+        }
+        nativeLevels?.grow(newSize)
+        nativeFactors?.grow(newSize)
+        nativePremises?.grow(newSize)
+        nativePositions?.grow(newSize)
+        size = newSize
+    }
+
     fun enablePositions() {
         if (tracksPositions) return
         if (factors != null || positionPromotion?.supports(size, Int.SIZE_BYTES) == true) {
-            positions = IntArray(size)
+            positions = IntArray(maxOf(size, factors?.size ?: size))
         } else {
             nativePositions = PagedPropagationInts(size, promotion = positionPromotion)
         }

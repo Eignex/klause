@@ -14,7 +14,7 @@ internal inline fun pickByDomainMetric(
     var best: VarRef? = null
     var bestScore = if (maximize) Long.MIN_VALUE else Long.MAX_VALUE
     val problem = session.problem
-    for (v in 0 until problem.numBoolVars) {
+    for (v in 0 until session.numBoolVars) {
         if (session.needsBoolDecision(v) && improves(boolScore, bestScore, maximize)) {
             best = VarRef.Bool(v)
             bestScore = boolScore
@@ -45,7 +45,7 @@ internal inline fun pickByPositiveScore(
     var best: VarRef? = null
     var bestScore = 0L
     val problem = session.problem
-    for (v in 0 until problem.numBoolVars) {
+    for (v in 0 until session.numBoolVars) {
         if (!session.needsBoolDecision(v)) continue
         val score = boolScore(v)
         if (score > bestScore) {

@@ -46,6 +46,7 @@ internal class NativeSatState(
     private val learnedPayloads = NativeLearnedPayloads(state)
     private var learnedCount = 0
     private var permanentCount = 0
+    private var incrementalClauseCount = 0
     private var retiredCount = 0
     private val capCandidates = IntArrayList(1)
     private val capRanking = LearnedCapRanking(capCandidates)
@@ -437,6 +438,24 @@ internal class NativeSatState(
         state.conflictLevels = if (levels.isEmpty()) emptyIntArray() else levels.toIntArray()
     }
 
+    internal fun growBoolVars(newBoolVars: Int) {
+        watches.growLiterals(newBoolVars * 2)
+        pbRows?.growLiterals(newBoolVars * 2)
+    }
+
+    // Adds a permanent model clause (such as a core relaxation or totalizer clause) at root without counting
+    // it as a learned clause against the learned-clause cap or lifecycle telemetry.
+    internal fun addIncrementalClause(lits: IntArray): Int {
+        check(!sourceOnly)
+        val h = appendLearned(lits, lbd = 1, permanent = true, origin = INCREMENTAL_MODEL_ORIGIN, ownedLiterals = false)
+        incrementalClauseCount++
+        metadata[h - baseCount, NativeLearnedMetadata.STAGES] =
+            metadata[h - baseCount, NativeLearnedMetadata.STAGES] or 1
+        if (lits.size == 2) state.learned.binaryClauseCount++
+        attachClause(h, lits)
+        return h
+    }
+
     // Fires once against the current assignment: pins the sole non-false literal, flags a conflict when every
     // literal is false, else installs watches.
     fun addLearned(
@@ -451,6 +470,11 @@ internal class NativeSatState(
         val h = appendLearned(lits, lbd, permanent, origin, ownedLiterals)
         state.learned.lifecycle.note(LearnedKind.Clause, LearnedStage.Admitted)
         state.learned.lifecycle.note(LearnedKind.Clause, LearnedStage.Asserted)
+        attachClause(h, lits)
+        return h
+    }
+
+    private fun attachClause(h: Int, lits: IntArray) {
         val len = lits.size
         if (len == 1) {
             learnedUnits.add(h)
@@ -469,7 +493,7 @@ internal class NativeSatState(
             } else if (reasons.levelAt(Lit.variable(unitLit)) > 0) {
                 hasNonRootUnits = true
             }
-            return h
+            return
         }
         var w0 = -1
         var w1 = -1
@@ -493,7 +517,7 @@ internal class NativeSatState(
             addWatch(lits[second], h, lits[first], binary = binary)
             recordConflict(h)
             pendingConflict = true
-            return h
+            return
         }
         val second = if (w1 >= 0) {
             w1
@@ -513,7 +537,6 @@ internal class NativeSatState(
                 reasons.recordBinaryAntecedent(Lit.variable(lits[w0]), lits[second])
             }
         }
-        return h
     }
 
     fun addLearnedPb(
@@ -593,6 +616,7 @@ internal class NativeSatState(
 
     val count: Int get() = learnedCount
     val activeCount: Int get() = learnedCount - retiredCount
+    internal val incrementalCount: Int get() = incrementalClauseCount
     internal val isQuiescentAtRoot: Boolean
         get() = !pendingConflict && bcpHead == state.boolPinOrder.size && !state.runCancelled
     fun pbOverCap(cap: Int): Boolean = pbRows?.overCap(cap) == true
@@ -651,7 +675,13 @@ internal class NativeSatState(
         try {
             budget.visit(0L, 64L)
             val completed = withOwnershipBudget(budget) {
-                capRanking.advance(cap, permanentCount, budget, capPolicy(budget, canDrop, keep), retiredPerMille)
+                capRanking.advance(
+                    cap,
+                    permanentCount - incrementalClauseCount,
+                    budget,
+                    capPolicy(budget, canDrop, keep),
+                    retiredPerMille,
+                )
             }
             if (completed) state.learnedCapPassAdmissions = state.nextLearnedAdmissionKey else capPreparationDefers++
         } catch (_: ReclamationPreparation.Deferred) {
@@ -978,6 +1008,7 @@ internal class NativeSatState(
 
         // A survivor's destination precedes its source, so moving references cannot overwrite unread rows.
         permanentCount = 0
+        incrementalClauseCount = 0
         retiredCount = 0
         mismatchedLevelLearnedPins = 0
         state.work += metadata.resetRetirements()
@@ -993,7 +1024,12 @@ internal class NativeSatState(
             if (metadata[target, NativeLearnedMetadata.STAGES] and MISMATCHED_LEVEL_PIN != 0) {
                 mismatchedLevelLearnedPins++
             }
-            if (metadata[target, NativeLearnedMetadata.PERMANENT] == 1) permanentCount++
+            if (metadata[target, NativeLearnedMetadata.PERMANENT] == 1) {
+                permanentCount++
+                if (metadata[target, NativeLearnedMetadata.ORIGIN] == INCREMENTAL_MODEL_ORIGIN) {
+                    incrementalClauseCount++
+                }
+            }
             if (retiredOf(target)) {
                 retiredCount++
                 state.work += 8L

@@ -66,6 +66,7 @@ class SearchRun internal constructor(
     private var budgetInterrupted = false
     private val cancellationPoller = SearchCancellationPoller()
     internal var pauseBeforeDecision: () -> Boolean = { false }
+    internal var restartBeforeBranch: () -> Boolean = { false }
     internal var finishDecision: ((SearchContext) -> ComponentCheck)? = null
     internal var onChargedDecision: ((SearchDecision) -> Unit)? = null
     private var pendingAdvance = false
@@ -298,6 +299,7 @@ class SearchRun internal constructor(
 
         override fun evaluate(): SearchStep {
             if (pendingCheck) return checkLeaf()
+            if (session.decisionLevel > queryRoot && restartBeforeBranch()) return SearchStep.Restart
             when (val node = nodePolicy.beforeBranch(session)) {
                 SearchNodeDisposition.Expand -> Unit
                 SearchNodeDisposition.Prune -> {
@@ -926,6 +928,16 @@ interface SearchBranchAttemptObserver : SearchRunObserver {
     fun onAttempt(decision: SearchDecision, context: SearchContext)
 }
 
+// A backjump can discard the sibling without visiting it. Only the preferred literal needs to survive.
+internal class BooleanAlternatives(private val preferred: Int) : AbstractList<SearchDecision.Bool>(), RandomAccess {
+    override val size: Int get() = 2
+
+    override fun get(index: Int): SearchDecision.Bool {
+        if (index !in indices) throw IndexOutOfBoundsException("Boolean alternative $index")
+        return SearchDecision.Bool(preferred xor index)
+    }
+}
+
 /** Supplies Boolean alternatives before component-owned residual splits. */
 fun interface BooleanBranching {
     /** Exhaustive alternatives for one unassigned Boolean, or null when Boolean branching is complete. */
@@ -935,7 +947,7 @@ fun interface BooleanBranching {
     class SourceOrder(private val numBoolVars: Int) : BooleanBranching {
         override fun alternatives(context: SearchContext): List<SearchDecision>? =
             (0 until numBoolVars).firstOrNull { context.boolValue(it) == null }?.let { variable ->
-                listOf(SearchDecision.Bool((variable shl 1) or 1), SearchDecision.Bool(variable shl 1))
+                BooleanAlternatives((variable shl 1) or 1)
             }
     }
 

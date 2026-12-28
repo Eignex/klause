@@ -380,6 +380,8 @@ internal interface SearchTraversalPolicy {
 
     val pauseBeforeDecision: () -> Boolean get() = { false }
 
+    val restartBeforeBranch: () -> Boolean get() = { false }
+
     val lifecycle: SearchRunLifecycle
 
     val candidateHints: SearchCandidateHints get() = SearchCandidateHints.None

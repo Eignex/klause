@@ -26,7 +26,7 @@ internal object DominatedVariables {
         objectiveIntCoeffs: Map<Int, Long>,
         objectiveBoolCoeffs: Map<Int, Long>,
         control: ExecutionControl = ExecutionControl.Never,
-        coverResume: CoverDominanceResumeState = CoverDominanceResumeState(),
+        coverResume: PassResume = PassResume(),
         objectiveRealCoeffs: DoubleArray? = null,
         allowRealReductions: Boolean = false,
     ): MatrixPassResult {
@@ -37,7 +37,7 @@ internal object DominatedVariables {
             matrix.syncCursor(cursor)
             return MatrixPassResult.UNCHANGED
         }
-        if (coverResume.nextBoolVar == 0 &&
+        if (coverResume.nextIndex == 0 &&
             matrix.changeLog.unchangedSince(cursor, bools = true, ints = true, reals = fixReals)
         ) {
             return MatrixPassResult.UNCHANGED

@@ -157,3 +157,6 @@ internal class LearnedClauseDb(
 }
 
 internal const val OWN_ORIGIN = -1
+
+// Permanent clauses added incrementally to a persistent session's model (such as core-guided totalizers).
+internal const val INCREMENTAL_MODEL_ORIGIN = -4

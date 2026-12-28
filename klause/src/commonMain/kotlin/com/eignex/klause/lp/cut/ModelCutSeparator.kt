@@ -938,7 +938,7 @@ internal object ModelCutSeparator {
         if (abs(a1) <= MODEL_CUT_MIN_DIVISOR || abs(a2) <= MODEL_CUT_MIN_DIVISOR) return
 
         if (numericalMode) {
-            val lambda = abs(a1 / a2)
+            var lambda = abs(a1 / a2)
             if (!lambda.isFinite() || lambda < MODEL_CUT_MIN_AGG_MULTIPLIER || lambda > MODEL_CUT_MAX_AGG_MULTIPLIER) {
                 return
             }
@@ -954,6 +954,23 @@ internal object ModelCutSeparator {
             val cols = IntArray(k) { unionCols[it] }
             for (p in 0 until k) colToPos[cols[p]] = p
             val shift = shiftToNearestBounds(model, cols, primal) ?: return
+
+            // Nudge `lambda` by a few ULPs in the safe direction so the directed lower enclosure of
+            // `a1Z + lambda * a2Z` on `sharedCol` lands >= 0 and drops cleanly even when `sharedCol` is open-sided.
+            val sharedPos = checkNotNull(colToPos[sharedCol])
+            val a1Z = shift.coefficient(sharedPos, a1)
+            val a2Z = shift.coefficient(sharedPos, a2)
+            var nudges = 0
+            while (
+                (a1Z + (lambda * a2Z).nextDown()).nextDown() < 0.0 &&
+                nudges < MODEL_CUT_AGG_MULTIPLIER_MAX_ULP_NUDGES
+            ) {
+                lambda = if (a2Z > 0.0) lambda.nextUp() else lambda.nextDown()
+                nudges++
+            }
+            if (!lambda.isFinite() || lambda < MODEL_CUT_MIN_AGG_MULTIPLIER || lambda > MODEL_CUT_MAX_AGG_MULTIPLIER) {
+                return
+            }
 
             // Shift r1 and r2 to z >= 0, then form zCoeff[p] = (a1Z + lambda * a2Z).nextDown().
             val zCoeff = DoubleArray(k)

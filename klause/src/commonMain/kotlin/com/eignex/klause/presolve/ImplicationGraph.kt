@@ -17,32 +17,12 @@ import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableLongIntMap
 
-// Resumable Boolean candidate offset and unchanged-matrix implication harvest retained across interrupted rounds.
-internal class ImplicationResumeState {
-    var nextBoolVar: Int = 0
-    var slotLogAtStop: Int = -1
-    var boolLogAtStop: Int = -1
-    var intLogAtStop: Int = -1
-    internal var pendingAdj: ImplicationGraph.Adjacency? = null
+// The resume point of the implication harvest, with the edges found so far for as long as the matrix stays unchanged.
+internal class ImplicationResume : PassResume() {
+    var pendingAdj: ImplicationGraph.Adjacency? = null
 
-    fun unchangedSinceStop(matrix: PresolveMatrix, isFinite: Boolean): Boolean =
-        slotLogAtStop == matrix.changeLog.slotLogSize &&
-            boolLogAtStop == matrix.changeLog.boolColLogSize &&
-            (!isFinite || intLogAtStop == matrix.changeLog.intColLogSize)
-
-    fun recordStop(matrix: PresolveMatrix, nextVar: Int, adj: ImplicationGraph.Adjacency?) {
-        nextBoolVar = if (matrix.numBoolVars > 0) nextVar.coerceIn(0, matrix.numBoolVars) else 0
-        slotLogAtStop = matrix.changeLog.slotLogSize
-        boolLogAtStop = matrix.changeLog.boolColLogSize
-        intLogAtStop = matrix.changeLog.intColLogSize
-        pendingAdj = adj
-    }
-
-    fun clear() {
-        nextBoolVar = 0
-        slotLogAtStop = -1
-        boolLogAtStop = -1
-        intLogAtStop = -1
+    override fun clear() {
+        super.clear()
         pendingAdj = null
     }
 }
@@ -62,10 +42,10 @@ internal object ImplicationGraph {
         objectiveBoolVars: Set<Int> = emptySet(),
         finiteProblem: BakedProblem? = null,
         control: ExecutionControl = ExecutionControl.Never,
-        resume: ImplicationResumeState = ImplicationResumeState(),
+        resume: ImplicationResume = ImplicationResume(),
     ): MatrixPassResult {
         if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
-        if (resume.nextBoolVar == 0 && resume.pendingAdj == null &&
+        if (resume.nextIndex == 0 && resume.pendingAdj == null &&
             matrix.idleSince(cursor, empty = matrix.numBoolVars == 0, bools = true, ints = isFinite)
         ) {
             return MatrixPassResult.UNCHANGED
@@ -94,9 +74,9 @@ internal object ImplicationGraph {
             }
             val reusePending = resume.pendingAdj != null &&
                 resume.pendingAdj!!.nodeCount == 2 * probeProblem.numBoolVars &&
-                resume.unchangedSinceStop(matrix, isFinite)
+                resume.unchangedSinceStop(matrix, bools = true, ints = isFinite)
             val adj = if (reusePending) checkNotNull(resume.pendingAdj) else Adjacency(2 * probeProblem.numBoolVars)
-            val startVar = resume.nextBoolVar.coerceIn(0, probeProblem.numBoolVars)
+            val startVar = resume.nextIndex.coerceIn(0, probeProblem.numBoolVars)
             val wrap = !reusePending && startVar > 0
             val stoppedVar = probeProblem.forEachPropagatedImplication(
                 cancellation = control,
@@ -105,7 +85,9 @@ internal object ImplicationGraph {
                 addEdge = adj::addEdge,
             )
             if (stoppedVar >= 0) {
-                resume.recordStop(matrix, if (stoppedVar >= probeProblem.numBoolVars) 0 else stoppedVar, adj)
+                val next = if (stoppedVar >= probeProblem.numBoolVars) 0 else stoppedVar
+                resume.recordStop(matrix, next, matrix.numBoolVars)
+                resume.pendingAdj = adj
                 return MatrixPassResult.INTERRUPTED
             }
             resume.pendingAdj = null

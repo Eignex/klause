@@ -133,8 +133,7 @@ internal class DiffnPropagator(
 
     override fun explain(state: PropagationState, factorId: Int, payload: IntArray, atTrail: Int, atLevel: Int) =
         Region(state, atTrail, atLevel, payload[0] and 1 == 0, payload[0] and EXPANDED != 0).apply {
-            val bound = (payload[3].toLong() shl 32) or (payload[4].toLong() and 0xFFFFFFFFL)
-            moved(payload[1], lower = payload[2] == 1, bound = bound)
+            moved(payload[1], lower = payload[2] == 1, bound = unpack(payload, 3))
         }.literals()
 
     // Rectangle origins and compulsory parts as of `atTrail` along one axis (`xAxis` primary), with the literals a
@@ -650,8 +649,7 @@ internal class DiffnPropagator(
                 .apply { moved(i, lower, bound) }.literals()
         }
         val flags = (if (xAxis) 0 else 1) or (if (expanded) EXPANDED else 0)
-        val payload = intArrayOf(flags, i, if (lower) 1 else 0, (bound ushr 32).toInt(), bound.toInt())
-        return state.lazyReason(payload)
+        return state.lazyReason(packed(flags, i, if (lower) 1 else 0, bound))
     }
 
     @Suppress("LongParameterList")

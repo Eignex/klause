@@ -5,11 +5,13 @@ import com.eignex.klause.util.PagedByteColumn
 import com.eignex.util.collections.Bits
 
 internal class BooleanAssignments private constructor(
-    private val assigned: Bits?,
-    private val values: Bits?,
+    private var assigned: Bits?,
+    private var values: Bits?,
     val nativeTruth: PagedByteColumn?,
-    internal val denseTruth: ByteArray? = null,
+    denseTruth: ByteArray? = null,
 ) {
+    internal var denseTruth: ByteArray? = denseTruth
+        private set
     constructor(size: Int, mirror: Boolean, promotion: ContiguousColumnPromotion?) : this(
         size,
         mirror,
@@ -35,6 +37,29 @@ internal class BooleanAssignments private constructor(
 
     var assignedCount: Int = 0
         private set
+
+    fun grow(newSize: Int) {
+        if (denseTruth != null) {
+            val truth = checkNotNull(nativeTruth)
+            truth.grow(newSize)
+            denseTruth = truth.borrowContiguous()
+            return
+        }
+        val curAssigned = checkNotNull(assigned)
+        val curValues = checkNotNull(values)
+        if (newSize > curAssigned.size) {
+            val nextCap = maxOf(newSize, curAssigned.size * 2)
+            val nextAssigned = Bits(nextCap)
+            val nextValues = Bits(nextCap)
+            curAssigned.forEachSet { v ->
+                nextAssigned.set(v)
+                if (curValues.get(v)) nextValues.set(v)
+            }
+            assigned = nextAssigned
+            values = nextValues
+        }
+        nativeTruth?.grow(newSize)
+    }
 
     internal fun decrementAssignedCount(delta: Int) {
         assignedCount -= delta

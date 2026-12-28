@@ -149,6 +149,18 @@ internal class ExactLpObjective(
     override fun hashCode(): Int = listOf(costs, constant, scale, externalConstant, sense).hashCode()
 }
 
+// Scalar revisions share the immutable matrix. Appending rows creates a new cache.
+private class MatrixCache(matrix: List<List<ExactLpEntry>>) {
+    val reconstruction = AtomicReference<List<List<Pair<Int, BigFraction>>>?>(null)
+    val coefficientBits: Int by lazy {
+        var widest = 1
+        for (column in matrix) {
+            for (entry in column) widest = maxOf(widest, entry.number.value.maxBitLength())
+        }
+        widest
+    }
+}
+
 internal class ExactLpModel private constructor(
     private val matrix: List<List<ExactLpEntry>>,
     private val rightHandSide: List<ExactLpNumber>,
@@ -156,7 +168,7 @@ internal class ExactLpModel private constructor(
     private val rows: List<ExactLpRow>,
     val objective: ExactLpObjective,
     validateMatrix: Boolean,
-    private val reconstructionMatrix: AtomicReference<List<List<Pair<Int, BigFraction>>>?> = AtomicReference(null),
+    private val matrixCache: MatrixCache = MatrixCache(matrix),
     private val appendLineage: RowAppendToken? = RowAppendToken(null, 0),
 ) {
     constructor(
@@ -169,6 +181,7 @@ internal class ExactLpModel private constructor(
     val n: Int get() = matrix.size
     val m: Int get() = rows.size
     val numVars: Int get() = columns.size
+    val coefficientBits: Int get() = matrixCache.coefficientBits
     private var storageCache: LpLayoutStorage? = null
     val layoutStorage: LpLayoutStorage get() = storageCache ?: LpLayoutStorage.of(this).also { storageCache = it }
     val keySize: Long get() = layoutStorage.total
@@ -235,10 +248,10 @@ internal class ExactLpModel private constructor(
         )
     }
 
-    internal fun reconstructionColumns(): List<List<Pair<Int, BigFraction>>>? = reconstructionMatrix.load()
+    internal fun reconstructionColumns(): List<List<Pair<Int, BigFraction>>>? = matrixCache.reconstruction.load()
 
     internal fun retainReconstructionColumns(columns: List<List<Pair<Int, BigFraction>>>) {
-        reconstructionMatrix.compareAndSet(null, columns)
+        matrixCache.reconstruction.compareAndSet(null, columns)
     }
 
     fun copy(
@@ -258,7 +271,7 @@ internal class ExactLpModel private constructor(
             if (rows === this.rows) this.rows else rows.toList(),
             objective,
             false,
-            reconstructionMatrix,
+            matrixCache,
         ).also { it.storageCache = if (rows === this.rows) layoutStorage else layoutStorage.withRows(rows) }
     }
 
@@ -267,7 +280,7 @@ internal class ExactLpModel private constructor(
     fun withBoundColumns(columns: List<ExactLpColumn>): ExactLpModel {
         require(columns.size == numVars)
         return ExactLpModel(
-            matrix, rightHandSide, columns, rows, objective, false, reconstructionMatrix, appendLineage = null,
+            matrix, rightHandSide, columns, rows, objective, false, matrixCache, appendLineage = null,
         ).also {
             it.storageCache = layoutStorage
         }
@@ -276,7 +289,7 @@ internal class ExactLpModel private constructor(
     fun withObjective(objective: ExactLpObjective): ExactLpModel {
         require(objective.size == numVars)
         return ExactLpModel(
-            matrix, rightHandSide, columns, rows, objective, false, reconstructionMatrix, appendLineage,
+            matrix, rightHandSide, columns, rows, objective, false, matrixCache, appendLineage,
         ).also {
             it.storageCache = layoutStorage
         }
@@ -315,8 +328,7 @@ internal class ExactLpModel private constructor(
         } else {
             objective.withConstant(ExactLpNumber.of(constant))
         }
-        return ExactLpModel(matrix, rhs.toList(), columns.toList(), rows, nextObjective, false,
-            reconstructionMatrix).also {
+        return ExactLpModel(matrix, rhs.toList(), columns.toList(), rows, nextObjective, false, matrixCache).also {
             it.storageCache = layoutStorage
         }
     }

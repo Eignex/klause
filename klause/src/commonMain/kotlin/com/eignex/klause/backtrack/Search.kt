@@ -386,10 +386,71 @@ internal class CpSatisfactionTraversal(
         return true
     }
 
+    val canAddIncrementalClauses: Boolean
+        get() = rebindable && !closed && cp.session.usesNativeSat &&
+            problem.numIntVars == 0 && problem.numRealVars == 0 &&
+            learningSession?.hasDynamicBooleanNamespace == true
+
+    fun withholdClauseExports() {
+        cp.session.withholdsExports = true
+    }
+
+    fun prepareIncrementalExtension(newNumBoolVars: Int): Boolean {
+        check(canAddIncrementalClauses)
+        if (!completePendingRootPreparation()) return false
+        val session = checkNotNull(learningSession)
+        assumptionBinder.prepare(session, emptyList(), forceReset = true, keptLevel = 0)
+        endBindingScope(session)
+        if (cp.session.fixpointCancelled) return false
+        cp.session.growBoolVars(newNumBoolVars)
+        traversal.brancher.onBoolVarsGrown(newNumBoolVars)
+        currentAssumptions = params.assumptions
+        rootOutcome = null
+        boundNativeLevel = cp.session.decisionLevel
+        run?.resetAtCurrentLevel()
+        return true
+    }
+
+    fun addIncrementalClause(literals: IntArray): Boolean {
+        check(canAddIncrementalClauses)
+        if (baseRootOutcome != null || cp.session.isUnsatAtRoot) return true
+        val session = checkNotNull(learningSession)
+        check(session.decisionLevel == 0)
+        return when (val result = cp.session.addIncrementalRootClause(literals)) {
+            is PropagationResult.Unsat -> {
+                if (cp.session.fixpointCancelled) return false
+                baseRootOutcome = SearchOutcome.Exhausted()
+                true
+            }
+            is PropagationResult.Implied -> {
+                if (cp.session.fixpointCancelled) return false
+                if (result.numBools == 0) return true
+                val imported = cp.import(result, session)
+                if (cp.session.fixpointCancelled) return false
+                when (imported) {
+                    is ComponentResult.Conflict -> {
+                        baseRootOutcome = SearchOutcome.Exhausted()
+                        true
+                    }
+                    ComponentResult.Indeterminate -> false
+                    ComponentResult.Consistent -> when (session.propagate()) {
+                        ComponentResult.Consistent -> !cp.session.fixpointCancelled
+                        is ComponentResult.Conflict -> {
+                            baseRootOutcome = SearchOutcome.Exhausted()
+                            true
+                        }
+                        ComponentResult.Indeterminate -> false
+                    }
+                }
+            }
+        }
+    }
+
     fun rebind(
         assumptions: Assumptions,
         queryParams: BacktrackParams? = null,
         querySink: SolveStatsSink? = activeSink,
+        runClauseExchange: Boolean = true,
     ) {
         check(rebindable && !closed)
         validateAssumptions(assumptions)
@@ -400,12 +461,12 @@ internal class CpSatisfactionTraversal(
         rootOutcome = when {
             baseRootOutcome != null || cp.session.isUnsatAtRoot -> rootUnsatOutcome()
             params.cancellation() -> SearchOutcome.BudgetCapped(executionControls.stopCause)
-            else -> bindAssumptions(session, assumptions)
+            else -> bindAssumptions(session, assumptions, runClauseExchange)
         }
         boundNativeLevel = cp.session.decisionLevel
         run?.resetAtCurrentLevel()
         if (run == null && rootOutcome == null) {
-            run = session.openRun(problem.numBoolVars, traversal, session.decisionLevel).also {
+            run = session.openRun(cp.session.numBoolVars, traversal, session.decisionLevel).also {
                 it.fixedCancellationCadence = fixedCancellationCadence
             }
         }
@@ -480,7 +541,7 @@ internal class CpSatisfactionTraversal(
 
     private fun validateAssumptions(assumptions: Assumptions) {
         val deductions = assumptions.deductions
-        require(assumptions.boolKeys.all { it in 0 until problem.numBoolVars }) {
+        require(assumptions.boolKeys.all { it in 0 until cp.session.numBoolVars }) {
             "assumption Boolean variable out of range"
         }
         require(assumptions.intKeys.all { it in 0 until problem.numIntVars }) {
@@ -555,7 +616,11 @@ internal class CpSatisfactionTraversal(
         }
     }
 
-    private fun bindAssumptions(session: SearchSession, assumptions: Assumptions): SearchOutcome? {
+    private fun bindAssumptions(
+        session: SearchSession,
+        assumptions: Assumptions,
+        runClauseExchange: Boolean,
+    ): SearchOutcome? {
         val desired = assumptionsToDecisions(assumptions)
         val start = assumptionBinder.prepare(
             session, desired, forceReset = cp.session.fixpointCancelled, keptLevel = bindingKeptLevel(),
@@ -581,6 +646,7 @@ internal class CpSatisfactionTraversal(
         }
         if (status is ComponentResult.Consistent) status = propagateUnitsAtCurrentLevel(session)
         if (status is ComponentResult.Consistent) status = session.propagate()
+        if (status is ComponentResult.Consistent && runClauseExchange) params.clauseExchange?.onSearchStart(cp.session)
         return finalizeBindStatus(session, assumptions, status, conflictIndex, preConflictAtRoot, allTouched)
     }
 
@@ -593,7 +659,6 @@ internal class CpSatisfactionTraversal(
         allTouched: IntArray,
     ): SearchOutcome? = when (status) {
         ComponentResult.Consistent -> {
-            params.clauseExchange?.onSearchStart(cp.session)
             val deductions = assumptions.deductions
             if (deductions.intHoleVarIds.isNotEmpty() || deductions.intSetKeys.isNotEmpty()) {
                 beginBindingScope(session)

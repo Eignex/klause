@@ -63,6 +63,22 @@ class ElementPropagatorTest {
     }
 
     @Test
+    fun `a repeated cell should still wake the element after its first position is removed`() {
+        val problem = intProblem(
+            Element(0, 1, longArrayOf(2, 3, 2), true, 0),
+            IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 0),
+        )
+        val state = rootPropagatedState(problem)
+        check(state.tightenIntMin(0, 1))
+        check(state.runToFixpoint(allFactors = false) == null)
+
+        assertTrue(state.tightenIntMax(2, 1))
+        assertNull(state.runToFixpoint(allFactors = false))
+
+        assertEquals(1L, state.intDomains[1].max)
+    }
+
+    @Test
     fun `result and selected cell should retain separate reasons when both lose values`() {
         val problem = intProblem(
             Element(0, 1, longArrayOf(2), true, 0),

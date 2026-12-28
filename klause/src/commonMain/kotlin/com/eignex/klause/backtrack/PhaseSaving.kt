@@ -15,19 +15,33 @@ import kotlin.random.Random
 // Biere and Fleury, "Chasing Target Phases", POS 2020 (https://fmv.jku.at/papers/BiereFleury-POS20.pdf).
 //
 // Target phasing can fall back to saved polarities, so both modes keep Boolean saves.
-internal class PhaseSaving(private val numBoolVars: Int, numIntVars: Int, private val params: BacktrackParams) {
+internal class PhaseSaving(private var numBoolVars: Int, numIntVars: Int, private val params: BacktrackParams) {
     private val useDenseBool = numBoolVars in 1..COLUMN_PROMOTION_MAX_BYTES
-    internal val denseBoolPhase =
+    internal var denseBoolPhase: ByteArray? =
         if (useDenseBool && (params.phaseSaving || params.targetPhasing)) ByteArray(numBoolVars) else null
+        private set
     private val boolPhase =
         if (!useDenseBool && (params.phaseSaving || params.targetPhasing)) PagedByteColumn(numBoolVars) else null
     private val intPhase: LongArray? = if (params.phaseSaving) LongArray(numIntVars) else null
     private val intPhaseSet: BooleanArray? = if (params.phaseSaving) BooleanArray(numIntVars) else null
-    private val denseBoolTarget = if (useDenseBool && params.targetPhasing) ByteArray(numBoolVars) else null
+    private var denseBoolTarget: ByteArray? = if (useDenseBool && params.targetPhasing) ByteArray(numBoolVars) else null
     private val boolTarget = if (!useDenseBool && params.targetPhasing) PagedByteColumn(numBoolVars) else null
     private var solutionBools: BooleanArray? = null
     private val solutionInts: LongArray? = if (params.solutionPhasing) LongArray(numIntVars) else null
     private var hasSolution = false
+
+    fun growBoolVars(newCount: Int) {
+        if (newCount <= numBoolVars) return
+        denseBoolPhase?.let { arr ->
+            if (newCount > arr.size) denseBoolPhase = arr.copyOf(maxOf(newCount, arr.size * 2))
+        }
+        denseBoolTarget?.let { arr ->
+            if (newCount > arr.size) denseBoolTarget = arr.copyOf(maxOf(newCount, arr.size * 2))
+        }
+        boolPhase?.grow(newCount)
+        boolTarget?.grow(newCount)
+        numBoolVars = newCount
+    }
 
     private var bestTrailSize = -1
     private var rephaseMode = RephaseMode.TARGET
@@ -80,7 +94,12 @@ internal class PhaseSaving(private val numBoolVars: Int, numIntVars: Int, privat
 
     fun onSolution(sample: Sample) {
         if (!params.solutionPhasing) return
-        val bools = solutionBools ?: BooleanArray(numBoolVars).also { solutionBools = it }
+        val existing = solutionBools
+        val bools = if (existing != null && existing.size >= numBoolVars) {
+            existing
+        } else {
+            BooleanArray(numBoolVars).also { solutionBools = it }
+        }
         sample.copyBoolsInto(bools, minOf(bools.size, sample.numBoolVars))
         solutionInts?.let { sample.copyIntsInto(it, minOf(it.size, sample.numIntVars)) }
         hasSolution = true
@@ -89,13 +108,13 @@ internal class PhaseSaving(private val numBoolVars: Int, numIntVars: Int, privat
     fun capture(varRef: VarRef, session: PropagationSession) = capture(
         when (varRef) {
             is VarRef.Bool -> varRef.varId
-            is VarRef.IntVar -> session.problem.numBoolVars + varRef.varId
+            is VarRef.IntVar -> session.numBoolVars + varRef.varId
         },
         session,
     )
 
     fun capture(variable: Int, session: PropagationSession) {
-        if (variable < session.problem.numBoolVars) {
+        if (variable < session.numBoolVars) {
             val dense = denseBoolPhase
             if (dense != null) {
                 if (session.boolAssignedAt(variable)) dense[variable] = encodePhase(session.boolValueAt(variable))
@@ -105,7 +124,7 @@ internal class PhaseSaving(private val numBoolVars: Int, numIntVars: Int, privat
             boolPhase[variable] = encodePhase(session.boolValueAt(variable))
         } else {
             if (intPhase == null || intPhaseSet == null) return
-            val id = variable - session.problem.numBoolVars
+            val id = variable - session.numBoolVars
             val domain = session.intDomain(id)
             if (!domain.isFixed) return
             intPhase[id] = domain.min

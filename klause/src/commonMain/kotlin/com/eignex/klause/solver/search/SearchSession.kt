@@ -61,11 +61,20 @@ class SearchSession(
     private val learning = SearchLearning(
         learnedDb,
         meterSource = { this.executionControls.cancellation.accounting },
+        preserveReason = { reasonFor(it) },
     )
+
+    // Only the store guarantees the clause is attached and unit on the implied watch.
+    private val learnedHost = object : ClauseWatchHost by this {
+        override fun implied(clause: Int, literal: Int): ComponentResult =
+            applyImplication(clause, literal, fromWatch = true)
+    }
     private var selfPublicationsPending = false
     private var inLeafCheck = false
     private var leafStateChanged = false
     private var activeComponent: SearchComponent? = null
+    private var solePublisher: SearchComponent? = null
+    private var peerPublished = false
     private var conflictResolver: SearchConflictResolver? = null
     private var conflictOwner: SearchComponent? = null
     private var lastQueryRootConflict: SearchExplanation? = null
@@ -115,9 +124,10 @@ class SearchSession(
         if (clause === TAUTOLOGY_CLAUSE) return ComponentResult.Consistent
         if (clause.isEmpty()) return ComponentResult.Conflict(SearchExplanation(IntArray(0)))
         val previous = activeComponent
+        notePublication(previous)
         activeComponent = null
         val result = try {
-            learning.addLemma(clause, this)
+            learning.addLemma(clause, learnedHost)
         } finally {
             activeComponent = previous
         }
@@ -179,7 +189,7 @@ class SearchSession(
         return if (positive != null && negative != null) {
             listOf(SearchDecision.Theory(positive), SearchDecision.Theory(negative))
         } else {
-            listOf(SearchDecision.Bool(literal), SearchDecision.Bool(literal xor 1))
+            BooleanAlternatives(literal)
         }
     }
 
@@ -190,6 +200,8 @@ class SearchSession(
     }
 
     private fun acceptsLiteral(literal: Int): Boolean = atoms?.accepts(literal) ?: true
+
+    internal val hasDynamicBooleanNamespace: Boolean get() = atoms == null
 
     internal fun acceptsBooleanLiteral(literal: Int): Boolean = acceptsLiteral(literal)
 
@@ -205,12 +217,34 @@ class SearchSession(
     override fun intUpperBoundPremise(variable: Int): SearchAtomPremise = trail.upperPremise(variable)
 
     /** Clause-form reason for the current assignment of [variable], or null when it is a decision. */
-    fun reasonFor(variable: Int): SearchExplanation? = trail.reasonFor(variable)
+    fun reasonFor(variable: Int): SearchExplanation? {
+        trail.reasonFor(variable)?.let { return it }
+        val reason = namedExplanation(learning.copyReason(variable)) ?: return null
+        trail.retainReason(variable, reason)
+        return reason
+    }
+
+    internal fun hasPeerPublications(owner: SearchComponent): Boolean =
+        peerPublished || (solePublisher != null && solePublisher !== owner)
+
+    private fun notePublication(publisher: SearchComponent?) {
+        if (peerPublished) return
+        if (publisher == null) {
+            peerPublished = true
+            return
+        }
+        val existing = solePublisher
+        if (existing == null) {
+            solePublisher = publisher
+        } else if (existing !== publisher) {
+            peerPublished = true
+        }
+    }
 
     internal fun supportsNativeBooleanAnalysis(variable: Int, owner: SearchComponent, booleanCount: Int): Boolean {
         val publisher = trail.publisherOf(variable)
         if (publisher != null && publisher !== owner) return false
-        return trail.reasonFor(variable)?.literals?.all { (it ushr 1) < booleanCount } != false
+        return reasonFor(variable)?.literals?.all { (it ushr 1) < booleanCount } != false
     }
 
     override fun imply(literal: Int, explanation: SearchExplanation): ComponentResult =
@@ -246,6 +280,7 @@ class SearchSession(
                     )
                 }
             } else {
+                notePublication(activeComponent)
                 trail.pendingAssertions.addLast(PendingSearchAssertion(decision, activeComponent))
                 ComponentResult.Consistent
             }
@@ -287,6 +322,7 @@ class SearchSession(
 
             UNASSIGNED -> {
                 if (inLeafCheck) leafStateChanged = true
+                notePublication(activeComponent)
                 assignBool(variable, value, if (publishedTheory) activeComponent else null)
                 if (reason != null) {
                     trail.retainReason(variable, reason)
@@ -375,6 +411,7 @@ class SearchSession(
         try {
             exchange.onExchangeAtRoot { raw ->
                 val normalized = normalizePeerClause(raw) ?: return@onExchangeAtRoot
+                peerPublished = true
                 learning.learn(normalized, this)
             }
         } finally {
@@ -512,23 +549,8 @@ class SearchSession(
 
             is SearchDecision.Theory -> Unit
         }
-        if (singleComponent != null) {
-            val component = singleComponent
-            if (component !== source) {
-                activeComponent = component
-                val result = component.assert(decision, this)
-                activeComponent = null
-                if (result !is ComponentResult.Consistent) return recordConflict(component, result)
-            }
-        } else {
-            for (component in components) {
-                if (component === source) continue
-                activeComponent = component
-                val result = component.assert(decision, this)
-                activeComponent = null
-                if (result !is ComponentResult.Consistent) return recordConflict(component, result)
-            }
-        }
+        val result = runComponents(skip = source) { it.assert(decision, this) }
+        if (result !is ComponentResult.Consistent) return result
         return propagate()
     }
 
@@ -709,7 +731,7 @@ class SearchSession(
 
     // A component-supplied reason is retained so a second resolution through the literal does not rebuild it.
     private fun reasonOf(variable: Int, implied: Int): SearchExplanation? {
-        trail.reasonFor(variable)?.let {
+        reasonFor(variable)?.let {
             learning.onReasonUsed(variable, this)
             return it
         }
@@ -1170,7 +1192,10 @@ class SearchSession(
         candidateHints = policy.candidateHints,
         branchSelection = policy.branchSelection,
         minimumDecisionLevel = minimumDecisionLevel,
-    ).also { it.pauseBeforeDecision = policy.pauseBeforeDecision }
+    ).also {
+        it.pauseBeforeDecision = policy.pauseBeforeDecision
+        it.restartBeforeBranch = policy.restartBeforeBranch
+    }
 
     internal fun blockModelAtRoot(model: AssembledSearchModel): ComponentResult {
         popTo(0)
@@ -1281,27 +1306,27 @@ class SearchSession(
         return value == (literal and 1 == 0)
     }
 
-    private fun runComponents(
+    private inline fun forEachComponent(action: (SearchComponent) -> Unit) {
+        when {
+            singleComponent != null -> action(singleComponent)
+            components is RandomAccess -> for (index in components.indices) action(components[index])
+            else -> components.forEach(action)
+        }
+    }
+
+    private inline fun runComponents(
         stopOnPublication: Boolean = false,
+        skip: SearchComponent? = null,
         call: (SearchComponent) -> ComponentResult,
     ): ComponentResult {
-        singleComponent?.let { component ->
-            activeComponent = component
-            val result = call(component)
-            activeComponent = null
-            return if (result is ComponentResult.Consistent) {
-                ComponentResult.Consistent
-            } else {
-                recordConflict(component, result)
-            }
-        }
-        for (component in components) {
+        forEachComponent { component ->
+            if (component === skip) return@forEachComponent
             activeComponent = component
             val result = call(component)
             activeComponent = null
             if (result !is ComponentResult.Consistent) return recordConflict(component, result)
             if (stopOnPublication && (trail.pendingAssertions.isNotEmpty() || selfPublicationsPending)) {
-                break
+                return ComponentResult.Consistent
             }
         }
         return ComponentResult.Consistent
@@ -1322,7 +1347,7 @@ class SearchSession(
 
     private fun propagateLearnedClauses(): ComponentResult {
         conflictOwner = null
-        return learning.propagate(this, trail)
+        return learning.propagate(learnedHost, trail)
     }
 
     override fun truth(literal: Int): Boolean? {
@@ -1332,9 +1357,19 @@ class SearchSession(
 
     override fun levelOf(literal: Int): Int = trail.levelOf(literal)
 
-    override fun implied(clause: Int, literal: Int): ComponentResult {
-        val result = imply(literal, learning.explanationOf(clause))
-        if (result !is ComponentResult.Indeterminate) learning.implied(clause, literal)
+    override fun implied(clause: Int, literal: Int): ComponentResult =
+        applyImplication(clause, literal, fromWatch = false)
+
+    private fun applyImplication(clause: Int, literal: Int, fromWatch: Boolean): ComponentResult {
+        val unassigned = trail.rawBoolValue(literal ushr 1) == UNASSIGNED
+        val result = if (fromWatch && activeComponent == null && unassigned) {
+            // Charge at propagation so the work budget is independent of when a reason is read.
+            learning.chargeExplanation(clause)
+            assignImplied(literal, null)
+        } else {
+            imply(literal, learning.explanationOf(clause))
+        }
+        if (unassigned && result is ComponentResult.Consistent) learning.implied(clause, literal)
         return result
     }
 
@@ -1350,7 +1385,10 @@ class SearchSession(
     private fun publishIntFact(
         decision: SearchDecision,
         premise: SearchAtomPremise = SearchAtomPremise.Unavailable,
-    ): ComponentResult = trail.publishIntFact(decision, premise, this, activeComponent)
+    ): ComponentResult {
+        notePublication(activeComponent)
+        return trail.publishIntFact(decision, premise, this, activeComponent)
+    }
 
     private fun updateIntFact(
         decision: SearchDecision,

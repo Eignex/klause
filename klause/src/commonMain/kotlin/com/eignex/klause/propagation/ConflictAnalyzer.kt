@@ -227,7 +227,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             state.noteLearnedUse(handle)
             recomputeLearnedLbd(handle, seedSlice.data, seedSlice.start, seedSlice.end)
         }
-        universe = state.problem.numBoolVars + state.atoms.intVar.size
+        universe = state.numBoolVars + state.atoms.intVar.size
         if (pbResolvent != null && state.hasPbRowSource) {
             return@boundedAnalysis analyzeFromSeed(native.clauseLitsCopy(handle), level)
         }
@@ -337,7 +337,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             state.arithmeticLearningTrace?.record("analysis.decline.root")
             return AnalysisResult.NotApplicable
         }
-        universe = state.problem.numBoolVars + state.atoms.intVar.size
+        universe = state.numBoolVars + state.atoms.intVar.size
         // Resolving clauses by cutting planes rebuilds the 1UIP clause the clause resolvent derives, at a higher cost
         // and without its minimization, so the PB resolvent runs only while the session holds a row it loads with
         // coefficients.
@@ -459,7 +459,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     }
 
     private fun isPbRowPivot(v: Int): Boolean {
-        if (v !in 0 until state.problem.numBoolVars) return false
+        if (v !in 0 until state.numBoolVars) return false
         val fid = booleanReasons.factorAt(v)
         if (NativePbRows.isNativePbFactor(fid)) return true
         if (state.nativeEngine != null) {
@@ -470,7 +470,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
 
     private fun isLoadableGeneralPbFactor(fid: Int): Boolean {
         if (fid < 0 || fid >= state.totalFactorCount || state.nativeBaseClauseAt(fid)) return false
-        val numBools = state.problem.numBoolVars
+        val numBools = state.numBoolVars
         return when (val f = state.factorAt(fid)) {
             is ReifiedPseudoBooleanPropagator -> f.literals.all { Lit.variable(it) < numBools }
             is ExactPseudoBooleanPropagator -> f.literals.all { Lit.variable(it) < numBools }
@@ -486,7 +486,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
 
     // Checks whether [v] has an antecedent without expanding a lazy reason, while honoring binding cutoff declines.
     private fun hasAntecedent(v: Int): Boolean {
-        val numBoolVars = state.problem.numBoolVars
+        val numBoolVars = state.numBoolVars
         if (v < numBoolVars) {
             if (v < 0) return false
             val raw = booleanReasons.antecedentsAt(v)
@@ -748,7 +748,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
 
     // The next frontier literal at `currentLevel` to resolve out, `NO_PIVOT` once none is left, or `PIVOT_DECLINED`.
     private fun nextPivot(resolvent: ConflictResolvent, currentLevel: Int, buildReasons: Boolean): Int {
-        val numBoolVars = state.problem.numBoolVars
+        val numBoolVars = state.numBoolVars
         val scanFrom = if (rescanFromTop) state.boolPinOrder.size - 1 else pinCursor
         val pivotPos = trailPivotPosition(resolvent, scanFrom, currentLevel, numBoolVars)
         val pivot = if (pivotPos >= 0) state.boolPinOrder[pivotPos] else -1
@@ -836,7 +836,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     // Out-of-range atom ids are reachable only through the minimizer's redundancy DFS; treating them as leaves
     // keeps the literal, which is sound, rather than indexing past the atom table.
     override fun antecedentsOf(v: Int): IntArray? {
-        val numBoolVars = state.problem.numBoolVars
+        val numBoolVars = state.numBoolVars
         return if (v < numBoolVars) {
             if (v < 0) null else state.boolAntecedentsOf(v)
         } else {
@@ -846,7 +846,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     }
 
     override fun reasonSliceOf(v: Int, out: ReasonSlice): Boolean {
-        val numBoolVars = state.problem.numBoolVars
+        val numBoolVars = state.numBoolVars
         if (v < numBoolVars) {
             if (v < 0) return false
             val raw = booleanReasons.antecedentsAt(v)
@@ -887,7 +887,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         get() = if (state.problem.numIntVars == 0) booleanReasons.denseBinaryAntecedents else null
 
     override fun levelOf(v: Int): Int {
-        val numBoolVars = state.problem.numBoolVars
+        val numBoolVars = state.numBoolVars
         return if (v < numBoolVars) {
             booleanReasons.levelAt(v)
         } else {
@@ -896,7 +896,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     }
 
     private fun noteResolvedClauseUse(pivot: Int, slice: ReasonSlice) {
-        if (pivot !in 0 until state.problem.numBoolVars) return
+        if (pivot !in 0 until state.numBoolVars) return
         val fid = booleanReasons.factorAt(pivot)
         if (fid < state.problem.numFactors) return
         state.noteLearnedUse(fid)
