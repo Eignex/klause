@@ -129,7 +129,7 @@ class SmtLibSession private constructor(
 
     /** Execute one command, returning whether the session remains open. */
     fun execute(expression: SExpr): Boolean {
-        val commandName = (((expression as? SExpr.SList)?.items?.firstOrNull()) as? SExpr.Atom)?.text
+        val commandName = expression.headText
         if (expired && commandName != "get-model") exited = true
         if (exited) return false
         if (!expired) checkpoint()
@@ -213,20 +213,13 @@ class SmtLibSession private constructor(
                         if (!isDefaultValidator()) validate(commands(remaining), cancellation)
                         val poppedFirst = scopes[remaining]
                         repeat(count) { scopes.removeAt(scopes.lastIndex) }
-                        if (!enabled(":global-declarations")) {
-                            sessionScope.rollback(requireNotNull(poppedFirst.scopeMark))
-                            if (objectiveScopeLevel >= scopes.size) {
-                                objectiveScopeLevel = -1
-                                objectiveSource = null
-                                objectiveTerm = null
-                            }
-                        } else if (objectiveScopeLevel >= scopes.size) {
-                            objectiveScopeLevel = -1
-                            objectiveSource = null
-                            objectiveTerm = null
-                            sessionScope.clearObjectiveSeen()
+                        val globalDeclarations = enabled(":global-declarations")
+                        if (!globalDeclarations) sessionScope.rollback(requireNotNull(poppedFirst.scopeMark))
+                        if (objectiveScopeLevel >= scopes.size) {
+                            clearObjective()
+                            if (globalDeclarations) sessionScope.clearObjectiveSeen()
                         }
-                        incremental?.onPop(count, enabled(":global-declarations"))
+                        incremental?.onPop(count, globalDeclarations)
                         invalidate()
                     }
                     success()
@@ -239,9 +232,7 @@ class SmtLibSession private constructor(
                     } else emptyList()
                     scopes.clear()
                     scopes += Scope(retained.toMutableList())
-                    objectiveScopeLevel = -1
-                    objectiveSource = null
-                    objectiveTerm = null
+                    clearObjective()
                     if (globalDeclarations) sessionScope.clearObjectiveSeen() else sessionScope = newSessionScope()
                     incremental?.onResetAssertions(globalDeclarations)
                     invalidate()
@@ -255,9 +246,7 @@ class SmtLibSession private constructor(
                     information.clear()
                     logic = null
                     started = false
-                    objectiveScopeLevel = -1
-                    objectiveSource = null
-                    objectiveTerm = null
+                    clearObjective()
                     sessionScope = newSessionScope()
                     incremental?.onReset()
                     invalidate()
@@ -613,6 +602,15 @@ class SmtLibSession private constructor(
         return head !in setOf("minimize", "maximize") || containsPartialLog(entry.command.items[1])
     }
 
+    // The logic and every constraining entry, leaving out named assertions outside [core].
+    private fun constraints(entries: List<Entry>, core: Set<Int>?): List<SExpr.SList> = buildList {
+        logic?.let(::add)
+        entries.forEachIndexed { index, entry ->
+            if (core != null && entry.assertionName != null && index !in core) return@forEachIndexed
+            if (constrains(entry)) add(entry.command)
+        }
+    }
+
     private fun computeUnsatCoreIndices(entries: List<Entry>): List<Int> {
         val candidates = entries.indices.filter { entries[it].assertionName != null }
         val activeAssumptions = lastCheckAssumptions?.let { all ->
@@ -622,41 +620,20 @@ class SmtLibSession private constructor(
         return quickXplainUnsatCore(
             candidates = candidates,
             isUnsat = { subset ->
-                val active = subset.toHashSet()
-                val snapshot = buildList {
-                    logic?.let(::add)
-                    entries.forEachIndexed { index, entry ->
-                        if (entry.assertionName != null && index !in active) return@forEachIndexed
-                        if (constrains(entry)) add(entry.command)
-                    }
-                    addAll(activeAssumptions)
-                    add(smtForm("check-sat"))
-                }
-                solve(snapshot).status == "unsat"
+                solve(constraints(entries, subset.toHashSet()) + activeAssumptions + smtForm("check-sat"))
+                    .status == "unsat"
             },
             checkpoint = ::checkpoint,
         )
     }
 
     private fun computeUnsatAssumptionIndices(assumptions: List<Pair<SExpr, SExpr>>): List<Int> {
-        val entries = scopes.flatMap { it.entries }
-        val activeCore = cachedUnsatCoreIndices?.toHashSet()
-        val base = buildList {
-            logic?.let(::add)
-            entries.forEachIndexed { index, entry ->
-                if (activeCore != null && entry.assertionName != null && index !in activeCore) return@forEachIndexed
-                if (constrains(entry)) add(entry.command)
-            }
-        }
+        val base = constraints(scopes.flatMap { it.entries }, cachedUnsatCoreIndices?.toHashSet())
         return quickXplainUnsatCore(
             candidates = assumptions.indices.toList(),
             isUnsat = { subset ->
-                val snapshot = buildList {
-                    addAll(base)
-                    for (index in subset) add(assertion(assumptions[index].second))
-                    add(smtForm("check-sat"))
-                }
-                solve(snapshot).status == "unsat"
+                solve(base + subset.map { assertion(assumptions[it].second) } + smtForm("check-sat"))
+                    .status == "unsat"
             },
             checkpoint = ::checkpoint,
         )
@@ -686,6 +663,11 @@ class SmtLibSession private constructor(
         cachedUnsatCoreIndices = null
         cachedUnsatAssumptionIndices = null
         queryDefinitions.clear()
+    }
+    private fun clearObjective() {
+        objectiveScopeLevel = -1
+        objectiveSource = null
+        objectiveTerm = null
     }
     private fun checkpoint() {
         cancellation.charge(1)
