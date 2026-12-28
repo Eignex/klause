@@ -316,7 +316,7 @@ class PortfolioCompositionTest {
 
         val labels = PortfolioComposition.compose(scenario, facts).map { it.label }
 
-        assertEquals(listOf("core-guided", "satOptimized", "probsat/plain"), labels)
+        assertEquals(listOf("core-guided", "satOptimized", "probsat/plain", "alns/balanced"), labels)
     }
 
     @Test
@@ -445,9 +445,14 @@ class PortfolioCompositionTest {
                 ProblemFacts(profile, binaryIntegers = true, binaryEqualityObjective = true) { true },
             )) {
                 val labels = PortfolioComposition.compose(scenario, facts).map { it.label }
+                val expected = if (facts.integerLinear) {
+                    listOf("lp-default", "satOptimized", "cbls/fixed", "lp-aggressive")
+                } else {
+                    listOf("satOptimized", "lp-default", "cbls/fixed", "lp-aggressive")
+                }
 
                 assertEquals(
-                    listOf("satOptimized", "lp-default", "cbls/fixed", "lp-aggressive"),
+                    expected,
                     labels.take(4),
                     "cores=${scenario.cores} arms=${scenario.arms} integerLinear=${facts.integerLinear}",
                 )

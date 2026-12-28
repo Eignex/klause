@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.LinearForm
@@ -48,6 +49,7 @@ internal class ProblemFacts(
     val continuousObjective: Boolean = false,
     val integerLinear: Boolean = false,
     val mixedIntegerLinear: Boolean = false,
+    val pseudoBooleanLinear: Boolean = false,
     val booleanObjective: Boolean = false,
     val weightedClauses: Boolean = false,
     val binaryEqualityObjective: Boolean = false,
@@ -61,7 +63,7 @@ internal class ProblemFacts(
 
     val isLinearMip: Boolean
         get() = profile.problemClass != ProblemClass.Sat &&
-            (integerLinear || mixedIntegerLinear) &&
+            (integerLinear || mixedIntegerLinear || pseudoBooleanLinear) &&
             offers(ArmNeed.Relaxation(LpEmphasis.DEFAULT))
 
     fun offers(need: ArmNeed): Boolean = when (need) {
@@ -70,7 +72,8 @@ internal class ProblemFacts(
         ArmNeed.Objective -> profile.optimizing
         ArmNeed.LinearObjective -> linearObjective
         ArmNeed.BooleanObjective -> weightedClauses ||
-            (booleanObjective && !(integerLinear && offers(ArmNeed.Relaxation(LpEmphasis.DEFAULT))))
+            (booleanObjective && !((integerLinear || pseudoBooleanLinear) &&
+                offers(ArmNeed.Relaxation(LpEmphasis.DEFAULT))))
         ArmNeed.ExtensionalSupports -> extensionalSupports && !profile.optimizing &&
             profile.problemClass == ProblemClass.FiniteCp
         is ArmNeed.Relaxation -> relaxations.getOrPut(need.emphasis) { relaxation(need.emphasis) }
@@ -163,6 +166,13 @@ internal class ProblemFacts(
                         form.rows.isNotEmpty() && form.rows.all { row ->
                             row.activator == LinearRow.ALWAYS && !row.strict
                         }
+                    },
+                pseudoBooleanLinear = profile.problemClass == ProblemClass.PseudoBoolean &&
+                    problem.factors.any { it is PseudoBoolean && it.weights.any { w -> w > 1L || w < -1L } } &&
+                    problem.factors.all {
+                        it is SymmetryHandling || (it.linearForm as? LinearForm.Conjunction)?.rows?.let { rows ->
+                            rows.isNotEmpty() && rows.all(LinearRow::isLongUnconditional)
+                        } == true
                     },
                 booleanObjective = weightedClauses || objective?.let {
                     CoreGuidedSearch.eligible(problem, it) &&

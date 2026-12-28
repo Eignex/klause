@@ -825,7 +825,13 @@ class Portfolio(
                     staleCredits[arm] = 0.0
                     return
                 }
-                if (work <= 0L || (handle as? ReseedGuard)?.canReseed == false || reseedStaleThreshold <= 0) return
+                // Rebuilding an LP-active handle discards its persistent basis, cut pool, effort ladder, and
+                // node-query funding, forcing duplicate root LP and primal-pump work.
+                if (work <= 0L || (handle as? ReseedGuard)?.canReseed == false ||
+                    handle.stats.lp.solves.sum > 0.0 || reseedStaleThreshold <= 0
+                ) {
+                    return
+                }
                 staleCredits[arm] += if (!claim.whole &&
                     (worker.family == ArmFamily.Backtrack || claim.turnCapped)
                 ) {

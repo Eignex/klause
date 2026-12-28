@@ -47,7 +47,7 @@ internal enum class ArmRole(
             val clausalCop = kind == Kind.COP && facts.profile.problemClass == ProblemClass.Sat
             val linearMip = kind == Kind.COP && relaxation &&
                 facts.profile.problemClass != ProblemClass.Sat &&
-                (facts.integerLinear || facts.mixedIntegerLinear)
+                (facts.integerLinear || facts.mixedIntegerLinear || facts.pseudoBooleanLinear)
             if (kind == Kind.COP) {
                 when {
                     clausalCop -> {

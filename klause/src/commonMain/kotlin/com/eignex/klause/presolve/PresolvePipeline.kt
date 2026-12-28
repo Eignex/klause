@@ -367,11 +367,13 @@ object PresolvePipeline {
             prebaked === sourceProblem &&
             seeded === baked &&
             currentObjective != null &&
+            config.emphasis == PresolveEmphasis.DEFAULT &&
+            config.overrides.isEmpty() &&
+            harvestPlan == null &&
             current.numIntVars == 0 &&
             current.numRealVars == 0 &&
             current.isClausal() &&
-            (current.rootDeductions as? PropagationResult.Implied)?.isEmpty != false &&
-            config.overrides[PresolvePass.LP_HARVEST] != true
+            (current.rootDeductions as? PropagationResult.Implied)?.isEmpty != false
         var round = 0
         while (!infeasible && !skipFiniteClausalOptimization && round++ < tuning.maxPresolveHarvestRounds &&
             !cancellation()

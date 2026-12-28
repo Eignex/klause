@@ -147,12 +147,8 @@ internal class ResumableMinimize(
         }
     }
     private val hasPreparation = preparationBudget != null
-
-    // Rebuilding an LP-bounded handle discards its persistent basis, cut pool, effort ladder, and node-query
-    // funding, forcing duplicate root LP and primal-pump work; internal restarts already diversify its CP search.
     override val canReseed: Boolean
-        get() = !(::lpEngine.isInitialized && lpEngine.totalSolveWork() > 0L) &&
-            !preparationPending && !clausePrimalPaused && !rootPaused && !realLeaf.pending &&
+        get() = !preparationPending && !clausePrimalPaused && !rootPaused && !realLeaf.pending &&
             (!::run.isInitialized || !(run.learnedPropagationPending || traversal.restartImports.pending))
     override val canContinuePreparation: Boolean get() = clausePrimalPaused
     private var initialCandidate = initialCandidate

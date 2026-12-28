@@ -14,6 +14,7 @@ import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.ArmFault
 import com.eignex.klause.portfolio.BacktrackArm
+import com.eignex.klause.portfolio.CompanionRole
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LINEAR_MIP_LP_SHARE
@@ -194,6 +195,7 @@ internal fun FinitePipeline.portfolioExecutor(
                     arms,
                     problem.continuousMajority,
                     problem.binaryIntegers,
+                    hasNumericalCompanion = workers.any { it.companionRole == CompanionRole.NumericalTraversal },
                 )
             }
         }
@@ -299,6 +301,7 @@ internal fun maxSatCoreShares(
     return DoubleArray(workers.size).also { it[core] = MAXSAT_CORE_SHARE }
 }
 
+@Suppress("LongParameterList")
 internal fun linearMipLpShares(
     scenario: PortfolioScenario,
     profile: ProblemProfile,
@@ -306,13 +309,14 @@ internal fun linearMipLpShares(
     arms: List<BacktrackArm?>,
     continuousMajority: Boolean = false,
     binaryIntegers: Boolean = false,
+    hasNumericalCompanion: Boolean = false,
 ): DoubleArray {
-    if (scenario.kind != Kind.COP || scenario.engine != EngineMix.MIXED ||
+    if (hasNumericalCompanion || scenario.kind != Kind.COP || scenario.engine != EngineMix.MIXED ||
         profile.problemClass == ProblemClass.Sat || scenario.btPool != null || scenario.lsPool != null
     ) {
         return DoubleArray(0)
     }
-    if (!facts.integerLinear && !facts.mixedIntegerLinear) return DoubleArray(0)
+    if (!facts.integerLinear && !facts.mixedIntegerLinear && !facts.pseudoBooleanLinear) return DoubleArray(0)
     if (facts.mixedIntegerLinear && continuousMajority && !binaryIntegers) return DoubleArray(0)
     if (!LpConfig.AUTO.cappedUnder(scenario.lpCeiling).resolved(LpTechnique.BOUNDING)) return DoubleArray(0)
     val lp = arms.indexOf(BacktrackArm.LpDefault)

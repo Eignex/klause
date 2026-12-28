@@ -33,8 +33,8 @@ workers, so a pause leaves the unfinished branch available for the next turn.
 More variety is not free. On a single core each extra worker takes time from the others,
 and a worker that suits no part of the problem only delays the first solution. The default
 team for one core has six members, five for a linear mixed-integer or pseudo-Boolean
-optimization problem, four for a pseudo-Boolean satisfaction problem, three for a clausal
-optimization problem, two for a pure satisfiability problem, and one for a pure continuous
+optimization problem, four for a pseudo-Boolean satisfaction or clausal optimization
+problem, two for a pure satisfiability problem, and one for a pure continuous
 problem. What matters most is that they cover different jobs.
 
 | Role | What it contributes |
@@ -57,10 +57,10 @@ and any remaining places go to the highest ranked workers left.
 
 The order counts too. For a satisfaction problem, local search goes first because its
 first solution ends the run. For clausal optimization, the core worker goes first and retains
-a minimum share of the single-core schedule alongside conflict-driven search and Boolean local
-search. For linear mixed-integer optimization, the LP-bounded complete worker goes first
-without selector-diversity or duplicate non-LP clause-learning peers and retains half the
-schedule both before and after an incumbent arrives. For other optimization models,
+half of the single-core schedule alongside conflict-driven search, Boolean local search, and
+neighborhood improvement. For linear mixed-integer optimization, the LP-bounded complete worker
+goes first without selector-diversity or duplicate non-LP clause-learning peers and retains
+half the schedule both before and after an incumbent arrives. For other optimization models,
 conflict-driven and LP-bounded complete workers go before local search so easy optima settle
 without waiting on heuristic walks and the relaxation can publish a root point and dual bound
 early; neighborhood search joins once an incumbent exists. On a single core, workers are built
@@ -69,6 +69,11 @@ schedule begins.
 
 Callers can replace the team with a named preset or a single strategy, and an explicit
 choice is respected as given.
+
+In exact nonlinear integer satisfaction, one complete worker can use several cores even
+when it runs alone. In a mixed team it draws helpers from the same pool as local and
+neighborhood search. All branches spend the complete worker’s allowance. A helper that
+finishes a branch can take another without starting a second copy of the root.
 
 ## Dividing the effort
 

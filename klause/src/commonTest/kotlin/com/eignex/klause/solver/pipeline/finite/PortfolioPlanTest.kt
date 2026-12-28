@@ -136,7 +136,7 @@ class PortfolioPlanTest {
         try {
             val shares = maxSatCoreShares(optimization.copy(arms = CLAUSAL_COP_DEFAULT_ARMS), clausalCop, workers)
 
-            assertEquals(listOf(MAXSAT_CORE_SHARE, 0.0, 0.0), shares.toList())
+            assertEquals(listOf(MAXSAT_CORE_SHARE, 0.0, 0.0, 0.0), shares.toList())
         } finally {
             workers.forEach { it.close() }
         }
@@ -147,6 +147,10 @@ class PortfolioPlanTest {
         val intMipProfile = ProblemProfile(ProblemClass.FiniteCp, optimizing = true, wide = false, scheduling = false)
         val intMipFacts = ProblemFacts(intMipProfile, integerLinear = true) { true }
         val mixedFacts = ProblemFacts(mixedInteger, mixedIntegerLinear = true) { true }
+        val pbFacts = ProblemFacts(
+            ProblemProfile(ProblemClass.PseudoBoolean, optimizing = true, wide = false, scheduling = false),
+            pseudoBooleanLinear = true,
+        ) { true }
         val nonLinearFacts = ProblemFacts(intMipProfile) { true }
 
         assertEquals(
@@ -156,6 +160,15 @@ class PortfolioPlanTest {
         assertEquals(
             listOf(0.0, LINEAR_MIP_LP_SHARE, 0.0),
             linearMipLpShares(optimization, mixedInteger, mixedFacts, lpIdentities).toList(),
+        )
+        assertEquals(
+            listOf(0.0, LINEAR_MIP_LP_SHARE, 0.0),
+            linearMipLpShares(optimization, pbFacts.profile, pbFacts, lpIdentities).toList(),
+        )
+        assertTrue(
+            linearMipLpShares(
+                optimization, mixedInteger, mixedFacts, lpIdentities, hasNumericalCompanion = true,
+            ).isEmpty(),
         )
         assertTrue(linearMipLpShares(optimization, intMipProfile, nonLinearFacts, lpIdentities).isEmpty())
     }
