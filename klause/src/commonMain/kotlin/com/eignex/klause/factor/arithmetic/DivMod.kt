@@ -8,6 +8,7 @@ import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.hashRemappedKey
+import com.eignex.klause.ir.intDigitCodes
 import com.eignex.klause.ir.materializeKey
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -160,7 +161,7 @@ class DivMod private constructor(
             is DivModStorage.WideAffine -> {
                 sink.bool(true)
                 sink.enum(convention)
-                sink.constInts(storage.divisor.toString().map { it.code }.toIntArray())
+                sink.constInts(intDigitCodes(storage.divisor))
                 storage.dividend.buildKey(sink)
                 storage.quotient.buildKey(sink)
                 storage.remainder.buildKey(sink)
@@ -173,7 +174,7 @@ class DivMod private constructor(
                 if (storage.divisor != null) {
                     sink.intVar(storage.divisor)
                 } else {
-                    sink.constInts(checkNotNull(storage.constantDivisor).toString().map { it.code }.toIntArray())
+                    sink.constInts(intDigitCodes(checkNotNull(storage.constantDivisor)))
                 }
                 sink.intVar(storage.quotient)
                 sink.intVar(storage.remainder)

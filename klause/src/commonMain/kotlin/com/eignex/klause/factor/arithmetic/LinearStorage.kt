@@ -22,7 +22,9 @@ import com.eignex.klause.ir.WideConsts
 import com.eignex.klause.ir.coalesceMappedLongPairs
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.ir.constsOf
+import com.eignex.klause.ir.digitCodes
 import com.eignex.klause.ir.forEachEqualTermGroup
+import com.eignex.klause.ir.intDigitCodes
 import com.eignex.klause.ir.isRange
 import com.eignex.klause.ir.mapBounds
 import com.eignex.klause.ir.singleBound
@@ -239,6 +241,26 @@ internal class NormalizedExactRow(
     val denominatorScale: BigInt = BIG_ONE,
 )
 
+// A comparison under its activator. An equivalence on a negated literal is the complementary comparison on the
+// positive one, so every equivalence is stated on a positive literal.
+private class ActivatedRelation(stated: LinearOp, reification: Linear.Reification, statedActivator: Int) {
+    init {
+        validateActivation(reification, statedActivator)
+    }
+
+    val complemented: Boolean = reification == Linear.Reification.EQUIVALENT && !Lit.isPositive(statedActivator)
+    val activatorLit: Int = if (complemented) Lit.make(Lit.variable(statedActivator), true) else statedActivator
+    val op: LinearOp = if (complemented) stated.complemented() else stated
+
+    // The step of an integer bound that closes the strict complement of the stated comparison.
+    val boundShift: Long = when {
+        !complemented -> 0L
+        stated == LinearOp.LE -> 1L
+        stated == LinearOp.GE -> -1L
+        else -> 0L
+    }
+}
+
 internal fun buildExactLinear(
     refs: IntArray,
     coefficients: List<BigFraction>,
@@ -249,18 +271,16 @@ internal fun buildExactLinear(
     activatorLit: Int,
 ): NormalizedExactRow {
     require(!strict || op == LinearOp.LE || op == LinearOp.GE) { "strict row must be an inequality" }
-    validateActivation(reification, activatorLit)
-    val flipEquivalent = reification == Linear.Reification.EQUIVALENT && !Lit.isPositive(activatorLit)
-    val effActivator = if (flipEquivalent) Lit.make(Lit.variable(activatorLit), true) else activatorLit
-    val effOp = if (flipEquivalent) op.complemented() else op
-    val effStrict = if (flipEquivalent && (op == LinearOp.LE || op == LinearOp.GE)) !strict else strict
+    val activated = ActivatedRelation(op, reification, activatorLit)
+    val effOp = activated.op
+    val effStrict = if (activated.complemented && (op == LinearOp.LE || op == LinearOp.GE)) !strict else strict
     return buildExactIntervalRow(
         refs, coefficients,
         lower = rhs.takeIf { effOp != LinearOp.LE },
         upper = rhs.takeIf { effOp == LinearOp.LE || effOp == LinearOp.EQ },
         lowerStrict = effStrict && effOp == LinearOp.GE,
         upperStrict = effStrict && effOp == LinearOp.LE,
-        sourceDivisors = null, reification = reification, activatorLit = effActivator,
+        sourceDivisors = null, reification = reification, activatorLit = activated.activatorLit,
         excluded = effOp == LinearOp.NE,
     )
 }
@@ -404,32 +424,19 @@ private fun buildIntegralLongRow(
     reification: Linear.Reification,
     activatorLit: Int,
 ): NormalizedExactRow {
-    validateActivation(reification, activatorLit)
-    val flipEquivalent = reification == Linear.Reification.EQUIVALENT && !Lit.isPositive(activatorLit)
-    val effActivator = if (flipEquivalent) Lit.make(Lit.variable(activatorLit), true) else activatorLit
-    val effOp = if (flipEquivalent) op.complemented() else op
-
-    val shiftedBound = if (flipEquivalent) addExactOrNull(bound, complementShift(op)) else bound
-    val negate = effOp == LinearOp.GE
+    val activated = ActivatedRelation(op, reification, activatorLit)
+    val shiftedBound = addExactOrNull(bound, activated.boundShift)
+    val negate = activated.op == LinearOp.GE
     if (shiftedBound == null ||
         (negate && (shiftedBound == Long.MIN_VALUE || coeffs.any { it == Long.MIN_VALUE }))
     ) {
         val wide = Array(coeffs.size) { bigIntOf(coeffs[it]) }
         return buildIntegralWideRow(vars, wide, op, bigIntOf(bound), reification, activatorLit)
     }
-    val finalOp = if (negate) LinearOp.LE else effOp
-    val longCoeffs = constsOf(coeffs)
-    val finalCoeffs = if (negate) longCoeffs.negated() else longCoeffs
-    val finalBound = if (negate) -shiftedBound else shiftedBound
-    val storage = LinearStorage.Int64(finalCoeffs, LinearRowSet.comparison(finalOp, finalBound, strict = false))
-    return NormalizedExactRow(emptyIntArray(), vars, emptyIntArray(), storage, reification, effActivator)
-}
-
-// The step of an integer bound that closes the strict complement of a comparison.
-private fun complementShift(op: LinearOp): Long = when (op) {
-    LinearOp.LE -> 1L
-    LinearOp.GE -> -1L
-    LinearOp.EQ, LinearOp.NE -> 0L
+    val consts = constsOf(coeffs)
+    val rows = integralRowSet(activated.op, if (negate) -shiftedBound else shiftedBound)
+    val storage = LinearStorage.Int64(if (negate) consts.negated() else consts, rows)
+    return NormalizedExactRow(emptyIntArray(), vars, emptyIntArray(), storage, reification, activated.activatorLit)
 }
 
 internal fun buildIntegralWideRow(
@@ -440,19 +447,18 @@ internal fun buildIntegralWideRow(
     reification: Linear.Reification,
     activatorLit: Int,
 ): NormalizedExactRow {
-    validateActivation(reification, activatorLit)
-    val flipEquivalent = reification == Linear.Reification.EQUIVALENT && !Lit.isPositive(activatorLit)
-    val effActivator = if (flipEquivalent) Lit.make(Lit.variable(activatorLit), true) else activatorLit
-    val effOp = if (flipEquivalent) op.complemented() else op
-    val shiftedBound = if (flipEquivalent) bound + bigIntOf(complementShift(op)) else bound
-    val negate = effOp == LinearOp.GE
-    val finalOp = if (negate) LinearOp.LE else effOp
-    val wide = WideConsts(coeffs)
-    val finalCoeffs = if (negate) wide.negated() else wide
-    val finalBound = if (negate) -shiftedBound else shiftedBound
-    val storage = LinearStorage.Wide(finalCoeffs, LinearRowSet.comparison(finalOp, finalBound, strict = false))
-    return NormalizedExactRow(emptyIntArray(), vars, emptyIntArray(), storage, reification, effActivator)
+    val activated = ActivatedRelation(op, reification, activatorLit)
+    val shiftedBound = bound + bigIntOf(activated.boundShift)
+    val negate = activated.op == LinearOp.GE
+    val consts = WideConsts(coeffs)
+    val rows = integralRowSet(activated.op, if (negate) -shiftedBound else shiftedBound)
+    val storage = LinearStorage.Wide(if (negate) consts.negated() else consts, rows)
+    return NormalizedExactRow(emptyIntArray(), vars, emptyIntArray(), storage, reification, activated.activatorLit)
 }
+
+// The rows an integral comparison admits once a `>=` is stated as `<=` over negated terms.
+private fun <T : Any> integralRowSet(op: LinearOp, bound: T): LinearRowSet<T> =
+    LinearRowSet.comparison(if (op == LinearOp.GE) LinearOp.LE else op, bound, strict = false)
 
 internal fun buildFloat64Row(
     boolTerms: RealTerms,
@@ -669,7 +675,7 @@ internal fun emitLinearKey(
             emitBoundsKey(
                 sink, storage, storage.accepted,
                 emitSingle = { sink.constLongs(storage.primaryConstants.keyDigits[0]) },
-                emitEnd = { sink.constInts(exactLinearKeyDigits(it)) },
+                emitEnd = { sink.constInts(intDigitCodes(it)) },
             )
             emitMultiNamespaceWideTerms(sink, boolLits, vars, realVars, storage, mapping)
         }
@@ -714,8 +720,8 @@ private inline fun <T : Any> emitBoundsKey(
     interval.upper?.let { emitEnd(it) }
     sink.bool(interval.upperStrict)
     if (storage is LinearStorage.Float64) return
-    sink.constInts(exactLinearKeyDigits(storage.lowerDivisor))
-    sink.constInts(exactLinearKeyDigits(storage.upperDivisor))
+    sink.constInts(intDigitCodes(storage.lowerDivisor))
+    sink.constInts(intDigitCodes(storage.upperDivisor))
 }
 
 private fun emitMultiNamespaceLongTerms(
@@ -729,17 +735,9 @@ private fun emitMultiNamespaceLongTerms(
     val intBase = boolLits.size
     val realBase = intBase + vars.size
     if (mapping == null) {
-        sink.int(boolLits.size)
-        for (i in boolLits.indices) {
-            sink.boolLit(boolLits[i])
-            sink.long(coefficients.at(i))
-        }
+        sink.columnPairs(boolLits, { sink.boolLit(it) }) { sink.long(coefficients.at(it)) }
         sink.pairsByVarKeyCoalescing(vars) { coefficients.at(intBase + it) }
-        sink.int(realVars.size)
-        for (i in realVars.indices) {
-            sink.realVar(realVars[i])
-            sink.long(coefficients.at(realBase + i))
-        }
+        sink.columnPairs(realVars, { sink.realVar(it) }) { sink.long(coefficients.at(realBase + it)) }
         return
     }
     val mappedBools = coalesceMappedLongPairs(boolLits, mapping::lit) { coefficients.at(it) }
@@ -765,25 +763,21 @@ private fun emitMultiNamespaceWideTerms(
     val intBase = boolLits.size
     val realBase = intBase + vars.size
     if (mapping == null) {
-        sink.int(boolLits.size)
-        for (i in boolLits.indices) {
-            sink.boolLit(boolLits[i])
-            sink.constLongs(digits[i + 1])
-        }
-        sink.int(vars.size)
-        for (i in vars.indices) {
-            sink.intVar(vars[i])
-            sink.constLongs(digits[intBase + i + 1])
-        }
-        sink.int(realVars.size)
-        for (i in realVars.indices) {
-            sink.realVar(realVars[i])
-            sink.constLongs(digits[realBase + i + 1])
-        }
+        sink.columnPairs(boolLits, { sink.boolLit(it) }) { sink.constLongs(digits[it + 1]) }
+        sink.columnPairs(vars, { sink.intVar(it) }) { sink.constLongs(digits[intBase + it + 1]) }
+        sink.columnPairs(realVars, { sink.realVar(it) }) { sink.constLongs(digits[realBase + it + 1]) }
     } else {
         emitMappedWidePairs(sink, boolLits, mapping::lit, digits, 0) { storage.exactCoeff(it) }
         emitMappedWidePairs(sink, vars, mapping::int, digits, intBase) { storage.exactCoeff(intBase + it) }
         emitMappedWidePairs(sink, realVars, mapping::real, digits, realBase) { storage.exactCoeff(realBase + it) }
+    }
+}
+
+private inline fun KeySink.columnPairs(columns: IntArray, emitColumn: (Int) -> Unit, emitWeight: (Int) -> Unit) {
+    int(columns.size)
+    for (i in columns.indices) {
+        emitColumn(columns[i])
+        emitWeight(i)
     }
 }
 
@@ -814,9 +808,8 @@ private fun emitMappedWidePairs(
             var sum = coeffOf(first)
             for (k in i + 1 until j) sum += coeffOf((packed[k] and 0xFFFF_FFFFL).toInt())
             if (sum != BIG_ZERO) {
-                val text = sum.toString()
                 keptImg[distinct] = img
-                keptDigits[distinct++] = LongArray(text.length) { text[it].code.toLong() }
+                keptDigits[distinct++] = digitCodes(sum)
             }
         }
         i = j
@@ -841,6 +834,11 @@ internal fun remapLinear(
         require(mapping.bool(Lit.variable(activatorLit)) >= 0) { "removed linear row activator" }
         mapping.lit(activatorLit)
     }
+    if (storage !is LinearStorage.Float64 &&
+        (boolLits.isNotEmpty() || realVars.isNotEmpty() || storage.isRange || storage.hasDistinctDivisors)
+    ) {
+        return remapExactStorage(boolLits, vars, realVars, storage, reification, mappedActivator, mapping)
+    }
     return when (storage) {
         is LinearStorage.Float64 -> {
             val (boolCoeffs, intCoeffs) = splitRealConsts(storage.discreteCoefficients, boolLits.size)
@@ -858,64 +856,42 @@ internal fun remapLinear(
             )
         }
 
-        is LinearStorage.Int64 -> {
-            if (boolLits.isEmpty() && realVars.isEmpty() && !storage.isRange && !storage.hasDistinctDivisors) {
-                Linear.fromNormalized(
-                    coalescedIntegralRow(
-                        mapping.ints(vars), storage.coefficients.toLongArray(), storage.accepted.singleRelation,
-                        storage.accepted.singleBound, reification, mappedActivator, remapping = true,
-                    ),
-                )
-            } else {
-                remapExactStorage(boolLits, vars, realVars, storage, reification, mappedActivator, mapping)
-            }
-        }
+        is LinearStorage.Int64 -> Linear.fromNormalized(
+            coalescedIntegralRow(
+                mapping.ints(vars), storage.coefficients.toLongArray(), storage.accepted.singleRelation,
+                storage.accepted.singleBound, reification, mappedActivator, remapping = true,
+            ),
+        )
 
         is LinearStorage.Wide -> {
-            if (boolLits.isEmpty() && realVars.isEmpty() && !storage.isRange && !storage.hasDistinctDivisors) {
-                val wideTerms = coalesceWideTerms(
-                    mapping.ints(vars), storage.coefficients.toTypedArray(),
-                )
-                val (cleanVars, cleanCoeffs) = dropZeroWideTerms(wideTerms.vars, wideTerms.coeffs)
-                Linear.fromNormalized(
-                    buildIntegralWideRow(
-                        cleanVars, cleanCoeffs, storage.accepted.singleRelation,
-                        storage.accepted.singleBound, reification, mappedActivator,
-                    ),
-                )
-            } else {
-                remapExactStorage(boolLits, vars, realVars, storage, reification, mappedActivator, mapping)
-            }
+            val wideTerms = coalesceWideTerms(mapping.ints(vars), storage.coefficients.toTypedArray())
+            val (cleanVars, cleanCoeffs) = dropZeroWideTerms(wideTerms.vars, wideTerms.coeffs)
+            Linear.fromNormalized(
+                buildIntegralWideRow(
+                    cleanVars, cleanCoeffs, storage.accepted.singleRelation,
+                    storage.accepted.singleBound, reification, mappedActivator,
+                ),
+            )
         }
     }
 }
 
 private fun dropZeroLongTerms(vars: IntArray, coeffs: LongArray): Pair<IntArray, LongArray> {
-    if (coeffs.none { it == 0L }) return vars to coeffs
-    val keptVars = IntArray(vars.size)
-    val keptCoeffs = LongArray(coeffs.size)
-    var count = 0
-    for (i in coeffs.indices) {
-        if (coeffs[i] != 0L) {
-            keptVars[count] = vars[i]
-            keptCoeffs[count++] = coeffs[i]
-        }
-    }
-    return keptVars.copyOf(count) to keptCoeffs.copyOf(count)
+    val kept = keptPositions(coeffs.size) { coeffs[it] == 0L } ?: return vars to coeffs
+    return IntArray(kept.size) { vars[kept[it]] } to LongArray(kept.size) { coeffs[kept[it]] }
 }
 
 private fun dropZeroWideTerms(vars: IntArray, coeffs: Array<BigInt>): Pair<IntArray, Array<BigInt>> {
-    if (coeffs.none { it == BIG_ZERO }) return vars to coeffs
-    val keptVars = IntArray(vars.size)
-    val keptCoeffs = ArrayList<BigInt>(coeffs.size)
+    val kept = keptPositions(coeffs.size) { coeffs[it] == BIG_ZERO } ?: return vars to coeffs
+    return IntArray(kept.size) { vars[kept[it]] } to Array(kept.size) { coeffs[kept[it]] }
+}
+
+// The positions that stay, or null when none is dropped.
+private inline fun keptPositions(size: Int, isDropped: (Int) -> Boolean): IntArray? {
+    val kept = IntArray(size)
     var count = 0
-    for (i in coeffs.indices) {
-        if (coeffs[i] != BIG_ZERO) {
-            keptVars[count++] = vars[i]
-            keptCoeffs.add(coeffs[i])
-        }
-    }
-    return keptVars.copyOf(count) to keptCoeffs.toTypedArray()
+    for (i in 0 until size) if (!isDropped(i)) kept[count++] = i
+    return if (count == size) null else kept.copyOf(count)
 }
 
 private fun remapExactStorage(
@@ -928,14 +904,7 @@ private fun remapExactStorage(
     mapping: VarRemap,
 ): Linear {
     val total = boolLits.size + vars.size + realVars.size
-    val mappedRefs = IntArray(total) { k ->
-        val boolCount = boolLits.size
-        when {
-            k < boolCount -> Term.ofLit(mapping.lit(boolLits[k]))
-            k < boolCount + vars.size -> Term.ofIntVar(mapping.int(vars[k - boolCount]))
-            else -> Term.ofRealVar(mapping.real(realVars[k - boolCount - vars.size]))
-        }
-    }
+    val mappedRefs = IntArray(total) { Term.remap(columnRef(it, boolLits, vars, realVars), mapping) }
     val coeffs: List<BigFraction>
     val accepted: LinearRowSet<BigFraction>
     when (storage) {
@@ -957,8 +926,4 @@ private fun remapExactStorage(
             storage.lowerDivisor to storage.upperDivisor, reification, mappedActivator, excluded = interval == null,
         ),
     )
-}
-
-private fun exactLinearKeyDigits(value: BigInt): IntArray = value.toString().let { text ->
-    IntArray(text.length) { text[it].code }
 }
