@@ -128,3 +128,6 @@ internal fun lowerBoundAsDouble(v: Long): Double {
     val d = v.toDouble()
     return if (d == Long.MAX_VALUE.toDouble() || d.toLong() > v) d.nextDown() else d
 }
+
+// The smallest `Long` has no negation and widens to the power of two above zero.
+internal fun upperBoundAsDouble(v: Long): Double = -lowerBoundAsDouble(-v)
