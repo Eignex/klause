@@ -25,15 +25,15 @@ import com.eignex.util.numbers.toLongExact
 
 private fun Lowering.assertFalse() = factors.postContradiction(newBoolVar())
 
-private fun Lowering.materializeBoundedMddTerm(expr: IntExpr, minBound: Long, maxBound: Long): Int {
+private fun Lowering.materializeBoundedMddTerm(expr: IntExpr, bounds: IntDomain): Int {
     val lifted = lift(expr)
     if (canMaterializeFiniteIntTerm(lifted)) return materializeIntVar(lifted)
-    val aux = newIntVar(IntDomain(minBound, maxBound))
+    val aux = newIntVar(bounds)
     assertExpr(IntCompare(IntColumn(aux), IntCmpOp.EQ, lifted))
     return aux
 }
 
-@Suppress("CyclomaticComplexMethod", "LongParameterList")
+@Suppress("LongParameterList")
 private fun Lowering.postNativeMdd(
     seqExpr: List<IntExpr>,
     numStatesPerLayer: IntArray,
@@ -44,39 +44,29 @@ private fun Lowering.postNativeMdd(
     recordStride: Int,
     costExpr: IntExpr? = null,
 ) {
-    val seqIds = IntArray(seqExpr.size) { layer ->
-        var minSym = Long.MAX_VALUE
-        var maxSym = Long.MIN_VALUE
-        var p = layerStarts[layer]
-        val end = layerStarts[layer + 1]
-        while (p < end) {
-            val sym = transitions[p + 1]
-            if (sym < minSym) minSym = sym
-            if (sym > maxSym) maxSym = sym
-            p += recordStride
+    // The least and greatest entry a nonempty layer holds at [offset] of its records.
+    fun layerRange(layer: Int, offset: Int): IntDomain {
+        var least = Long.MAX_VALUE
+        var most = Long.MIN_VALUE
+        for (p in layerStarts[layer] until layerStarts[layer + 1] step recordStride) {
+            val value = transitions[p + offset]
+            if (value < least) least = value
+            if (value > most) most = value
         }
-        materializeBoundedMddTerm(seqExpr[layer], minSym, maxSym)
+        return IntDomain(least, most)
     }
+    val seqIds = IntArray(seqExpr.size) { materializeBoundedMddTerm(seqExpr[it], layerRange(it, 1)) }
     val costId = if (costExpr == null) {
         -1
     } else {
         var minTotal = BIG_ZERO
         var maxTotal = BIG_ZERO
         for (layer in seqExpr.indices) {
-            var layerMin = Long.MAX_VALUE
-            var layerMax = Long.MIN_VALUE
-            var p = layerStarts[layer]
-            val end = layerStarts[layer + 1]
-            while (p < end) {
-                val w = transitions[p + 3]
-                if (w < layerMin) layerMin = w
-                if (w > layerMax) layerMax = w
-                p += recordStride
-            }
-            minTotal += bigIntOf(layerMin)
-            maxTotal += bigIntOf(layerMax)
+            val weights = layerRange(layer, 3)
+            minTotal += bigIntOf(weights.min)
+            maxTotal += bigIntOf(weights.max)
         }
-        materializeBoundedMddTerm(costExpr, minTotal.toLongExact(), maxTotal.toLongExact())
+        materializeBoundedMddTerm(costExpr, IntDomain(minTotal.toLongExact(), maxTotal.toLongExact()))
     }
     factors += Mdd(
         seq = seqIds,
@@ -90,49 +80,42 @@ private fun Lowering.postNativeMdd(
     )
 }
 
-internal fun Lowering.assertMdd(expr: MddExpr) {
-    val n = expr.seq.size
-    for (i in 0..n) require(expr.numStatesPerLayer[i] >= 1) { "mdd: numStatesPerLayer[$i] must be ≥ 1" }
-    if (n == 0) {
-        if (expr.initial !in expr.accepting) assertFalse()
-        return
-    }
-    if (expr.accepting.isEmpty() || (0 until n).any { expr.layerStarts[it] >= expr.layerStarts[it + 1] }) {
-        assertFalse()
-        return
-    }
-    postNativeMdd(
-        seqExpr = expr.seq,
-        numStatesPerLayer = expr.numStatesPerLayer.toIntArray(),
-        layerStarts = expr.layerStarts.toIntArray(),
-        transitions = LongArray(expr.transitions.size) { expr.transitions[it].toLong() },
-        initial = expr.initial,
-        accepting = expr.accepting.toIntArray(),
-        recordStride = 3,
-    )
-}
+internal fun Lowering.assertMdd(expr: MddExpr) = assertLayered(
+    "mdd", expr.seq, expr.numStatesPerLayer, expr.layerStarts, expr.transitions, expr.initial, expr.accepting,
+    recordStride = 3,
+)
 
-internal fun Lowering.assertCostMdd(expr: CostMddExpr) {
-    val n = expr.seq.size
-    for (i in 0..n) require(expr.numStatesPerLayer[i] >= 1) { "cost_mdd: numStatesPerLayer[$i] must be ≥ 1" }
-    if (n == 0) {
-        if (expr.initial !in expr.accepting) assertFalse()
-        else assertExpr(IntCompare(expr.cost, IntCmpOp.EQ, IntLit(0)))
-        return
-    }
-    if (expr.accepting.isEmpty() || (0 until n).any { expr.layerStarts[it] >= expr.layerStarts[it + 1] }) {
+internal fun Lowering.assertCostMdd(expr: CostMddExpr) = assertLayered(
+    "cost_mdd", expr.seq, expr.numStatesPerLayer, expr.layerStarts, expr.transitions, expr.initial, expr.accepting,
+    recordStride = 4, costExpr = expr.cost,
+)
+
+@Suppress("LongParameterList")
+private fun Lowering.assertLayered(
+    name: String,
+    seq: List<IntExpr>,
+    numStatesPerLayer: List<Int>,
+    layerStarts: List<Int>,
+    transitions: List<Int>,
+    initial: Int,
+    accepting: List<Int>,
+    recordStride: Int,
+    costExpr: IntExpr? = null,
+) {
+    for (i in 0..seq.size) require(numStatesPerLayer[i] >= 1) { "$name: numStatesPerLayer[$i] must be ≥ 1" }
+    if (accepting.isEmpty() || seq.indices.any { layerStarts[it] >= layerStarts[it + 1] }) {
         assertFalse()
         return
     }
     postNativeMdd(
-        seqExpr = expr.seq,
-        numStatesPerLayer = expr.numStatesPerLayer.toIntArray(),
-        layerStarts = expr.layerStarts.toIntArray(),
-        transitions = LongArray(expr.transitions.size) { expr.transitions[it].toLong() },
-        initial = expr.initial,
-        accepting = expr.accepting.toIntArray(),
-        recordStride = 4,
-        costExpr = expr.cost,
+        seqExpr = seq,
+        numStatesPerLayer = numStatesPerLayer.toIntArray(),
+        layerStarts = layerStarts.toIntArray(),
+        transitions = LongArray(transitions.size) { transitions[it].toLong() },
+        initial = initial,
+        accepting = accepting.toIntArray(),
+        recordStride = recordStride,
+        costExpr = costExpr,
     )
 }
 
