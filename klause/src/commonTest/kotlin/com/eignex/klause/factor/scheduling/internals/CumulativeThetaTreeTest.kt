@@ -2,6 +2,7 @@ package com.eignex.klause.factor.scheduling.internals
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -39,5 +40,38 @@ class CumulativeThetaTreeTest {
         assertEquals(11L, t.envOfTheta())
         t.activate(1, est = 20L, taskEnergy = 1L)
         assertEquals(21L, t.envOfTheta())
+    }
+
+    @Test
+    fun `constructor rejects negative and oversized task counts`() {
+        val invalidCounts = intArrayOf(
+            Int.MIN_VALUE,
+            -1,
+            (1 shl 29) + 1,
+            1 shl 30,
+            (1 shl 30) + 1,
+            Int.MAX_VALUE,
+        )
+        for (n in invalidCounts) {
+            assertFailsWith<IllegalArgumentException> { CumulativeThetaTree(n = n, capacity = 1L) }
+        }
+    }
+
+    @Test
+    fun `empty single and non power of two trees compute exact envelopes`() {
+        val empty = CumulativeThetaTree(n = 0, capacity = 1L)
+        assertEquals(CumulativeThetaTree.NO_ENV, empty.envOfTheta())
+        assertFalse(empty.isActive(0))
+
+        val single = CumulativeThetaTree(n = 1, capacity = 3L)
+        single.activate(0, est = 4L, taskEnergy = 5L)
+        assertEquals(17L, single.envOfTheta())
+        assertEquals(20L, single.envIfActivated(0, est = 5L, taskEnergy = 5L))
+
+        val three = CumulativeThetaTree(n = 3, capacity = 2L)
+        three.activate(0, est = 0L, taskEnergy = 3L)
+        three.activate(1, est = 3L, taskEnergy = 7L)
+        three.activate(2, est = 5L, taskEnergy = 2L)
+        assertEquals(15L, three.envOfTheta())
     }
 }

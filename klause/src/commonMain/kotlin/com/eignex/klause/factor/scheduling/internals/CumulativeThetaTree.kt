@@ -16,7 +16,7 @@ import com.eignex.util.arrays.argsortBy
 class CumulativeThetaTree(private val n: Int, capacity: Long) {
 
     init {
-        require(n >= 0) { "task count must be non-negative, got $n" }
+        require(n in 0..MAX_TASKS) { "task count must be in 0..$MAX_TASKS, got $n" }
         require(capacity >= 0) { "capacity must be non-negative, got $capacity" }
     }
 
@@ -24,11 +24,7 @@ class CumulativeThetaTree(private val n: Int, capacity: Long) {
 
     internal fun matches(tasks: Int, capacity: Long): Boolean = tasks == n && capacity == capacityL
 
-    private val leafBase: Int = run {
-        var p = 1
-        while (p < n.coerceAtLeast(1)) p = p shl 1
-        p
-    }
+    private val leafBase: Int = if (n <= 1) 1 else 1 shl (Int.SIZE_BITS - (n - 1).countLeadingZeroBits())
 
     private val treeSize: Int = leafBase * 2
     private val energy = LongArray(treeSize)
@@ -276,5 +272,8 @@ class CumulativeThetaTree(private val n: Int, capacity: Long) {
     companion object {
         /** Envelope returned by [envOfTheta] when Θ is empty. */
         const val NO_ENV: Long = Long.MIN_VALUE / 2
+
+        // Backing arrays hold 2 * leafBase entries where leafBase is the next power of two >= n.
+        private const val MAX_TASKS: Int = 1 shl 29
     }
 }
