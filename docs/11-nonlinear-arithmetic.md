@@ -138,6 +138,10 @@ the real solver. When exact algebraic search stalls on a node, a work-funded cut
 to an exact Boolean, finite-domain, or sign partition split and grows the allowance on the
 resulting children so no deduction is lost given enough budget.
 
+The first worker gets a short head start down the preferred branch. Other branches stay
+queued until one plunge's worth of nodes or arithmetic work has been spent. A costly
+relaxation can therefore bring in helpers before the descent reaches its depth limit.
+
 Satisfiable instances are often easier to guess than to derive. Alongside the systematic
 branching, rounding a real solution or running concurrent exact neighborhood arms in a
 mixed portfolio — fixing or tightening integer neighborhoods and asking the polynomial

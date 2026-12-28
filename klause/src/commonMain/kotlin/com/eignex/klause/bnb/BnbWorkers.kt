@@ -56,7 +56,7 @@ internal class BnbWorkers<A : BnbNodeAdapter>(
     fun advance(
         stop: ExecutionControl,
         expired: () -> Boolean = { false },
-        widthLimit: Long = Long.MAX_VALUE,
+        widthLimit: () -> Long = { Long.MAX_VALUE },
         prepare: (A, Int, Int) -> Unit = { _, _, _ -> },
     ): BnbTerminal? {
         val executor = checkNotNull(scope)
@@ -65,8 +65,9 @@ internal class BnbWorkers<A : BnbNodeAdapter>(
             shared.terminal?.let { return it }
             if (stop()) return shared.finishStopped(TerminationReason.Cancelled)
             val paused = owned.filter { it.engine.hasPausedNode }
-            val requested = minOf(paused.size.toLong() + shared.pendingNodes, widthLimit,
-                executor.parallelism.toLong()).coerceAtLeast(1L).toInt()
+            val requested = minOf(
+                paused.size.toLong() + shared.pendingNodes, widthLimit(), executor.parallelism.toLong(),
+            ).coerceAtLeast(maxOf(1, paused.size).toLong()).toInt()
             while (owned.size < requested) {
                 if (tryOpenLane() == null) break
             }
