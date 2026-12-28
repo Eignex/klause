@@ -751,9 +751,7 @@ internal class ResumableMinimize(
         startRebind(assumptions)
         if (!baseRootExhausted && !baseRootIndeterminate) {
             val desired = assumptionsToDecisions(assumptions)
-            val start = assumptionBinder.prepare(searchSession, desired, forceReset = session.fixpointCancelled,
-                keptLevel = bindingKeptLevel())
-            endBindingScope()
+            val start = assumptionBinder.prepare(cp, searchSession, desired, lpEngine, withholdsExports = cutoffRow)
             var status: ComponentResult = ComponentResult.Consistent
             for (index in start until desired.size) {
                 status = assumptionBinder.pushOne(searchSession, desired[index])
@@ -779,9 +777,7 @@ internal class ResumableMinimize(
                 return true
             }
             val decisions = assumptionsToDecisions(assumptions)
-            val start = assumptionBinder.prepare(searchSession, decisions, forceReset = session.fixpointCancelled,
-                keptLevel = bindingKeptLevel())
-            endBindingScope()
+            val start = assumptionBinder.prepare(cp, searchSession, decisions, lpEngine, withholdsExports = cutoffRow)
             RepairBinding(assumptions, decisions, start).also { repairBinding = it }
         }
         fun spent() = allowance >= 0L && work - before >= allowance
@@ -851,52 +847,10 @@ internal class ResumableMinimize(
         }
     }
 
-    // Shared and native levels of the binding top while a binding conditions learning, else -1.
-    private var bindingSharedTop = -1
-    private var bindingNativeTop = -1
-
-    // The highest shared level whose native level lies below the binding top. Retracting to it removes every fact a
-    // row learned under the binding, or a reason that skipped the binding's facts, could have produced.
-    private fun bindingKeptLevel(): Int {
-        if (bindingSharedTop < 0) return Int.MAX_VALUE
-        var level = bindingSharedTop
-        while (level > 0 && cp.nativeLevelOf(level) >= bindingNativeTop) level--
-        return level
-    }
-
-    // Everything learned from here on holds only under the binding just asserted: analysis drops the binding's facts,
-    // and the session withholds its exports until the binding ends. A binding that put no native level above the
-    // root conditions nothing, and its learning stays global as it always was.
-    private fun beginBindingScope() {
-        val sharedTop = searchSession.decisionLevel
-        if (sharedTop == 0) return
-        val nativeTop = cp.nativeLevelOf(sharedTop)
-        if (nativeTop <= cp.nativeLevelOf(0)) return
-        bindingSharedTop = sharedTop
-        bindingNativeTop = nativeTop
-        session.beginBindingScope(nativeTop)
-        searchSession.beginBindingScope()
-        session.withholdsExports = true
-    }
-
-    // The binder has retracted to [bindingKeptLevel], so no row learned under the binding is still a reason.
-    private fun endBindingScope() {
-        if (bindingSharedTop < 0) return
-        check(searchSession.decisionLevel <= bindingKeptLevel())
-        bindingSharedTop = -1
-        bindingNativeTop = -1
-        session.endBindingScope()
-        searchSession.endBindingScope()
-        // An LP nogood still pending was found under the ended binding, and draining it later would scope it to the
-        // next binding or admit it outside any. Dropping it loses only that clause.
-        lpEngine.lpNogoods?.drain()
-        session.withholdsExports = cutoffRow
-    }
-
     private fun finishRebind(decisionBudget: Long) {
         decisionLimit = decisionBudget
         run.resetAtCurrentLevel()
-        if (!rootIsExhausted && !rootIndeterminate) beginBindingScope()
+        if (!rootIsExhausted && !rootIndeterminate) assumptionBinder.conditionLearning(cp, searchSession)
         traversal.resetMaintenance(sink.search)
         rootStage = RootStage.Unopened
         rootBoundHandoffBaseline = null
