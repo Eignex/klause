@@ -1260,18 +1260,23 @@ internal class IncrementalLiraCore(
         return point
     }
 
-    fun acceptsPoint(point: List<BigFraction>, stop: ExecutionControl): Boolean {
+    fun acceptsPoint(
+        point: List<BigFraction>,
+        stop: ExecutionControl,
+        immutable: Boolean = false,
+    ): Boolean {
         if (hasPendingColumns && !flushPendingColumns(stop)) return false
         val state = lp.state ?: return false
         if (point.size != structuralCount || !hasPositiveMargin(point) || state.conflict != null || stop()) return false
+        val samePoint = if (immutable) point === checkedPoint else point == checkedPoint
         // Bounds only tighten at equal or deeper scopes, so a point violated at exactPointFailedDepth cannot become
         // feasible again until retraction pops below that depth.
-        if (point === checkedPoint && exactPointFailedDepth >= 0 && state.depth >= exactPointFailedDepth) return false
+        if (samePoint && exactPointFailedDepth >= 0 && state.depth >= exactPointFailedDepth) return false
         val arithmetic = MixedPointArithmetic(stop)
         stop.charge(point.size.toLong())
-        if (point !== checkedPoint) {
+        if (!samePoint) {
             if (!point.all(arithmetic::admitted)) return false
-            checkedPoint = point
+            checkedPoint = if (immutable) point else point.toList()
             checkedState = null
             exactPointFailedDepth = -1
             exactPointFailedColumn = -1
@@ -1308,6 +1313,7 @@ internal class IncrementalLiraCore(
         }
 
         var failedColumn = -1
+
         // Every auxiliary column is defined by its source affine term; retraction changes only its bounds.
         fun acceptsColumn(column: Int): Boolean {
             val ok = if (column < baseStructural) {

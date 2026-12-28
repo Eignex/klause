@@ -75,6 +75,7 @@ class CongruenceClosureComponent : SearchComponent {
     private val pendingPropA = IntArrayList()
     private val pendingPropB = IntArrayList()
     private var pendingConflict: SearchExplanation? = null
+    private var rootDistinctConflict: SearchExplanation? = null
 
     private val mergeListeners = ArrayList<(absorbedRep: Int, survivingRep: Int) -> Unit>()
     private val retractListeners = ArrayList<(decisionLevel: Int) -> Unit>()
@@ -150,7 +151,9 @@ class CongruenceClosureComponent : SearchComponent {
             if (level > 0) pushWatchUndo(level, WATCH_UNDO_DISTINCT_INDEX, group, rep)
         } else if (existing != term) {
             val proof = cc.explainEquality(existing, term) ?: IntArray(0)
-            pendingConflict = SearchExplanation(proof)
+            val explanation = SearchExplanation(proof)
+            pendingConflict = explanation
+            if (level == 0) rootDistinctConflict = explanation
             context?.requestPropagation()
         }
     }
@@ -416,13 +419,15 @@ class CongruenceClosureComponent : SearchComponent {
 
     override fun propagate(context: SearchContext): ComponentResult {
         this.context = context
-        if (pendingConflict == null && !pendingInitRecheck && pendingRecheckWatches.size == 0 &&
-            pendingUnconditionalCount == 0 && !cc.hasPendingMerges() && pendingPropLits.size == 0
+        if (pendingConflict == null && rootDistinctConflict == null && !pendingInitRecheck &&
+            pendingRecheckWatches.size == 0 && pendingUnconditionalCount == 0 &&
+            !cc.hasPendingMerges() && pendingPropLits.size == 0
         ) {
             return ComponentResult.Consistent
         }
         if (context.cancelled()) return ComponentResult.Indeterminate
         takePendingConflict()?.let { return it }
+        rootDistinctConflict?.let { return ComponentResult.Conflict(it) }
         syncLevel(context.decisionLevel)
         if (pendingInitRecheck) {
             pendingInitRecheck = false

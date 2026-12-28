@@ -386,4 +386,22 @@ class CongruenceClosureComponentTest {
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
         assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(1, true))))
     }
+
+    @Test
+    fun `root distinct constant conflict on already merged class should persist across repeated propagations`() {
+        val cc = CongruenceClosureComponent()
+        val a = cc.addConstant(sort = 1)
+        val b = cc.addConstant(sort = 1)
+        assertTrue(cc.addUnconditionalEquality(a, b))
+
+        val session = startedSession(0, cc)
+        assertTrue(cc.areEqual(a, b))
+
+        val group = cc.allocateDistinctGroup()
+        cc.markDistinctConstant(a, group)
+        cc.markDistinctConstant(b, group)
+
+        assertIs<ComponentResult.Conflict>(session.propagate())
+        assertIs<ComponentResult.Conflict>(session.propagate())
+    }
 }

@@ -417,7 +417,7 @@ class IncrementalLiraComponent : SearchComponent,
                 fallbackPremises = { core.allActivePremise() },
             )?.let { return@withinOperation it }
             val exact = retainedExactPoint
-            if (exact != null && core.acceptsPoint(exact, lpStop)) {
+            if (exact != null && core.acceptsPoint(exact, lpStop, immutable = true)) {
                 core.clearFloatCandidate()
                 core.candidatePoint = exact
                 core.dirty = false
@@ -648,7 +648,7 @@ class IncrementalLiraComponent : SearchComponent,
             fallbackPremises = { core.allActivePremise() },
         )?.let { return@withinOperation it }
         val exact = retainedExactPoint
-        if (exact != null && core.acceptsPoint(exact, lpStop)) {
+        if (exact != null && core.acceptsPoint(exact, lpStop, immutable = true)) {
             core.clearFloatCandidate()
             core.candidatePoint = exact
             core.dirty = false

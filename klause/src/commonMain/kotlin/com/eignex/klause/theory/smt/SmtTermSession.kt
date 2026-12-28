@@ -565,10 +565,16 @@ class SmtTermSession(
         }
         if (sort is SmtTermSort.Uninterpreted || sort is SmtTermSort.Datatype || sort is SmtTermSort.Array) {
             val group = cc.allocateDistinctGroup()
+            val reps = IntHashSet(args.size)
             for (arg in args) {
                 combinedControl.charge(1L)
                 if (combinedControl()) throw CancellationException("SMT session interrupted")
-                cc.markDistinctConstant(ensureCcNode(arg), group)
+                val node = ensureCcNode(arg)
+                if (!reps.add(cc.representative(node))) {
+                    rootUnsat = true
+                    return
+                }
+                cc.markDistinctConstant(node, group)
             }
             return
         }
