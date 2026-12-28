@@ -145,6 +145,7 @@ internal class IncrementalNonlinearComponent(
 
     override fun propagate(context: SearchContext): ComponentResult {
         this.context = context
+        if (pendingClauses.isEmpty()) return ComponentResult.Consistent
         if (context.cancelled()) return ComponentResult.Indeterminate
         return flushPendingClauses(context)
     }
@@ -157,6 +158,7 @@ internal class IncrementalNonlinearComponent(
 
     override fun check(context: SearchContext): ComponentCheck {
         this.context = context
+        if (products.isEmpty() && pendingClauses.isEmpty()) return ComponentCheck.Feasible
         if (context.cancelled()) return ComponentCheck.Indeterminate
         when (val flushed = flushPendingClauses(context)) {
             ComponentResult.Consistent -> Unit

@@ -136,6 +136,7 @@ internal class IncrementalBitVectorOpComponent(
 
     override fun propagate(context: SearchContext): ComponentResult {
         this.context = context
+        if (pendingBlast == null && pendingClauses.isEmpty()) return ComponentResult.Consistent
         if (context.cancelled()) return ComponentResult.Indeterminate
         return flushPendingClauses(context)
     }
@@ -148,6 +149,7 @@ internal class IncrementalBitVectorOpComponent(
 
     override fun check(context: SearchContext): ComponentCheck {
         this.context = context
+        if (entries.isEmpty() && pendingBlast == null && pendingClauses.isEmpty()) return ComponentCheck.Feasible
         if (context.cancelled()) return ComponentCheck.Indeterminate
         when (val flushed = flushPendingClauses(context)) {
             ComponentResult.Consistent -> Unit

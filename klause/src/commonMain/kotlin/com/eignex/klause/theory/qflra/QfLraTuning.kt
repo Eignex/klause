@@ -49,3 +49,14 @@ internal const val MAX_POINT_HINT_BITS: Int = 4096
 internal const val STRICT_MARGIN_BOUND_BACKOFF_THRESHOLD: Int = 4
 internal const val STRICT_MARGIN_BOUND_BACKOFF_INITIAL: Int = 4
 internal const val STRICT_MARGIN_BOUND_BACKOFF_MAX: Int = 256
+
+// Partial-node exact LP backoff when internal propagation escalates beyond fast float simplex (for example on
+// wide-integer models whose bounds require exact rational continuation or reconstruction) without finding a conflict.
+// Threshold (4) lets brief plunges detect immediate exact conflicts before backing off sustained non-conflicting
+// exact partial solves. Exponential skip window (4..128) keeps amortized exact partial-check cost low on SAT plunges
+// while still re-probing periodically, keeping direct bound conflicts and retained-point checks active on every node,
+// and running full exact LP at decision level 0, integer branching, and every leaf check; any partial conflict or fast
+// float solve resets backoff immediately.
+internal const val PARTIAL_EXACT_LP_BACKOFF_THRESHOLD: Int = 4
+internal const val PARTIAL_EXACT_LP_BACKOFF_INITIAL: Int = 4
+internal const val PARTIAL_EXACT_LP_BACKOFF_MAX: Int = 128

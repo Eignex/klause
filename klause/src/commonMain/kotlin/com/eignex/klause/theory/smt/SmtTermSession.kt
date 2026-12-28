@@ -34,7 +34,9 @@ import com.eignex.klause.theory.euf.DatatypeTheoryComponent
 import com.eignex.klause.theory.euf.EqualitySharingComponent
 import com.eignex.klause.theory.qflra.IncrementalLiraComponent
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.unboundStopControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
@@ -68,24 +70,41 @@ class SmtTermSession(
 ) : AutoCloseable {
     private var queryStop: ExecutionControl = ExecutionControl.Never
     private var hasQueryStop: Boolean = false
+    private var hasDistinctQueryStop: Boolean = false
     private var hasQueryAccounting: Boolean = false
     private val hasParentAccounting: Boolean = cancellation.accounting != null
     private var queryWorkLimit: Long = 0L
     private var queryWorkUsed: Long = 0L
     private var closed = false
 
-    private val combinedControl = ExecutionControl(
-        cancellationPredicate = {
+    private val workMeter = WorkMeter { units ->
+        if (hasParentAccounting) cancellation.charge(units)
+        if (hasQueryAccounting) queryStop.charge(units)
+        if (queryWorkLimit > 0L) queryWorkUsed += units
+    }
+
+    private val combinedControl = object : ExecutionControl() {
+        override val accounting: WorkMeter?
+            get() = if (hasParentAccounting || hasQueryAccounting || queryWorkLimit > 0L) workMeter else null
+
+        override val workScheduled: Boolean
+            get() = cancellation.workScheduled || (hasQueryStop && queryStop.workScheduled)
+
+        override val stopPolling: StopPolling?
+            get() {
+                if (queryWorkLimit > 0L) return null
+                if (hasQueryStop) {
+                    val queryPolling = queryStop.stopPolling ?: return null
+                    return if (cancellation === Never || cancellation.stopPolling != null) queryPolling else null
+                }
+                return cancellation.stopPolling
+            }
+
+        override fun isCancelled(): Boolean =
             (queryWorkLimit > 0L && queryWorkUsed >= queryWorkLimit) ||
                 cancellation() ||
-                (hasQueryStop && queryStop())
-        },
-        accounting = WorkMeter { units ->
-            if (hasParentAccounting) cancellation.charge(units)
-            if (hasQueryAccounting) queryStop.charge(units)
-            if (queryWorkLimit > 0L) queryWorkUsed += units
-        },
-    )
+                (hasDistinctQueryStop && queryStop())
+    }
 
     private lateinit var cc: CongruenceClosureComponent
     private lateinit var lira: IncrementalLiraComponent
@@ -493,6 +512,81 @@ class SmtTermSession(
         addPermanentClause(intArrayOf(termBoolLit[formula.id]))
     }
 
+    internal fun assertRootClause(disjuncts: List<SmtTerm>) {
+        checkOpen()
+        require(scopeDepth == 0) { "assertRootClause requires root scope" }
+        if (rootUnsat) return
+        val falseLit = trueLit xor 1
+        val lits = IntArrayList(disjuncts.size)
+        val seen = IntHashSet(disjuncts.size)
+        for (term in disjuncts) {
+            require(term.sort == SmtTermSort.Bool) { "assertRootClause expects Bool, got ${term.sort}" }
+            val lit = resolveRootLiteral(termBoolLit[term.id])
+            if (lit == trueLit || seen.contains(lit xor 1)) return
+            if (lit != falseLit && seen.add(lit)) lits.add(lit)
+        }
+        if (lits.size == 0) {
+            rootUnsat = true
+            return
+        }
+        addPermanentClause(lits.toIntArray())
+    }
+
+    internal fun assertRootDistinct(args: List<SmtTerm>) {
+        checkOpen()
+        require(scopeDepth == 0) { "assertRootDistinct requires root scope" }
+        if (args.size <= 1 || rootUnsat) return
+        val sort = args[0].sort
+        for (arg in args) require(arg.sort == sort) { "distinct sorts differ: $sort vs ${arg.sort}" }
+        if (sort == SmtTermSort.Bool && args.size > 2) {
+            rootUnsat = true
+            return
+        }
+        if (sort is SmtTermSort.BitVector && sort.width < Int.SIZE_BITS - 1 && args.size > (1 shl sort.width)) {
+            rootUnsat = true
+            return
+        }
+        val seen = IntHashSet(args.size)
+        for (arg in args) {
+            if (!seen.add(arg.id)) {
+                rootUnsat = true
+                return
+            }
+        }
+        val falseLit = trueLit xor 1
+        if (args.size == 2) {
+            val neqLit = resolveRootLiteral(termBoolLit[eq(args[0], args[1]).id] xor 1)
+            if (neqLit == falseLit) {
+                rootUnsat = true
+            } else if (neqLit != trueLit) {
+                addPermanentClause(intArrayOf(neqLit))
+            }
+            return
+        }
+        if (sort is SmtTermSort.Uninterpreted || sort is SmtTermSort.Datatype || sort is SmtTermSort.Array) {
+            val group = cc.allocateDistinctGroup()
+            for (arg in args) {
+                combinedControl.charge(1L)
+                if (combinedControl()) throw CancellationException("SMT session interrupted")
+                cc.markDistinctConstant(ensureCcNode(arg), group)
+            }
+            return
+        }
+        for (i in args.indices) {
+            for (j in i + 1 until args.size) {
+                if (rootUnsat) return
+                combinedControl.charge(1L)
+                if (combinedControl()) throw CancellationException("SMT session interrupted")
+                val neqLit = resolveRootLiteral(termBoolLit[eq(args[i], args[j]).id] xor 1)
+                if (neqLit == falseLit) {
+                    rootUnsat = true
+                    return
+                }
+                if (neqLit != trueLit) addPermanentClause(intArrayOf(neqLit))
+            }
+        }
+    }
+
     internal fun declareBoundedIntConst(lower: BigInt? = null, upper: BigInt? = null): SmtTerm {
         checkOpen()
         val v = lira.addIntVariable(lower = lower, upper = upper)
@@ -661,10 +755,19 @@ class SmtTermSession(
             require(args[0].sort == SmtTermSort.Bool) { "$name expects Bool" }
             return args[0]
         }
-        val lits = IntArray(args.size) { idx ->
+        val domLit = trueLit xor flip
+        val idLit = domLit xor 1
+        val filtered = IntArrayList(args.size)
+        val seen = IntHashSet(args.size)
+        for (idx in args.indices) {
             require(args[idx].sort == SmtTermSort.Bool) { "$name expects Bool" }
-            termBoolLit[args[idx].id] xor flip
+            val lit = termBoolLit[args[idx].id] xor flip
+            if (lit == domLit || seen.contains(lit xor 1)) return boolConst(flip == 0)
+            if (lit != idLit && seen.add(lit)) filtered.add(lit)
         }
+        if (filtered.size == 0) return boolConst(flip == 1)
+        if (filtered.size == 1) return boolTermOf(filtered[0] xor flip)
+        val lits = filtered.toIntArray()
         val gate = allocateBoolLit()
         for (lit in lits) {
             addPermanentClause(intArrayOf(gate xor flip, lit xor 1))
@@ -679,6 +782,15 @@ class SmtTermSession(
         require(lhs.sort == SmtTermSort.Bool && rhs.sort == SmtTermSort.Bool) { "xor expects Bool" }
         val a = termBoolLit[lhs.id]
         val b = termBoolLit[rhs.id]
+        val falseLit = trueLit xor 1
+        when {
+            a == b -> return boolConst(false)
+            a == (b xor 1) -> return boolConst(true)
+            a == falseLit -> return rhs
+            a == trueLit -> return boolTermOf(b xor 1)
+            b == falseLit -> return lhs
+            b == trueLit -> return boolTermOf(a xor 1)
+        }
         val gate = allocateBoolLit()
         addPermanentClause(intArrayOf(gate xor 1, a, b))
         addPermanentClause(intArrayOf(gate xor 1, a xor 1, b xor 1))
@@ -699,9 +811,21 @@ class SmtTermSession(
         }
         if (thenBranch.id == elseBranch.id) return thenBranch
         val c = termBoolLit[condition.id]
+        if (c == trueLit) return thenBranch
+        if (c == (trueLit xor 1)) return elseBranch
         if (thenBranch.sort == SmtTermSort.Bool) {
             val t = termBoolLit[thenBranch.id]
             val e = termBoolLit[elseBranch.id]
+            val falseLit = trueLit xor 1
+            when {
+                t == e -> return thenBranch
+                t == trueLit && e == falseLit -> return condition
+                t == falseLit && e == trueLit -> return boolTermOf(c xor 1)
+                t == trueLit -> return boolTermOf(gateOrLit(c, e))
+                t == falseLit -> return boolTermOf(gateAndLit(c xor 1, e))
+                e == trueLit -> return boolTermOf(gateOrLit(c xor 1, t))
+                e == falseLit -> return boolTermOf(gateAndLit(c, t))
+            }
             val gate = allocateBoolLit()
             addPermanentClause(intArrayOf(c xor 1, t xor 1, gate))
             addPermanentClause(intArrayOf(c xor 1, t, gate xor 1))
@@ -1044,7 +1168,19 @@ class SmtTermSession(
             ?: error("isConstructor expects Datatype sort, got ${arg.sort}")
         val (sortId) = constructorOf(dtSort, constructorIndex)
         val argNode = ensureCcNode(arg)
-        val lit = datatypes.getOrRegisterTesterLiteral(sortId, constructorIndex, argNode, ::allocateBoolLit)
+        val directCtor = datatypes.constructorIndexOf(argNode, sortId)
+        if (directCtor >= 0) return boolConst(directCtor == constructorIndex)
+        val nullary = datatypes.nullaryNodeOf(sortId, constructorIndex)
+        val lit = datatypes.getOrRegisterTesterLiteral(sortId, constructorIndex, argNode) {
+            if (nullary >= 0) {
+                cc.equalityLiteral(search, argNode, nullary) ?: run {
+                    if (combinedControl()) throw CancellationException("SMT session interrupted")
+                    error("failed to allocate nullary tester equality literal")
+                }
+            } else {
+                allocateBoolLit()
+            }
+        }
         syncAllocatedBools(lit)
         return boolTerm(lit)
     }
@@ -1132,6 +1268,8 @@ class SmtTermSession(
         val nodeBudget = controls.nodeBudget
         queryStop = queryCancellation
         hasQueryStop = queryCancellation !== ExecutionControl.Never
+        hasDistinctQueryStop = hasQueryStop &&
+            queryCancellation.unboundStopControl() !== cancellation.unboundStopControl()
         hasQueryAccounting = queryCancellation.accounting != null
         queryWorkLimit = when {
             workLimit > 0L && probe.workLimit > 0L -> minOf(workLimit, probe.workLimit)
@@ -1283,6 +1421,7 @@ class SmtTermSession(
             nonlinear.endQuery()
             queryStop = ExecutionControl.Never
             hasQueryStop = false
+            hasDistinctQueryStop = false
             hasQueryAccounting = false
             queryWorkLimit = 0L
             queryWorkUsed = 0L

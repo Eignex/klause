@@ -58,7 +58,10 @@ class SearchSession(
 
     private val singleComponent = components.singleOrNull()
     private val trail = SearchTrail()
-    private val learning = SearchLearning(learnedDb) { work -> this.executionControls.cancellation.charge(work) }
+    private val learning = SearchLearning(
+        learnedDb,
+        meterSource = { this.executionControls.cancellation.accounting },
+    )
     private var selfPublicationsPending = false
     private var inLeafCheck = false
     private var leafStateChanged = false

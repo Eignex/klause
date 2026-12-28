@@ -212,6 +212,7 @@ internal class IncrementalLiraCore(
     private val slackTermsByRowIndex = ArrayList<ExactOrderedTerms>()
 
     private val unconditionalRows = ArrayList<UnconditionalRow>()
+    private var pendingUnconditionalCount = 0
     private val assertedStack = ArrayList<AssertedRelation>()
     private var flushedCount = 0
     private val activeDisequalityStack = ArrayList<ActiveDisequality>()
@@ -481,11 +482,36 @@ internal class IncrementalLiraCore(
 
     fun atLevel(depth: Int, stop: ExecutionControl? = null): Boolean {
         if (!installed || declined) return false
-        return if (stop == null) lp.atLevel(depth) else lp.atLevel(depth, stop)
+        val current = lp.state
+        if (current != null && current.depth == depth) return true
+        val ok = if (stop == null) lp.atLevel(depth) else lp.atLevel(depth, stop)
+        if (ok) {
+            lp.state?.let(::syncCheckedStatesAfterLevelChange)
+        }
+        return ok
+    }
+
+    // Empty scope pushes keep the exact same model, and pops below a checked state move to an ancestor whose active
+    // bounds are a subset of the previously certified state. Updating the cached state token preserves O(changed)
+    // incremental rechecks across scope pushes and backtracks.
+    private fun syncCheckedStatesAfterLevelChange(updated: LpExactState) {
+        val prevExact = checkedState
+        if (prevExact != null && (updated.model === prevExact.model || updated.depth < prevExact.depth)) {
+            checkedState = updated
+        }
+        val prevFloat = checkedFloatState
+        if (prevFloat != null && (updated.model === prevFloat.model || updated.depth < prevFloat.depth)) {
+            checkedFloatState = updated
+        }
+        val prevProof = pendingPointProof
+        if (prevProof != null && (updated.model === prevProof.state.model || updated.depth < prevProof.state.depth)) {
+            pendingPointProof = PendingPointProof(prevProof.point, updated)
+        }
     }
 
     fun addUnconditionalRow(relation: NormalizedLinearRelation) {
         unconditionalRows.add(UnconditionalRow(relation, assertedDepth = -1))
+        pendingUnconditionalCount++
         dirty = true
     }
 
@@ -508,33 +534,50 @@ internal class IncrementalLiraCore(
     }
 
     // Retract trail-scoped assertions, active disequalities, strict/branch markers, and LP scopes.
-    fun retract(decisionLevel: Int) {
-        if (closed) return
+    // Returns true when any linear-arithmetic state changed above decisionLevel.
+    fun retract(decisionLevel: Int): Boolean {
+        if (closed) return false
+        var changed = false
         while (assertedStack.isNotEmpty() && assertedStack.last().level > decisionLevel) {
             assertedStack.removeAt(assertedStack.lastIndex)
+            changed = true
         }
         if (flushedCount > assertedStack.size) flushedCount = assertedStack.size
         while (activeDisequalityStack.isNotEmpty() && activeDisequalityStack.last().level > decisionLevel) {
             activeDisequalityStack.removeAt(activeDisequalityStack.lastIndex)
+            changed = true
         }
         while (activeStrictLevels.size > 0 && activeStrictLevels[activeStrictLevels.size - 1] > decisionLevel) {
             activeStrictLevels.truncateTo(activeStrictLevels.size - 1)
+            changed = true
         }
         while (intBranchLevels.size > 0 && intBranchLevels[intBranchLevels.size - 1] > decisionLevel) {
             intBranchLevels.truncateTo(intBranchLevels.size - 1)
+            changed = true
         }
         for (row in unconditionalRows) {
-            if (row.assertedDepth > decisionLevel) row.assertedDepth = -1
+            if (row.assertedDepth > decisionLevel) {
+                row.assertedDepth = -1
+                pendingUnconditionalCount++
+                changed = true
+            }
         }
         // Unconditional scope retraction must finish even after a query work/time limit triggered popTo(0).
         if (installed && (lp.state?.depth ?: 0) > decisionLevel) {
-            if (!lp.atLevel(decisionLevel, ExecutionControl.Never)) declined = true
+            changed = true
+            if (!lp.atLevel(decisionLevel, ExecutionControl.Never)) {
+                declined = true
+            } else {
+                lp.state?.let(::syncCheckedStatesAfterLevelChange)
+            }
         }
+        latticeInfeasible = false
+        if (!changed) return false
         candidatePoint = null
         floatCandidate = null
         gmiAttempted = false
-        latticeInfeasible = false
         dirty = true
+        return true
     }
 
     fun retractStrictLevels(decisionLevel: Int) {
@@ -587,8 +630,9 @@ internal class IncrementalLiraCore(
     fun flushPending(context: SearchContext, gcdTightening: Boolean = true): ComponentResult {
         if (hasPendingColumns && !flushPendingColumns()) return ComponentResult.Indeterminate
         val level = context.decisionLevel
-        val hasPendingUnconditional = unconditionalRows.any { it.assertedDepth < 0 }
+        val hasPendingUnconditional = pendingUnconditionalCount > 0
         if (!hasPendingUnconditional && flushedCount >= assertedStack.size) return ComponentResult.Consistent
+        if (!atLevel(level)) return ComponentResult.Indeterminate
         val batch = ArrayList<LpPremisedBound>()
         val pendingUnconditionals = ArrayList<UnconditionalRow>()
         val pendingStrictLevels = IntArrayList()
@@ -609,6 +653,7 @@ internal class IncrementalLiraCore(
                 }
             }
             for (i in pendingUnconditionals.indices) pendingUnconditionals[i].assertedDepth = level
+            pendingUnconditionalCount -= pendingUnconditionals.size
             pendingUnconditionals.clear()
             for (i in 0 until pendingStrictLevels.size) activeStrictLevels.add(pendingStrictLevels[i])
             pendingStrictLevels.clear()
@@ -1211,9 +1256,9 @@ internal class IncrementalLiraCore(
         if (point.size != structuralCount || !hasPositiveMargin(point) || state.conflict != null || stop()) return false
         val arithmetic = MixedPointArithmetic(stop)
         stop.charge(point.size.toLong())
-        if (point != checkedPoint) {
+        if (point !== checkedPoint) {
             if (!point.all(arithmetic::admitted)) return false
-            checkedPoint = point.toList()
+            checkedPoint = point
             checkedState = null
             definitionPoint.clear()
             sourcePoint.clear()

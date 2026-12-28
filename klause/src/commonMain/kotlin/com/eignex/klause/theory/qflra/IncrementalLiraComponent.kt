@@ -8,6 +8,7 @@ import com.eignex.klause.lp.asFraction
 import com.eignex.klause.lp.bounding.LpEffortProfile
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
+import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactBasisMetrics
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpCertificationObserver
@@ -132,8 +133,9 @@ class IncrementalLiraComponent : SearchComponent,
     private var lpInitialized = false
     private val guardedByBoolVar = MutableIntObjectMap<ArrayList<GuardedRow>>()
     private val lateGuardedRows = ArrayList<GuardedRow>()
+    private val pendingLateRecheckRows = ArrayList<GuardedRow>()
     private val equalityLiterals = HashMap<EqualityKey, Int>()
-    private var pendingLateRecheck = false
+    private val partialExactLpBackoff = PartialExactLpBackoff()
     private var pendingLeafConflict: SearchExplanation? = null
     private var hasPendingLeafConflict = false
     private var needsExactPoint = false
@@ -378,10 +380,21 @@ class IncrementalLiraComponent : SearchComponent,
 
     override fun retract(decisionLevel: Int) {
         if (!hasLinearStructure || !coreDelegate.isInitialized() || core.closed) return
-        core.retract(decisionLevel)
-        needsExactPoint = false
-        clearLeafConflict()
-        lateGuardedRows.retractLate(decisionLevel) { pendingLateRecheck = true }
+        val coreChanged = core.retract(decisionLevel)
+        var lateChanged = false
+        lateGuardedRows.retractLate(decisionLevel) { row ->
+            if (!row.pendingRecheck) {
+                row.pendingRecheck = true
+                pendingLateRecheckRows.add(row)
+                lateChanged = true
+            }
+        }
+        if (coreChanged || lateChanged) {
+            needsExactPoint = false
+            clearLeafConflict()
+        } else if (hasPendingLeafConflict) {
+            clearLeafConflict()
+        }
     }
 
     override fun propagate(context: SearchContext): ComponentResult {
@@ -390,9 +403,7 @@ class IncrementalLiraComponent : SearchComponent,
         this.context = context
         return withinOperation(context) {
             if (!ensureLpInstalled(context)) return@withinOperation ComponentResult.Indeterminate
-            if (!core.atLevel(context.decisionLevel)) return@withinOperation ComponentResult.Indeterminate
-            if (pendingLateRecheck) {
-                pendingLateRecheck = false
+            if (pendingLateRecheckRows.isNotEmpty()) {
                 recheckGuardedAtLevel(context)
             }
             val flushResult = core.flushPending(context)
@@ -416,6 +427,13 @@ class IncrementalLiraComponent : SearchComponent,
             if (partial) {
                 val floatPt = retainedFloatPoint
                 if (floatPt != null && core.acceptsFloatPoint(floatPt, lpStop)) {
+                    core.candidatePoint = null
+                    core.dirty = false
+                    needsExactPoint = true
+                    return@withinOperation ComponentResult.Consistent
+                }
+                if (context.decisionLevel > 0 && !partialExactLpBackoff.shouldSolve()) {
+                    partialExactLpBackoff.recordSkipped()
                     core.candidatePoint = null
                     core.dirty = false
                     needsExactPoint = true
@@ -626,9 +644,7 @@ class IncrementalLiraComponent : SearchComponent,
 
     private fun ensureExactCandidate(context: SearchContext): ComponentResult = withinOperation(context) {
         if (!ensureLpInstalled(context)) return@withinOperation ComponentResult.Indeterminate
-        if (!core.atLevel(context.decisionLevel)) return@withinOperation ComponentResult.Indeterminate
-        if (pendingLateRecheck) {
-            pendingLateRecheck = false
+        if (pendingLateRecheckRows.isNotEmpty()) {
             recheckGuardedAtLevel(context)
         }
         val flushResult = core.flushPending(context)
@@ -692,33 +708,34 @@ class IncrementalLiraComponent : SearchComponent,
     }
 
     private fun recheckGuardedAtLevel(context: SearchContext) {
-        // Re-assert any late guarded rows whose activation literal is still active after backtracking.
+        // Re-assert only late guarded rows whose activation literal is still active after backtracking.
         val activePremises = core.activeAssertedBoolPairs()
-        guardedByBoolVar.forEach { _, bucket ->
-            for (row in bucket) {
-                val value = context.boolValue(row.literal ushr 1) ?: continue
-                val positive = (row.literal and 1) == 0
-                if (value == positive) {
-                    val relation = reducedOrContradiction(row.positive) ?: continue
-                    if (activePremises.add(relation to row.literal)) {
-                        core.enqueueAssertion(
-                            relation,
-                            SearchAtomPremise.Asserted(SearchDecision.Bool(row.literal)),
-                            context.decisionLevel,
-                        )
-                    }
-                } else if (row.reified) {
-                    val relation = row.negative?.let(::reducedOrContradiction) ?: continue
-                    if (activePremises.add(relation to (row.literal xor 1))) {
-                        core.enqueueAssertion(
-                            relation,
-                            SearchAtomPremise.Asserted(SearchDecision.Bool(row.literal xor 1)),
-                            context.decisionLevel,
-                        )
-                    }
+        for (i in pendingLateRecheckRows.indices) {
+            val row = pendingLateRecheckRows[i]
+            row.pendingRecheck = false
+            val value = context.boolValue(row.literal ushr 1) ?: continue
+            val positive = (row.literal and 1) == 0
+            if (value == positive) {
+                val relation = reducedOrContradiction(row.positive) ?: continue
+                if (activePremises.add(relation to row.literal)) {
+                    core.enqueueAssertion(
+                        relation,
+                        SearchAtomPremise.Asserted(SearchDecision.Bool(row.literal)),
+                        context.decisionLevel,
+                    )
+                }
+            } else if (row.reified) {
+                val relation = row.negative?.let(::reducedOrContradiction) ?: continue
+                if (activePremises.add(relation to (row.literal xor 1))) {
+                    core.enqueueAssertion(
+                        relation,
+                        SearchAtomPremise.Asserted(SearchDecision.Bool(row.literal xor 1)),
+                        context.decisionLevel,
+                    )
                 }
             }
         }
+        pendingLateRecheckRows.clear()
     }
 
     private fun reducedOrContradiction(reduced: ReducedIntegerRelation): NormalizedLinearRelation? = when (reduced) {
@@ -745,10 +762,14 @@ class IncrementalLiraComponent : SearchComponent,
             fallbackPremises = { core.allActivePremise() },
         )
         return when (solved) {
-            is RelaxationSolveOutcome.Conflict -> ComponentResult.Conflict(solved.explanation)
+            is RelaxationSolveOutcome.Conflict -> {
+                if (partialConflictOnly) partialExactLpBackoff.recordConflict()
+                ComponentResult.Conflict(solved.explanation)
+            }
             is RelaxationSolveOutcome.Indeterminate -> {
                 if (partialConflictOnly) {
                     if (context.cancelled() || lpStop()) return ComponentResult.Indeterminate
+                    observePartialNonConflict(solved.certified)
                     retainPartialFloat(solved.certified?.float, hasStrict)
                     core.candidatePoint = null
                     core.dirty = false
@@ -765,6 +786,7 @@ class IncrementalLiraComponent : SearchComponent,
             }
 
             is RelaxationSolveOutcome.Feasible -> {
+                if (partialConflictOnly) observePartialNonConflict(solved.certified)
                 if (hasStrict && !solved.marginSatisfied && !core.satisfiesActiveStrict(solved.primal)) {
                     if (core.captureFloatCandidate(solved.certified.float, lpStop)) {
                         core.candidatePoint = null
@@ -782,6 +804,61 @@ class IncrementalLiraComponent : SearchComponent,
                     core.dirty = false
                     needsExactPoint = false
                     ComponentResult.Consistent
+                }
+            }
+        }
+    }
+
+    private fun observePartialNonConflict(certified: CertifiedLpResult?) {
+        if (certified == null) return
+        val escalatedToExact = certified.continuation != null ||
+            certified.reconstruction != null ||
+            certified.refinement != null ||
+            certified.exactPoint != null ||
+            certified.float == null
+        if (escalatedToExact) {
+            partialExactLpBackoff.recordExpensiveNonConflict()
+        } else {
+            partialExactLpBackoff.recordFastSolve()
+        }
+    }
+
+    private class PartialExactLpBackoff {
+        private var consecutiveExpensive: Int = 0
+        private var skipDelay: Int = 0
+        private var skipped: Int = 0
+
+        fun shouldSolve(): Boolean = skipDelay == 0 || skipped >= skipDelay
+
+        fun recordSkipped() {
+            if (skipDelay > 0 && skipped < Int.MAX_VALUE) skipped++
+        }
+
+        fun recordConflict() {
+            consecutiveExpensive = 0
+            skipDelay = 0
+            skipped = 0
+        }
+
+        fun recordFastSolve() {
+            consecutiveExpensive = 0
+            skipDelay = 0
+            skipped = 0
+        }
+
+        fun recordExpensiveNonConflict() {
+            if (skipDelay > 0) {
+                skipDelay = if (skipDelay >= PARTIAL_EXACT_LP_BACKOFF_MAX / 2) {
+                    PARTIAL_EXACT_LP_BACKOFF_MAX
+                } else {
+                    skipDelay * 2
+                }
+                skipped = 0
+            } else {
+                consecutiveExpensive++
+                if (consecutiveExpensive >= PARTIAL_EXACT_LP_BACKOFF_THRESHOLD) {
+                    skipDelay = PARTIAL_EXACT_LP_BACKOFF_INITIAL
+                    skipped = 0
                 }
             }
         }
@@ -805,7 +882,9 @@ class IncrementalLiraComponent : SearchComponent,
         val negative: ReducedIntegerRelation?,
         val reified: Boolean,
         override var minSeenLevel: Int,
-    ) : LateEntry
+    ) : LateEntry {
+        var pendingRecheck: Boolean = false
+    }
 
     private companion object {
         val CONSTANT_CONTRADICTION = NormalizedLinearRelation(

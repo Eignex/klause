@@ -55,7 +55,11 @@ class EqualitySharingComponent(
     private var pendingSplit: List<SearchDecision.Bool>? = null
     private var context: SearchContext? = null
 
-    init {
+    private var ccListenersAttached = false
+
+    private fun ensureCcListenersAttached() {
+        if (ccListenersAttached) return
+        ccListenersAttached = true
         cc.addMergeListener { absorbedRep, survivingRep ->
             if (repIntTerm.size == 0 && repRealTerm.size == 0) return@addMergeListener
             val level = context?.decisionLevel ?: 0
@@ -82,6 +86,7 @@ class EqualitySharingComponent(
     }
 
     private fun shareTerm(term: Int, liraVar: Int, isInt: Boolean) {
+        ensureCcListenersAttached()
         val liraVars = if (isInt) intTermToLiraVar else realTermToLiraVar
         val existing = liraVars.getOrDefault(term, -1)
         if (existing >= 0) {

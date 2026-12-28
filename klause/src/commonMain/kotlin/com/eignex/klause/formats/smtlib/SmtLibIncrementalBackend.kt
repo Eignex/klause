@@ -144,7 +144,7 @@ internal class SmtLibIncrementalBackend(
     }
 
     private sealed interface RootAssertWork {
-        class Visit(val expr: SExpr) : RootAssertWork
+        class Visit(val expr: SExpr, val negated: Boolean = false) : RootAssertWork
         class PopLocals(val names: List<String>) : RootAssertWork
     }
 
@@ -696,12 +696,13 @@ internal class SmtLibIncrementalBackend(
         }
     }
 
-    // Unpacks top-level root conjunctions and let wrappers so binary bitvector equalities assert
-    // directly as level-0 bit units and binary clauses before subsequent arithmetic is bit-blasted.
+    // Unpacks top-level root Boolean structure (conjunctions, clauses, implications, equivalences,
+    // distinctness, and linear/bitvector comparisons) directly into root clauses and theory facts
+    // without allocating unnecessary Tseitin gates.
     private fun assertRootExpr(root: SExpr) {
         val locals = HashMap<String, ArrayDeque<SmtTerm>>()
         val work = ArrayDeque<RootAssertWork>()
-        work.addLast(RootAssertWork.Visit(root))
+        work.addLast(RootAssertWork.Visit(root, negated = false))
         while (work.isNotEmpty()) {
             pollLowering(ExecutionControl.Never)
             when (val step = work.removeLast()) {
@@ -715,10 +716,16 @@ internal class SmtLibIncrementalBackend(
 
                 is RootAssertWork.Visit -> {
                     val expr = step.expr
+                    val negated = step.negated
                     val list = expr as? SExpr.SList
                     val rawHead = (list?.items?.firstOrNull() as? SExpr.Atom)?.text
+                    val unshadowed = rawHead != null &&
+                        findDefinition(rawHead) == null &&
+                        findFunction(rawHead) == null
                     when {
-                        rawHead == "!" && list.items.size >= 2 -> work.addLast(RootAssertWork.Visit(list.items[1]))
+                        rawHead == "!" && list.items.size >= 2 -> {
+                            work.addLast(RootAssertWork.Visit(list.items[1], negated))
+                        }
 
                         rawHead == "let" && list.items.size == 3 -> {
                             val bindings = (list.items[1] as? SExpr.SList)?.items ?: bail()
@@ -735,39 +742,97 @@ internal class SmtLibIncrementalBackend(
                             for (i in names.indices) {
                                 locals.getOrPut(names[i]) { ArrayDeque() }.addLast(values[i])
                             }
-                            work.addLast(RootAssertWork.Visit(list.items[2]))
+                            work.addLast(RootAssertWork.Visit(list.items[2], negated))
                         }
 
-                        rawHead == "and" && findDefinition("and") == null && findFunction("and") == null -> {
+                        unshadowed && rawHead == "not" && list.items.size == 2 -> {
+                            work.addLast(RootAssertWork.Visit(list.items[1], !negated))
+                        }
+
+                        unshadowed && ((!negated && rawHead == "and") || (negated && rawHead == "or")) -> {
                             for (i in list.items.lastIndex downTo 1) {
-                                work.addLast(RootAssertWork.Visit(list.items[i]))
+                                work.addLast(RootAssertWork.Visit(list.items[i], negated))
                             }
                         }
 
-                        rawHead == "=" && list.items.size == 3 &&
-                            findDefinition("=") == null && findFunction("=") == null -> {
+                        unshadowed && negated && rawHead == "=>" && list.items.size >= 3 -> {
+                            work.addLast(RootAssertWork.Visit(list.items.last(), negated = true))
+                            for (i in list.items.lastIndex - 1 downTo 1) {
+                                work.addLast(RootAssertWork.Visit(list.items[i], negated = false))
+                            }
+                        }
+
+                        unshadowed && ((!negated && (rawHead == "or" || rawHead == "=>")) ||
+                            (negated && rawHead == "and")) -> {
+                            assertRootDisjunction(expr, negated, locals)
+                        }
+
+                        unshadowed && !negated && rawHead == "ite" && list.items.size == 4 -> {
+                            val cond = lowerExpr(list.items[1], expectedSort = SmtTermSort.Bool, initialLocals = locals)
+                            val thenTerm = lowerExpr(list.items[2], expectedSort = SmtTermSort.Bool, initialLocals = locals)
+                            val elseTerm = lowerExpr(list.items[3], expectedSort = SmtTermSort.Bool, initialLocals = locals)
+                            if (cond.sort != SmtTermSort.Bool || thenTerm.sort != SmtTermSort.Bool ||
+                                elseTerm.sort != SmtTermSort.Bool
+                            ) {
+                                bail()
+                            }
+                            termSession.assertRootClause(listOf(termSession.not(cond), thenTerm))
+                            termSession.assertRootClause(listOf(cond, elseTerm))
+                        }
+
+                        unshadowed && !negated && rawHead == "distinct" -> {
+                            val loweredArgs = ArrayList<SmtTerm>(list.items.size - 1)
+                            for (i in 1 until list.items.size) {
+                                loweredArgs.add(lowerExpr(list.items[i], initialLocals = locals))
+                            }
+                            termSession.assertRootDistinct(alignArithmeticList(loweredArgs))
+                        }
+
+                        unshadowed && rawHead == "=" && list.items.size == 3 -> {
                             val left = lowerExpr(list.items[1], initialLocals = locals)
                             val right = lowerExpr(list.items[2], initialLocals = locals)
-                            if (left.sort is SmtTermSort.BitVector && left.sort == right.sort) {
+                            if (left.sort == SmtTermSort.Bool && right.sort == SmtTermSort.Bool) {
+                                if (!negated) {
+                                    termSession.assertRootClause(listOf(termSession.not(left), right))
+                                    termSession.assertRootClause(listOf(left, termSession.not(right)))
+                                } else {
+                                    termSession.assertRootClause(listOf(left, right))
+                                    termSession.assertRootClause(listOf(termSession.not(left), termSession.not(right)))
+                                }
+                            } else if (!negated && left.sort is SmtTermSort.BitVector && left.sort == right.sort) {
                                 termSession.assertRootBitVectorEqual(left, right)
                             } else {
                                 val (cl, cr) = alignArithmeticPair(left, right)
                                 if ((cl.sort == SmtTermSort.Int || cl.sort == SmtTermSort.Real) &&
                                     !termSession.bothHaveCcNodes(cl, cr)
                                 ) {
-                                    termSession.assertPermanentLinearRelation(cl, LinearOp.EQ, cr)
+                                    termSession.assertPermanentLinearRelation(
+                                        cl,
+                                        if (negated) LinearOp.NE else LinearOp.EQ,
+                                        cr,
+                                    )
                                 } else {
-                                    termSession.assertFormula(termSession.eq(cl, cr))
+                                    val eqTerm = termSession.eq(cl, cr)
+                                    termSession.assertFormula(if (negated) termSession.not(eqTerm) else eqTerm)
                                 }
-                                arithmetic.recordRootEquality(cl, cr)
+                                if (!negated) arithmetic.recordRootEquality(cl, cr)
                             }
                         }
 
-                        (rawHead == "<" || rawHead == "<=" || rawHead == ">" || rawHead == ">=") &&
-                            list.items.size == 3 &&
-                            findDefinition(rawHead) == null && findFunction(rawHead) == null -> {
+                        unshadowed && (rawHead == "<" || rawHead == "<=" || rawHead == ">" || rawHead == ">=") &&
+                            list.items.size == 3 -> {
+                            val effectiveOp = if (!negated) {
+                                rawHead
+                            } else {
+                                when (rawHead) {
+                                    "<" -> ">="
+                                    "<=" -> ">"
+                                    ">" -> "<="
+                                    else -> "<"
+                                }
+                            }
                             assertRootLinearComparison(
-                                rawHead,
+                                effectiveOp,
                                 lowerExpr(list.items[1], initialLocals = locals),
                                 lowerExpr(list.items[2], initialLocals = locals),
                             )
@@ -780,12 +845,51 @@ internal class SmtLibIncrementalBackend(
                                 initialLocals = locals,
                             )
                             if (lowered.sort != SmtTermSort.Bool) bail()
-                            termSession.assertFormula(lowered)
+                            termSession.assertFormula(if (negated) termSession.not(lowered) else lowered)
                         }
                     }
                 }
             }
         }
+    }
+
+    private fun assertRootDisjunction(
+        root: SExpr,
+        rootNegated: Boolean,
+        locals: HashMap<String, ArrayDeque<SmtTerm>>,
+    ) {
+        val disjuncts = ArrayList<SmtTerm>()
+        val stack = ArrayDeque<Pair<SExpr, Boolean>>()
+        stack.addLast(root to rootNegated)
+        while (stack.isNotEmpty()) {
+            pollLowering(ExecutionControl.Never)
+            val (expr, negated) = stack.removeLast()
+            val list = expr as? SExpr.SList
+            val rawHead = (list?.items?.firstOrNull() as? SExpr.Atom)?.text
+            val unshadowed = rawHead != null &&
+                findDefinition(rawHead) == null &&
+                findFunction(rawHead) == null
+            when {
+                rawHead == "!" && list.items.size >= 2 -> stack.addLast(list.items[1] to negated)
+                unshadowed && rawHead == "not" && list.items.size == 2 -> stack.addLast(list.items[1] to !negated)
+                unshadowed && !negated && rawHead == "or" -> {
+                    for (i in list.items.lastIndex downTo 1) stack.addLast(list.items[i] to false)
+                }
+                unshadowed && !negated && rawHead == "=>" && list.items.size >= 3 -> {
+                    stack.addLast(list.items.last() to false)
+                    for (i in list.items.lastIndex - 1 downTo 1) stack.addLast(list.items[i] to true)
+                }
+                unshadowed && negated && rawHead == "and" -> {
+                    for (i in list.items.lastIndex downTo 1) stack.addLast(list.items[i] to true)
+                }
+                else -> {
+                    val lowered = lowerExpr(expr, expectedSort = SmtTermSort.Bool, initialLocals = locals)
+                    if (lowered.sort != SmtTermSort.Bool) bail()
+                    disjuncts.add(if (negated) termSession.not(lowered) else lowered)
+                }
+            }
+        }
+        termSession.assertRootClause(disjuncts)
     }
 
     private fun assertRootLinearComparison(op: String, left: SmtTerm, right: SmtTerm) {
