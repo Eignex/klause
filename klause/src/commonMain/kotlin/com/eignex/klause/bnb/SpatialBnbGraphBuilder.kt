@@ -35,6 +35,8 @@ import com.eignex.klause.solver.validation.strictRowMargin
 import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
+import com.eignex.klause.util.toOutwardLowerDouble
+import com.eignex.klause.util.toOutwardUpperDouble
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction

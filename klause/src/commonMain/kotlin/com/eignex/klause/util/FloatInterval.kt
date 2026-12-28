@@ -36,12 +36,8 @@ data class FloatInterval(
     operator fun contains(v: Double): Boolean = v in lo..hi
 }
 
-internal fun BigFraction.outwardInterval(): FloatInterval? {
-    val value = toDouble()
-    val rounded = BigFraction.ofDouble(value) ?: return null
-    return finiteFloatInterval(if (rounded > this) value.nextDown() else value,
-        if (rounded < this) value.nextUp() else value)
-}
+internal fun BigFraction.outwardInterval(): FloatInterval? =
+    enclosedBy { _, below, above -> finiteFloatInterval(below, above) }
 
 internal fun FloatInterval.outwardSum(other: FloatInterval): FloatInterval? = when {
     this == ZERO_FLOAT_INTERVAL -> other

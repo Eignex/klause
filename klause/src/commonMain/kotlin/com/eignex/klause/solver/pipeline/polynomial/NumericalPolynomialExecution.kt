@@ -25,7 +25,6 @@ import com.eignex.klause.bnb.SpatialWitnessChecker
 import com.eignex.klause.bnb.SpatialWitnessOutcome
 import com.eignex.klause.bnb.closedBound
 import com.eignex.klause.bnb.linear.NumericalSourceRays
-import com.eignex.klause.bnb.toOutwardUpperDouble
 import com.eignex.klause.bnb.trySolveDirectNumericalConvexQp
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
@@ -106,6 +105,7 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.klause.util.stoppedAfter
+import com.eignex.klause.util.toOutwardUpperDouble
 import com.eignex.util.concurrent.Mutex
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction

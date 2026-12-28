@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.objective
 
+import com.eignex.klause.util.ceilingDouble
 import com.eignex.util.numbers.BigFraction
 
 // The canonical score of a feasible point, ordered with the lower one first. Two exact scores compare exactly; the

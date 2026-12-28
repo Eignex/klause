@@ -40,6 +40,34 @@ internal fun roundToBinary64(interval: RationalInterval): BinaryRounding {
 // conversion that is off by a few units in the last place costs a few steps and not correctness.
 internal fun nearestBinary64(value: BigFraction, seed: Double = value.toDouble()): Double = round(value, seed).value
 
+// The double nearest this value with the closest doubles around it, a side past the finite range being infinite.
+// `toDouble` rounds to nearest, so stepping once from it encloses the value.
+internal inline fun <R> BigFraction.enclosedBy(use: (nearest: Double, below: Double, above: Double) -> R): R {
+    val nearest = toDouble()
+    val side = BigFraction.ofDouble(nearest)?.compareTo(this) ?: if (nearest > 0.0) 1 else -1
+    return use(nearest, if (side > 0) nearest.nextDown() else nearest, if (side < 0) nearest.nextUp() else nearest)
+}
+
+// Largest double at or below this value, so a rounded bound stays proved: finite above the largest one.
+internal fun BigFraction.floorDouble(): Double = enclosedBy { _, below, _ -> below }
+
+// Smallest double at or above this value: infinite past the largest finite double, finite below the smallest one.
+internal fun BigFraction.ceilingDouble(): Double = enclosedBy { _, _, above -> above }
+
+internal fun BigFraction.toOutwardLowerDouble(): Double =
+    enclosedBy { nearest, below, _ -> if (nearest.isFinite()) below else Double.NEGATIVE_INFINITY }
+
+internal fun BigFraction.lowerBoundDouble(): Double? = toOutwardLowerDouble().takeIf { it.isFinite() }
+
+internal fun BigFraction.toOutwardUpperDouble(): Double =
+    enclosedBy { nearest, _, above -> if (nearest.isFinite()) above else Double.POSITIVE_INFINITY }
+
+internal fun BigFraction.toInwardLowerDouble(): Double =
+    enclosedBy { nearest, _, above -> if (nearest.isFinite()) above else nearest }
+
+internal fun BigFraction.toInwardUpperDouble(): Double =
+    enclosedBy { nearest, below, _ -> if (nearest.isFinite()) below else nearest }
+
 private class Rounded(val value: Double, val cell: RoundingCell)
 
 private fun round(value: BigFraction, seed: Double): Rounded {
