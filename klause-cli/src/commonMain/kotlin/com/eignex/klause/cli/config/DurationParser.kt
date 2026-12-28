@@ -5,19 +5,19 @@ import kotlin.math.roundToLong
 
 // Accepts bare non-negative integer milliseconds (`5000`) or duration tokens (`500ms`, `30s`, `2m`, `1h`, `1m30s`).
 internal fun parseDurationMillis(raw: String, flagName: String = "-t"): Long {
+    fun malformed(): Nothing =
+        usageError("$flagName expects milliseconds or a duration (e.g. 5000, 30s, 2m), got `$raw`")
+
     val text = raw.trim()
-    if (text.isEmpty()) usageError("$flagName expects milliseconds or a duration (e.g. 5000, 30s, 2m), got `$raw`")
+    if (text.isEmpty()) malformed()
     text.toLongOrNull()?.let { millis ->
         if (millis < 0L) usageError("$flagName expects a non-negative duration, got `$raw`")
         return millis
     }
-    if (!DURATION_PATTERN.matches(text)) {
-        usageError("$flagName expects milliseconds or a duration (e.g. 5000, 30s, 2m), got `$raw`")
-    }
+    if (!DURATION_PATTERN.matches(text)) malformed()
     var total = 0.0
     for (match in DURATION_PART.findAll(text)) {
-        val value = match.groupValues[1].toDoubleOrNull()
-            ?: usageError("$flagName expects milliseconds or a duration (e.g. 5000, 30s, 2m), got `$raw`")
+        val value = match.groupValues[1].toDoubleOrNull() ?: malformed()
         val unit = match.groupValues[2].lowercase()
         val factor = when (unit) {
             "ms" -> 1.0
