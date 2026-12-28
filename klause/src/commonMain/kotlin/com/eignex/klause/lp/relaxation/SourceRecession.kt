@@ -433,7 +433,7 @@ private fun Problem.descendsNumerical(objective: LinearObjective, ray: Numerical
         descent < -(terms + 4) * UNIT_ROUNDOFF * magnitude - terms * Double.MIN_VALUE
 }
 
-private fun Sample.numericalValue(reference: Int): Double = when {
+internal fun Sample.numericalValue(reference: Int): Double = when {
     Term.isReal(reference) -> reals[Term.realVar(reference)]
     Term.isInt(reference) -> intValue(Term.intVar(reference)).toDouble()
     holds(Term.lit(reference)) -> 1.0
