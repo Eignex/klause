@@ -139,61 +139,70 @@ internal class EqualityElimination(
     }
 }
 
+// With pivotsOnly the columns without a pivot equality stay in the row, which is reduced but never becomes a pivot.
 internal class SparseEqualityEliminator(
     private val elimination: EqualityElimination,
     private val work: MixedPointArithmetic,
     private val stop: ExecutionControl,
-    private val onStage: ((String) -> Unit)?,
+    private val onStage: ((String) -> Unit)? = null,
+    private val pivotsOnly: Boolean = false,
 ) {
     private val heap = IntMinHeap()
 
-    // What the last eliminated equality subtracted and the constant it left.
+    // What is left of the row last entered, and what was subtracted from it.
+    var coefficients = HashMap<Int, BigFraction>()
+        private set
     var steps = EliminationSteps()
         private set
     var bound: BigFraction = BigFraction.ZERO
         private set
 
-    fun eliminate(equality: PairedEquality): EliminationOutcome {
-        val key = equality.key
-        if (stop.stoppedAfter(3L * key.terms.size + 1L)) return EliminationOutcome.DECLINED
-        val coefficients = HashMap<Int, BigFraction>(key.terms.size * 2)
+    fun start(terms: Int, rhs: BigFraction): Boolean {
+        if (stop.stoppedAfter(3L * terms + 1L)) return false
+        coefficients = HashMap(terms * 2)
         heap.clear()
-        for ((column, coefficient) in key.terms) {
-            if (coefficient.isZero) continue
-            coefficients[column] = coefficient
-            heap.push(column)
-        }
         steps = EliminationSteps()
-        bound = key.bound
+        bound = rhs
+        return true
+    }
+
+    fun enter(column: Int, coefficient: BigFraction) {
+        if (coefficient.isZero) return
+        coefficients[column] = coefficient
+        queue(column)
+    }
+
+    fun eliminate(equality: PairedEquality): EliminationOutcome {
+        if (!start(equality.key.terms.size, equality.key.bound)) return EliminationOutcome.DECLINED
+        for ((column, coefficient) in equality.key.terms) enter(column, coefficient)
+        val pivot = clearPivots() ?: return EliminationOutcome.DECLINED
+        if (pivot < 0) return if (bound.isZero) EliminationOutcome.REDUNDANT else EliminationOutcome.FALSE
+        val commitWork = (coefficients.size.toLong() + 1L) * (sortLogWeight(coefficients.size) + 1L)
+        if (stop.stoppedAfter(commitWork)) return EliminationOutcome.DECLINED
+        elimination.add(pivot, EliminatedEquality(exactRow(coefficients, bound), equality, steps))
+        onStage?.invoke("RECOVERY_EQUALITY_PIVOT")
+        return EliminationOutcome.PIVOT
+    }
+
+    // The first column without a pivot equality, -1 once the queued columns are cleared, or null on a stop.
+    fun clearPivots(): Int? {
         var lastPivot = -1
         while (!heap.isEmpty()) {
             val pivot = heap.popMin()
             if (pivot == lastPivot) continue
             lastPivot = pivot
-            val pivotCoefficient = coefficients[pivot] ?: continue
-            if (pivotCoefficient.isZero) {
-                coefficients.remove(pivot)
-                continue
-            }
-            if (pivot !in 0 until elimination.columns) return EliminationOutcome.DECLINED
-            val previous = elimination.equation(pivot)
-            if (previous == null) {
-                val commitWork = (coefficients.size.toLong() + 1L) * (sortLogWeight(coefficients.size) + 1L)
-                if (stop.stoppedAfter(commitWork)) return EliminationOutcome.DECLINED
-                elimination.add(pivot, EliminatedEquality(exactRow(coefficients, bound), equality, steps))
-                onStage?.invoke("RECOVERY_EQUALITY_PIVOT")
-                return EliminationOutcome.PIVOT
-            }
-            bound = substitute(pivot, pivotCoefficient, previous, coefficients) ?: return EliminationOutcome.DECLINED
+            val coefficient = coefficients[pivot] ?: continue
+            if (pivot !in 0 until elimination.columns) return null
+            val equation = elimination.equation(pivot) ?: return pivot
+            bound = substitute(pivot, coefficient, equation) ?: return null
         }
-        return if (bound.isZero) EliminationOutcome.REDUNDANT else EliminationOutcome.FALSE
+        return -1
     }
 
     private fun substitute(
         pivot: Int,
         pivotCoefficient: BigFraction,
         previous: ExactRationalInequality,
-        coefficients: HashMap<Int, BigFraction>,
     ): BigFraction? {
         if (stop.stoppedAfter(previous.columns.size + 1L)) return null
         val scale = work.quotient(pivotCoefficient, previous.coefficients.first()) ?: return null
@@ -208,11 +217,15 @@ internal class SparseEqualityEliminator(
             if (value.isZero) {
                 coefficients.remove(column)
             } else if (coefficients.put(column, value) == null) {
-                heap.push(column)
+                queue(column)
                 if (stop.stoppedAfter()) return null
             }
         }
         return nextBound
+    }
+
+    private fun queue(column: Int) {
+        if (!pivotsOnly || elimination.hasPivot(column)) heap.push(column)
     }
 }
 
