@@ -10,10 +10,25 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class NumericalSpatialLocalSearchTest {
+
+    @Test
+    fun `a stalled probe yields only to a checked leader and ties preserve ownership`() {
+        val leader = SpatialProbeLeader()
+        leader.checked(2, Double.NaN)
+        assertFalse(leader.shouldYield(1))
+        leader.checked(1, 4.0)
+        leader.checked(2, 4.0)
+        assertTrue(leader.shouldYield(2))
+        assertFalse(leader.shouldYield(1))
+        leader.checked(2, 3.0)
+        assertFalse(leader.shouldYield(2))
+        assertTrue(leader.shouldYield(1))
+    }
 
     @Test
     fun `numerical spatial local search should optimize binary quadratic objective with unfolded epigraph`() {

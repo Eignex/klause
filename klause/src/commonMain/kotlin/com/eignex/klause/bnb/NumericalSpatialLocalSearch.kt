@@ -53,6 +53,23 @@ internal enum class NumericalLsProfile {
     INTENSIFY_POLISH,
 }
 
+// Keep all probes until one has a checked objective. Only the improving lane keeps
+// searching through a stall, leaving the other lanes available for tree work.
+internal class SpatialProbeLeader {
+    private val lock = Mutex(concurrent = true)
+    private var best = Double.POSITIVE_INFINITY
+    private var leader: Int? = null
+
+    fun checked(arm: Int, objective: Double) = lock.withLock {
+        if (objective.isFinite() && objective < best) {
+            best = objective
+            leader = arm
+        }
+    }
+
+    fun shouldYield(arm: Int): Boolean = lock.withLock { leader != null && leader != arm }
+}
+
 // Thread-safe adaptive budget pool shared across numerical LS arms in budgeted mixed mode.
 // Every spent move and auxiliary work unit is billed directly to `parent.allowance`, strictly capped to
 // both the pool's current earned allowance and `parent`'s remaining budget so LS can never overdraw into
@@ -143,6 +160,8 @@ internal class NumericalSpatialLocalSearch(
     private val onAcceptedPoint: ((DoubleArray, Double) -> Unit)? = null,
     private val lifetimeStop: ExecutionControl = ExecutionControl.Never,
     private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
+    private val probeLeader: SpatialProbeLeader? = null,
+    private val probeId: Int = 0,
 ) : InstructionSlicedSearch, InstructionSlicedSolve, ReseedGuard {
 
     private val graph = build.graph
@@ -561,6 +580,9 @@ internal class NumericalSpatialLocalSearch(
 
     private fun budgetExhausted(): Boolean {
         if (moves >= maxMoves) return true
+        if (probeLeader != null && movesSinceGlobalImprovement >= tuning.spatialLsCheckCadence &&
+            probeLeader.shouldYield(probeId)
+        ) return true
         val gate = budgetGate
         if (gate != null) {
             if (gate.exhausted() || gate.movesExhausted()) return true
@@ -1324,6 +1346,7 @@ internal class NumericalSpatialLocalSearch(
             budgetGate?.grantImprovement()
         }
         if (improvesLocal) {
+            probeLeader?.checked(probeId, obj)
             bestCheckedObj = obj
             bestCheckedExact = exact
             bestCheckedSample = sample

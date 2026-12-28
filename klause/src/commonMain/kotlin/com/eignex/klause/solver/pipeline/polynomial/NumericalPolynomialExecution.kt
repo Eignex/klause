@@ -13,6 +13,7 @@ import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.ExternalBnbIncumbent
 import com.eignex.klause.bnb.NumericalLsBudgetGate
 import com.eignex.klause.bnb.NumericalLsProfile
+import com.eignex.klause.bnb.SpatialProbeLeader
 import com.eignex.klause.bnb.NumericalSpatialBnbSearch
 import com.eignex.klause.bnb.NumericalSpatialLocalSearch
 import com.eignex.klause.bnb.SpatialBnbConfig
@@ -661,6 +662,7 @@ private class NumericalPolynomialExecution(
 
         fun addLsFactories() {
             val lsCount = if (bnbBuild == null) maxOf(1, cores) else if (cores <= 1) 1 else cores - 1
+            val leader = if (bnbBuild != null && objective != null && lsCount > 1) SpatialProbeLeader() else null
             val lsParams = params.strategy.localSearch
             val configuredMaxMoves = minOf(lsParams.maxFlips, lsParams.maxInstructions ?: Long.MAX_VALUE)
             val profiles = arrayOf(
@@ -700,6 +702,8 @@ private class NumericalPolynomialExecution(
                         nodeBudget = if (lsGate != null) null else budget,
                         seed = baseSeed + slot.index.toLong() * 131_071L,
                         profile = lsProfile,
+                        probeLeader = leader,
+                        probeId = lsArmId,
                         budgetGate = lsGate,
                         maxMoves = slotMaxMoves,
                         externalCutoff = ::currentCutoff,
