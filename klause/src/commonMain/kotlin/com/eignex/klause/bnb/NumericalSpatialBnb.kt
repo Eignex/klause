@@ -11,10 +11,12 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.includingStop
 import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.concurrent.Mutex
 import com.eignex.util.numbers.BigFraction
@@ -45,7 +47,9 @@ internal class NumericalSpatialBnbSearch(
     private val scope: ExecutionScope? = null,
 ) : BnbSearchHandle<SpatialBnbAdapter>(
     sink = sink,
-    lifetimeStop = lifetimeStop,
+    lifetimeStop = if (scope == null) lifetimeStop else lifetimeStop.includingStop(
+        ExecutionControl { scope.isCancelled },
+    ),
     nodeBudget = backtrack.nodeBudget,
     lpWorkPerNode = config.tuning.bnbLpWorkPerNode,
 ), ReseedGuard {
@@ -55,9 +59,10 @@ internal class NumericalSpatialBnbSearch(
     private val checking = Mutex(scope != null)
 
     override val canReseed: Boolean get() = false
-    override val stats: SolveStats get() = helperStats.fold(sink.snapshot()) { total, local ->
+    val helperSnapshot: SolveStats get() = helperStats.fold(SolveStats.EMPTY) { total, local ->
         total.mergedWith(local.snapshot())
     }
+    override val stats: SolveStats get() = sink.snapshot().mergedWith(helperSnapshot)
 
     // One unlimited slice for a caller that owns the sink and reads the terminal itself; null when the graph has no
     // relaxation. A node budget that peers drain stops this search between nodes, never inside one.
@@ -122,7 +127,7 @@ internal class NumericalSpatialBnbSearch(
     }
 
     private fun openHelper(): SpatialBnbAdapter? {
-        val local = SolveStatsSink(sink.backend)
+        val local = SolveStatsSink(sink.backend, LpRoute.STANDALONE)
         val session = bakedFinite?.let { PropagationSession(it, lifetimeStop) }
         if (session != null && (session.isUnsatAtRoot ||
                 session.seed(backtrack.assumptions) is PropagationResult.Unsat)
@@ -181,7 +186,9 @@ internal class NumericalSpatialBnbSearch(
         if (!better) return
         syncingExternal = true
         try {
-            engine.acceptIncumbent(ext.objective, ext.exactObjective, ext.witness)
+            if (engine.acceptIncumbent(ext.objective, ext.exactObjective, ext.witness) && scope != null) {
+                keepIfBetter(ext.witness, ext.objective)
+            }
         } finally {
             syncingExternal = false
         }

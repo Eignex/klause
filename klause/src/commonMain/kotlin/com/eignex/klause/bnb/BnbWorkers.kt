@@ -36,9 +36,9 @@ internal class BnbWorkers<A : BnbNodeAdapter>(
     val lanes: List<Lane<A>> get() = owned
     private var closed = false
 
-    @Suppress("TooGenericExceptionCaught")
     fun openLane(): Lane<A> = checkNotNull(tryOpenLane())
 
+    @Suppress("TooGenericExceptionCaught")
     private fun tryOpenLane(): Lane<A>? {
         check(!closed && owned.size < (scope?.parallelism ?: 1))
         val adapter = create(owned.size, owned.firstOrNull()?.adapter) ?: return null
@@ -75,7 +75,8 @@ internal class BnbWorkers<A : BnbNodeAdapter>(
             check(width >= paused.size && width > 0)
             val wave = paused + owned.filterNot { it.engine.hasPausedNode }.take(width - paused.size)
             wave.forEachIndexed { index, lane -> prepare(lane.adapter, index, width) }
-            executor.forkJoin(width) { wave[it].engine.runSlice(stop, sliceNodes = 1) }
+            if (width == 1) wave.single().engine.runSlice(stop, sliceNodes = 1)
+            else executor.forkJoin(width) { wave[it].engine.runSlice(stop, sliceNodes = 1) }
             shared.terminal?.let { return it }
             if (shared.isExhaustedIdle()) return shared.finishExhausted(owned.first().adapter)
         } while (!expired())

@@ -2,12 +2,14 @@ package com.eignex.klause.bnb
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.concurrent.executionScope
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class NumericalSpatialBnbTest {
     @Test
@@ -26,13 +28,18 @@ class NumericalSpatialBnbTest {
             else SpatialWitnessOutcome.Accepted(cost.toDouble(), null, sample)
         }
 
-        val terminal = executionScope(3) { scope ->
+        fun solve(budget: NodeBudget) = executionScope(3) { scope ->
             NumericalSpatialBnbSearch(
-                build, null, BacktrackParams(nodeBudget = NodeBudget(32)), SolveStatsSink("spatial"),
+                build, null, BacktrackParams(nodeBudget = budget), SolveStatsSink("spatial"),
                 SpatialBnbConfig(discreteSource = true), checker, null, null, ExecutionControl.Never, scope = scope,
             ).use { it.runToEnd() }
         }
 
-        assertEquals(2.0, assertIs<BnbTerminal.Optimal>(terminal).objective)
+        val short = NodeBudget(1)
+        assertEquals(TerminationReason.BudgetExhausted, assertIs<BnbTerminal.Stopped>(solve(short)).reason)
+        assertEquals(1L, short.spent)
+        val full = NodeBudget(32)
+        assertEquals(2.0, assertIs<BnbTerminal.Optimal>(solve(full)).objective)
+        assertTrue(full.spent in 2L..full.limit)
     }
 }

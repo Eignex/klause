@@ -169,8 +169,7 @@ internal abstract class BnbSearchHandle<A>(
         val group = workers
         if (group != null) {
             if (!slice.begin(sliceMillis, sliceNodes)) return null
-            val limit = if (slice.workBounded) slice.remainingNodes() else Long.MAX_VALUE
-            val reached = advanceWorkers(group, stop, pause, limit) { slice.expired() }
+            val reached = advanceWorkers(group, stop, pause) { slice.expired() }
             if (reached == null) onSlicePause()
             return reached
         }
@@ -209,7 +208,11 @@ internal abstract class BnbSearchHandle<A>(
         val tree = checkNotNull(engine)
         val start = processedNodes
         do {
-            val remaining = minOf(maxNodes - (processedNodes - start), nodeBudget?.decisionsLeft() ?: Long.MAX_VALUE)
+            val remaining = minOf(
+                maxNodes - (processedNodes - start),
+                nodeBudget?.decisionsLeft() ?: Long.MAX_VALUE,
+                if (slice.workBounded) slice.remainingNodes() else Long.MAX_VALUE,
+            )
             if (remaining <= 0L) return if (nodeBudget?.exhausted() == true) budgetTerminal(tree) else null
             val reached = try {
                 group.advance(stop, expired = { true }, widthLimit = { remaining })

@@ -226,6 +226,7 @@ private class NumericalPolynomialExecution(
     private var closedBound = Double.POSITIVE_INFINITY
     private var sharedPresolvedPoint: DoubleArray? = null
     private var portfolioStats: SolveStats? = null
+    private var spatialHelperStats = SolveStats.EMPTY
 
     private fun reconstruct(sample: Sample): Sample? {
         if (!prepared.changed) return sample
@@ -529,7 +530,7 @@ private class NumericalPolynomialExecution(
                     externalCutoff = ::currentCutoff,
                     externalExactCutoff = ::currentExactCutoff,
                 ).use { search ->
-                    search.runToEnd().also { if (scope != null) portfolioStats = search.stats }
+                    search.runToEnd().also { spatialHelperStats = search.helperSnapshot }
                 }
                 return recordBnbTerminal(terminal)
             }
@@ -1138,7 +1139,7 @@ private class NumericalPolynomialExecution(
 
     fun result(complete: Boolean): NumericalPolynomialResult {
         val semantics = invocation.source.semantics
-        val stats = portfolioStats ?: sink.snapshot()
+        val stats = portfolioStats ?: sink.snapshot().mergedWith(spatialHelperStats)
         val point = incumbent?.let { OpenTheoryAssignment.Sampled(it.withSourceSemantics(semantics)) }
         val reason = when {
             sink.timedOut -> TerminationReason.Timeout
