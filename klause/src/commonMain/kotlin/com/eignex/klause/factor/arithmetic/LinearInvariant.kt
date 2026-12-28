@@ -218,6 +218,13 @@ internal class LinearInvariant(
     private inline fun forEachRepairTerm(state: LocalSearchState, action: (Int) -> Unit) =
         forEachRepairIndex(state, vars.size, action)
 
+    val canContributeChanneling: Boolean
+        get() = op == LinearOp.EQ && when (reification) {
+            Linear.Reification.NONE -> vars.size > 1
+            Linear.Reification.EQUIVALENT -> vars.size == 1
+            Linear.Reification.IMPLIED -> false
+        }
+
     override fun contributeChanneling(
         state: LocalSearchState,
         factorId: Int,
@@ -226,11 +233,12 @@ internal class LinearInvariant(
         newValue: Long,
         sink: ChannelingSink,
     ) {
+        if (!canContributeChanneling) return
         when (reification) {
             Linear.Reification.NONE -> {
                 // Keeps a satisfied EQ balanced by counter-shifting one partner. A violated EQ is what the
                 // move is repairing, so a counter-shift would undo it.
-                if (op != LinearOp.EQ || state.violated.contains(factorId)) return
+                if (state.violated.contains(factorId)) return
                 val coeffV = coeffIndex.coeffOf(intVar)
                 if (coeffV == 0L) return
                 val drift = coeffV * (newValue - oldValue)
@@ -250,7 +258,6 @@ internal class LinearInvariant(
             }
             Linear.Reification.EQUIVALENT -> {
                 // A single-var EQ indicator tracks its body's truth within the same move.
-                if (vars.size != 1 || op != LinearOp.EQ) return
                 if (state.assumptions.isFrozenBool(activatorVar)) return
                 val shouldHold = coeffs[0] * newValue == bound
                 if (isActive(state) != shouldHold) sink.addIndicatorFlip(activatorVar)
