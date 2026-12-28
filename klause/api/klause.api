@@ -1299,7 +1299,7 @@ public final class com/eignex/klause/engine/ResumableOptimizer$DefaultImpls {
 
 public abstract interface class com/eignex/klause/engine/ResumableSearch : com/eignex/klause/engine/ResumableHandle {
 	public abstract fun runSlice (Lcom/eignex/klause/util/ExecutionControl;JJLkotlin/jvm/functions/Function1;)Lcom/eignex/klause/result/MinimizeResult;
-	public fun runSlice (Lcom/eignex/klause/util/ExecutionControl;JLkotlin/jvm/functions/Function1;)Lcom/eignex/klause/result/MinimizeResult;
+	public static synthetic fun runSlice$default (Lcom/eignex/klause/engine/ResumableSearch;Lcom/eignex/klause/util/ExecutionControl;JJLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/eignex/klause/result/MinimizeResult;
 }
 
 public final class com/eignex/klause/engine/ResumableSearch$DefaultImpls {
@@ -1307,7 +1307,7 @@ public final class com/eignex/klause/engine/ResumableSearch$DefaultImpls {
 	public static fun getInitialWork (Lcom/eignex/klause/engine/ResumableSearch;)J
 	public static fun getPreparationPending (Lcom/eignex/klause/engine/ResumableSearch;)Z
 	public static fun getWork (Lcom/eignex/klause/engine/ResumableSearch;)J
-	public static fun runSlice (Lcom/eignex/klause/engine/ResumableSearch;Lcom/eignex/klause/util/ExecutionControl;JLkotlin/jvm/functions/Function1;)Lcom/eignex/klause/result/MinimizeResult;
+	public static synthetic fun runSlice$default (Lcom/eignex/klause/engine/ResumableSearch;Lcom/eignex/klause/util/ExecutionControl;JJLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/eignex/klause/result/MinimizeResult;
 }
 
 public abstract interface class com/eignex/klause/engine/ResumableSolve : com/eignex/klause/engine/ResumableHandle {

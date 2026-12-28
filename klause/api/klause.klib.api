@@ -1448,8 +1448,7 @@ abstract interface com.eignex.klause.engine/ResumableHandle : kotlin/AutoCloseab
 }
 
 abstract interface com.eignex.klause.engine/ResumableSearch : com.eignex.klause.engine/ResumableHandle { // com.eignex.klause.engine/ResumableSearch|null[0]
-    abstract fun runSlice(com.eignex.klause.util/ExecutionControl, kotlin/Long, kotlin/Long, kotlin/Function1<com.eignex.klause.result/MinimizeResult.WithSample, kotlin/Unit>): com.eignex.klause.result/MinimizeResult? // com.eignex.klause.engine/ResumableSearch.runSlice|runSlice(com.eignex.klause.util.ExecutionControl;kotlin.Long;kotlin.Long;kotlin.Function1<com.eignex.klause.result.MinimizeResult.WithSample,kotlin.Unit>){}[0]
-    open fun runSlice(com.eignex.klause.util/ExecutionControl, kotlin/Long, kotlin/Function1<com.eignex.klause.result/MinimizeResult.WithSample, kotlin/Unit>): com.eignex.klause.result/MinimizeResult? // com.eignex.klause.engine/ResumableSearch.runSlice|runSlice(com.eignex.klause.util.ExecutionControl;kotlin.Long;kotlin.Function1<com.eignex.klause.result.MinimizeResult.WithSample,kotlin.Unit>){}[0]
+    abstract fun runSlice(com.eignex.klause.util/ExecutionControl, kotlin/Long, kotlin/Long = ..., kotlin/Function1<com.eignex.klause.result/MinimizeResult.WithSample, kotlin/Unit>): com.eignex.klause.result/MinimizeResult? // com.eignex.klause.engine/ResumableSearch.runSlice|runSlice(com.eignex.klause.util.ExecutionControl;kotlin.Long;kotlin.Long;kotlin.Function1<com.eignex.klause.result.MinimizeResult.WithSample,kotlin.Unit>){}[0]
 }
 
 abstract interface com.eignex.klause.engine/ResumableSolve : com.eignex.klause.engine/ResumableHandle { // com.eignex.klause.engine/ResumableSolve|null[0]
