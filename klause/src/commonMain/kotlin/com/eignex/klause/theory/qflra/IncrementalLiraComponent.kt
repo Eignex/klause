@@ -213,9 +213,9 @@ class IncrementalLiraComponent : SearchComponent,
         hasLinearStructure = true
         val normalized = core.normalizeRelation(terms, op, rhs, strict) ?: return false
         val currentDepth = context?.decisionLevel ?: 0
-        val posReduced = core.reducePureInteger(normalized)
-        val negReduced = if (reified) core.reducePureInteger(normalized.complemented()) else null
-        val row = GuardedRow(literal, posReduced, negReduced, reified, minSeenLevel = currentDepth)
+        val positive = reducedOrContradiction(core.reducePureInteger(normalized))
+        val negative = if (reified) reducedOrContradiction(core.reducePureInteger(normalized.complemented())) else null
+        val row = GuardedRow(literal, positive, negative, reified, minSeenLevel = currentDepth)
         val variable = literal ushr 1
         val bucket = guardedByBoolVar[variable] ?: ArrayList<GuardedRow>().also { guardedByBoolVar.put(variable, it) }
         bucket.add(row)
@@ -281,11 +281,12 @@ class IncrementalLiraComponent : SearchComponent,
         if (decision is SearchDecision.Bool) {
             if (!hasLinearStructure || guardedByBoolVar.size == 0) return ComponentResult.Consistent
             val bucket = guardedByBoolVar[decision.literal ushr 1] ?: return ComponentResult.Consistent
-            if (core.closed || core.declined || context.cancelled()) return ComponentResult.Indeterminate
+            val linear = core
+            if (linear.closed || linear.declined || context.cancelled()) return ComponentResult.Indeterminate
             clearLeafConflict()
             for (i in bucket.indices) {
                 bucket[i].enforcedBy(decision.literal)?.let {
-                    enqueueReduced(it, SearchAtomPremise.Asserted(decision), context.decisionLevel)
+                    linear.enqueueAssertion(it, SearchAtomPremise.Asserted(decision), context.decisionLevel)
                 }
             }
             return ComponentResult.Consistent
@@ -636,8 +637,11 @@ class IncrementalLiraComponent : SearchComponent,
     private fun activateGuardedIfAssigned(row: GuardedRow, context: SearchContext) {
         val value = context.boolValue(row.literal ushr 1) ?: return
         val held = row.literal and 1.inv() or (if (value) 0 else 1)
-        val reduced = row.enforcedBy(held) ?: return
-        enqueueReduced(reduced, SearchAtomPremise.Asserted(SearchDecision.Bool(held)), context.decisionLevel)
+        // An active guard still schedules propagation when its relation reduces to a tautology.
+        if (held != row.literal && !row.reified) return
+        row.enforcedBy(held)?.let {
+            core.enqueueAssertion(it, SearchAtomPremise.Asserted(SearchDecision.Bool(held)), context.decisionLevel)
+        }
         context.requestPropagation()
     }
 
@@ -648,7 +652,7 @@ class IncrementalLiraComponent : SearchComponent,
             row.pendingRecheck = false
             val value = context.boolValue(row.literal ushr 1) ?: continue
             val held = row.literal and 1.inv() or (if (value) 0 else 1)
-            val relation = row.enforcedBy(held)?.let(::reducedOrContradiction) ?: continue
+            val relation = row.enforcedBy(held) ?: continue
             if (activePremises.add(relation to held)) {
                 core.enqueueAssertion(
                     relation, SearchAtomPremise.Asserted(SearchDecision.Bool(held)), context.decisionLevel,
@@ -724,16 +728,16 @@ class IncrementalLiraComponent : SearchComponent,
 
     private class GuardedRow(
         val literal: Int,
-        val positive: ReducedIntegerRelation,
-        val negative: ReducedIntegerRelation?,
+        val positive: NormalizedLinearRelation?,
+        val negative: NormalizedLinearRelation?,
         val reified: Boolean,
         override var minSeenLevel: Int,
     ) : LateEntry {
         var pendingRecheck: Boolean = false
 
-        fun enforcedBy(held: Int): ReducedIntegerRelation? = when {
-            held == literal -> positive
-            reified && held == (literal xor 1) -> negative
+        fun enforcedBy(held: Int): NormalizedLinearRelation? = when (held) {
+            literal -> positive
+            literal xor 1 -> negative
             else -> null
         }
     }
