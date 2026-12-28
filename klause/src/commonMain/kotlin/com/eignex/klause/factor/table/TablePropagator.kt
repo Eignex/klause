@@ -283,18 +283,19 @@ internal class TablePropagator(
         into: IntArrayList?,
     ): Cell {
         state.checkFiniteWork()
-        val v = xs[c]
         val lo = cellLo(row, c)
-        val hiC = cellHi(row, c)
+        val hiC = hi?.get(row * arity + c) ?: lo
         val d = snapshot.domains[c]
-        val root = state.rootDomains[v]
         if (hiC < d.min || lo > d.max) {
             if (into != null) {
+                val root = state.rootDomains[xs[c]]
                 if (hiC < d.min && hiC >= root.min) into.add(snapshot.lowerLiteral(c))
                 if (lo > d.max && lo <= root.max) into.add(snapshot.upperLiteral(c))
             }
             return Cell.KILLED
         }
+        // A cell covering either endpoint has a witness even in a sparse domain.
+        if (lo <= d.min || hiC >= d.max) return Cell.LIVE
         if (lo == hiC) {
             if (lo in d) return Cell.LIVE
             val hole = snapshot.hole(c, lo, into != null)
@@ -302,15 +303,9 @@ internal class TablePropagator(
             if (hole >= 0) into?.add(hole)
             return Cell.KILLED
         }
-        val a = maxOf(lo, d.min)
-        val b = minOf(hiC, d.max)
-        if (d.overlapsRange(a, b)) return Cell.LIVE
-        if (snapshot.hasLaterCarvedHole(c, a, b)) return Cell.LIVE
-        if (into != null) {
-            snapshot.citeCarvedHoles(c, a, b, into)
-            if (lo < d.min && d.min > root.min) into.add(snapshot.lowerLiteral(c))
-            if (hiC > d.max && d.max < root.max) into.add(snapshot.upperLiteral(c))
-        }
+        if (d.overlapsRange(lo, hiC)) return Cell.LIVE
+        if (snapshot.hasLaterCarvedHole(c, lo, hiC)) return Cell.LIVE
+        if (into != null) snapshot.citeCarvedHoles(c, lo, hiC, into)
         return Cell.KILLED
     }
 
