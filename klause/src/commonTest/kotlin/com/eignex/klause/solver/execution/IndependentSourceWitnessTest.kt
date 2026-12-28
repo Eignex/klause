@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.pipeline.linear
+package com.eignex.klause.solver.execution
 
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain

@@ -239,8 +239,10 @@ separate search for each trivial piece.
 One infeasible block makes the whole model infeasible, so the search can stop at once. The
 other direction needs every block. A combined solution exists only when each block has
 one, and the combined bound is the sum of the block bounds. If one block has no bound yet,
-neither does the whole. Blocks take turns, short ones at first, so that a complete
-solution appears early and one hard block does not hold back the others.
+neither does the whole. In a finite search blocks take turns, short ones at first, so that
+a complete solution appears early and one hard block does not hold back the others. In an
+open model each block gets one turn on an even share of the budget that is left. An exact
+nonlinear model then spends any rest on a second turn for the blocks still undecided.
 
 ---
 
