@@ -1,5 +1,6 @@
 package com.eignex.klause.theory.smt
 
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.LiteralSplitComponent
@@ -62,7 +63,6 @@ internal class BitVectorDomainComponent(
         onBoolAllocated(eqLit)
         val bitsA = entryA.bits
         val bitsB = entryB.bits
-        val falseLit = trueLit xor 1
         val diffLits = IntArrayList(bitsA.size)
         val newClauses = ArrayList<IntArray>()
         var alwaysFalse = false
@@ -76,23 +76,16 @@ internal class BitVectorDomainComponent(
                 alwaysFalse = true
                 break
             }
-            val d = when {
-                a == trueLit -> b
-                a == falseLit -> b xor 1
-                b == trueLit -> a
-                b == falseLit -> a xor 1
-                else -> {
-                    val v = ctx.allocateBoolean() ?: return null
-                    val lit = v shl 1
-                    onBoolAllocated(lit)
-                    newClauses.add(intArrayOf(lit xor 1, a xor 1, b))
-                    newClauses.add(intArrayOf(lit xor 1, a, b xor 1))
-                    newClauses.add(intArrayOf(lit, a, b))
-                    newClauses.add(intArrayOf(lit, a xor 1, b xor 1))
-                    lit
-                }
+            var equal = equalityWithConstant(trueLit, a, b)
+            if (equal == Lit.NONE) {
+                equal = (ctx.allocateBoolean() ?: return null) shl 1
+                onBoolAllocated(equal)
+                newClauses.add(intArrayOf(equal xor 1, a xor 1, b))
+                newClauses.add(intArrayOf(equal xor 1, a, b xor 1))
+                newClauses.add(intArrayOf(equal, a, b))
+                newClauses.add(intArrayOf(equal, a xor 1, b xor 1))
             }
-            diffLits.add(d)
+            diffLits.add(equal)
         }
         enqueueEqualityClauses(eqLit, alwaysFalse, diffLits, newClauses)
         sharedEqLiterals.put(key, eqLit)
