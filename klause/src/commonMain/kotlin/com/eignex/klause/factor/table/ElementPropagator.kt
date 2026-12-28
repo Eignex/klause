@@ -7,6 +7,7 @@ import com.eignex.klause.factor.table.internals.ElementConstState
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.forEachValue
+import com.eignex.klause.ir.overlapsRange
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
@@ -422,9 +423,14 @@ internal class ElementPropagator(
 
 internal fun elementDomainsIntersect(a: IntDomain, b: IntDomain): Boolean {
     if (a.max < b.min || b.max < a.min) return false
+    if (a.min == b.min || a.max == b.max) return true
+    val earlier = if (a.min < b.min) a else b
+    val later = if (a.min < b.min) b else a
+    if (earlier.holeCount == 0L) return true
     // Past the walk cap, overlapping bounds count as an intersection: it can only leave an index unpruned.
     val left = a.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) ?: return true
     val right = b.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) ?: return true
+    if (later.holeCount == 0L) return earlier.overlapsRange(later.min, later.max)
     val smaller = if (left.size <= right.size) left else right
     val larger = if (left.size <= right.size) b else a
     smaller.forEachValue { if (it in larger) return true }
