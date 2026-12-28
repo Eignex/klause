@@ -97,6 +97,7 @@ internal object CoreRefinement {
         context.spendOverhead(remaining.size.toLong())
 
         if (!zeroDecisionCore) {
+            yield(Unit)
             val check = context.probe(remaining) ?: return original
             remaining = projectToCore(remaining, check.assumptionCore)
             yield(Unit)
