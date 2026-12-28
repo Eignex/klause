@@ -15,7 +15,6 @@ import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
-import com.eignex.util.numbers.BIG_ONE
 import kotlin.math.abs
 
 // Fourier-Motzkin elimination of columns that occur in exactly one linear inequality and not in the objective:
@@ -223,11 +222,7 @@ internal object SingletonInequalityProjection {
         eliminated.add(x)
     }
 
-    private fun isSingleSidedIntInequality(row: MatrixRow): Boolean {
-        if (row !is MatrixRow.LongRow) return false
-        return row.isUnconditional && row.isIntOnly && row.size >= 2 &&
-            !row.excluded && !row.lowerStrict && !row.upperStrict &&
-            row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE &&
-            (row.hasLower xor row.hasUpper)
-    }
+    private fun isSingleSidedIntInequality(row: MatrixRow): Boolean =
+        row is MatrixRow.LongRow && row.isUnconditional && row.isIntOnly && row.size >= 2 &&
+            !row.excluded && row.hasPlainSides && (row.hasLower xor row.hasUpper)
 }

@@ -17,7 +17,6 @@ import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntLongMap
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
@@ -64,7 +63,8 @@ internal object LinearSubSumAggregation {
         control: ExecutionControl = ExecutionControl.Never,
         resume: SweepResume = SweepResume(),
     ): MatrixPassResult {
-        unvisited(matrix, cursor, minimumIntVars = 3, resume, control)?.let { return it }
+        matrix.resultWithoutPass(cursor, control, empty = matrix.numIntVars < 3, resuming = resume.hasPending)
+            ?.let { return it }
 
         val work = Work(control)
         val definitions = collectMatrixDefinitions(matrix, work)
@@ -139,7 +139,8 @@ internal object LinearSubSumAggregation {
         control: ExecutionControl = ExecutionControl.Never,
         resume: SweepResume = SweepResume(),
     ): MatrixPassResult {
-        unvisited(matrix, cursor, minimumIntVars = 1, resume, control)?.let { return it }
+        matrix.resultWithoutPass(cursor, control, empty = matrix.numIntVars < 1, resuming = resume.hasPending)
+            ?.let { return it }
 
         val maxScale = matrix.tuning.subSumMaxScale
         val work = Work(control)
@@ -241,28 +242,8 @@ internal object LinearSubSumAggregation {
 
     // --- Helpers ---
 
-    // The result of a pass with nothing to do, or null when the matrix has rows to look at.
-    private fun unvisited(
-        matrix: PresolveMatrix,
-        cursor: MatrixChangeCursor,
-        minimumIntVars: Int,
-        resume: SweepResume,
-        control: ExecutionControl,
-    ): MatrixPassResult? {
-        if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
-        if (!resume.hasPending && matrix.idleSince(cursor, empty = matrix.numIntVars < minimumIntVars)) {
-            return MatrixPassResult.UNCHANGED
-        }
-        return if (control()) MatrixPassResult.INTERRUPTED else null
-    }
-
-    private fun isExactIntMatrixRow(row: MatrixRow?, columns: MatrixColumns): Boolean {
-        if (row !is MatrixRow.LongRow) return false
-        return row.isUnconditional && row.isIntOnly && row.size > 0 &&
-            !row.lowerStrict && !row.upperStrict &&
-            row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE &&
-            !columns.rowEquilibrationAdmitsIntegerSlack(row.coeffs)
-    }
+    private fun isExactIntMatrixRow(row: MatrixRow?, columns: MatrixColumns): Boolean =
+        row != null && row.size > 0 && isAffineFoldableRow(row, columns)
 
     private fun isSparsifiableTarget(row: MatrixRow?, columns: MatrixColumns): Boolean {
         if (!isExactIntMatrixRow(row, columns)) return false
@@ -277,7 +258,7 @@ internal object LinearSubSumAggregation {
     private fun isSparsifiableEquality(row: MatrixRow?, columns: MatrixColumns): Boolean {
         if (!isSparsifiableTarget(row, columns)) return false
         val longRow = row as MatrixRow.LongRow
-        return !longRow.excluded && longRow.hasLower && longRow.hasUpper && longRow.lower == longRow.upper
+        return !longRow.excluded && longRow.isPoint
     }
 
     private fun rowMagnitudeIfSafe(row: MatrixRow.LongRow, work: Work): Long? {
