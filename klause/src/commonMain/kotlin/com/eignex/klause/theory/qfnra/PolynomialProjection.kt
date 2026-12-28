@@ -27,31 +27,22 @@ internal class ProjectionSubresultantCache(
     fun getDiscriminant(polynomial: Polynomial, variable: Int): List<Polynomial>? =
         discriminants[SelfKey(polynomial, variable)]
 
-    fun putDiscriminant(polynomial: Polynomial, variable: Int, result: List<Polynomial>) {
-        val key = SelfKey(polynomial, variable)
-        if (maxEntries != null && key !in discriminants && size >= maxEntries) return
-        discriminants[key] = result
-    }
+    fun putDiscriminant(polynomial: Polynomial, variable: Int, result: List<Polynomial>) =
+        discriminants.store(SelfKey(polynomial, variable), result)
 
     fun getSelfResultant(polynomial: Polynomial, variable: Int): Polynomial? {
         val key = SelfKey(polynomial, variable)
         return selfResultants[key] ?: discriminants[key]?.firstOrNull()
     }
 
-    fun putSelfResultant(polynomial: Polynomial, variable: Int, result: Polynomial) {
-        val key = SelfKey(polynomial, variable)
-        if (maxEntries != null && key !in selfResultants && size >= maxEntries) return
-        selfResultants[key] = result
-    }
+    fun putSelfResultant(polynomial: Polynomial, variable: Int, result: Polynomial) =
+        selfResultants.store(SelfKey(polynomial, variable), result)
 
     fun getPair(first: Polynomial, second: Polynomial, variable: Int): List<Polynomial>? =
         pairs[PairKey(first, second, variable)] ?: pairs[PairKey(second, first, variable)]
 
-    fun putPair(first: Polynomial, second: Polynomial, variable: Int, result: List<Polynomial>) {
-        val key = PairKey(first, second, variable)
-        if (maxEntries != null && key !in pairs && size >= maxEntries) return
-        pairs[key] = result
-    }
+    fun putPair(first: Polynomial, second: Polynomial, variable: Int, result: List<Polynomial>) =
+        pairs.store(PairKey(first, second, variable), result)
 
     fun getPairResultant(first: Polynomial, second: Polynomial, variable: Int): Polynomial? {
         val forward = PairKey(first, second, variable)
@@ -61,10 +52,11 @@ internal class ProjectionSubresultantCache(
         return pairResultants[reverse] ?: pairs[reverse]?.firstOrNull()
     }
 
-    fun putPairResultant(first: Polynomial, second: Polynomial, variable: Int, result: Polynomial) {
-        val key = PairKey(first, second, variable)
-        if (maxEntries != null && key !in pairResultants && size >= maxEntries) return
-        pairResultants[key] = result
+    fun putPairResultant(first: Polynomial, second: Polynomial, variable: Int, result: Polynomial) =
+        pairResultants.store(PairKey(first, second, variable), result)
+
+    private fun <K, V> HashMap<K, V>.store(key: K, value: V) {
+        if (maxEntries == null || key in this || this@ProjectionSubresultantCache.size < maxEntries) this[key] = value
     }
 
     fun clear() {
@@ -103,6 +95,10 @@ internal class PolynomialProjection private constructor(
     }
 
     companion object {
+        private fun inconsistent(variableCount: Int, arithmetic: PolynomialArithmetic, sectionCount: Int) =
+            PolynomialProjection(Array(variableCount) { emptyList() }, IntArray(variableCount) { it },
+                arrayOfNulls(variableCount), arrayOfNulls(variableCount), arithmetic, true, sectionCount)
+
         fun compute(
             polynomials: List<Polynomial>,
             variableCount: Int,
@@ -177,17 +173,13 @@ internal class PolynomialProjection private constructor(
             for (level in variableCount - 1 downTo 0) {
                 arithmetic.step()
                 if (exclusions == null || inconsistentEquations(equations, arithmetic)) {
-                    yield(PolynomialProjection(Array(variableCount) { emptyList() },
-                        IntArray(variableCount) { it }, arrayOfNulls(variableCount),
-                        arrayOfNulls(variableCount), arithmetic, true, sectionCount))
+                    yield(inconsistent(variableCount, arithmetic, sectionCount))
                     return@sequence
                 }
                 equations = projectionFamily(equations, arithmetic)
                 val section = equationalSection(equations, pending, arithmetic)
                 if (section != null && section.variable in nonzero && section.replacement.isZero) {
-                    yield(PolynomialProjection(Array(variableCount) { emptyList() },
-                        IntArray(variableCount) { it }, arrayOfNulls(variableCount),
-                        arrayOfNulls(variableCount), arithmetic, true, sectionCount))
+                    yield(inconsistent(variableCount, arithmetic, sectionCount))
                     return@sequence
                 }
                 val root = if (section == null) {
@@ -273,9 +265,7 @@ internal class PolynomialProjection private constructor(
             }
             arithmetic.step()
             if (exclusions == null || inconsistentEquations(equations, arithmetic)) {
-                yield(PolynomialProjection(Array(variableCount) { emptyList() },
-                    IntArray(variableCount) { it }, arrayOfNulls(variableCount),
-                    arrayOfNulls(variableCount), arithmetic, true, sectionCount))
+                yield(inconsistent(variableCount, arithmetic, sectionCount))
             } else yield(PolynomialProjection(levels, variables, sections, roots, arithmetic,
                 equationalSections = sectionCount))
         }.iterator()
