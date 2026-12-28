@@ -72,7 +72,9 @@ internal class FlatLearnedClauseStore(
     private var reclaimPhase = RECLAIM_IDLE
     private var reclaimIdBoundary = 0
     private var reclaimRetireCutoff = 0L
+    private var reclaimDenseLimit = 0
     private var reclaimWatchIdx = 0
+    private var reclaimWatchListCursor = -1
     private var reclaimSparseKeys: IntArray? = null
     private var reclaimSparseIdx = 0
     private var reclaimUnitsSwept = false
@@ -326,6 +328,8 @@ internal class FlatLearnedClauseStore(
         sparseWatches?.clear()
         capActive = false
         reclaimPhase = RECLAIM_IDLE
+        reclaimDenseLimit = 0
+        reclaimWatchListCursor = -1
         reclaimSparseKeys = null
     }
 
@@ -701,7 +705,9 @@ internal class FlatLearnedClauseStore(
             reclaimPhase = RECLAIM_SWEEP_WATCHES
             reclaimIdBoundary = nextClauseId
             reclaimRetireCutoff = nextRetireSerial
+            reclaimDenseLimit = denseWatches.size
             reclaimWatchIdx = 0
+            reclaimWatchListCursor = -1
             reclaimSparseKeys = sparseWatches?.let { map ->
                 IntArrayList(map.size).also { keys -> map.forEach { k, _ -> keys.add(k) } }.toIntArray()
             }
@@ -720,12 +726,15 @@ internal class FlatLearnedClauseStore(
     }
 
     private fun sweepWatchesStep(budget: SharedReclamationBudget, sweepExternalQueues: () -> Unit) {
-        while (reclaimWatchIdx < denseWatches.size) {
+        while (reclaimWatchIdx < reclaimDenseLimit) {
             val list = denseWatches[reclaimWatchIdx]
             if (list != null && list.size > 0) {
                 sweepWatchList(list, budget)
-            } else if ((reclaimWatchIdx and 63) == 0) {
-                budget.pay(1L, scratchBytes)
+            } else {
+                reclaimWatchListCursor = -1
+                if ((reclaimWatchIdx and 63) == 0) {
+                    budget.pay(1L, scratchBytes)
+                }
             }
             reclaimWatchIdx++
         }
@@ -735,9 +744,15 @@ internal class FlatLearnedClauseStore(
             while (reclaimSparseIdx < sparseKeys.size) {
                 val key = sparseKeys[reclaimSparseIdx]
                 val list = sparse?.get(key)
-                if (list != null) {
-                    if (list.size > 0) sweepWatchList(list, budget)
+                if (list != null && list.size > 0) {
+                    sweepWatchList(list, budget)
                     if (list.size == 0) sparse.remove(key)
+                } else {
+                    reclaimWatchListCursor = -1
+                    if (list != null && list.size == 0) sparse.remove(key)
+                    if ((reclaimSparseIdx and 63) == 0) {
+                        budget.pay(1L, scratchBytes)
+                    }
                 }
                 reclaimSparseIdx++
             }
@@ -758,25 +773,24 @@ internal class FlatLearnedClauseStore(
         reclaimClauseCursor = 0
     }
 
+    // Sweeps backwards with swap-remove so every entry at >= cursor is already checked or newly appended,
+    // keeping live postings contiguous across interruptions and preserving the invariant under left-compacting
+    // watch updates (propagation, removeWatch) and tail appends (addWatch).
     private fun sweepWatchList(list: LongArrayList, budget: SharedReclamationBudget) {
-        budget.pay(1L, scratchBytes)
-        var source = 0
-        var target = 0
-        try {
-            while (source < list.size) {
-                val entry = list[source++]
-                if (isRetired(watchClause(entry))) {
-                    budget.pay(1L, scratchBytes)
-                    continue
-                }
-                list[target++] = entry
+        var cursor = if (reclaimWatchListCursor < 0) list.size else minOf(reclaimWatchListCursor, list.size)
+        reclaimWatchListCursor = cursor
+        while (cursor > 0) {
+            budget.pay(1L, scratchBytes)
+            val next = cursor - 1
+            if (isRetired(watchClause(list[next]))) {
+                val last = list.size - 1
+                if (next != last) list[next] = list[last]
+                list.truncateTo(last)
             }
-            list.truncateTo(target)
-        } catch (stopped: SharedReclamationBudget.Stopped) {
-            while (source < list.size) list[target++] = list[source++]
-            list.truncateTo(target)
-            throw stopped
+            cursor = next
+            reclaimWatchListCursor = cursor
         }
+        reclaimWatchListCursor = -1
     }
 
     private fun collectFreeIdsStep(budget: SharedReclamationBudget) {
