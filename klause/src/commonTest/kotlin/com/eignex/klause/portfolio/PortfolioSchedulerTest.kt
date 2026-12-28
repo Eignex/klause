@@ -146,11 +146,7 @@ class PortfolioSchedulerTest {
 
     @Test
     fun `whole run shares should survive improvement while pre incumbent shares stop at first incumbent`() {
-        val arms = listOf(
-            SchedulingArm(ArmFamily.Backtrack, emptySet()),
-            SchedulingArm(ArmFamily.LocalSearch, emptySet()),
-            SchedulingArm(ArmFamily.Backtrack, emptySet()),
-        )
+        val arms = List(3) { SchedulingArm(ArmFamily.Backtrack, emptySet(), restartingSearch = true) }
         val localRoster = SchedulingRoster(
             arms,
             Array(3) { ArmSnapshot(hasResumableSearch = true) },
