@@ -11,6 +11,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.holds
 import com.eignex.klause.ir.mirrored
 import com.eignex.klause.lowering.LinRelation
 import com.eignex.klause.lowering.columns
@@ -328,12 +329,7 @@ internal fun Lowering.assertFloatLinear(constraint: FloatLinearConstraint) {
         val exactCoeffs = exactFloatCoeffs(constraint)
         val exactBound = exactFloatBound(constraint)
         if (variables.isEmpty() || exactCoeffs.all { it.isZero }) {
-            val holds = when (operation) {
-                LinearOp.LE -> if (strict) BigFraction.ZERO < exactBound else BigFraction.ZERO <= exactBound
-                LinearOp.GE -> if (strict) BigFraction.ZERO > exactBound else BigFraction.ZERO >= exactBound
-                LinearOp.EQ -> BigFraction.ZERO == exactBound
-                LinearOp.NE -> BigFraction.ZERO != exactBound
-            }
+            val holds = operation.holds(BigFraction.ZERO.compareTo(exactBound), strict)
             if (!holds) factors.postContradiction(newBoolVar())
             return
         }
