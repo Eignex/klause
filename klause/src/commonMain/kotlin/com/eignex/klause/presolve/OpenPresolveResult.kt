@@ -324,26 +324,8 @@ private fun pinFixedNumericalIndicator(row: MatrixRow, cols: MatrixColumns) {
     } else {
         (n + 4) * UNIT_ROUNDOFF * actMag + n * Double.MIN_VALUE
     }
-    val equilScale = maxOf(1.0, 2.0 * maxAbs)
-    val lo = source.lower
-    val hi = source.upper
-    val lowerSlack = if (!row.hasLower || row.lowerStrict) 0.0 else {
-        maxOf(cols.absTolerance * maxOf(source.lowerDivisor, equilScale), cols.relTolerance * maxOf(abs(lo), actMag))
-    }
-    val upperSlack = if (!row.hasUpper || row.upperStrict) 0.0 else {
-        maxOf(cols.absTolerance * maxOf(source.upperDivisor, equilScale), cols.relTolerance * maxOf(abs(hi), actMag))
-    }
-    val lowerViolated = row.hasLower && (if (row.lowerStrict) act + err <= lo else act + err < lo - lowerSlack)
-    val upperViolated = row.hasUpper && (if (row.upperStrict) act - err >= hi else act - err > hi + upperSlack)
-    if (lowerViolated || upperViolated) {
-        cols.pinBool(actVar, false)
-        return
-    }
-    val nominalLower = !row.hasLower || (if (row.lowerStrict) act - err > lo else act - err >= lo)
-    val nominalUpper = !row.hasUpper || (if (row.upperStrict) act + err < hi else act + err <= hi)
-    if (nominalLower && nominalUpper) {
-        cols.pinBool(actVar, true)
-    }
+    val holds = fixedRowHolds(row, source, act, actMag, err, maxAbs, cols) ?: return
+    cols.pinBool(actVar, holds)
 }
 
 private fun roundIntegerRow(row: Linear): Linear {
