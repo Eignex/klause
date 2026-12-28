@@ -110,11 +110,11 @@ internal object ExactFeasibilityCapture {
         val limits = Class.forName(kernel + "ExactContinuationLimits").getConstructor().newInstance()
         val metrics = Class.forName(kernel + "ExactContinuationMetrics").getConstructor().newInstance()
         val method = Class.forName(prefix + "LpExactContinuationKt").declaredMethods.single {
-            it.name == "continueExactLp" && it.parameterCount == 8
+            it.name == "continueExactLp" && it.parameterCount == 9
         }
         val started = System.nanoTime()
         val result = method.invoke(
-            null, model, basis, cache, stop, limits, 20, true, metrics,
+            null, model, basis, cache, stop, limits, 20, true, metrics, false,
         )
         val elapsed = System.nanoTime() - started
         return buildJsonObject {
