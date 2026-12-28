@@ -783,6 +783,20 @@ class BnbEngineTest {
     }
 
     @Test
+    fun `maximize open linear authority probes both branches in minimized coordinates`() {
+        maximizedAffineTraversal(onIncumbent = {}, incumbent = { null }).use { adapter ->
+            val root = rootNode()
+            val stop = ExecutionControl.Never
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, stop))
+            val result = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, stop))
+            val probe = requireNotNull(adapter.probeColumn(root, result, 0, 1L, 50, stop))
+
+            assertEquals(-9.0, requireNotNull(probe.down.objective), 1e-6)
+            assertEquals(-6.0, requireNotNull(probe.up.objective), 1e-6)
+        }
+    }
+
+    @Test
     fun `maximize open linear authority solves exact optimum`() {
         var standing: Pair<Sample, BigFraction>? = null
         lateinit var engine: BnbEngine
