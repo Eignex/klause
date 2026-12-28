@@ -71,9 +71,9 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         val term: Term,
         var operator: String,
         var arguments: List<Term>,
-        var idom: ArrayTerm? = null,
         val readOrigin: ArrayTerm? = null,
     ) {
+        var idom: ArrayTerm? = null
         val reads = LinkedHashMap<Int, Read>()
         val peers = LinkedHashSet<ArrayTerm>()
         val agreements = ArrayList<Agreement>()
@@ -497,13 +497,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         val key = Node(head, args.map { it.id })
         nodes[key]?.let { return it }
         val term = fresh(sort)
-        val idom = when (operator) {
-            "store" -> arrays.getValue(args[0].id)
-            "ite" -> commonDominator(arrays.getValue(args[1].id), arrays.getValue(args[2].id))
-            else -> null
-        }
-        val array = ArrayTerm(term, operator, args, idom)
-        arrays[term.id] = array
+        arrays[term.id] = ArrayTerm(term, operator, args).also { it.idom = dominator(arrayOperands(it)) }
         nodes[key] = term
         return term
     }
@@ -600,6 +594,16 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         axioms += assertion(form2(ATOM_OR, equality.flag.expression, separatingRead(equality.left, equality.right)))
     }
 
+    // The arrays whose entries an array term passes on.
+    private fun arrayOperands(array: ArrayTerm): List<ArrayTerm> = when (array.operator) {
+        "store", "alias" -> listOf(arrays.getValue(array.arguments[0].id))
+        "ite" -> listOf(arrays.getValue(array.arguments[1].id), arrays.getValue(array.arguments[2].id))
+        else -> emptyList()
+    }
+
+    private fun dominator(operands: List<ArrayTerm>): ArrayTerm? =
+        if (operands.size == 2) commonDominator(operands[0], operands[1]) else operands.singleOrNull()
+
     private fun commonDominator(left: ArrayTerm, right: ArrayTerm): ArrayTerm? {
         var a: ArrayTerm? = left
         var depthA = 0
@@ -648,27 +652,14 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         while (work.isNotEmpty()) {
             step()
             val current = work.removeLast()
-            when (current.operator) {
-                "store" -> {
-                    val index = current.arguments[1]
-                    if (seenIndexIds.add(index.id)) {
-                        val offset = offsetOf(index)
-                        if (offset == null || seenOffsets.add(offset)) indices.add(index)
-                    }
-                    val base = arrays.getValue(current.arguments[0].id)
-                    if (visited.add(base.term.id)) work.addLast(base)
-                }
-                "ite" -> {
-                    val thenBranch = arrays.getValue(current.arguments[1].id)
-                    val elseBranch = arrays.getValue(current.arguments[2].id)
-                    if (visited.add(thenBranch.term.id)) work.addLast(thenBranch)
-                    if (visited.add(elseBranch.term.id)) work.addLast(elseBranch)
-                }
-                "alias" -> {
-                    val target = arrays.getValue(current.arguments[0].id)
-                    if (visited.add(target.term.id)) work.addLast(target)
+            if (current.operator == "store") {
+                val index = current.arguments[1]
+                if (seenIndexIds.add(index.id)) {
+                    val offset = offsetOf(index)
+                    if (offset == null || seenOffsets.add(offset)) indices.add(index)
                 }
             }
+            for (operand in arrayOperands(current)) if (visited.add(operand.term.id)) work.addLast(operand)
         }
         return indices
     }
@@ -685,27 +676,10 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
             current.extensional = true
             current.baseParent?.let(::promoteExtensionalChildren)
             if (isDirectNestedBase(current)) promoteExtensionalChildren(current)
-            when (current.operator) {
-                "store" -> {
-                    val base = arrays.getValue(current.arguments[0].id)
-                    connect(current, base)
-                    read(current, current.arguments[1])
-                    if (!base.extensional) work.addLast(base)
-                }
-                "ite" -> {
-                    val thenBranch = arrays.getValue(current.arguments[1].id)
-                    val elseBranch = arrays.getValue(current.arguments[2].id)
-                    connect(current, thenBranch)
-                    if (thenBranch !== elseBranch) connect(current, elseBranch)
-                    if (!thenBranch.extensional) work.addLast(thenBranch)
-                    if (!elseBranch.extensional) work.addLast(elseBranch)
-                }
-                "alias" -> {
-                    val target = arrays.getValue(current.arguments[0].id)
-                    connect(current, target)
-                    if (!target.extensional) work.addLast(target)
-                }
-            }
+            val operands = arrayOperands(current)
+            for (operand in operands) connect(current, operand)
+            if (current.operator == "store") read(current, current.arguments[1])
+            for (operand in operands) if (!operand.extensional) work.addLast(operand)
         }
     }
 
@@ -1009,27 +983,11 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
     private fun defineArray(target: ArrayTerm, operator: String, arguments: List<Term>) {
         target.operator = operator
         target.arguments = arguments
-        target.idom = when (operator) {
-            "alias" -> arrays.getValue(arguments[0].id)
-            "ite" -> commonDominator(arrays.getValue(arguments[1].id), arrays.getValue(arguments[2].id))
-            else -> null
-        }
+        val operands = arrayOperands(target)
+        target.idom = dominator(operands)
         if (!target.extensional) return
-        when (operator) {
-            "alias" -> {
-                val next = arrays.getValue(arguments[0].id)
-                connect(target, next)
-                markExtensional(next)
-            }
-            "ite" -> {
-                val thenBranch = arrays.getValue(arguments[1].id)
-                val elseBranch = arrays.getValue(arguments[2].id)
-                connect(target, thenBranch)
-                if (thenBranch !== elseBranch) connect(target, elseBranch)
-                markExtensional(thenBranch)
-                markExtensional(elseBranch)
-            }
-        }
+        for (operand in operands) connect(target, operand)
+        for (operand in operands) markExtensional(operand)
     }
 
     private fun captureGuard(guard: SExpr): Term {
