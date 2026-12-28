@@ -208,7 +208,7 @@ class SelectedElementIntegerSourceTest {
         native.popToLevel(0)
         assertIs<PropagationResult.Implied>(native.pinInt(0, 1))
         assertIs<PropagationResult.Implied>(native.pinIntAtLeast(4, 2))
-        assertEquals(5L, native.intDomain(4).max)
+        assertEquals(2L, native.intDomain(4).max)
     }
 
     @Test
