@@ -30,11 +30,8 @@ internal class PreparingSatisfaction(
     private val lifetime = params.cancellation.lifetimeCancellation()
     private var token = params.cancellation
     private val propagationToken = cancelledWhen({ token.deadline() }, { token.workScheduled() }) { token() }
-    private var preparation: PropagationPreparation? = PropagationPreparation(
-        solver.problem, propagationToken, params.propagationCancelFloor,
-        params.pbLearning ?: (solver.problem.numIntVars == 0),
-        cumulativeUnarySubsets = solver.problem.numRealVars == 0 && params.useCumulativeUnarySubsets,
-        costAware = params.costAwarePropagation,
+    private var preparation: PropagationPreparation? = params.propagationPreparation(
+        solver.problem, propagationToken,
         retainedRootClauses = retainedRootClauses,
         allowMixedClauseWatches = allowMixedClauseWatches,
         nativeWatchProjection = nativeWatchProjection,

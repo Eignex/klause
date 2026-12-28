@@ -36,7 +36,6 @@ import com.eignex.klause.lp.relaxation.LeafRealResult
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.CpBranching
 import com.eignex.klause.propagation.CpSearchComponent
-import com.eignex.klause.propagation.PropagationPreparation
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.baked
@@ -428,11 +427,7 @@ internal class ResumableMinimize(
             params = params.copy(valueSelector = SolutionGuided(IndomainBest(objective)))
         }
         val preparedRoot = if (rebindable && deferredInstallation && preparedSession == null) {
-            val preparation = PropagationPreparation(
-                problem, runEndToken(), params.propagationCancelFloor, params.pbLearning ?: (problem.numIntVars == 0),
-                cumulativeUnarySubsets = problem.numRealVars == 0 && params.useCumulativeUnarySubsets,
-                costAware = params.costAwarePropagation,
-            )
+            val preparation = params.propagationPreparation(problem, runEndToken())
             var root: PropagationSession? = null
             while (root == null) {
                 root = preparation.advance()
@@ -442,23 +437,14 @@ internal class ResumableMinimize(
             root
         } else preparedSession
         cp = CpSearchComponent(
-            (preparedRoot ?: PropagationSession(
-                solver.propagationProjection(params.nativeSat ?: true, problem),
-                runEndToken(),
-                params.propagationCancelFloor,
-                nativeSat = params.nativeSat ?: true,
-                pbLearning = params.pbLearning ?: (problem.numIntVars == 0),
-                costAware = params.costAwarePropagation,
-                cumulativeUnarySubsets = problem.numRealVars == 0 && params.useCumulativeUnarySubsets,
+            (preparedRoot ?: params.propagationSession(
+                problem, solver.propagationProjection(params.nativeSat ?: true, problem), runEndToken(),
                 rebindable = rebindable,
             )).also {
-                val integerRowLearning = params.effectiveIntegerRowLearning(problem)
-                if (integerRowLearning) it.enableIntegerRowLearning()
+                it.configureLearning(params, problem)
                 if (cutoffRow) it.holdObjectiveCutoff(objective.boolWeightValues, objective.intCoefficientValues)
                 // A repair's row rests on its caller's cutoff, which no peer shares.
                 if (cutoffRow && rebindable) it.withholdsExports = true
-                it.configureArithmeticLearning(params.arithmeticLearningWork, params.arithmeticLearningAllocationBytes)
-                it.configureScheduling(params.costAwarePropagation)
             },
             branching = CpBranching.None,
         ).also {
