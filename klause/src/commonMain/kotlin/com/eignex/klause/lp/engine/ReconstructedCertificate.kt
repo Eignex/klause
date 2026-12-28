@@ -133,6 +133,27 @@ private class ReconstructionVerifier(
         return result
     }
 
+    private fun reducedCost(column: Int, cost: BigFraction, y: List<BigFraction>): BigFraction {
+        if (column >= a.n) {
+            val multiplier = y[column - a.n]
+            if (multiplier.isZero) {
+                meter.step()
+                return cost
+            }
+            // Logical columns form the identity. Charge the coefficient and product in matrix order.
+            meter.fraction(BigFraction.ONE)
+            return minus(cost, meter.fraction(multiplier))
+        }
+        var reduced = cost
+        val entries = a.matrix[column]
+        for (i in entries.indices) {
+            val (row, coefficient) = entries[i]
+            val multiplier = y[row]
+            if (multiplier.isZero) meter.step() else reduced = minus(reduced, times(multiplier, from(coefficient)))
+        }
+        return reduced
+    }
+
     fun dual(multipliers: List<BigFraction>, ray: Boolean): ReconstructedDual? {
         meter.storage((a.m.toLong() + a.size) * 48L)
         val y = multipliers.map { from(it) }
@@ -147,10 +168,7 @@ private class ReconstructionVerifier(
         val selected = ArrayList<ExactSimplexBound>()
         var strict = false
         for (j in 0 until a.size) {
-            var d = if (ray) from(BigFraction.ZERO) else from(a.costs[j])
-            for ((row, coefficient) in a.matrix[j]) {
-                if (y[row].isZero) meter.step() else d = minus(d, times(y[row], from(coefficient)))
-            }
+            val d = reducedCost(j, from(if (ray) BigFraction.ZERO else a.costs[j]), y)
             val sign = sign(d)
             if (sign != 0) {
                 val upper = sign < 0
