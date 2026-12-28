@@ -21,7 +21,7 @@ internal fun nodeDualCertificate(
     if (!model.hasContinuous) return integerCertify(model, duals, effectiveScaleBits, observer)
     val meter = sharedMeter ?: MixedCertificateMeter(cancellation, tuning)
     val initialWork = meter.work
-    val certificate = try {
+    val certificate = unlessStopped {
         meter.poll()
         val state = model.exactState ?: throw LpProjectionStop()
         meter.reserve(model.numVars.toLong() * 16L + model.m * 8L + 128L)
@@ -39,8 +39,6 @@ internal fun nodeDualCertificate(
                 reconstructedMixedCertificate(model, state, duals, meter)
             }
         }
-    } catch (_: LpProjectionStop) {
-        null
     }
     if (requireIntegerPrimary && certificate == null) {
         observer?.observe(LpCertifier.INTEGER, false, LpCertifierCost.Metered(meter.work - initialWork))
@@ -48,20 +46,16 @@ internal fun nodeDualCertificate(
     }
     val integralObjective = model.hasIntegralObjective()
     val rows = if (!integralObjective && (certificate != null || onAdditionalCertificate != null)) {
-        try {
+        unlessStopped {
             meter.attempt(observer, "OBJECTIVE_INTEGRAL") { integralObjectiveRows(model, meter) }
-        } catch (_: LpProjectionStop) {
-            null
         }
     } else {
         null
     }
     val objectiveRows = rows ?: if (integralObjective) {
-        try {
+        unlessStopped {
             meter.reserve(160L)
             IntArray(0)
-        } catch (_: LpProjectionStop) {
-            null
         }
     } else {
         null
@@ -69,24 +63,20 @@ internal fun nodeDualCertificate(
     val fixingCertificate = if ((eliminateContinuousObjective || onAdditionalCertificate != null) &&
         certificate != null && rows != null
     ) {
-        try {
+        unlessStopped {
             meter.attempt(observer, "OBJECTIVE_ELIMINATION") {
                 objectiveEliminationCertificate(model, certificate, rows.single(), meter)
             }
-        } catch (_: LpProjectionStop) {
-            null
         }
     } else {
         null
     }
     val objectiveCertificate = if (onAdditionalCertificate != null && (rows != null || integralObjective)) {
-        try {
+        unlessStopped {
             meter.attempt(observer, "OBJECTIVE_EXPRESSION") {
                 if (rows != null) objectiveExpressionCertificate(model, rows.single(), meter)
                 else objectiveBoxCertificate(model, meter)
             }
-        } catch (_: LpProjectionStop) {
-            null
         }
     } else {
         null
@@ -100,14 +90,12 @@ internal fun nodeDualCertificate(
     val alternative = if (fixingCertificate != null && fixingCertificate !== primary) {
         fixingCertificate
     } else if (primary != null && onAdditionalCertificate != null) {
-        try {
+        unlessStopped {
             meter.attempt(observer, "FINITE_ENDPOINT_CANCEL") {
                 finiteEndpointCancellation(model, primary, meter, preferredColumns)
             } ?: objectiveCertificate?.let {
                 meter.attempt(observer, "BLENDED") { blendedCertificate(model, primary, it, meter) }
             }
-        } catch (_: LpProjectionStop) {
-            null
         }
     } else {
         null
@@ -117,13 +105,11 @@ internal fun nodeDualCertificate(
     for (candidate in candidates) {
         val selected = accepted ?: continue
         if (candidate === selected) continue
-        try {
+        unlessStopped {
             meter.attempt(observer, "OBJECTIVE_SELECT") {
                 if (meter.less(selected.exactObjectiveBound(), candidate.exactObjectiveBound())) accepted = candidate
                 accepted
             }
-        } catch (_: LpProjectionStop) {
-            continue
         }
     }
     observer?.observe(LpCertifier.INTEGER, accepted != null, LpCertifierCost.Metered(meter.work - initialWork))
@@ -137,6 +123,12 @@ internal fun nodeDualCertificate(
     }
     val selected = accepted ?: return null
     return if (objectiveRows != null) IntegralObjectiveCertificate(selected, objectiveRows) else selected
+}
+
+internal inline fun <T : Any> unlessStopped(body: () -> T?): T? = try {
+    body()
+} catch (_: LpProjectionStop) {
+    null
 }
 
 private class IntegralObjectiveCertificate(
