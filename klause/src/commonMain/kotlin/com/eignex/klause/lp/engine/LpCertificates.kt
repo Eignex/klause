@@ -28,14 +28,7 @@ internal fun certifyLpBound(
             integerCertify(model, duals, tuning.defaultDualScaleBits, observer = observer),
         )
             ?: return null
-        val numerator = certificate.objectiveNumerator()
-        return CertifiedLpBound(
-            BigFraction.of(
-                (bigIntOf(numerator.hi) shl 64) + bigIntOf(numerator.lo.toULong()),
-                BIG_ONE shl certificate.objectiveScaleBits,
-            ),
-            certificate,
-        )
+        return CertifiedLpBound(certificate.exactObjectiveBound(), certificate)
     }
     // The same integer-multiplier Lagrangian, evaluated against exact IEEE input without decimal guessing.
     val bound = rationalLpBound(model, duals, cancellation, tuning.defaultDualScaleBits, onMissingBound)
@@ -286,7 +279,7 @@ private fun checkedStateFarkas(
         }
         val sides = ArrayList<ExactSimplexBound>()
         scans.scan(operandBits)
-        if (model.contradictsExactBox(y, rhs) { column, upper ->
+        if (model.contradictsExactBox(rhs, { model.combination(it, y) }) { column, upper ->
                 sides += ExactSimplexBound(column, upper)
                 true
             }
@@ -300,25 +293,12 @@ private fun checkedStateFarkas(
 
 internal fun sourceFarkasValid(model: LpModel, ray: LongArray): Boolean {
     if (ray.size != model.m || !model.finiteExactInput()) return false
-    var surplus = BigFraction.ZERO
-    var strict = false
-    for (i in 0 until model.m) if (ray[i] != 0L) surplus += BigFraction.ofLong(ray[i]) * model.exactRhs(i)
+    var rhs = BigFraction.ZERO
+    for (i in 0 until model.m) if (ray[i] != 0L) rhs -= BigFraction.ofLong(ray[i]) * model.exactRhs(i)
     val accumulator = Int128()
-    for (j in 0 until model.numVars) {
-        val coefficient = model.integerRayColumnCombination(j, ray, accumulator)
-        val sign = coefficient.signum()
-        if (sign < 0) {
-            val side = model.exactBounds(j).lower ?: return false
-            surplus -= coefficient * side.number.value
-            strict = strict || side.strict
-        }
-        if (sign > 0) {
-            val side = model.exactBounds(j).upper ?: return false
-            surplus -= coefficient * side.number.value
-            strict = strict || side.strict
-        }
-    }
-    return surplus.signum() > 0 || (surplus.isZero && strict)
+    return model.contradictsExactBox(rhs, {
+        model.integerRayColumnCombination(it, ray, accumulator).negated()
+    }) { _, _ -> true }
 }
 
 internal fun checkedLpConflict(model: LpModel, conflict: BigRationalConflict): Boolean {
@@ -338,24 +318,30 @@ internal fun checkedLpConflict(model: LpModel, conflict: BigRationalConflict): B
         if (bound.column !in 0 until model.numVars) return false
         if (bound.upper) upperCited[bound.column] = true else lowerCited[bound.column] = true
     }
-    return model.contradictsExactBox(multipliers, rhs) { column, upper ->
+    return model.contradictsExactBox(rhs, { model.combination(it, multipliers) }) { column, upper ->
         if (upper) upperCited[column] else lowerCited[column]
     }
 }
 
+private fun LpModel.combination(column: Int, multipliers: List<BigFraction>): BigFraction {
+    var sum = BigFraction.ZERO
+    forEachRationalColumn(column) { row, a ->
+        val multiplier = multipliers[row]
+        if (!multiplier.isZero) sum += multiplier * a
+    }
+    return sum
+}
+
+// Whether `rhs` lies below every Σⱼ `combination`(j)·zⱼ over the box, each side it reads accepted by `cite`.
 private inline fun LpModel.contradictsExactBox(
-    multipliers: List<BigFraction>,
     rhs: BigFraction,
+    combination: (column: Int) -> BigFraction,
     cite: (column: Int, upper: Boolean) -> Boolean,
 ): Boolean {
     var minimum = BigFraction.ZERO
     var strict = false
     for (j in 0 until numVars) {
-        var coefficient = BigFraction.ZERO
-        forEachRationalColumn(j) { row, a ->
-            val multiplier = multipliers[row]
-            if (!multiplier.isZero) coefficient += multiplier * a
-        }
+        val coefficient = combination(j)
         val sign = coefficient.signum()
         if (sign == 0) continue
         val upper = sign < 0
