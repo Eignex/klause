@@ -1494,12 +1494,12 @@ private fun foldDerivedInt(
     }
 }
 
-private fun exactIntLower(ratio: BigFraction, strict: Boolean): BigInt {
+internal fun exactIntLower(ratio: BigFraction, strict: Boolean): BigInt {
     val q = ratio.ceilInteger()
     return if (strict && ratio.isInteger) q + BIG_ONE else q
 }
 
-private fun exactIntUpper(ratio: BigFraction, strict: Boolean): BigInt {
+internal fun exactIntUpper(ratio: BigFraction, strict: Boolean): BigInt {
     val q = ratio.floorInteger()
     return if (strict && ratio.isInteger) q - BIG_ONE else q
 }
