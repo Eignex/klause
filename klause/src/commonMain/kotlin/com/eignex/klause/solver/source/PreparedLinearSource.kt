@@ -15,6 +15,7 @@ import com.eignex.klause.ir.SourceAnalyticFunction
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.lowering.LinearSourceView
 import com.eignex.klause.lowering.lowerLinearSource
 import com.eignex.klause.lp.finiteRelaxationSupported
@@ -28,7 +29,6 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toLongExact
 
@@ -77,8 +77,8 @@ internal class IndependentLinearSourceChecks(
 
 internal fun PreparedLinearSource.workingGapTolerance(): OptimalityTolerance? {
     val policy = view.source.semantics.effective.optimalityTolerance ?: return null
-    val absolute = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator) * view.objectiveScale
-    return policy.copy(absolute = SemanticRational.of(absolute.num, absolute.den))
+    val absolute = policy.absolute.fraction() * view.objectiveScale
+    return policy.copy(absolute = absolute.semantic())
 }
 
 internal fun prepareLinearSource(

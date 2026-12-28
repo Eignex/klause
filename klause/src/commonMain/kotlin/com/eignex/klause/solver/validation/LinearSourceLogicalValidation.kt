@@ -67,7 +67,7 @@ private fun LinearSourcePredicate.Affine.activity(
     var activity = if (slope) BigFraction.ZERO else constant
     for (term in terms) {
         if (stopped()) return null
-        val coefficient = BigFraction.of(term.coefficient.numerator, term.coefficient.denominator)
+        val coefficient = term.coefficient.fraction()
         activity += coefficient * values[term.column]
     }
     return activity

@@ -100,7 +100,7 @@ class LinearToleranceEnvelopeTest(private val upper: Boolean) {
     private fun widenedSide(source: LinearSourceProblem): BigFraction {
         val row = assertNotNull(source.absoluteToleranceEnvelope(ExecutionControl.Never)).rows.single()
         val widened = assertNotNull(if (upper) row.upper else row.lower)
-        return BigFraction.of(widened.numerator, widened.denominator)
+        return widened.fraction()
     }
 
     @Test

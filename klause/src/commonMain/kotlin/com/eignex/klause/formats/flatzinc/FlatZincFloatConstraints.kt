@@ -10,6 +10,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.holds
 import com.eignex.klause.lowering.FloatCoordinate
 import com.eignex.klause.util.MeasuredReal
+import com.eignex.klause.util.toDoubleExactOrNull
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.isZero
@@ -185,8 +186,8 @@ private fun FlatZincCompiler.emitConstFloatTimes(a: Double, b: Double, cRef: Flo
         when (cRef) {
             is FloatRef.Const -> if (exactProduct != checkNotNull(BigFraction.ofDouble(cRef.value))) postFalseFactor()
             is FloatRef.Var -> {
-                val projected = exactProduct.toDouble()
-                if (BigFraction.ofDouble(projected) == exactProduct) {
+                val projected = exactProduct.toDoubleExactOrNull()
+                if (projected != null) {
                     postFloatBound(cRef.bk.varId, LinearOp.EQ, projected)
                 } else {
                     factors.add(

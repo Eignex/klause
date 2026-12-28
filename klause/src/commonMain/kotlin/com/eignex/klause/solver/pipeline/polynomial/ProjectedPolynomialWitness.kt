@@ -178,4 +178,4 @@ private fun polynomialRootCondition(
 }
 
 private fun polynomialConstant(value: BigFraction): PolynomialExpression.Constant =
-    PolynomialExpression.Constant.of(value.num, value.den)
+    PolynomialExpression.Constant.of(value)

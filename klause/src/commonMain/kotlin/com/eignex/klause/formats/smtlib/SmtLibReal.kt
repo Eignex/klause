@@ -15,6 +15,7 @@ import com.eignex.klause.lowering.isConstant
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.lowering.trueLit
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.toDoubleExactOrNull
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_TEN
 import com.eignex.util.numbers.BigFraction
@@ -263,7 +264,7 @@ internal fun Compiler.Builder.realObjective(t: SExpr, negate: Boolean): LinearOb
     }
     val realCoeffs = DoubleArray(nextReal)
     for ((v, c) in comb.realCoeffs) {
-        realCoeffs[v] = c.toExactDoubleOrNull()
+        realCoeffs[v] = c.toDoubleExactOrNull()
             ?: smtUnsupported("objective coefficient is not exactly representable")
     }
     val const = comb.constant.toExactLongOrNull()
@@ -273,9 +274,3 @@ internal fun Compiler.Builder.realObjective(t: SExpr, negate: Boolean): LinearOb
 
 internal fun BigFraction.toExactLongOrNull(): Long? =
     toLongExactOrNull()?.takeIf { it != Long.MIN_VALUE }
-
-private fun BigFraction.toExactDoubleOrNull(): Double? {
-    val v = toDouble()
-    val back = BigFraction.ofDouble(v) ?: return null
-    return if (back == this) v else null
-}

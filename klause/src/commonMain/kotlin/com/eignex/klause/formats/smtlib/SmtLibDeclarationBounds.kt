@@ -37,7 +37,7 @@ internal fun smtPolynomialDeclarationBounds(
         formulas.add(PolynomialRealFormula.Atom(
             PolynomialExpression.Variable(SourceRealId(id)),
             if (lower) PolynomialRelation.GE else PolynomialRelation.LE,
-            PolynomialExpression.Constant.of(value.numerator, value.denominator),
+            PolynomialExpression.Constant.of(value.fraction()),
         ))
     }
     return formulas

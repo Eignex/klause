@@ -43,7 +43,7 @@ private val polynomialProduct = Encoder(EncoderSupport.DIRECT) { view, encoding 
             val member = PolynomialRealFormula.Atom(
                 encoding.real(SourceRealId(choices.operand)),
                 PolynomialRelation.EQ,
-                PolynomialExpression.Constant.of(value.num, value.den),
+                PolynomialExpression.Constant.of(value),
             )
             alternatives += member
             if (choices.hasGuards) {

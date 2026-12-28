@@ -66,7 +66,7 @@ internal class PolynomialCondition(
                 require(id in 0 until realCount) { "conditioned real id out of range" }
                 terms += PolynomialRealFormula.Atom(
                     PolynomialExpression.Variable(SourceRealId(id)), relation,
-                    PolynomialExpression.Constant.of(value.num, value.den),
+                    PolynomialExpression.Constant.of(value),
                 )
             }
         }
@@ -118,7 +118,7 @@ private fun withFixedReals(
     listOf(formula) + fixedReals.map { (id, value) ->
         PolynomialRealFormula.Atom(
             PolynomialExpression.Variable(SourceRealId(id)), PolynomialRelation.EQ,
-            PolynomialExpression.Constant.of(value.num, value.den),
+            PolynomialExpression.Constant.of(value),
         )
     },
 )

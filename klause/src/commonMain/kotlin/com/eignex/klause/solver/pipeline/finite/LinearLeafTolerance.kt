@@ -6,6 +6,7 @@ import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.lowering.lowerLinearSource
 import com.eignex.klause.solver.execution.FinitePipelinePreparation
 import com.eignex.klause.solver.objective.LinearObjective
@@ -20,7 +21,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ceilingDouble
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.unaryMinus
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
@@ -77,7 +77,7 @@ internal fun PreparedLinearSource.leafToleranceModel(
 // The unit residual interval admits the full bands. Minimizing it seeks a point within their interior.
 private fun LinearSourceProblem.absoluteToleranceLeaf(stop: ExecutionControl): LinearSourceProblem? {
     val policy = requireNotNull(semantics.effective.feasibilityTolerance)
-    val limit = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator)
+    val limit = policy.absolute.fraction()
     val cap = BigFraction.ofDouble(limit.ceilingDouble()) ?: return null
     val scale = toleranceRowScale(stop) ?: return null
     val residual = variableValues.size
@@ -93,7 +93,7 @@ private fun LinearSourceProblem.absoluteToleranceLeaf(stop: ExecutionControl): L
         } else {
             val declaration = LinearSourceRow(listOf(LinearSourceTerm(id, SemanticRational.ONE)),
                 variable.lower, variable.upper)
-            rows.addToleranceResidual(declaration, residual, SemanticRational.of(cap.num, cap.den))
+            rows.addToleranceResidual(declaration, residual, cap.semantic())
             variable.copy(name = id.toString(), lower = null, upper = null).withinBinaryDomain(id in binaryColumns)
         }
     } + LinearSourceVariable(residual.toString(), integer = false, SemanticRational.ZERO, SemanticRational.ONE)
@@ -103,7 +103,7 @@ private fun LinearSourceProblem.absoluteToleranceLeaf(stop: ExecutionControl): L
             rows += row
         } else {
             val unit = scale.absoluteSlack(cap, scale.exponent(id))
-            rows.addToleranceResidual(row, residual, SemanticRational.of(unit.num, unit.den))
+            rows.addToleranceResidual(row, residual, unit.semantic())
         }
     }
     return LinearSourceProblem(variables, rows, null, semantics, binaryColumns, extensions).takeUnless { stop() }
@@ -118,7 +118,7 @@ internal fun MutableList<LinearSourceRow>.addToleranceResidual(
         add(LinearSourceRow(row.termValues + LinearSourceTerm(residual, unit), lower = it, indicator = row.indicator))
     }
     row.upper?.let {
-        val negative = SemanticRational.of(-unit.numerator, unit.denominator)
+        val negative = unit.negated()
         add(LinearSourceRow(row.termValues + LinearSourceTerm(residual, negative),
             upper = it, indicator = row.indicator))
     }

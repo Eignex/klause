@@ -275,10 +275,10 @@ private fun PreparedLinearSource.attains(
         stop.charge(1L)
         if (stop()) return false
         val coordinate = point.evaluatedCoordinate(term.column) ?: return false
-        terms += (BigFraction.of(term.coefficient.numerator, term.coefficient.denominator) * coordinate).magnitude()
+        terms += (term.coefficient.fraction() * coordinate).magnitude()
     }
     if (samePoint) return withinOptimalityGap(semantics.optimalityTolerance, value, proved, terms) && !stop()
-    val constant = BigFraction.of(objective.constant.numerator, objective.constant.denominator).magnitude()
+    val constant = objective.constant.fraction().magnitude()
     val difference = (value - proved).magnitude()
     return difference <= capturedSourceSlack(feasibility, proved, proved.magnitude() + constant + terms) && !stop()
 }

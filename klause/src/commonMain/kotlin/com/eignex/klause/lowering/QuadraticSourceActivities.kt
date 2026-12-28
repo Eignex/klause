@@ -5,6 +5,7 @@ import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
@@ -27,7 +28,7 @@ internal class QuadraticSourceActivities(
         val activity = lift(row.termValues, quadratic, sourceTerm) ?: return null
         fun shifted(bound: SemanticRational?) =
             if (activity.constant == BigFraction.ZERO) bound
-            else bound?.let { SemanticRational.fromFraction(it.fraction() - activity.constant) }
+            else bound?.let { (it.fraction() - activity.constant).semantic() }
         return LinearSourceRow(activity.terms, shifted(row.lower), shifted(row.upper), row.indicator)
     }
 
@@ -38,7 +39,7 @@ internal class QuadraticSourceActivities(
     ): LinearSourceObjective? {
         val activity = lift(objective.termValues, quadratic, sourceTerm) ?: return null
         val constant = if (activity.constant == BigFraction.ZERO) objective.constant
-        else SemanticRational.fromFraction(objective.constant.fraction() + activity.constant)
+        else (objective.constant.fraction() + activity.constant).semantic()
         return LinearSourceObjective(activity.terms, constant, objective.sense)
     }
 
@@ -82,4 +83,4 @@ internal class QuadraticSourceActivities(
 }
 
 private fun scaledTerm(column: Int, coefficient: SemanticRational, scale: BigFraction) =
-    LinearSourceTerm(column, SemanticRational.fromFraction(coefficient.fraction() * scale))
+    LinearSourceTerm(column, (coefficient.fraction() * scale).semantic())

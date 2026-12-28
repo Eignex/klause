@@ -4,6 +4,7 @@ import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
@@ -11,8 +12,8 @@ internal fun LinearSourceVariable.numericalDeclarationBand(
     tolerance: LinearExtensionTolerance,
     binary: Boolean,
 ): LinearSourceVariable {
-    val lo = lower?.fraction()?.let { SemanticRational.fromFraction(tolerance.shift(it, upper = false)) }
-    val hi = upper?.fraction()?.let { SemanticRational.fromFraction(tolerance.shift(it, upper = true)) }
+    val lo = lower?.fraction()?.let { tolerance.shift(it, upper = false).semantic() }
+    val hi = upper?.fraction()?.let { tolerance.shift(it, upper = true).semantic() }
     return if (binary) {
         copy(lower = maxOf(lo ?: SemanticRational.ZERO, SemanticRational.ZERO),
             upper = minOf(hi ?: SemanticRational.ONE, SemanticRational.ONE))

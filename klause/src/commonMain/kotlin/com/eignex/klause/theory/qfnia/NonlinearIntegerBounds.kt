@@ -25,7 +25,7 @@ internal fun NonlinearIntegerProblem.integerBounds(
         if (variable !is PolynomialExpression.Variable || variable.id.index !in integers ||
             constant !is PolynomialExpression.Constant
         ) return
-        val value = BigFraction.of(constant.numerator, constant.denominator)
+        val value = constant.fraction()
         val ceiling = value.ceilInteger()
         val floor = value.floorInteger()
         when (relation) {

@@ -17,6 +17,7 @@ import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.ir.SourceNumericalFunction
 import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.SourceRationalPower
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.QuadraticSourceBuilder
 import com.eignex.klause.lowering.integerPower
@@ -48,7 +49,7 @@ internal fun QuadraticSourceBuilder.finishMipFunctionSource(
         val nonlinear = results.map { equalityRow(it.result, it.expected) }
         val expressionRows = expressions?.rows.orEmpty().map { row ->
             val term = LinearSourceTerm(capture.capture(row.expression), SemanticRational.ONE)
-            val bound = SemanticRational.fromFraction(row.bound.toFraction { stop.polynomialSourceCheckpoint(it) })
+            val bound = row.bound.toFraction { stop.polynomialSourceCheckpoint(it) }.semantic()
             LinearSourceRow(listOf(term), bound.takeUnless { row.relation == PolynomialRelation.LE },
                 bound.takeUnless { row.relation == PolynomialRelation.GE })
         }
@@ -123,7 +124,7 @@ private fun QuadraticSourceBuilder.univariate(
 }
 
 private fun QuadraticSourceBuilder.constant(value: BigFraction): Int =
-    affine(emptyList(), SemanticRational.fromFraction(value))
+    affine(emptyList(), value.semantic())
 
 internal fun QuadraticSourceBuilder.logistic(input: Int): Int =
     elementary(SourceElementaryFunction.LOGISTIC, input)
@@ -139,9 +140,9 @@ private fun QuadraticSourceBuilder.polynomial(
         if (stop.stoppedAfter()) return null
         if (degree.isZero() || coefficient.isZero) continue
         val column = integerPower(requireNotNull(base), degree, stop) ?: return null
-        terms += LinearSourceTerm(column, SemanticRational.fromFraction(coefficient))
+        terms += LinearSourceTerm(column, coefficient.semantic())
     }
-    val expected = affine(terms, SemanticRational.fromFraction(coefficients[BIG_ZERO] ?: BigFraction.ZERO))
+    val expected = affine(terms, (coefficients[BIG_ZERO] ?: BigFraction.ZERO).semantic())
     return SourcePolynomialFunction(base, result, expected, coefficients)
 }
 

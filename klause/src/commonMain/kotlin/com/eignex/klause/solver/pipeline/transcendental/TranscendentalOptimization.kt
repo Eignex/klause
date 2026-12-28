@@ -283,5 +283,5 @@ private fun TranscendentalProblem.objectiveExpression(spec: QuadraticObjectiveSp
 }
 
 private fun constant(coefficient: SemanticRational) = TranscendentalExpression.Constant(
-    PolynomialExpression.Constant.of(coefficient.numerator, coefficient.denominator),
+    PolynomialExpression.Constant.of(coefficient.fraction()),
 )

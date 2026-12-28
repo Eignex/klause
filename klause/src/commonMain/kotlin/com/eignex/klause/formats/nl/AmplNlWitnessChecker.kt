@@ -11,10 +11,10 @@ import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.QuadraticSourceDefinition
-import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.absoluteRowSlack
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.lowering.PolynomialQuadraticLifting
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.constant
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.negate
@@ -531,7 +531,7 @@ internal object AmplNlWitnessChecker {
             else DirectVal(left.box.plusOutward(right.box), exactAdd(left.exact, right.exact))
 
         private fun linearTerm(term: Pair<Int, BigFraction>): LinearSourceTerm =
-            LinearSourceTerm(term.first, SemanticRational.of(term.second.num, term.second.den))
+            LinearSourceTerm(term.first, term.second.semantic())
 
         private fun capture(
             expr: DirectExpr,

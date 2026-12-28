@@ -2,7 +2,7 @@ package com.eignex.klause.lowering
 
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.PolynomialExpression
-import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
@@ -29,7 +29,7 @@ internal class PolynomialQuadraticLifting(
                 continue
             }
             retained[node] = when (node) {
-                is PolynomialExpression.Constant -> Affine(BigFraction.of(node.numerator, node.denominator))
+                is PolynomialExpression.Constant -> Affine(node.fraction())
                 is PolynomialExpression.Variable -> variable(column(node.id.index))
                 is PolynomialExpression.Power -> power(retained.getValue(node.base), node.exponent)
                 is PolynomialExpression.Product -> frame.operands.fold(Affine(BigFraction.ONE)) { left, (right) ->
@@ -142,7 +142,7 @@ internal class PolynomialQuadraticLifting(
         for (operand in node.operands) {
             stop.polynomialSourceCheckpoint(1L)
             if (operand is PolynomialExpression.Constant) {
-                scale *= BigFraction.of(operand.numerator, operand.denominator)
+                scale *= operand.fraction()
             } else {
                 if (term != null) return null
                 term = operand
@@ -159,5 +159,3 @@ internal class PolynomialQuadraticLifting(
         val ready: Boolean = false,
     )
 }
-
-private fun BigFraction.semantic(): SemanticRational = SemanticRational.of(num, den)

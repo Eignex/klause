@@ -14,6 +14,7 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.children
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.lowering.FunctionSourceLowering
 import com.eignex.klause.lowering.PolynomialConditional
 import com.eignex.klause.lowering.PolynomialRealLowering
@@ -704,7 +705,5 @@ private fun NlComplementarity.validate(declaration: LinearSourceVariable) {
         nlFormatError("complementarity flags disagree with the bounds on '${declaration.name}'")
     }
 }
-
-internal fun BigFraction.semantic(): SemanticRational = SemanticRational.of(num, den)
 
 private fun nlFormatError(message: String): Nothing = throw AmplNlFormatException(message)

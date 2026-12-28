@@ -4,8 +4,8 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
-import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.children
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.foldGraph
 import com.eignex.klause.util.powerBySquaring
@@ -39,7 +39,7 @@ internal fun lowerQuadraticObjective(
     val terms: QuadraticTerms = foldGraph(expression, { step() }, { it.children() }) { node, operands ->
         when (node) {
             is PolynomialExpression.Constant -> {
-                val value = BigFraction.of(node.numerator, node.denominator)
+                val value = node.fraction()
                 if (value == BigFraction.ZERO) emptyMap() else mapOf(emptyList<Int>() to value)
             }
             is PolynomialExpression.Variable -> {
@@ -67,10 +67,10 @@ internal fun lowerQuadraticObjective(
     val objective = terms.filterKeys { it.isNotEmpty() }.map { (powers, coefficient) ->
         step()
         QuadraticObjectiveTerm(
-            SemanticRational.fromFraction(coefficient), sourceVariables.getValue(powers[0]),
+            coefficient.semantic(), sourceVariables.getValue(powers[0]),
             powers.getOrNull(1)?.let(sourceVariables::getValue),
         )
     }
     step()
-    return QuadraticObjectiveSpec(objective, SemanticRational.fromFraction(constant))
+    return QuadraticObjectiveSpec(objective, constant.semantic())
 }

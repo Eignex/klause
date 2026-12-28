@@ -7,6 +7,7 @@ import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.ToleranceRowScale
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.lp.add
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
@@ -24,11 +25,11 @@ internal fun LinearSourceProblem.absoluteToleranceEnvelope(stop: ExecutionContro
     }
     if (stop()) return null
     if (policy.isExact) return this
-    val absolute = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator)
+    val absolute = policy.absolute.fraction()
     val scale = toleranceRowScale(stop) ?: return null
     fun shifted(value: SemanticRational?, upper: Boolean, slack: BigFraction): SemanticRational? = value?.let {
-        val bound = BigFraction.of(it.numerator, it.denominator) + if (upper) slack else slack.negated()
-        SemanticRational.of(bound.num, bound.den)
+        val bound = it.fraction() + if (upper) slack else slack.negated()
+        bound.semantic()
     }
     val variables = variableValues.mapIndexed { index, variable ->
         if (stop.stoppedAfter()) return null
@@ -58,7 +59,7 @@ internal fun LinearSourceProblem.withConsumedSlack(): LinearSourceProblem = Line
 internal fun LinearSourceProblem.withAbsoluteToleranceOnIntegers(stop: ExecutionControl): LinearSourceProblem? {
     val policy = requireNotNull(semantics.effective.feasibilityTolerance)
     require(policy.relative == SemanticRational.ZERO)
-    val absolute = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator)
+    val absolute = policy.absolute.fraction()
     var cachedScale: ToleranceRowScale? = null
     fun rowScale(): ToleranceRowScale? = cachedScale ?: toleranceRowScale(stop)?.also { cachedScale = it }
     var changed = false
@@ -134,7 +135,7 @@ internal fun LinearSourceProblem.withAbsoluteToleranceOnIntegers(stop: Execution
 
 internal fun LinearSourceProblem.withRelativeToleranceOnConstantRows(stop: ExecutionControl): LinearSourceProblem? {
     val policy = requireNotNull(semantics.effective.feasibilityTolerance)
-    val absolute = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator)
+    val absolute = policy.absolute.fraction()
     var cachedScale: ToleranceRowScale? = null
     fun rowScale(): ToleranceRowScale? = cachedScale ?: toleranceRowScale(stop)?.also { cachedScale = it }
     // At zero activity and magnitude, relative slack covers a nonzero miss exactly when relative >= 1.
@@ -189,8 +190,8 @@ private fun LinearSourceRow.reduceConstant(slack: BigFraction): LinearSourceRow?
 }
 
 private fun LinearSourceRow.acceptsZero(slack: BigFraction): Boolean =
-    lower?.let { BigFraction.of(it.numerator, it.denominator) <= slack } != false &&
-        upper?.let { BigFraction.of(it.numerator, it.denominator) >= slack.negated() } != false
+    lower?.let { it.fraction() <= slack } != false &&
+        upper?.let { it.fraction() >= slack.negated() } != false
 
 private fun SemanticRational.withDiscreteSlack(slack: BigFraction, scale: BigInt, upper: Boolean): SemanticRational {
     val nominal = BigFraction.of(numerator, denominator)

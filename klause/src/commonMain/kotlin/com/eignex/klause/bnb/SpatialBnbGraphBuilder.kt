@@ -180,9 +180,9 @@ internal object SpatialBnbGraphBuilder {
             }
             return cachedProblemRowScale
         }
-        val policyAbs = tolerancePolicy?.let { BigFraction.of(it.absolute.numerator, it.absolute.denominator) }
+        val policyAbs = tolerancePolicy?.absolute?.fraction()
             ?: BigFraction.ZERO
-        val policyRel = tolerancePolicy?.let { BigFraction.of(it.relative.numerator, it.relative.denominator) }
+        val policyRel = tolerancePolicy?.relative?.fraction()
             ?: BigFraction.ZERO
 
         val columns = ArrayList<SpatialColumnSpec>(boolCount + intCount + realCount)

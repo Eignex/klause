@@ -122,7 +122,7 @@ internal fun functionVariable(index: Int): TranscendentalExpression.Variable =
     TranscendentalExpression.Variable(SourceRealId(index))
 
 internal fun functionConstant(value: BigFraction): TranscendentalExpression.Constant =
-    TranscendentalExpression.Constant(PolynomialExpression.Constant.of(value.num, value.den))
+    TranscendentalExpression.Constant(PolynomialExpression.Constant.of(value))
 
 internal fun functionEquality(
     left: TranscendentalExpression,

@@ -13,7 +13,6 @@ import com.eignex.klause.ir.children
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.foldGraph
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.unaryMinus
 
 internal fun List<PolynomialRealFormula>.liftLogicalSource(
     capture: (PolynomialExpression) -> PolynomialQuadraticLifting.Affine,
@@ -118,7 +117,7 @@ private fun linearDistinct(
             stop.polynomialSourceCheckpoint(1L + left.terms.size + right.terms.size)
             val negated = right.terms.map { term ->
                 val coefficient = term.coefficient
-                term.copy(coefficient = SemanticRational.of(-coefficient.numerator, coefficient.denominator))
+                term.copy(coefficient = coefficient.negated())
             }
             comparisons += nodes.size
             nodes += LinearSourcePredicate.Comparison(

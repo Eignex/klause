@@ -13,6 +13,7 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.UndeclaredIntegerBounds
 import com.eignex.klause.ir.UndeclaredRealBounds
 import com.eignex.klause.ir.linearRows
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -163,7 +164,7 @@ class MpsSemanticsTest {
         val compiled = source.toProblem(semanticOverrides = overrides)
 
         val linear = assertNotNull(source.toLinearSourceProblem(overrides))
-        val value = BigFraction.of(lower.numerator, lower.denominator)
+        val value = lower.fraction()
         assertNotNull(linear.checkMpsWitness(listOf(value)))
         assertTrue(compiled.sourceExact)
         assertNull(linear.checkMpsWitness(listOf(value - BigFraction.ONE)))
@@ -181,7 +182,7 @@ class MpsSemanticsTest {
         val compiled = source.toProblem(semanticOverrides = overrides)
 
         val linear = assertNotNull(source.toLinearSourceProblem(overrides))
-        val value = BigFraction.of(endpoint.numerator, endpoint.denominator)
+        val value = endpoint.fraction()
         assertNotNull(linear.checkMpsWitness(listOf(value)))
         assertTrue(compiled.sourceExact)
         assertNull(linear.checkMpsWitness(listOf(value + BigFraction.ONE)))
@@ -455,7 +456,7 @@ class MpsSemanticsTest {
         val widened = assertNotNull(model.toLinearSourceProblem(raised))
 
         assertNull(declared.variables.single().upper)
-        assertEquals(SemanticRational.fromFraction(assertNotNull(BigFraction.ofDouble(1e25))),
+        assertEquals(assertNotNull(BigFraction.ofDouble(1e25)).semantic(),
             widened.variables.single().upper)
     }
 

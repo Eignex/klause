@@ -1,5 +1,7 @@
 package com.eignex.klause.util
 
+import com.eignex.util.numbers.BigFraction
+
 // Facts of binary64 arithmetic. Margins that depend on a solver's own tolerances live with that solver.
 
 // Unit roundoff `2⁻⁵³`: the largest relative error of one correctly rounded operation.
@@ -47,3 +49,6 @@ internal fun powerOfTwo(exponent: Int): Double =
 // Whether the magnitude is a normal power of two, so that multiplying by it only moves the exponent.
 internal fun Double.isPowerOfTwo(): Boolean =
     isFinite() && this != 0.0 && (toRawBits() and SIGNIFICAND_MASK) == 0L
+
+// The binary64 value equal to this fraction, or null when rounding would change it.
+internal fun BigFraction.toDoubleExactOrNull(): Double? = toDouble().takeIf { BigFraction.ofDouble(it) == this }
