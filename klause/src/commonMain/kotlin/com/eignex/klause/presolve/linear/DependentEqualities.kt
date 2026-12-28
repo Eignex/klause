@@ -16,7 +16,6 @@ import com.eignex.klause.presolve.MatrixPassResult
 import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveScan
-import com.eignex.klause.presolve.fitsPresolveWork
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.sortedRowColumns
 import com.eignex.util.collections.Bits
@@ -241,10 +240,7 @@ internal object DependentEqualities {
         scan: PresolveScan,
     ): Pair<Map<Int, BigInt>, BigInt>? {
         if (row.hasBools) return null
-        if (!scan.fitsPresolveWork(saturatedMul(rowReadWork, row.size.toLong()))) {
-            scan.stopped = true
-            return null
-        }
+        if (!scan.fitsOrStop(saturatedMul(rowReadWork, row.size.toLong()))) return null
         return when (row) {
             is MatrixRow.LongRow ->
                 termsOf(row, bigIntOf(row.lower), rowReadWork, scan) { bigIntOf(row.coeffs[it]) }
@@ -274,23 +270,11 @@ internal object DependentEqualities {
         scan: PresolveScan,
         coefficient: (Int) -> BigInt,
     ): Pair<Map<Int, BigInt>, BigInt>? {
-        val boundWork = saturatedMul(rowReadWork, bigWords(bound))
-        if (!scan.fitsPresolveWork(boundWork)) {
-            scan.stopped = true
-            return null
-        }
-        scan.charge(boundWork)
-        if (scan.poll()) return null
+        if (!scan.spend(saturatedMul(rowReadWork, bigWords(bound)))) return null
         val terms = HashMap<Int, BigInt>(row.size)
         for (k in 0 until row.size) {
             val coeff = coefficient(k)
-            val termWork = saturatedMul(rowReadWork, bigWords(coeff))
-            if (!scan.fitsPresolveWork(termWork)) {
-                scan.stopped = true
-                return null
-            }
-            scan.charge(termWork)
-            if (scan.poll()) return null
+            if (!scan.spend(saturatedMul(rowReadWork, bigWords(coeff)))) return null
             if (!coeff.isZero()) terms[row.refs[k]] = coeff
         }
         return terms to bound
@@ -303,10 +287,7 @@ internal object DependentEqualities {
     ): Pair<Map<Int, BigInt>, BigInt>? {
         val constants = row.constants
         val sourceSize = (constants as? RealConstants)?.sourceSize ?: row.size
-        if (!scan.fitsPresolveWork(saturatedMul(rowReadWork, sourceSize.toLong()))) {
-            scan.stopped = true
-            return null
-        }
+        if (!scan.fitsOrStop(saturatedMul(rowReadWork, sourceSize.toLong()))) return null
         val realValues = if (constants is RealConstants) {
             val values = ArrayList<BigFraction>(row.size + 1)
             values.add(BigFraction.ofDouble(constants.bound) ?: return null)
@@ -325,13 +306,7 @@ internal object DependentEqualities {
         } else {
             realValues!![0].num * (denominator / realValues[0].den)
         }
-        val boundWork = saturatedMul(rowReadWork, bigWords(bound))
-        if (!scan.fitsPresolveWork(boundWork)) {
-            scan.stopped = true
-            return null
-        }
-        scan.charge(boundWork)
-        if (scan.poll()) return null
+        if (!scan.spend(saturatedMul(rowReadWork, bigWords(bound)))) return null
         val merged = HashMap<Int, BigInt>(row.size)
         for (k in 0 until row.size) {
             if (scan.poll()) return null
@@ -342,13 +317,7 @@ internal object DependentEqualities {
             } else {
                 realValues!![k + 1].num * (denominator / realValues[k + 1].den)
             }
-            val coeffWork = saturatedMul(rowReadWork, bigWords(coefficient))
-            if (!scan.fitsPresolveWork(coeffWork)) {
-                scan.stopped = true
-                return null
-            }
-            scan.charge(coeffWork)
-            if (scan.poll()) return null
+            if (!scan.spend(saturatedMul(rowReadWork, bigWords(coefficient)))) return null
             val sum = (merged[ref] ?: BIG_ZERO) + coefficient
             if (sum.isZero()) merged.remove(ref) else merged[ref] = sum
         }

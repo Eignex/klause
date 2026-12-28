@@ -334,12 +334,7 @@ internal object FloatDependentEqualities {
     ): ExtractedFloatRow? {
         val n = row.size
         val work = saturatedMul(FLOAT_ROW_READ_WEIGHT, n.toLong())
-        if (!scan.fitsPresolveWork(work)) {
-            scan.stopped = true
-            return null
-        }
-        scan.charge(work)
-        if (scan.poll()) return null
+        if (!scan.spend(work)) return null
         return when (row) {
             is MatrixRow.DoubleRow -> {
                 val floatOrigin = (origin as? Linear)?.storage as? LinearStorage.Float64
@@ -402,12 +397,7 @@ internal object FloatDependentEqualities {
         val constants = row.constants
         val sourceSize = (constants as? RealConstants)?.sourceSize ?: row.size
         val work = saturatedMul(FLOAT_ROW_READ_WEIGHT, sourceSize.toLong() + 1L)
-        if (!scan.fitsPresolveWork(work)) {
-            scan.stopped = true
-            return null
-        }
-        scan.charge(work)
-        if (scan.poll()) return null
+        if (!scan.spend(work)) return null
 
         val rawBound = when (constants) {
             is IntegralConstants -> constants.exactBound.toDouble()
