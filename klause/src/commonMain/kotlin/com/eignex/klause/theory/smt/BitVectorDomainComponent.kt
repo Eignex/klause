@@ -20,6 +20,7 @@ import com.eignex.util.collections.MutableLongIntMap
 internal class BitVectorDomainComponent(
     private val cc: CongruenceClosureComponent,
     private val onBoolAllocated: (Int) -> Unit,
+    private val completedValues: () -> BooleanArray,
 ) : LiteralSplitComponent(SearchBranchKind.Finite) {
     private var trueLit = -1
     private val entries = ArrayList<BvEntry>()
@@ -156,25 +157,8 @@ internal class BitVectorDomainComponent(
         if (merged !is ComponentResult.Consistent) return merged.toCheck()
         val linked = flushPendingClauses(context)
         if (linked !is ComponentResult.Consistent) return linked.toCheck()
-        if (entries.isEmpty()) return ComponentCheck.Feasible
-        if (findUnassignedBit(context)) return ComponentCheck.Feasible
         if (entries.size < 2) return ComponentCheck.Feasible
         return checkArrangement(context)
-    }
-
-    private fun findUnassignedBit(context: SearchContext): Boolean {
-        for (i in entries.indices) {
-            val bits = entries[i].bits
-            for (k in bits.indices) {
-                val lit = bits[k]
-                if (context.boolValue(lit ushr 1) == null) {
-                    splitOn(lit)
-                    context.requestPropagation()
-                    return true
-                }
-            }
-        }
-        return false
     }
 
     private fun checkArrangement(context: SearchContext): ComponentCheck {
@@ -185,7 +169,7 @@ internal class BitVectorDomainComponent(
                 context.executionControls.cancellation.charge(1L)
                 if (context.cancelled()) return ComponentCheck.Indeterminate
                 val entry = entries[i]
-                val value = evalBvKey(context, entry)
+                val value = evalBvKey(entry)
                 val rep = cc.representative(entry.ccNode)
                 val existingRep = checkByRep[rep]
                 if (existingRep == null) {
@@ -263,18 +247,19 @@ internal class BitVectorDomainComponent(
         }
     }
 
-    private fun evalBvKey(ctx: SearchContext, entry: BvEntry): BvKey {
+    private fun evalBvKey(entry: BvEntry): BvKey {
+        val values = completedValues()
         val bits = entry.bits
         if (bits.size <= Long.SIZE_BITS) {
             var word = 0L
             for (i in bits.indices) {
-                if (ctx.litTruth(bits[i]) == true) word = word or (1L shl i)
+                if (values.truth(bits[i])) word = word or (1L shl i)
             }
             return SmallBvKey(entry.sortId, word)
         }
         val words = LongArray((bits.size + WORD_BITS_MASK) ushr WORD_BITS_SHIFT)
         for (i in bits.indices) {
-            if (ctx.litTruth(bits[i]) != true) continue
+            if (!values.truth(bits[i])) continue
             words[i ushr WORD_BITS_SHIFT] = words[i ushr WORD_BITS_SHIFT] or (1L shl (i and WORD_BITS_MASK))
         }
         return LargeBvKey(entry.sortId, words)

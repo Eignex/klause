@@ -53,6 +53,7 @@ import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.random.Random
 
 /**
  * Persistent incremental CDCL(T) SMT term session over ground uninterpreted functions, exact linear
@@ -118,6 +119,8 @@ class SmtTermSession(
     private lateinit var nonlinear: IncrementalNonlinearComponent
     private lateinit var lazyBv: IncrementalBitVectorOpComponent
     private lateinit var atoms: SearchAtomRegistry
+    private lateinit var relevant: SmtBranching
+    private val arithmeticLiterals = IntArrayList()
     private lateinit var branching: HeuristicBooleanBranching
     private lateinit var search: SearchSession
 
@@ -199,10 +202,10 @@ class SmtTermSession(
         cc = CongruenceClosureComponent()
         lira = IncrementalLiraComponent()
         sharer = EqualitySharingComponent(cc, lira)
-        bvDomain = BitVectorDomainComponent(cc, ::syncAllocatedBools)
         boolDomain = BoolDomainComponent(cc)
         nonlinear = IncrementalNonlinearComponent(lira, ::syncAllocatedBools)
-        lazyBv = IncrementalBitVectorOpComponent(::syncAllocatedBools)
+        lazyBv = IncrementalBitVectorOpComponent(::syncAllocatedBools, ::completeBooleans)
+        bvDomain = BitVectorDomainComponent(cc, ::syncAllocatedBools) { lazyBv.completedValues }
 
         sortIds.clear()
         idToSort.clear()
@@ -229,9 +232,11 @@ class SmtTermSession(
         ).also { it.attachArrays(arrays) }
 
         atoms = SearchAtomRegistry(0)
-        branching = HeuristicBooleanBranching(atoms = atoms, prioritizeSourceBools = false)
+        relevant = SmtBranching()
+        arithmeticLiterals.clear()
+        branching = HeuristicBooleanBranching(relevant, 0, Random(0), ByteArray(0), atoms)
         search = SearchComponentSet(
-            listOf(cc, lira, sharer, bvDomain, arrays, datatypes, boolDomain, nonlinear, lazyBv),
+            listOf(cc, lira, sharer, lazyBv, bvDomain, arrays, datatypes, boolDomain, nonlinear),
         ).session(cancellation = combinedControl, atoms = atoms)
         when (search.initialize()) {
             ComponentResult.Consistent -> Unit
@@ -856,6 +861,11 @@ class SmtTermSession(
             }
         }
         syncAllocatedBools(lit)
+        when (lhs.sort) {
+            SmtTermSort.Int, SmtTermSort.Real -> arithmeticLiterals.add(lit)
+            is SmtTermSort.BitVector -> Unit
+            else -> relevant.requireLiteral(lit)
+        }
         return boolTerm(lit)
     }
 
@@ -1126,6 +1136,7 @@ class SmtTermSession(
             }
         }
         syncAllocatedBools(lit)
+        relevant.requireLiteral(lit)
         return boolTerm(lit)
     }
 
@@ -1222,6 +1233,7 @@ class SmtTermSession(
         }
         queryWorkUsed = 0L
         nonlinear.beginQuery(probe.maxRefinements)
+        lazyBv.beginQuery()
         try {
             if (!flushPendingPermanentClauses()) {
                 return unknownWithProbeStatus(controls, probe)
@@ -1240,6 +1252,7 @@ class SmtTermSession(
             if (!flushPendingBoolCcNodes() || !flushPendingBvCcNodes()) {
                 return unknownWithProbeStatus(controls, probe)
             }
+            if (!lira.beginQuery(search, combinedControl)) return unknownWithProbeStatus(controls, probe)
             val activeLits = IntArrayList()
             val namedLitToName = HashMap<Int, String>()
             val assumptionLitToIndex = MutableIntIntMap()
@@ -1294,6 +1307,7 @@ class SmtTermSession(
             val callerMaxDecisions = minOf(maxDecisions, nodeBudget?.decisionsLeft() ?: Long.MAX_VALUE)
             val effectiveMaxDecisions = minOf(callerMaxDecisions, probe.maxDecisions)
 
+            relevant.beginQuery()
             val result = search.solveWithAssumptions(
                 assumptions = activeLits.toIntArray(),
                 numBoolVars = 0,
@@ -1516,6 +1530,7 @@ class SmtTermSession(
             for (i in current.indices) {
                 if (i != index) probe[write++] = current[i]
             }
+            relevant.beginQuery()
             val verdict = search.solveWithAssumptions(
                 assumptions = probe,
                 numBoolVars = 0,
@@ -1808,6 +1823,7 @@ class SmtTermSession(
     private fun linkBoolCcNode(ccNode: Int, lit: Int) {
         cc.addEqualityLiteral(lit, ccNode, ccTrue, reified = true)
         cc.addEqualityLiteral(lit xor 1, ccNode, ccFalse, reified = true)
+        relevant.requireLiteral(lit)
         boolDomain.register(ccNode, lit)
     }
 
@@ -1843,7 +1859,22 @@ class SmtTermSession(
             reified = true,
         )
         check(added) { "failed to register guarded linear inequality" }
+        arithmeticLiterals.add(lit)
         return boolTerm(lit)
+    }
+
+    private fun completeBooleans(): BooleanArray? {
+        combinedControl.charge(allocatedBoolCount.toLong())
+        if (combinedControl()) return null
+        val values = BooleanArray(allocatedBoolCount) { v -> search.boolValue(v) ?: false }
+        for (i in 0 until arithmeticLiterals.size) {
+            val literal = arithmeticLiterals[i]
+            val variable = literal ushr 1
+            if (search.boolValue(variable) != null) continue
+            if (combinedControl()) return null
+            values[variable] = lira.comparisonValue(literal)
+        }
+        return values
     }
 
     private fun captureModelSnapshot(): SmtTermModel {
@@ -1885,8 +1916,7 @@ class SmtTermSession(
                 )
             }
         }
-        val totalBools = allocatedBoolCount
-        val boolVals = BooleanArray(totalBools) { v -> search.boolValue(v) ?: false }
+        val boolVals = lazyBv.completedValues
         val intVals = Array<BigInt?>(lira.intVarCount) { v -> lira.currentIntValue(v) ?: BIG_ZERO }
         val realVals = Array<BigFraction?>(lira.realVarCount) { v -> lira.currentRealValue(v) ?: BigFraction.ZERO }
         val ccSnap: CongruenceModel = cc.snapshotModel()

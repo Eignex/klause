@@ -13,6 +13,56 @@ import kotlin.test.assertIs
 
 class IncrementalBitVectorOpComponentTest {
     @Test
+    fun `a chain of lazy words completes signed literals without guessing the free bits`() {
+        SmtTermSession().use { s ->
+            val x = s.declareConst("x", SmtTermSort.BitVector(8))
+            val inverted = s.bvLiterals(x).map { it xor 1 }.toIntArray()
+            val sum = s.registerLazyBvOp(LazyBvOpKind.ADD, s.bvLiterals(x), inverted)
+            val sumTerm = s.bvFromLiterals(sum)
+            val word = s.bvFromLiterals(s.registerLazyBvOp(LazyBvOpKind.XOR, sum, inverted))
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(s.checkSat(maxDecisions = 0))
+
+            assertEquals(sat.model.bitVectorValue(x), sat.model.bitVectorValue(word))
+            assertEquals("11111111", sat.model.bitVectorValue(sumTerm))
+        }
+    }
+
+    @Test
+    fun `a forced low bit conflict refutes a lazy word before unrelated choices`() {
+        SmtTermSession().use { s ->
+            val x = s.declareConst("x", SmtTermSort.BitVector(32))
+            val neg = s.bvFromLiterals(s.registerLazyBvOp(LazyBvOpKind.NEG, s.bvLiterals(x)))
+            s.assertFormula(s.bvBits(x).first())
+            s.assertFormula(s.not(s.bvBits(neg).first()))
+            val a = s.declareConst("a", SmtTermSort.Bool)
+            val b = s.declareConst("b", SmtTermSort.Bool)
+            s.assertFormula(s.or(listOf(a, b)))
+
+            assertIs<SmtTermCheckResult.Unsatisfiable>(s.checkSat(maxDecisions = 0))
+        }
+    }
+
+    @Test
+    fun `congruence checks use the completed value of a lazy argument`() {
+        SmtTermSession().use { s ->
+            val sort = SmtTermSort.BitVector(8)
+            val x = s.declareConst("x", sort)
+            val bits = s.bvLiterals(x)
+            val inverted = bits.map { it xor 1 }.toIntArray()
+            val sum = s.bvFromLiterals(s.registerLazyBvOp(LazyBvOpKind.ADD, bits, inverted))
+            val f = s.declareFun("f", listOf(sort), SmtTermSort.Uninterpreted("U"))
+            val left = s.apply(f, listOf(sum))
+            val right = s.apply(f, listOf(s.bvConst("00000000")))
+            s.assertFormula(s.not(s.eq(left, right)))
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(s.checkSat(maxDecisions = 0))
+
+            assertEquals("11111111", sat.model.bitVectorValue(sum))
+        }
+    }
+
+    @Test
     fun `lazy 80-bit multiplication and division check exact witnesses and refute mismatches`() {
         SmtTermSession().use { s ->
             val sort = SmtTermSort.BitVector(80)

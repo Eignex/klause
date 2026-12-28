@@ -132,6 +132,7 @@ class IncrementalLiraComponent : SearchComponent,
 
     private var hasLinearStructure = false
     private var lpInitialized = false
+    private val differences = IncrementalDifferences()
     private val guardedByBoolVar = MutableIntObjectMap<ArrayList<GuardedRow>>()
     private val lateGuardedRows = ArrayList<GuardedRow>()
     private val pendingLateRecheckRows = ArrayList<GuardedRow>()
@@ -189,7 +190,10 @@ class IncrementalLiraComponent : SearchComponent,
         check(!core.closed) { "incremental linear component is closed" }
         hasLinearStructure = true
         val normalized = core.normalizeRelation(terms, op, rhs, strict) ?: return false
-        reducedOrContradiction(core.reducePureInteger(normalized))?.let(core::addUnconditionalRow)
+        reducedOrContradiction(core.reducePureInteger(normalized))?.let {
+            core.addUnconditionalRow(it)
+            differences.register(it)
+        }
         clearLeafConflict()
         context?.requestPropagation()
         return true
@@ -216,6 +220,8 @@ class IncrementalLiraComponent : SearchComponent,
         val currentDepth = context?.decisionLevel ?: 0
         val positive = reducedOrContradiction(core.reducePureInteger(normalized))
         val negative = if (reified) reducedOrContradiction(core.reducePureInteger(normalized.complemented())) else null
+        positive?.let { differences.register(it, literal) }
+        negative?.let { differences.register(it, literal xor 1) }
         val row = GuardedRow(literal, positive, negative, reified, minSeenLevel = currentDepth)
         val variable = literal ushr 1
         val bucket = guardedByBoolVar[variable] ?: ArrayList<GuardedRow>().also { guardedByBoolVar.put(variable, it) }
@@ -248,6 +254,15 @@ class IncrementalLiraComponent : SearchComponent,
         if (!addGuardedRow(literal, terms, LinearOp.EQ, rhs, strict = false, reified = true)) return null
         equalityLiterals[key] = literal
         return literal
+    }
+
+    internal fun beginQuery(context: SearchContext, stop: ExecutionControl): Boolean =
+        differences.beginQuery(context, stop)
+
+    internal fun comparisonValue(literal: Int): Boolean {
+        val row = checkNotNull(guardedByBoolVar[literal ushr 1]).first { it.literal == literal && it.reified }
+        val relation = row.positive ?: return true
+        return core.relationSatisfied(relation, checkNotNull(core.candidatePoint))
     }
 
     /** Exact integer value of [variable] in the current feasible candidate, or `null` if unavailable. */
@@ -285,6 +300,7 @@ class IncrementalLiraComponent : SearchComponent,
             val linear = core
             if (linear.closed || linear.declined || context.cancelled()) return ComponentResult.Indeterminate
             clearLeafConflict()
+            differences.assign(decision.literal, context.decisionLevel)
             for (i in bucket.indices) {
                 bucket[i].enforcedBy(decision.literal)?.let {
                     linear.enqueueAssertion(it, SearchAtomPremise.Asserted(decision), context.decisionLevel)
@@ -347,6 +363,7 @@ class IncrementalLiraComponent : SearchComponent,
 
     override fun retract(decisionLevel: Int) {
         if (!hasLinearStructure || !coreDelegate.isInitialized() || core.closed) return
+        differences.retract(decisionLevel)
         val coreChanged = core.retract(decisionLevel)
         var lateChanged = false
         lateGuardedRows.retractLate(decisionLevel) { row ->
@@ -369,6 +386,8 @@ class IncrementalLiraComponent : SearchComponent,
         if (core.closed || core.declined || context.cancelled()) return ComponentResult.Indeterminate
         this.context = context
         return withinOperation(context) {
+            val propagated = differences.propagate(context, lpStop)
+            if (propagated !is ComponentResult.Consistent) return@withinOperation propagated
             val prepared = prepareRelaxation(context)
             if (prepared !is ComponentResult.Consistent) return@withinOperation prepared
             if (!core.dirty && (core.candidatePoint != null || core.hasFloatCandidate || needsExactPoint)) {
