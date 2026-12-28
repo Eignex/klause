@@ -39,12 +39,12 @@ class PortfolioWorker private constructor(
     val armId: Int,
     private val solveFn: (ExecutionControl, Long?) -> SolveResult,
     private val improvementsFn: (() -> Double, Sample?, ExecutionControl, Long?) -> Sequence<MinimizeResult>,
-    private val samplesFn: (ExecutionControl) -> Sequence<Sample>,
-    private val resumableFn: ((() -> Double, IncumbentSource<Sample, *>?, ExecutionControl?, Sample?) ->
-        ResumableSearch?)?,
-    private val resumableSolveFn: ((ExecutionControl?) -> ResumableSolve?)?,
     private val withInstructions: Boolean,
-    private val closeFn: () -> Unit,
+    private val samplesFn: (ExecutionControl) -> Sequence<Sample> = { emptySequence() },
+    private val resumableFn: ((() -> Double, IncumbentSource<Sample, *>?, ExecutionControl?, Sample?) ->
+        ResumableSearch?)? = null,
+    private val resumableSolveFn: ((ExecutionControl?) -> ResumableSolve?)? = null,
+    private val closeFn: () -> Unit = {},
 ) : AutoCloseable {
 
     /** Solve once, honouring [cancel] (set when a sibling wins the race). */
@@ -244,7 +244,6 @@ class PortfolioWorker private constructor(
                 val seed = warm?.let { relaxation.extend(it, cancel) }
                 improvements(bound, cancel, seed, limit).map(projection::finish)
             },
-            samplesFn = { emptySequence() },
             resumableFn = resumableFn?.let { open ->
                 { bound, shared, cancel, warm ->
                     projection.reset()
@@ -254,7 +253,6 @@ class PortfolioWorker private constructor(
                         ?.let { WeightedClauseSearch(it, projection::project, projection::finish) }
                 }
             },
-            resumableSolveFn = null,
             withInstructions = withInstructions,
             closeFn = {
                 projection.reset()
@@ -367,11 +365,8 @@ class PortfolioWorker private constructor(
             armId = armId,
             solveFn = solve,
             improvementsFn = { _, _, _, _ -> error("PortfolioWorker '$label' cannot stream improvements") },
-            samplesFn = { emptySequence() },
-            resumableFn = null,
             resumableSolveFn = resumable?.let { open -> { _ -> open() } },
             withInstructions = countsInstructions,
-            closeFn = {},
         ).also { it.executionAssumptions = assumptions }
 
         // An optimizing worker over an engine with no Session. With resumable, a Portfolio resumes one handle each
@@ -388,11 +383,8 @@ class PortfolioWorker private constructor(
             armId = armId,
             solveFn = { _, _ -> error("PortfolioWorker '$label' only minimizes") },
             improvementsFn = improvements,
-            samplesFn = { emptySequence() },
             resumableFn = resumable?.let { open -> { readBound, _, _, _ -> open(readBound) } },
-            resumableSolveFn = null,
             withInstructions = countsInstructions,
-            closeFn = {},
         ).also { it.executionAssumptions = assumptions }
 
         internal fun lazy(
@@ -490,11 +482,8 @@ class PortfolioWorker private constructor(
             armId = armId,
             solveFn = { _, _ -> error("weighted-clause worker only minimizes") },
             improvementsFn = { _, warm, cancel, limit -> improvements(warm, cancel, limit) },
-            samplesFn = { emptySequence() },
             resumableFn = { _, _, cancel, warm -> resumable(cancel, warm) },
-            resumableSolveFn = null,
             withInstructions = true,
-            closeFn = {},
         )
     }
 }
