@@ -66,12 +66,24 @@ class BoundsAllDifferentFilterTest {
             val minLo = conflict.minOf { domains[it].min }
             val maxHi = conflict.maxOf { domains[it].max }
             assertTrue(conflict.size.toLong() > maxHi - minLo + 1, "$label: $conflict not overfull in [$minLo, $maxHi]")
+        }
 
-            val wideProblem = intProblem(
+        // Compact 5^5 = 3,125 assignment space for exhaustive semantic conflict-reason verification.
+        val oracleCases = listOf(
+            "adjacent" to arrayOf(
+                IntDomain(0, 1), IntDomain(0, 1), IntDomain(2, 3), IntDomain(2, 3), IntDomain(2, 3),
+            ),
+            "overlapping" to arrayOf(
+                IntDomain(0, 4), IntDomain(1, 2), IntDomain(1, 3), IntDomain(2, 3), IntDomain(2, 3),
+            ),
+        )
+        for ((label, domains) in oracleCases) {
+            val vars = IntArray(domains.size) { it }
+            val problem = intProblem(
                 AllDifferent(vars, boundsConsistent = true),
-                *Array(domains.size) { IntDomain(0, 25) },
+                *Array(domains.size) { IntDomain(0, 4) },
             )
-            val outcome = PropagationReasonOracle.assertReasonsImply(wideProblem, label) { oracleState ->
+            val outcome = PropagationReasonOracle.assertReasonsImply(problem, label) { oracleState ->
                 domains.indices.all { i ->
                     oracleState.tightenIntMin(i, domains[i].min) && oracleState.tightenIntMax(i, domains[i].max)
                 }
@@ -157,27 +169,27 @@ class BoundsAllDifferentFilterTest {
     fun `lazy bounds hall explanations should prove lower and upper bound tightenings with narrowest interval`() {
         val lowerProblem = intProblem(
             AllDifferent(IntArray(5) { it }, boundsConsistent = true),
-            *Array(5) { IntDomain(0, 8) },
+            *Array(5) { IntDomain(0, 5) },
         )
         val lowerOutcome = PropagationReasonOracle.assertReasonsImply(lowerProblem, "lower hall") { state ->
             state.tightenIntMin(0, 2) && state.tightenIntMax(0, 3) &&
                 state.tightenIntMin(1, 2) && state.tightenIntMax(1, 3) &&
-                state.tightenIntMin(2, 0) && state.tightenIntMax(2, 6) &&
-                state.tightenIntMin(3, 1) && state.tightenIntMax(3, 7) &&
+                state.tightenIntMin(2, 0) && state.tightenIntMax(2, 5) &&
+                state.tightenIntMin(3, 1) && state.tightenIntMax(3, 4) &&
                 state.tightenIntMin(4, 2) && state.tightenIntMax(4, 5)
         }
         assertEquals(Outcome.DEDUCTION, lowerOutcome)
 
         val upperProblem = intProblem(
             AllDifferent(IntArray(5) { it }, boundsConsistent = true),
-            *Array(5) { IntDomain(0, 8) },
+            *Array(5) { IntDomain(0, 5) },
         )
         val upperOutcome = PropagationReasonOracle.assertReasonsImply(upperProblem, "upper hall") { state ->
-            state.tightenIntMin(0, 5) && state.tightenIntMax(0, 6) &&
-                state.tightenIntMin(1, 5) && state.tightenIntMax(1, 6) &&
-                state.tightenIntMin(2, 1) && state.tightenIntMax(2, 8) &&
-                state.tightenIntMin(3, 2) && state.tightenIntMax(3, 7) &&
-                state.tightenIntMin(4, 3) && state.tightenIntMax(4, 6)
+            state.tightenIntMin(0, 3) && state.tightenIntMax(0, 4) &&
+                state.tightenIntMin(1, 3) && state.tightenIntMax(1, 4) &&
+                state.tightenIntMin(2, 0) && state.tightenIntMax(2, 5) &&
+                state.tightenIntMin(3, 1) && state.tightenIntMax(3, 5) &&
+                state.tightenIntMin(4, 1) && state.tightenIntMax(4, 4)
         }
         assertEquals(Outcome.DEDUCTION, upperOutcome)
     }
