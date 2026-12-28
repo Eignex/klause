@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.codec
 
 import com.eignex.klause.arithmetic.json.BigFractionSerializer
+import com.eignex.klause.factor.arithmetic.columnRef
 import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.AllDifferentTuples
@@ -182,14 +183,7 @@ private fun AllDifferentOperandPayload.toOperand(): AllDifferent.Operand {
     val rVars = realVars ?: emptyIntArray()
     val total = bLits.size + iVars.size + rVars.size
     require(total == coefficients.size) { "terms and coefficients must align" }
-    val references = IntArray(total) { index ->
-        when {
-            index < bLits.size -> Term.ofLit(bLits[index])
-            index < bLits.size + iVars.size -> Term.ofIntVar(iVars[index - bLits.size])
-            else -> Term.ofRealVar(rVars[index - bLits.size - iVars.size])
-        }
-    }
-    return AllDifferent.Operand(references, coefficients, constant)
+    return AllDifferent.Operand(IntArray(total) { columnRef(it, bLits, iVars, rVars) }, coefficients, constant)
 }
 
 private fun AllDifferent.payload(): AllDifferentPayload = if (isAffine) {

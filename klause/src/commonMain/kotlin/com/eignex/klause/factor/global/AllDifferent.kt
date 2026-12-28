@@ -17,6 +17,7 @@ import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.ir.intDigitCodes
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.numbers.BIG_ONE
@@ -114,28 +115,7 @@ class AllDifferent private constructor(
         }
 
         internal fun remap(mapping: VarRemap): Operand = Operand(
-            terms.keys.map { reference ->
-                when {
-                    Term.isInt(reference) -> {
-                        val mapped = mapping.int(Term.intVar(reference))
-                        require(mapped >= 0) { "removed distinct operand coordinate" }
-                        Term.ofIntVar(mapped)
-                    }
-
-                    Term.isReal(reference) -> {
-                        val mapped = mapping.real(Term.realVar(reference))
-                        require(mapped >= 0) { "removed distinct operand coordinate" }
-                        Term.ofRealVar(mapped)
-                    }
-
-                    else -> {
-                        val literal = Term.lit(reference)
-                        val mapped = mapping.bool(Lit.variable(literal))
-                        require(mapped >= 0) { "removed distinct operand coordinate" }
-                        Term.ofLit(Lit.make(mapped, Lit.isPositive(literal)))
-                    }
-                }
-            }.toIntArray(),
+            terms.keys.map { Term.remap(it, mapping) }.toIntArray(),
             coefficients,
             constant,
         )
@@ -239,11 +219,11 @@ class AllDifferent private constructor(
                     for ((coordinate, coefficient) in kept) {
                         int(coordinate.first)
                         int(coordinate.second)
-                        ints(coefficient.num.toString().map { it.code }.toIntArray())
-                        ints(coefficient.den.toString().map { it.code }.toIntArray())
+                        ints(intDigitCodes(coefficient.num))
+                        ints(intDigitCodes(coefficient.den))
                     }
-                    ints(operand.constant.num.toString().map { it.code }.toIntArray())
-                    ints(operand.constant.den.toString().map { it.code }.toIntArray())
+                    ints(intDigitCodes(operand.constant.num))
+                    ints(intDigitCodes(operand.constant.den))
                 }
             }
         }

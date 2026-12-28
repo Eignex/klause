@@ -4,11 +4,11 @@ import com.eignex.klause.arithmetic.json.BigIntSerializer
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearStorage
+import com.eignex.klause.factor.arithmetic.columnRef
 import com.eignex.klause.factor.arithmetic.splitRealConsts
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Term
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.BIG_ONE
@@ -191,13 +191,7 @@ private fun LinearPayload.toExactLinear(bLits: IntArray, rVars: IntArray, act: I
 }
 
 private fun buildTaggedRefs(boolLits: IntArray, vars: IntArray, realVars: IntArray): IntArray =
-    IntArray(boolLits.size + vars.size + realVars.size) { k ->
-        when {
-            k < boolLits.size -> Term.ofLit(boolLits[k])
-            k < boolLits.size + vars.size -> Term.ofIntVar(vars[k - boolLits.size])
-            else -> Term.ofRealVar(realVars[k - boolLits.size - vars.size])
-        }
-    }
+    IntArray(boolLits.size + vars.size + realVars.size) { columnRef(it, boolLits, vars, realVars) }
 
 private fun exactSinglePayload(
     coefficients: LongArray?,
