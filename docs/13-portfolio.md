@@ -165,11 +165,16 @@ remaining costs are avoided and asks whether that is possible.
 Usually it is not, and the refutation names a *core*: a set of costs that cannot all be
 avoided. Suppose three penalties of 5, 4 and 7 form a core. At least one of them must be
 paid, so the total is at least 4. That amount is moved into the lower bound, which leaves
-1, 0 and 3 on the three penalties. The worker keeps extracting disjoint cores from one
-persistent SAT handle across cores and strata until none remain in the current weight
-band, keeping partial core shrinks if a refinement hits its budget, then relaxes each core
-with incremental clausal counters that charge a further penalty whenever two or more of
-its terms are violated while retaining compact learned clauses across updates.
+1, 0 and 3 on the three penalties. On a clausal model the worker can try avoiding just
+some of the costs in the same SAT session. If propagation alone refutes that attempt,
+the smaller core suffices. A turn can end between probes. When the refinement budget
+runs out, the worker keeps the smallest core it has proved.
+
+The worker sets each core aside to look for disjoint ones. In the last weight band it
+collects only those that propagation can prove before branching. Otherwise it could
+spend the whole search ignoring costs shared with an earlier core. It installs a
+counter for each core to charge for violations beyond the first, keeping learned
+clauses across these updates.
 
 When costs have different weights, the worker works from the largest weights down in
 strata. A satisfiable stratum yields a feasible candidate whose cost can still sit above
