@@ -16,6 +16,7 @@ import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveScan
 import com.eignex.klause.presolve.fitsPresolveWork
+import com.eignex.klause.util.CountBuckets
 import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.klause.util.NO_SCALING_MIN_MAGNITUDE
@@ -588,11 +589,10 @@ internal object FloatDependentEqualities {
         private val rowRescale = DoubleArray(numRows) { 1.0 }
         private val combNorm = DoubleArray(numRows) { 1.0 }
 
-        private var rowDegreeHead = IntArray(maxOf(16, initialMaxDegree + 1)) { -1 }
-        private val rowPrev = IntArray(numRows) { -1 }
-        private val rowNext = IntArray(numRows) { -1 }
-        private val rowBucket = IntArray(numRows) { -1 }
-        private var minRowDegree = rowDegreeHead.size
+        // Rows of two or more columns by degree. No bucket below minRowDegree or above maxRowDegree holds one.
+        private val rowBuckets = CountBuckets(numRows, maxCount = numCols)
+        private var minRowDegree = Int.MAX_VALUE
+        private var maxRowDegree = 0
 
         private val singletonCols = IntArrayDeque()
         private val nonDroppableSingletons = IntArrayDeque()
@@ -614,17 +614,6 @@ internal object FloatDependentEqualities {
             while (next < needed) next = minOf(numCols + 1, next * 2)
             scratchCols = scratchCols.copyOf(next)
             scratchVals = scratchVals.copyOf(next)
-        }
-
-        private fun ensureDegreeCapacity(deg: Int) {
-            if (deg < rowDegreeHead.size) return
-            val oldSize = rowDegreeHead.size
-            var next = oldSize
-            while (next <= deg) next = minOf(numCols + 1, next * 2)
-            val grown = IntArray(next) { -1 }
-            rowDegreeHead.copyInto(grown, 0, 0, oldSize)
-            if (minRowDegree == oldSize) minRowDegree = next
-            rowDegreeHead = grown
         }
 
         fun run(): FloatDependentResult {
@@ -730,11 +719,10 @@ internal object FloatDependentEqualities {
         }
 
         private fun selectMarkowitzPivot(): Pair<Int, Int>? {
-            val maxDegree = rowDegreeHead.size - 1
-            while (minRowDegree <= maxDegree && rowDegreeHead[minRowDegree] < 0) {
+            while (minRowDegree <= maxRowDegree && rowBuckets.first(minRowDegree) < 0) {
                 minRowDegree++
             }
-            if (minRowDegree > maxDegree) return null
+            if (minRowDegree > maxRowDegree) return null
 
             var bestP = -1
             var bestC = -1
@@ -744,8 +732,8 @@ internal object FloatDependentEqualities {
             var bestOrigMax = -1.0
             var inspected = 0
             var d = minRowDegree
-            while (d <= maxDegree && inspected < MARKOWITZ_SEARCH_LIMIT) {
-                var r = rowDegreeHead[d]
+            while (d <= maxRowDegree && inspected < MARKOWITZ_SEARCH_LIMIT) {
+                var r = rowBuckets.first(d)
                 while (r >= 0 && inspected < MARKOWITZ_SEARCH_LIMIT) {
                     inspected++
                     val cols = rowCols[r]
@@ -790,7 +778,7 @@ internal object FloatDependentEqualities {
                             bestOrigMax = origMax
                         }
                     }
-                    r = rowNext[r]
+                    r = rowBuckets.next(r)
                 }
                 if (bestP >= 0 && bestScore <= (d - 1L) * (d - 1L)) break
                 d++
@@ -806,7 +794,7 @@ internal object FloatDependentEqualities {
         private fun retireRow(q: Int) {
             if (!rowActive[q]) return
             rowActive[q] = false
-            bucketRemove(q)
+            rowBuckets.remove(q)
             val qCols = rowCols[q]
             for (k in qCols.indices) {
                 releaseColumn(qCols[k])
@@ -1046,7 +1034,7 @@ internal object FloatDependentEqualities {
                     colRows[col].add(q)
                     colCount[col]++
                 }
-                bucketRemove(q)
+                rowBuckets.remove(q)
                 rowCols[q] = newCols
                 rowVals[q] = newVals
                 rhs[q] = scaledRhs
@@ -1068,26 +1056,9 @@ internal object FloatDependentEqualities {
         }
 
         private fun bucketInsert(r: Int, deg: Int) {
-            ensureDegreeCapacity(deg)
-            val head = rowDegreeHead[deg]
-            rowPrev[r] = -1
-            rowNext[r] = head
-            if (head >= 0) rowPrev[head] = r
-            rowDegreeHead[deg] = r
-            rowBucket[r] = deg
+            rowBuckets.move(r, deg)
             if (deg < minRowDegree) minRowDegree = deg
-        }
-
-        private fun bucketRemove(r: Int) {
-            val deg = rowBucket[r]
-            if (deg < 0) return
-            val prev = rowPrev[r]
-            val next = rowNext[r]
-            if (prev >= 0) rowNext[prev] = next else rowDegreeHead[deg] = next
-            if (next >= 0) rowPrev[next] = prev
-            rowPrev[r] = -1
-            rowNext[r] = -1
-            rowBucket[r] = -1
+            if (deg > maxRowDegree) maxRowDegree = deg
         }
     }
 
