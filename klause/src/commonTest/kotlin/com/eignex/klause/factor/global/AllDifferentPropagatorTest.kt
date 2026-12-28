@@ -6,6 +6,7 @@ import com.eignex.klause.factor.citedAtoms
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
@@ -14,13 +15,16 @@ import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.recordingState
+import com.eignex.klause.propagation.restrictIntToSurvivors
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.DeducedRestrictions
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class AllDifferentPropagatorTest {
@@ -306,5 +310,89 @@ class AllDifferentPropagatorTest {
 
             assertEquals(if (conflict) Outcome.CONFLICT else Outcome.DEDUCTION, outcome)
         }
+    }
+
+    @Test
+    fun `sparse hall set over wide gap should prune endpoints and cite only carved root holes`() {
+        val far = 1_000_000_000_000L
+        val sparseTwo = intDomainFromSurvivors(longArrayOf(0L, far))
+        val sparseThree = intDomainFromSurvivors(longArrayOf(0L, 1L, far))
+        val rootSession = PropagationSession(
+            intProblem(AllDifferent(intArrayOf(0, 1, 2)), sparseTwo, sparseTwo, sparseThree),
+        )
+        assertEquals(IntDomain(1L, 1L), rootSession.intDomain(2))
+
+        val sparseFour = intDomainFromSurvivors(longArrayOf(0L, 1L, 2L, far))
+        val problem = intProblem(AllDifferent(intArrayOf(0, 1, 2)), sparseFour, sparseFour, sparseFour)
+        val state = recordingState(problem, level = 1)
+        check(
+            state.excludeIntValue(0, 1L) && state.excludeIntValue(0, 2L) &&
+                state.excludeIntValue(1, 1L) && state.excludeIntValue(1, 2L),
+        )
+        state.currentFactor = 0
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+
+        assertEquals(IntDomain(1L, 2L), state.intDomains[2])
+        val expected = setOf(
+            Triple(0, AtomKind.EQ, 1L),
+            Triple(0, AtomKind.EQ, 2L),
+            Triple(1, AtomKind.EQ, 1L),
+            Triple(1, AtomKind.EQ, 2L),
+        )
+        assertEquals(expected, state.citedAtoms(state.intMinAntecedents[2]).toSet())
+        assertEquals(expected, state.citedAtoms(state.intMaxAntecedents[2]).toSet())
+
+        val conflictState = recordingState(
+            intProblem(AllDifferent(intArrayOf(0, 1, 2)), sparseThree, sparseThree, sparseThree),
+            level = 1,
+        )
+        check(
+            conflictState.excludeIntValue(0, 1L) &&
+                conflictState.excludeIntValue(1, 1L) &&
+                conflictState.excludeIntValue(2, 1L),
+        )
+        conflictState.currentFactor = 0
+
+        assertFalse(conflictState.factorAt(0).propagate(conflictState, 0))
+        val conflictCited = conflictState.citedAtoms(conflictState.factorAt(0).conflictReason(conflictState, 0)).toSet()
+        assertEquals(
+            setOf(Triple(0, AtomKind.EQ, 1L), Triple(1, AtomKind.EQ, 1L), Triple(2, AtomKind.EQ, 1L)),
+            conflictCited,
+        )
+    }
+
+    @Test
+    fun `wide root domain restricted to sparse survivors should explain hall pruning without walking gaps`() {
+        val far = 1_000_000_000_000L
+        val problem = intProblem(
+            AllDifferent(intArrayOf(0, 1, 2)),
+            IntDomain(0L, far),
+            IntDomain(0L, far),
+            IntDomain(0L, far),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        check(state.restrictIntToSurvivors(0, longArrayOf(0L, far)))
+        check(state.restrictIntToSurvivors(1, longArrayOf(0L, far)))
+        check(state.restrictIntToSurvivors(2, longArrayOf(0L, 1L, far)))
+        state.currentFactor = 0
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+        assertEquals(IntDomain(1L, 1L), state.intDomains[2])
+
+        val scopedSession = PropagationSession(problem)
+        val seed = PropagationResult.Implied(
+            boolKeys = intArrayOf(),
+            boolValues = booleanArrayOf(),
+            intKeys = intArrayOf(),
+            intValues = longArrayOf(),
+            deductions = DeducedRestrictions(
+                intSetKeys = intArrayOf(0, 1, 2),
+                intSetOffsets = intArrayOf(0, 2, 4, 7),
+                intSetValues = longArrayOf(0L, far, 0L, far, 0L, 1L, far),
+            ),
+        ).toAssumptions()
+
+        assertIs<PropagationResult.Implied>(scopedSession.seed(seed))
     }
 }
