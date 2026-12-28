@@ -48,12 +48,7 @@ internal class WideDivModInvariant(private val relation: DivMod) : RescoredInvar
             if (coefficient.isZero()) continue
             val target = bigIntOf(state.assignment.intValue(identity.vars[i])) - residual / coefficient
             if (!target.fitsLong()) continue
-            val variable = identity.vars[i]
-            val value = target.toLongExact()
-            if (value in state.rootDomains[variable] && value != state.assignment.intValue(variable) &&
-                score(state, variable, value) <= current) {
-                sink.addChannelingIntSet(state, variable, value)
-            }
+            sink.propose(state, identity.vars[i], target.toLongExact(), current)
         }
     }
 }
