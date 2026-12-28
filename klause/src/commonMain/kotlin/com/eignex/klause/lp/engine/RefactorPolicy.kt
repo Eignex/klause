@@ -70,6 +70,7 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
     private var acceptedUpdates = 0L
     private var updatesSinceFactorization = 0
     private var carriedUpdates = 0
+    private var wideSolve = false
     private var qualitySamples = 0L
     private var residualTriggers = 0L
     private var boundUpdateFtranWork = 0L
@@ -202,7 +203,8 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
         }
     }
 
-    fun startSolve() {
+    fun startSolve(rows: Int, columns: Int) {
+        wideSolve = rows > 0 && columns >= WIDE_LP_COLUMNS_PER_ROW * rows.toLong()
         carriedUpdates = updatesSinceFactorization
     }
 

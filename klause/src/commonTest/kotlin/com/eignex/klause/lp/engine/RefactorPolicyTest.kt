@@ -112,8 +112,9 @@ class RefactorPolicyTest {
     }
 
     @Test
-    fun `a continuous chain of updates should rebuild within a single solve`() {
+    fun `a continuous chain of updates should rebuild within a single wide solve`() {
         val policy = RefactorPolicy()
+        policy.startSolve(rows = 100, columns = 300)
         val limit = SINGLE_SOLVE_REFACTOR_UPDATES
         policy.recordFactorization(factorNnz = 200, buildWork = 10_000L, pivotSpread = 0.5)
         repeat(limit - 1) { policy.recordAcceptedUpdate(10L) }
@@ -124,12 +125,23 @@ class RefactorPolicyTest {
     }
 
     @Test
+    fun `narrow solves should keep the full update interval`() {
+        val policy = RefactorPolicy()
+        policy.startSolve(rows = 100, columns = 299)
+        policy.recordFactorization(factorNnz = 200, buildWork = 10_000L, pivotSpread = 0.5)
+        repeat(SINGLE_SOLVE_REFACTOR_UPDATES) { policy.recordAcceptedUpdate(10L) }
+
+        assertNull(policy.chooseAtSafePoint(SINGLE_SOLVE_REFACTOR_UPDATES, factorNnz = 400))
+    }
+
+    @Test
     fun `a carried basis should keep the hard update cap across solves`() {
         val cap = LpEngineTuning.DEFAULT.defaultRefactorUpdateLimit
         val policy = RefactorPolicy()
+        policy.startSolve(rows = 100, columns = 300)
         policy.recordFactorization(factorNnz = 200, buildWork = 10_000L, pivotSpread = 0.5)
         repeat(cap / 2) { policy.recordAcceptedUpdate(10L) }
-        policy.startSolve()
+        policy.startSolve(rows = 100, columns = 300)
         repeat(cap - cap / 2 - 1) { policy.recordAcceptedUpdate(10L) }
 
         assertNull(policy.chooseAtSafePoint(cap - 1, factorNnz = 400))
