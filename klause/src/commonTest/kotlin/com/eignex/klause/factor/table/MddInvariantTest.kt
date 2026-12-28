@@ -283,4 +283,25 @@ class MddInvariantTest {
         val moveSteps = invariant.applyIntSetSteps(state, 0, costVar, 0L).take(10).count()
         assertEquals(10, moveSteps)
     }
+
+    @Test
+    fun `stepped updates of a deep mdd with one state per layer should yield cooperatively`() {
+        val layers = 2_000
+        val factor = Mdd(
+            seq = IntArray(layers) { it },
+            numStatesPerLayer = IntArray(layers + 1) { 1 },
+            layerStarts = IntArray(layers + 1) { it * 3 },
+            transitions = LongArray(layers * 3),
+            initial = 0,
+            accepting = intArrayOf(0),
+            recordStride = 3,
+        )
+        val problem = Problem(0, layers, Array(layers) { IntDomain(0, 1) }, arrayOf<Factor>(factor))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        val invariant = state.factors[0] as SteppedIntInvariant
+
+        val steps = invariant.initializeSteps(state, 0).take(10).count()
+
+        assertEquals(10, steps)
+    }
 }
