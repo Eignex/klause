@@ -71,16 +71,20 @@ internal data class RealBox(
     fun timesOutward(other: RealBox): RealBox {
         if (isEmpty || other.isEmpty) return EMPTY
         if ((isPoint && lower == 0.0) || (other.isPoint && other.lower == 0.0)) return ZERO
-        val p1 = productLower(lower, other.lower)
-        val p2 = productLower(lower, other.upper)
-        val p3 = productLower(upper, other.lower)
-        val p4 = productLower(upper, other.upper)
-        val q1 = productUpper(lower, other.lower)
-        val q2 = productUpper(lower, other.upper)
-        val q3 = productUpper(upper, other.lower)
-        val q4 = productUpper(upper, other.upper)
-        return RealBox(minOf(p1, p2, p3, p4), maxOf(q1, q2, q3, q4))
+        return overCorners(other, ::productLower, ::productUpper)
     }
+
+    /** The range over the four endpoint pairs of an operation that is monotone in each operand. */
+    inline fun overCorners(
+        other: RealBox,
+        down: (Double, Double) -> Double,
+        up: (Double, Double) -> Double,
+    ): RealBox = RealBox(
+        minOf(
+            down(lower, other.lower), down(lower, other.upper), down(upper, other.lower), down(upper, other.upper),
+        ),
+        maxOf(up(lower, other.lower), up(lower, other.upper), up(upper, other.lower), up(upper, other.upper)),
+    )
 
     fun nearestMagnitude(): Double = when {
         lower > 0.0 -> lower
