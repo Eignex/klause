@@ -884,30 +884,6 @@ private fun cutSignature(cols: IntArray, coeffs: LongArray, rhs: Long): String =
     for (i in cols.indices) append(':').append(cols[i]).append(',').append(coeffs[i])
 }
 
-private fun bqpCutCosine(a: BqpCut, b: BqpCut): Double {
-    var i = 0
-    var j = 0
-    var dot = 0.0
-    var normA = 0.0
-    var normB = 0.0
-    val ac = a.columns
-    val av = a.coefficients
-    val bc = b.columns
-    val bv = b.coefficients
-    for (k in av.indices) normA += av[k].toDouble() * av[k].toDouble()
-    for (k in bv.indices) normB += bv[k].toDouble() * bv[k].toDouble()
-    val denom = sqrt(normA * normB)
-    if (denom <= 0.0) return 0.0
-    while (i < ac.size && j < bc.size) {
-        when {
-            ac[i] < bc[j] -> i++
-            bc[j] < ac[i] -> j++
-            else -> {
-                dot += av[i].toDouble() * bv[j].toDouble()
-                i++
-                j++
-            }
-        }
-    }
-    return dot / denom
-}
+private fun bqpCutCosine(a: BqpCut, b: BqpCut): Double = sparseCosine(
+    a.columns, b.columns, { a.coefficients[it].toDouble() }, { b.coefficients[it].toDouble() },
+)
