@@ -179,7 +179,7 @@ class SearchSession(
         return if (positive != null && negative != null) {
             listOf(SearchDecision.Theory(positive), SearchDecision.Theory(negative))
         } else {
-            listOf(SearchDecision.Bool(literal), SearchDecision.Bool(literal xor 1))
+            BooleanAlternatives(literal)
         }
     }
 

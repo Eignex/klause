@@ -84,7 +84,7 @@ class HeuristicBooleanBranching internal constructor(
                 return listOf(SearchDecision.Theory(primary), SearchDecision.Theory(secondary))
             }
         }
-        return listOf(SearchDecision.Bool(first), SearchDecision.Bool(first xor 1))
+        return BooleanAlternatives(first)
     }
 
     override fun onConflict(decision: SearchDecision?) {
