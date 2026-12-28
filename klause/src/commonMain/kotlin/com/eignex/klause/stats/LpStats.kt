@@ -144,7 +144,7 @@ internal fun ExactContinuationMetrics.toStats() = LpContinuationStats(
 
 internal enum class LpRoute { NODE, STANDALONE, COMPONENT, ROOT }
 
-/** Complete engine telemetry for one non-node production route. */
+/** Complete engine telemetry for one production route. */
 data class LpRouteSolveStats(
     /** Engine invocations on the route, including failed solves. */
     val passes: SumResult = ZERO_COUNT,
@@ -154,7 +154,8 @@ data class LpRouteSolveStats(
     val workOps: SumResult = ZERO_COUNT,
     /** Invocations that requested reuse of a prior basis. */
     val warmStartAttempts: SumResult = ZERO_COUNT,
-    /** Reuse attempts that retained the prior basis. */
+    /** Reuse attempts that retained the prior basis. That saves pivots but not the factorization;
+     *  [refactorizations] is that cost. */
     val warmStartHits: SumResult = ZERO_COUNT,
     /** Refactorizations from a cold slack basis. */
     val initialRefactorizations: SumResult = ZERO_COUNT,
@@ -172,11 +173,19 @@ data class LpRouteSolveStats(
     val numericalRecoveryRefactorizations: SumResult = ZERO_COUNT,
     /** Refactorizations during primal simplex. */
     val primalRefactorizations: SumResult = ZERO_COUNT,
-    /** Factorizations that came back singular. */
+    /** Factorizations that came back singular. Each goes to basis repair, and a warm basis that stays singular
+     *  falls back to the slack start, so [warmStartHits] overcounts retained warm bases. */
     val singularRefactorizations: SumResult = ZERO_COUNT,
-    /** Solves abandoned because a pivot was numerically too small. */
+    /** Pivots abandoned because the pivot element was numerically too small. A scaled solve retries once
+     *  unscaled; otherwise the bail loses the solve. */
     val smallPivotBails: SumResult = ZERO_COUNT,
 ) {
+    /** Factorizations built on the route, for any reason. */
+    val refactorizations: SumResult
+        get() = initialRefactorizations + warmStartRefactorizations + singularRecoveryRefactorizations +
+            updateLimitRefactorizations + backendRequestedRefactorizations + reconcileRecoveryRefactorizations +
+            numericalRecoveryRefactorizations + primalRefactorizations
+
     /** Combine independent observations of this route. */
     fun mergedWith(other: LpRouteSolveStats) = LpRouteSolveStats(
         passes + other.passes,
@@ -204,24 +213,6 @@ data class LpRouteSolveStats(
 data class LpStats(
     /** Search nodes that entered LP bounding. */
     val nodePasses: SumResult = ZERO_COUNT,
-    /** Standalone LP engine invocations. */
-    val standalonePasses: SumResult = ZERO_COUNT,
-    /** Decomposed component LP engine invocations. */
-    val componentPasses: SumResult = ZERO_COUNT,
-    /** Root or presolve LP engine invocations. */
-    val rootPasses: SumResult = ZERO_COUNT,
-    /** Pivots spent by standalone LP invocations. */
-    val standalonePivots: SumResult = ZERO_COUNT,
-    /** Deterministic work spent by standalone LP invocations. */
-    val standaloneWorkOps: SumResult = ZERO_COUNT,
-    /** Pivots spent by component LP invocations. */
-    val componentPivots: SumResult = ZERO_COUNT,
-    /** Deterministic work spent by component LP invocations. */
-    val componentWorkOps: SumResult = ZERO_COUNT,
-    /** Pivots spent by root or presolve LP invocations. */
-    val rootPivots: SumResult = ZERO_COUNT,
-    /** Deterministic work spent by root or presolve LP invocations. */
-    val rootWorkOps: SumResult = ZERO_COUNT,
     /** Node LP-bounding passes that built and solved a relaxation; the denominator for prune, fix and pivot rates. */
     val solves: SumResult = ZERO_COUNT,
     /** Nodes pruned by the LP-relaxation bound: infeasible relaxation or bound ≥ incumbent.
@@ -237,16 +228,6 @@ data class LpStats(
     val ms: Long = 0L,
     /** Domain reductions applied by LP reduced-cost fixing. */
     val fixed: SumResult = ZERO_COUNT,
-    /** Total simplex pivots across all node LP solves. */
-    val pivots: SumResult = ZERO_COUNT,
-    /**
-     * Total deterministic LP work (floating-point operations) across all node LP solves.
-     *
-     * Unlike [pivots] this reflects what each pivot cost: a dense basis, a long eta chain and a
-     * refactorization all charge more than a cheap sparse step. Reproducible run to run, so a budget
-     * keyed on it behaves the same on a loaded machine as on an idle one.
-     */
-    val workOps: SumResult = ZERO_COUNT,
     /**
      * Deterministic node-LP work outside the simplex, on the [workOps] scale: relaxation builds, solver setup,
      * exact certification, reduced-cost fixing and scoped bound edits. [workOps] plus this is what a node LP costs.
@@ -270,31 +251,6 @@ data class LpStats(
     val rootReducedCostFixes: SumResult = ZERO_COUNT,
     /** Non-chronological backjumps driven by an LP infeasibility (Farkas) certificate. */
     val backjumps: SumResult = ZERO_COUNT,
-    /** Node LP solves that started from a prior basis instead of the slack cold start — the warm-start
-     *  hit rate. A warm basis saves pivots but not the factorization; [refactorizations] is that cost. */
-    val seeded: SumResult = ZERO_COUNT,
-    /** Sparse LU factorizations built across all node LP solves, for any reason. */
-    val refactorizations: SumResult = ZERO_COUNT,
-    /** Persistent solves that considered a warm basis. */
-    val warmStartAttempts: SumResult = ZERO_COUNT,
-    /** Persistent solves that retained a warm basis. */
-    val warmStartHits: SumResult = ZERO_COUNT,
-    /** Refactorizations from a cold slack basis. */
-    val initialRefactorizations: SumResult = ZERO_COUNT,
-    /** Refactorizations needed after accepting a warm basis. */
-    val warmStartRefactorizations: SumResult = ZERO_COUNT,
-    /** Refactorizations recovering a singular basis or update. */
-    val singularRecoveryRefactorizations: SumResult = ZERO_COUNT,
-    /** Refactorizations after the eta-update chain limit. */
-    val updateLimitRefactorizations: SumResult = ZERO_COUNT,
-    /** Refactorizations requested by the basis backend. */
-    val backendRequestedRefactorizations: SumResult = ZERO_COUNT,
-    /** Refactorizations restoring unenforced gated rows. */
-    val reconcileRecoveryRefactorizations: SumResult = ZERO_COUNT,
-    /** Refactorizations retrying a near-tolerance infeasibility candidate. */
-    val numericalRecoveryRefactorizations: SumResult = ZERO_COUNT,
-    /** Refactorizations during primal simplex. */
-    val primalRefactorizations: SumResult = ZERO_COUNT,
     /** Whether root and node LP work spent the LP work allowance (`LpPlan.lpWorkBudgetFraction`),
      *  after which optional node LP work stops. */
     val workAllowanceSpent: Boolean = false,
@@ -342,15 +298,6 @@ data class LpStats(
     val exactInputAttempts: SumResult = ZERO_COUNT,
     /** Exact-input rationalizations rejected before certification. */
     val exactInputRejections: SumResult = ZERO_COUNT,
-    /**
-     * Basis factorizations across all node LP solves that came back singular. Each goes to basis repair,
-     * and a warm basis that stays singular falls back to the slack start, so [seeded] overcounts retained
-     * warm bases.
-     */
-    val singularRefactorizations: SumResult = ZERO_COUNT,
-    /** Node LP pivots abandoned because the pivot element was numerically too small. A scaled solve
-     *  retries once unscaled; otherwise the bail loses the solve. */
-    val smallPivotBails: SumResult = ZERO_COUNT,
     /** Smallest structural `|a_ij|` in the root relaxation, or NaN when never measured. With
      *  [rootMatrixMaxValue] this is what a scaling decision is made on. */
     val rootMatrixMinValue: Double = Double.NaN,
@@ -359,6 +306,8 @@ data class LpStats(
     /** Worst within-row `max/min` magnitude in the root relaxation, or NaN when never measured. The
      *  part of the spread that row scaling could absorb, as against a uniform rescale. */
     val rootRowRatio: Double = Double.NaN,
+    /** Complete engine telemetry of the search-node solves. */
+    val nodeRoute: LpRouteSolveStats = LpRouteSolveStats(),
     /** Complete standalone-engine telemetry. */
     val standaloneRoute: LpRouteSolveStats = LpRouteSolveStats(),
     /** Complete decomposed-component engine telemetry. */
@@ -368,6 +317,48 @@ data class LpStats(
     /** Inclusive phase timings and outcomes, keyed by engine phase and consumer route. */
     val phases: Map<String, LpPhaseStats> = emptyMap(),
 ) {
+    /** Standalone LP engine invocations. */
+    val standalonePasses: SumResult get() = standaloneRoute.passes
+
+    /** Decomposed component LP engine invocations. */
+    val componentPasses: SumResult get() = componentRoute.passes
+
+    /** Root or presolve LP engine invocations. */
+    val rootPasses: SumResult get() = rootRoute.passes
+
+    /** Pivots spent by standalone LP invocations. */
+    val standalonePivots: SumResult get() = standaloneRoute.pivots
+
+    /** Deterministic work spent by standalone LP invocations. */
+    val standaloneWorkOps: SumResult get() = standaloneRoute.workOps
+
+    /** Pivots spent by component LP invocations. */
+    val componentPivots: SumResult get() = componentRoute.pivots
+
+    /** Deterministic work spent by component LP invocations. */
+    val componentWorkOps: SumResult get() = componentRoute.workOps
+
+    /** Pivots spent by root or presolve LP invocations. */
+    val rootPivots: SumResult get() = rootRoute.pivots
+
+    /** Deterministic work spent by root or presolve LP invocations. */
+    val rootWorkOps: SumResult get() = rootRoute.workOps
+
+    /** Total simplex pivots across all node LP solves. */
+    val pivots: SumResult get() = nodeRoute.pivots
+
+    /**
+     * Total deterministic LP work (floating-point operations) across all node LP solves.
+     *
+     * Unlike [pivots] this reflects what each pivot cost: a dense basis, a long eta chain and a
+     * refactorization all charge more than a cheap sparse step. Reproducible run to run, so a budget
+     * keyed on it behaves the same on a loaded machine as on an idle one.
+     */
+    val workOps: SumResult get() = nodeRoute.workOps
+
+    /** Sparse LU factorizations built across all node LP solves, for any reason. */
+    val refactorizations: SumResult get() = nodeRoute.refactorizations
+
     internal var scheduling: LpSchedulingStats = LpSchedulingStats.Empty
         private set
 
@@ -383,15 +374,7 @@ data class LpStats(
     fun mergedWith(o: LpStats): LpStats = LpStats(
         phases = mergePhaseStats(phases, o.phases),
         nodePasses = nodePasses + o.nodePasses,
-        standalonePasses = standalonePasses + o.standalonePasses,
-        componentPasses = componentPasses + o.componentPasses,
-        rootPasses = rootPasses + o.rootPasses,
-        standalonePivots = standalonePivots + o.standalonePivots,
-        standaloneWorkOps = standaloneWorkOps + o.standaloneWorkOps,
-        componentPivots = componentPivots + o.componentPivots,
-        componentWorkOps = componentWorkOps + o.componentWorkOps,
-        rootPivots = rootPivots + o.rootPivots,
-        rootWorkOps = rootWorkOps + o.rootWorkOps,
+        nodeRoute = nodeRoute.mergedWith(o.nodeRoute),
         standaloneRoute = standaloneRoute.mergedWith(o.standaloneRoute),
         componentRoute = componentRoute.mergedWith(o.componentRoute),
         rootRoute = rootRoute.mergedWith(o.rootRoute),
@@ -401,8 +384,6 @@ data class LpStats(
         rootBound = naNDeferring(rootBound, o.rootBound, ::maxOf),
         ms = ms + o.ms,
         fixed = fixed + o.fixed,
-        pivots = pivots + o.pivots,
-        workOps = workOps + o.workOps,
         overheadOps = overheadOps + o.overheadOps,
         luMaxFill = MaxResult(maxOf(luMaxFill.max, o.luMaxFill.max)),
         luMaxDensity = MaxResult(maxOf(luMaxDensity.max, o.luMaxDensity.max)),
@@ -413,24 +394,10 @@ data class LpStats(
         cutActive = MaxResult(maxOf(cutActive.max, o.cutActive.max)),
         rootReducedCostFixes = rootReducedCostFixes + o.rootReducedCostFixes,
         backjumps = backjumps + o.backjumps,
-        seeded = seeded + o.seeded,
-        refactorizations = refactorizations + o.refactorizations,
-        warmStartAttempts = warmStartAttempts + o.warmStartAttempts,
-        warmStartHits = warmStartHits + o.warmStartHits,
-        initialRefactorizations = initialRefactorizations + o.initialRefactorizations,
-        warmStartRefactorizations = warmStartRefactorizations + o.warmStartRefactorizations,
-        singularRecoveryRefactorizations = singularRecoveryRefactorizations + o.singularRecoveryRefactorizations,
-        updateLimitRefactorizations = updateLimitRefactorizations + o.updateLimitRefactorizations,
-        backendRequestedRefactorizations = backendRequestedRefactorizations + o.backendRequestedRefactorizations,
-        reconcileRecoveryRefactorizations = reconcileRecoveryRefactorizations + o.reconcileRecoveryRefactorizations,
-        numericalRecoveryRefactorizations = numericalRecoveryRefactorizations + o.numericalRecoveryRefactorizations,
-        primalRefactorizations = primalRefactorizations + o.primalRefactorizations,
         workAllowanceSpent = workAllowanceSpent || o.workAllowanceSpent,
         demoted = demoted || o.demoted,
         componentSplits = componentSplits + o.componentSplits,
         componentBlocks = MaxResult(maxOf(componentBlocks.max, o.componentBlocks.max)),
-        singularRefactorizations = singularRefactorizations + o.singularRefactorizations,
-        smallPivotBails = smallPivotBails + o.smallPivotBails,
         rootMatrixMinValue = naNDeferring(rootMatrixMinValue, o.rootMatrixMinValue, ::minOf),
         rootMatrixMaxValue = naNDeferring(rootMatrixMaxValue, o.rootMatrixMaxValue, ::maxOf),
         rootRowRatio = naNDeferring(rootRowRatio, o.rootRowRatio, ::maxOf),
