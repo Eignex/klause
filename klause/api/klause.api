@@ -10533,24 +10533,10 @@ public abstract interface class com/eignex/klause/propagation/PropagationProject
 public abstract interface class com/eignex/klause/propagation/PropagationResult {
 }
 
-public final class com/eignex/klause/propagation/PropagationResult$Implied : com/eignex/klause/propagation/PropagationResult {
+public final class com/eignex/klause/propagation/PropagationResult$Implied : com/eignex/klause/solution/VariablePins, com/eignex/klause/propagation/PropagationResult {
 	public static final field Companion Lcom/eignex/klause/propagation/PropagationResult$Implied$Companion;
-	public final fun boolValueOrNull (I)Ljava/lang/Boolean;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun forEachBool (Lkotlin/jvm/functions/Function2;)V
-	public final fun forEachInt (Lkotlin/jvm/functions/Function2;)V
-	public final fun getBoolKeys ()[I
-	public final fun getBoolValues ()[Z
-	public final fun getBools ()Ljava/util/Map;
-	public final fun getDeductions ()Lcom/eignex/klause/solution/DeducedRestrictions;
-	public final fun getIntKeys ()[I
-	public final fun getIntValues ()[J
-	public final fun getInts ()Ljava/util/Map;
-	public final fun getNumBools ()I
-	public final fun getNumInts ()I
 	public fun hashCode ()I
-	public final fun intValueOrNull (I)Ljava/lang/Long;
-	public final fun isEmpty ()Z
 	public final fun merge (Lcom/eignex/klause/propagation/PropagationResult$Implied;)Lcom/eignex/klause/propagation/PropagationResult;
 	public final fun toAssumptions ()Lcom/eignex/klause/solution/Assumptions;
 	public fun toString ()Ljava/lang/String;
@@ -11483,24 +11469,10 @@ public final class com/eignex/klause/solution/Assignment {
 	public final fun snapshot ()Lcom/eignex/klause/solution/Sample;
 }
 
-public final class com/eignex/klause/solution/Assumptions {
+public final class com/eignex/klause/solution/Assumptions : com/eignex/klause/solution/VariablePins {
 	public static final field Companion Lcom/eignex/klause/solution/Assumptions$Companion;
-	public final fun boolValueOrNull (I)Ljava/lang/Boolean;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun forEachBool (Lkotlin/jvm/functions/Function2;)V
-	public final fun forEachInt (Lkotlin/jvm/functions/Function2;)V
-	public final fun getBoolKeys ()[I
-	public final fun getBoolValues ()[Z
-	public final fun getBools ()Ljava/util/Map;
-	public final fun getDeductions ()Lcom/eignex/klause/solution/DeducedRestrictions;
-	public final fun getIntKeys ()[I
-	public final fun getIntValues ()[J
-	public final fun getInts ()Ljava/util/Map;
-	public final fun getNumBools ()I
-	public final fun getNumInts ()I
 	public fun hashCode ()I
-	public final fun intValueOrNull (I)Ljava/lang/Long;
-	public final fun isEmpty ()Z
 	public final fun isFrozenBool (I)Z
 	public final fun isFrozenInt (I)Z
 	public final fun mergedWith (Lcom/eignex/klause/solution/Assumptions;)Lcom/eignex/klause/solution/Assumptions;
@@ -11626,6 +11598,23 @@ public final class com/eignex/klause/solution/Sample {
 	public fun hashCode ()I
 	public final fun intValue (I)J
 	public final fun undeterminedReals ()Ljava/util/List;
+}
+
+public abstract class com/eignex/klause/solution/VariablePins {
+	public final fun boolValueOrNull (I)Ljava/lang/Boolean;
+	public final fun forEachBool (Lkotlin/jvm/functions/Function2;)V
+	public final fun forEachInt (Lkotlin/jvm/functions/Function2;)V
+	public final fun getBoolKeys ()[I
+	public final fun getBoolValues ()[Z
+	public final fun getBools ()Ljava/util/Map;
+	public final fun getDeductions ()Lcom/eignex/klause/solution/DeducedRestrictions;
+	public final fun getIntKeys ()[I
+	public final fun getIntValues ()[J
+	public final fun getInts ()Ljava/util/Map;
+	public final fun getNumBools ()I
+	public final fun getNumInts ()I
+	public final fun intValueOrNull (I)Ljava/lang/Long;
+	public final fun isEmpty ()Z
 }
 
 public final class com/eignex/klause/solver/SampleExactRealsKt {
