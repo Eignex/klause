@@ -619,6 +619,7 @@ class LocalSearchState private constructor(
         val cache = channelingByVariable
         cache[intVar]?.let { return it }
         val occurrences = projection.intOccurrences[intVar]
+
         // The first contributor claims its partner, so keep occurrence order and all custom invariants.
         fun contributes(fid: Int): Boolean = when (val invariant = factors[fid]) {
             is AllDifferentInvariant, is AffineDistinctInvariant -> false
