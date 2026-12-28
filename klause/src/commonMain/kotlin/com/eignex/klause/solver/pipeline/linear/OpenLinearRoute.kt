@@ -7,6 +7,7 @@ import com.eignex.klause.solver.execution.SourceRouteExecutor
 import com.eignex.klause.solver.execution.SourceRouteRun
 import com.eignex.klause.solver.execution.boundTo
 import com.eignex.klause.solver.execution.declined
+import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.plan.linearWorkingPlan
 import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceExecutionKind
@@ -25,21 +26,8 @@ internal object OpenLinearRoute : SourceRouteExecutor<SourceProblemRoute.OpenThe
         val bnbTuning = request.tuning.bnb
         val lpTuning = request.tuning.lp
         if (invocation.arithmetic == SourceArithmetic.NUMERICAL) {
-            val effectivePresolve = (request.presolveConfig ?: route.request.presolveConfig)
-                .withTuning(request.tuning.presolve)
-            val prepared = route.request.withPresolve(
-                effectivePresolve,
-                cancellation = route.request.presolveCancellation.withAccounting(
-                    if (request.presolveBudget != null) {
-                        request.presolveCancellation
-                    } else {
-                        route.request.presolveCancellation
-                    },
-                ).includingStop(request.presolveCancellation).includingStop(invocation.cancellation),
-                budget = request.presolveBudget ?: route.request.presolveBudget,
-            )
             val result = executeNumericalOpenLinear(
-                invocation, prepared, params, callbacks.onLinearIncumbent, bnbTuning, lpTuning,
+                invocation, route.request.presolvedFor(run), params, callbacks.onLinearIncumbent, bnbTuning, lpTuning,
             )
             return SourceExecutionResult(invocation, result.sourceAnswer(invocation), NativeEvidence.Open(result))
         }
@@ -56,27 +44,24 @@ internal object OpenLinearRoute : SourceRouteExecutor<SourceProblemRoute.OpenThe
                 request.tuning.backtrack, lpTuning,
             )
         } else {
-            val effectivePresolve = (request.presolveConfig ?: route.request.presolveConfig)
-                .withTuning(request.tuning.presolve)
-            val prepared = native.withPresolve(
-                effectivePresolve,
-                cancellation = route.request.presolveCancellation.withAccounting(
-                    if (request.presolveBudget !=
-                        null
-                    ) {
-                        request.presolveCancellation
-                    } else {
-                        route.request.presolveCancellation
-                    },
-                ).includingStop(request.presolveCancellation).includingStop(
-                    invocation.cancellation),
-                budget = request.presolveBudget ?: route.request.presolveBudget,
-            )
             OpenTheoryPipeline.execute(
-                prepared, params, invocation.request.engine, request.cores, callbacks.onLinearIncumbent,
+                native.presolvedFor(run), params, invocation.request.engine, request.cores, callbacks.onLinearIncumbent,
                 bnbTuning, request.tuning.localSearch, request.tuning.backtrack, lpTuning,
             )
         }
         return SourceExecutionResult(invocation, result.sourceAnswer(invocation), NativeEvidence.Open(result))
+    }
+
+    private fun OpenTheoryRequest.presolvedFor(run: SourceRouteRun<SourceProblemRoute.OpenTheory>): OpenTheoryRequest {
+        val request = run.request
+        val budget = request.presolveBudget
+        return withPresolve(
+            (request.presolveConfig ?: presolveConfig).withTuning(request.tuning.presolve),
+            cancellation = presolveCancellation
+                .withAccounting(if (budget != null) request.presolveCancellation else presolveCancellation)
+                .includingStop(request.presolveCancellation)
+                .includingStop(run.invocation.cancellation),
+            budget = budget ?: presolveBudget,
+        )
     }
 }
