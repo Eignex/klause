@@ -27,12 +27,88 @@ import com.eignex.klause.propagation.rootPropagatedState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ElementPropagatorTest {
+    @Test
+    fun `disjoint pairs should support the result without retrying every earlier cell`() {
+        val count = 128
+        val cells = LongArray(count) { it + 2L }
+        val problem = intProblem(
+            Element(0, 1, cells, true, 0),
+            IntDomain(0, count - 1L), IntDomain(0, 2L * count - 1),
+            *Array(count) { IntDomain(2L * it, 2L * it + 1) },
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        var probes = 0
+        for (cell in cells) {
+            val domain = state.intDomains[cell.toInt()]
+            state.intDomains[cell.toInt()] = object : IntDomain by domain {
+                override fun contains(value: Long): Boolean {
+                    probes++
+                    return value in domain
+                }
+            }
+        }
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+
+        assertEquals(IntDomain(0, 2L * count - 1), state.intDomains[1])
+        assertTrue(probes < count * 4)
+    }
+
+    @Test
+    fun `result wakes should spend work in proportion to selectable positions`() {
+        val count = 256
+        val cells = LongArray(count) { it + 2L }
+        val state = rootPropagatedState(
+            intProblem(
+                Element(0, 1, cells, true, 0),
+                IntDomain(0, count - 1L), IntDomain(0, 10), *Array(count) { IntDomain(0, 10) },
+            ),
+        )
+        check(state.tightenIntMin(1, 1))
+        val before = state.work
+        assertNull(state.runToFixpoint(allFactors = false))
+        val dense = state.work - before
+        check(state.tightenIntMin(0, count - 2L))
+        check(state.runToFixpoint(allFactors = false) == null)
+
+        check(state.tightenIntMin(1, 2))
+        val narrowed = state.work
+        assertNull(state.runToFixpoint(allFactors = false))
+
+        assertTrue(state.work - narrowed < dense / 4)
+    }
+
+    @Test
+    fun `an interrupted support scan should retry the consumed cell wake after backtracking`() {
+        val problem = intProblem(
+            Element(0, 1, longArrayOf(2, 3), true, 0),
+            IntDomain(0, 1), IntDomain(0, 255), IntDomain(0, 255), IntDomain(128, 255),
+        )
+        val state = rootPropagatedState(problem)
+        val root = state.mark()
+        check(state.setInt(0, 1))
+        check(state.runToFixpoint(allFactors = false) == null)
+        state.undoTo(root)
+        check(state.tightenIntMax(2, 63))
+        var polls = 0
+
+        assertNull(state.runToFixpoint(allFactors = false, cancellation = ExecutionControl { ++polls >= 2 }))
+        assertTrue(state.runCancelled)
+        state.runCancelled = false
+        assertNull(state.runToFixpoint(allFactors = false, initialFactor = 0))
+
+        assertTrue(63L in state.intDomains[1])
+        assertTrue(64L !in state.intDomains[1])
+        assertTrue(128L in state.intDomains[1])
+    }
+
     @Test
     fun `intersection should find support in the last run at the signed limit`() {
         val end = Long.MAX_VALUE
