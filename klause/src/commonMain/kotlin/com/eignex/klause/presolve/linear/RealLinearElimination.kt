@@ -974,7 +974,7 @@ internal object RealLinearElimination {
                             isExactProduct(mult, defCoeffs[ip], subC) &&
                             isExactSum(oldC, -subC, v)
                         if (!termExact) {
-                            val vBound = maxAbsColumnBound(qRefs[iq], columns)
+                            val vBound = columns.maxMagnitude(qRefs[iq])
                             val roundErr = 4.0 * HIGHAM_U * mag + RELAXED_ROUNDING_ERROR_FLOOR
                             val actErr = roundErr * vBound
                             if (!vBound.isFinite() || !actErr.isFinite() || droppedActivity + actErr > shiftBudget) {
@@ -985,7 +985,7 @@ internal object RealLinearElimination {
                         val canDrop = if (v == 0.0) {
                             true
                         } else if (abs(v) <= REAL_ELIM_ZERO_CANCEL_REL * mag) {
-                            val vBound = maxAbsColumnBound(qRefs[iq], columns)
+                            val vBound = columns.maxMagnitude(qRefs[iq])
                             val actErr = abs(v) * vBound
                             if (vBound.isFinite() && actErr.isFinite() && droppedActivity + actErr <= shiftBudget) {
                                 droppedActivity += actErr
@@ -1022,7 +1022,7 @@ internal object RealLinearElimination {
                         if (!v.isFinite()) return null
                         val termExact = multExact && isExactProduct(mult, defCoeffs[ip], -v)
                         if (!termExact) {
-                            val vBound = maxAbsColumnBound(defRefs[ip], columns)
+                            val vBound = columns.maxMagnitude(defRefs[ip])
                             val roundErr = 3.0 * HIGHAM_U * abs(v) + RELAXED_ROUNDING_ERROR_FLOOR
                             val actErr = roundErr * vBound
                             if (!vBound.isFinite() || !actErr.isFinite() || droppedActivity + actErr > shiftBudget) {
@@ -1069,24 +1069,6 @@ internal object RealLinearElimination {
 
     private fun targetRowEquilLower(maxAbs: Double): Double =
         if (maxAbs in NO_SCALING_MIN_MAGNITUDE..NO_SCALING_MAX_MAGNITUDE) 1.0 else maxAbs
-
-    private fun maxAbsColumnBound(ref: Int, columns: MatrixColumns): Double = when {
-        Term.isBool(ref) -> 1.0
-        Term.isInt(ref) -> {
-            val v = Term.intVar(ref)
-            if (!columns.hasIntLower(v) || !columns.hasIntUpper(v)) {
-                Double.POSITIVE_INFINITY
-            } else {
-                maxOf(abs(columns.intLower(v).toDouble()), abs(columns.intUpper(v).toDouble()))
-            }
-        }
-        else -> {
-            val r = Term.realVar(ref)
-            val lo = columns.realLower(r)
-            val hi = columns.realUpper(r)
-            if (!lo.isFinite() || !hi.isFinite()) Double.POSITIVE_INFINITY else maxOf(abs(lo), abs(hi))
-        }
-    }
 
     private fun commitTargets(
         matrix: PresolveMatrix,
@@ -1190,7 +1172,7 @@ internal object RealLinearElimination {
                         isExactProduct(ratio, coeffs[k], prod) &&
                         isExactSum(oldC, -prod, next)
                     if (!termExact) {
-                        val vBound = maxAbsColumnBound(ref, columns)
+                        val vBound = columns.maxMagnitude(ref)
                         if (!vBound.isFinite()) return null
                         val termErr = 4.0 * HIGHAM_U * (abs(oldC) + abs(prod)) + RELAXED_ROUNDING_ERROR_FLOOR
                         val actErr = termErr * vBound
