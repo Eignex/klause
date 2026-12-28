@@ -7,15 +7,15 @@ import com.eignex.util.collections.IntArrayList
 internal fun LocalSearchState.applyWithDefinitions(move: Move, affected: IntArrayList?) {
     applyCore(move)
     val net = invariants
-    if (net != null) propagateInvariants(net, move, affected)
+    val propagated = if (net != null) propagateInvariants(net, move, affected) else affected
     val realOps = realOperators
     val realDefs = realDefinitions
     if (realOps != null) {
-        realOps.propagate(this, move, net, affected) { updatedReal ->
+        realOps.propagate(this, move, net, propagated) { updatedReal ->
             if (realDefs != null) propagateRealDefinitionForReal(realDefs, move, updatedReal)
         }
     }
-    if (realDefs != null) propagateRealDefinitions(realDefs, move, net, affected)
+    if (realDefs != null) propagateRealDefinitions(realDefs, move, net, propagated)
 }
 
 private fun LocalSearchState.propagateRealDefinitionForReal(
@@ -126,7 +126,11 @@ private fun LocalSearchState.collectMoveSeeds(move: Move) {
     collect(move)
 }
 
-private fun LocalSearchState.propagateInvariants(net: InvariantNetwork, move: Move, affected: IntArrayList?) {
+private fun LocalSearchState.propagateInvariants(
+    net: InvariantNetwork,
+    move: Move,
+    affected: IntArrayList?,
+): IntArrayList {
     val nodes = affected ?: run {
         collectMoveSeeds(move)
         affectedDefinitions(net)
@@ -137,6 +141,7 @@ private fun LocalSearchState.propagateInvariants(net: InvariantNetwork, move: Mo
         propagate = { values, idx -> propagateDefinition(net, values, idx) },
         pause = {},
     )
+    return nodes
 }
 
 // Visits the cone's pending definitions in topological order; `pause` marks where a stepped commit may stop.

@@ -292,8 +292,9 @@ internal class RealOperatorDefinitions private constructor(
         ): RealOperatorDefinitions? {
             if (problem.numRealVars == 0) return null
             val candidates = collectCandidates(problem, linearDefs) ?: return null
-            val topoRaw = topologicalOrder(candidates) ?: return null
-            return assemble(problem, candidates, topoRaw)
+            val seen = IntArray(problem.numRealVars)
+            val topoRaw = topologicalOrder(candidates, seen) ?: return null
+            return assemble(problem, candidates, topoRaw, seen)
         }
 
         private class CandidateSet(
@@ -334,16 +335,18 @@ internal class RealOperatorDefinitions private constructor(
             return if (rawReals.size == 0) null else CandidateSet(rawReals, rawIndex, candidateFactor, computedByFactor)
         }
 
-        private fun topologicalOrder(candidates: CandidateSet): IntArray? {
+        private fun topologicalOrder(candidates: CandidateSet, seen: IntArray): IntArray? {
             val m = candidates.rawReals.size
             val inDegree = IntArray(m)
             val edges = Array(m) { IntArrayList() }
+            var mark = 0
             for (i in 0 until m) {
                 val out = candidates.rawReals[i]
                 val comp = checkNotNull(candidates.computedByFactor[candidates.candidateFactor[out]])
-                for (k in comp.operands.indices) {
-                    val op = comp.operands[k]
-                    if (hasEarlierDuplicate(comp.operands, k, op)) continue
+                mark++
+                for (op in comp.operands) {
+                    if (op !in seen.indices || seen[op] == mark) continue
+                    seen[op] = mark
                     val producer = candidates.rawIndex[op]
                     if (producer >= 0) {
                         edges[producer].add(i)
@@ -373,6 +376,7 @@ internal class RealOperatorDefinitions private constructor(
             problem: Problem,
             candidates: CandidateSet,
             topoRaw: IntArray,
+            seen: IntArray,
         ): RealOperatorDefinitions {
             val topoCount = topoRaw.size
             val factorIds = IntArray(topoCount)
@@ -390,15 +394,18 @@ internal class RealOperatorDefinitions private constructor(
             val intConsumerLists = Array(problem.numIntVars) { IntArrayList() }
             val readsReal = BooleanArray(problem.numRealVars)
             val readsInt = BooleanArray(problem.numIntVars)
+            seen.fill(0)
+            var mark = 0
             for (pos in 0 until topoCount) {
                 val out = outputs[pos]
                 val fid = factorIds[pos]
                 nodeOfReal[out] = pos
                 definingMask[fid] = true
                 val comp = computedArr[pos]
-                for (k in comp.operands.indices) {
-                    val op = comp.operands[k]
-                    if (!hasEarlierDuplicate(comp.operands, k, op) && op in 0 until problem.numRealVars) {
+                mark++
+                for (op in comp.operands) {
+                    if (op in seen.indices && seen[op] != mark) {
+                        seen[op] = mark
                         readsReal[op] = true
                         realConsumerLists[op].add(pos)
                     }
@@ -425,11 +432,6 @@ internal class RealOperatorDefinitions private constructor(
                 readsRealArr = readsReal,
                 readsIntArr = readsInt,
             )
-        }
-
-        private fun hasEarlierDuplicate(values: IntArray, index: Int, value: Int): Boolean {
-            for (prev in 0 until index) if (values[prev] == value) return true
-            return false
         }
 
         private fun discreteInputsOf(factor: Factor): IntArray = when (factor) {

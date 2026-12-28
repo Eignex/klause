@@ -7,6 +7,7 @@ import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.RealReader
 import com.eignex.klause.realProblem
+import com.eignex.klause.solution.Move
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
@@ -127,7 +128,7 @@ class RealFunctionInvariantTest {
         expState.recompute()
         val expSink = MoveSink()
         expState.factors[0].proposeRepairMoves(expState, 0, expSink)
-        assertTrue(expSink.list.any { it.toString().contains("0") }, "expected inverse repair on input")
+        assertTrue(expSink.list.any { it is Move.RealSet && it.varId == 0 && abs(it.newValue - 2.0) < 1e-12 })
         assertTrue(expSink.list.all { expState.netDelta(it) < 0L })
 
         val sinSource = realProblem(
@@ -141,7 +142,9 @@ class RealFunctionInvariantTest {
         sinState.recompute()
         val sinSink = MoveSink()
         sinState.factors[0].proposeRepairMoves(sinState, 0, sinSink)
-        assertTrue(sinSink.list.isNotEmpty())
+        assertTrue(
+            sinSink.list.any { it is Move.RealSet && it.varId == 0 && abs(it.newValue - (2.0 * PI + 0.5)) < 1e-12 },
+        )
         assertTrue(sinSink.list.all { sinState.netDelta(it) < 0L })
 
         val logiSource = realProblem(
@@ -155,9 +158,8 @@ class RealFunctionInvariantTest {
         logiState.recompute()
         val logiSink = MoveSink()
         logiState.factors[0].proposeRepairMoves(logiState, 0, logiSink)
-        assertTrue(logiSink.list.isNotEmpty())
+        assertTrue(logiSink.list.any { it is Move.RealSet && it.varId == 0 && abs(it.newValue - ln(3.0)) < 1e-12 })
         assertTrue(logiSink.list.all { logiState.netDelta(it) < 0L })
-        assertEquals(ln(3.0), evaluateRealFunction(RealFunction.Kind.LN, 3.0), 1e-12)
     }
 
     @Test

@@ -4,7 +4,9 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFunction
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.SolveResult
@@ -131,5 +133,54 @@ class RealOperatorDefinitionsTest {
         assertTrue(abs(exp(x) - y) < 1e-6)
         assertTrue(abs(y * y - z) < 1e-6)
         assertTrue(abs(z - 4.0) < 1e-6)
+    }
+
+    @Test
+    fun `committed integer definition update should propagate into mixed real operator consumer`() {
+        val intDefRow = Linear(intArrayOf(1, -1), intArrayOf(1, 0), LinearOp.EQ, 0)
+        val mixedProd = Product.mixed(intOperand = 1, realOperand = 0, result = 1)
+        val targetRow = Linear.real(
+            intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0), LinearOp.EQ, 6.0,
+        )
+        val source = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
+            factors = arrayOf(intDefRow, mixedProd, targetRow),
+            numRealVars = 2,
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(10.0, 100.0),
+        )
+        val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
+        val defNode = DefinitionalSweep.SweepNode.IntDef(
+            node = FunctionalObjective.Lin(
+                out = 1,
+                outCoeff = 1L,
+                coeffs = longArrayOf(-1L),
+                ins = arrayOf(FunctionalObjective.Operand.v(0)),
+                c = 0L,
+            ),
+            intInputs = intArrayOf(0),
+        )
+        state.invariants = InvariantNetwork(listOf(defNode), numIntVars = 2, numBoolVars = 0)
+        val ops = assertNotNull(RealOperatorDefinitions.detect(source, state.realDefinitions))
+        state.realOperators = ops
+        state.assignment.setInt(0, 1)
+        state.assignment.setInt(1, 1)
+        state.assignment.setReal(0, 2.0)
+        ops.sweep(state)
+        state.recompute()
+        assertEquals(2.0, state.assignment.realValue(1), 1e-12)
+        val before = state.cost
+        assertTrue(before > 0L)
+
+        val move = Move.IntSet(0, 3)
+        val predicted = state.netDelta(move)
+        state.apply(move)
+
+        assertEquals(3L, state.assignment.intValue(1))
+        assertEquals(6.0, state.assignment.realValue(1), 1e-12)
+        assertEquals(0L, state.cost)
+        assertEquals(-before, predicted)
     }
 }
