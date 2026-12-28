@@ -146,7 +146,9 @@ cycle with a strict arrow in it, and disequalities are resolved by moving the so
 slightly. In a persistent session the graph also helps when only some rows are
 differences. At the start of each query it takes those rows and tracks their guards
 as search proceeds. A path proving `x <= z` can rule out `z < x` before a branch.
-The LP still checks the full system, including rows added during the query.
+With the graph checking conflicts along the trail, the session can defer further
+LP solves after the root until it needs an integer split or a model. Those solves
+cover the full system, including rows added during the query.
 
 ## Mixed problems
 
