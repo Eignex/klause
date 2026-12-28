@@ -49,7 +49,7 @@ class Vsids(
     private fun isTiered(numBool: Int, numInt: Int): Boolean =
         tiered && (priorityBoolCutoff < numBool || numInt > 0)
 
-    private fun ensureSized(state: BranchingState) {
+    internal fun ensureSized(state: BranchingState) {
         val numBool = state.numBoolVars
         val numInt = state.numIntVars
         val current = first
@@ -80,8 +80,12 @@ class Vsids(
         val first = checkNotNull(first)
         val second = second
         first.adopt(state)
-        second?.adopt(state)
-        return first.pick(state, keepBooleans = false) ?: second?.pick(state, keepBooleans = false)
+        if (second == null) return first.pick(state, keepBooleans = false)
+        second.adopt(state)
+        return first.pick(state, keepBooleans = false, allowRefill = false)
+            ?: second.pick(state, keepBooleans = false, allowRefill = false)
+            ?: first.pick(state, keepBooleans = false, allowRefill = true)
+            ?: second.pick(state, keepBooleans = false, allowRefill = true)
     }
 
     override fun onUnassign(varRef: VarRef) {

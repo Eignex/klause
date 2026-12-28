@@ -3,6 +3,7 @@ package com.eignex.klause.theory.qfnra
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.solver.search.BooleanRegionResult
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.FALSE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.TRUE
 import com.eignex.klause.util.ExecutionControl
@@ -183,5 +184,58 @@ class PolynomialBooleanPropagationTest {
         assertTrue(propagation.solveBoolean())
         assertEquals(TRUE, propagation.value(1))
         assertEquals(FALSE, propagation.value(0))
+    }
+
+    @Test
+    fun `tiered VSIDS decides open numeric atoms after a conflict within linear work`() {
+        val (nodes, root) = pinnedBooleansWithConflictAndAtoms(pinnedBoolCount = 400, atomCount = 400)
+        var spent = 0L
+        var limit = Long.MAX_VALUE
+        val control = ExecutionControl({ spent >= limit }, WorkMeter { spent += it })
+        val propagation = PolynomialBooleanPropagation(nodes, root = root, arithmetic = PolynomialArithmetic(control))
+
+        assertTrue(propagation.initialize())
+        assertTrue(propagation.propagate())
+        limit = spent + 10_000L
+
+        assertEquals(BooleanRegionResult.Witness, propagation.search())
+    }
+
+    @Test
+    fun `cooperative cancellation interrupts tiered VSIDS probes under tight work budget`() {
+        val (nodes, root) = pinnedBooleansWithConflictAndAtoms(pinnedBoolCount = 1_000, atomCount = 1)
+        var spent = 0L
+        var limit = Long.MAX_VALUE
+        val control = ExecutionControl({ spent >= limit }, WorkMeter { spent += it })
+        val propagation = PolynomialBooleanPropagation(nodes, root = root, arithmetic = PolynomialArithmetic(control))
+
+        assertTrue(propagation.initialize())
+        assertTrue(propagation.propagate())
+        limit = spent + 300L
+
+        assertFailsWith<PolynomialInterrupted> {
+            propagation.search()
+        }
+    }
+
+    private fun pinnedBooleansWithConflictAndAtoms(pinnedBoolCount: Int, atomCount: Int): Pair<List<FormulaNode>, Int> {
+        val nodes = ArrayList<FormulaNode>(pinnedBoolCount + atomCount + 7)
+        // Guard g (0) and conflict variable c (1) come before pinned Booleans so the initial scan hits g first.
+        nodes.add(FormulaNode.BooleanVariable(0))
+        nodes.add(FormulaNode.BooleanVariable(1))
+        for (i in 0 until pinnedBoolCount) nodes.add(FormulaNode.BooleanVariable(i + 2))
+        val notG = nodes.size
+        nodes.add(FormulaNode.Not(0))
+        val notC = nodes.size
+        nodes.add(FormulaNode.Not(1))
+        val badBranch = nodes.size
+        nodes.add(FormulaNode.Junction(conjunction = true, children = intArrayOf(notG, 1, notC)))
+        val guardClause = nodes.size
+        nodes.add(FormulaNode.Junction(conjunction = false, children = intArrayOf(badBranch, 0)))
+        for (i in 0 until atomCount) nodes.add(FormulaNode.Atom(i))
+        val rootChildren = IntArray(pinnedBoolCount + 1) { if (it < pinnedBoolCount) it + 2 else guardClause }
+        val root = nodes.size
+        nodes.add(FormulaNode.Junction(conjunction = true, children = rootChildren))
+        return nodes to root
     }
 }
