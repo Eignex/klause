@@ -71,7 +71,7 @@ internal object JointRepairLpCapture {
         val policy = Class.forName("com.eignex.klause.lp.SparseSourceLpPolicy").getConstructor().newInstance()
         val owner = Class.forName(NEIGHBORHOOD + "JointLinearRepair").constructors.single { it.parameterCount == 15 }
             .newInstance(model, context, objective, params, policy, true, { null }, active, null, null, true,
-                null, null, tuning("bnb.BnbTuning"), tuning("lp.engine.LpEngineTuning"))
+                null, null, tuning("bnb.BnbTuning"), tuning("lp.LpTuning"))
         val window = ConditionWindow(limit)
         val authority = requireNotNull(field(owner, "authority"))
         val budget = requireNotNull(field(owner, "budget"))
