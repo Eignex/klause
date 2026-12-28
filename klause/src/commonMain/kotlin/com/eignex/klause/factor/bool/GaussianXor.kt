@@ -24,6 +24,7 @@ import com.eignex.klause.propagation.Propagator
 class GaussianXor internal constructor(
     /** The individual parity constraints forming this Gaussian system. */
     val constraints: List<Xor>,
+    // The reduced rows of a system attached to a live search. A posted system propagates its constraints.
     internal val affineSeed: AffineXorSeed?,
 ) : Factor {
 

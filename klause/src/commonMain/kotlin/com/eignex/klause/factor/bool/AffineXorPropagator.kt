@@ -1,13 +1,11 @@
 package com.eignex.klause.factor.bool
 
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.checkFiniteWork
 
-internal class AffineXorPropagator(private val seed: AffineXorSeed) : InterruptiblePropagator {
-    override val expensiveBake: Boolean = true
-
+// Propagates an attached parity system from its reduced rows, following the trail.
+internal class AffineXorPropagator(private val seed: AffineXorSeed) {
     internal class Cache(seed: AffineXorSeed) {
         val rows = LongArray(seed.localCount * seed.words)
         val reasons = LongArray(seed.localCount * seed.reasonWords)
@@ -23,60 +21,13 @@ internal class AffineXorPropagator(private val seed: AffineXorSeed) : Interrupti
         var queriedRank = -1
         var trailHead = 0
         var conflict: IntArray? = null
-        var fires = 0L
-        var resets = 0L
-        var inserted = 0L
-        var reductions = 0L
-        var pins = 0L
-        var conflicts = 0L
-        var wideReasons = 0L
-        var skippedExpressions = 0L
-        val initializationWork = seed.initializationWork
-
-        fun observations(): Map<String, Long> = mapOf(
-            "Fires" to fires, "Resets" to resets, "InsertedRows" to inserted,
-            "Reductions" to reductions, "Pins" to pins, "Conflicts" to conflicts,
-            "WideReasons" to wideReasons, "InitializationWork" to initializationWork,
-            "ExpressionRowsUpdated" to reductions, "ExpressionRowsSkipped" to skippedExpressions,
-        )
     }
 
-    override fun propagate(state: PropagationState, factorId: Int): Boolean {
+    // When `cache.valid` holds (undo marks it invalid on parity-variable retraction), scans only the newly pinned
+    // trail suffix.
+    fun propagate(state: PropagationState, cache: Cache): Boolean {
         state.finiteWork.begin()
         state.finiteWork.checkNow()
-        val cache = state.refPayload[factorId] as? Cache ?: run {
-            repeat(seed.initializationWork.toInt()) { state.checkFiniteWork() }
-            state.finiteWork.checkNow()
-            Cache(seed).also { state.refPayload[factorId] = it }
-        }
-        cache.fires++
-        cache.conflict = null
-        // Every assigned fact used to eliminate a free coordinate is a premise
-        // of the residual system. Rebuild if retraction removed any such fact.
-        if (cache.valid) for (local in 0 until seed.localCount) {
-            state.checkFiniteWork()
-            val previous = cache.seen[local]
-            val variable = seed.variables[local]
-            if (previous != -1 && (!state.boolAssignedAt(variable) ||
-                    previous != if (state.boolValueAt(variable)) 1 else 0)) {
-                cache.valid = false
-                break
-            }
-        }
-        if (!cache.valid) reset(state, cache)
-        for (local in 0 until seed.localCount) {
-            state.checkFiniteWork()
-            if (!ingestLocal(state, cache, local)) return false
-        }
-        return deducePins(state, cache)
-    }
-
-    // Trail-incremental entry point for in-place attached parity systems: when `cache.valid` holds
-    // (undo marks it invalid on parity-variable retraction), scans only the newly pinned trail suffix.
-    internal fun propagateIncremental(state: PropagationState, cache: Cache): Boolean {
-        state.finiteWork.begin()
-        state.finiteWork.checkNow()
-        cache.fires++
         cache.conflict = null
         val trail = state.boolPinOrder
         if (!cache.valid) {
@@ -114,10 +65,7 @@ internal class AffineXorPropagator(private val seed: AffineXorSeed) : Interrupti
         cache.facts[cache.rank] = variable
         cache.support[cache.rank ushr 6] = cache.support[cache.rank ushr 6] xor (1L shl (cache.rank and 63))
         if (!insert(state, cache)) {
-            cache.conflicts++
-            val width = reasonWidth(state, cache)
-            if (width > 64) cache.wideReasons++
-            cache.conflict = reason(state, cache, width)
+            cache.conflict = reason(state, cache, reasonWidth(state, cache))
             return false
         }
         cache.seen[local] = if (state.boolValueAt(variable)) 1 else 0
@@ -132,28 +80,14 @@ internal class AffineXorPropagator(private val seed: AffineXorSeed) : Interrupti
             if (seed.localCoordinates[local] == Int.MIN_VALUE || state.boolAssignedAt(variable) ||
                 cache.nonzeroWords[local] != 0) continue
             support(state, cache, local)
-            val width = reasonWidth(state, cache)
-            if (width > 64) cache.wideReasons++
-            val explanation = reason(state, cache, width)
+            val explanation = reason(state, cache, reasonWidth(state, cache))
             val value = cache.rhs[local] != 0
-            if (!state.pinBool(variable, value, explanation)) {
-                cache.conflicts++
-                return false
-            }
+            if (!state.pinBool(variable, value, explanation)) return false
             cache.seen[local] = if (value) 1 else 0
-            cache.pins++
         }
         cache.queriedRank = cache.rank
         return true
     }
-
-    override fun interrupted(state: PropagationState, factorId: Int) {
-        // A partial row update cannot become the next fire's affine residual system.
-        (state.refPayload[factorId] as? Cache)?.valid = false
-    }
-
-    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        (state.refPayload[factorId] as? Cache)?.conflict
 
     private fun reset(state: PropagationState, cache: Cache) {
         for (local in 0 until seed.localCount) {
@@ -180,7 +114,6 @@ internal class AffineXorPropagator(private val seed: AffineXorSeed) : Interrupti
         cache.rank = 0
         cache.queriedRank = -1
         cache.valid = true
-        cache.resets++
     }
 
     private fun expression(state: PropagationState, cache: Cache, local: Int) {
@@ -205,15 +138,11 @@ internal class AffineXorPropagator(private val seed: AffineXorSeed) : Interrupti
         state.checkFiniteWork()
         check(cache.rank < seed.freeColumns)
         cache.rank++
-        cache.inserted++
         for (local in 0 until seed.localCount) {
             state.checkFiniteWork()
             if (seed.localCoordinates[local] == Int.MIN_VALUE) continue
             val offset = local * seed.words
-            if (cache.rows[offset + (column ushr 6)] and (1L shl (column and 63)) == 0L) {
-                cache.skippedExpressions++
-                continue
-            }
+            if (cache.rows[offset + (column ushr 6)] and (1L shl (column and 63)) == 0L) continue
             var nonzero = 0
             for (word in 0 until seed.words) {
                 state.checkFiniteWork()
@@ -229,7 +158,6 @@ internal class AffineXorPropagator(private val seed: AffineXorSeed) : Interrupti
             state.checkFiniteWork()
             cache.rhs[local] = cache.rhs[local] xor cache.value
             cache.nonzeroWords[local] = nonzero
-            cache.reductions++
         }
         return true
     }
