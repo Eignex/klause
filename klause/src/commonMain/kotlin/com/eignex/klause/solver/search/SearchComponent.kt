@@ -157,9 +157,11 @@ interface SearchBrancher : SearchComponent {
     fun nextBranch(context: SearchContext): List<SearchDecision>?
 }
 
-// These branchers observe changes through the shared state and peer callbacks. The final no-op
-// lets a session omit them from assertion delivery without skipping any propagation or checks.
-internal abstract class NonAssertingBrancher : SearchBrancher, SearchBranchProposal {
+// These components observe changes through shared state and peer callbacks. Their assertion callback
+// is a no-op, but they still participate in initialization, propagation and leaf checks.
+internal interface NonAssertingComponent
+
+internal abstract class NonAssertingBrancher : SearchBrancher, SearchBranchProposal, NonAssertingComponent {
     final override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult =
         ComponentResult.Consistent
 }

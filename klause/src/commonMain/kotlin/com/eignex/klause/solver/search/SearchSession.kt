@@ -60,10 +60,10 @@ class SearchSession(
     private val assertionRecipients: List<SearchComponent>
 
     init {
-        if (components.any { it is NonAssertingBrancher }) {
+        if (components.any { it is NonAssertingComponent }) {
             // Both delivery cursors must refer to the same installation throughout the session.
             this.components = components.toList()
-            assertionRecipients = this.components.filterNot { it is NonAssertingBrancher }
+            assertionRecipients = this.components.filterNot { it is NonAssertingComponent }
         } else {
             this.components = components
             assertionRecipients = components

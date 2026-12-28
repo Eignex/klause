@@ -2,6 +2,7 @@ package com.eignex.klause.theory.euf
 
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.NonAssertingComponent
 import com.eignex.klause.solver.search.SearchBranchKind
 import com.eignex.klause.solver.search.SearchBranchProposal
 import com.eignex.klause.solver.search.SearchBrancher
@@ -32,6 +33,7 @@ class EqualitySharingComponent(
     private val cc: CongruenceClosureComponent,
     private val lira: IncrementalLiraComponent,
 ) : SearchComponent,
+    NonAssertingComponent,
     SearchBrancher,
     SearchBranchProposal {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
