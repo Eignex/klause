@@ -1410,7 +1410,10 @@ class PropagationSession private constructor(
 
     private fun implyAtCurrentLevel(apply: () -> Boolean): PropagationResult {
         if (decisionLevel == 0) recordScopedAssertion()
-        bakedUnsat?.let { return it }
+        return bakedUnsat ?: propagateAtCurrentLevel(apply)
+    }
+
+    private inline fun propagateAtCurrentLevel(apply: () -> Boolean): PropagationResult {
         val base = state.undoTop
         state.currentFactor = -1
         state.currentLevel = decisionLevel
@@ -1429,15 +1432,7 @@ class PropagationSession private constructor(
     internal fun propagatePendingUnits(): PropagationResult {
         bakedUnsat?.let { return it }
         val pending = state.nativeEngine?.hasPendingUnits ?: state.learned.unitsPending
-        if (!pending) return PropagationResult.Implied.EMPTY
-        val base = state.undoTop
-        state.currentFactor = -1
-        state.currentLevel = decisionLevel
-        val conflict = state.runToFixpoint(allFactors = false, cancellation = cancellation)
-        if (conflict != null) return revertAndUnsat(conflict)
-        if (state.runCancelled) return PropagationResult.Implied.EMPTY
-        levelStates[levelTop - 1] = state.mark()
-        return impliedSince(base)
+        return if (pending) propagateAtCurrentLevel { true } else PropagationResult.Implied.EMPTY
     }
 
     /** Request a bounded learned-store compaction, preserving permanent, live and historical reasons.
