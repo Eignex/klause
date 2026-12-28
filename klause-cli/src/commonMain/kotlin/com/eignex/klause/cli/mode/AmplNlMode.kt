@@ -14,7 +14,6 @@ internal object AmplNlMode : CliMode {
 
     private class Session : LinearSourceSession(SourceFormat.AMPL_NL) {
         override fun load(path: String, context: RunContext): Solvable {
-            resetOutput()
             val overrides = context.sourceOverrides(amplNlSemantics)
             val model = openInputBinary(path).use { AmplNl.parse(it, overrides) }
             context.clock.sourceRead()
