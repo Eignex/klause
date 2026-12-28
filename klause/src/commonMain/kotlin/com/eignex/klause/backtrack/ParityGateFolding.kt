@@ -24,7 +24,7 @@ internal class ParityClauseBuffer {
         localScratch: IntArray,
         budget: InprocessingBudget,
     ): Boolean {
-        if (!budget.visit(width + 1)) return false
+        if (!budget.visit(1)) return false
         if (width >= 4) hasWideClauses = true
         for (i in 0 until width) {
             val gLit = sortedGlobalLits[i]
@@ -85,6 +85,8 @@ internal class ParityGateFolder(
     private val testedPairs = LongHashSet()
     private var priorityCandidates: List<GateCandidate> = emptyList()
     private var priorityCols = IntArray(0)
+    var foldedPriority: Boolean = false
+        private set
     var hasRemainingWideClauses: Boolean = false
         private set
     var addedRemainingGates: Boolean = false
@@ -98,6 +100,7 @@ internal class ParityGateFolder(
         zeroGates: IntArrayList,
         budget: InprocessingBudget,
     ): Boolean {
+        foldedPriority = false
         hasRemainingWideClauses = false
         if (initialClauseCount < 3 || activeVars < 2) return true
         if (!budget.visit(initialClauseCount)) return false
@@ -113,6 +116,7 @@ internal class ParityGateFolder(
         if (priority.isNotEmpty()) {
             priorityCols = registerGates(priority, rowsBuilder)
             if (!applyFolding(priority, priorityCols, ctx)) return false
+            foldedPriority = true
             hasRemainingWideClauses = hasLiveWideClause()
         } else {
             hasRemainingWideClauses = buffer.hasWideClauses
@@ -390,15 +394,25 @@ internal class ParityGateFolder(
 
         if (!remTable.reset(touched.size, budget)) return null
         val remBuf = IntArray(maxWidth)
+        var anyBothBits = 0
+        var anyPosBits = 0
+        var minEntryLen = Int.MAX_VALUE
         for (i in 0 until touched.size) {
             if (!budget.visit(1)) return null
             val cid = touched[i]
             val start = buffer.offsets[cid]
             val end = buffer.offsets[cid + 1]
             val packed = extractRemainderBits(buffer.lits, start, end, lo, hi, remBuf)
-            remTable.record(remBuf, packed ushr 16, packed and 0xF, (packed ushr 4) and 0xF, hasNew = true)
+            val remLen = packed ushr 16
+            val bits = packed and 0xF
+            val both = (packed ushr 4) and 0xF
+            anyBothBits = anyBothBits or both
+            anyPosBits = anyPosBits or bits
+            if (remLen < minEntryLen) minEntryLen = remLen
+            remTable.record(remBuf, remLen, bits, both)
         }
-        return selectBestPolarity(lo, hi, budget)
+        if (anyBothBits == 0) return null
+        return selectBestPolarity(lo, hi, anyBothBits, anyPosBits, minEntryLen, budget)
     }
 
     private fun collectPairClauses(
@@ -420,20 +434,28 @@ internal class ParityGateFolder(
         }
     }
 
-    private fun selectBestPolarity(lo: Int, hi: Int, budget: InprocessingBudget): GateCandidate? {
+    @Suppress("LongParameterList")
+    private fun selectBestPolarity(
+        lo: Int,
+        hi: Int,
+        anyBothBits: Int,
+        anyPosBits: Int,
+        minEntryLen: Int,
+        budget: InprocessingBudget,
+    ): GateCandidate? {
         var bestP = -1
         var bestMin = 0
         var bestSum = 0
         for (p in 0..3) {
             val negBit = 1 shl p
             val posBits = 0xF xor negBit
+            if ((anyBothBits and negBit) == 0 || (anyPosBits and posBits) != posBits) continue
             var posCount = 0
             var negCount = 0
             for (id in 0 until remTable.entryCount) {
                 val raw = remTable.masks[id].toInt() and 0xF
-                val packed = effectivePosMask(id, raw, posBits, budget)
-                if (packed < 0) return null
-                val effPos = packed and 0xF
+                val effPos = effectivePosMask(id, raw, posBits, minEntryLen, budget)
+                if (effPos < 0) return null
                 if ((effPos and posBits) == posBits) posCount++
                 if ((remTable.bothBits[id].toInt() and negBit) != 0) negCount++
             }
@@ -451,14 +473,19 @@ internal class ParityGateFolder(
 
     // Weakens shorter subset remainders R' into partially covered remainders R (R' subset of R):
     // any clause (R' | X) implies (R | X), recovering partially-subsumed multi-gate clauses.
-    // Bit 4 (0x10) is set when a newly added subset contributed; returns -1 if the work budget stops.
-    private fun effectivePosMask(id: Int, rawMask: Int, posBits: Int, budget: InprocessingBudget): Int {
+    // Returns -1 if the work budget stops.
+    private fun effectivePosMask(
+        id: Int,
+        rawMask: Int,
+        posBits: Int,
+        minEntryLen: Int,
+        budget: InprocessingBudget,
+    ): Int {
         var mask = rawMask and posBits
         if (mask == 0 || mask == posBits) return rawMask
         val supLen = remTable.lengths[id]
-        if (supLen < 2) return rawMask
+        if (supLen < 2 || supLen <= minEntryLen) return rawMask
         val supStart = remTable.offsets[id]
-        var subsetNew = false
         var scanned = 0
         for (sub in 0 until remTable.entryCount) {
             if ((++scanned and 15) == 0 && !budget.visit(1)) return -1
@@ -470,11 +497,10 @@ internal class ParityGateFolder(
             if (!budget.visit(1)) return -1
             if (isSortedSubset(remTable.pool, remTable.offsets[sub], subLen, supStart, supLen)) {
                 mask = mask or subPos
-                if (remTable.hasNew[sub]) subsetNew = true
                 if (mask == posBits) break
             }
         }
-        return (rawMask or mask) or if (subsetNew) 0x10 else 0
+        return rawMask or mask
     }
 
     private fun isSortedSubset(pool: IntArray, subStart: Int, subLen: Int, supStart: Int, supLen: Int): Boolean {
@@ -526,21 +552,13 @@ internal class ParityGateFolder(
         }
 
         val state = FoldLoopState(
-            maxWidth, varOcc, varToGates, varHasExclusiveGate, globalGateCols, gateCount,
+            maxWidth, varOcc, varToGates, varHasExclusiveGate, globalGateCols,
         )
-        for (pass in 0 until maxWidth) {
-            var anyFolded = false
-            for (gi in 0 until gateCount) {
-                if (!state.gateDirty[gi]) continue
-                state.gateDirty[gi] = false
-                val folded = foldSingleGate(
-                    candidates[gi], gi, localGateCols[gi], globalGateCols[gi], gateExclusive[gi],
-                    pass == 0, state, ctx,
-                )
-                if (ctx.budget.stopped()) return false
-                if (folded) anyFolded = true
-            }
-            if (!anyFolded) break
+        // Folding in ascending gate-index order (skipping clauses that already carry a gate >= localGateCol)
+        // folds every multi-gate clause once in canonical ascending order without permutation blowup.
+        for (gi in 0 until gateCount) {
+            foldSingleGate(candidates[gi], localGateCols[gi], globalGateCols[gi], gateExclusive[gi], state, ctx)
+            if (ctx.budget.stopped()) return false
         }
         return true
     }
@@ -571,93 +589,78 @@ internal class ParityGateFolder(
     @Suppress("LongParameterList")
     private fun foldSingleGate(
         gate: GateCandidate,
-        gateIndex: Int,
         localGateCol: Int,
         globalGateCol: Int,
         exclusive: Boolean,
-        firstPass: Boolean,
         state: FoldLoopState,
         ctx: FoldingContext,
-    ): Boolean {
-        val occLo = state.varOcc[gate.lo] ?: return false
-        val occHi = state.varOcc[gate.hi] ?: return false
-        val watermark = state.gateWatermark[gateIndex]
+    ) {
+        val occLo = state.varOcc[gate.lo] ?: return
+        val occHi = state.varOcc[gate.hi] ?: return
         state.touched.clear()
         val stamp = nextStamp(workOffsets.size - 1)
         collectLiveWorkClauses(occLo, localGateCol, stamp, state.touched)
         collectLiveWorkClauses(occHi, localGateCol, stamp, state.touched)
-        if (state.touched.isEmpty()) {
-            state.gateWatermark[gateIndex] = workOffsets.size - 1
-            return false
-        }
+        if (state.touched.isEmpty()) return
 
-        if (!remTable.reset(state.touched.size, ctx.budget)) return false
+        if (!remTable.reset(state.touched.size, ctx.budget)) return
         state.touchedEntries.clear()
-        var hasNew = false
+        var minEntryLen = Int.MAX_VALUE
         for (i in 0 until state.touched.size) {
-            if (!ctx.budget.visit(1)) return false
+            if (!ctx.budget.visit(1)) return
             val cid = state.touched[i]
             val start = workOffsets[cid]
             val end = workOffsets[cid + 1]
             val packed = extractRemainderBits(workLits, start, end, gate.lo, gate.hi, state.remBuf)
-            val isNew = firstPass || cid >= watermark
-            if (isNew) hasNew = true
-            val id = remTable.record(state.remBuf, packed ushr 16, packed and 0xF, (packed ushr 4) and 0xF, isNew)
+            val remLen = packed ushr 16
+            if (remLen < minEntryLen) minEntryLen = remLen
+            val id = remTable.record(state.remBuf, remLen, packed and 0xF, (packed ushr 4) and 0xF)
             state.touchedEntries.add(id)
-        }
-        if (!hasNew) {
-            state.gateWatermark[gateIndex] = workOffsets.size - 1
-            return false
         }
 
         val entryEmitted = BooleanArray(remTable.entryCount)
-        val folded = emitRemaindersForGate(gate, localGateCol, globalGateCol, entryEmitted, state, ctx)
-        if (ctx.budget.stopped()) return false
-        state.gateWatermark[gateIndex] = workOffsets.size - 1
+        emitRemaindersForGate(gate, localGateCol, globalGateCol, minEntryLen, entryEmitted, state, ctx)
+        if (ctx.budget.stopped()) return
         if (exclusive) {
             for (i in 0 until state.touched.size) {
                 val id = state.touchedEntries[i]
                 if (id >= 0 && entryEmitted[id]) clauseAlive[state.touched[i]] = false
             }
         }
-        return folded
     }
 
+    @Suppress("LongParameterList")
     private fun emitRemaindersForGate(
         gate: GateCandidate,
         localGateCol: Int,
         globalGateCol: Int,
+        minEntryLen: Int,
         entryEmitted: BooleanArray,
         state: FoldLoopState,
         ctx: FoldingContext,
-    ): Boolean {
+    ) {
         val negBit = 1 shl gate.polarity
         val posBits = 0xF xor negBit
         val posEmitted = BooleanArray(remTable.entryCount)
-        var anyFolded = false
         for (id in 0 until remTable.entryCount) {
             val raw = remTable.masks[id].toInt() and 0xF
-            val packedPos = effectivePosMask(id, raw, posBits, ctx.budget)
-            if (packedPos < 0) return false
-            val effPos = packedPos and 0xF
-            val subsetNew = (packedPos and 0x10) != 0
+            val effPos = effectivePosMask(id, raw, posBits, minEntryLen, ctx.budget)
+            if (effPos < 0) return
             val emitPos = (effPos and posBits) == posBits
             val hasNeg = (remTable.bothBits[id].toInt() and negBit) != 0
             if (emitPos) posEmitted[id] = true
             if (!emitPos && !hasNeg) continue
-            if (!remTable.hasNew[id] && !subsetNew) continue
-            if (!ctx.budget.visit(1)) return false
+            if (!ctx.budget.visit(1)) return
             val posCovered = (raw and posBits) == 0 || emitPos
             if (posCovered) entryEmitted[id] = true
             val remLen = remTable.lengths[id]
             val remStart = remTable.offsets[id]
-            if (emitPos && emitPositiveFold(gate, localGateCol, remStart, remLen, state, ctx)) anyFolded = true
-            if (ctx.budget.stopped()) return false
-            if (hasNeg && emitNegativeFold(localGateCol, globalGateCol, remStart, remLen, state, ctx)) anyFolded = true
-            if (ctx.budget.stopped()) return false
+            if (emitPos) emitPositiveFold(gate, localGateCol, remStart, remLen, state, ctx)
+            if (ctx.budget.stopped()) return
+            if (hasNeg) emitNegativeFold(localGateCol, globalGateCol, remStart, remLen, state, ctx)
+            if (ctx.budget.stopped()) return
         }
-        if (emitGateUnionRemainders(localGateCol, posBits, posEmitted, state, ctx)) anyFolded = true
-        return anyFolded
+        emitGateUnionRemainders(localGateCol, posBits, posEmitted, state, ctx)
     }
 
     // Recovers irredundant partially-subsumed multi-gate covers such as (a|c|~z) and (b|d|~z):
@@ -688,7 +691,6 @@ internal class ParityGateFolder(
             for (b in a + 1 until partial.size) {
                 if ((++checked and 15) == 0 && !ctx.budget.visit(1)) return false
                 val j = partial[b]
-                if (!remTable.hasNew[i] && !remTable.hasNew[j]) continue
                 val m2 = remTable.masks[j].toInt() and posBits
                 if ((m1 or m2) != posBits) continue
                 if (!ctx.budget.visit(1)) return false
@@ -821,9 +823,6 @@ internal class ParityGateFolder(
             if (lv < activeVars) {
                 state.varOcc[lv]?.add(newCid)
                 if (state.varHasExclusiveGate[lv]) hasUnfoldedExclusiveGate = true
-                state.varToGates[lv]?.let { gates ->
-                    for (k in 0 until gates.size) state.gateDirty[gates[k]] = true
-                }
             }
             val gCol = if (lv < activeVars) buffer.localToVar[lv] else state.globalGateCols[lv - activeVars]
             state.emitGlobal[i] = Lit.make(gCol, Lit.isPositive(lit))
@@ -838,22 +837,22 @@ internal class ParityGateFolder(
 
     private fun collectLiveWorkClauses(
         occ: IntArrayList,
-        skipLocalCol: Int,
+        localGateCol: Int,
         stamp: Int,
         out: IntArrayList,
     ) {
         for (i in 0 until occ.size) {
             val cid = occ[i]
             if (!clauseAlive[cid] || clauseStamp[cid] == stamp) continue
-            if (clauseContainsCol(workLits, workOffsets[cid], workOffsets[cid + 1], skipLocalCol)) continue
+            if (clauseHasGateAtLeast(workLits, workOffsets[cid], workOffsets[cid + 1], localGateCol)) continue
             clauseStamp[cid] = stamp
             out.add(cid)
         }
     }
 
-    private fun clauseContainsCol(lits: IntArrayList, start: Int, end: Int, localCol: Int): Boolean {
+    private fun clauseHasGateAtLeast(lits: IntArrayList, start: Int, end: Int, minGateCol: Int): Boolean {
         for (i in start until end) {
-            if (Lit.variable(lits[i]) == localCol) return true
+            if (Lit.variable(lits[i]) >= minGateCol) return true
         }
         return false
     }
@@ -927,10 +926,7 @@ internal class ParityGateFolder(
         val varToGates: Array<IntArrayList?>,
         val varHasExclusiveGate: BooleanArray,
         val globalGateCols: IntArray,
-        gateCount: Int,
     ) {
-        val gateDirty = BooleanArray(gateCount) { true }
-        val gateWatermark = IntArray(gateCount)
         val touched = IntArrayList()
         val touchedEntries = IntArrayList()
         val partialIds = IntArrayList()
@@ -1049,15 +1045,13 @@ internal class ParityGateFolder(
             private set
         var bothBits: ByteArray = ByteArray(16)
             private set
-        var hasNew: BooleanArray = BooleanArray(16)
-            private set
         var pool: IntArray = IntArray(64)
             private set
         private var poolSize: Int = 0
 
         fun reset(expectedEntries: Int, budget: InprocessingBudget): Boolean {
             if (entryCount > 0) {
-                if (!budget.visit(entryCount)) return false
+                if (!budget.visit((entryCount + 3) ushr 2)) return false
                 for (id in 0 until entryCount) slotToId[entrySlots[id]] = -1
             }
             val target = maxOf(16, parityHighestPowerOfTwo(maxOf(16, expectedEntries * 2)) * 2)
@@ -1071,7 +1065,7 @@ internal class ParityGateFolder(
             return true
         }
 
-        fun record(rem: IntArray, len: Int, bits: Int, both: Int, hasNew: Boolean): Int {
+        fun record(rem: IntArray, len: Int, bits: Int, both: Int): Int {
             if (entryCount * 2 >= tableCapacity) growTable()
             val h = hashRem(rem, len)
             val mask = tableCapacity - 1
@@ -1092,7 +1086,6 @@ internal class ParityGateFolder(
                     hashes[newId] = h
                     masks[newId] = bits.toByte()
                     bothBits[newId] = both.toByte()
-                    this.hasNew[newId] = hasNew
                     entrySlots[newId] = slot
                     slotToId[slot] = newId
                     return newId
@@ -1100,7 +1093,6 @@ internal class ParityGateFolder(
                 if (lengths[id] == len && hashes[id] == h && matches(offsets[id], rem, len)) {
                     masks[id] = (masks[id].toInt() or bits).toByte()
                     bothBits[id] = (bothBits[id].toInt() or both).toByte()
-                    if (hasNew) this.hasNew[id] = true
                     return id
                 }
                 slot = (slot + 1) and mask
@@ -1122,7 +1114,6 @@ internal class ParityGateFolder(
             hashes = hashes.copyOf(next)
             masks = masks.copyOf(next)
             bothBits = bothBits.copyOf(next)
-            hasNew = hasNew.copyOf(next)
         }
 
         private fun growTable() {
