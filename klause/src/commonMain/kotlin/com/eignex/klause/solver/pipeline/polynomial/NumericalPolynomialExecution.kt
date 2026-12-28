@@ -25,6 +25,8 @@ import com.eignex.klause.bnb.SpatialWitnessOutcome
 import com.eignex.klause.bnb.closedBound
 import com.eignex.klause.bnb.linear.NumericalSourceRays
 import com.eignex.klause.bnb.trySolveDirectNumericalConvexQp
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearStorage
@@ -48,6 +50,7 @@ import com.eignex.klause.portfolio.PortfolioTerminalCheck
 import com.eignex.klause.portfolio.PortfolioTerminalPublication
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerDescriptor
+import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.completeShares
 import com.eignex.klause.presolve.PreparedSource
@@ -573,52 +576,56 @@ private class NumericalPolynomialExecution(
         val factories = ArrayList<PortfolioArmFactory>()
         var armId = 0
 
+        // Adds an arm whose retained search runs only by slice. A tree search proves its result; local search does not.
+        fun <S : ResumableSearch> addFactory(
+            label: String,
+            family: ArmFamily,
+            assumptions: Assumptions,
+            binding: SourceWorkerBinding,
+            solve: (S) -> ResumableSolve,
+            create: (PortfolioWorkerSlot) -> () -> S,
+        ) {
+            val arm = armId++
+            val proves = family == ArmFamily.Backtrack
+            val descriptor = PortfolioWorkerDescriptor(
+                label, arm, family, withInstructions = !proves, permitsSourceProofs = proves,
+                evidenceModel = identity, executionAssumptions = assumptions,
+            )
+            factories += PortfolioArmFactory(preparedPlan, arm, family, { binding }, descriptor) { slot ->
+                val open = create(slot)
+                if (objective != null) {
+                    PortfolioWorker.ofMinimize(label, arm, countsInstructions = !proves, resumable = { _ -> open() },
+                    ) { _, _, _, _ -> error("$label runs by slice") }
+                } else {
+                    PortfolioWorker.ofSolve(label, arm, countsInstructions = !proves, resumable = { solve(open()) },
+                    ) { _, _ -> error("$label runs by slice") }
+                }.bindSource(binding)
+            }
+        }
+
         fun addBnbFactory() {
             if (bnbBuild == null || bnbChecker == null) return
-            val bnbArmId = armId++
-            val bnbLabel = "bt/spatial-bnb"
-            val bnbDescriptor = PortfolioWorkerDescriptor(
-                label = bnbLabel,
-                armId = bnbArmId,
-                family = ArmFamily.Backtrack,
-                withInstructions = false,
-                permitsSourceProofs = true,
-                evidenceModel = identity,
-                executionAssumptions = backtrack.assumptions,
-            )
-            factories += PortfolioArmFactory(
-                preparedPlan, bnbArmId, ArmFamily.Backtrack, binding = { bnbBinding }, descriptor = bnbDescriptor,
+            val label = "bt/spatial-bnb"
+            addFactory<NumericalSpatialBnbSearch>(
+                label, ArmFamily.Backtrack, backtrack.assumptions, bnbBinding, solve = ::BnbSolve,
             ) { _ ->
-                val workerSink = SolveStatsSink(bnbLabel, LpRoute.STANDALONE)
-                fun openHandle(): NumericalSpatialBnbSearch = NumericalSpatialBnbSearch(
-                    build = bnbBuild,
-                    bakedFinite = bakedFinite,
-                    backtrack = backtrack.copy(cancellation = stop),
-                    sink = workerSink,
-                    config = config,
-                    witnessChecker = bnbChecker,
-                    checkUnboundedRay = rayChecker,
-                    extraPrimalProposals = null,
-                    lifetimeStop = stop,
-                    externalCutoff = ::currentCutoff,
-                    externalExactCutoff = ::currentExactCutoff,
-                    readExternalIncumbent = ::currentExternalIncumbent,
-                )
-                if (objective != null) {
-                    PortfolioWorker.ofMinimize(
-                        bnbLabel,
-                        bnbArmId,
-                        countsInstructions = false,
-                        resumable = { _ -> openHandle() },
-                    ) { _, _, _, _ -> error("spatial bnb runs by slice") }
-                } else {
-                    PortfolioWorker.ofSolve(
-                        bnbLabel,
-                        bnbArmId,
-                        countsInstructions = false,
-                        resumable = { BnbSolve(openHandle()) },
-                    ) { _, _ -> error("spatial bnb runs by slice") }
-                }.bindSource(bnbBinding)
+                val workerSink = SolveStatsSink(label, LpRoute.STANDALONE)
+                return@addFactory {
+                    NumericalSpatialBnbSearch(
+                        build = bnbBuild,
+                        bakedFinite = bakedFinite,
+                        backtrack = backtrack.copy(cancellation = stop),
+                        sink = workerSink,
+                        config = config,
+                        witnessChecker = bnbChecker,
+                        checkUnboundedRay = rayChecker,
+                        extraPrimalProposals = null,
+                        lifetimeStop = stop,
+                        externalCutoff = ::currentCutoff,
+                        externalExactCutoff = ::currentExactCutoff,
+                        readExternalIncumbent = ::currentExternalIncumbent,
+                    )
+                }
             }
         }
 
@@ -649,58 +656,35 @@ private class NumericalPolynomialExecution(
                 NumericalLsProfile.INTENSIFY_POLISH,
             )
             for (i in 0 until lsCount) {
-                val lsArmId = armId++
                 val lsProfile = profiles[i % profiles.size]
                 val lsLabel = when (lsProfile) {
                     NumericalLsProfile.BALANCED -> "ls/spatial-balanced"
                     NumericalLsProfile.FEASIBILITY_JUMP -> "ls/spatial-fjump"
                     NumericalLsProfile.INTENSIFY_POLISH -> "ls/spatial-polish"
                 } + if (i >= profiles.size) "-${i + 1}" else ""
-                val lsDescriptor = PortfolioWorkerDescriptor(
-                    label = lsLabel,
-                    armId = lsArmId,
-                    family = ArmFamily.LocalSearch,
-                    withInstructions = true,
-                    permitsSourceProofs = false,
-                    evidenceModel = identity,
-                    executionAssumptions = lsAssumptions,
-                )
-                factories += PortfolioArmFactory(
-                    preparedPlan, lsArmId, ArmFamily.LocalSearch, binding = { lsBinding }, descriptor = lsDescriptor,
+                addFactory<NumericalSpatialLocalSearch>(
+                    lsLabel, ArmFamily.LocalSearch, lsAssumptions, lsBinding, solve = { it },
                 ) { slot ->
                     val slotMaxMoves = if (configuredMaxMoves == Long.MAX_VALUE) {
                         Long.MAX_VALUE
                     } else {
                         slot.heuristicAllowance(configuredMaxMoves)
                     }
-                    fun openHandle(): NumericalSpatialLocalSearch = NumericalSpatialLocalSearch(
-                        build = presolvedBuild,
-                        config = config,
-                        witnessChecker = lsChecker,
-                        nodeBudget = if (lsGate != null) null else budget,
-                        seed = baseSeed + slot.index.toLong() * 131_071L,
-                        profile = lsProfile,
-                        budgetGate = lsGate,
-                        maxMoves = slotMaxMoves,
-                        externalCutoff = ::currentCutoff,
-                        readSharedPoint = ::currentSharedPoint,
-                        lifetimeStop = stop,
-                    )
-                    if (objective != null) {
-                        PortfolioWorker.ofMinimize(
-                            lsLabel,
-                            lsArmId,
-                            countsInstructions = true,
-                            resumable = { _ -> openHandle() },
-                        ) { _, _, _, _ -> error("numerical spatial ls runs by slice") }
-                    } else {
-                        PortfolioWorker.ofSolve(
-                            lsLabel,
-                            lsArmId,
-                            countsInstructions = true,
-                            resumable = { openHandle() },
-                        ) { _, _ -> error("numerical spatial ls runs by slice") }
-                    }.bindSource(lsBinding)
+                    return@addFactory {
+                        NumericalSpatialLocalSearch(
+                            build = presolvedBuild,
+                            config = config,
+                            witnessChecker = lsChecker,
+                            nodeBudget = if (lsGate != null) null else budget,
+                            seed = baseSeed + slot.index.toLong() * 131_071L,
+                            profile = lsProfile,
+                            budgetGate = lsGate,
+                            maxMoves = slotMaxMoves,
+                            externalCutoff = ::currentCutoff,
+                            readSharedPoint = ::currentSharedPoint,
+                            lifetimeStop = stop,
+                        )
+                    }
                 }
             }
         }
