@@ -629,21 +629,27 @@ class SmtGroundDatatypesTest {
     }
 
     @Test
-    fun `qualified identifier inside let shadows datatype macro and constructor`() {
+    fun `qualified identifier inside let shadows datatype macro`() {
+        for ((rhs, expectSat) in listOf(5 to true, 7 to false)) {
+            val script = """
+                (declare-datatype Tag ((a) (b)))
+                (define-fun c () Int 7)
+                (assert (let ((c 5)) (= (as c Int) $rhs)))
+            """.trimIndent()
+            if (expectSat) {
+                assertSolves<OpenTheoryResult.Sat>(script, unseeded)
+            } else {
+                assertSolves<OpenTheoryResult.Unsat>(script, unseeded)
+            }
+        }
+    }
+
+    @Test
+    fun `qualified identifier inside let shadows nullary datatype constructor`() {
         assertSolves<OpenTheoryResult.Sat>(
             """
             (declare-datatype Tag ((a) (b)))
-            (define-fun c () Int 7)
-            (assert (let ((c 5)) (= (as c Int) 5)))
             (assert (let ((a 5)) (= (as a Int) 5)))
-            """.trimIndent(),
-            unseeded,
-        )
-        assertSolves<OpenTheoryResult.Unsat>(
-            """
-            (declare-datatype Tag ((a) (b)))
-            (define-fun c () Int 7)
-            (assert (let ((c 5)) (= (as c Int) 7)))
             """.trimIndent(),
             unseeded,
         )

@@ -362,13 +362,16 @@ class SmtFixedModelTest {
     }
 
     @Test
-    fun `qualified identifier evaluates local let binding over declared constant and definition`() {
-        val declParsed = SmtLib.parse("(declare-const c Int) (assert (= c 7))")
-        val declModel = declParsed.reconstructSessionModel(Sample(booleanArrayOf(), longArrayOf(7L)))
-        val defParsed = SmtLib.parse("(define-fun c () Int 7)")
-        val defModel = defParsed.reconstructSessionModel(Sample(booleanArrayOf(), longArrayOf()))
+    fun `qualified identifier evaluates local let binding over global symbols`() {
+        val cases = listOf(
+            "(declare-const c Int) (assert (= c 7))" to longArrayOf(7L),
+            "(define-fun c () Int 7)" to longArrayOf(),
+        )
 
-        assertEquals("5", declModel.evaluate(SExprReader("(let ((c 5)) (as c Int))").readAll().single()))
-        assertEquals("5", defModel.evaluate(SExprReader("(let ((c 5)) (as c Int))").readAll().single()))
+        for ((source, ints) in cases) {
+            val model = SmtLib.parse(source).reconstructSessionModel(Sample(booleanArrayOf(), ints))
+
+            assertEquals("5", model.evaluate(SExprReader("(let ((c 5)) (as c Int))").readAll().single()))
+        }
     }
 }

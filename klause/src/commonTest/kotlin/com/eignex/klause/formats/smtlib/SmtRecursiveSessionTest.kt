@@ -182,26 +182,30 @@ class SmtRecursiveSessionTest {
     }
 
     @Test
-    fun `recursive substitution resolves qualified parameters and let bindings`() {
-        val satSource = """
-            (declare-const c Int)
+    fun `recursive substitution resolves qualified parameter references`() {
+        val source = """
             (define-fun-rec sum ((x Int)) Int (ite (<= x 0) 0 (+ (as x Int) (sum (- x 1)))))
             (assert (= (sum 3) 6))
-            (assert (let ((c 5)) (= (as c Int) 5)))
-            (assert (= c 7))
-            (check-sat)
-        """.trimIndent()
-        val unsatSource = """
-            (declare-const c Int)
-            (define-fun-rec sum ((x Int)) Int (ite (<= x 0) 0 (+ (as x Int) (sum (- x 1)))))
-            (assert (= (sum 3) 6))
-            (assert (let ((c 5)) (= (as c Int) 7)))
-            (assert (= c 7))
             (check-sat)
         """.trimIndent()
 
-        assertEquals("sat", solveSmtRecursiveSession(satSource, ::solve).status)
-        assertEquals("unsat", solveSmtRecursiveSession(unsatSource, ::solve).status)
+        assertEquals("sat", solveSmtRecursiveSession(source, ::solve).status)
+    }
+
+    @Test
+    fun `recursive substitution resolves qualified let bindings`() {
+        for ((rhs, expected) in listOf(5 to "sat", 7 to "unsat")) {
+            val source = """
+                (declare-const c Int)
+                (define-fun-rec id ((x Int)) Int (ite (<= x 0) 0 (id (- x 1))))
+                (assert (= (id 1) 0))
+                (assert (let ((c 5)) (= (as c Int) $rhs)))
+                (assert (= c 7))
+                (check-sat)
+            """.trimIndent()
+
+            assertEquals(expected, solveSmtRecursiveSession(source, ::solve).status)
+        }
     }
 
     // Stands in for a solve that needs [required] nodes, or never ends on its own.
