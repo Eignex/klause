@@ -9,7 +9,7 @@ import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.EmaSearchRestart
 import com.eignex.klause.solver.search.HeuristicBooleanBranching
-import com.eignex.klause.solver.search.NonAssertingBrancher
+import com.eignex.klause.solver.search.LiteralSplitComponent
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchBranchKind
 import com.eignex.klause.solver.search.SearchComponentSet
@@ -2525,15 +2525,12 @@ class SmtTermSession(
     // Ensures every Bool-sorted congruence node belongs to either ccTrue or ccFalse before a leaf is accepted.
     private class BoolDomainComponent(
         private val cc: CongruenceClosureComponent,
-    ) : NonAssertingBrancher() {
-        override val branchKind: SearchBranchKind get() = SearchBranchKind.Finite
-
+    ) : LiteralSplitComponent(SearchBranchKind.Finite) {
         private var ccTrue = -1
         private var ccFalse = -1
         private val nodes = IntArrayList()
         private val lits = IntArrayList()
         private val nodeToLit = MutableIntIntMap()
-        private var pendingSplit: List<SearchDecision.Bool>? = null
 
         fun configure(trueNode: Int, falseNode: Int) {
             ccTrue = trueNode
@@ -2549,23 +2546,13 @@ class SmtTermSession(
 
         fun boolLitOf(ccNode: Int): Int = nodeToLit.getOrDefault(ccNode, -1)
 
-        override fun retract(decisionLevel: Int) {
-            pendingSplit = null
-        }
-
-        override fun nextBranch(context: SearchContext): List<SearchDecision>? {
-            val split = pendingSplit ?: return null
-            pendingSplit = null
-            return split.takeIf { context.boolValue(it[0].literal ushr 1) == null }
-        }
-
         override fun check(context: SearchContext): ComponentCheck {
             for (i in 0 until nodes.size) {
                 val node = nodes[i]
                 if (cc.areEqual(node, ccTrue) || cc.areEqual(node, ccFalse)) continue
                 val lit = lits[i]
                 if (context.boolValue(lit ushr 1) == null) {
-                    pendingSplit = listOf(SearchDecision.Bool(lit), SearchDecision.Bool(lit xor 1))
+                    splitOn(lit)
                     context.requestPropagation()
                     return ComponentCheck.Feasible
                 }
