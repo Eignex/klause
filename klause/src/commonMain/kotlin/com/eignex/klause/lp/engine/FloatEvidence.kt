@@ -277,8 +277,7 @@ private fun exactWrong(
     return if (wrong.signum() <= 0) 0.0 else magnitudeAbove(wrong)
 }
 
-// Null past the double range. `BigFraction.toDouble` divides two doubles, so a denominator past 2^1024 reads a real
-// magnitude as 0; this scales a 60-bit integer quotient by powers of two instead.
+// A double at or above the magnitude, not always the closest one. Null past the double range.
 private fun magnitudeAbove(value: BigFraction): Double? =
     quotientAbove(if (value.signum() < 0) value.num.negate() else value.num, value.den)
 
