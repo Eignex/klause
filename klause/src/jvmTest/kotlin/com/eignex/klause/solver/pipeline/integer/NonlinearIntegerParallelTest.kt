@@ -45,7 +45,7 @@ class NonlinearIntegerParallelTest {
     }
 
     @Test
-    fun `fixed search charges distinct child threads and joins them on cancellation`() {
+    fun `backtracking charges distinct child threads and joins them on cancellation`() {
         val source = SmtLibPolynomial.parse(
             "(declare-const x Int) (declare-const y Int) " +
                 "(assert (and (>= x 1) (>= y 1) (= (* x x) (* 2 (* y y)))))",
@@ -65,8 +65,9 @@ class NonlinearIntegerParallelTest {
         val params = NonlinearIntegerTheoryParams(
             polynomial = PolynomialTheoryParams(cancellation = control), nodeBudget = budget,
         )
-        val result = OpenTheoryPipeline.execute(source.pipelineRequest(), params, FiniteEngine.FIXED, 2).result
+        val result = OpenTheoryPipeline.execute(source.pipelineRequest(), params, FiniteEngine.BACKTRACK, 2).result
         assertEquals(TerminationReason.Cancelled, assertIs<OpenTheoryResult.Unknown>(result).reason)
+        assertTrue(result.stats.portfolio.arms.isEmpty())
         assertEquals(2, threads.size)
         assertTrue(threads.all { it === Thread.currentThread() || !it.isAlive })
     }
