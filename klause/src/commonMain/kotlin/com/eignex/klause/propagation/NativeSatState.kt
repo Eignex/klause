@@ -1201,7 +1201,8 @@ internal class NativeSatState(
                 }
                 val v = trail[bcpHead]
                 bcpHead++
-                val falseLit = Lit.make(v, !state.boolValueAt(v))
+                val value = if (truthPage != null) truthPage[v] == 2.toByte() else state.boolValueAt(v)
+                val falseLit = Lit.make(v, !value)
                 if (!propagateFalse(falseLit, truthPage)) return state.conflictLevels
                 val pbs = pbRows
                 if (pbs != null && !pbs.propagateFalse(falseLit, truthPage, cancellation)) {
