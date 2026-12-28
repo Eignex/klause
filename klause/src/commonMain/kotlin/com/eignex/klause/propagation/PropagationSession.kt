@@ -10,6 +10,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.search.BranchingState
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.stats.ValueOrderingStatsSink
 import com.eignex.klause.util.ExecutionControl
@@ -752,6 +753,15 @@ class PropagationSession private constructor(
     internal fun needsBoolDecision(v: Int): Boolean = !state.assignments.assignedAt(v) && leafColumns?.bool(v) != true
 
     internal fun needsIntDecision(v: Int): Boolean = !state.intDomains[v].isFixed && leafColumns?.int(v) != true
+
+    // One view per session: a heuristic that keeps an order heap detects a new solve by the identity of its state.
+    internal val branchingState: BranchingState = object : BranchingState {
+        override val numBoolVars: Int get() = problem.numBoolVars
+        override val numIntVars: Int get() = problem.numIntVars
+        override fun needsBoolDecision(variable: Int): Boolean =
+            this@PropagationSession.needsBoolDecision(variable)
+        override fun needsIntDecision(variable: Int): Boolean = this@PropagationSession.needsIntDecision(variable)
+    }
 
     internal val explanationState: PropagationState get() = state
 
