@@ -476,16 +476,7 @@ private fun matrixAxis(base: String, spec: String, dimSize: Int?, startIndex: In
         IntArray(n) { startIndex + it }
     }
 
-    ".." in spec -> {
-        val separator = spec.indexOf("..")
-        require(spec.indexOf("..", separator + 2) < 0) { "<matrix> index range '$spec'" }
-        val from = spec.substring(0, separator).trim().toInt()
-        val to = spec.substring(separator + 2).trim().toInt()
-        require(from <= to) { "<matrix> index range '$spec'" }
-        IntArray(to - from + 1) { from + it }
-    }
-
-    else -> intArrayOf(spec.toInt())
+    else -> parseSetInterval(spec).let { axis -> IntArray(axis.last - axis.first + 1) { axis.first + it } }
 }
 
 internal fun Compiler.Builder.instantiation(e: XmlElement) {
