@@ -6,6 +6,7 @@ import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntDomains
+import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.intdomain.intDomainFromRuns
 import com.eignex.klause.ir.intdomain.runBounds
@@ -412,6 +413,24 @@ internal class MatrixColumns private constructor(
     fun realLower(r: Int): Double = realLower[r]
 
     fun realUpper(r: Int): Double = realUpper[r]
+
+    // The largest magnitude the column of term `ref` can take, infinite when a bound is open.
+    fun maxMagnitude(ref: Int): Double = when {
+        Term.isBool(ref) -> 1.0
+        Term.isInt(ref) -> {
+            val v = Term.intVar(ref)
+            if (isIntClosed(v)) {
+                maxOf(abs(intLower[v].toDouble()), abs(intUpper[v].toDouble()))
+            } else {
+                Double.POSITIVE_INFINITY
+            }
+        }
+        else -> {
+            val lo = realLower[Term.realVar(ref)]
+            val hi = realUpper[Term.realVar(ref)]
+            if (lo.isFinite() && hi.isFinite()) maxOf(abs(lo), abs(hi)) else Double.POSITIVE_INFINITY
+        }
+    }
 
     fun isRealFixed(r: Int): Boolean = realLower[r].isFinite() && realLower[r] == realUpper[r]
 

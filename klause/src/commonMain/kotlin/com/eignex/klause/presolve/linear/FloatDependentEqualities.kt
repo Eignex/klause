@@ -153,7 +153,7 @@ internal object FloatDependentEqualities {
             } else {
                 var maxAct = 0.0
                 for (k in 0 until n) {
-                    val vBound = maxAbsVarBound(colRefs[cols[k]], columns)
+                    val vBound = columns.maxMagnitude(colRefs[cols[k]])
                     if (!vBound.isFinite()) {
                         maxAct = Double.POSITIVE_INFINITY
                         break
@@ -179,7 +179,7 @@ internal object FloatDependentEqualities {
                 for (k in 0 until n) {
                     val termErr = CONVERSION_EPS * abs(normVals[k])
                     droppedCoeff += termErr
-                    val vBound = maxAbsVarBound(colRefs[cols[k]], columns)
+                    val vBound = columns.maxMagnitude(colRefs[cols[k]])
                     droppedAct = if (!vBound.isFinite() || !droppedAct.isFinite()) {
                         Double.POSITIVE_INFINITY
                     } else {
@@ -287,7 +287,7 @@ internal object FloatDependentEqualities {
         if (!hasFloatTarget || rowColsList.size < 2) return FloatDependentResult(constantDrops)
 
         val numCols = colRefs.size
-        val colMaxAbsVar = DoubleArray(numCols) { maxAbsVarBound(colRefs[it], columns) }
+        val colMaxAbsVar = DoubleArray(numCols) { columns.maxMagnitude(colRefs[it]) }
         val elim = SparseFloatEliminator(
             numCols = numCols,
             colMaxAbsVar = colMaxAbsVar,
@@ -495,7 +495,7 @@ internal object FloatDependentEqualities {
             if (!sum.isFinite() || !err.isFinite()) return null
             if (err > 0.0) {
                 droppedCoeff += err
-                val vBound = maxAbsVarBound(ref, columns)
+                val vBound = columns.maxMagnitude(ref)
                 droppedAct = if (!vBound.isFinite() || !droppedAct.isFinite()) {
                     Double.POSITIVE_INFINITY
                 } else {
@@ -505,7 +505,7 @@ internal object FloatDependentEqualities {
             if (sum == 0.0) continue
             if (abs(sum) <= maxOf(err, CANCEL_EPS * sumAbs) && abs(sum) < sumAbs) {
                 droppedCoeff += abs(sum)
-                val vBound = maxAbsVarBound(ref, columns)
+                val vBound = columns.maxMagnitude(ref)
                 droppedAct = if (!vBound.isFinite() || !droppedAct.isFinite()) {
                     Double.POSITIVE_INFINITY
                 } else {
@@ -527,28 +527,6 @@ internal object FloatDependentEqualities {
             droppedActivity = droppedAct,
             extraRhsErr = boundErr,
         )
-    }
-
-    private fun maxAbsVarBound(ref: Int, columns: MatrixColumns): Double = when {
-        Term.isBool(ref) -> 1.0
-        Term.isInt(ref) -> {
-            val v = Term.intVar(ref)
-            if (!columns.isIntClosed(v)) {
-                Double.POSITIVE_INFINITY
-            } else {
-                maxOf(abs(columns.intLower(v).toDouble()), abs(columns.intUpper(v).toDouble()))
-            }
-        }
-        else -> {
-            val r = Term.realVar(ref)
-            val lo = columns.realLower(r)
-            val hi = columns.realUpper(r)
-            if (!lo.isFinite() || !hi.isFinite()) {
-                Double.POSITIVE_INFINITY
-            } else {
-                maxOf(abs(lo), abs(hi))
-            }
-        }
     }
 
     private fun isBinaryPartitionFloat(
