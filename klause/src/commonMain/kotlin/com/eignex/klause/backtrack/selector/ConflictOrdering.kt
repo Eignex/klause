@@ -11,13 +11,10 @@ import kotlin.random.Random
 // Problems", CP 2015, https://doi.org/10.1007/978-3-319-23219-5_10): picks the unpinned variable with the
 // most recent conflict stamp; never-stamped variables fall through to `base`. Stamps persist across
 // restarts, since the conflict structure is a property of the constraint network.
-internal class ConflictOrdering(private val base: VariableSelector) :
+internal class ConflictOrdering(val base: VariableSelector) :
     VariableSelector,
     SelectorConfigKeyed,
-    SelectorNeeds,
-    PrimitiveUnassignSelector {
-    private val primitiveUnassign = base.primitiveUnassignOrNull()
-
+    SelectorNeeds {
     override val needsConflictFactors: Boolean get() = base.needsConflictFactors()
     override val needsPropagationImplied: Boolean get() = base.needsPropagationImplied()
 
@@ -88,12 +85,4 @@ internal class ConflictOrdering(private val base: VariableSelector) :
     override fun onSolution(snapshot: Sample) = base.onSolution(snapshot)
     override val tracksUnassign: Boolean get() = base.tracksUnassign
     override fun onUnassign(varRef: VarRef) = base.onUnassign(varRef)
-    override fun onUnassignBool(varId: Int) {
-        val primitive = primitiveUnassign
-        if (primitive != null) primitive.onUnassignBool(varId) else base.onUnassign(VarRef.Bool(varId))
-    }
-    override fun onUnassignInt(varId: Int) {
-        val primitive = primitiveUnassign
-        if (primitive != null) primitive.onUnassignInt(varId) else base.onUnassign(VarRef.IntVar(varId))
-    }
 }
