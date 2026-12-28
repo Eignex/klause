@@ -63,8 +63,8 @@ class PolynomialLpPruningTest {
     fun `a spatial refutation should retire both closed children`() {
         val source = SmtLibPolynomial.parse("""
             (declare-const x Real) (declare-const y Real)
-            (assert (and (>= x 0) (<= x 1) (>= y 0) (<= y 1)
-                (= (+ x y) 1) (>= (* x y) (/ 3 10))))
+            (assert (and (>= x (- 1)) (<= x 1) (>= y (- 1)) (<= y 1)
+                (>= (+ x y) (- (/ 1 10))) (<= (+ x y) (/ 1 10)) (>= (* x y) (/ 1 2))))
         """.trimIndent())
         val work = QfNraWork(QfNraParams(maximumWork = 100_000))
         val arithmetic = PolynomialArithmetic(work).also { work.execution = it.execution }
