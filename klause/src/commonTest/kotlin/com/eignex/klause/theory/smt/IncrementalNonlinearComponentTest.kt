@@ -9,6 +9,7 @@ import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.times
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -109,6 +110,21 @@ class IncrementalNonlinearComponentTest {
             val stop = ExecutionControl(Cancellation { work >= 2_000L }, WorkMeter { work += it })
             val verdict = s.checkSat(queryCancellation = stop, maxDecisions = 64L)
             assertIs<SmtTermCheckResult.Unknown>(verdict)
+            assertFalse(s.lastCheckProbeExhausted)
+        }
+    }
+
+    @Test
+    fun `nonlinear probe marks stall when refinement limit is reached without caller cancellation`() {
+        SmtTermSession().use { s ->
+            val x = s.declareConst("x", SmtTermSort.Real)
+            val x2 = s.mulNonlinear(x, x)
+            s.assertFormula(s.eq(x2, s.realConst(2L)))
+            s.assertFormula(s.ge(x, s.realConst(0L)))
+
+            val verdict = s.checkSatWithProbe(probe = SmtProbeLimits(maxRefinements = 4))
+            assertIs<SmtTermCheckResult.Unknown>(verdict)
+            assertTrue(s.lastCheckProbeExhausted)
         }
     }
 }
