@@ -157,6 +157,7 @@ internal class ExactLpModel private constructor(
     val objective: ExactLpObjective,
     validateMatrix: Boolean,
     private val reconstructionMatrix: AtomicReference<List<List<Pair<Int, BigFraction>>>?> = AtomicReference(null),
+    private val appendLineage: RowAppendToken? = RowAppendToken(null, 0),
 ) {
     constructor(
         matrix: List<List<ExactLpEntry>>,
@@ -226,6 +227,11 @@ internal class ExactLpModel private constructor(
             ),
             // Existing columns are validated and immutable, and new entries follow them in row order.
             validateMatrix = false,
+            appendLineage = if (addedColumns.isEmpty() && addedRows.isNotEmpty() && appendLineage != null) {
+                appendLineage.child()
+            } else {
+                RowAppendToken(null, 0)
+            },
         )
     }
 
@@ -260,20 +266,30 @@ internal class ExactLpModel private constructor(
     // bound trail derives a state per search push this way; `copy`'s exact linear-time checks would cost every push.
     fun withBoundColumns(columns: List<ExactLpColumn>): ExactLpModel {
         require(columns.size == numVars)
-        return ExactLpModel(matrix, rightHandSide, columns, rows, objective, false, reconstructionMatrix).also {
+        return ExactLpModel(
+            matrix, rightHandSide, columns, rows, objective, false, reconstructionMatrix, appendLineage = null,
+        ).also {
             it.storageCache = layoutStorage
         }
     }
 
     fun withObjective(objective: ExactLpObjective): ExactLpModel {
         require(objective.size == numVars)
-        return ExactLpModel(matrix, rightHandSide, columns, rows, objective, false, reconstructionMatrix).also {
+        return ExactLpModel(
+            matrix, rightHandSide, columns, rows, objective, false, reconstructionMatrix, appendLineage,
+        ).also {
             it.storageCache = layoutStorage
         }
     }
 
     internal fun sharesRegion(other: ExactLpModel): Boolean = matrix === other.matrix &&
         rightHandSide === other.rightHandSide && columns === other.columns && rows === other.rows
+
+    internal fun isRowAppendDescendantOf(other: ExactLpModel): Boolean {
+        val current = appendLineage ?: return false
+        val ancestor = other.appendLineage ?: return false
+        return current.isDescendantOf(ancestor)
+    }
 
     fun recentered(origins: List<ExactLpNumber>): ExactLpModel {
         require(origins.size == n)

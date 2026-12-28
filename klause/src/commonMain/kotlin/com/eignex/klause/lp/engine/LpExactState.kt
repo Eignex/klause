@@ -95,7 +95,6 @@ internal class LpExactState private constructor(
     // are updated; rebuilding and rechecking every column per push costs more than the node on a large model.
     previous: LpExactState?,
     sharedPrefixHint: Int,
-    pureRowAppend: Boolean,
     validateScopeMarks: Boolean,
     validateChangedColumns: Boolean,
 ) {
@@ -132,7 +131,6 @@ internal class LpExactState private constructor(
         rowRevision = rowRevision,
         previous = previous,
         sharedPrefixHint = -1,
-        pureRowAppend = false,
         validateScopeMarks = true,
         validateChangedColumns = true,
     )
@@ -155,7 +153,6 @@ internal class LpExactState private constructor(
     internal val boundSnapshotIdentity: Any get() = scalarIdentity
     private var scalarPredecessor: Any? = null
     private val boundPredecessor: Any?
-    private val boundRegion: BoundRegionToken
     private val changedBounds: IntArray
 
     // Whether every right-hand side, cost, bound and origin projects to a finite double; null until checked.
@@ -193,7 +190,6 @@ internal class LpExactState private constructor(
         rows: LpScopedRows = this.rows,
         rowRevision: Long = this.rowRevision,
         sharedPrefixHint: Int = -1,
-        pureRowAppend: Boolean = false,
     ): LpExactState = LpExactState(
         baseModel = baseModel,
         activeAssertions = assertions,
@@ -207,7 +203,6 @@ internal class LpExactState private constructor(
         rowRevision = rowRevision,
         previous = this,
         sharedPrefixHint = sharedPrefixHint,
-        pureRowAppend = pureRowAppend,
         validateScopeMarks = false,
         validateChangedColumns = false,
     ).also { if (matrixRevision == this.matrixRevision) it.inheritProjection(this) }
@@ -237,14 +232,6 @@ internal class LpExactState private constructor(
         }
         val source = previous?.takeIf { it.baseModel.sharesRegion(baseModel) && it.rows === rows }
         boundPredecessor = source?.scalarIdentity
-        boundRegion = when {
-            source != null -> source.boundRegion
-            pureRowAppend && previous != null -> {
-                require(baseModel.n == previous.baseModel.n && baseModel.m > previous.baseModel.m)
-                BoundRegionToken(previous.boundRegion, previous.boundRegion.depth + 1, previous.boundRegion.root)
-            }
-            else -> BoundRegionToken(null, 0)
-        }
         if (source == null) {
             changedBounds = EMPTY_INT_ARRAY
             var storage = scopeMarks.size.toLong()
@@ -599,11 +586,11 @@ internal class LpExactState private constructor(
             for (column in changedBounds) if (!check(column)) return false
             return true
         }
-        if (boundRegion === previous.boundRegion) {
+        if (baseModel.sharesRegion(previous.baseModel) && rows === previous.rows) {
             if (lower === previous.lower && upper === previous.upper) return true
             return checkSameRegionBounds(previous, check)
         }
-        if (boundRegion.isDescendantOf(previous.boundRegion)) {
+        if (baseModel.isRowAppendDescendantOf(previous.baseModel) && rows.isAppendDescendantOf(previous.rows)) {
             return checkAppendedRegionBounds(previous, check)
         }
         return null
@@ -897,25 +884,6 @@ internal class LpExactState private constructor(
         val constant = model.objective.projectConstant() ?: return null
         meter.poll()
         return constant
-    }
-}
-
-// Identifies a base-model and active-row layout; pure row appends link to their parent token
-// without retaining earlier states, models, or projected vectors.
-private class BoundRegionToken(
-    val parent: BoundRegionToken?,
-    val depth: Int,
-    root: BoundRegionToken? = null,
-) {
-    val root: BoundRegionToken = root ?: this
-
-    fun isDescendantOf(ancestor: BoundRegionToken): Boolean {
-        if (root !== ancestor.root || depth <= ancestor.depth) return false
-        var cursor = parent
-        while (cursor != null && cursor.depth > ancestor.depth) {
-            cursor = cursor.parent
-        }
-        return cursor === ancestor
     }
 }
 

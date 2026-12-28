@@ -509,7 +509,13 @@ class LpExactStateTest {
         val twoStep = trail.state
 
         val visitedTwoStep = ArrayList<Int>()
-        assertEquals(true, twoStep.checkChangedBounds(root) { visitedTwoStep.add(it); true })
+        assertEquals(
+            true,
+            twoStep.checkChangedBounds(root) {
+                visitedTwoStep.add(it)
+                true
+            },
+        )
         assertEquals(setOf(0, 1059), visitedTwoStep.toSet())
         assertEquals(visitedTwoStep.size, visitedTwoStep.toSet().size)
 
@@ -522,14 +528,23 @@ class LpExactStateTest {
         val multiStep = trail.state
 
         val visitedMulti = ArrayList<Int>()
-        assertEquals(true, multiStep.checkChangedBounds(root) { visitedMulti.add(it); true })
+        assertEquals(
+            true,
+            multiStep.checkChangedBounds(root) {
+                visitedMulti.add(it)
+                true
+            },
+        )
         assertEquals(listOf(0, 31, 32, 1023, 1024, 1059), visitedMulti)
 
         val stoppedAt = ArrayList<Int>()
-        assertEquals(false, multiStep.checkChangedBounds(root) { col ->
-            stoppedAt.add(col)
-            col != 32
-        })
+        assertEquals(
+            false,
+            multiStep.checkChangedBounds(root) { col ->
+                stoppedAt.add(col)
+                col != 32
+            },
+        )
         assertEquals(listOf(0, 31, 32), stoppedAt)
 
         // Popping back to depth 1 and taking a sibling branch diverges from multiStep.
@@ -540,11 +555,23 @@ class LpExactStateTest {
         val sibling = trail.state
 
         val visitedSiblingVsRoot = ArrayList<Int>()
-        assertEquals(true, sibling.checkChangedBounds(root) { visitedSiblingVsRoot.add(it); true })
+        assertEquals(
+            true,
+            sibling.checkChangedBounds(root) {
+                visitedSiblingVsRoot.add(it)
+                true
+            },
+        )
         assertEquals(setOf(0, 500), visitedSiblingVsRoot.toSet())
 
         val visitedSiblingVsMulti = ArrayList<Int>()
-        assertEquals(true, sibling.checkChangedBounds(multiStep) { visitedSiblingVsMulti.add(it); true })
+        assertEquals(
+            true,
+            sibling.checkChangedBounds(multiStep) {
+                visitedSiblingVsMulti.add(it)
+                true
+            },
+        )
         val expectedDiff = (0 until columns.size).filter {
             sibling.model.column(it) != multiStep.model.column(it)
         }
@@ -555,7 +582,13 @@ class LpExactStateTest {
         assertTrue(trail.pop(0))
         val unwound = trail.state
         val visitedUnwound = ArrayList<Int>()
-        assertEquals(true, unwound.checkChangedBounds(root) { visitedUnwound.add(it); true })
+        assertEquals(
+            true,
+            unwound.checkChangedBounds(root) {
+                visitedUnwound.add(it)
+                true
+            },
+        )
         assertTrue(visitedUnwound.isEmpty())
 
         // Objective replacement preserves the region without reporting spurious bound changes.
@@ -565,7 +598,13 @@ class LpExactStateTest {
             ),
         )
         val visitedObj = ArrayList<Int>()
-        assertEquals(true, trail.state.checkChangedBounds(poppedToOne) { visitedObj.add(it); true })
+        assertEquals(
+            true,
+            trail.state.checkChangedBounds(poppedToOne) {
+                visitedObj.add(it)
+                true
+            },
+        )
         assertEquals(listOf(0), visitedObj)
     }
 
@@ -583,7 +622,13 @@ class LpExactStateTest {
         val afterAppend = trail.state
 
         val visited = ArrayList<Int>()
-        assertEquals(true, afterAppend.checkChangedBounds(root) { visited.add(it); true })
+        assertEquals(
+            true,
+            afterAppend.checkChangedBounds(root) {
+                visited.add(it)
+                true
+            },
+        )
         assertEquals(setOf(1, 10), visited.toSet())
         assertEquals(visited.size, visited.toSet().size)
 
@@ -592,7 +637,13 @@ class LpExactStateTest {
         assertTrue(trail.append(LpScopedRow(11L, listOf(1 to one), one, exactColumn()), scoped = false))
         val afterTwoAppends = trail.state
         val visitedMany = ArrayList<Int>()
-        assertEquals(true, afterTwoAppends.checkChangedBounds(root) { visitedMany.add(it); true })
+        assertEquals(
+            true,
+            afterTwoAppends.checkChangedBounds(root) {
+                visitedMany.add(it)
+                true
+            },
+        )
         assertEquals(setOf(1, 2, 10, 11), visitedMany.toSet())
         assertEquals(visitedMany.size, visitedMany.toSet().size)
 

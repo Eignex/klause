@@ -307,7 +307,6 @@ internal class LpBoundTrail(initial: LpExactState) {
                 boundRevision = state.boundRevision + 1L,
                 objectiveRevision = state.objectiveRevision + 1L,
                 rowRevision = state.rowRevision + 1L,
-                pureRowAppend = columns.isEmpty(),
             ),
             token,
         )
@@ -466,7 +465,6 @@ internal class LpBoundTrail(initial: LpExactState) {
         rows: LpScopedRows = state.rows,
         rowRevision: Long = state.rowRevision,
         sharedPrefixHint: Int = -1,
-        pureRowAppend: Boolean = false,
     ): LpExactState = state.derive(
         baseModel = baseModel,
         assertions = assertions,
@@ -479,7 +477,6 @@ internal class LpBoundTrail(initial: LpExactState) {
         rows = rows,
         rowRevision = rowRevision,
         sharedPrefixHint = sharedPrefixHint,
-        pureRowAppend = pureRowAppend,
     )
 
     private fun commit(next: LpExactState, token: ExecutionControl): Boolean {

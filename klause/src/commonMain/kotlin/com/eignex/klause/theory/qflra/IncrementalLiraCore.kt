@@ -576,7 +576,11 @@ internal class IncrementalLiraCore(
             } else {
                 lp.state?.let(::syncCheckedStatesAfterLevelChange)
             }
+        } else if (installed) {
+            lp.state?.let(::syncCheckedStatesAfterLevelChange)
         }
+        if (exactPointFailedDepth > decisionLevel) exactPointFailedDepth = -1
+        if (floatPointFailedDepth > decisionLevel) floatPointFailedDepth = -1
         latticeInfeasible = false
         if (!changed) return false
         candidatePoint = null
