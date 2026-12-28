@@ -579,15 +579,8 @@ class ExactLiraSearchComponent internal constructor(
 
     override fun propagate(context: SearchContext): ComponentResult = lp.propagate(context)
 
-    override fun check(context: SearchContext): ComponentCheck = if (finiteIntVars.any { variable ->
-            context.intLowerBound(variable) == null ||
-                context.intLowerBound(variable) != context.intUpperBound(variable)
-        }
-    ) {
-        ComponentCheck.Indeterminate
-    } else {
-        lp.check(context)
-    }
+    override fun check(context: SearchContext): ComponentCheck =
+        if (finiteIntVars.any { isUnfixed(it, context) }) ComponentCheck.Indeterminate else lp.check(context)
 
     override fun shareSourcePredicates(context: SearchContext): ComponentResult {
         beginOperation()
@@ -1048,34 +1041,30 @@ class ExactLiraSearchComponent internal constructor(
             }
 
             is SearchDecision.IntAtMost -> {
-                if (integerDifference != null && publishedIntegerBoundLevel == null) {
-                    publishedIntegerBoundLevel = context.decisionLevel
-                }
                 publishedBounds.mark(decision.variable, upper = true)
-                markChangedIntVar(decision.variable, context.decisionLevel)
-                node = node.copy(retainedReduction = null)
+                acceptIntegerBound(decision.variable, context)
             }
 
             is SearchDecision.IntAtLeast -> {
-                if (integerDifference != null && publishedIntegerBoundLevel == null) {
-                    publishedIntegerBoundLevel = context.decisionLevel
-                }
                 publishedBounds.mark(decision.variable, upper = false)
-                markChangedIntVar(decision.variable, context.decisionLevel)
-                node = node.copy(retainedReduction = null)
+                acceptIntegerBound(decision.variable, context)
             }
 
             is SearchDecision.IntEqual -> {
-                if (integerDifference != null && publishedIntegerBoundLevel == null) {
-                    publishedIntegerBoundLevel = context.decisionLevel
-                }
                 publishedBounds.markBoth(decision.variable)
-                markChangedIntVar(decision.variable, context.decisionLevel)
-                node = node.copy(retainedReduction = null)
+                acceptIntegerBound(decision.variable, context)
             }
         }
         nodesByLevel.put(context.decisionLevel, node)
         return ComponentResult.Consistent
+    }
+
+    private fun acceptIntegerBound(variable: Int, context: SearchContext) {
+        if (integerDifference != null && publishedIntegerBoundLevel == null) {
+            publishedIntegerBoundLevel = context.decisionLevel
+        }
+        markChangedIntVar(variable, context.decisionLevel)
+        node = node.copy(retainedReduction = null)
     }
 
     private fun markChangedIntVar(variable: Int, decisionLevel: Int) {
@@ -1590,26 +1579,23 @@ class ExactLiraSearchComponent internal constructor(
     }
 
     private fun hasOpenTheoryBranch(context: SearchContext): Boolean =
-        finiteIntVars.any { v ->
-            val lo = context.intLowerBound(v)
-            lo == null || lo != context.intUpperBound(v)
-        } || !node.selectsEveryDisjunction(
-            model,
-            disjunctionAtoms,
-            rowIndex.indexGuardedByFactor,
-            context::intLowerBound,
-            context::intUpperBound,
-            rowIndex.boolGuardedByFactor,
-            bools,
-        ) || node.nextDisequality(
-            model,
-            disjunctionAtoms,
-            bools,
-            rowIndex.indexGuardedByFactor,
-            context::intLowerBound,
-            context::intUpperBound,
-            rowIndex.boolGuardedByFactor,
-        ) != null
+        finiteIntVars.any { isUnfixed(it, context) } || !selectsEveryDisjunction(context) ||
+            nextDisequality(context) != null
+
+    private fun isUnfixed(variable: Int, context: SearchContext): Boolean {
+        val lower = context.intLowerBound(variable)
+        return lower == null || lower != context.intUpperBound(variable)
+    }
+
+    private fun selectsEveryDisjunction(context: SearchContext?): Boolean = node.selectsEveryDisjunction(
+        model, disjunctionAtoms, rowIndex.indexGuardedByFactor,
+        { context?.intLowerBound(it) }, { context?.intUpperBound(it) }, rowIndex.boolGuardedByFactor, bools,
+    )
+
+    private fun nextDisequality(context: SearchContext?): RowAddress? = node.nextDisequality(
+        model, disjunctionAtoms, bools, rowIndex.indexGuardedByFactor,
+        { context?.intLowerBound(it) }, { context?.intUpperBound(it) }, rowIndex.boolGuardedByFactor,
+    )
 
     private fun isOpenBranchPartialConflict(context: SearchContext, hasOpenBranch: Boolean): Boolean =
         completeTraversalObserved && hasOpenBranch && context.decisionLevel > 0 &&
@@ -1846,10 +1832,7 @@ class ExactLiraSearchComponent internal constructor(
 
     private fun branch(context: SearchContext): List<SearchDecision>? {
         observeCompleteStage("BRANCH")
-        val finite = finiteIntVars.firstOrNull { variable ->
-            context.intLowerBound(variable) == null ||
-                context.intLowerBound(variable) != context.intUpperBound(variable)
-        }
+        val finite = finiteIntVars.firstOrNull { isUnfixed(it, context) }
         if (finite != null) {
             observeCompleteStage("FINITE_PENDING")
             return finitePointBranch(finite, context)
@@ -1866,15 +1849,7 @@ class ExactLiraSearchComponent internal constructor(
         }
         if (outcome != null) return null
         observeCompleteStage("DISJUNCTION_BRANCHER_DONE")
-        node.nextDisequality(
-            model,
-            disjunctionAtoms,
-            bools,
-            rowIndex.indexGuardedByFactor,
-            context::intLowerBound,
-            context::intUpperBound,
-            rowIndex.boolGuardedByFactor,
-        )?.let { address ->
+        nextDisequality(context)?.let { address ->
             observeCompleteStage("DISEQUALITY_BRANCH")
             val row = model.factors[address.factor].linearRows[address.row]
             val truth = checkNotNull(node.rowTruth(address, row, bools))
@@ -2057,17 +2032,7 @@ class ExactLiraSearchComponent internal constructor(
         }
         val point = candidate ?: return null
         operationAccounting?.charge(model.numIntVars.toLong() + model.numBoolVars + preparedRows.size + 1L)
-        if (operationStop() || unassignedBooleans > 0 ||
-            node.nextDisequality(
-                model,
-                disjunctionAtoms,
-                bools,
-                rowIndex.indexGuardedByFactor,
-                context::intLowerBound,
-                context::intUpperBound,
-                rowIndex.boolGuardedByFactor,
-            ) != null || !context.consumeCheck()
-        ) {
+        if (operationStop() || unassignedBooleans > 0 || nextDisequality(context) != null || !context.consumeCheck()) {
             return null
         }
         system.core.sourceIntegerSplit(point, context, finiteIntVars, ::observeCompleteStage)?.let { return it }
@@ -2164,16 +2129,8 @@ class ExactLiraSearchComponent internal constructor(
         point: List<BigFraction>?,
         allowUndirectedDisequalities: Boolean = false,
     ): ExactLiraAssignment? {
-        val current = context
-        val lo: (Int) -> Long? = { v -> current?.intLowerBound(v) }
-        val hi: (Int) -> Long? = { v -> current?.intUpperBound(v) }
-        if (point == null || operationStop() || unassignedBooleans > 0 ||
-            !node.selectsEveryDisjunction(
-                model, disjunctionAtoms, rowIndex.indexGuardedByFactor, lo, hi, rowIndex.boolGuardedByFactor, bools,
-            ) ||
-            (!allowUndirectedDisequalities && node.nextDisequality(
-                model, disjunctionAtoms, bools, rowIndex.indexGuardedByFactor, lo, hi, rowIndex.boolGuardedByFactor,
-            ) != null)
+        if (point == null || operationStop() || unassignedBooleans > 0 || !selectsEveryDisjunction(context) ||
+            (!allowUndirectedDisequalities && nextDisequality(context) != null)
         ) {
             return null
         }
