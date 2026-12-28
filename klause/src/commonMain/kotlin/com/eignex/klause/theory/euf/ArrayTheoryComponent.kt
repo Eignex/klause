@@ -1,6 +1,7 @@
 package com.eignex.klause.theory.euf
 
 import com.eignex.klause.solver.search.ComponentCheck
+import com.eignex.klause.solver.search.NonAssertingComponent
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.util.collections.IntArrayList
@@ -28,7 +29,7 @@ class ArrayTheoryComponent(
         cc.equalityLiteral(ctx, a, b)
     },
     private val onNewTerm: ((term: Int, sort: Int) -> Unit)? = null,
-) : SearchComponent {
+) : SearchComponent, NonAssertingComponent {
     private val selectSymbol = cc.addFunctionSymbol()
     private val storeSymbol = cc.addFunctionSymbol()
 

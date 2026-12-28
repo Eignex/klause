@@ -17681,7 +17681,7 @@ final class com.eignex.klause.stats/ValueOrderingStats { // com.eignex.klause.st
     final fun toString(): kotlin/String // com.eignex.klause.stats/ValueOrderingStats.toString|toString(){}[0]
 }
 
-final class com.eignex.klause.theory.euf/ArrayTheoryComponent : com.eignex.klause.solver.search/SearchComponent { // com.eignex.klause.theory.euf/ArrayTheoryComponent|null[0]
+final class com.eignex.klause.theory.euf/ArrayTheoryComponent : com.eignex.klause.solver.search/NonAssertingComponent, com.eignex.klause.solver.search/SearchComponent { // com.eignex.klause.theory.euf/ArrayTheoryComponent|null[0]
     constructor <init>(com.eignex.klause.theory.euf/CongruenceClosureComponent, kotlin/Function3<com.eignex.klause.solver.search/SearchContext, kotlin/Int, kotlin/Int, kotlin/Int?> = ..., kotlin/Function2<kotlin/Int, kotlin/Int, kotlin/Unit>? = ...) // com.eignex.klause.theory.euf/ArrayTheoryComponent.<init>|<init>(com.eignex.klause.theory.euf.CongruenceClosureComponent;kotlin.Function3<com.eignex.klause.solver.search.SearchContext,kotlin.Int,kotlin.Int,kotlin.Int?>;kotlin.Function2<kotlin.Int,kotlin.Int,kotlin.Unit>?){}[0]
 
     final fun addSelect(kotlin/Int, kotlin/Int): kotlin/Int // com.eignex.klause.theory.euf/ArrayTheoryComponent.addSelect|addSelect(kotlin.Int;kotlin.Int){}[0]
@@ -17759,7 +17759,7 @@ final class com.eignex.klause.theory.euf/DatatypeTheoryComponent : com.eignex.kl
     final fun snapshotModel(): com.eignex.klause.theory.euf/DatatypeModelSnapshot // com.eignex.klause.theory.euf/DatatypeTheoryComponent.snapshotModel|snapshotModel(){}[0]
 }
 
-final class com.eignex.klause.theory.euf/EqualitySharingComponent : com.eignex.klause.solver.search/SearchBranchProposal, com.eignex.klause.solver.search/SearchBrancher, com.eignex.klause.solver.search/SearchComponent { // com.eignex.klause.theory.euf/EqualitySharingComponent|null[0]
+final class com.eignex.klause.theory.euf/EqualitySharingComponent : com.eignex.klause.solver.search/NonAssertingComponent, com.eignex.klause.solver.search/SearchBranchProposal, com.eignex.klause.solver.search/SearchBrancher, com.eignex.klause.solver.search/SearchComponent { // com.eignex.klause.theory.euf/EqualitySharingComponent|null[0]
     constructor <init>(com.eignex.klause.theory.euf/CongruenceClosureComponent, com.eignex.klause.theory.qflra/IncrementalLiraComponent) // com.eignex.klause.theory.euf/EqualitySharingComponent.<init>|<init>(com.eignex.klause.theory.euf.CongruenceClosureComponent;com.eignex.klause.theory.qflra.IncrementalLiraComponent){}[0]
 
     final val branchKind // com.eignex.klause.theory.euf/EqualitySharingComponent.branchKind|{}branchKind[0]
