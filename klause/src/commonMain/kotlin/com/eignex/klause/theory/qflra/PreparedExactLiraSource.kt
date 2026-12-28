@@ -16,6 +16,7 @@ import com.eignex.klause.solver.search.SearchModel
 import com.eignex.klause.theory.rebindEncoding
 import com.eignex.klause.util.ArithmeticExecution
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.PollStride
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.compareTo
@@ -130,6 +131,7 @@ private fun sharedExactLiraSourceWithin(
         prefix.arithmeticVariables.copyOf(model.numBoolVars)
     }
     val rowBooleans = IntArrayList()
+    val seen = GenerationMarks(model.numBoolVars)
     val rows = PollStride(calls = 64)
     for (factorIndex in firstFactor until model.factors.size) {
         charge(1)
@@ -156,14 +158,18 @@ private fun sharedExactLiraSourceWithin(
                 }
             }
             rowBooleans.clear()
-            if (row.activator != LinearRow.ALWAYS) rowBooleans.add(row.activator)
+            seen.clear()
+            if (row.activator != LinearRow.ALWAYS) {
+                seen.add(row.activator)
+                rowBooleans.add(row.activator)
+            }
             var arithmetic = false
             for (index in 0 until row.size) {
                 charge(1)
                 val reference = row.ref(index)
                 if (Term.isBool(reference)) {
                     val variable = Lit.variable(Term.lit(reference))
-                    if (!containsInt(rowBooleans, variable)) rowBooleans.add(variable)
+                    if (seen.add(variable)) rowBooleans.add(variable)
                 } else {
                     arithmetic = true
                 }
@@ -207,9 +213,4 @@ private fun sharedExactLiraSourceWithin(
         arithmeticVariables, validated = true,
     )
     return source.takeUnless { stop() }
-}
-
-private fun containsInt(list: IntArrayList, value: Int): Boolean {
-    for (index in 0 until list.size) if (list[index] == value) return true
-    return false
 }
