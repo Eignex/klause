@@ -811,7 +811,7 @@ internal class FiniteBnbAdapter(
                 if (col !in relaxation.colVarId.indices) continue
                 val v = relaxation.colVarId[col]
                 if (v < 0 || relaxation.colRealId[col] >= 0) continue
-                val ok = implyRootBoundInSession(col, v, change)
+                val ok = session.implyColumnBound(v, relaxation.colIsBool[col], change)
                 if (!ok) {
                     globalUnsat = true
                     sharedRootBoundsCursor = nextBoundsCursor
@@ -840,46 +840,6 @@ internal class FiniteBnbAdapter(
             }
         }
         return !globalUnsat
-    }
-
-    @Suppress("CyclomaticComplexMethod", "ReturnCount")
-    private fun implyRootBoundInSession(col: Int, v: Int, change: BnbBoundChange): Boolean {
-        val bound = change.bound.value
-        if (relaxation.colIsBool[col]) {
-            val desired = if (change.upper) {
-                when {
-                    bound < BigFraction.ZERO || (change.strict && bound == BigFraction.ZERO) -> return false
-                    bound < BigFraction.ONE || (change.strict && bound == BigFraction.ONE) -> false
-                    else -> return true
-                }
-            } else {
-                when {
-                    bound > BigFraction.ONE || (change.strict && bound == BigFraction.ONE) -> return false
-                    bound > BigFraction.ZERO || (change.strict && bound == BigFraction.ZERO) -> true
-                    else -> return true
-                }
-            }
-            val current = session.boolValue(v)
-            if (current != null) return current == desired
-            return session.implyBool(v, desired) !is PropagationResult.Unsat
-        }
-        val dom = session.intDomain(v)
-        if (change.upper) {
-            val fl = bound.floorLongOrNull() ?: return bound.signum() >= 0
-            val hi = if (change.strict && bound.isInteger) {
-                if (fl == Long.MIN_VALUE) return false else fl - 1L
-            } else fl
-            if (hi < dom.min) return false
-            if (hi >= dom.max) return true
-            return session.implyIntAtMost(v, hi) !is PropagationResult.Unsat
-        }
-        val cl = bound.ceilLongOrNull() ?: return bound.signum() <= 0
-        val lo = if (change.strict && bound.isInteger) {
-            if (cl == Long.MAX_VALUE) return false else cl + 1L
-        } else cl
-        if (lo > dom.max) return false
-        if (lo <= dom.min) return true
-        return session.implyIntAtLeast(v, lo) !is PropagationResult.Unsat
     }
 
     override fun exportGlobalCuts(): List<SharedCut> =
@@ -958,12 +918,7 @@ internal class FiniteBnbAdapter(
                 if (col !in relaxation.colVarId.indices) continue
                 val v = relaxation.colVarId[col]
                 if (v < 0 || relaxation.colRealId[col] >= 0) continue
-                val refuted = if (relaxation.colIsBool[col]) {
-                    session.contradictsBoolBound(v, change)
-                } else {
-                    session.contradictsIntBound(v, change)
-                }
-                if (refuted) return true
+                if (session.contradictsColumnBound(v, relaxation.colIsBool[col], change)) return true
             }
             when (val extra = cursor.decision) {
                 is SearchDecision.Bool -> {
