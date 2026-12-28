@@ -1,10 +1,11 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.SparseLongRow
+import com.eignex.klause.util.TWO_POW_63
+import com.eignex.klause.util.columnOrder
+import com.eignex.klause.util.mergeColumns
 import com.eignex.klause.util.sortedNonzeroRowColumns
-import com.eignex.util.arrays.argsortByIntKey
 import com.eignex.util.arrays.binarySearchInt
-import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
@@ -410,55 +411,20 @@ internal class LpBuilder {
     )
 
     private fun canonicalizeRealTerms(cols: IntArray, vals: DoubleArray): CanonicalRealTerms {
-        if (cols.isEmpty()) return CanonicalRealTerms(emptyIntArray(), emptyDoubleArray(), false)
-        var ordered = true
-        var nonzeroCount = 0
-        for (index in cols.indices) {
-            if (vals[index] != 0.0) nonzeroCount++
-            if (index > 0 && cols[index - 1] >= cols[index]) ordered = false
-        }
-        if (ordered) {
-            if (nonzeroCount == cols.size) return CanonicalRealTerms(cols.copyOf(), vals.copyOf(), false)
-            if (nonzeroCount == 0) return CanonicalRealTerms(emptyIntArray(), emptyDoubleArray(), false)
-            val outCols = IntArray(nonzeroCount)
-            val outVals = DoubleArray(nonzeroCount)
-            var write = 0
-            for (index in cols.indices) {
-                val value = vals[index]
-                if (value != 0.0) {
-                    outCols[write] = cols[index]
-                    outVals[write] = value
-                    write++
-                }
-            }
-            return CanonicalRealTerms(outCols, outVals, false)
-        }
-
-        val order = argsortByIntKey(cols.size) { cols[it] }
         val arithmetic = ExactDoubleArithmetic()
         val outCols = IntArray(cols.size)
         val outVals = DoubleArray(cols.size)
-        var outSize = 0
-        var start = 0
-        while (start < order.size) {
-            val column = cols[order[start]]
-            var sum = vals[order[start]]
-            var end = start + 1
-            while (end < order.size && cols[order[end]] == column) {
-                sum = arithmetic.sum(sum, vals[order[end]])
-                end++
-            }
-            if (sum != 0.0) {
-                outCols[outSize] = column
-                outVals[outSize] = sum
-                outSize++
-            }
-            start = end
-        }
-        if (outSize == 0) return CanonicalRealTerms(emptyIntArray(), emptyDoubleArray(), arithmetic.rounded)
+        val size = mergeColumns(
+            cols,
+            columnOrder(cols),
+            outCols,
+            place = { to, from -> outVals[to] = vals[from] },
+            add = { to, from -> outVals[to] = arithmetic.sum(outVals[to], vals[from]) },
+            isZero = { outVals[it] == 0.0 },
+        )
         return CanonicalRealTerms(
-            if (outSize == outCols.size) outCols else outCols.copyOf(outSize),
-            if (outSize == outVals.size) outVals else outVals.copyOf(outSize),
+            if (size == outCols.size) outCols else outCols.copyOf(size),
+            if (size == outVals.size) outVals else outVals.copyOf(size),
             arithmetic.rounded,
         )
     }
@@ -857,8 +823,6 @@ private fun LpDoubleView.copyObjective(roundedCost: Boolean): LpDoubleView = LpD
     colPtr, rowIdx, colVal, rhs, cost.copyOf(), upper, hasUpper, objConstant, loShift,
     inexactCoefficients || roundedCost, shifts, rowMajor, lower, hasLower,
 )
-
-private const val TWO_POW_63: Double = 9.223372036854775808E18
 
 // The saturating Double.toLong would hide 2^63 − 1 rounding up.
 private fun Long.roundsInBinary64(): Boolean {
