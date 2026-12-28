@@ -222,9 +222,6 @@ internal class NumericalSpatialLocalSearch(
     private var restarts = 0L
     private var weightBumps = 0
     private var bestWalkViol = Double.POSITIVE_INFINITY
-    private var bestWalkObj = Double.POSITIVE_INFINITY
-    private val bestWalkPoint = DoubleArray(n)
-    private var hasBestWalk = false
     private var objectiveCursor = 0
     private var lastAdoptedSharedVersion: DoubleArray? = null
 
@@ -370,15 +367,7 @@ internal class NumericalSpatialLocalSearch(
         // Direct defined-op consumers per column and DAG depth.
         val defConsumers = Array(n) { IntArrayList() }
         for (opIdx in definedOpsTopo) {
-            val op = graph.ops[opIdx]
-            for (k in op.arguments.indices) {
-                val arg = op.arguments[k]
-                if (arg in 0 until n) {
-                    var dup = false
-                    for (prev in 0 until k) if (op.arguments[prev] == arg) dup = true
-                    if (!dup) defConsumers[arg].add(opIdx)
-                }
-            }
+            forEachDistinctArgument(graph.ops[opIdx]) { arg -> defConsumers[arg].add(opIdx) }
         }
         directDefinedOps = Array(n) { defConsumers[it].toIntArray() }
         val depthOf = IntArray(n)
@@ -412,14 +401,7 @@ internal class NumericalSpatialLocalSearch(
         for (idx in nonDefOps.indices) {
             val op = graph.ops[nonDefOps[idx]]
             if (op.result in 0 until n) nonDefByColLists[op.result].add(idx)
-            for (k in op.arguments.indices) {
-                val arg = op.arguments[k]
-                if (arg in 0 until n && arg != op.result) {
-                    var dup = false
-                    for (prev in 0 until k) if (op.arguments[prev] == arg) dup = true
-                    if (!dup) nonDefByColLists[arg].add(idx)
-                }
-            }
+            forEachDistinctArgument(op) { arg -> if (arg != op.result) nonDefByColLists[arg].add(idx) }
         }
         nonDefOpsByCol = Array(n) { nonDefByColLists[it].toIntArray() }
 
@@ -514,6 +496,16 @@ internal class NumericalSpatialLocalSearch(
         trialRowDelta = DoubleArray(numRows)
     }
 
+    private inline fun forEachDistinctArgument(op: SpatialOpNode, action: (Int) -> Unit) {
+        for (k in op.arguments.indices) {
+            val arg = op.arguments[k]
+            if (arg !in 0 until n) continue
+            var repeated = false
+            for (prev in 0 until k) if (op.arguments[prev] == arg) repeated = true
+            if (!repeated) action(arg)
+        }
+    }
+
     // --- InstructionSlicedSearch ---
 
     override fun runScheduledSlice(
@@ -588,17 +580,13 @@ internal class NumericalSpatialLocalSearch(
         terminalResult?.let { return it }
         check(!closed) { "numerical spatial local search is closed" }
         val stop = lifetimeStop.includingStop(global)
-        if (stop()) return finishOptimize(stopReason(stop))
-        if (budgetExhausted()) {
-            return finishOptimize(TerminationReason.BudgetExhausted)
-        }
+        endReason(stop)?.let { return finishOptimize(it) }
         runSteps(stop, sliceMillis, sliceInstructions, sliceWork, onIncumbent)
-        if (stop()) return finishOptimize(stopReason(stop))
-        if (budgetExhausted()) {
-            return finishOptimize(TerminationReason.BudgetExhausted)
-        }
-        return null
+        return endReason(stop)?.let(::finishOptimize)
     }
+
+    private fun endReason(stop: ExecutionControl): TerminationReason? =
+        if (stop()) stopReason(stop) else if (budgetExhausted()) TerminationReason.BudgetExhausted else null
 
     private fun executeSolveSlice(
         global: ExecutionControl,
@@ -609,21 +597,14 @@ internal class NumericalSpatialLocalSearch(
         terminalSolveResult?.let { return it }
         check(!closed) { "numerical spatial local search is closed" }
         val stop = lifetimeStop.includingStop(global)
-        if (stop()) return finishSolve(stopReason(stop))
-        if (budgetExhausted()) {
-            return finishSolve(TerminationReason.BudgetExhausted)
-        }
+        endReason(stop)?.let { return finishSolve(it) }
         runSteps(stop, sliceMillis, sliceInstructions, sliceWork, onIncumbent = null)
         solvedSat?.let {
             terminalSolveResult = it
             sink.stop()
             return it
         }
-        if (stop()) return finishSolve(stopReason(stop))
-        if (budgetExhausted()) {
-            return finishSolve(TerminationReason.BudgetExhausted)
-        }
-        return null
+        return endReason(stop)?.let(::finishSolve)
     }
 
     private fun runSteps(
@@ -874,11 +855,9 @@ internal class NumericalSpatialLocalSearch(
             if (!ev.valid) return
             val newRaw = max(0.0, rawViol + ev.rawViolDelta)
             val newWeighted = max(0.0, weightedViol + ev.weightedViolDelta)
-            val dIdx = decisionIndexOfCol[col]
-            val isTabu = dIdx >= 0 && stepCounter < tabuUntil[dIdx]
             val aspiration = newRaw <= violTol ||
                 newRaw < bestWalkViol * (1.0 - SPATIAL_LS_ASPIRATION_REL_MARGIN)
-            if (isTabu && !aspiration) return
+            if (isTabu(col) && !aspiration) return
             // Primary criterion: weighted violation reduction; tiny objective tie-break when close.
             val objTie = if (hasObjective && ev.objDelta.isFinite()) {
                 SPATIAL_LS_OBJ_TIE_WEIGHT * ev.objDelta / max(1.0, abs(currentObj))
@@ -932,6 +911,11 @@ internal class NumericalSpatialLocalSearch(
         if (!strictDrop && rng.nextDouble() >= noiseProb) return false
         commitSingle(bestCol, bestVal)
         return strictDrop
+    }
+
+    private fun isTabu(col: Int): Boolean {
+        val index = decisionIndexOfCol[col]
+        return index >= 0 && stepCounter < tabuUntil[index]
     }
 
     private fun proposeRowRepairs(r: Int, offer: (Int, Double) -> Unit) {
@@ -1069,10 +1053,8 @@ internal class NumericalSpatialLocalSearch(
             if (!ev.valid) return
             val newRaw = max(0.0, rawViol + ev.rawViolDelta)
             if (newRaw > violTol) return
-            val dIdx = decisionIndexOfCol[col]
-            val isTabu = dIdx >= 0 && stepCounter < tabuUntil[dIdx]
             val aspiration = currentObj + ev.objDelta < bestCheckedObj - minImprove
-            if (isTabu && !aspiration) return
+            if (isTabu(col) && !aspiration) return
             if (ev.objDelta < bestDelta) {
                 bestDelta = ev.objDelta
                 bestCol = col
@@ -1215,17 +1197,12 @@ internal class NumericalSpatialLocalSearch(
         for (i in 0 until window) {
             if (stop()) break
             val col = discreteDecisions[(objectiveCursor + i) % count]
-            val dIdx = decisionIndexOfCol[col]
-            if (dIdx >= 0 && stepCounter < tabuUntil[dIdx]) continue
+            if (isTabu(col)) continue
             val spec = graph.columns[col]
             val cur = point[col]
             val cand = when (spec.kind) {
                 BnbColumnKind.BOOLEAN -> if (cur >= 0.5) 0.0 else 1.0
-                BnbColumnKind.INTEGER -> {
-                    val step = if (rng.nextBoolean()) 1.0 else -1.0
-                    val first = clampDecision(col, cur + step)
-                    if (first != cur) first else clampDecision(col, cur - step)
-                }
+                BnbColumnKind.INTEGER -> randomUnitStep(col, cur)
                 else -> continue
             }
             if (cand == cur) continue
@@ -1445,11 +1422,7 @@ internal class NumericalSpatialLocalSearch(
                     val jump = max(1.0, round(span * scale))
                     clampDecision(col, updated[col] + if (rng.nextBoolean()) jump else -jump)
                 }
-                BnbColumnKind.REAL -> {
-                    val span = finiteSpan(spec, updated[col])
-                    val delta = (2.0 * rng.nextDouble() - 1.0) * tuning.spatialLsRealStepFraction * span
-                    clampDecision(col, updated[col] + delta)
-                }
+                BnbColumnKind.REAL -> randomRealStep(col, updated[col])
             }
         }
         loadPoint(updated)
@@ -1506,16 +1479,20 @@ internal class NumericalSpatialLocalSearch(
         val cur = point[col]
         return when (spec.kind) {
             BnbColumnKind.BOOLEAN -> if (cur >= 0.5) 0.0 else 1.0
-            BnbColumnKind.INTEGER -> {
-                val step = if (rng.nextBoolean()) 1.0 else -1.0
-                val next = clampDecision(col, cur + step)
-                if (next != cur) next else clampDecision(col, cur - step)
-            }
-            BnbColumnKind.REAL -> {
-                val span = finiteSpan(spec, cur)
-                clampDecision(col, cur + (2.0 * rng.nextDouble() - 1.0) * tuning.spatialLsRealStepFraction * span)
-            }
+            BnbColumnKind.INTEGER -> randomUnitStep(col, cur)
+            BnbColumnKind.REAL -> randomRealStep(col, cur)
         }
+    }
+
+    private fun randomUnitStep(col: Int, cur: Double): Double {
+        val step = if (rng.nextBoolean()) 1.0 else -1.0
+        val next = clampDecision(col, cur + step)
+        return if (next != cur) next else clampDecision(col, cur - step)
+    }
+
+    private fun randomRealStep(col: Int, cur: Double): Double {
+        val span = finiteSpan(graph.columns[col], cur)
+        return clampDecision(col, cur + (2.0 * rng.nextDouble() - 1.0) * tuning.spatialLsRealStepFraction * span)
     }
 
     // --- Full state load & incremental evaluation ---
@@ -1568,12 +1545,7 @@ internal class NumericalSpatialLocalSearch(
         rawViol = rViol
         weightedViol = wViol
         currentObj = evaluateUnfoldedObjective(point)
-        if (rViol < bestWalkViol || (rViol <= violTol && currentObj < bestWalkObj)) {
-            bestWalkViol = min(bestWalkViol, rViol)
-            if (rViol <= violTol) bestWalkObj = min(bestWalkObj, currentObj)
-            point.copyInto(bestWalkPoint)
-            hasBestWalk = true
-        }
+        if (rViol < bestWalkViol) bestWalkViol = rViol
     }
 
     private fun evaluateUnfoldedObjective(values: DoubleArray): Double {
@@ -1831,12 +1803,7 @@ internal class NumericalSpatialLocalSearch(
             rawViol = max(0.0, rawViol + ev.rawViolDelta)
             weightedViol = max(0.0, weightedViol + ev.weightedViolDelta)
             currentObj += ev.objDelta
-            if (rawViol < bestWalkViol || (rawViol <= violTol && currentObj < bestWalkObj)) {
-                bestWalkViol = min(bestWalkViol, rawViol)
-                if (rawViol <= violTol) bestWalkObj = min(bestWalkObj, currentObj)
-                point.copyInto(bestWalkPoint)
-                hasBestWalk = true
-            }
+            if (rawViol < bestWalkViol) bestWalkViol = rawViol
         }
     }
 
@@ -2075,10 +2042,14 @@ internal class NumericalSpatialLocalSearch(
         else -> TerminationReason.BudgetExhausted
     }
 
-    private fun finishOptimize(reason: TerminationReason): MinimizeResult {
+    private fun settleStats() {
         flushBudget()
         sink.ls.recordWork(moves = moves, restarts = restarts, stalls = totalStalls)
         sink.stop()
+    }
+
+    private fun finishOptimize(reason: TerminationReason): MinimizeResult {
+        settleStats()
         val snap = sink.snapshot()
         val best = bestCheckedSample
         val out = if (best != null && bestCheckedObj.isFinite()) {
@@ -2091,9 +2062,7 @@ internal class NumericalSpatialLocalSearch(
     }
 
     private fun finishSolve(reason: TerminationReason): SolveResult {
-        flushBudget()
-        sink.ls.recordWork(moves = moves, restarts = restarts, stalls = totalStalls)
-        sink.stop()
+        settleStats()
         val snap = sink.snapshot()
         val out = solvedSat ?: SolveResult.Unknown(reason, snap)
         terminalSolveResult = out
@@ -2103,8 +2072,6 @@ internal class NumericalSpatialLocalSearch(
     override fun close() {
         if (closed) return
         closed = true
-        flushBudget()
-        sink.ls.recordWork(moves = moves, restarts = restarts, stalls = totalStalls)
-        sink.stop()
+        settleStats()
     }
 }
