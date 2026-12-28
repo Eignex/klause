@@ -2,14 +2,10 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.bool.internals.maximalPersistentAmoCliquesFromBase
-import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
-import com.eignex.util.collections.MutableIntObjectMap
 
 // Materialises each maximal at-most-one clique of the conflict graph (binary clauses and
 // `Cardinality(max = 1)` exclusions) as one `Cardinality(clique, 0, 1)` and drops the pure at-most-ones it
@@ -36,14 +32,7 @@ internal object AmoCliqueMerge {
         }
         if (control()) return MatrixPassResult.INTERRUPTED
 
-        val fundWork = control.amoWorkFunding()
-        val fundOrCharge: (Long) -> Boolean = fundWork ?: { true }
-
-        val amoMatchWeight = AMO_MATCH_WORK_WEIGHT
-        val amoIndexPerLit = AMO_INDEX_WORK_PER_LITERAL
-        val amoFootprintPerLit = AMO_FOOTPRINT_WORK_PER_LITERAL
-        val amoCollectPerSlot = AMO_COLLECT_WORK_PER_SLOT
-
+        val amo = PersistentAmoCliques(matrix, control)
         val baseCliques = ArrayList<Set<Int>>()
         val amoSlots = IntArrayList()
         val aloSlots = IntArrayList()
@@ -52,29 +41,22 @@ internal object AmoCliqueMerge {
         // Reads one live slot, and returns false when [fund] declines its literals.
         fun collect(slot: Int, fund: (Long) -> Boolean): Boolean {
             val clause = matrix.factorOrNull(slot) as? Clause
-            if (clause != null) {
-                val lits = clause.literals
-                if (lits.size == 2) {
-                    if (!fund(2L * amoFootprintPerLit)) return false
-                    baseCliques.add(hashSetOf(Lit.negate(lits[0]), Lit.negate(lits[1])))
-                    amoSlots.add(slot)
-                } else if (lits.size >= MIN_CLIQUE_SIZE) {
-                    aloSlots.add(slot)
-                }
+            if (clause != null && clause.literals.size >= MIN_CLIQUE_SIZE) {
+                aloSlots.add(slot)
                 return true
             }
-            val base = matrixRowAmoBase(matrix, slot) ?: return true
-            if (!fund(base.size.toLong() * amoFootprintPerLit)) return false
+            val base = amo.literalsOf(slot, rowsOfAnySource = false) ?: return true
+            if (!fund(base.size * AMO_FOOTPRINT_WORK_PER_LITERAL)) return false
             baseCliques.add(base)
             amoSlots.add(slot)
             return true
         }
-        val collectOk = if (fundWork != null) {
+        val collectOk = if (amo.metered) {
             ScanMeter(control).use { scan ->
-                val fund: (Long) -> Boolean = { work -> fundWork(work) && scan.check() }
+                val fund: (Long) -> Boolean = { work -> amo.fund(work) && scan.check() }
                 for (slot in 0 until slotCount) {
                     if (!matrix.isLive(slot)) continue
-                    if (!fund(amoCollectPerSlot) || !collect(slot, fund)) return@use false
+                    if (!fund(AMO_COLLECT_WORK_PER_SLOT) || !collect(slot, fund)) return@use false
                 }
                 scan.check()
             }
@@ -89,40 +71,21 @@ internal object AmoCliqueMerge {
             return MatrixPassResult.INTERRUPTED
         }
 
-        var mergeStopped = false
-        val trackedFund: ((Long) -> Boolean)? = fundWork?.let { base ->
-            { work ->
-                val ok = base(work)
-                if (!ok) mergeStopped = true
-                ok
-            }
-        }
-        val cliques = maximalPersistentAmoCliquesFromBase(
-            cliques = baseCliques,
-            cancellation = control,
-            fundWork = trackedFund,
-            slotCountForCharge = matrix.liveSlotCount,
-        ).filter { it.size >= MIN_CLIQUE_SIZE }
-        if (mergeStopped || control()) return MatrixPassResult.INTERRUPTED
+        val cliques = amo.maximalCliques(baseCliques)?.filter { it.size >= MIN_CLIQUE_SIZE }
+            ?: return MatrixPassResult.INTERRUPTED
         if (cliques.isEmpty()) {
             matrix.syncCursor(cursor)
             return MatrixPassResult.UNCHANGED
         }
 
-        val litToCliques = MutableIntObjectMap<IntArrayList>()
-        for (ci in cliques.indices) {
-            if ((ci and 0x3F) == 0 && control()) return MatrixPassResult.INTERRUPTED
-            val clique = cliques[ci]
-            if (!fundOrCharge(clique.size * amoIndexPerLit)) return MatrixPassResult.INTERRUPTED
-            for (l in clique) litToCliques.getOrPut(l) { IntArrayList() }.add(ci)
-        }
+        val litToCliques = amo.indexByLiteral(cliques) ?: return MatrixPassResult.INTERRUPTED
 
         val atLeastOne = HashMap<Set<Int>, Int>()
         for (k in 0 until aloSlots.size) {
             if ((k and 0x3F) == 0 && control()) return MatrixPassResult.INTERRUPTED
             val slot = aloSlots[k]
             val c = matrix.factorOrNull(slot) as? Clause ?: continue
-            if (!fundOrCharge(c.literals.size * amoIndexPerLit)) return MatrixPassResult.INTERRUPTED
+            if (!amo.fund(c.literals.size * AMO_INDEX_WORK_PER_LITERAL)) return MatrixPassResult.INTERRUPTED
             atLeastOne.getOrPut(c.literals.toHashSet()) { slot }
         }
 
@@ -131,13 +94,13 @@ internal object AmoCliqueMerge {
         for (k in 0 until amoSlots.size) {
             if ((k and 0x3F) == 0 && control()) return MatrixPassResult.INTERRUPTED
             val slot = amoSlots[k]
-            if (!fundOrCharge(amoMatchWeight)) return MatrixPassResult.INTERRUPTED
-            val fp = matrixSlotFootprint(matrix, slot) { literals ->
-                if (!fundOrCharge(literals * amoFootprintPerLit)) return MatrixPassResult.INTERRUPTED
-            } ?: continue
+            if (!amo.fund(AMO_MATCH_WORK_WEIGHT)) return MatrixPassResult.INTERRUPTED
+            if (!isOnlyAtMostOne(matrix, slot)) continue
+            val fp = amo.literalsOf(slot, rowsOfAnySource = false) ?: continue
+            if (!amo.fund(fp.size * AMO_FOOTPRINT_WORK_PER_LITERAL)) return MatrixPassResult.INTERRUPTED
             val cand = litToCliques[fp.first()] ?: continue
-            val matchWork = amoMatchWeight * cand.size * fp.size
-            if (!fundOrCharge(matchWork)) return MatrixPassResult.INTERRUPTED
+            val matchWork = AMO_MATCH_WORK_WEIGHT * cand.size * fp.size
+            if (!amo.fund(matchWork)) return MatrixPassResult.INTERRUPTED
             for (m in 0 until cand.size) {
                 val ci = cand[m]
                 val c = cliques[ci]
@@ -186,62 +149,11 @@ internal object AmoCliqueMerge {
         return MatrixPassResult(changed = true)
     }
 
-    private fun matrixRowAmoBase(matrix: PresolveMatrix, slot: Int): Set<Int>? {
+    // Whether `slot`, an at-most-one constraint, says nothing more, so that a clique covering it can replace it.
+    private fun isOnlyAtMostOne(matrix: PresolveMatrix, slot: Int): Boolean {
         val origin = matrix.originOrNull(slot)
-        if (origin != null) {
-            return if (origin is Cardinality && origin.max == 1) origin.distinctLiterals.toHashSet() else null
-        }
-        val row = matrix.rowOrNull(slot) as? MatrixRow.LongRow ?: return null
-        return atMostOneLiterals(row)
-    }
-
-    // The literals of a Boolean row that allows at most one of them, or null for any other row.
-    private fun atMostOneLiterals(row: MatrixRow.LongRow): Set<Int>? {
-        if (!row.isUnconditional || !row.isBoolOnly || row.excluded || !row.hasUpper || row.size < 2) return null
-        var negCount = 0L
-        for (k in 0 until row.size) {
-            val c = row.coeffs[k]
-            if (c == -1L) negCount++ else if (c != 1L) return null
-        }
-        if (row.upper + negCount != 1L) return null
-        val set = HashSet<Int>(row.size)
-        for (k in 0 until row.size) set.add(Lit.make(Lit.variable(Term.lit(row.refs[k])), row.coeffs[k] > 0L))
-        return set
-    }
-
-    private inline fun matrixSlotFootprint(matrix: PresolveMatrix, slot: Int, fund: (Int) -> Unit): Set<Int>? {
-        val f = matrix.factorOrNull(slot)
-        if (f is Clause && f.literals.size == 2) {
-            fund(2)
-            return hashSetOf(Lit.negate(f.literals[0]), Lit.negate(f.literals[1]))
-        }
-        val origin = matrix.originOrNull(slot)
-        if (origin != null) {
-            return if (origin is Cardinality && origin.min == 0 && origin.max == 1 && !origin.hasRepeatedLiterals) {
-                fund(origin.literals.size)
-                origin.literals.toHashSet()
-            } else {
-                null
-            }
-        }
-        val row = matrix.rowOrNull(slot) as? MatrixRow.LongRow ?: return null
-        if (row.hasLower && row.lower > row.upper - 1L) return null
-        return atMostOneLiterals(row)?.also { fund(row.size) }
-    }
-
-    internal fun ExecutionControl.amoWorkFunding(): ((Long) -> Boolean)? {
-        val meter = accounting ?: return null
-        val grant = admission
-        val budget = presolveBudget()
-        return { work ->
-            val available = grant?.quotaAvailable ?: budget?.remaining()
-            if (available != null && work >= available) {
-                budget?.activeInvocation?.interrupted = true
-                false
-            } else {
-                meter.charge(work)
-                true
-            }
-        }
+        if (origin is Cardinality) return origin.min == 0 && !origin.hasRepeatedLiterals
+        val row = matrix.rowOrNull(slot) as? MatrixRow.LongRow ?: return true
+        return !row.hasLower || row.lower <= row.upper - 1L
     }
 }
