@@ -121,7 +121,12 @@ internal class PolynomialBooleanPropagation(
     private val leafBranchingState = object : BranchingState {
         override val numBoolVars: Int get() = leaves.size
         override val numIntVars: Int get() = 0
-        override fun needsBoolDecision(variable: Int): Boolean = trail.rawBoolValue(leaves[variable]) == UNASSIGNED
+
+        override fun needsBoolDecision(variable: Int): Boolean {
+            arithmetic.step()
+            return trail.rawBoolValue(leaves[variable]) == UNASSIGNED
+        }
+
         override fun needsIntDecision(variable: Int): Boolean = false
     }
 
@@ -135,7 +140,7 @@ internal class PolynomialBooleanPropagation(
         if (nodes[variable] is FormulaNode.Atom) numericChanges++
         val leafIdx = nodeToLeaf[variable]
         if (leafIdx >= 0) {
-            vsids?.onUnassign(VarRef.Bool(leafIdx))
+            vsids?.onUnassignBool(leafIdx)
             if (leafIdx < boolLeafCount) {
                 if (leafIdx < boolScanCursor) boolScanCursor = leafIdx
             } else {
@@ -445,14 +450,7 @@ internal class PolynomialBooleanPropagation(
         if (leaves.size == 0) return null
         vsids?.let { return it }
         val heuristic = Vsids.tiered(boolLeafCount)
-        // Size the internal heaps once against an empty-need state so the first conflict's bumps are retained.
-        val sizingState = object : BranchingState {
-            override val numBoolVars: Int get() = leaves.size
-            override val numIntVars: Int get() = 0
-            override fun needsBoolDecision(variable: Int): Boolean = false
-            override fun needsIntDecision(variable: Int): Boolean = false
-        }
-        heuristic.pick(sizingState, vsidsRng)
+        heuristic.ensureSized(leafBranchingState)
         vsids = heuristic
         return heuristic
     }

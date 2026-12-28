@@ -164,6 +164,94 @@ class HeuristicBranchingTest {
     }
 
     @Test
+    fun `tiered VSIDS should pick a retracted primary variable ahead of open secondary variables`() {
+        val atoms = SearchAtomRegistry(sourceBooleanCount = 2)
+        val session = SearchSession(emptyList(), atoms = atoms)
+        val firstAtom = assertNotNull(session.registerAtom(TestAtomDecision(1), TestAtomDecision(-1)))
+        val secondAtom = assertNotNull(session.registerAtom(TestAtomDecision(2), TestAtomDecision(-2)))
+        val branching = HeuristicBooleanBranching(atoms, prioritizeSourceBools = true)
+        session.openRun(numBoolVars = 2, booleanBranching = branching, observer = branching)
+
+        branching.alternatives(session)
+        branching.onConflict(null)
+        branching.onLearnedConflict(asserting(intArrayOf(secondAtom.positive.literal)))
+        branching.onConflict(null)
+        branching.onLearnedConflict(asserting(intArrayOf(1 shl 1)))
+
+        assertEquals(listOf(1, 1), branching.splitVariables(session))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(1 shl 1)))
+        assertEquals(listOf(0, 0), branching.splitVariables(session))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(0)))
+
+        val atomSplit = assertNotNull(branching.alternatives(session))
+        assertEquals(
+            listOf(SearchDecision.Theory(secondAtom.negative), SearchDecision.Theory(secondAtom.positive)),
+            atomSplit,
+        )
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Theory(secondAtom.positive)))
+
+        session.popTo(1)
+        assertEquals(listOf(0, 0), branching.splitVariables(session))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(0)))
+
+        val secondAtomAgain = assertNotNull(branching.alternatives(session))
+        assertEquals(
+            listOf(SearchDecision.Theory(secondAtom.positive), SearchDecision.Theory(secondAtom.negative)),
+            secondAtomAgain,
+        )
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Theory(secondAtom.positive)))
+        val firstAtomSplit = assertNotNull(branching.alternatives(session))
+        assertEquals(
+            listOf(SearchDecision.Theory(firstAtom.negative), SearchDecision.Theory(firstAtom.positive)),
+            firstAtomSplit,
+        )
+
+        assertIs<ComponentResult.Consistent>(session.restart())
+        branching.onRestart(decisions = 3L)
+        assertEquals(listOf(1, 1), branching.splitVariables(session))
+    }
+
+    @Test
+    fun `tiered VSIDS should not rescan pinned primary variables on each secondary pick`() {
+        val primaryCount = 400
+        val secondaryCount = 400
+        val vsids = Vsids.tiered(priorityBoolCutoff = primaryCount)
+        val open = BooleanArray(primaryCount + secondaryCount) { it >= primaryCount }
+        var primaryProbes = 0
+        val state = object : BranchingState {
+            override val numBoolVars: Int = open.size
+            override val numIntVars: Int = 0
+
+            override fun needsBoolDecision(variable: Int): Boolean {
+                if (variable < primaryCount) primaryProbes++
+                return open[variable]
+            }
+
+            override fun needsIntDecision(variable: Int): Boolean = false
+        }
+        val rng = Random(0)
+
+        val pickedSecondary = HashSet<Int>(secondaryCount)
+        for (step in 0 until secondaryCount) {
+            val picked = assertIs<VarRef.Bool>(vsids.pick(state, rng))
+            assertTrue(picked.varId >= primaryCount)
+            open[picked.varId] = false
+            pickedSecondary.add(picked.varId)
+            if (step == secondaryCount / 2) {
+                open[7] = true
+                vsids.onUnassign(VarRef.Bool(7))
+                val reopened = assertIs<VarRef.Bool>(vsids.pick(state, rng))
+                assertEquals(7, reopened.varId)
+                open[7] = false
+            }
+        }
+
+        assertEquals(secondaryCount, pickedSecondary.size)
+        assertNull(vsids.pick(state, rng))
+        assertTrue(primaryProbes < primaryCount * 4, "expected linear primary probes, got $primaryProbes")
+    }
+
+    @Test
     fun `EMA search restart should wait for warmup and trigger on LBD spike`() {
         val policy = EmaSearchRestart(
             fastAlpha = 0.5,
