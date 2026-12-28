@@ -343,7 +343,8 @@ internal class DualSimplexPhase(
                 return DualPhaseResult.INFEASIBLE
             }
 
-            val spike = operations.spike(q) // spike η = B⁻¹ A_q in the pre-pivot factorization
+            val pair = if (choice.flipCount > 0) operations.pairedDirections(q, elig, choice.flipCount) else null
+            val spike = pair?.spike ?: operations.spike(q)
             val spikePivot = spike[r]
             if (!spikePivot.isFinite() || abs(spikePivot) < tolerance) {
                 if (valueUpdates > 0 || reducedPricing.carried) {
@@ -357,10 +358,10 @@ internal class DualSimplexPhase(
                 return DualPhaseResult.NUMERICAL_FAILURE
             }
             val leaving = basicVar[r]
-            val flipDelta = if (choice.flipCount > 0) {
-                operations.flipDelta(elig, choice.flipCount)
-            } else {
-                null
+            val flipDelta = when {
+                pair != null -> pair.flip
+                choice.flipCount > 0 -> operations.flipDelta(elig, choice.flipCount)
+                else -> null
             }
             val expectedFlipRow = if (flipDelta != null) {
                 expectedFlipRowChange(numerical, elig, choice.flipCount, pivotRowEntry)
