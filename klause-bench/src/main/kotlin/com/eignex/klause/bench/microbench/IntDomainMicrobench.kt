@@ -31,6 +31,13 @@ object IntDomainMicrobench {
         ).excludeValues(toExclude) ?: error("excluding every value from a non-empty domain")
     }
 
+    private fun probe(label: String, domain: IntDomain, span: Int, rng: Random): String {
+        val probes = IntArray(1_000_000) { rng.nextInt(span) }
+        var hits = 0
+        val elapsed = measureTime { for (probe in probes) if (probe.toLong() in domain) hits++ }
+        return "$label rep=${domain::class.simpleName} size=${domain.values.size} 1M contains=$elapsed hits=$hits"
+    }
+
     private fun membershipIsSpanIndependent() {
         val rng = Random(1)
         val survivorCount = 2_000
@@ -39,13 +46,7 @@ object IntDomainMicrobench {
             val span = 1 shl spanShift
             val survivors = IntArray(survivorCount) { rng.nextInt(span) }.distinct().sorted().toIntArray()
             val domain = carveDownTo(span, survivors)
-            val probes = IntArray(1_000_000) { rng.nextInt(span) }
-            var hits = 0
-            val elapsed = measureTime { for (probe in probes) if (probe.toLong() in domain) hits++ }
-            println(
-                "span=2^$spanShift ($span) rep=${domain::class.simpleName} size=${domain.values.size} " +
-                    "1M contains=$elapsed hits=$hits",
-            )
+            println(probe("span=2^$spanShift ($span)", domain, span, rng))
         }
     }
 
@@ -65,13 +66,7 @@ object IntDomainMicrobench {
                 value += 1 + rng.nextInt(2 * averageRun)
             }
             val domain = carveDownTo(span, survivors.toArray())
-            val probes = IntArray(1_000_000) { rng.nextInt(span) }
-            var hits = 0
-            val elapsed = measureTime { for (probe in probes) if (probe.toLong() in domain) hits++ }
-            println(
-                "avgRun~$averageRun rep=${domain::class.simpleName} size=${domain.values.size} " +
-                    "1M contains=$elapsed",
-            )
+            println(probe("avgRun~$averageRun", domain, span, rng))
         }
     }
 
@@ -92,25 +87,13 @@ object IntDomainMicrobench {
         val holes = LongArray(50) { rng.nextInt(span).toLong() }.also { it.sort() }
         val wideDomain = IntDomain(0, (span - 1).toLong())
             .excludeValues(holes) ?: error("excluding sparse holes from a wide domain")
-        val wideProbes = IntArray(1_000_000) { rng.nextInt(span) }
-        var wideHits = 0
-        val wideElapsed = measureTime { for (probe in wideProbes) if (probe.toLong() in wideDomain) wideHits++ }
-        println(
-            "few-holes-wide rep=${wideDomain::class.simpleName} size=${wideDomain.values.size} " +
-                "1M contains=$wideElapsed hits=$wideHits",
-        )
+        println(probe("few-holes-wide", wideDomain, span, rng))
 
         val combSpan = 2_000_000
         val combDomain = IntDomain(0, (combSpan - 1).toLong())
             .excludeValues(LongArray(combSpan / 2) { (it * 2 + 1).toLong() })
             ?: error("excluding alternate values from a wide domain")
-        val combProbes = IntArray(1_000_000) { rng.nextInt(combSpan) }
-        var combHits = 0
-        val combElapsed = measureTime { for (probe in combProbes) if (probe.toLong() in combDomain) combHits++ }
-        println(
-            "comb rep=${combDomain::class.simpleName} size=${combDomain.values.size} " +
-                "1M contains=$combElapsed hits=$combHits",
-        )
+        println(probe("comb", combDomain, combSpan, rng))
     }
 
     private class IntBuilder(initialCapacity: Int = 16) {
