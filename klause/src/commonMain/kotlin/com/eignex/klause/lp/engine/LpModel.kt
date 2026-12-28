@@ -283,6 +283,7 @@ internal class LpDoubleView(
     }
 
     companion object {
+        private val EMPTY_DOUBLES = DoubleArray(0)
         private val EMPTY_BOOLEANS = BooleanArray(0)
 
         fun shared(
@@ -302,12 +303,12 @@ internal class LpDoubleView(
             rowIdx = rowIdx,
             colVal = colVal,
             rhs = rhs,
-            cost = emptyDoubleArray(),
-            upper = emptyDoubleArray(),
+            cost = EMPTY_DOUBLES,
+            upper = EMPTY_DOUBLES,
             hasUpper = EMPTY_BOOLEANS,
             objConstant = objConstant,
             loShift = loShift,
-            lower = emptyDoubleArray(),
+            lower = EMPTY_DOUBLES,
             hasLower = EMPTY_BOOLEANS,
             sharedCost = cost,
             sharedLower = lower,
