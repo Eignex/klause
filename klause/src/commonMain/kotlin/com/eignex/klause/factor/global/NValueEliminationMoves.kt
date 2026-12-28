@@ -4,10 +4,10 @@ import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.floorOrNull
-import com.eignex.klause.localsearch.ChannelingSink
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.buildRepairChain
+import com.eignex.klause.localsearch.jointParts
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntHashSet
@@ -214,37 +214,8 @@ internal class NValueEliminationMoves(
         sink: MoveSink,
         expectedDistinct: Int,
     ): Move? {
-        val first = parts[0]
-        val coordinated = ChannelingSink(first.varId, first.newValue)
         // Counter-shifts must not resurrect the removed class or change its surviving destination.
-        for (variable in xs) coordinated.pin(variable)
-        coordinated.pin(n)
-        for (i in 1 until parts.size) coordinated.add(parts[i])
-        for (coordinate in parts) {
-            if (coordinate.varId == n) {
-                for (fid in state.projection.intOccurrences[n]) {
-                    state.factors[fid].contributeChanneling(
-                        state,
-                        fid,
-                        n,
-                        state.assignment.intValue(n),
-                        coordinate.newValue,
-                        coordinated,
-                    )
-                }
-            } else {
-                // Per-coordinate counter-shifts cannot reconcile a row's combined class drift.
-                val channeling = state.synthesizeChannelingMove(coordinate.varId, coordinate.newValue)
-                if (channeling is Move.Compound) {
-                    for (part in channeling.parts) {
-                        if (part is Move.BoolFlip) coordinated.addIndicatorFlip(part.varId)
-                    }
-                }
-            }
-        }
-        coordinated.carryBinaryChannels(state, sink)
-        val move = coordinated.toMove()
-        val coordinatedParts = if (move is Move.Compound) move.parts else listOf(move)
+        val coordinatedParts = jointParts(state, parts, held = xs + n, eligibility = sink, contributing = n)
         if (!preservesCount(state, coordinatedParts, expectedDistinct)) return null
         val before = sink.size
         sink.addCompound(coordinatedParts)

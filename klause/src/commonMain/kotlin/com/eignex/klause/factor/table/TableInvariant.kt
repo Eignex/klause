@@ -6,12 +6,12 @@ import com.eignex.klause.factor.table.internals.TableLsState
 import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.floorOrNull
 import com.eignex.klause.ir.randomValue
-import com.eignex.klause.localsearch.ChannelingSink
 import com.eignex.klause.localsearch.LOCAL_SEARCH_OPERATION_BATCH
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.SteppedIntInvariant
 import com.eignex.klause.localsearch.attemptMoves
+import com.eignex.klause.localsearch.jointParts
 import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIntMap
@@ -82,23 +82,9 @@ internal class TableInvariant(
 
     private fun queueTupleMove(state: LocalSearchState, parts: List<Move.IntSet>, sink: MoveSink): Boolean {
         if (parts.isEmpty() || parts.any { !sink.allowsInt(it.varId) }) return false
-        val first = parts[0]
-        val coordinated = ChannelingSink(first.varId, first.newValue)
-        // Counter-shifts must preserve the chosen support row, including its unchanged coordinates.
-        for (variable in xs) coordinated.pin(variable)
-        for (i in 1 until parts.size) coordinated.add(parts[i])
-        for (coordinate in parts) {
-            val channeling = state.synthesizeChannelingMove(coordinate.varId, coordinate.newValue)
-            if (channeling is Move.Compound) {
-                for (part in channeling.parts) {
-                    if (part is Move.BoolFlip) coordinated.addIndicatorFlip(part.varId)
-                }
-            }
-        }
-        coordinated.carryBinaryChannels(state, sink)
-        val move = coordinated.toMove()
         val before = sink.size
-        sink.addCompound(if (move is Move.Compound) move.parts else listOf(move))
+        // Counter-shifts must preserve the chosen support row, including its unchanged coordinates.
+        sink.addCompound(jointParts(state, parts, held = xs, eligibility = sink))
         return sink.size > before
     }
 

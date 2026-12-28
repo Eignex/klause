@@ -585,12 +585,9 @@ class LocalSearchState private constructor(
         channelingCompound(intVar, newValue) ?: Move.IntSet(intVar, newValue)
 
     internal fun channelingCompound(intVar: Int, newValue: Long): Move.Compound? {
-        val cur = assignment.intValue(intVar)
-        if (cur == newValue) return null
+        if (assignment.intValue(intVar) == newValue) return null
         val sink = ChannelingSink(intVar, newValue)
-        for (fid in projection.intOccurrences[intVar]) {
-            factors[fid].contributeChanneling(this, fid, intVar, cur, newValue, sink)
-        }
+        sink.contribute(this, intVar, newValue)
         sink.carryBinaryChannels(this, moveSink)
         return sink.compoundOrNull()
     }
