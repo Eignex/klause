@@ -101,15 +101,7 @@ class NativePbRowsTest {
         val before = checkNotNull(session.explanationState.nativeEngine?.pbRows).activeCount
         assertEquals(30, before)
 
-        val retired = session.maintainCapWindow(
-            cap = 10,
-            maxWork = Long.MAX_VALUE,
-            maxScratchBytes = Long.MAX_VALUE,
-            cancelled = { false },
-            canDrop = { true },
-            keep = { false },
-            retiredPerMille = 750,
-        )
+        val retired = session.reducePbRows(cap = 10, tiered = true, glueThreshold = 2, midThreshold = 6)
 
         val after = checkNotNull(session.explanationState.nativeEngine?.pbRows).activeCount
         assertTrue(retired > 0)

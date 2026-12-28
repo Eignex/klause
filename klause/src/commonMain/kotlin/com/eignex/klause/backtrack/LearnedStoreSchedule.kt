@@ -20,7 +20,6 @@ internal class LearnedStoreSchedule(
     private val tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ) {
     private var observedPasses = -1L
-    private var passAdmissions = 0L
     private var resumeAt = 0L
     private var sweepPending = false
     private var interval = tuning.learnedReductionInterval
@@ -32,7 +31,6 @@ internal class LearnedStoreSchedule(
 
     fun reset() {
         observedPasses = -1L
-        passAdmissions = 0L
         resumeAt = 0L
         sweepPending = false
         interval = tuning.learnedReductionInterval
@@ -66,7 +64,7 @@ internal class LearnedStoreSchedule(
                 }
 
                 !native && session.reducibleLearnedClauseCount > cap &&
-                    admissions - passAdmissions >= capInterval(cap) -> reduce(session, params, cap, 0)
+                    session.learnedAdmissionsSincePass >= capInterval(cap) -> reduce(session, params, cap, 0)
             }
             if (native) ownsNativeWindow = session.learnedCapWindowPending && (ownsNativeWindow || started)
         }
@@ -77,10 +75,7 @@ internal class LearnedStoreSchedule(
         val passes = session.learnedCapPasses
         if (passes == observedPasses) return
         ownsNativeWindow = false
-        if (observedPasses >= 0L) {
-            sweepPending = true
-            passAdmissions = session.learnedAdmissions
-        }
+        if (observedPasses >= 0L) sweepPending = true
         observedPasses = passes
     }
 
@@ -122,5 +117,6 @@ internal class LearnedStoreSchedule(
         sweepPending = false
     }
 
-    private fun capInterval(cap: Int): Long = (cap / tuning.learnedCapAdmissionDivisor).coerceAtLeast(1).toLong()
+    // A pass visits every row, so a store over its cap waits for a share of the cap in new rows before the next.
+    fun capInterval(cap: Int): Long = (cap / tuning.learnedCapAdmissionDivisor).coerceAtLeast(1).toLong()
 }

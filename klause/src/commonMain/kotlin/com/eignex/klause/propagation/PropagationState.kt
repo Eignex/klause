@@ -550,6 +550,9 @@ class PropagationState private constructor(
     )
     internal val selectedRetirements = LearnedRetirementRequests()
     internal var nextLearnedAdmissionKey = 0L
+
+    // Admissions when the last cap pass over the learned store finished, or -1 before the first.
+    internal var learnedCapPassAdmissions = -1L
     internal var exportedLearnedAdmissions = 0L
     internal val lbdImprovedAdmissions = LongArrayList()
 

@@ -1401,7 +1401,14 @@ class CoreGuidedSearchTest {
     }
 
     @Test
-    fun `persistent core search should grow regression and domwdeg selectors across totalizers`() {
+    fun `persistent core search should grow regression selector across totalizers`() =
+        assertPersistentCoreSearchGrowsSelector(RegressionVariableSelector.linUcb())
+
+    @Test
+    fun `persistent core search should grow domwdeg selector across totalizers`() =
+        assertPersistentCoreSearchGrowsSelector(DomWdeg())
+
+    private fun assertPersistentCoreSearchGrowsSelector(selector: VariableSelector) {
         val clauses = buildList {
             for (i in 0 until 6) {
                 add(Clause(intArrayOf(Lit.make(i, true), Lit.make((i + 1) % 6, true))))
@@ -1410,16 +1417,14 @@ class CoreGuidedSearchTest {
         }
         val problem = boolProblem(6, *clauses.toTypedArray()).bake()
         val objective = LinearObjective(LongArray(6) { 1L })
-        for (selector in listOf(RegressionVariableSelector.linUcb(), DomWdeg())) {
-            val params = BacktrackParams(randomSeed = 0L, variableSelector = selector)
-            val search = CoreGuidedSearch(problem, objective, params, LpSolveContext.Production)
+        val params = BacktrackParams(randomSeed = 0L, variableSelector = selector)
+        val search = CoreGuidedSearch(problem, objective, params, LpSolveContext.Production)
 
-            val optimal = assertIs<MinimizeResult.Optimal>(
-                search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} },
-            )
+        val optimal = assertIs<MinimizeResult.Optimal>(
+            search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} },
+        )
 
-            assertEquals(4L, objective.evaluateLong(optimal.sample))
-        }
+        assertEquals(4L, objective.evaluateLong(optimal.sample))
     }
 
     @Test

@@ -62,16 +62,16 @@ class NativeWatchListsTest {
     }
 
     @Test
-    fun `a learned posting should carry its retirement epoch after moving into a source slot`() {
+    fun `a retired learned posting should stay flagged after moving into a source slot`() {
         val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2, 4))), 6)
         val learned = packNativeWatch(1, 4)
         watches.append(0, learned)
-        watches.setRetirementEpoch(0, 7)
+        watches.markLearnedRetired(0)
 
         watches[0, 0] = watches[0, 1]
         watches.removeLast(0)
 
-        assertEquals(7, watches.retirementEpoch(0))
+        assertTrue(watches.holdsRetired(0))
     }
 
     @Test
@@ -96,14 +96,12 @@ class NativeWatchListsTest {
         watches.refreshBlocker(0, 0, packNativeWatch(0, 4))
         for (entry in learned) watches.append(0, entry, Long.MAX_VALUE)
         assertNotNull(watches.borrowContiguous(0))
-        watches.setRetirementEpoch(0, 7)
         watches.markLearnedRetired(0)
 
         watches[0, 0] = watches[0, 15]
         watches[0, 1] = watches[0, 16]
         watches.truncateTo(0, 2)
 
-        assertEquals(7, watches.retirementEpoch(0))
         assertTrue(watches.holdsRetired(0))
         assertContentEquals(learned.copyOfRange(14, 16), LongArray(watches.size(0)) { watches[0, it] })
         watches.truncateTo(0, 0)

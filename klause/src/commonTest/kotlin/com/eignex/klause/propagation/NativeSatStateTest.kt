@@ -14,16 +14,16 @@ import kotlin.test.assertTrue
 
 class NativeSatStateTest {
     @Test
-    fun `custom cap policy should abort a pending native index without retiring its handles`() {
+    fun `a pending native window should finish under a stricter policy without retiring its handles`() {
         val session = session(4, or(2, true, 3, true))
         repeat(16) { session.addLearnedClause(Clause(or(0, true, 1, true)), 9) }
-        val configuration = NativeCapConfiguration(false, 2, 6)
         session.maintainCapWindow(1, 65_536L, 1_048_576L,
-            { session.nativeCapTraversalVisits >= 2L }, nativePolicy = configuration) { false }
+            { session.nativeCapTraversalVisits >= 2L }) { false }
         assertEquals(16, session.activeLearnedClauseCount)
         assertTrue(session.nativeCapWindowPending)
 
-        repeat(64) {
+        var windows = 0
+        while (session.nativeCapWindowPending && windows++ < 64) {
             val before = session.work
             session.maintainCapWindow(1, 256L, 64L, { false }, canDrop = { false }) { true }
             assertTrue(session.work - before <= 256L)
@@ -35,17 +35,16 @@ class NativeSatStateTest {
     }
 
     @Test
-    fun `native remapping should discard private cap markers and queue ownership`() {
+    fun `native remapping should restart a pending cap window on the surviving rows`() {
         val session = session(4, or(2, true, 3, true))
         repeat(16) { session.addLearnedClause(Clause(or(0, true, 1, true)), 9) }
-        val configuration = NativeCapConfiguration(false, 2, 6)
         session.maintainCapWindow(1, 65_536L, 1_048_576L,
-            { session.nativeCapTraversalVisits >= 2L }, nativePolicy = configuration) { false }
+            { session.nativeCapTraversalVisits >= 2L }) { false }
 
         assertTrue(session.explanationState.forgetLearnedClauses(10_000_000L, 1_048_576L) { id, _ -> id == 15 })
         session.addLearnedClause(Clause(or(0, true, 1, true)), 10)
         repeat(8) {
-            session.maintainCapWindow(1, 65_536L, 1_048_576L, { false }, nativePolicy = configuration) { false }
+            session.maintainCapWindow(1, 65_536L, 1_048_576L, { false }) { false }
         }
 
         assertEquals(1, session.activeLearnedClauseCount)
@@ -252,42 +251,12 @@ class NativeSatStateTest {
         retireWhileClassifying(markPending = true)
     }
 
-    @Test
-    fun `retiring a tiered row before heap admission should fund the pending updates`() {
-        val configuration = NativeCapConfiguration(true, 2, 6)
-        val session = indexedRetirementFixture(configuration)
-        session.maintainCapWindow(63, 74L, 256L, { false }, nativePolicy = configuration) { index ->
-            if (index == 64) session.setLearnedClauseTier(index, ClauseTier.MID)
-            false
-        }
-        authorizeLastRowRetirement(session)
-
-        val short = session.advanceLearnedRetirements(92L, 96L, { false }, publicationPending = false)
-
-        assertEquals(LearnedRetirementStatus.Deferred, short.status)
-        assertTrue(session.isLearnedClause(64))
-        val funded = session.advanceLearnedRetirements(128L, 96L, { false }, publicationPending = false)
-        assertEquals(LearnedRetirementStatus.Retired, funded.status)
-        assertFalse(session.compactLearnedClauses(20L, 64L, { false }) { _, _ -> true })
-        val retired = session.maintainCapWindow(63, 4_096L, 256L, { false }, canDrop = { it != 0 },
-            nativePolicy = configuration) { index ->
-            assertTrue(session.isLearnedClause(index))
-            index == 0
-        }
-        assertEquals(0, retired)
-        assertTrue(session.isLearnedClause(0))
-        assertFalse(session.isLearnedClause(64))
-        assertFalse(session.nativeCapWindowPending)
-    }
-
     private fun retireWhileClassifying(markPending: Boolean) {
-        val configuration = NativeCapConfiguration(false, 2, 6)
-        val session = indexedRetirementFixture(configuration)
+        val session = rankedRetirementFixture()
         var classified = false
-        session.maintainCapWindow(63, if (markPending) 4_096L else 32L, 256L, { markPending && classified },
-            nativePolicy = configuration) { index ->
+        session.maintainCapWindow(63, if (markPending) 4_096L else 32L, 256L, { markPending && classified }) { index ->
             if (index == 64) classified = true
-            false
+            index == 0
         }
         assertEquals(markPending, classified)
         authorizeLastRowRetirement(session)
@@ -295,8 +264,7 @@ class NativeSatStateTest {
         assertEquals(LearnedRetirementStatus.Retired, retirement.status)
         assertFalse(session.compactLearnedClauses(20L, 64L, { false }) { _, _ -> true })
 
-        session.maintainCapWindow(63, 4_096L, 256L, { false }, canDrop = { it != 0 },
-            nativePolicy = configuration) { index ->
+        session.maintainCapWindow(63, 4_096L, 256L, { false }, canDrop = { it != 0 }) { index ->
             assertTrue(session.isLearnedClause(index))
             index == 0
         }
@@ -306,12 +274,11 @@ class NativeSatStateTest {
         assertFalse(session.nativeCapWindowPending)
     }
 
-    private fun indexedRetirementFixture(configuration: NativeCapConfiguration): PropagationSession {
+    private fun rankedRetirementFixture(): PropagationSession {
         val session = session(4, or(2, true, 3, true))
         val clause = Clause(or(0, true, 1, true))
         session.addLearnedClause(clause, 9)
-        session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }, canDrop = { false },
-            nativePolicy = configuration) { true }
+        session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }, canDrop = { false }) { true }
         repeat(64) { session.addLearnedClause(clause, 9, permanent = it < 63) }
         return session
     }

@@ -162,7 +162,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     fun size(lit: Int, capacity: Int): Int = sizeAndFlags(lit, capacity) and Int.MAX_VALUE
 
-    fun holdsRetired(lit: Int): Boolean = sizeAndFlags(lit, capacity(lit)) < 0 || tail(lit)?.holdsRetired == true
+    fun holdsRetired(lit: Int): Boolean = sizeAndFlags(lit, capacity(lit)) < 0 || holdsLearnedRetired(lit)
 
     fun markRootSourceRetired(lit: Int) {
         if (size(lit) != 0) setSizeAndFlags(lit, sizeAndFlags(lit, capacity(lit)) or Int.MIN_VALUE)
@@ -173,9 +173,15 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         tail(lit)?.holdsRetired = true
     }
 
+    fun holdsLearnedRetired(lit: Int): Boolean = tail(lit)?.holdsRetired == true
+
+    fun clearLearnedRetired(lit: Int) {
+        tail(lit)?.holdsRetired = false
+    }
+
     fun clearRetired(lit: Int) {
         setSizeAndFlags(lit, size(lit))
-        tail(lit)?.holdsRetired = false
+        clearLearnedRetired(lit)
     }
 
     private fun resize(
@@ -220,13 +226,6 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         val page = checkNotNull(tailPages[index])
         page.entries[lit and TAIL_MASK] = null
         if (--page.used == 0) tailPages[index] = null
-    }
-
-    fun retirementEpoch(lit: Int): Int = tail(lit)?.retirementEpoch ?: 0
-
-    // A list can hold learned rows only if appending one has installed its sidecar.
-    fun setRetirementEpoch(lit: Int, epoch: Int) {
-        tail(lit)?.retirementEpoch = epoch
     }
 
     operator fun get(lit: Int, index: Int): Long {
