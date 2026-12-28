@@ -6286,6 +6286,11 @@ sealed interface com.eignex.klause.util/ExactRealExpression { // com.eignex.klau
     }
 }
 
+abstract class com.eignex.klause.ir/KeyedFactor : com.eignex.klause.ir/Factor { // com.eignex.klause.ir/KeyedFactor|null[0]
+    final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.ir/KeyedFactor.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
+    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.ir/KeyedFactor.structuralKey|structuralKey(){}[0]
+}
+
 abstract class com.eignex.klause.localsearch.schedule/AbstractSchedule : com.eignex.klause.localsearch.schedule/Schedule { // com.eignex.klause.localsearch.schedule/AbstractSchedule|null[0]
     constructor <init>(kotlin/Double, kotlin/Double) // com.eignex.klause.localsearch.schedule/AbstractSchedule.<init>|<init>(kotlin.Double;kotlin.Double){}[0]
 
@@ -7566,7 +7571,7 @@ final class com.eignex.klause.factor.arithmetic/Abs : com.eignex.klause.ir/Facto
     }
 }
 
-final class com.eignex.klause.factor.arithmetic/ArrayMinMax : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.arithmetic/ArrayMinMax|null[0]
+final class com.eignex.klause.factor.arithmetic/ArrayMinMax : com.eignex.klause.ir/KeyedFactor { // com.eignex.klause.factor.arithmetic/ArrayMinMax|null[0]
     constructor <init>(kotlin/Int, kotlin/IntArray, kotlin/Boolean) // com.eignex.klause.factor.arithmetic/ArrayMinMax.<init>|<init>(kotlin.Int;kotlin.IntArray;kotlin.Boolean){}[0]
 
     final val isReal // com.eignex.klause.factor.arithmetic/ArrayMinMax.isReal|{}isReal[0]
@@ -7585,8 +7590,6 @@ final class com.eignex.klause.factor.arithmetic/ArrayMinMax : com.eignex.klause.
         final fun <get-xs>(): kotlin/IntArray // com.eignex.klause.factor.arithmetic/ArrayMinMax.xs.<get-xs>|<get-xs>(){}[0]
 
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.arithmetic/ArrayMinMax.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
-    final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.arithmetic/ArrayMinMax.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
-    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.arithmetic/ArrayMinMax.structuralKey|structuralKey(){}[0]
     final fun structuralReduce(kotlin/Array<com.eignex.klause.ir/IntDomain>): com.eignex.klause.ir/FactorReduction // com.eignex.klause.factor.arithmetic/ArrayMinMax.structuralReduce|structuralReduce(kotlin.Array<com.eignex.klause.ir.IntDomain>){}[0]
 
     final object Companion { // com.eignex.klause.factor.arithmetic/ArrayMinMax.Companion|null[0]
@@ -7602,7 +7605,7 @@ final class com.eignex.klause.factor.arithmetic/ArrayMinMaxState { // com.eignex
         final fun <set-bestValue>(kotlin/Long) // com.eignex.klause.factor.arithmetic/ArrayMinMaxState.bestValue.<set-bestValue>|<set-bestValue>(kotlin.Long){}[0]
 }
 
-final class com.eignex.klause.factor.arithmetic/ComparisonClause : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.arithmetic/ComparisonClause|null[0]
+final class com.eignex.klause.factor.arithmetic/ComparisonClause : com.eignex.klause.ir/KeyedFactor { // com.eignex.klause.factor.arithmetic/ComparisonClause|null[0]
     constructor <init>(kotlin/IntArray, kotlin/Array<com.eignex.klause.ir/LinearOp>, kotlin/LongArray) // com.eignex.klause.factor.arithmetic/ComparisonClause.<init>|<init>(kotlin.IntArray;kotlin.Array<com.eignex.klause.ir.LinearOp>;kotlin.LongArray){}[0]
 
     final val consts // com.eignex.klause.factor.arithmetic/ComparisonClause.consts|{}consts[0]
@@ -7617,8 +7620,6 @@ final class com.eignex.klause.factor.arithmetic/ComparisonClause : com.eignex.kl
         final fun <get-vars>(): kotlin/IntArray // com.eignex.klause.factor.arithmetic/ComparisonClause.vars.<get-vars>|<get-vars>(){}[0]
 
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.arithmetic/ComparisonClause.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
-    final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.arithmetic/ComparisonClause.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
-    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.arithmetic/ComparisonClause.structuralKey|structuralKey(){}[0]
 }
 
 final class com.eignex.klause.factor.arithmetic/DivMod : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.arithmetic/DivMod|null[0]
@@ -7804,7 +7805,7 @@ final class com.eignex.klause.factor.arithmetic/Power : com.eignex.klause.ir/Fac
     }
 }
 
-final class com.eignex.klause.factor.arithmetic/Product : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.arithmetic/Product|null[0]
+final class com.eignex.klause.factor.arithmetic/Product : com.eignex.klause.ir/KeyedFactor { // com.eignex.klause.factor.arithmetic/Product|null[0]
     constructor <init>(kotlin/Int, kotlin/Int, kotlin/Int) // com.eignex.klause.factor.arithmetic/Product.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Int){}[0]
 
     final val a // com.eignex.klause.factor.arithmetic/Product.a|{}a[0]
@@ -7831,8 +7832,6 @@ final class com.eignex.klause.factor.arithmetic/Product : com.eignex.klause.ir/F
         final fun <get-variables>(): com.eignex.klause.ir/VarList // com.eignex.klause.factor.arithmetic/Product.variables.<get-variables>|<get-variables>(){}[0]
 
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.arithmetic/Product.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
-    final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.arithmetic/Product.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
-    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.arithmetic/Product.structuralKey|structuralKey(){}[0]
     final fun structuralReduce(kotlin/Array<com.eignex.klause.ir/IntDomain>): com.eignex.klause.ir/FactorReduction // com.eignex.klause.factor.arithmetic/Product.structuralReduce|structuralReduce(kotlin.Array<com.eignex.klause.ir.IntDomain>){}[0]
 
     final enum class Kind : kotlin/Enum<com.eignex.klause.factor.arithmetic/Product.Kind> { // com.eignex.klause.factor.arithmetic/Product.Kind|null[0]
@@ -7853,7 +7852,7 @@ final class com.eignex.klause.factor.arithmetic/Product : com.eignex.klause.ir/F
     }
 }
 
-final class com.eignex.klause.factor.arithmetic/RealFiniteDomain : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.arithmetic/RealFiniteDomain|null[0]
+final class com.eignex.klause.factor.arithmetic/RealFiniteDomain : com.eignex.klause.ir/KeyedFactor { // com.eignex.klause.factor.arithmetic/RealFiniteDomain|null[0]
     constructor <init>(kotlin/Int, kotlin/DoubleArray) // com.eignex.klause.factor.arithmetic/RealFiniteDomain.<init>|<init>(kotlin.Int;kotlin.DoubleArray){}[0]
 
     final val size // com.eignex.klause.factor.arithmetic/RealFiniteDomain.size|{}size[0]
@@ -7868,8 +7867,6 @@ final class com.eignex.klause.factor.arithmetic/RealFiniteDomain : com.eignex.kl
         final fun <get-variables>(): com.eignex.klause.ir/RealVars // com.eignex.klause.factor.arithmetic/RealFiniteDomain.variables.<get-variables>|<get-variables>(){}[0]
 
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.arithmetic/RealFiniteDomain.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
-    final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.arithmetic/RealFiniteDomain.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
-    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.arithmetic/RealFiniteDomain.structuralKey|structuralKey(){}[0]
 }
 
 final class com.eignex.klause.factor.arithmetic/RealFunction : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.arithmetic/RealFunction|null[0]
@@ -8084,7 +8081,7 @@ final class com.eignex.klause.factor.bool/PseudoBoolean : com.eignex.klause.ir/F
     final fun structuralReduce(kotlin/Array<com.eignex.klause.ir/IntDomain>): com.eignex.klause.ir/FactorReduction // com.eignex.klause.factor.bool/PseudoBoolean.structuralReduce|structuralReduce(kotlin.Array<com.eignex.klause.ir.IntDomain>){}[0]
 }
 
-final class com.eignex.klause.factor.bool/Xor : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.bool/Xor|null[0]
+final class com.eignex.klause.factor.bool/Xor : com.eignex.klause.ir/KeyedFactor { // com.eignex.klause.factor.bool/Xor|null[0]
     constructor <init>(kotlin/IntArray, kotlin/Int) // com.eignex.klause.factor.bool/Xor.<init>|<init>(kotlin.IntArray;kotlin.Int){}[0]
 
     final val literals // com.eignex.klause.factor.bool/Xor.literals|{}literals[0]
@@ -8095,11 +8092,9 @@ final class com.eignex.klause.factor.bool/Xor : com.eignex.klause.ir/Factor { //
         final fun <get-variables>(): com.eignex.klause.ir/VarList // com.eignex.klause.factor.bool/Xor.variables.<get-variables>|<get-variables>(){}[0]
 
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.bool/Xor.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
-    final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.bool/Xor.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
-    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.bool/Xor.structuralKey|structuralKey(){}[0]
 }
 
-final class com.eignex.klause.factor.circuit/Circuit : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.circuit/Circuit|null[0]
+final class com.eignex.klause.factor.circuit/Circuit : com.eignex.klause.ir/KeyedFactor { // com.eignex.klause.factor.circuit/Circuit|null[0]
     constructor <init>(kotlin/IntArray, kotlin/Boolean = ...) // com.eignex.klause.factor.circuit/Circuit.<init>|<init>(kotlin.IntArray;kotlin.Boolean){}[0]
 
     final val n // com.eignex.klause.factor.circuit/Circuit.n|{}n[0]
@@ -8112,8 +8107,6 @@ final class com.eignex.klause.factor.circuit/Circuit : com.eignex.klause.ir/Fact
         final fun <get-variables>(): com.eignex.klause.ir/VarList // com.eignex.klause.factor.circuit/Circuit.variables.<get-variables>|<get-variables>(){}[0]
 
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.circuit/Circuit.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
-    final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.circuit/Circuit.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
-    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.circuit/Circuit.structuralKey|structuralKey(){}[0]
 }
 
 final class com.eignex.klause.factor.codec/FactorCodecs { // com.eignex.klause.factor.codec/FactorCodecs|null[0]
@@ -8244,7 +8237,7 @@ final class com.eignex.klause.factor.global/GlobalCardinality : com.eignex.klaus
     final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.global/GlobalCardinality.structuralKey|structuralKey(){}[0]
 }
 
-final class com.eignex.klause.factor.global/Increasing : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.global/Increasing|null[0]
+final class com.eignex.klause.factor.global/Increasing : com.eignex.klause.ir/KeyedFactor { // com.eignex.klause.factor.global/Increasing|null[0]
     constructor <init>(kotlin/IntArray, kotlin/Boolean) // com.eignex.klause.factor.global/Increasing.<init>|<init>(kotlin.IntArray;kotlin.Boolean){}[0]
 
     final val linearForm // com.eignex.klause.factor.global/Increasing.linearForm|{}linearForm[0]
@@ -8257,11 +8250,9 @@ final class com.eignex.klause.factor.global/Increasing : com.eignex.klause.ir/Fa
         final fun <get-xs>(): kotlin/IntArray // com.eignex.klause.factor.global/Increasing.xs.<get-xs>|<get-xs>(){}[0]
 
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.global/Increasing.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
-    final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.global/Increasing.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
-    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.global/Increasing.structuralKey|structuralKey(){}[0]
 }
 
-final class com.eignex.klause.factor.global/Inverse : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.global/Inverse|null[0]
+final class com.eignex.klause.factor.global/Inverse : com.eignex.klause.ir/KeyedFactor { // com.eignex.klause.factor.global/Inverse|null[0]
     constructor <init>(kotlin/IntArray, kotlin/IntArray, kotlin/Int = ..., kotlin/Int = ...) // com.eignex.klause.factor.global/Inverse.<init>|<init>(kotlin.IntArray;kotlin.IntArray;kotlin.Int;kotlin.Int){}[0]
 
     final val f // com.eignex.klause.factor.global/Inverse.f|{}f[0]
@@ -8276,11 +8267,9 @@ final class com.eignex.klause.factor.global/Inverse : com.eignex.klause.ir/Facto
         final fun <get-variables>(): com.eignex.klause.ir/VarList // com.eignex.klause.factor.global/Inverse.variables.<get-variables>|<get-variables>(){}[0]
 
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.global/Inverse.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
-    final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.global/Inverse.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
-    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.global/Inverse.structuralKey|structuralKey(){}[0]
 }
 
-final class com.eignex.klause.factor.global/LexLess : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.global/LexLess|null[0]
+final class com.eignex.klause.factor.global/LexLess : com.eignex.klause.ir/KeyedFactor { // com.eignex.klause.factor.global/LexLess|null[0]
     constructor <init>(kotlin/IntArray, kotlin/IntArray, kotlin/Boolean) // com.eignex.klause.factor.global/LexLess.<init>|<init>(kotlin.IntArray;kotlin.IntArray;kotlin.Boolean){}[0]
 
     final val strict // com.eignex.klause.factor.global/LexLess.strict|{}strict[0]
@@ -8293,8 +8282,6 @@ final class com.eignex.klause.factor.global/LexLess : com.eignex.klause.ir/Facto
         final fun <get-ys>(): kotlin/IntArray // com.eignex.klause.factor.global/LexLess.ys.<get-ys>|<get-ys>(){}[0]
 
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.global/LexLess.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
-    final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.global/LexLess.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
-    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.global/LexLess.structuralKey|structuralKey(){}[0]
 }
 
 final class com.eignex.klause.factor.global/NValue : com.eignex.klause.factor/OptionalFactor, com.eignex.klause.ir/Factor { // com.eignex.klause.factor.global/NValue|null[0]
@@ -8330,7 +8317,7 @@ final class com.eignex.klause.factor.global/NValue : com.eignex.klause.factor/Op
     }
 }
 
-final class com.eignex.klause.factor.global/Sort : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.global/Sort|null[0]
+final class com.eignex.klause.factor.global/Sort : com.eignex.klause.ir/KeyedFactor { // com.eignex.klause.factor.global/Sort|null[0]
     constructor <init>(kotlin/IntArray, kotlin/IntArray) // com.eignex.klause.factor.global/Sort.<init>|<init>(kotlin.IntArray;kotlin.IntArray){}[0]
 
     final val variables // com.eignex.klause.factor.global/Sort.variables|{}variables[0]
@@ -8341,11 +8328,9 @@ final class com.eignex.klause.factor.global/Sort : com.eignex.klause.ir/Factor {
         final fun <get-ys>(): kotlin/IntArray // com.eignex.klause.factor.global/Sort.ys.<get-ys>|<get-ys>(){}[0]
 
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.global/Sort.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
-    final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.global/Sort.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
-    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.global/Sort.structuralKey|structuralKey(){}[0]
 }
 
-final class com.eignex.klause.factor.global/SymmetricAllDifferent : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.global/SymmetricAllDifferent|null[0]
+final class com.eignex.klause.factor.global/SymmetricAllDifferent : com.eignex.klause.ir/KeyedFactor { // com.eignex.klause.factor.global/SymmetricAllDifferent|null[0]
     constructor <init>(kotlin/IntArray, kotlin/Int = ...) // com.eignex.klause.factor.global/SymmetricAllDifferent.<init>|<init>(kotlin.IntArray;kotlin.Int){}[0]
 
     final val indexOffset // com.eignex.klause.factor.global/SymmetricAllDifferent.indexOffset|{}indexOffset[0]
@@ -8356,11 +8341,9 @@ final class com.eignex.klause.factor.global/SymmetricAllDifferent : com.eignex.k
         final fun <get-xs>(): kotlin/IntArray // com.eignex.klause.factor.global/SymmetricAllDifferent.xs.<get-xs>|<get-xs>(){}[0]
 
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.global/SymmetricAllDifferent.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
-    final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.global/SymmetricAllDifferent.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
-    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.global/SymmetricAllDifferent.structuralKey|structuralKey(){}[0]
 }
 
-final class com.eignex.klause.factor.global/ValuePrecede : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.global/ValuePrecede|null[0]
+final class com.eignex.klause.factor.global/ValuePrecede : com.eignex.klause.ir/KeyedFactor { // com.eignex.klause.factor.global/ValuePrecede|null[0]
     constructor <init>(kotlin/Long, kotlin/Long, kotlin/IntArray) // com.eignex.klause.factor.global/ValuePrecede.<init>|<init>(kotlin.Long;kotlin.Long;kotlin.IntArray){}[0]
 
     final val s // com.eignex.klause.factor.global/ValuePrecede.s|{}s[0]
@@ -8373,9 +8356,7 @@ final class com.eignex.klause.factor.global/ValuePrecede : com.eignex.klause.ir/
         final fun <get-xs>(): kotlin/IntArray // com.eignex.klause.factor.global/ValuePrecede.xs.<get-xs>|<get-xs>(){}[0]
 
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.global/ValuePrecede.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
-    final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.global/ValuePrecede.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
     final fun remapValues(kotlin/Function1<kotlin/Long, kotlin/Long>): com.eignex.klause.ir/Factor // com.eignex.klause.factor.global/ValuePrecede.remapValues|remapValues(kotlin.Function1<kotlin.Long,kotlin.Long>){}[0]
-    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.global/ValuePrecede.structuralKey|structuralKey(){}[0]
 }
 
 final class com.eignex.klause.factor.scheduling.internals/CumulativeEff { // com.eignex.klause.factor.scheduling.internals/CumulativeEff|null[0]
@@ -8421,7 +8402,7 @@ final class com.eignex.klause.factor.scheduling.internals/CumulativeThetaTree { 
     }
 }
 
-final class com.eignex.klause.factor.scheduling/Cumulative : com.eignex.klause.factor/OptionalFactor, com.eignex.klause.ir/Factor { // com.eignex.klause.factor.scheduling/Cumulative|null[0]
+final class com.eignex.klause.factor.scheduling/Cumulative : com.eignex.klause.factor/OptionalFactor, com.eignex.klause.ir/KeyedFactor { // com.eignex.klause.factor.scheduling/Cumulative|null[0]
     constructor <init>(kotlin/IntArray, kotlin/LongArray, kotlin/LongArray, kotlin/Long, kotlin/IntArray = ..., kotlin/IntArray = ..., kotlin/IntArray = ..., kotlin/Int = ...) // com.eignex.klause.factor.scheduling/Cumulative.<init>|<init>(kotlin.IntArray;kotlin.LongArray;kotlin.LongArray;kotlin.Long;kotlin.IntArray;kotlin.IntArray;kotlin.IntArray;kotlin.Int){}[0]
 
     final val capacity // com.eignex.klause.factor.scheduling/Cumulative.capacity|{}capacity[0]
@@ -8449,10 +8430,8 @@ final class com.eignex.klause.factor.scheduling/Cumulative : com.eignex.klause.f
 
     final fun durPosOf(kotlin/Int): kotlin/Int // com.eignex.klause.factor.scheduling/Cumulative.durPosOf|durPosOf(kotlin.Int){}[0]
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.scheduling/Cumulative.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
-    final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.scheduling/Cumulative.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
     final fun resPosOf(kotlin/Int): kotlin/Int // com.eignex.klause.factor.scheduling/Cumulative.resPosOf|resPosOf(kotlin.Int){}[0]
     final fun startPosOf(kotlin/Int): kotlin/Int // com.eignex.klause.factor.scheduling/Cumulative.startPosOf|startPosOf(kotlin.Int){}[0]
-    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.scheduling/Cumulative.structuralKey|structuralKey(){}[0]
     final fun structuralReduce(kotlin/Array<com.eignex.klause.ir/IntDomain>): com.eignex.klause.ir/FactorReduction // com.eignex.klause.factor.scheduling/Cumulative.structuralReduce|structuralReduce(kotlin.Array<com.eignex.klause.ir.IntDomain>){}[0]
 
     final object Companion { // com.eignex.klause.factor.scheduling/Cumulative.Companion|null[0]
@@ -8460,7 +8439,7 @@ final class com.eignex.klause.factor.scheduling/Cumulative : com.eignex.klause.f
     }
 }
 
-final class com.eignex.klause.factor.scheduling/Diffn : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.scheduling/Diffn|null[0]
+final class com.eignex.klause.factor.scheduling/Diffn : com.eignex.klause.ir/KeyedFactor { // com.eignex.klause.factor.scheduling/Diffn|null[0]
     constructor <init>(kotlin/IntArray, kotlin/IntArray, kotlin/LongArray, kotlin/LongArray, kotlin/IntArray? = ..., kotlin/IntArray? = ..., kotlin/Boolean = ...) // com.eignex.klause.factor.scheduling/Diffn.<init>|<init>(kotlin.IntArray;kotlin.IntArray;kotlin.LongArray;kotlin.LongArray;kotlin.IntArray?;kotlin.IntArray?;kotlin.Boolean){}[0]
 
     final val heightVars // com.eignex.klause.factor.scheduling/Diffn.heightVars|{}heightVars[0]
@@ -8485,8 +8464,6 @@ final class com.eignex.klause.factor.scheduling/Diffn : com.eignex.klause.ir/Fac
         final fun <get-ys>(): kotlin/IntArray // com.eignex.klause.factor.scheduling/Diffn.ys.<get-ys>|<get-ys>(){}[0]
 
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.scheduling/Diffn.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
-    final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.scheduling/Diffn.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
-    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.scheduling/Diffn.structuralKey|structuralKey(){}[0]
     final fun varToRectOf(kotlin/Int): kotlin/Int // com.eignex.klause.factor.scheduling/Diffn.varToRectOf|varToRectOf(kotlin.Int){}[0]
 }
 
@@ -8595,7 +8572,7 @@ final class com.eignex.klause.factor.table/Mdd : com.eignex.klause.ir/Factor { /
     final fun structuralReduce(kotlin/Array<com.eignex.klause.ir/IntDomain>): com.eignex.klause.ir/FactorReduction // com.eignex.klause.factor.table/Mdd.structuralReduce|structuralReduce(kotlin.Array<com.eignex.klause.ir.IntDomain>){}[0]
 }
 
-final class com.eignex.klause.factor.table/Regular : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.table/Regular|null[0]
+final class com.eignex.klause.factor.table/Regular : com.eignex.klause.ir/KeyedFactor { // com.eignex.klause.factor.table/Regular|null[0]
     constructor <init>(kotlin/IntArray, kotlin/Int, kotlin/Int, kotlin/LongArray, kotlin/Int, kotlin/IntArray) // com.eignex.klause.factor.table/Regular.<init>|<init>(kotlin.IntArray;kotlin.Int;kotlin.Int;kotlin.LongArray;kotlin.Int;kotlin.IntArray){}[0]
 
     final val accepting // com.eignex.klause.factor.table/Regular.accepting|{}accepting[0]
@@ -8614,12 +8591,10 @@ final class com.eignex.klause.factor.table/Regular : com.eignex.klause.ir/Factor
         final fun <get-variables>(): com.eignex.klause.ir/VarList // com.eignex.klause.factor.table/Regular.variables.<get-variables>|<get-variables>(){}[0]
 
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.table/Regular.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
-    final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.table/Regular.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
     final fun remapValues(kotlin/Function1<kotlin/Long, kotlin/Long>): com.eignex.klause.ir/Factor? // com.eignex.klause.factor.table/Regular.remapValues|remapValues(kotlin.Function1<kotlin.Long,kotlin.Long>){}[0]
-    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.table/Regular.structuralKey|structuralKey(){}[0]
 }
 
-final class com.eignex.klause.factor.table/SparseRegular : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.table/SparseRegular|null[0]
+final class com.eignex.klause.factor.table/SparseRegular : com.eignex.klause.ir/KeyedFactor { // com.eignex.klause.factor.table/SparseRegular|null[0]
     constructor <init>(kotlin/IntArray, kotlin/Int, kotlin/IntArray, kotlin/LongArray, kotlin/IntArray, kotlin/Int, kotlin/IntArray) // com.eignex.klause.factor.table/SparseRegular.<init>|<init>(kotlin.IntArray;kotlin.Int;kotlin.IntArray;kotlin.LongArray;kotlin.IntArray;kotlin.Int;kotlin.IntArray){}[0]
 
     final val accepting // com.eignex.klause.factor.table/SparseRegular.accepting|{}accepting[0]
@@ -8640,9 +8615,7 @@ final class com.eignex.klause.factor.table/SparseRegular : com.eignex.klause.ir/
         final fun <get-variables>(): com.eignex.klause.ir/VarList // com.eignex.klause.factor.table/SparseRegular.variables.<get-variables>|<get-variables>(){}[0]
 
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.table/SparseRegular.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
-    final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.table/SparseRegular.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
     final fun remapValues(kotlin/Function1<kotlin/Long, kotlin/Long>): com.eignex.klause.ir/Factor? // com.eignex.klause.factor.table/SparseRegular.remapValues|remapValues(kotlin.Function1<kotlin.Long,kotlin.Long>){}[0]
-    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.table/SparseRegular.structuralKey|structuralKey(){}[0]
 }
 
 final class com.eignex.klause.factor.table/Table : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.table/Table|null[0]
