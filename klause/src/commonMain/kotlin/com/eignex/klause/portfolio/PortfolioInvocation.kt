@@ -2,6 +2,7 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.engine.PortfolioEvent
+import com.eignex.klause.engine.ResumableHandle
 import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
@@ -251,19 +252,15 @@ internal class PortfolioInvocation(
         }
     }
 
-    internal fun openResumableBlockSearch(cancellation: ExecutionControl): ResumableBlockSearch {
-        val label = if (workers.size == 1) workers[0].label else "portfolio"
-        val handle = openMinimize(cancellation)
-        return ResumableBlockSearch(
-            handle = handle,
-            workerLabel = label,
-            completeSearchAdmitted = completeSearchAdmitted,
-            statsProvider = { handle.stats },
-            nativeBoundProvider = { finiteObjectiveBound(nativeObjectiveBound, mapping = null) },
-            closeOwner = ::close,
-            boundsDecisionsDirectly = true,
-        )
-    }
+    // Hands this invocation to the block that [handle], opened from it, searches.
+    internal fun <H : ResumableHandle> owning(handle: H): ResumableBlock<H> = ResumableBlock(
+        handle = handle,
+        workerLabel = if (workers.size == 1) workers[0].label else "portfolio",
+        completeSearchAdmitted = completeSearchAdmitted,
+        nativeBoundProvider = { finiteObjectiveBound(nativeObjectiveBound, mapping = null) },
+        closeOwner = ::close,
+        boundsDecisionsDirectly = true,
+    )
 
     override fun close() {
         if (closed) return
