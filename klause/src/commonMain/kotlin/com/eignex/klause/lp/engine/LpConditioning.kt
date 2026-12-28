@@ -26,43 +26,52 @@ internal class LpConditioning(
     }
 }
 
+// One pass over a matrix column by column, with `endColumn` after each column's entries.
+internal class LpConditioningScan(rows: Int) {
+    private var minValue = Double.MAX_VALUE
+    private var maxValue = 0.0
+    private var entries = 0
+    private val rowMin = DoubleArray(rows) { Double.MAX_VALUE }
+    private val rowMax = DoubleArray(rows)
+    private var colMin = Double.MAX_VALUE
+    private var colMax = 0.0
+    private var columnRatio = 1.0
+
+    fun add(row: Int, value: Double) {
+        val magnitude = abs(value)
+        // A structural zero is not an entry: it carries no magnitude to equilibrate and would
+        // otherwise drive every ratio to infinity.
+        if (magnitude > 0.0) {
+            entries++
+            minValue = min(minValue, magnitude)
+            maxValue = max(maxValue, magnitude)
+            colMin = min(colMin, magnitude)
+            colMax = max(colMax, magnitude)
+            rowMin[row] = min(rowMin[row], magnitude)
+            rowMax[row] = max(rowMax[row], magnitude)
+        }
+    }
+
+    fun endColumn() {
+        if (colMax > 0.0) columnRatio = max(columnRatio, colMax / colMin)
+        colMin = Double.MAX_VALUE
+        colMax = 0.0
+    }
+
+    fun result(): LpConditioning {
+        if (entries == 0) return LpConditioning.EMPTY
+        var rowRatio = 1.0
+        for (i in rowMax.indices) if (rowMax[i] > 0.0) rowRatio = max(rowRatio, rowMax[i] / rowMin[i])
+        return LpConditioning(minValue, maxValue, rowRatio, columnRatio, entries)
+    }
+}
+
 // O(nnz), so callers run it once per model.
 internal fun lpConditioning(model: LpModel): LpConditioning {
-    val n = model.n
-    val m = model.m
-    if (n == 0 || m == 0) return LpConditioning.EMPTY
-
-    var minValue = Double.MAX_VALUE
-    var maxValue = 0.0
-    var entries = 0
-    // Per-row extremes, accumulated column-wise since that is the order the CSC reads in.
-    val rowMin = DoubleArray(m) { Double.MAX_VALUE }
-    val rowMax = DoubleArray(m)
-
-    var columnRatio = 1.0
-    for (j in 0 until n) {
-        var colMin = Double.MAX_VALUE
-        var colMax = 0.0
-        model.forEachInColumnD(j) { row, value ->
-            val magnitude = abs(value)
-            // A structural zero is not an entry: it carries no magnitude to equilibrate and would
-            // otherwise drive every ratio to infinity.
-            if (magnitude > 0.0) {
-                entries++
-                minValue = min(minValue, magnitude)
-                maxValue = max(maxValue, magnitude)
-                colMin = min(colMin, magnitude)
-                colMax = max(colMax, magnitude)
-                rowMin[row] = min(rowMin[row], magnitude)
-                rowMax[row] = max(rowMax[row], magnitude)
-            }
-        }
-        if (colMax > 0.0) columnRatio = max(columnRatio, colMax / colMin)
+    val scan = LpConditioningScan(model.m)
+    for (j in 0 until model.n) {
+        model.forEachInColumnD(j) { row, value -> scan.add(row, value) }
+        scan.endColumn()
     }
-    if (entries == 0) return LpConditioning.EMPTY
-
-    var rowRatio = 1.0
-    for (i in 0 until m) if (rowMax[i] > 0.0) rowRatio = max(rowRatio, rowMax[i] / rowMin[i])
-
-    return LpConditioning(minValue, maxValue, rowRatio, columnRatio, entries)
+    return scan.result()
 }
