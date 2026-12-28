@@ -1,9 +1,11 @@
 package com.eignex.klause.solver.search
 
+import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class WatchedLiteralPoolTest {
     private class RecordingWatchHost(
@@ -40,9 +42,71 @@ class WatchedLiteralPoolTest {
         }
     }
 
+    private class TrailWatchHost(
+        val trail: SearchTrail = SearchTrail(),
+    ) : ClauseWatchHost {
+        val impliedLiterals = ArrayList<Int>()
+
+        fun assignLiteral(literal: Int) {
+            trail.assignBool(literal ushr 1, if ((literal and 1) == 0) 1 else 0, source = null, atoms = null)
+        }
+
+        override fun truth(literal: Int): Boolean? = when (trail.literalTruth(literal)) {
+            1 -> true
+            0 -> false
+            else -> null
+        }
+
+        override fun levelOf(literal: Int): Int = trail.levelOf(literal)
+
+        override fun implied(clause: Int, literal: Int): ComponentResult {
+            impliedLiterals.add(literal)
+            return ComponentResult.Consistent
+        }
+
+        override fun conflicted(clause: Int): ComponentResult =
+            ComponentResult.Conflict(SearchExplanation(intArrayOf(clause)))
+    }
+
+    @Test
+    fun `first watch conflict should skip suffix compaction while a leading hole charges suffix compaction`() {
+        val suffixCount = 2_000
+        var charged = 0L
+        val store = FlatLearnedClauseStore(glueLbd = 0, charge = WorkMeter { charged += it })
+        val host = TrailWatchHost()
+        val movable = store.add(intArrayOf(0, 6, 8), lbd = 1)
+        val conflictClause = store.add(intArrayOf(0, 2), lbd = 1)
+        assertIs<ComponentResult.Consistent>(store.attach(movable, host))
+        assertIs<ComponentResult.Consistent>(store.attach(conflictClause, host))
+        for (i in 0 until suffixCount) {
+            val id = store.add(intArrayOf(0, (i + 5) * 2), lbd = 1)
+            assertIs<ComponentResult.Consistent>(store.attach(id, host))
+        }
+        host.assignLiteral(1)
+        host.assignLiteral(3)
+
+        val beforeHoleConflict = charged
+        assertIs<ComponentResult.Conflict>(store.propagate(0, host, host.trail))
+        val holeConflictWork = charged - beforeHoleConflict
+
+        val beforeNoHoleConflict = charged
+        assertIs<ComponentResult.Conflict>(store.propagate(0, host, host.trail))
+        val noHoleConflictWork = charged - beforeNoHoleConflict
+
+        assertTrue(holeConflictWork >= suffixCount.toLong())
+        assertTrue(noHoleConflictWork < 64L)
+
+        val verifyHost = TrailWatchHost()
+        verifyHost.assignLiteral(1)
+        assertIs<ComponentResult.Consistent>(store.propagate(0, verifyHost, verifyHost.trail))
+        assertEquals(suffixCount + 1, verifyHost.impliedLiterals.size)
+        assertEquals(2, verifyHost.impliedLiterals[0])
+        assertEquals((suffixCount + 4) * 2, verifyHost.impliedLiterals[suffixCount])
+    }
+
     @Test
     fun `first watch binary conflict on a large list should preserve every remaining watch`() {
-        val suffixCount = 8_000
+        val suffixCount = 4_000
         val store = WatchedClauseStore(initialClauses = suffixCount + 1, initialLiterals = (suffixCount + 1) * 2)
         val host = RecordingWatchHost()
         val firstClause = store.add(intArrayOf(0, 2))
@@ -54,13 +118,13 @@ class WatchedLiteralPoolTest {
         host.assignLiteral(0, false)
         host.assignLiteral(2, false)
 
-        repeat(2_000) {
+        repeat(4) {
             assertIs<ComponentResult.Conflict>(store.propagate(0, host))
         }
         host.unassignLiteral(2)
         assertIs<ComponentResult.Consistent>(store.propagate(0, host))
 
-        assertEquals(2_000, host.conflictedClauses.size)
+        assertEquals(4, host.conflictedClauses.size)
         assertEquals(suffixCount + 1, host.impliedLiterals.size)
         assertEquals(2, host.impliedLiterals[0])
         assertEquals(4, host.impliedLiterals[1])

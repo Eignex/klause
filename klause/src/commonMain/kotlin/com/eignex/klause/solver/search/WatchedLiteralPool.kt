@@ -153,7 +153,11 @@ internal abstract class WatchedLiteralPool(
             if (outcome !is ComponentResult.Consistent) break
         }
         if (target != source) {
-            while (source < watching.size) watching[target++] = watching[source++]
+            val remaining = watching.size - source
+            if (remaining > 0) {
+                charge(remaining.toLong())
+                while (source < watching.size) watching[target++] = watching[source++]
+            }
             watching.truncateTo(target)
         }
         return outcome
