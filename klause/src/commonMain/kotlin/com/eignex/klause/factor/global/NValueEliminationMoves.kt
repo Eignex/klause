@@ -53,10 +53,10 @@ internal class NValueEliminationMoves(
             val from = representatives[state.rng.nextInt(representatives.size)]
             val old = state.assignment.intValue(from)
             val parts = if (attempt % 2 == 0 && representatives.size > 2) {
-                splitClassTargets(state, old, representatives, sink)
+                retargetClass(state, old, sink) { splitTarget(state, old, it, representatives, sink) }
             } else {
                 val target = sampleTarget(state, from, representatives) ?: return@repeat
-                classTargets(state, old, target, sink)
+                retargetClass(state, old, sink) { variable -> target.takeIf { it in state.rootDomains[variable] } }
             } ?: return@repeat
             if (!attempted.add(parts.toList())) return@repeat
             if (parts.any { it.varId == n && it.newValue != targetN }) return@repeat
@@ -133,32 +133,12 @@ internal class NValueEliminationMoves(
         }
     }
 
-    private fun classTargets(
+    // Moves every coordinate of the class at [old] to the value [targetOf] picks, or null when one cannot move.
+    private inline fun retargetClass(
         state: LocalSearchState,
         old: Long,
-        target: Long,
         sink: MoveSink,
-    ): ArrayList<Move.IntSet>? {
-        val seen = IntHashSet()
-        val parts = ArrayList<Move.IntSet>()
-        for (i in xs.indices) {
-            val variable = xs[i]
-            if (!present(state, i) || state.assignment.intValue(variable) != old || !seen.add(variable)) continue
-            if (parts.size >= NVALUE_ELIMINATION_MAX_COORDINATES || !sink.allowsInt(variable) ||
-                target !in state.rootDomains[variable]
-            ) {
-                return null
-            }
-            parts += Move.IntSet(variable, target)
-        }
-        return parts.takeIf { it.isNotEmpty() }
-    }
-
-    private fun splitClassTargets(
-        state: LocalSearchState,
-        old: Long,
-        representatives: List<Int>,
-        sink: MoveSink,
+        targetOf: (Int) -> Long?,
     ): ArrayList<Move.IntSet>? {
         val seen = IntHashSet()
         val parts = ArrayList<Move.IntSet>()
@@ -166,37 +146,47 @@ internal class NValueEliminationMoves(
             val variable = xs[i]
             if (!present(state, i) || state.assignment.intValue(variable) != old || !seen.add(variable)) continue
             if (parts.size >= NVALUE_ELIMINATION_MAX_COORDINATES || !sink.allowsInt(variable)) return null
-            val occurrences = state.projection.intOccurrences[variable]
-            if (occurrences.size > NVALUE_MAX_INDEX_OCCURRENCES) return null
-            val elements = ArrayList<Element>()
-            for (fid in occurrences) {
-                val element = (state.problem.factors[fid] as? Element)?.takeIf { !it.isReal } ?: continue
-                if (element.idx == variable && element.arrIsVars &&
-                    state.invariants?.elementResultDefinition(element.result)?.factor === element
-                ) {
-                    elements += element
-                }
-            }
-            val candidates = if (representatives.size <= NVALUE_ELIMINATION_MAX_SPLIT_TARGETS) {
-                representatives
-            } else {
-                List(NVALUE_ELIMINATION_MAX_SPLIT_TARGETS) { representatives[state.rng.nextInt(representatives.size)] }
-            }
-            var target: Long? = null
-            var eligible = 0
-            for (representative in candidates) {
-                val value = state.assignment.intValue(representative)
-                if (value == old || value !in state.rootDomains[variable] ||
-                    elements.any { !admitsSelectedValue(state, it, value, sink) }
-                ) {
-                    continue
-                }
-                eligible++
-                if (state.rng.nextInt(eligible) == 0) target = value
-            }
-            parts += Move.IntSet(variable, target ?: return null)
+            parts += Move.IntSet(variable, targetOf(variable) ?: return null)
         }
         return parts.takeIf { it.isNotEmpty() }
+    }
+
+    private fun splitTarget(
+        state: LocalSearchState,
+        old: Long,
+        variable: Int,
+        representatives: List<Int>,
+        sink: MoveSink,
+    ): Long? {
+        val occurrences = state.projection.intOccurrences[variable]
+        if (occurrences.size > NVALUE_MAX_INDEX_OCCURRENCES) return null
+        val elements = ArrayList<Element>()
+        for (fid in occurrences) {
+            val element = (state.problem.factors[fid] as? Element)?.takeIf { !it.isReal } ?: continue
+            if (element.idx == variable && element.arrIsVars &&
+                state.invariants?.elementResultDefinition(element.result)?.factor === element
+            ) {
+                elements += element
+            }
+        }
+        val candidates = if (representatives.size <= NVALUE_ELIMINATION_MAX_SPLIT_TARGETS) {
+            representatives
+        } else {
+            List(NVALUE_ELIMINATION_MAX_SPLIT_TARGETS) { representatives[state.rng.nextInt(representatives.size)] }
+        }
+        var target: Long? = null
+        var eligible = 0
+        for (representative in candidates) {
+            val value = state.assignment.intValue(representative)
+            if (value == old || value !in state.rootDomains[variable] ||
+                elements.any { !admitsSelectedValue(state, it, value, sink) }
+            ) {
+                continue
+            }
+            eligible++
+            if (state.rng.nextInt(eligible) == 0) target = value
+        }
+        return target
     }
 
     private fun admitsSelectedValue(state: LocalSearchState, element: Element, index: Long, sink: MoveSink): Boolean {
