@@ -204,7 +204,7 @@ private fun combine(
     return SparseIntRow(index.copyOf(n), Array(n) { value[it]!! })
 }
 
-private fun bigWords(value: BigInt): Long {
+internal fun bigWords(value: BigInt): Long {
     val bits = value.magnitudeBitLength()
     return if (bits <= Long.SIZE_BITS) 1L else ((bits - 1) / Long.SIZE_BITS + 1).toLong()
 }
