@@ -180,6 +180,75 @@ class IndexedPlanningCommittedIndexTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `miplib2017-csp declares the original model without corpus bytes`(declared: Boolean) = withCache { cache ->
+        val request = BenchRequest(parameters = mapOf("suite" to "miplib2017-csp", "name" to "square47"))
+        val entry = assertNotNull(CommittedCorpusIndexes.load("miplib2017")?.entry("square47.mps"))
+
+        val case = withProperties(cache, declared) {
+            KlauseLabSuite.plan(request) { ref, inputOnly ->
+                // Stop before the download fallback if the model cannot be declared.
+                assertNotNull(LabInputs.indexed(ref, inputOnly))
+            }.single()
+        }
+
+        assertEquals(
+            BenchInput("miplib2017/${entry.path}", BenchInputRoot.CORPUS, "model", entry.sha256),
+            case.inputs.single(),
+        )
+        assertEquals("feasibility", case.attributes["mpsTransform"])
+        assertEquals("CSP", case.attributes["category"])
+        assertFalse(File(cache, "miplib2017").exists())
+    }
+
+    @Test
+    fun `materialized feasibility plans keep the original model hash`() = withCache { cache ->
+        val source = "ROWS\n N cost\n L cap\nCOLUMNS\n x cost 5 cap 1\nENDATA\n"
+        val file = File(cache, "${collection.id}/sample.mps").apply { parentFile.mkdirs() }
+        file.writeText(source)
+        val model = ProblemSource.MpsFeasibility(ProblemSource.External(collection, file.name))
+        val ref = ProblemRef("sample", Format.MPS, model, Category.CSP, Expected.Unknown)
+
+        val input = withProperties(cache, declared = false) { LabInputs.resolve(ref).single() }
+
+        assertEquals(BenchInput("${collection.id}/sample.mps", BenchInputRoot.CORPUS, "model", sha256(source)), input)
+    }
+
+    @Test
+    fun `worker removes the objective only in its private feasibility model`() = withCache { cache ->
+        val source = """
+            ROWS
+             N cost
+             L cap
+            COLUMNS
+             x cost 5 cap 2
+            RHS
+             rhs cap 4
+            BOUNDS
+             UI bound x 3
+            ENDATA
+        """.trimIndent()
+        val file = File(cache, "sample.mps").apply { writeText(source) }
+        val case = BenchCase(
+            "miplib2017-csp/sample",
+            inputs = listOf(BenchInput(file.name, BenchInputRoot.CORPUS, "model", sha256(source))),
+            attributes = mapOf("mpsTransform" to "feasibility"),
+        )
+        val context = BenchContext(cache.toPath(), corpusDirectory = cache.toPath())
+        val directory = File(cache, "transformed")
+
+        val resolved = KlauseLabSuite.resolveModelSource(case, context, emptyList()) { directory }
+
+        assertEquals(directory.canonicalFile, resolved.file.parentFile.canonicalFile)
+        val model = Mps.parse(resolved.file.readText())
+        assertTrue(model.objective.indices.isEmpty())
+        assertEquals(Mps.parse(source).variables, model.variables)
+        assertEquals(4.0, model.constraints.single().upper)
+        assertEquals(listOf(2.0), model.constraints.single().coeffs.toList())
+        LabInputs.verify(case, context, cacheDirectory = null)
+    }
+
     @Test
     fun `miplib2017-lp plans offline with declared inputs and defers relaxation to execution`() = withCache { cache ->
         withSystemProperties(
