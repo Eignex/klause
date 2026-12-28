@@ -6,6 +6,8 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.IndexedMaxHeap
+import com.eignex.util.collections.IntArrayList
 
 internal class ExtremumDefinition(val variable: Int, val factor: Factor, val outputIndex: Int)
 
@@ -32,35 +34,40 @@ internal fun extremumDefinitions(
             needed[v] = true
         }
     }
+    if (definitions.isEmpty()) {
+        // Clause-only inference accounts for three factor scans even with no integer hints.
+        if (cancellation.accounting == null && !cancellation.workScheduled) return emptyList()
+        repeat(2) {
+            for (i in factors.indices) if (cancellation.definitionStopped()) return emptyList()
+        }
+        return emptyList()
+    }
     val definitionKeys = arrayOfNulls<StructuralKey>(numIntVars)
     val used = BooleanArray(factors.size)
-    var changed = true
-    while (changed) {
-        changed = false
-        for (i in factors.indices) {
+    val rows = AffineRows(factors, hinted, known, needed, cancellation)
+    if (!rows.index()) return emptyList()
+    while (true) {
+        val i = rows.next()
+        if (i < 0) break
+        if (cancellation.definitionStopped()) return emptyList()
+        val f = factors[i] as Linear
+        val row = checkNotNull(f.integerConstants)
+        val j = f.vars.indices.firstOrNull {
             if (cancellation.definitionStopped()) return emptyList()
-            if (used[i]) continue
-            val f = factors[i] as? Linear ?: continue
-            if (!f.isPlainIntegerRow || f.op != LinearOp.EQ) continue
-            val row = f.integerConstants ?: continue
-            val candidates = f.vars.indices.filter {
-                if (cancellation.definitionStopped()) return emptyList()
-                hinted[f.vars[it]] && !known[f.vars[it]] && (row.coeff(it) == 1L || row.coeff(it) == -1L)
-            }
-            val j = candidates.singleOrNull() ?: continue
-            if (!needed[f.vars[j]] && f.vars.none {
-                    if (cancellation.definitionStopped()) return emptyList()
-                    known[it]
-                }) continue
-            definitions.add(ExtremumDefinition(f.vars[j], f, j))
-            used[i] = true
-            known[f.vars[j]] = true
-            definitionKeys[f.vars[j]] = f.structuralKey()
-            for (k in f.vars.indices) {
-                if (cancellation.definitionStopped()) return emptyList()
-                if (k != j) needed[f.vars[k]] = true
-            }
-            changed = true
+            hinted[f.vars[it]] && !known[f.vars[it]] && (row.coeff(it) == 1L || row.coeff(it) == -1L)
+        } ?: continue
+        val output = f.vars[j]
+        definitions.add(ExtremumDefinition(output, f, j))
+        used[i] = true
+        known[output] = true
+        definitionKeys[output] = f.structuralKey()
+        if (!rows.notifyKnown(output)) return emptyList()
+        for (k in f.vars.indices) {
+            if (cancellation.definitionStopped()) return emptyList()
+            val v = f.vars[k]
+            if (k == j || needed[v]) continue
+            needed[v] = true
+            if (!rows.notifyNeeded(v)) return emptyList()
         }
     }
     // Competing affine definers cannot assign a unique owner to an output.
@@ -86,4 +93,93 @@ internal fun extremumDefinitions(
         definitions.add(ExtremumDefinition(f.vars[j], f, j))
     }
     return if (cancellation()) emptyList() else definitions
+}
+
+// A row becomes eligible at most once. It needs one unknown hinted unit term and a connection
+// to the cone, either a known term or a request for that sole output.
+private class AffineRows(
+    private val factors: Array<Factor>,
+    private val hinted: BooleanArray,
+    private val known: BooleanArray,
+    private val needed: BooleanArray,
+    private val cancellation: ExecutionControl,
+) {
+    private val readers = arrayOfNulls<IntArrayList>(known.size)
+    private val remaining = IntArray(factors.size)
+    private val scheduled = BooleanArray(factors.size)
+    private var ready: IndexedMaxHeap? = null
+    private var deferred: IndexedMaxHeap? = null
+    private var cursor = -1
+
+    fun index(): Boolean {
+        for (i in factors.indices) {
+            if (cancellation.definitionStopped()) return false
+            val f = factors[i] as? Linear ?: continue
+            if (!f.isPlainIntegerRow || f.op != LinearOp.EQ) continue
+            val row = f.integerConstants ?: continue
+            var connected = false
+            for (j in f.vars.indices) {
+                if (cancellation.definitionStopped()) return false
+                val v = f.vars[j]
+                if (known[v]) {
+                    connected = true
+                } else if (hinted[v]) {
+                    val unit = row.coeff(j) == 1L || row.coeff(j) == -1L
+                    if (unit) {
+                        remaining[i]++
+                        if (needed[v]) connected = true
+                    }
+                    // A non-unit term can connect a row but cannot own its output.
+                    val list = readers[v] ?: IntArrayList().also { readers[v] = it }
+                    list.add(if (unit) i else i.inv())
+                }
+            }
+            if (connected) schedule(i)
+        }
+        return true
+    }
+
+    fun notifyKnown(v: Int): Boolean {
+        val list = readers[v] ?: return true
+        for (p in 0 until list.size) {
+            if (cancellation.definitionStopped()) return false
+            val entry = list[p]
+            if (entry >= 0) remaining[entry]--
+            schedule(if (entry >= 0) entry else entry.inv())
+        }
+        return true
+    }
+
+    fun notifyNeeded(v: Int): Boolean {
+        if (known[v]) return true
+        val list = readers[v] ?: return true
+        for (p in 0 until list.size) {
+            if (cancellation.definitionStopped()) return false
+            if (list[p] >= 0) schedule(list[p])
+        }
+        return true
+    }
+
+    // Preserve factor order within each pass. Earlier rows must wait for the next pass because
+    // competing equations can claim the same variable in different directions.
+    private fun schedule(i: Int) {
+        if (remaining[i] != 1 || scheduled[i]) return
+        scheduled[i] = true
+        val queue = if (i > cursor) {
+            ready ?: IndexedMaxHeap(factors.size).also { ready = it }
+        } else {
+            deferred ?: IndexedMaxHeap(factors.size).also { deferred = it }
+        }
+        queue.insert(i, -i.toDouble())
+    }
+
+    fun next(): Int {
+        if (ready == null || ready?.size == 0) {
+            val empty = ready
+            ready = deferred
+            deferred = empty
+        }
+        cursor = ready?.extractMax() ?: -1
+        return cursor
+    }
 }
