@@ -8,6 +8,7 @@ import com.eignex.klause.portfolio.labelPrefix
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.execution.openResult
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
@@ -196,11 +197,7 @@ internal class NonlinearIntegerInvocation(
             val solved = openBnbSearch().use { bnb ->
                 requireNotNull(bnb.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L))
             }
-            result = when (solved) {
-                is SolveResult.Sat -> OpenTheoryResult.Sat(capture(solved.assignment), solved.stats)
-                is SolveResult.Unsat -> OpenTheoryResult.Unsat(solved.stats)
-                is SolveResult.Unknown -> OpenTheoryResult.Unknown(solved.reason, solved.stats)
-            }
+            result = solved.openResult(::capture)
         }
         fun walk(adaptive: Boolean, cap: Long) {
             if (result != null || stop()) return

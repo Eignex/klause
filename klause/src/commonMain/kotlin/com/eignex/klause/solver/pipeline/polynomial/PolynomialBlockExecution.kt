@@ -8,10 +8,10 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.execution.openResult
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryRequest
@@ -495,7 +495,7 @@ private fun solvePolynomialFiniteBlock(
     tuning: EngineTuning,
 ): OpenTheoryResult {
     val stop = share.timeout.withAccounting(share.cancellation) or share.cancellation or backtrack.cancellation
-    val result = try {
+    return try {
         if (stop()) {
             return OpenTheoryResult.Unknown(
                 blockIncompleteReason(share, stop, TerminationReason.Cancelled, backtrack.cancellation),
@@ -516,17 +516,12 @@ private fun solvePolynomialFiniteBlock(
                 nodeBudget = share.nodeBudget,
                 cancellation = stop,
             ),
-        )
+        ).openResult()
     } catch (_: CancellationException) {
-        return OpenTheoryResult.Unknown(
+        OpenTheoryResult.Unknown(
             blockIncompleteReason(share, stop, TerminationReason.Cancelled, backtrack.cancellation),
             SolveStats.EMPTY,
         )
-    }
-    return when (result) {
-        is SolveResult.Sat -> OpenTheoryResult.Sat(OpenTheoryAssignment.Sampled(result.assignment), result.stats)
-        is SolveResult.Unsat -> OpenTheoryResult.Unsat(result.stats)
-        is SolveResult.Unknown -> OpenTheoryResult.Unknown(result.reason, result.stats)
     }
 }
 

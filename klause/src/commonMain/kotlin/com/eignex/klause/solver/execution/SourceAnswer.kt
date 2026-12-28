@@ -2,6 +2,8 @@ package com.eignex.klause.solver.execution
 
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryResult
 
@@ -107,8 +109,12 @@ internal fun OpenTheoryResult.sourceAnswer(): SourceAnswer = when (this) {
     is OpenTheoryResult.Unknown -> SourceAnswer.Undecided()
 }
 
-internal fun SolveResult.openResult(): OpenTheoryResult = when (this) {
-    is SolveResult.Sat -> OpenTheoryResult.Sat(OpenTheoryAssignment.Sampled(assignment), stats)
+// [reason] restates why an undecided run stopped, and is read only for one.
+internal inline fun SolveResult.openResult(
+    assignment: (Sample) -> OpenTheoryAssignment = { OpenTheoryAssignment.Sampled(it) },
+    reason: (TerminationReason) -> TerminationReason = { it },
+): OpenTheoryResult = when (this) {
+    is SolveResult.Sat -> OpenTheoryResult.Sat(assignment(this.assignment), stats)
     is SolveResult.Unsat -> OpenTheoryResult.Unsat(stats)
-    is SolveResult.Unknown -> OpenTheoryResult.Unknown(reason, stats)
+    is SolveResult.Unknown -> OpenTheoryResult.Unknown(reason(this.reason), stats)
 }
