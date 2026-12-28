@@ -20,14 +20,6 @@ internal class ReifiedInvariant(
         for (v in bodyBools) set.add(v)
     }
 
-    internal fun bodyHoldsNow(state: LocalSearchState, factorId: Int): Boolean =
-        !bodyInvariant.isViolated(state, factorId)
-
-    internal fun bodyResidualNow(state: LocalSearchState, factorId: Int, softCap: Int): Int {
-        val deg = bodyInvariant.violationDegree(state, factorId)
-        return minOf(deg, softCap)
-    }
-
     override fun initialize(state: LocalSearchState, factorId: Int) {
         bodyInvariant.initialize(state, factorId)
     }
