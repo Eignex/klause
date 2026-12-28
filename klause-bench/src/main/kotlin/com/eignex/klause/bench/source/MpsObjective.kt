@@ -5,7 +5,6 @@ import java.io.File
 import java.io.InterruptedIOException
 
 internal object MpsObjective {
-    private val whitespace = Regex("\\s+")
     private val metadataSections = setOf("ROWS", "LAZYCONS", "OBJSENSE")
 
     fun read(file: File): ObjectiveSense? {
@@ -19,7 +18,7 @@ internal object MpsObjective {
                 if (line.isBlank() || line.startsWith('*')) continue
                 val header = !line[0].isWhitespace()
                 if (!header && section !in metadataSections) continue
-                val fields = line.trim().split(whitespace).takeWhile { !it.startsWith('$') }
+                val fields = mpsFields(line)
                 if (fields.isEmpty()) continue
                 if (header) {
                     section = fields[0].uppercase()
