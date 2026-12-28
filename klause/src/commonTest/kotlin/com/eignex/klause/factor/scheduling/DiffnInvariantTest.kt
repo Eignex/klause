@@ -9,9 +9,12 @@ import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Move
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DiffnInvariantTest {
@@ -37,6 +40,32 @@ class DiffnInvariantTest {
             assertEquals(after, applied, "step $step: set v=$v to $nv")
             assertEquals(after - before, predicted, "step $step: set v=$v to $nv")
         }
+    }
+
+    @Test
+    fun `a sparse repair should stop on disjoint pairs and find the overlap on retry`() {
+        val n = 640
+        val factor = Diffn(IntArray(n) { it }, IntArray(n) { n }, LongArray(n) { 1L }, LongArray(n) { 1L })
+        val domains = Array(n + 1) { if (it == n) IntDomain(0, 0) else IntDomain(0, 2L * n) }
+        val problem = Problem(0, n + 1, domains, listOf(factor))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        // Opposite indices keep the overlapping pair apart under any cyclic starting offset.
+        state.assignAndRecompute(*LongArray(n + 1) { if (it == n / 2 || it == n) 0L else 2L * it })
+        val sink = MoveSink()
+        var visits = 0L
+        state.inspectionWork = WorkMeter { visits += it }
+
+        val chosen = state.scoringPick(ExecutionControl { visits >= n / 4 }) {
+            state.factors[0].proposeRepairMoves(state, 0, sink)
+            sink.list.firstOrNull()
+        }
+
+        assertNull(chosen)
+        assertTrue(sink.list.isEmpty())
+        assertEquals(1L, state.cost)
+        state.factors[0].proposeRepairMoves(state, 0, sink)
+        state.apply(sink.list.first())
+        assertEquals(0L, state.cost)
     }
 
     @Test
