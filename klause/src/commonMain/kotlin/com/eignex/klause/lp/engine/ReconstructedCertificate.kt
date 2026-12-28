@@ -18,7 +18,7 @@ private class ReconstructedPoint(
 
 private class ReconstructedDual(
     val value: BigFraction,
-    val reduced: List<BigFraction>,
+    val selectedCosts: List<BigFraction>,
     val selected: List<ExactSimplexBound>,
     val strict: Boolean,
 )
@@ -154,9 +154,9 @@ private class ReconstructionVerifier(
         return reduced
     }
 
-    fun dual(multipliers: List<BigFraction>, ray: Boolean): ReconstructedDual? {
+    fun dual(y: List<BigFraction>, ray: Boolean): ReconstructedDual? {
         meter.storage((a.m.toLong() + a.size) * 48L)
-        val y = multipliers.map { from(it) }
+        for (i in y.indices) from(y[i])
         var value = if (ray) from(BigFraction.ZERO) else from(a.constant)
         if (!a.hasOpenStructuralBounds) {
             for (i in y.indices) {
@@ -164,7 +164,8 @@ private class ReconstructionVerifier(
                 else value = plus(value, times(y[i], from(a.rhs[i])))
             }
         }
-        val reduced = ArrayList<BigFraction>(a.size)
+        // Only a nonzero reduced cost cites a bound and participates in the complementarity check.
+        val selectedCosts = ArrayList<BigFraction>()
         val selected = ArrayList<ExactSimplexBound>()
         var strict = false
         for (j in 0 until a.size) {
@@ -181,26 +182,28 @@ private class ReconstructionVerifier(
                     else value = plus(value, times(d, from(side.number.value)))
                 }
                 selected += ExactSimplexBound(j, upper)
+                selectedCosts += d
                 strict = strict || side.strict
             }
-            reduced += meter.fraction(d)
+            meter.fraction(d)
         }
         if (a.hasOpenStructuralBounds) {
             for (i in y.indices) {
                 if (y[i].isZero || a.rhs[i].isZero) meter.step()
                 else value = plus(value, times(y[i], from(a.rhs[i])))
             }
-            for (cited in selected) {
+            for (i in selected.indices) {
                 meter.step()
+                val cited = selected[i]
                 val side = requireNotNull(
                     if (cited.upper) a.bounds[cited.column].upper else a.bounds[cited.column].lower,
                 )
                 if (side.number.value.isZero) meter.step()
-                else value = plus(value, times(reduced[cited.column], from(side.number.value)))
+                else value = plus(value, times(selectedCosts[i], from(side.number.value)))
             }
         }
         if (!ray) value = plus(times(value, reciprocal(from(a.scale))), from(a.external))
-        return ReconstructedDual(meter.fraction(value), reduced, selected.toList(), strict)
+        return ReconstructedDual(meter.fraction(value), selectedCosts, selected, strict)
     }
 }
 
@@ -285,10 +288,11 @@ private class ReconstructionRun(
         val x = point ?: return false
         val y = dual ?: return false
         if (x.witness.objective != y.value) return false
-        for (side in y.selected) {
+        for (i in y.selected.indices) {
+            val side = y.selected[i]
             val endpoint = requireNotNull(if (side.upper) a.bounds[side.column].upper else a.bounds[side.column].lower)
             val movement = meter.fraction(x.coordinates[side.column] - endpoint.number.value)
-            if (!meter.fraction(y.reduced[side.column] * movement).isZero) return false
+            if (!meter.fraction(y.selectedCosts[i] * movement).isZero) return false
         }
         complementary = true
         return true
