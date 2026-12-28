@@ -26,6 +26,12 @@ import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.klause.util.NO_SCALING_MIN_MAGNITUDE
 import com.eignex.klause.util.isExactProduct
 import com.eignex.klause.util.isExactSum
+import com.eignex.klause.util.sumDown
+import com.eignex.klause.util.sumUp
+import com.eignex.klause.util.termDown
+import com.eignex.klause.util.termUp
+import com.eignex.klause.util.unroundedDown
+import com.eignex.klause.util.unroundedUp
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
@@ -300,35 +306,23 @@ internal object RealLinearElimination {
         val loR = columns.realLower(r)
         val hiR = columns.realUpper(r)
         if (!loR.isFinite() && !hiR.isFinite()) return true
-        val gamma = (eq.size + 2).toDouble() * HIGHAM_U
-        if (gamma >= 0.01) return false
-        var minSum = 0.0
-        var maxSum = 0.0
-        var minMag = 0.0
-        var maxMag = 0.0
+        var restLeast = 0.0
+        var restGreatest = 0.0
         for (k in 0 until eq.size) {
             if (k == pivot) continue
             val c = eq.coeffs[k]
             val rising = c > 0.0
-            val loEnd = c * columnEnd(eq.refs[k], lower = rising, columns)
-            val hiEnd = c * columnEnd(eq.refs[k], lower = !rising, columns)
-            minSum += loEnd
-            minMag += abs(loEnd)
-            maxSum += hiEnd
-            maxMag += abs(hiEnd)
+            restLeast = sumDown(restLeast, termDown(c, columnEnd(eq.refs[k], lower = rising, columns)))
+            restGreatest = sumUp(restGreatest, termUp(c, columnEnd(eq.refs[k], lower = !rising, columns)))
         }
 
-        // `rhs - rest` at one end of the rest, moved outward by its rounding error. Not finite when the end is not.
-        fun solvedEnd(sum: Double, magnitude: Double, sign: Double): Double {
-            val rest = sum + sign * (gamma * magnitude + RELAXED_ROUNDING_ERROR_FLOOR)
-            val subErr = 2.0 * HIGHAM_U * (abs(eq.rhs) + magnitude) + RELAXED_ROUNDING_ERROR_FLOOR
-            return (eq.rhs - rest) - sign * subErr
-        }
-        val least = solvedEnd(maxSum, maxMag, 1.0)
-        val greatest = solvedEnd(minSum, minMag, -1.0)
+        // `rhs - rest` over the ends of the rest, each infinite where the rest is.
+        val least = sumDown(eq.rhs.unroundedDown(), -restGreatest)
+        val greatest = sumUp(eq.rhs.unroundedUp(), -restLeast)
         val a = eq.coeffs[pivot]
-        val impliedLo = ((if (a > 0.0) least else greatest) / a).nextDown()
-        val impliedHi = ((if (a > 0.0) greatest else least) / a).nextUp()
+        // The second step covers the rounding of the pivot itself.
+        val impliedLo = ((if (a > 0.0) least else greatest) / a).nextDown().nextDown()
+        val impliedHi = ((if (a > 0.0) greatest else least) / a).nextUp().nextUp()
         val loCovered = !loR.isFinite() || (impliedLo.isFinite() && impliedLo >= loR)
         val hiCovered = !hiR.isFinite() || (impliedHi.isFinite() && impliedHi <= hiR)
         return loCovered && hiCovered
