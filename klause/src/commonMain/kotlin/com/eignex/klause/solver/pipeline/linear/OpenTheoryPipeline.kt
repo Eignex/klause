@@ -20,6 +20,7 @@ import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.incompleteOpenExecution
 import com.eignex.klause.solver.open.linearAuthorityContext
 import com.eignex.klause.solver.open.preparationStopReason
+import com.eignex.klause.solver.open.startRefusal
 import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -158,8 +159,7 @@ internal object OpenTheoryPipeline {
         val stop = params.cancellation.includingStop( params.timeout)
         val prepared = preparedSource ?: model.prepareExecutionPlan(values?.original, values?.maximize ?: false,
             cancellation = stop)
-        if (stop() || prepared.decline == PreparedPlanDecline.RESOURCE) return incompleteOpenExecution(objective,
-            if (stop()) params.preparationStopReason(stop) else TerminationReason.BudgetExhausted)
+        params.startRefusal(prepared, stop)?.let { return incompleteOpenExecution(objective, it) }
         val portfolio = OpenPortfolio(model, request = null, params, lanes = cores,
             searchesContinuousOnly = searchesContinuousOnly, sourceObjective = values, publication = publication,
             preparedSource = prepared, tuning = tuning)
@@ -303,11 +303,9 @@ internal object OpenTheoryPipeline {
         tuning: EngineTuning = EngineTuning.DEFAULT,
     ): OpenTheoryExecution = observed(preparedSource.sourceSemantics, onAccepted) { publication ->
         val stop = params.cancellation.includingStop( params.timeout)
-        if (stop() || preparedSource.decline == PreparedPlanDecline.RESOURCE) {
-            incompleteOpenExecution(
-                objective,
-                if (stop()) params.preparationStopReason(stop) else TerminationReason.BudgetExhausted,
-            )
+        val refusal = params.startRefusal(preparedSource, stop)
+        if (refusal != null) {
+            incompleteOpenExecution(objective, refusal)
         } else {
             val model = requireNotNull(preparedSource.model)
             val values = objective?.let { OpenSourceObjective(it, if (maximize) it.negated() else it, maximize) }
