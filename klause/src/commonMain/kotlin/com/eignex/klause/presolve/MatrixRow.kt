@@ -142,7 +142,26 @@ internal sealed class MatrixRow(
     class InDoubles(row: MatrixRow, val coeffs: DoubleArray, val lower: Double, val upper: Double) {
         val lowerDivisor: Double = row.lowerDivisor.toDouble()
         val upperDivisor: Double = row.upperDivisor.toDouble()
+
+        // Source row equilibration scales a(i)·x by a power of two 2^p(i) with 2^-p(i) up to 2 * max |c_k|. Null when a
+        // divisor or a coefficient has no usable binary64 value.
+        fun sideScales(): SideScales? {
+            if (!lowerDivisor.isFinite() || lowerDivisor <= 0.0) return null
+            if (!upperDivisor.isFinite() || upperDivisor <= 0.0) return null
+            var maxAbsCoeff = 0.0
+            for (c in coeffs) {
+                val magnitude = abs(c)
+                if (!magnitude.isFinite() || magnitude == 0.0) return null
+                if (magnitude > maxAbsCoeff) maxAbsCoeff = magnitude
+            }
+            val equilScale = maxOf(1.0, 2.0 * maxAbsCoeff)
+            val scales = SideScales(maxOf(lowerDivisor, equilScale), maxOf(upperDivisor, equilScale))
+            return scales.takeIf { it.lower.isFinite() && it.upper.isFinite() }
+        }
     }
+
+    // What the absolute feasibility tolerance of each side grows with.
+    class SideScales(val lower: Double, val upper: Double)
 
     // An excluded row has no sides, and `lower` holds the point it forbids.
     fun inDoubles(): InDoubles = when (this) {

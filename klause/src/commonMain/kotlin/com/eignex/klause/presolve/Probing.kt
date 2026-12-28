@@ -661,30 +661,16 @@ private class MatrixIntervalProbe(
         val fCoeffs = source.coeffs
         val loBound = source.lower
         val hiBound = source.upper
-        val lowerDivScale = source.lowerDivisor
-        val upperDivScale = source.upperDivisor
-        if (!lowerDivScale.isFinite() || lowerDivScale <= 0.0 || !upperDivScale.isFinite() || upperDivScale <= 0.0) {
-            return
-        }
-        var maxAbsCoeff = 0.0
-        for (k in fCoeffs.indices) {
-            val ac = abs(fCoeffs[k])
-            if (!ac.isFinite() || ac == 0.0) return
-            if (ac > maxAbsCoeff) maxAbsCoeff = ac
-        }
-        val equilScale = maxOf(1.0, 2.0 * maxAbsCoeff)
-        val effLowerScale = maxOf(lowerDivScale, equilScale)
-        val effUpperScale = maxOf(upperDivScale, equilScale)
-        if (!effLowerScale.isFinite() || !effUpperScale.isFinite()) return
+        val scales = source.sideScales() ?: return
         val guard = if (row.isUnconditional) -1 else numInts + row.activator
         recordFloatRowPairs(fCols, fCoeffs, loBound, hiBound, guard, implied)
-        if (hiBound.isFinite()) addFloatHalf(fCoeffs, fCols, hiBound, 1.0, effUpperScale, guard, 1L, relaxed)
-        if (loBound.isFinite()) addFloatHalf(fCoeffs, fCols, loBound, -1.0, effLowerScale, guard, 1L, relaxed)
+        if (hiBound.isFinite()) addFloatHalf(fCoeffs, fCols, hiBound, 1.0, scales.upper, guard, 1L, relaxed)
+        if (loBound.isFinite()) addFloatHalf(fCoeffs, fCols, loBound, -1.0, scales.lower, guard, 1L, relaxed)
         if (guard >= 0 && !row.lowerStrict && !row.upperStrict) {
             if (hiBound.isFinite() && !loBound.isFinite()) {
-                addFloatHalf(fCoeffs, fCols, hiBound, -1.0, effUpperScale, guard, 0L, relaxed)
+                addFloatHalf(fCoeffs, fCols, hiBound, -1.0, scales.upper, guard, 0L, relaxed)
             } else if (loBound.isFinite() && !hiBound.isFinite()) {
-                addFloatHalf(fCoeffs, fCols, loBound, 1.0, effLowerScale, guard, 0L, relaxed)
+                addFloatHalf(fCoeffs, fCols, loBound, 1.0, scales.lower, guard, 0L, relaxed)
             }
         }
     }
