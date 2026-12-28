@@ -5,6 +5,7 @@ import com.eignex.klause.util.siftHeapDown
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntIntMap
+import com.eignex.util.collections.MutableLongIntMap
 
 // Compact buffer of active unassigned wide-touching clauses (width 2..maxWidth) using local variable ids
 // 0 until activeVarCount; insertion is funded directly from InprocessingBudget so no fixed byte cap drops gates.
@@ -855,11 +856,16 @@ internal class ParityGateFolder(
         var checked = 0
         val maxRemLen = maxWidth - 1
         val posGateLit = Lit.make(localGateCol, true)
+        val prefixes = MutableLongIntMap()
         state.partialCoverIndex.forEachCompatiblePair(
             remTable.masks,
             remTable.entryCount,
             polarity,
             posEmitted,
+            groupOf = { id ->
+                if (!chargeSubsetWork(PARITY_SUBSET_PROBE_WORK_STEPS, ctx.budget)) return false
+                nonGateGroup(id, state.varToGates, prefixes)
+            },
         ) { i, j ->
             if ((++checked and 15) == 0 && !ctx.budget.visit(1)) return false
             val unionLen = tryMergeGateRemainders(
@@ -872,6 +878,27 @@ internal class ParityGateFolder(
             if (ctx.budget.stopped()) return false
         }
         return anyFolded
+    }
+
+    // Only original variables belonging to verified gates can differ. Intern the remaining
+    // sorted literal sequence exactly, including polarity and any already folded gate columns.
+    private fun nonGateGroup(id: Int, varToGates: Array<IntArrayList?>, prefixes: MutableLongIntMap): Int {
+        var prefix = 0
+        val start = remTable.offsets[id]
+        for (i in start until start + remTable.lengths[id]) {
+            val lit = remTable.pool[i]
+            val v = Lit.variable(lit)
+            if (v < activeVars && varToGates[v] != null) continue
+            val key = (prefix.toLong() shl 32) or lit.toLong()
+            val found = prefixes.getOrDefault(key, 0)
+            if (found != 0) {
+                prefix = found
+            } else {
+                prefix = prefixes.size + 1
+                prefixes.put(key, prefix)
+            }
+        }
+        return prefix
     }
 
     @Suppress("LongParameterList")
@@ -1342,34 +1369,36 @@ internal class ParityGateFolder(
 internal fun compactPosMask(rawMask: Int, lowMask: Int, highMask: Int): Int =
     (rawMask and lowMask) or ((rawMask ushr 1) and highMask)
 
-// Buckets un-emitted partial covers by their 3-bit projection onto posBits (proper non-empty subsets 1..6)
-// so union emission visits only compatible higher-id pairs (i < j) in exact ascending (i, j) order.
+// Build each mask bucket backwards so its head at i lists exactly the compatible j > i.
+// Following those saved heads forwards preserves lexicographic emission across interleaved groups.
 internal class PartialCoverIndex {
-    val partialIds = IntArrayList()
+    private val partialIds = IntArrayList()
+    private val first = IntArrayList()
+    private val partner = IntArrayList()
+    private val next = IntArrayList()
 
-    // Index m in 1..6 holds every partial id whose 3-bit mask is a superset of m, in ascending id order.
-    val compatIds = Array(7) { IntArrayList() }
-    val compatCursor = IntArray(7)
-
-    fun populate(
+    private fun collectPartials(
         masks: ByteArray,
         entryCount: Int,
-        polarity: Int,
         posEmitted: BooleanArray,
-    ): Boolean {
-        val lowMask = (1 shl polarity) - 1
-        val highMask = 7 xor lowMask
+        lowMask: Int,
+        highMask: Int,
+    ): Int {
         partialIds.clear()
-        for (m in 1..6) compatIds[m].clear()
+        var covered = 0
+        var hasTwoBits = false
+        var needed = 0
         for (id in 0 until entryCount) {
             if (posEmitted[id]) continue
             val compact = compactPosMask(masks[id].toInt(), lowMask, highMask)
             if (compact == 0 || compact == 7) continue
-            recordPartial(id, compact)
+            partialIds.add(id)
+            covered = covered or compact
+            if (compact.countOneBits() == 2) hasTwoBits = true
+            needed = needed or (1 shl (7 xor compact))
         }
-        if (!hasCompatibleMasks()) return false
-        for (m in 1..6) compatCursor[m] = 0
-        return true
+        // Two proper subsets can cover three bits only if one supplies two of them.
+        return if (covered == 7 && hasTwoBits) needed else 0
     }
 
     inline fun forEachCompatiblePair(
@@ -1377,35 +1406,41 @@ internal class PartialCoverIndex {
         entryCount: Int,
         polarity: Int,
         posEmitted: BooleanArray,
+        groupOf: (Int) -> Int,
         onPair: (Int, Int) -> Unit,
     ) {
-        if (!populate(masks, entryCount, polarity, posEmitted)) return
         val lowMask = (1 shl polarity) - 1
         val highMask = 7 xor lowMask
+        val needed = collectPartials(masks, entryCount, posEmitted, lowMask, highMask)
+        if (needed == 0) return
+
+        val heads = MutableLongIntMap()
+        first.clear()
+        partner.clear()
+        next.clear()
+        for (a in partialIds.size - 1 downTo 0) {
+            val id = partialIds[a]
+            val compact = compactPosMask(masks[id].toInt(), lowMask, highMask)
+            val group = groupOf(id).toLong() shl 3
+            first.add(heads.getOrDefault(group or (7 xor compact).toLong(), -1))
+            var subset = compact
+            while (subset != 0) {
+                if (needed and (1 shl subset) != 0) {
+                    val key = group or subset.toLong()
+                    next.add(heads.getOrDefault(key, -1))
+                    heads.put(key, partner.size)
+                    partner.add(id)
+                }
+                subset = (subset - 1) and compact
+            }
+        }
         for (a in 0 until partialIds.size) {
             val i = partialIds[a]
-            val need = 7 xor compactPosMask(masks[i].toInt(), lowMask, highMask)
-            val partners = compatIds[need]
-            var pos = compatCursor[need]
-            if (pos >= partners.size) continue
-            while (pos < partners.size && partners[pos] <= i) pos++
-            compatCursor[need] = pos
-            for (b in pos until partners.size) {
-                onPair(i, partners[b])
+            var link = first[partialIds.size - 1 - a]
+            while (link >= 0) {
+                onPair(i, partner[link])
+                link = next[link]
             }
         }
     }
-
-    private fun recordPartial(id: Int, compact: Int) {
-        partialIds.add(id)
-        if ((compact and 1) != 0) compatIds[1].add(id)
-        if ((compact and 2) != 0) compatIds[2].add(id)
-        if ((compact and 4) != 0) compatIds[4].add(id)
-        if ((compact and (compact - 1)) != 0) compatIds[compact].add(id)
-    }
-
-    private fun hasCompatibleMasks(): Boolean =
-        (compatIds[3].size > 0 && compatIds[4].size > 0) ||
-            (compatIds[5].size > 0 && compatIds[2].size > 0) ||
-            (compatIds[6].size > 0 && compatIds[1].size > 0)
 }
