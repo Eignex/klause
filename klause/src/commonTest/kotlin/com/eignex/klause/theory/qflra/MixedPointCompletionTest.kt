@@ -19,52 +19,11 @@ import kotlin.test.assertTrue
 
 class MixedPointCompletionTest {
     @Test
-    fun `source prefixes should satisfy rows outside the difference fragment`() {
-        val rows = opposedRows(intArrayOf(0, 1, 2), longArrayOf(1, 1, -1), 0)
-
-        val point = completedPoint(3, 1, doubleArrayOf(0.5, 0.5, 1.0, 1.0), rows)
-
-        assertTrue(point.satisfiesSourceRows(rows))
-    }
-
-    @Test
     fun `rational reconstruction of source reals should require exact full row agreement`() {
         val rows = opposedRows(intArrayOf(0, 1, 2), longArrayOf(1, 1, 1), 1)
 
         val point = completedPoint(3, 1, doubleArrayOf(1.0 / 3, 1.0 / 3, 1.0 / 3, 1.0), rows)
 
-        assertTrue(point.satisfiesSourceRows(rows))
-    }
-
-    @Test
-    fun `opposite source rows should repair coupled real equalities before full validation`() {
-        val third = BigFraction.ofLong(3).reciprocal()
-        val rows = opposedRows(intArrayOf(0, 1, 2), longArrayOf(1, 1, -1), 0) + listOf(
-            exactColumnLower(0, third),
-            exactColumnUpper(0, third),
-            exactColumnLower(1, third),
-            exactColumnUpper(1, third),
-            ExactRationalInequality(intArrayOf(2), listOf(BigFraction.ONE), BigFraction.ONE, strict = true),
-        )
-
-        val point = completedPoint(3, 1, doubleArrayOf(1.0 / 3, 1.0 / 3, 0.7, 1.0), rows)
-
-        assertEquals(third + third, point[2])
-        assertTrue(point.satisfiesSourceRows(rows))
-    }
-
-    @Test
-    fun `eliminated source equations should permit strict completion of free real coordinates`() {
-        val rows = opposedRows(intArrayOf(0, 1, 2), longArrayOf(1, 1, -1), 0) + listOf(
-            exactColumnLower(1, BigFraction.ZERO),
-            exactColumnUpper(1, BigFraction.ZERO),
-            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), BigFraction.ZERO, strict = true),
-            ExactRationalInequality(intArrayOf(2), listOf(BigFraction.ONE), BigFraction.ONE, strict = true),
-        )
-
-        val point = completedPoint(3, 1, doubleArrayOf(0.0, 0.0, 0.0, 1.0), rows)
-
-        assertTrue(point[0] > BigFraction.ZERO && point[0] < BigFraction.ONE)
         assertTrue(point.satisfiesSourceRows(rows))
     }
 

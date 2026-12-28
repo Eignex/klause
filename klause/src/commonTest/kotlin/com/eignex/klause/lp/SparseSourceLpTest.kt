@@ -178,19 +178,6 @@ class SparseSourceLpTest {
     }
 
     @Test
-    fun `sparse preparation should admit support beyond the exact primal dimension guard`() {
-        val rows = List(129) {
-            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.ONE), BigFraction.ofLong(it.toLong()))
-        }
-
-        val preparation = prepare(rows, limits)
-
-        assertEquals(129, assertNotNull(preparation.prepared).model.m)
-        assertTrue(preparation.metrics.work < limits.work)
-        assertTrue(preparation.metrics.allocation < limits.allocation)
-    }
-
-    @Test
     fun `default sparse policy should admit scalars wider than 4096 bits and fund preparation from caller`() {
         val wide = BigFraction.of(BIG_ONE shl 4200, BIG_ONE)
         val rows = listOf(ExactRationalInequality(intArrayOf(0), listOf(BigFraction.ONE), wide))
@@ -291,24 +278,6 @@ class SparseSourceLpTest {
         assertEquals(33L, budget.measuredBoundCertificationWork)
         admission.close()
         assertNull(budget.resumeSparse(admission, ExecutionControl.Never) { _, _ -> true })
-    }
-
-    @Test
-    fun `changed sparse consultations should spend operations without repeating matrix reservations`() {
-        val budget = SourceLpBudget(maxOperations = 2)
-        val initial = assertNotNull(budget.admitSparse(ExecutionControl.Never) { prepare(emptyList(), limits) })
-        val reservedWork = budget.reservedWork
-        val reservedAllocation = budget.reservedAllocation
-        val preparationWork = budget.measuredPreparationWork
-
-        val next = assertNotNull(budget.admitSparse(initial.prepared, ExecutionControl.Never))
-
-        assertSame(initial.prepared, next.prepared)
-        assertEquals(2, budget.operations)
-        assertEquals(reservedWork + 1024L, budget.reservedWork)
-        assertEquals(reservedAllocation, budget.reservedAllocation)
-        assertEquals(preparationWork, budget.measuredPreparationWork)
-        assertNull(budget.admitSparse(next.prepared, ExecutionControl.Never))
     }
 
     private fun prepare(

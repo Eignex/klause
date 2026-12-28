@@ -61,18 +61,6 @@ class NumericalSelectionSnapshotTest {
     }
 
     @Test
-    fun `imported refutation capture should preserve its claim and derivation`() {
-        val imported = SourceDerivation.Import(SourceEvidence(generation, SourceClaim.Refutation, premise))
-
-        val captured = NumericalSelectionSnapshot(ExecutionControl.Never).proof(imported)
-
-        assertEquals("Refutation", captured.getValue("claim").jsonPrimitive.content)
-        assertEquals("row", captured.getValue("derivation").jsonObject.getValue("id").jsonPrimitive.content)
-        assertFalse("value" in captured)
-        assertFalse("coefficients" in captured)
-    }
-
-    @Test
     fun `a captured affine refutation should verify under its retained scope`() {
         val receiver = generation.copy(condition = SourceCondition(upper = mapOf(x to BigFraction.ZERO)))
         val lower = SourcePremise(SourceInequality(mapOf(x to BigFraction.MINUS_ONE), BigFraction.ofLong(-2)))

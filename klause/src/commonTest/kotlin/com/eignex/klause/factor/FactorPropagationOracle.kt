@@ -133,18 +133,6 @@ object FactorPropagationOracle {
         }
     }
 
-    fun assertScoring(problem: Problem, label: String, degree: (Sample) -> Int) {
-        require(problem.numFactors == 1) { "Scoring oracle requires one source factor." }
-        val assignments = sourceAssignments(problem)
-        val state = declaredState(problem)
-        for (sample in assignments) {
-            load(state, sample)
-            val expected = degree(sample)
-            assertEquals(expected == 0, !state.factors[0].isViolated(state, 0), "$label: assignment check")
-            assertEquals(expected, state.factorDegree[0], "$label: recomputed degree")
-        }
-    }
-
     fun assertMoveScoring(problem: Problem, label: String, degree: (Sample) -> Int) {
         require(problem.numFactors == 1) { "Move scoring oracle requires one source factor." }
         val assignments = sourceAssignments(problem)

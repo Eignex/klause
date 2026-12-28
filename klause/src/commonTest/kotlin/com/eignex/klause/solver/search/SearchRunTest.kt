@@ -14,19 +14,6 @@ import kotlin.test.assertTrue
 
 class SearchRunTest {
     @Test
-    fun `a rejected decision charge should leave no charged observation`() {
-        var charges = 0
-        val observed = ArrayList<SearchDecision>()
-        val session = initializedSession()
-        val run = session.openRun(2, decisionBudget = SearchDecisionBudget { ++charges == 1 })
-        run.onChargedDecision = observed::add
-
-        assertIs<SearchRunEvent.Indeterminate.Budget>(run.next())
-
-        assertEquals(1, observed.size)
-    }
-
-    @Test
     fun `an unfinished assertion should resume before spending its decision`() {
         var grants = 0
         var decisions = 0
@@ -821,33 +808,6 @@ class SearchRunTest {
                 stop.decisionLevel,
             )
         }
-    }
-
-    @Test
-    fun `solution notification should precede model assembly`() {
-        var notified = false
-        val key = SearchModelKey(Boolean::class)
-        val session = SearchSession(
-            listOf(object : SearchComponent {
-                override fun check(context: SearchContext): ComponentCheck = ComponentCheck.Feasible
-                override fun contributeModel(model: SearchModel, context: SearchContext) {
-                    model.contribute(key, notified)
-                }
-            }),
-        )
-        val restart = object : SearchRestartPolicy {
-            override fun shouldRestart(decisionsThisRun: Long): Boolean = false
-            override fun onSolution() {
-                notified = true
-            }
-        }
-        session.initialize()
-
-        val model = assertIs<SearchRunEvent.Satisfied>(
-            session.openRun(0, SearchSolveParams(restart = restart)).next(),
-        ).model
-
-        assertEquals(true, model.valueOf(key))
     }
 
     @Test

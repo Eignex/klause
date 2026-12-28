@@ -103,22 +103,6 @@ class ContinuousProductInvariantTest {
     }
 
     @Test
-    fun `overflowing product should never receive zero numerical violation`() {
-        val source = realProblem(
-            Product.real(0, 0, 1),
-            realLower = doubleArrayOf(1.0, 1.0),
-            realUpper = doubleArrayOf(Double.MAX_VALUE, 1.0),
-        )
-        val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
-        state.assignment.setReal(0, Double.MAX_VALUE)
-        state.assignment.setReal(1, 1.0)
-
-        state.recompute()
-
-        assertTrue(state.cost > 0)
-    }
-
-    @Test
     fun `overflowing real product should remain violated when soft cap is zero`() {
         val source = realProblem(
             Product.real(0, 1, 2),

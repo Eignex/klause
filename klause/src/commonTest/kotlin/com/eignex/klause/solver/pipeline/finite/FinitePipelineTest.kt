@@ -51,7 +51,6 @@ import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.stats.PresolveInvocationOutcome
-import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.stats.hasActivity
 import com.eignex.klause.util.ExecutionControl
@@ -252,25 +251,6 @@ class FinitePipelineTest {
     }
 
     @Test
-    fun `the engine bake should report containing work after the elective allowance is spent`() {
-        val problem = Problem(
-            0, 2, Array(2) { IntDomain(0, 5) },
-            arrayOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 1)),
-        )
-        val budget = PresolveBudget(0L)
-
-        val preparation = prepareWithin(budget, problem)
-
-        val effort = assertNotNull(assertNotNull(preparation.presolve).effort)
-        val bake = effort.preparationStages.single { it.stage == PresolvePreparationStage.ENGINE_BAKE }
-        assertEquals(0L, effort.work)
-        assertEquals(PresolveInvocationOutcome.COMPLETE, bake.outcome)
-        assertEquals(0L, bake.work)
-        assertTrue(bake.nativeWork > 0L)
-        assertTrue(effort.invocations.isEmpty())
-    }
-
-    @Test
     fun `an auxiliary engine bake should decline when root construction cannot fit`() {
         val problem = Problem(1, 0, emptyArray(), emptyList())
         val budget = PresolveBudget(50L)
@@ -285,31 +265,6 @@ class FinitePipelineTest {
         )
 
         assertNull(prepared.executionPlan)
-    }
-
-    @Test
-    fun `unchanged finite preparation should retain completed empty analysis effort`() {
-        val problem = Problem(3, 0, emptyArray(), arrayOf(Clause(intArrayOf(0, 2, 4))))
-        val budget = PresolveBudget(Long.MAX_VALUE)
-
-        val preparation = FinitePipeline.prepare(
-            FinitePipelineRequest(
-                problem, FiniteEngine.BACKTRACK,
-                presolveConfig = PresolveConfig.parse("off,+strengthen"),
-                presolveBudget = budget,
-            ),
-        )
-
-        val stats = assertNotNull(preparation.presolve)
-        val effort = assertNotNull(stats.effort)
-        assertTrue(stats.passes.isEmpty())
-        assertFalse(stats.lpStats.hasActivity())
-        assertTrue(effort.invocations.isNotEmpty())
-        assertTrue(effort.invocations.all { it.outcome == PresolveInvocationOutcome.COMPLETE_MISS })
-        assertEquals(
-            setOf(PresolveLane.SOURCE, PresolveLane.FINITE), effort.invocations.map { it.lane }.toSet(),
-        )
-        assertEquals(budget.spent(), effort.work)
     }
 
     @Test

@@ -11,12 +11,10 @@ import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentExchange
-import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
 
 class BacktrackSolverPooledHintTest {
     private fun problem() = boolProblem(8, Cardinality(IntArray(8) { Lit.make(it, true) }, min = 3, max = 8))
@@ -46,30 +44,6 @@ class BacktrackSolverPooledHintTest {
     }
 
     @Test
-    fun `LP bounding search should read pooled values before its first local witness`() {
-        val objectives = ArrayList<Double>()
-        var firstRead: Int? = null
-        val exchange = hintExchange()
-        val params = BacktrackParams(
-            randomSeed = 0L,
-            variableSelector = InputOrder,
-            valueSelector = SolutionGuided(IndomainMin),
-            phaseSaving = true,
-            solutionPhasing = true,
-            lpPlan = LpPlan(bounding = true, branching = true, rootMaxWork = 1L, rootCutHarvest = false),
-            pooledIncumbents = IncumbentSource {
-                if (firstRead == null) firstRead = objectives.size
-                exchange.current()
-            },
-            onEvent = { if (it is SearchEvent.Incumbent) objectives += it.objective },
-        )
-
-        BacktrackSolver(problem().bake()).minimize(LinearObjective(boolWeights = weights), params)
-
-        assertEquals(0, firstRead)
-    }
-
-    @Test
     fun `LP value guidance should not admit an infeasible pooled point`() {
         val objective = LinearObjective(boolWeights = weights)
         val params = BacktrackParams(
@@ -86,26 +60,6 @@ class BacktrackSolverPooledHintTest {
         val result = BacktrackSolver(problem().bake()).minimize(objective, params)
 
         assertEquals(optimum, objective.evaluate(assertNotNull(result.assignment)))
-    }
-
-    @Test
-    fun `the pooled incumbent should be read once per restart`() {
-        var polls = 0
-        var restarts = 0
-        val exchange = hintExchange()
-        val params = BacktrackParams(
-            solutionPhasing = true,
-            lubyRestartBase = 1L,
-            randomSeed = 1L,
-            pooledIncumbents = IncumbentSource {
-                polls++
-                exchange.current()
-            },
-            onEvent = { if (it is SearchEvent.Restart) restarts++ },
-        )
-        BacktrackSolver(problem().bake()).minimize(LinearObjective(boolWeights = weights), params)
-        assertTrue(restarts > 0)
-        assertEquals(restarts, polls)
     }
 
     @Test

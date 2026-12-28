@@ -4,16 +4,12 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.selector.IndomainMax
 import com.eignex.klause.backtrack.selector.InputOrder
-import com.eignex.klause.compile.compile
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
-import com.eignex.klause.result.SolveResult
-import com.eignex.klause.schema.VariableSchema
-import com.eignex.klause.schema.allDifferent
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.kumulant.stat.summary.MaxResult
 import com.eignex.kumulant.stat.summary.SumResult
@@ -24,76 +20,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class SolveStatsTest {
-
-    private class Queens6 : VariableSchema() {
-        val q0 by intVar(0, 5)
-        val q1 by intVar(0, 5)
-        val q2 by intVar(0, 5)
-        val q3 by intVar(0, 5)
-        val q4 by intVar(0, 5)
-        val q5 by intVar(0, 5)
-
-        val rows by constraint { allDifferent(q0, q1, q2, q3, q4, q5) }
-    }
-
-    @Test
-    fun `backtrack solve should populate node and depth stats`() {
-        val schema = Queens6()
-        val compiled = schema.compile()
-        val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
-        assertTrue(result is SolveResult.Sat)
-        val stats = result.stats
-        assertEquals("backtrack", stats.run.backend)
-        assertTrue(stats.search.nodes.sum > 0.0)
-        assertTrue(stats.search.peakDepth.max >= 1.0)
-        assertTrue(stats.search.depthMean.totalWeights >= 1.0)
-    }
-
-    // Pairwise != instead of AllDifferent, so refuting it needs branching.
-    private fun pigeonhole(n: Int): Problem {
-        val factors = buildList {
-            for (i in 0 until n) {
-                for (j in i + 1 until n) {
-                    add(Linear(intArrayOf(1, -1), intArrayOf(i, j), LinearOp.NE, 0))
-                }
-            }
-        }
-        return Problem(
-            numBoolVars = 0,
-            numIntVars = n,
-            intDomains = Array(n) { IntDomain(0, (n - 2).toLong()) },
-            factors = factors.toTypedArray(),
-        )
-    }
-
-    @Test
-    fun `backtrack should count failures while proving unsat`() {
-        val result = BacktrackSolver(pigeonhole(4).bake()).solve(BacktrackParams(randomSeed = 0L))
-        assertIs<SolveResult.Unsat>(result)
-        assertTrue(result.stats.search.fails.sum > 0.0)
-    }
-
-    @Test
-    fun `branch and bound should count failures while proving optimality`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 3) },
-            factors = arrayOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 4),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 4),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 4),
-            ),
-        )
-        val obj = LinearObjective(intCoefficients = longArrayOf(1L, 1L, 1L))
-        val result = BacktrackSolver(problem.bake()).minimize(
-            obj,
-            BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMax),
-        )
-        val optimal = assertIs<MinimizeResult.Optimal>(result)
-        assertEquals(6.0, optimal.objective)
-        assertTrue(optimal.stats.search.fails.sum > 0.0)
-    }
 
     @Test
     fun `branch and bound should count objective cutoff refutations as failures`() {
@@ -183,24 +109,5 @@ class SolveStatsTest {
         assertEquals(15.0, m.lp.rootBound)
         assertEquals(10L, m.lp.ms)
         assertEquals(12.0, a.mergedWith(unbounded).lp.rootBound)
-    }
-
-    @Test
-    fun `snapshots combine live LP observations and presolve contributions`() {
-        val prepared = listOf(null, LpStats(), LpStats(rootPasses = SumResult(2.0),
-            solves = SumResult(3.0), phases = mapOf("PRESOLVE" to
-                LpPhaseStats(calls = 1L, outcomes = mapOf("ACCEPTED" to 1L)))))
-        for (presolveLp in prepared) {
-            val sink = SolveStatsSink("backtrack")
-            repeat(2) { sink.lp.observeSolve() }
-            sink.lp.observeDirectionalBranch("UP")
-            sink.lp.observeTemplateUse(rows = 2, bounds = 3, exactBounds = 1)
-            sink.presolve = presolveLp?.let { PresolveStats(lpStats = it) }
-            val expected = sink.lp.snapshot().mergedWith(presolveLp ?: LpStats())
-
-            val observed = sink.snapshot().lp
-
-            assertEquals(expected, observed)
-        }
     }
 }

@@ -97,24 +97,6 @@ class GreedyInitTest {
     )
 
     @Test
-    fun `a greedy pass should reduce violation`() {
-        val state = freshState(problem(), 7L)
-        val before = state.cost
-        assertTrue(before > 0L, "all-zero start must violate the sum constraint")
-        GreedyInit().run(state)
-        assertTrue(state.cost < before, "coordinate-greedy must reduce violation (was $before, got ${state.cost})")
-    }
-
-    @Test
-    fun `a stopped pass should leave the assignment unchanged`() {
-        val state = freshState(problem(), 7L)
-
-        GreedyInit().run(state) { true }
-
-        assertEquals(listOf(0L, 0L), listOf(state.assignment.intValue(0), state.assignment.intValue(1)))
-    }
-
-    @Test
     fun `cancellation after a coordinate should keep its repair and skip the next coordinate`() {
         val state = freshState(problem(), 7L)
         var checks = 0

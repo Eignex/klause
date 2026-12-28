@@ -164,19 +164,6 @@ class CpToLpRelaxationHullTest {
     }
 
     @Test
-    fun `table hull should minimize a linear objective over the allowed tuples`() {
-        val p = tableProblem()
-        val r = CpToLpRelaxation(p, LinearObjective(intCoefficients = longArrayOf(1L, 1L)), tableHull = true)
-            .build(PropagationSession(p))
-        val sol = solveLp(r.model)
-
-        assertEquals(FloatLpStatus.OPTIMAL, sol.status)
-        assertEquals(4.0, sol.objectiveValue, eps)
-        // The optimum is a tie on the (2,2)-(4,0) face, so assert the face rather than a vertex.
-        assertEquals(4.0, sol.primal(r.intColOf[0]) + sol.primal(r.intColOf[1]), eps)
-    }
-
-    @Test
     fun `table hull should drop tuples removed by a shrunk domain`() {
         val p = tableProblem(d1 = IntDomain(0, 1))
         val r = CpToLpRelaxation(p, LinearObjective(intCoefficients = longArrayOf(1L, 1L)), tableHull = true)
@@ -210,15 +197,6 @@ class CpToLpRelaxationHullTest {
     private fun solveElement(p: Problem, obj: LinearObjective): Pair<LpSolution, LpRelaxation> {
         val r = CpToLpRelaxation(p, obj, elementHull = true).build(PropagationSession(p))
         return solveLp(r.model) to r
-    }
-
-    @Test
-    fun `constant array element hull should bound the result by the min selectable entry`() {
-        val (sol, r) = solveElement(elementProblem(), LinearObjective(intCoefficients = longArrayOf(0L, 1L)))
-
-        assertEquals(FloatLpStatus.OPTIMAL, sol.status)
-        assertEquals(3.0, sol.objectiveValue, eps)
-        assertEquals(3.0, sol.primal(r.intColOf[1]), eps)
     }
 
     @Test

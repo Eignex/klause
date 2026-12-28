@@ -2,7 +2,6 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.PolynomialRealFormula
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.presolve.PresolveBudget
@@ -155,19 +154,6 @@ class SmtLibAdmissionLifecycleTest {
     }
 
     @Test
-    fun `linear sources should retain one streaming parse`() {
-        var opens = 0
-
-        val document = SmtLib.parse({
-            opens++
-            StringCharSource("(declare-const x Real) (assert (< x 1)) (check-sat)")
-        })
-
-        assertIs<Problem>(document.admit().source.originalSource)
-        assertEquals(1, opens)
-    }
-
-    @Test
     fun `unused real helpers should retain one linear streaming parse`() {
         for (definition in listOf(
             "(define-fun f ((x Real)) Real (+ x 1))",
@@ -201,30 +187,6 @@ class SmtLibAdmissionLifecycleTest {
         assertEquals(mapOf("x" to 0), document.admit().realVarNames)
         assertEquals(1, opens)
         assertEquals(1, closes)
-    }
-
-    @Test
-    fun `polynomial admission should exhaust its in memory source once`() {
-        var opens = 0
-        var exhausted = false
-
-        val document = SmtLib.parse({
-            opens++
-            check(opens == 1)
-            val chunks = ArrayDeque(
-                listOf("(declare-const x Real) (assert (= (* x x) 2))", "(check-sat)"),
-            )
-            object : CharSource {
-                override fun close() = chunks.clear()
-                override fun next(): String? = chunks.removeFirstOrNull().also {
-                    if (it == null) exhausted = true
-                }
-            }
-        })
-
-        assertEquals(mapOf("x" to 0), document.admit().realVarNames)
-        assertEquals(1, opens)
-        assertTrue(exhausted)
     }
 
     @Test

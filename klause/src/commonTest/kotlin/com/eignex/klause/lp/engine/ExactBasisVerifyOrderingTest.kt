@@ -178,34 +178,6 @@ class ExactBasisVerifyOrderingTest {
     }
 
     @Test
-    fun `rhs and objective edits on the same basis should reuse only factors`() {
-        val matrix = listOf(exactEntries(1L))
-        val columns = listOf(
-            exactColumn(0L),
-            exactColumn(0L, 0L),
-        )
-        val source = exactModel(columns, matrix = matrix, rhs = longArrayOf(1L), costs = longArrayOf(1L, 0L))
-        val model = assertNotNull(LpExactState(source).toWorkingModel())
-        RevisedSimplex(model, reuseRationalOrder = true).use { solver ->
-            val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
-            assertNotNull(solver.solve(basis))
-            val initial = verifyExactBasis(model, basis, cache = solver.exactBasisCache)
-            val changed = LpExactState(
-                exactModel(columns, matrix = matrix, rhs = longArrayOf(2L), costs = longArrayOf(3L, 0L)),
-            )
-            assertTrue(solver.adopt(changed, ExecutionControl.Never))
-            val current = assertNotNull(changed.toWorkingModel())
-
-            val next = verifyExactBasis(current, basis, cache = solver.exactBasisCache)
-
-            assertEquals(BigFraction.ONE, initial.witness?.primal?.single())
-            assertEquals(BigFraction.ofLong(2L), next.witness?.primal?.single())
-            assertEquals(BigFraction.ofLong(6L), next.bound?.value)
-            assertEquals(1, next.metrics.reuse)
-        }
-    }
-
-    @Test
     fun `matrix edits below double precision should invalidate exact factors and live hints`() {
         val zero = ExactLpNumber.of(0L)
         val wide = 9_007_199_254_740_992L

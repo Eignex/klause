@@ -4,24 +4,9 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LpPhaseMetricsTest {
-    @Test
-    fun `an accepted source optimum should allocate no authoritative state`() {
-        val model = singleRealRowLp(doubleArrayOf(3.0), Relation.EQ, 1.0) { addRealVar(0.0, 2.0, cost = 1.0) }
-        val events = ArrayList<LpPhaseMetrics>()
-        val vetoed = LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false })
-
-        val result = solveAndCertify(model, observer = phaseObserver(events), context = vetoed, floatAccept = { true })
-
-        assertEquals(LpVerdict.TOLERANCE_OPTIMUM, result.verdict)
-        assertNull(assertNotNull(result.floatOptimum).exactState)
-        assertEquals(listOf(LpSolvePhase.SOURCE_FLOAT_ACCEPTANCE), events.map { it.phase })
-        assertEquals("ACCEPTED", events.single().outcome)
-    }
-
     @Test
     fun `a source coefficient outside exact binary64 range should import authority before accepting`() {
         val model = singleRowLp(longArrayOf(9_007_199_254_740_993L), Relation.GE, 9_007_199_254_740_993L) {

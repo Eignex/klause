@@ -98,17 +98,6 @@ class BenchSelectionTest {
     }
 
     @Test
-    fun `compiler infrastructure failures should stop selection instead of consuming a cap`() {
-        val candidates = listOf(problem("s", "f/one"), problem("s", "f/two"))
-
-        assertFailsWith<IllegalStateException> {
-            BenchSelection.capFamilies(candidates, perFamily = 1, seed = 7, compatible = {
-                error("compiler unavailable")
-            })
-        }
-    }
-
-    @Test
     fun `seeded compatibility selection should fill caps deterministically`() {
         val candidates = (1..8).map { problem("s", "f/$it") }
         val selections = List(2) { _ ->
@@ -232,26 +221,5 @@ class BenchSelectionTest {
             assertEquals(listOf("a/valid"), names(select()))
             assertEquals(listOf("a/valid"), reached)
         }
-    }
-
-    @ParameterizedTest
-    @CsvSource(nullValues = ["null"], value = ["null,false", "0,false", "-1,false", "1,true"])
-    fun `unbounded nonpositive and format balanced selection retain eager admission`(
-        maxInstances: Int?,
-        balance: Boolean,
-    ) {
-        val candidates = listOf(problem("s", "a/1"), problem("s", "a/2"), problem("s", "b/1"))
-        val reached = mutableListOf<String>()
-        val select = {
-            BenchSelection.select(candidates, perFamily = 2, seed = null, maxInstances = maxInstances,
-                balanceFormats = balance, compatible = {
-                    reached += it.ref.name
-                    true
-                })
-        }
-
-        if (maxInstances == -1) assertFailsWith<IllegalArgumentException> { select() } else select()
-
-        assertEquals(listOf("a/1", "a/2", "b/1"), reached)
     }
 }

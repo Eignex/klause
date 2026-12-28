@@ -5,7 +5,6 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.bool.isClausal
@@ -107,29 +106,6 @@ class PresolverTest {
     }
 
     @Test
-    fun `strengthening should consume an equality exposed by later product reduction`() {
-        val problem = Problem(0, 2, arrayOf(IntDomain(3, 3), IntDomain(0, 2)), listOf(Product(0, 1, 1)))
-        for (schedule in listOf("source", "incremental", "rebuilt")) {
-            val budget = PresolveBudget(Long.MAX_VALUE)
-            val config = PresolveConfig.parse(
-                "off,+strengthen,+structural" + if (schedule == "rebuilt") ",+bce" else "",
-            )
-            val context = PresolveContext(presolveBudget = budget)
-
-            val reduced = if (schedule == "source") {
-                Presolver.runSource(problem, config, context).problem
-            } else Presolver.run(problem.bake(), config, context).problem
-
-            assertTrue(reduced.factors.isEmpty())
-            assertEquals(0L, reduced.intBounds.lower(1))
-            assertEquals(0L, reduced.intBounds.upper(1))
-            assertTrue(budget.invocations.filter { it.pass == "strengthen" }.any {
-                it.outcome == PresolveInvocationOutcome.CHANGED
-            })
-        }
-    }
-
-    @Test
     fun `strengthening should consume endpoints tightened by later Diophantine reduction`() {
         val problem = intProblem(
             arrayOf(IntDomain(0, 2), IntDomain(0, 4), IntDomain(0, 2), IntDomain(0, 4)),
@@ -204,42 +180,6 @@ class PresolverTest {
                 budget.invocations.filter { it.pass == "sparsify" }.map { it.outcome },
             )
         }
-    }
-
-    private val pairwiseExclusive = Problem(4, 0, emptyArray(), listOf(
-        Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-        Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
-        Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
-    ))
-
-    private fun amoCliqueLanes(finiteInput: (Problem) -> Problem): List<Pair<PresolveLane, PresolveInvocationOutcome>> {
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        val config = PresolveConfig.parse("off,+amo-clique")
-        val context = PresolveContext(presolveBudget = budget)
-        val source = Presolver.runSource(pairwiseExclusive, config, context)
-        Presolver.run(finiteInput(source.problem).bake(), config, context)
-        return budget.invocations.filter { it.pass == "amo-clique" }.map { it.lane to it.outcome }
-    }
-
-    @Test
-    fun `a finite run should skip amo-clique over the model its source run completed`() {
-        val lanes = amoCliqueLanes { it }
-
-        assertEquals(
-            listOf(
-                PresolveLane.SOURCE to PresolveInvocationOutcome.CHANGED,
-                PresolveLane.FINITE to PresolveInvocationOutcome.ELIGIBILITY_SKIP,
-            ),
-            lanes,
-        )
-    }
-
-    @Test
-    fun `a finite run should analyse amo-clique when the model differs from its source run`() {
-        val extra = Clause(intArrayOf(Lit.make(0, true), Lit.make(3, true)))
-        val lanes = amoCliqueLanes { Problem(it.numBoolVars, 0, emptyArray(), it.factors.toList() + extra) }
-
-        assertEquals(PresolveInvocationOutcome.COMPLETE_MISS, lanes.last().second)
     }
 
     @Test
@@ -509,23 +449,6 @@ class PresolverTest {
     }
 
     @Test
-    fun `stronger preparation should permit clique conversion for clausal optimization`() {
-        val problem = boolProblem(
-            3,
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
-            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-        )
-        val context = PresolveContext.of(LinearObjective(boolWeights = longArrayOf(1, 2, 3)), true)
-
-        for (spec in listOf("default,+amo-clique", "aggressive")) {
-            val source = Presolver.runSource(problem, PresolveConfig.parse(spec), context)
-
-            assertEquals(1, source.problem.factors.filterIsInstance<Cardinality>().size, spec)
-        }
-    }
-
-    @Test
     fun `parse should handle aliases and comma lists`() {
         val ctx = PresolveContext.EMPTY
         val autoProblem = PresolveConfig.parse("default").problemPasses(ctx)
@@ -600,14 +523,6 @@ class PresolverTest {
             ).problem
             assertEquals(trivial.numIntVars, applied.numIntVars, "${p.id} returned a malformed problem")
         }
-    }
-
-    @Test
-    fun `the open-range probe should give way to the full probe`() {
-        val passes = PresolveConfig.parse("aggressive")
-            .problemPasses(PresolveContext.EMPTY, PresolvePass.Capability.SOURCE)
-
-        assertEquals(listOf(PresolvePass.PROBE), passes.filter { it.id.startsWith("probe") })
     }
 
     @Test

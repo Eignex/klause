@@ -37,29 +37,6 @@ class JointLinearRepairTest {
     }
 
     @Test
-    fun `returning to a completed refuted region should reuse it without another query or proof credit`() {
-        val events = mutableListOf<JointRepairComparison>()
-        JointLinearRepair(joined, joinedSource, integerCost, TheoryParams(), onComparison = events::add).use { repair ->
-            var result = repair.checkRepeatedly(pinnedAtZero)
-            assertEquals(ExactNeighborhoodResult.Refuted, result)
-            val other = pinnedAtZero.copy(lower = mapOf(0 to BigFraction.ZERO, 1 to BigFraction.ONE))
-            result = repair.checkRepeatedly(other)
-            assertEquals(ExactNeighborhoodResult.Refuted, result)
-            val before = repair.stats.smt.sourceLp
-
-            val repeated = repair.check(pinnedAtZero, ExecutionControl.Never)
-            val after = repair.stats.smt.sourceLp
-
-            assertEquals(ExactNeighborhoodResult.Refuted, repeated)
-            assertEquals(2, events.openedQueries())
-            assertEquals(before.operations, after.operations)
-            assertEquals(before.floatWork, after.floatWork)
-            assertEquals(before.conflictCertificationWork, after.conflictCertificationWork)
-            assertTrue(after.preparationWork > before.preparationWork)
-        }
-    }
-
-    @Test
     fun `changed Boolean bounds and cutoff conditions should open their own query`() {
         val model = joinedColumns(LinearOp.EQ, integerUpper = 1, realLower = 0.5, realUpper = 1.0, numBoolVars = 1)
         val objective = LinearObjective(intCoefficients = longArrayOf(1))

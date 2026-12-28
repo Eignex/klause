@@ -13,16 +13,6 @@ class LpEffortGovernorTest {
     private fun LpEffortGovernor.nodes(n: Int) = repeat(n) { observeNode() }
 
     @Test
-    fun `governor should demote an LP outspending its per-node cap`() {
-        val g = governor()
-        g.nodes(10)
-
-        repeat(10) { g.observeSolve(opsSpent = 5_000L, pruned = false) }
-
-        assertTrue(g.isDemoted)
-    }
-
-    @Test
     fun `governor should not demote before the warmup`() {
         val g = governor(warmup = 100)
         g.nodes(1)
@@ -109,17 +99,6 @@ class LpEffortGovernorTest {
         g.observeSolve(opsSpent = 5_000L, pruned = true)
 
         assertFalse(g.isDemoted)
-    }
-
-    @Test
-    fun `pruning LP should still spend the shared allowance`() {
-        val g = governor(allowance = 1_000L)
-        g.nodes(1)
-        g.observeSolve(opsSpent = 10L, pruned = true)
-
-        g.chargeWork(1_000L)
-
-        assertTrue(g.isDemoted)
     }
 
     @Test

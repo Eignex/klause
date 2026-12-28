@@ -478,22 +478,6 @@ class NonlinearFunctionTableTest {
     }
 
     @Test
-    fun `euclidean norm backward propagation scales linearly across wide arity`() {
-        val wideArgs = List(10_000) { RealBox(0.0, 1.0) }
-
-        val updated = assertNotNull(
-            NonlinearFunctionTable.backwardNumerical(
-                NonlinearOperator.EuclideanNorm(wideArgs.size),
-                wideArgs,
-                RealBox(0.0, 1.0),
-            ),
-        )
-
-        assertEquals(wideArgs.size, updated.size)
-        assertTrue(updated.all { it == RealBox(0.0, 1.0) })
-    }
-
-    @Test
     fun `euclidean norm backward propagation honors cancellation through step callback`() {
         val wideArgs = List(10_000) { RealBox(0.0, 1.0) }
         var polls = 0

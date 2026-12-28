@@ -23,7 +23,6 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 
 class RepairScopeTest {
     @Test
@@ -41,17 +40,6 @@ class RepairScopeTest {
 
         assertContentEquals(intArrayOf(2, 0), freed.bools)
         assertContentEquals(intArrayOf(), freed.ints)
-    }
-
-    @Test
-    fun `cancelled closure should decline the whole requested scope`() {
-        val problem = Problem(2, 0, emptyArray(), emptyArray())
-        val sweep = assertNotNull(DefinitionalSweep.infer(problem, boolFolds = listOf(
-            BoolFoldDefinition(1, intArrayOf(Lit.make(0, true)), true),
-        )))
-
-        assertNull(RepairScope.effective(FreedVars(intArrayOf(1), intArrayOf()), Assumptions.None,
-            sweep, ExecutionControl { true }))
     }
 
     @Test

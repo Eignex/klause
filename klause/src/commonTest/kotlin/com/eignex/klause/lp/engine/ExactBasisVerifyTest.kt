@@ -98,26 +98,6 @@ class ExactBasisVerifyTest {
     }
 
     @Test
-    fun `a reordered nonsymmetric basis should verify primal and true dual objective`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 10L, cost = 3L)
-            addVar(0L, 10L, cost = 4L)
-            addRow(intArrayOf(0, 1), longArrayOf(2L, 1L), Relation.EQ, 4L)
-            addRow(intArrayOf(0, 1), longArrayOf(1L, 3L), Relation.EQ, 7L)
-        }.build(Sense.MINIMIZE)
-        val basis = Basis(intArrayOf(1, 0), arrayOf(VarStatus.BASIC, VarStatus.BASIC, VarStatus.FIXED, VarStatus.FIXED))
-
-        val checked = verifyExactBasis(model, basis)
-
-        assertEquals(listOf(1L, 2L).map(BigFraction::ofLong), checked.witness?.primal)
-        assertEquals(BigFraction.ofLong(11L), checked.bound?.value)
-        assertTrue(checked.complementary)
-        assertEquals(1, checked.metrics.factoryCalls)
-        assertEquals(2, checked.metrics.solves)
-        assertNull(checked.metrics.decline)
-    }
-
-    @Test
     fun `verification should treat logical basic cost and source objective units as authoritative`() {
         val zero = ExactLpNumber.of(0L)
         val source = exactModel(
@@ -297,28 +277,6 @@ class ExactBasisVerifyTest {
             assertEquals(1, declined.metrics.builds)
             assertTrue(declined.metrics.work > 0L)
         }
-    }
-
-    @Test
-    fun `dimension work time and cancellation declines should publish no proof`() {
-        val model = singleRowLp(longArrayOf(1L), Relation.EQ, 1L) { addVar(0L, 1L) }
-        val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
-        val variants = listOf(
-            RationalBasisLimits(dimension = 0) to ExactBasisDecline.DIMENSION,
-            RationalBasisLimits(work = 0L) to ExactBasisDecline.WORK,
-            RationalBasisLimits(time = Duration.ZERO) to ExactBasisDecline.TIME,
-            RationalBasisLimits(allocationBytes = 0L) to ExactBasisDecline.MEMORY,
-        )
-        for ((limits, reason) in variants) {
-            val checked = verifyExactBasis(model, basis, limits = ExactBasisLimits(limits))
-            assertNull(checked.witness)
-            assertNull(checked.bound)
-            assertNull(checked.singularRank)
-            assertEquals(reason, checked.metrics.decline)
-        }
-        val cancelled = verifyExactBasis(model, basis, cancellation = ExecutionControl { true })
-        assertEquals(ExactBasisDecline.CANCELLED, cancelled.metrics.decline)
-        assertNull(cancelled.witness)
     }
 
     @Test

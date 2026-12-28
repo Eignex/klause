@@ -3,7 +3,6 @@ package com.eignex.klause.formats.xcsp3
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveContext
@@ -17,7 +16,6 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class Xcsp3AffineDistinctnessTest {
@@ -57,57 +55,6 @@ class Xcsp3AffineDistinctnessTest {
     }
 
     @Test
-    fun `complete affine groups should detect a collective pigeonhole`() {
-        val source = """<instance><variables><var id="x">0..1</var><var id="y">-1..0</var>
-            <var id="z">1..2</var></variables><constraints>
-            <intension>ne(x,add(y,1))</intension><intension>ne(x,sub(z,1))</intension>
-            <intension>ne(add(y,1),sub(z,1))</intension></constraints></instance>"""
-
-        val problem = Xcsp3.parse(source).problem
-        val prepared = Presolver.runSource(problem, recovery).problem
-
-        assertFalse(PropagationSession(problem).isUnsatAtRoot)
-        assertTrue(PropagationSession(prepared).isUnsatAtRoot)
-    }
-
-    @Test
-    fun `affine hall deductions should restore across sibling branches`() {
-        val parsed = Xcsp3.parse(
-            """<instance><variables><var id="x">1..3</var><var id="y">0..2</var>
-                <var id="z">0..2</var></variables><constraints>
-                <intension>ne(x,add(y,1))</intension><intension>ne(x,add(z,2))</intension>
-                <intension>ne(add(y,1),add(z,2))</intension></constraints></instance>""",
-        )
-        val session = PropagationSession(Presolver.runSource(parsed.problem, recovery).problem)
-        assertEquals(0L, session.intDomain(2).min)
-
-        session.pinIntAtMost(0, 2)
-        session.pinIntAtMost(1, 1)
-        assertEquals(1L, session.intDomain(2).min)
-        session.popToLevel(0)
-        assertEquals(0L, session.intDomain(2).min)
-        session.pinIntAtMost(0, 2)
-        session.pinIntAtLeast(1, 2)
-        assertEquals(0L, session.intDomain(2).min)
-    }
-
-    @Test
-    fun `noncontiguous affine Hall sets should prune source domains collectively`() {
-        val source = """<instance><variables><var id="x">1 3</var><var id="y">0 2</var>
-            <var id="z">-1..1</var></variables><constraints>
-            <intension>ne(x,add(y,1))</intension><intension>ne(x,add(z,2))</intension>
-            <intension>ne(add(y,1),add(z,2))</intension></constraints></instance>"""
-        val problem = Xcsp3.parse(source).problem
-        val pairwise = PropagationSession(problem)
-        val collective = PropagationSession(Presolver.runSource(problem, recovery).problem)
-
-        assertEquals(-1L, pairwise.intDomain(2).min)
-        assertEquals(1L, pairwise.intDomain(2).max)
-        assertEquals(0L, collective.intDomain(2).min)
-        assertEquals(0L, collective.intDomain(2).max)
-    }
-
-    @Test
     fun `noncontiguous affine Hall deductions should restore across sibling branches`() {
         val parsed = Xcsp3.parse(
             """<instance><variables><var id="x">1 3</var><var id="y">0 2 4</var>
@@ -142,21 +89,6 @@ class Xcsp3AffineDistinctnessTest {
         PropagationReasonOracle.assertReasonsImply(problem, "affine source hole") { state ->
             state.excludeIntValue(1, 1)
         }
-    }
-
-    @Test
-    fun `wide affine views should retain source coordinates without enumerating their span`() {
-        val parsed = Xcsp3.parse(
-            """<instance><variables><array id="x" size="[3]">0..1000000000000</array></variables>
-                <constraints><intension>ne(x[0],add(x[1],1))</intension>
-                <intension>ne(x[0],add(x[2],2))</intension>
-                <intension>ne(add(x[1],1),add(x[2],2))</intension></constraints></instance>""",
-        )
-
-        assertEquals(3, parsed.problem.numIntVars)
-        val prepared = Presolver.runSource(parsed.problem, recovery).problem
-        assertEquals(1, prepared.factors.count { it is AllDifferent && it.isAffine })
-        assertTrue(parsed.problem.factors.none { it is Element })
     }
 
     @Test

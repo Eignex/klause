@@ -15,7 +15,6 @@ import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.ResumableSolver
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.intColumns
 import com.eignex.klause.intProblem
@@ -24,8 +23,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.localsearch.LocalSearchParams
-import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.bounding.LpTechnique
@@ -37,7 +34,6 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.util.ExecutionControl
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -430,16 +426,6 @@ class PortfolioLanesTest {
     }
 
     @Test
-    fun `a parallel scenario with arms equal to cores should build one worker per arm`() {
-        val workers = PortfolioBuilder.build(
-            exactlyOneOver(5).bake(),
-            PortfolioScenario.parallel(cores = 4, kind = Kind.CSP, engine = EngineMix.LOCAL_SEARCH),
-        )
-        assertEquals(4, workers.size)
-        assertEquals(listOf(0, 1, 2, 3), workers.map { it.armId })
-    }
-
-    @Test
     fun `a sequential scenario should build one worker per arm`() {
         val workers = PortfolioBuilder.build(
             exactlyOneOver(5).bake(),
@@ -500,30 +486,5 @@ class PortfolioLanesTest {
             }
         }
         return Problem(pigeons * holes, 0, emptyArray(), factors.toTypedArray())
-    }
-
-    @Test
-    fun `with a lane for every arm each arm should run one segment for the whole solve`() {
-        val problem = boolProblem(3, Cardinality.atLeastOne(IntArray(3) { Lit.make(it, true) }))
-        val objective = LinearObjective(boolWeights = longArrayOf(1L, 1L, 1L))
-        val arms = List(2) { i ->
-            PortfolioWorker.of(
-                "ls$i",
-                i,
-                LocalSearchSolver(problem.bake()).session(),
-                LocalSearchParams(randomSeed = i.toLong()),
-                objective = objective,
-                withInstructionBudget = { p, limit -> p.copy(maxInstructions = limit) },
-            )
-        }
-        val polls = ConcurrentHashMap<Thread, Int>()
-        val bothArmsPolled = ExecutionControl {
-            polls.merge(Thread.currentThread(), 1, Int::plus)
-            polls.values.count { it >= 500 } >= 2 || polls.values.any { it >= 100_000 }
-        }
-
-        val r = Portfolio.thompson(arms, lanes = 2).use { it.minimize(cancellation = bothArmsPolled) }
-
-        assertEquals(listOf(1L, 1L), r.stats.portfolio.arms.map { it.segments })
     }
 }

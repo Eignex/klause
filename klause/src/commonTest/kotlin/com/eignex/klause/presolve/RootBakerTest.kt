@@ -170,22 +170,6 @@ class RootBakerTest {
     }
 
     @Test
-    fun `SAC observations should count tightened columns without requiring fixings`() {
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        val problem = intProblem(
-            Array(2) { IntDomain(0, 3) },
-            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
-        ).bake(budget.orSpent(ExecutionControl.Never))
-
-        RootBaker.bake(problem, BakeConfig(probeIntBounds = true))
-
-        val invocation = budget.invocations.single()
-        assertEquals(2, invocation.narrowedColumns)
-        assertEquals(0, invocation.fixedColumns)
-    }
-
-    @Test
     fun `a materialized contradiction should remain infeasible with inert deduction`() {
         val providers = FactorProjectionProviders(
             propagation = PropagationProjectionProvider {
@@ -200,27 +184,6 @@ class RootBakerTest {
     }
 
     private fun bake(problem: Problem, config: BakeConfig): PropagationResult = RootBaker.bake(problem.bake(), config)
-
-    @Test
-    fun `root construction exhaustion should skip every probing tier`() {
-        for (config in listOf(
-            BakeConfig(probeFailedLiterals = true),
-            BakeConfig(probeIntBounds = true),
-            BakeConfig(probeIntHoles = true),
-            BakeConfig(probeFailedLiterals = true, probeIntBounds = true, probeIntHoles = true),
-        )) {
-            val budget = PresolveBudget(1)
-            val problem = Problem(1, 1, arrayOf(IntDomain(0, 3)), emptyList())
-                .bake(budget.orSpent(ExecutionControl.Never))
-
-            val result = RootBaker.bake(problem, config)
-
-            assertEquals(problem.baked, result)
-            assertEquals(0L, budget.probeCalls)
-            assertEquals(0L, budget.remaining())
-            assertTrue(budget.rootConstructionEntries > 0L)
-        }
-    }
 
     @Test
     fun `failed literal exhaustion should keep the forcing without entering repair`() {

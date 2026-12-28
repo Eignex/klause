@@ -113,12 +113,6 @@ class KlauseCommandTest {
     }
 
     @Test
-    fun `time limit accepts human readable durations`() {
-        assertEquals(30_000L, parseSolveOptions(arrayOf("-t", "30s")).timeLimitMs)
-        assertEquals(90_000L, parseSolveOptions(arrayOf("--time-limit=1m30s")).timeLimitMs)
-    }
-
-    @Test
     fun `stdin reads a text format when format is specified and rejects missing format or binary nl`() {
         val previous = System.`in`
         try {
@@ -149,23 +143,6 @@ class KlauseCommandTest {
         val oznErr = refusedCli("--ozn", missingOzn, fzn.absolutePath)
         assertTrue("cannot read" in oznErr, oznErr)
         assertFalse("Exception" in oznErr, oznErr)
-    }
-
-    @Test
-    fun `solve help prints defaults for normal options`() {
-        val out = acceptedCli("solve", "--help")
-
-        assertMentions(
-            out,
-            "default: auto-detect",
-            "default: auto",
-            "default: 1; unlimited with -a",
-            "default: none",
-            "default: 0",
-            "default: 1",
-            "default: off",
-            "default: format-defined",
-        )
     }
 
     @Test

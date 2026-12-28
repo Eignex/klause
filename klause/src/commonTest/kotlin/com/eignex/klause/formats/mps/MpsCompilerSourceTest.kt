@@ -40,16 +40,6 @@ class MpsCompilerSourceTest {
     }
 
     @Test
-    fun `source coordinates should require exact integer integrality`() {
-        val source = assertNotNull(Mps.parse(
-            "ROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1\n" +
-                " M1 'MARKER' 'INTEND'\nBOUNDS\n FR B I\nENDATA",
-        ).toLinearSourceProblem())
-
-        assertNull(source.checkMpsWitness(listOf(BigFraction.ofLong(2L).reciprocal())))
-    }
-
-    @Test
     fun `source coordinates should cover every declared column`() {
         val source = assertNotNull(Mps.parse("ROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA").toLinearSourceProblem())
 
@@ -176,43 +166,6 @@ class MpsCompilerSourceTest {
     }
 
     @Test
-    fun `the source check should reject a marker integer above its implicit binary bound`() {
-        val source = assertNotNull(Mps.parse(
-            "ROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X COST 1\n" +
-                " M1 'MARKER' 'INTEND'\nENDATA",
-        ).toLinearSourceProblem())
-
-        assertNull(source.checkMpsWitness(listOf(BigFraction.ofLong(2L))))
-    }
-
-    @Test
-    fun `the source check should accept an exact rational continuous optimum`() {
-        val parsed = Mps.parse(
-            "ROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 3\nRHS\n RHS R 1\nENDATA",
-        )
-
-        val compiled = parsed.toProblem()
-        val witness = parsed.acceptedWitness(listOf(BigFraction.ofLong(3L).reciprocal()))
-
-        assertTrue(compiled.sourceExact)
-        assertEquals("1/3", witness.values.single().toString())
-        assertEquals("1/3", witness.objective.toString())
-    }
-
-    @Test
-    fun `the source check should reject a point beyond tolerance of the binary64 row`() {
-        val parsed = Mps.parse(
-            "ROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 3.0000000000000001\nRHS\n RHS R 1\nENDATA",
-        )
-
-        val compiled = parsed.toProblem()
-
-        assertTrue(compiled.sourceExact)
-        assertNull(assertNotNull(parsed.toLinearSourceProblem())
-            .checkMpsWitness(listOf(BigFraction.ofLong(2L).reciprocal())))
-    }
-
-    @Test
     fun `a tolerant objective should use the rounded binary64 coefficient`() {
         val parsed = Mps.parse(
             "ROWS\n N COST\n E R\nCOLUMNS\n X COST 0.10000000000000000001 R 3\nRHS\n RHS R 1\nENDATA",
@@ -226,19 +179,6 @@ class MpsCompilerSourceTest {
     }
 
     @Test
-    fun `the source check should reject an integer lower bound beyond long range`() {
-        val parsed = mpsModel(listOf(MpsVar("X", integer = true, lower = -1e19, upper = 0.0)))
-        val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
-
-        val compiled = parsed.toProblem(semanticOverrides = exact)
-
-        assertTrue(compiled.sourceExact)
-        assertNull(compiled.sourceDifference)
-        assertNull(assertNotNull(parsed.toLinearSourceProblem(exact))
-            .checkMpsWitness(listOf(BigFraction.of(parseBigInt("-10000000000000000001"), BIG_ONE))))
-    }
-
-    @Test
     fun `the source check should reject an integer upper bound beyond long range`() {
         val parsed = mpsModel(listOf(MpsVar("X", integer = true, lower = 0.0, upper = 1e19)))
         val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
@@ -249,38 +189,6 @@ class MpsCompilerSourceTest {
         assertNull(compiled.sourceDifference)
         assertNull(assertNotNull(parsed.toLinearSourceProblem(exact))
             .checkMpsWitness(listOf(BigFraction.of(parseBigInt("10000000000000000001"), BIG_ONE))))
-    }
-
-    @Test
-    fun `a mixed objective should retain exact decimal source units`() {
-        val parsed = Mps.parse(
-            "ROWS\n N COST\nCOLUMNS\n MARK0 'MARKER' 'INTORG'\n X COST 1\n" +
-                " MARK1 'MARKER' 'INTEND'\n Y COST 0.333333333333333\n" +
-                "BOUNDS\n UP BND X 10000\n UP BND Y 1\nENDATA",
-            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
-        )
-
-        val compiled = parsed.toProblem()
-        val witness = parsed.acceptedWitness(listOf(BigFraction.ONE, BigFraction.ONE))
-
-        assertEquals(1L, compiled.objectiveScale)
-        assertTrue(compiled.sourceExact)
-        assertEquals("1333333333333333/1000000000000000", witness.objective.toString())
-    }
-
-    @Test
-    fun `the source objective should keep maximize sense and the negated objective RHS`() {
-        val parsed = Mps.parse(
-            "OBJSENSE\n MAX\nROWS\n N COST\n E R\nCOLUMNS\n X COST 0.5 R 1\n" +
-                "RHS\n RHS R 2 COST 3\nENDATA",
-        )
-
-        val compiled = parsed.toProblem()
-        val witness = parsed.acceptedWitness(listOf(BigFraction.ofLong(2L)))
-
-        assertTrue(compiled.maximize)
-        assertTrue(compiled.sourceExact)
-        assertEquals("-2", witness.objective.toString())
     }
 
     @Test

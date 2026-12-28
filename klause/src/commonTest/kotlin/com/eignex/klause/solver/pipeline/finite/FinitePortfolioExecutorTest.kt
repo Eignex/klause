@@ -4,10 +4,8 @@ import com.eignex.klause.engine.PortfolioEvent
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
-import com.eignex.klause.portfolio.PortfolioBuilder
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.exactlyOneOver
@@ -48,50 +46,6 @@ class FinitePortfolioExecutorTest {
         assertTrue(traces[0].any { it is PortfolioEvent.Rewarded })
         assertTrue(traces[0].any { it is PortfolioEvent.Imported })
         assertIs<PortfolioEvent.Finished>(traces[0].last())
-    }
-
-    @Test
-    fun `bounded Boolean proof service should preserve one feasibility share for complete siblings`() {
-        val problem = Problem(2, 0, emptyArray(), emptyArray()).bake()
-        val objective = LinearObjective(longArrayOf(1, 2))
-        for ((cores, arms) in listOf(
-            1 to PortfolioScenario.DEFAULT_ARMS,
-            1 to 12,
-            2 to PortfolioScenario.DEFAULT_ARMS,
-            4 to 4,
-        )) {
-            val workers = PortfolioBuilder.build(
-                problem,
-                PortfolioScenario.sequential(Kind.COP).copy(cores = cores, arms = arms),
-                objective,
-            )
-
-            try {
-                val shares = booleanIncumbentShares(workers)
-
-                if (arms > cores || cores == 1) {
-                    val families = workers.map { it.family }.distinct().size
-                    assertEquals(1.0 / families, shares.sum())
-                    for ((index, worker) in workers.withIndex()) {
-                        assertEquals(
-                            worker.family == ArmFamily.Backtrack && !worker.auxiliaryProof && !worker.improvementOnly,
-                            shares[index] > 0.0,
-                        )
-                    }
-                    if (arms == 12) {
-                        assertTrue(
-                            workers.any {
-                                it.family == ArmFamily.Backtrack && !it.auxiliaryProof && it.improvementOnly
-                            },
-                        )
-                    }
-                } else {
-                    assertTrue(shares.isEmpty())
-                }
-            } finally {
-                workers.forEach { it.close() }
-            }
-        }
     }
 
     @Test

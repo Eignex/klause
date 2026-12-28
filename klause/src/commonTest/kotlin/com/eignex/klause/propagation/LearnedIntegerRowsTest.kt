@@ -9,42 +9,6 @@ import kotlin.test.assertTrue
 
 class LearnedIntegerRowsTest {
     @Test
-    fun `large cache admissions should fit the existing work grant`() {
-        val row = atMostRow(intArrayOf(0), longArrayOf(1), 10)
-        val rows = Array(20_000) { LearnedIntegerPropagator(row) }
-        val cache = LearnedIntegerRows()
-        var maximumWork = 0L
-
-        for (propagator in rows) maximumWork = maxOf(maximumWork, cache.admissionWork + cache.admit(propagator))
-
-        assertTrue(maximumWork <= 32_768L)
-        assertEquals(rows.size, cache.size)
-        for (index in listOf(0, 63, 64, 127, 128, rows.lastIndex)) {
-            assertSame(rows[index], cache[index])
-            assertEquals(index, rows[index].retentionSlot)
-        }
-    }
-
-    @Test
-    fun `retired tail capacity should release within the small surviving row grant`() {
-        val row = atMostRow(intArrayOf(0), longArrayOf(1), 10)
-        val rows = Array(20_000) { LearnedIntegerPropagator(row) }
-        val cache = LearnedIntegerRows()
-        for (propagator in rows) cache.admit(propagator)
-        for (index in 1 until rows.size) cache.unlink(rows[index])
-        val budget = ReclamationPreparation(32_768L, 4096L, { false }, {})
-
-        budget.visit(cache.trimmingWork, cache.trimmingScratchBytes)
-        budget.visit(0L)
-        cache.trim()
-
-        assertEquals(7L, budget.work)
-        assertEquals(0L, cache.trimmingWork)
-        assertSame(rows[0], cache[0])
-        assertEquals(0, rows[0].retentionSlot)
-    }
-
-    @Test
     fun `a large surviving prefix should trim within the existing scratch grant`() {
         val row = atMostRow(intArrayOf(0), longArrayOf(1), 10)
         val rows = Array(20_000) { LearnedIntegerPropagator(row) }

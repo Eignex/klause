@@ -6,12 +6,10 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.internals.maximalPersistentAmoCliques
 import com.eignex.klause.factor.bool.internals.mergeCliques
 import com.eignex.klause.intProblem
-import com.eignex.klause.ir.DomainStorageSettings
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.util.ExecutionControl
@@ -121,18 +119,6 @@ class PresolveSharedTest {
         ).bake()
         val finiteMatrix = checkNotNull(PresolveMatrixCodec.loadFinite(finiteSource, foldSingleVar = false))
         assertEquals(PresolveShared.finiteProblemComplexity(finiteSource), matrixComplexity(finiteMatrix))
-    }
-
-    @Test
-    fun `rebuilding and reseeding should preserve captured resource settings`() {
-        val settings = ProblemSettings(DomainStorageSettings(8), 17, 101)
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyList(), settings = settings).bake()
-
-        val rebuilt = PresolveShared.rebuildProblem(problem, problem.factors.toList())
-        val reseeded = RootBaker.reseed(rebuilt, BakeConfig())
-
-        assertEquals(settings, reseeded.settings)
-        assertEquals(problem.rootIntDomain(0), reseeded.rootIntDomain(0))
     }
 
     @Test

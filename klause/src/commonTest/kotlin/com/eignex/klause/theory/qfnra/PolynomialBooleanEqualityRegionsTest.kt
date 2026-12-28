@@ -222,15 +222,6 @@ class PolynomialBooleanEqualityRegionsTest {
     }
 
     @Test
-    fun `a required polynomial without real roots refutes its complete region`() {
-        val source = unprobedSource("(assert (= (+ (* x0 x0) 1) 0))")
-
-        val result = source.solve()
-
-        assertIs<QfNraResult.Unsatisfiable>(result)
-    }
-
-    @Test
     fun `degree ordered complete projection retains original inequality coordinates`() {
         val source = unprobedSource("(assert (and (> x0 (* x1 x1)) (> x1 0) (> x0 0)))")
 

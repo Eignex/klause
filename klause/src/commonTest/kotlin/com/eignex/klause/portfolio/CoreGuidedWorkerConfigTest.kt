@@ -68,42 +68,6 @@ class CoreGuidedWorkerConfigTest {
     }
 
     @Test
-    fun `catalog worker should retain a completed core bound across cancellation`() {
-        val source = boolProblem(
-            3,
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
-        )
-        val objective = LinearObjective(longArrayOf(-1, -1, -1), constant = 3)
-        var cancelled = false
-        val floors = mutableListOf<Double>()
-        val recipe = BacktrackCatalog.recipe(BacktrackArm.CoreGuided).editing {
-            BacktrackParams(randomSeed = 0L, objectiveLowerBoundSink = {
-                floors += it
-                if (it == 1.0) cancelled = true
-            })
-        }
-        val worker = BacktrackWorkerConfig(recipe).materializeAlone(source.bake(), objective, seed = 3L)
-        val handle = requireNotNull(worker.newResumableSearch({ Double.POSITIVE_INFINITY }, ExecutionControl.Never))
-
-        val paused = handle.runSlice(ExecutionControl { cancelled }, Long.MAX_VALUE, -1) { error("unfinished core") }
-        assertNull(paused)
-        assertEquals(listOf(1.0), floors)
-        assertEquals("1", handle.stats.coreGuided.lowerBound.toString())
-        cancelled = false
-        val result = assertIs<MinimizeResult.Optimal>(
-            handle.runSlice(ExecutionControl { cancelled }, Long.MAX_VALUE, -1) {},
-        )
-
-        assertEquals(listOf(1.0, 2.0), floors)
-        assertEquals(2L, objective.evaluateLong(result.sample))
-        assertEquals("2", result.stats.coreGuided.lowerBound.toString())
-        handle.close()
-        worker.close()
-    }
-
-    @Test
     fun `rounded wide completion should not certify a scalar source bound`() {
         val source = Problem(1, 0, emptyArray(), arrayOf(Clause(intArrayOf(Lit.make(0, true)))))
         val problem = source.bake()

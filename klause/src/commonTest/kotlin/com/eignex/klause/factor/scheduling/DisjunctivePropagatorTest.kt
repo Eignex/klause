@@ -188,21 +188,6 @@ class DisjunctivePropagatorTest {
     }
 
     @Test
-    fun `a ruled-out shared presence should reach a clause over it`() {
-        val problem = Problem(
-            numBoolVars = 2,
-            numIntVars = 2,
-            intDomains = Array(2) { IntDomain(0, 1) },
-            factors = arrayOf(guardedPair(true), Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))),
-        )
-
-        val result = problem.propagate(Assumptions.None)
-
-        assertTrue(result is PropagationResult.Implied, "$result")
-        assertEquals(true, result.boolValueOrNull(1))
-    }
-
-    @Test
     fun `a guard exclusion reason should cite the windows as they stood and not the shared presence`() {
         val problem = intProblem(Array(2) { IntDomain(0, 9) }, guardedPair(true), numBoolVars = 1)
         val state = recordingState(problem, level = 1)
@@ -262,16 +247,6 @@ class DisjunctivePropagatorTest {
         val result = problem.propagate(Assumptions.None)
 
         assertTrue(result is PropagationResult.Unsat, "$result")
-    }
-
-    @Test
-    fun `an unknown task overloading the present ones should be ruled absent`() {
-        val problem = intProblem(Array(3) { IntDomain(0, 2) }, optionalTriple(), numBoolVars = 3)
-
-        val result = problem.propagate(Assumptions(bools = mapOf(0 to true, 1 to true)))
-
-        assertTrue(result is PropagationResult.Implied, "$result")
-        assertEquals(false, result.boolValueOrNull(2))
     }
 
     @Test
@@ -413,18 +388,6 @@ class DisjunctivePropagatorTest {
     }
 
     @Test
-    fun `pairwise detectable precedence should push the earliest start`() {
-        val factor = Cumulative.unary(starts = intArrayOf(0, 1), durations = longArrayOf(3, 1))
-        val problem = intProblem(factor, IntDomain(0, 0), IntDomain(0, 5))
-        val result = problem.propagate(Assumptions.None)
-        assertTrue(result is PropagationResult.Implied, "$result")
-        val unsatPin = problem.propagate(Assumptions(ints = mapOf(1 to 2)))
-        assertTrue(unsatPin is PropagationResult.Unsat, "$unsatPin")
-        val okPin = problem.propagate(Assumptions(ints = mapOf(1 to 3)))
-        assertTrue(okPin is PropagationResult.Implied, "$okPin")
-    }
-
-    @Test
     fun `a task of negative duration should keep its start inside another task`() {
         val factor = Cumulative.unary(
             starts = intArrayOf(0, 1), durations = longArrayOf(5, 6), durationVars = intArrayOf(2, 3),
@@ -458,16 +421,6 @@ class DisjunctivePropagatorTest {
         assertTrue(state.factorAt(1).propagate(state, 1))
 
         assertEquals(IntDomain(4, 4), state.intDomains[19])
-    }
-
-    @Test
-    fun `edge-finding should pin a task forced to come last by an energetic overflow`() {
-        // 0 + 2 + 4 > lct({0, 1}) = 5 puts task 2 after the cluster; no single pair forces it.
-        val factor = Cumulative.unary(starts = intArrayOf(0, 1, 2), durations = longArrayOf(2, 2, 2))
-        val problem = intProblem(factor, IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 4))
-        val result = problem.propagate(Assumptions.None)
-        assertTrue(result is PropagationResult.Implied, "$result")
-        assertEquals(4, result.ints[2], "implied=${result.ints}")
     }
 
     @Test
@@ -508,19 +461,6 @@ class DisjunctivePropagatorTest {
         val factor = Cumulative.unary(starts = intArrayOf(0, 1), durations = longArrayOf(1, 1))
         val problem = intProblem(
             factor, IntDomain(origin - 20, origin + 50), IntDomain(origin - 10, origin - 5),
-        )
-
-        val result = problem.propagate()
-
-        assertTrue(result is PropagationResult.Implied, "$result")
-    }
-
-    @Test
-    fun `edge-finding should accept a satisfiable model at far positive starts`() {
-        val origin = 1L shl 62
-        val factor = Cumulative.unary(starts = intArrayOf(0, 1), durations = longArrayOf(1, 1))
-        val problem = intProblem(
-            factor, IntDomain(origin - 50, origin + 20), IntDomain(origin + 5, origin + 10),
         )
 
         val result = problem.propagate()

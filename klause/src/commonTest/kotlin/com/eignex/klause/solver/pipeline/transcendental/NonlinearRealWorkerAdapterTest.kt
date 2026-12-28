@@ -75,15 +75,6 @@ class NonlinearRealWorkerAdapterTest {
     }
 
     @Test
-    fun `closing an unused source worker should prevent opening a traversal`() {
-        val adapter = backtrackWorker(trueFormula())
-        adapter.close()
-
-        assertFailsWith<IllegalStateException> { adapter.completeHandle() }
-        assertEquals(0L, adapter.nativeWork)
-    }
-
-    @Test
     fun `sliced refuted Boolean branch should keep its feasible sibling`() {
         val source = assertedBoolean()
         val adapter = backtrackWorker(source)

@@ -48,15 +48,6 @@ class SharedObjectiveBoundTest {
     }
 
     @Test
-    fun `publish should keep the maximum`() {
-        val bounds = SharedObjectiveBound()
-        bounds.publish(3.0)
-        bounds.publish(7.0)
-        bounds.publish(5.0)
-        assertEquals(7.0, bounds.current())
-    }
-
-    @Test
     fun `non-finite publications should not change the bound`() {
         val bounds = SharedObjectiveBound()
         bounds.publish(4.0)

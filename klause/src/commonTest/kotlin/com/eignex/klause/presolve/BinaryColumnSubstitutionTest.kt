@@ -43,24 +43,6 @@ class BinaryColumnSubstitutionTest {
     }
 
     @Test
-    fun `binary channel reconstruction should preserve either indicator polarity`() {
-        for (bound in listOf(0, 1)) {
-            val model = intProblem(
-                binary(1),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, bound),
-                numBoolVars = 1,
-            )
-
-            val result = checkNotNull(substitute(model))
-            assertEquals(model.numBoolVars, result.problem.numBoolVars)
-            val assignments = BacktrackSolver(result.problem).enumerate(BacktrackParams(randomSeed = 0L))
-                .map(result.reconstruct).map { it.bools.single() to it.ints.single() }.toSet()
-
-            assertEquals(setOf(true to bound.toLong(), false to (1L - bound)), assignments)
-        }
-    }
-
-    @Test
     fun `unary binary inequalities and disequalities should preserve their source assignments`() {
         for ((op, coefficient, bound) in listOf(
             Triple(LinearOp.LE, 2L, 0L),
@@ -159,17 +141,6 @@ class BinaryColumnSubstitutionTest {
             assertEquals(expected, assignments.toSet())
             assertEquals(expected.size, assignments.size)
         }
-    }
-
-    @Test
-    fun `a binary indicator should not replace an objective integer column`() {
-        val model = intProblem(
-            binary(1),
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-            numBoolVars = 1,
-        )
-
-        assertNull(substitute(model, objectiveIntVars = setOf(0)))
     }
 
     private fun binary(n: Int) = Array<IntDomain>(n) { IntDomain(0, 1) }

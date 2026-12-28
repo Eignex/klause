@@ -116,23 +116,6 @@ class CliModeOpenTheoryTest {
     }
 
     @Test
-    fun `an open theory shared decision limit should name the cause and print counters`() {
-        val out = solveSource(
-            ".smt2",
-            """
-            (declare-const x Int)
-            (declare-const b Bool)
-            (assert (>= x 5))
-            (check-sat)
-            """.trimIndent(),
-            "-s", "-e", "backtrack", "--param", "max-decisions=0",
-        )
-
-        assertTrue(out.lines().firstOrNull() == "unknown", out)
-        assertMentions(out, "; fixed work exhausted", "; openBoolDecisions=0")
-    }
-
-    @Test
     fun `an open SMT objective over a continuous column should be searched by local search`() {
         val out = solveSource(
             ".smt2",

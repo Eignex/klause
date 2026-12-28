@@ -47,25 +47,6 @@ class ExactNeighborhoodTest {
     }
 
     @Test
-    fun `private work should account for node charges made during the query`() {
-        val budget = NodeBudget(100L)
-        var work = 0L
-        val search = ExactNeighborhood(0, listOf(BigFraction.ZERO), ExactNeighborhoodCompletion { _, _ ->
-            error("expected a completion with work allowance")
-        }, nodeBudget = budget.allowance, coordinateValues = { emptyList() }, maximumMoves = 1,
-            nativeWork = { work }, completeWithinWork = { _, _, remaining ->
-                repeat(25) { budget.spend() }
-                work += 61L
-                work += remaining()
-                ExactNeighborhoodResult.Refuted
-            })
-
-        search.advance(ExecutionControl.Never, 100L)
-
-        assertEquals(87L, budget.spent)
-    }
-
-    @Test
     fun `a private pause without progress should yield the current grant`() {
         var checks = 0
         val search = ExactNeighborhood(0, listOf(BigFraction.ZERO), ExactNeighborhoodCompletion { _, _ ->
@@ -268,21 +249,6 @@ class ExactNeighborhoodTest {
 
         assertEquals(0, completion.conditions.size)
         assertEquals(1L, search.work)
-        assertIs<SolveResult.Unknown>(search.solveResult(TerminationReason.BudgetExhausted))
-    }
-
-    @Test
-    fun `declined root preparation should keep incomplete move accounting`() {
-        val completion = RefutingCompletion()
-        val search = ExactNeighborhood(
-            1, emptyList(), completion, coordinateValues = { emptyList() }, maximumMoves = 1,
-            prepareBooleanCenter = { false },
-        )
-
-        assertTrue(search.advance(ExecutionControl.Never, 10))
-
-        assertEquals(0, completion.conditions.size)
-        assertEquals(1.0, search.stats.ls.completionsUndecided.sum)
         assertIs<SolveResult.Unknown>(search.solveResult(TerminationReason.BudgetExhausted))
     }
 

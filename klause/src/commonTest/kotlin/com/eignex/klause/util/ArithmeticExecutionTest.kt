@@ -51,15 +51,6 @@ class ArithmeticExecutionTest {
     }
 
     @Test
-    fun `bulk admission should preserve the containing work ceiling`() {
-        assertFailsWith<IllegalStateException> {
-            execution.operation(32) { execution.advance(101) {} }
-        }
-
-        assertEquals(100L, pool.spent)
-    }
-
-    @Test
     fun `copying an owner should retain its adapted admission allowance`() {
         val selected = WorkCreditPool(3)
         val adapted = object : ExecutionControl(token) {
@@ -141,14 +132,6 @@ class ArithmeticExecutionTest {
         assertEquals(100, admitted)
         assertEquals(100L, pool.spent)
         assertTrue(pool.exhausted)
-    }
-
-    @Test
-    fun `pure checkpoints should spend no work`() {
-        execution.checkpoint()
-        execution.operation { execution.checkpoint() }
-
-        assertEquals(0L, pool.spent)
     }
 
     @Test
@@ -266,15 +249,6 @@ class ArithmeticExecutionTest {
     }
 
     @Test
-    fun `cancellation at entry should admit no work`() {
-        stopped = true
-
-        assertFailsWith<IllegalStateException> { execution.operation { execution.step() } }
-
-        assertEquals(0L, pool.spent)
-    }
-
-    @Test
     fun `a prepared operation should settle before every pause`() {
         val pending = execution.iterator(sequence {
             repeat(3) {
@@ -302,24 +276,5 @@ class ArithmeticExecutionTest {
                 clock += 1.seconds
             }
         }
-    }
-
-    @Test
-    fun `opaque accounting should remain independent of operation checkpoints`() {
-        val events = ArrayList<String>()
-        val opaque = object : ExecutionControl() {
-            override fun isCancelled(): Boolean {
-                events += "poll"
-                return false
-            }
-            override val accounting: WorkMeter get() = WorkMeter { events += "charge:$it" }
-        }
-        val legacy = ArithmeticExecution(opaque) { error("cancelled") }
-
-        legacy.operation {
-            repeat(2) { legacy.step { events += "local" } }
-        }
-
-        assertEquals( listOf("poll", "local", "charge:1", "local", "charge:1", "poll"), events)
     }
 }

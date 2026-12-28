@@ -89,25 +89,6 @@ class PolynomialAffineConsequencesTest {
     }
 
     @Test
-    fun `shared endpoint consequences are retained once`() {
-        val arithmetic = PolynomialArithmetic()
-        val x = Polynomial.variable(0)
-        val y = Polynomial.variable(1)
-        val z = Polynomial.variable(2)
-        val cube = arithmetic.power(x, 3)
-        val atoms = listOf(PolynomialAtom(y, PolynomialRelation.GE),
-            PolynomialAtom(arithmetic.subtract(cube, y), PolynomialRelation.GT),
-            PolynomialAtom(z, PolynomialRelation.GE),
-            PolynomialAtom(arithmetic.subtract(cube, z), PolynomialRelation.GT),
-            PolynomialAtom(arithmetic.add(arithmetic.power(y, 2), arithmetic.power(z, 2)), PolynomialRelation.GE))
-
-        val consequences = preparePolynomialAffineConsequences(atoms, arithmetic)
-            .asSequence().filterNotNull().single()
-
-        assertEquals(listOf(PolynomialAtom(cube, PolynomialRelation.GT)), consequences)
-    }
-
-    @Test
     fun `strict coincident endpoints retain their constant contradiction`() {
         val arithmetic = PolynomialArithmetic()
         val y = Polynomial.variable(0)

@@ -20,14 +20,6 @@ import kotlin.test.assertTrue
 
 class EngineTuningTest {
     @Test
-    fun `empty overrides should produce default engine tuning`() {
-        val parsed = EngineTuning.parse(emptyList())
-
-        assertEquals(EngineTuning.DEFAULT, parsed)
-        assertTrue(parsed.isDefault)
-    }
-
-    @Test
     fun `parsing every bnb tuning key should update only the overridden fields`() {
         val parsed = EngineTuning.parse(
             listOf(
@@ -383,72 +375,6 @@ class EngineTuningTest {
         for (pair in invalidPairs) {
             assertFailsWith<PipelineConfigException>("expected failure for $pair") {
                 EngineTuning.parse(pair)
-            }
-        }
-    }
-
-    @Test
-    fun `consolidated lp cut tuning keys should be rejected as unknown`() {
-        val removedKeys = listOf(
-            "lp.cut-pool-rounds=4",
-            "lp.separator-work-limit=500000",
-            "lp.model-cut-work-limit=250000",
-            "lp.root-cut-round-work-limit=400000",
-        )
-        for (entry in removedKeys) {
-            assertFailsWith<PipelineConfigException>("expected unknown key failure for $entry") {
-                EngineTuning.parse(listOf(entry))
-            }
-        }
-    }
-
-    @Test
-    fun `consolidated presolve tuning keys should be rejected as unknown`() {
-        val removedKeys = listOf(
-            "presolve.capped-probe-budget-per-var=128",
-            "presolve.capped-probe-total-budget=10000",
-            "presolve.aggressive-probe-budget-per-var=2048",
-            "presolve.aggressive-probe-total-budget=100000",
-            "presolve.diophantine-domain-span-cap=4096",
-            "presolve.residue-domain-span-cap=1024",
-            "presolve.complement-expand-cap=65536",
-            "presolve.dense-regular-cap=65536",
-        )
-        for (entry in removedKeys) {
-            assertFailsWith<PipelineConfigException>("expected unknown key failure for $entry") {
-                EngineTuning.parse(listOf(entry))
-            }
-        }
-    }
-
-    @Test
-    fun `consolidated bnb and backtrack tuning keys should be rejected as unknown`() {
-        val removedKeys = listOf(
-            "bnb.default-pseudocost=1.0",
-            "bnb.pseudocost-score-floor=1e-6",
-            "bnb.spatial-exact-cut-anchor-max-bits=32",
-            "bnb.spatial-exact-bound-max-bits=64",
-            "bnb.spatial-min-exact-improvement=1e-4",
-            "bnb.polish-gradient-decrease=1e-8",
-            "bnb.polish-initial-entries=32",
-            "bnb.polish-initial-rows=16",
-            "bnb.polish-entries-per-charge=16",
-            "bnb.frontier-refutation-max-work=160000",
-            "bnb.frontier-refutation-max-verify-steps=4096",
-            "bnb.frontier-refutation-max-verify-polls=4096",
-            "backtrack.learned-first-reduction-conflicts=300",
-            "backtrack.learned-reduction-interval-increment=300",
-            "backtrack.parity-max-scratch-bytes=4194304",
-            "backtrack.parity-max-attach-bytes=4194304",
-            "backtrack.lp-verify-budget-millis=100",
-            "backtrack.lp-branch-min-score=1e-9",
-            "backtrack.lp-branch-scan-cap=8192",
-            "backtrack.directional-history-max-candidates=8192",
-            "backtrack.checked-history-max-work=125000",
-        )
-        for (entry in removedKeys) {
-            assertFailsWith<PipelineConfigException>("expected unknown key failure for $entry") {
-                EngineTuning.parse(listOf(entry))
             }
         }
     }

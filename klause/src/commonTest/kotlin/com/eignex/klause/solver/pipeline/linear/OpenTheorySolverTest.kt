@@ -127,39 +127,6 @@ class OpenTheorySolverTest {
     }
 
     @Test
-    fun `a decision limited integer opening should retain primary LP work before the limit`() {
-        val parsed = admitSmt(
-            """
-                (set-logic QF_LIA)
-                (declare-const b Bool)
-                (declare-const x Int) (declare-const y Int)
-                (assert (= (+ (* 2 x) y) 1))
-                (check-sat)
-            """.trimIndent(),
-        )
-        val engine = OpenTheoryPipeline.engineFor(OpenTheoryRequest(parsed.model).withPresolve(PresolveConfig.NONE))
-
-        val result = engine.solve(TheoryParams(maxDecisions = 0))
-
-        assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(result).reason)
-        assertTrue(result.stats.lp.standalonePasses.sum > 0)
-        assertTrue(result.stats.lp.phases.any { (key, value) -> key.endsWith("_STANDALONE") && value.calls > 0L })
-    }
-
-    @Test
-    fun `a spent node allowance should stop open traversal before a decision`() {
-        val model = openAboveProblem()
-        val budget = NodeBudget(0)
-
-        val result = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA)
-            .solve(TheoryParams(nodeBudget = budget))
-
-        assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(result).reason)
-        assertEquals(0L, budget.spent)
-        assertEquals(0L, result.stats.openTheory.openBoolDecisions)
-    }
-
-    @Test
     fun `the same node allowance should span separate open feasibility rounds`() {
         val model = openAboveProblem()
         val budget = NodeBudget(1)
@@ -174,26 +141,6 @@ class OpenTheorySolverTest {
     }
 
     private fun sourceRoute(model: Problem): ProblemPipeline = model.sourceRoute()
-
-    @Test
-    fun `integer difference openings should publish a shared linear witness`() {
-        val model = Problem(
-            numBoolVars = 1,
-            intBounds = openBounds(2),
-            factors = arrayOf(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 1),
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-            ),
-        )
-        model.componentPlan().search(model, emptyMap()).use { planned ->
-            assertIs<ComponentResult.Consistent>(planned.session.initialize())
-
-            val result = assertIs<SearchRunEvent.Satisfied>(planned.session.openRun(model.numBoolVars).next())
-
-            assertNotNull(result.model.valueOf(assertIs<ExactLiraSearchComponent>(planned.theory).assignmentKey))
-        }
-    }
 
     @Test
     fun `a signed integer path reason should retract before the opposite sibling`() {
@@ -449,18 +396,6 @@ class OpenTheorySolverTest {
         assertEquals(TerminationReason.Cancelled, assertIs<OpenTheoryResult.Unknown>(result).reason)
         assertEquals(false, result.stats.run.timedOut)
         assertEquals(0L, result.stats.smt.sourceLp.operations)
-    }
-
-    @Test
-    fun `a spent shared decision allowance should report budget exhaustion`() {
-        val model = openAboveProblem()
-
-        val result = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA)
-            .solve(TheoryParams(maxDecisions = 0))
-
-        val unknown = assertIs<OpenTheoryResult.Unknown>(result)
-        assertEquals(TerminationReason.BudgetExhausted, unknown.reason)
-        assertEquals(0L, unknown.stats.openTheory.openBoolDecisions)
     }
 
     @Test

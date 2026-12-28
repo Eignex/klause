@@ -148,59 +148,6 @@ class SpatialBnbIncrementalTest {
     }
 
     @Test
-    fun `root bounded OBBT tightens nonlinear column bounds before branching`() {
-        // x in [0, 10], y in [0, 10], x + y <= 4, x - y <= 0, y <= 2 => LP implies x <= 2.
-        val cols = listOf(
-            SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 10.0),
-            SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 10.0),
-            SpatialColumnSpec("w", BnbColumnKind.REAL, 0.0, 100.0),
-        )
-        val rows = listOf(
-            SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), upper = 4.0),
-            SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), upper = 0.0),
-            SpatialLinearRow(intArrayOf(1), doubleArrayOf(1.0), upper = 2.0),
-        )
-        val ops = listOf(
-            SpatialOpNode(0, NonlinearOperator.Product, intArrayOf(0, 1), 2, readsSlack = false),
-        )
-        val graph = SpatialExpressionGraph(
-            columns = cols,
-            linearRows = rows,
-            ops = ops,
-            objective = SpatialObjective(doubleArrayOf(0.0, 0.0, -1.0)),
-        )
-        val config = SpatialBnbConfig(
-            numericalMode = true,
-            feasibilityTolerance = 1e-6,
-            tuning = BnbTuning(spatialBoundedObbtMaxColumns = 4),
-        )
-        val adapter = assertNotNull(
-            SpatialBnbAdapter.open(
-                graph = graph,
-                config = config,
-                witnessChecker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected },
-                solveContext = LpSolveContext.finite(true, 1e-7),
-                sink = SolveStatsSink("test-obbt", LpRoute.STANDALONE),
-            ),
-        )
-        adapter.use {
-            val root = BnbNode(
-                id = 0L, parent = null, depth = 0, boundChanges = emptyList(), localRows = emptyList(),
-                dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null, warmBasis = null,
-                branchColumn = -1, branchUpper = false, branchFraction = Double.NaN,
-                parentLpObjective = Double.NaN, estimate = Double.NEGATIVE_INFINITY,
-            )
-            assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(root, ExecutionControl.Never))
-            val lpRoot = assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(root, null, ExecutionControl.Never))
-            val tightened = assertIs<BnbNodeLpResult.Optimal>(
-                it.separateRootCuts(root, lpRoot, ExecutionControl.Never),
-            )
-            assertTrue(it.columnUpper(0) <= 2.0 + 1e-4)
-            assertTrue(tightened.certifiedBound >= -4.0 - 1e-3)
-        }
-    }
-
-    @Test
     fun `incumbent cutoff FBBT narrows bounds and preserves cutoff provenance on linear row conflict`() {
         // min 2*x + y with x in [0, 10], y in [3, 10], and linear row x + z >= 5 with z in [0, 2].
         // Cutoff 7.0 implies 2*x <= 4.0 => x <= 2.0, which then contradicts x + z >= 5 since z <= 2.

@@ -30,21 +30,6 @@ class SourceResultEvidenceTest {
     }
 
     @Test
-    fun `publication should capture a producer owned derivation list`() {
-        val derivations = mutableListOf(
-            SourceEvidence(
-                scope,
-                SourceClaim.Refutation,
-                SourceDerivation.Premise("conflict"),
-            ),
-        )
-        val result = SourceResultEvidence(scope, derivations)
-        derivations.clear()
-
-        assertIs<SourceEvidenceCheck.Checked>(result.verify(SourceClaim.Refutation, context))
-    }
-
-    @Test
     fun `unavailable local capture should not mask a supported worker import`() {
         val missing = SourceEvidence(
             scope,

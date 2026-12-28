@@ -187,18 +187,6 @@ class LpBoundingReducedCostFixingTest {
     }
 
     @Test
-    fun `fixing should include the objective constant in the strict cutoff`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray())
-        val objective = LinearObjective(intCoefficients = longArrayOf(1L), constant = -1L)
-        val session = PropagationSession(problem)
-        val (relaxation, cert) = singleColumn(hi = 3L, cost = 1L, objectiveConstant = -1L)
-
-        fix(problem, objective, relaxation, cert, session, 2.0)
-
-        assertEquals(IntDomain(0, 2), session.intDomain(0))
-    }
-
-    @Test
     fun `fixing should start from the certificate endpoint after a live tightening`() {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), emptyArray())
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))

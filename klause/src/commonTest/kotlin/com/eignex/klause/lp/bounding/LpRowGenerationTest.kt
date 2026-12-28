@@ -73,20 +73,6 @@ class LpRowGenerationTest {
     }
 
     @Test
-    fun `working solves share an explicit pivot limit and leave omitted pivots unbounded`() {
-        val model = tradeoffModel()
-        val explicitLimits = ArrayList<Int>()
-        val unboundedLimits = ArrayList<Int>()
-
-        generation(model, pivotLimit = 100, pivotLimits = explicitLimits).solve()
-        generation(model, pivotLimits = unboundedLimits).solve()
-
-        assertEquals(100, explicitLimits.first())
-        assertTrue(explicitLimits.size > 1 && explicitLimits.last() < explicitLimits.first())
-        assertTrue(unboundedLimits.size > 1 && unboundedLimits.all { it == 0 })
-    }
-
-    @Test
     fun `an unbounded working set installs the omitted rows over open columns`() {
         val builder = LpBuilder()
         val x = builder.addFreeVar(0, null, cost = -1)

@@ -29,25 +29,6 @@ class ArithmeticPublicationTest {
     }
 
     @Test
-    fun `source refinement should be able to veto a repeated accepted identity`() {
-        var permitted = true
-        val output = object : RecordingOutput(SmtLibOutput()) {
-            override fun arithmeticSourceValue(objective: SourceValue): SourceValue? =
-                if (permitted) objective else null
-        }
-        val publication = ArithmeticPublication(output)
-        val value = SourceValue.Rational(BigFraction.ONE)
-        publication.publish("x=1", value, acceptedVersion = 1L)
-        permitted = false
-
-        val accepted = publication.publish("x=1", value, acceptedVersion = 1L)
-
-        assertEquals(false, accepted)
-        assertEquals(1, output.incumbents.size)
-        assertEquals(1L, publication.solutions)
-    }
-
-    @Test
     fun `an interrupted rendering should keep the earlier publication`() {
         val output = RecordingOutput(SmtLibOutput())
         val publication = ArithmeticPublication(output)

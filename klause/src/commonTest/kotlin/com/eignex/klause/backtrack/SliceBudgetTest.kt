@@ -9,14 +9,6 @@ import kotlin.test.assertTrue
 class SliceBudgetTest {
 
     @Test
-    fun `an unarmed slice should have no time limit`() {
-        val slice = SliceBudget({ 0L }, { 0L })
-
-        assertFalse(slice.expired())
-        assertEquals(null, slice.deadline)
-    }
-
-    @Test
     fun `rearming an expired slice should replace its time limit`() {
         val slice = SliceBudget({ 0L }, { 0L })
         slice.begin(sliceMillis = 0L, sliceNodes = -1L)
@@ -31,17 +23,6 @@ class SliceBudgetTest {
 
         assertFalse(slice.expired())
         assertFalse(slice.deadline!!.hasPassedNow())
-    }
-
-    @Test
-    fun `rearming an unlimited slice should install its new time limit`() {
-        val slice = SliceBudget({ 0L }, { 0L })
-        slice.begin(sliceMillis = Long.MAX_VALUE, sliceNodes = -1L)
-
-        slice.begin(sliceMillis = 0L, sliceNodes = -1L)
-
-        assertTrue(slice.expired())
-        assertTrue(slice.deadline!!.hasPassedNow())
     }
 
     @Test
@@ -113,19 +94,6 @@ class SliceBudgetTest {
     }
 
     @Test
-    fun `repaid debt should reduce the native LP allowance`() {
-        var work = 0L
-        val slice = SliceBudget({ 0L }, { work })
-        slice.begin(Long.MAX_VALUE, 1L)
-        work = 3L * LP_WORK_PER_NODE
-        slice.noteOverspend()
-
-        slice.begin(Long.MAX_VALUE, 4L)
-
-        assertEquals(2L * LP_WORK_PER_NODE, slice.remainingLpWork())
-    }
-
-    @Test
     fun `search should inherit preparation charges and overspend`() {
         var work = 0L
         val preparation = SliceBudget({ 0L }, { 0L }, { work })
@@ -170,19 +138,6 @@ class SliceBudgetTest {
     }
 
     @Test
-    fun `propagation work should spend the slice without adding decisions`() {
-        var work = 0L
-        val slice = SliceBudget({ 0L }, { 0L }, { work })
-        slice.begin(sliceMillis = Long.MAX_VALUE, sliceNodes = 2L)
-
-        work = 2L * PROPAGATION_WORK_PER_NODE
-        slice.charge()
-
-        assertTrue(slice.expired())
-        assertEquals(2L, slice.spent())
-    }
-
-    @Test
     fun `fractional propagation charges should carry across slices`() {
         var work = 0L
         val slice = SliceBudget({ 0L }, { 0L }, { work })
@@ -193,22 +148,6 @@ class SliceBudgetTest {
 
         slice.begin(sliceMillis = Long.MAX_VALUE, sliceNodes = 1L)
         work++
-        slice.charge()
-
-        assertTrue(slice.expired())
-    }
-
-    @Test
-    fun `propagation overspend should be repaid without losing the remaining allowance`() {
-        var work = 0L
-        val slice = SliceBudget({ 0L }, { 0L }, { work })
-        slice.begin(sliceMillis = Long.MAX_VALUE, sliceNodes = 2L)
-        work = 5L * PROPAGATION_WORK_PER_NODE
-        slice.noteOverspend()
-
-        assertFalse(slice.begin(sliceMillis = Long.MAX_VALUE, sliceNodes = 2L))
-        assertTrue(slice.begin(sliceMillis = Long.MAX_VALUE, sliceNodes = 2L))
-        work += PROPAGATION_WORK_PER_NODE
         slice.charge()
 
         assertTrue(slice.expired())

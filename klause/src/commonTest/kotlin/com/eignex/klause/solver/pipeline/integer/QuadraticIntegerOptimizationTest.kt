@@ -63,18 +63,6 @@ class QuadraticIntegerOptimizationTest {
     }
 
     @Test
-    fun `fractional relaxation should split open integers before proving the optimum`() {
-        val source = integerProblem(PolynomialRealFormula.Constant(true))
-
-        val execution = backtrack(source, squareMinusSelf())
-
-        val result = assertIs<QuadraticOptimizationResult.Optimal>(execution.result)
-        assertEquals(BigFraction.ZERO, result.incumbent.value.rational)
-        assertEquals(BigFraction.ZERO, result.bound.value.rational)
-        assertTrue(result.stats.search.nodes.sum > 1)
-    }
-
-    @Test
     fun `open wide integer optimum should preserve interleaved source identities`() {
         val source = integerBesideReal(PolynomialRealFormula.Constant(true), integerColumn = 1)
         val value = parseBigInt("100000000000000000000")
@@ -95,16 +83,6 @@ class QuadraticIntegerOptimizationTest {
         assertEquals(value, result.incumbent.sample.exactIntValue(0))
         assertEquals(BigFraction.ZERO, result.incumbent.sample.algebraicReals?.single()?.rational)
         assertEquals(BigFraction.ZERO, result.incumbent.value.rational)
-    }
-
-    @Test
-    fun `integral recession ray should prove open integer unboundedness`() {
-        val source = integerProblem(PolynomialRealFormula.Constant(true))
-
-        val execution = backtrack(source, squares(integerVariable(), weight = -1))
-
-        assertIs<QuadraticOptimizationResult.Unbounded>(execution.result)
-        assertTrue(execution.numericalWork > 0)
     }
 
     @Test

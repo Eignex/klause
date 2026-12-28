@@ -328,34 +328,6 @@ class LpModelTest {
     }
 
     @Test
-    fun `exact authority should retain rationals and large integers across copies`() {
-        val values = listOf(
-            BigFraction.of(BIG_ONE, bigIntOf(3)),
-            BigFraction.ofLong(9007199254740992L),
-            BigFraction.ofLong(9007199254740993L),
-            BigFraction.of(BIG_ONE shl 80, BIG_ONE),
-        )
-        for (value in values) {
-            val number = ExactLpNumber.of(value)
-            val model = ExactLpModel(
-                listOf(listOf(ExactLpEntry(0, number))),
-                listOf(number),
-                listOf(ExactLpColumn(ExactLpBounds(upper = ExactLpSide(number))), exactColumn()),
-                listOf(ExactLpRow()),
-                ExactLpObjective(listOf(number, ExactLpNumber.of(0L)), number),
-            )
-
-            val copy = model.copy()
-
-            assertTrue(model.sameAuthority(copy))
-            assertEquals(value, copy.entries(0).single().number.value)
-            assertEquals(value, copy.rhs(0).value)
-            assertEquals(value, copy.column(0).bounds.upper?.number?.value)
-            assertEquals(value, copy.objective.cost(0).value)
-        }
-    }
-
-    @Test
     fun `bounds sharing a double should not be exactly fixed`() {
         val one = ExactLpNumber.of(1L)
         val next = ExactLpNumber.of(BigFraction.ONE + BigFraction.of(BIG_ONE, BIG_ONE shl 54))

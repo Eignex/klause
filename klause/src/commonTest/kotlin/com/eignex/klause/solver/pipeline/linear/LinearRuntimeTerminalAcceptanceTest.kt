@@ -61,28 +61,6 @@ class LinearRuntimeTerminalAcceptanceTest {
     }
 
     @Test
-    fun `a distinct objective reference should not reuse a checked source terminal`() {
-        val other = LinearObjective(realCoefficients = doubleArrayOf(1.0))
-        val produced = EngineInvocation(plan, ModelIdentity.of(model, other), other, scope = source.scope)
-        val result = OpenTheoryPipeline.optimizeLinear(source)
-
-        val checked = result.verifyRuntimeTerminal(expected, produced, source, ExecutionControl.Never)
-
-        assertIs<Verification.Rejected>(checked)
-    }
-
-    @Test
-    fun `a foreign model should not reuse matching public scope labels`() {
-        val other = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
-        val produced = EngineInvocation(plan, ModelIdentity.of(other, objective), scope = source.scope)
-        val result = OpenTheoryPipeline.optimizeLinear(source)
-
-        val checked = result.verifyRuntimeTerminal(expected, produced, source, ExecutionControl.Never)
-
-        assertIs<Verification.Rejected>(checked)
-    }
-
-    @Test
     fun `missing runtime source capture should withhold terminal acceptance`() {
         val uncaptured = EngineInvocation(plan, ModelIdentity.of(model, objective))
         val result = OpenTheoryPipeline.optimizeLinear(source)

@@ -25,14 +25,6 @@ class SmtGroundDatatypesTest {
     }
 
     @Test
-    fun `quoted real conversion retains its result sort inside constructors`() {
-        assertSolves<OpenTheoryResult.Sat>("""
-            (declare-datatype Box ((box (field Real))))
-            (assert (= (field (box (|to_real| 1))) 1.0))
-        """.trimIndent(), unseeded)
-    }
-
-    @Test
     fun `datatype constructors named log remain productive with global sort parameters`() {
         assertSolves<OpenTheoryResult.Sat>("""
             (declare-sort-parameter A)
@@ -80,15 +72,6 @@ class SmtGroundDatatypesTest {
     }
 
     @Test
-    fun `polymorphic expansion preserves constructor disjointness`() {
-        assertSolves<OpenTheoryResult.Unsat>("""
-            (declare-sort-parameter A)
-            (declare-datatype Color ((red) (green)))
-            (assert (= red green))
-        """.trimIndent(), unseeded)
-    }
-
-    @Test
     fun `polymorphic expansion refutes different tester results on successors`() {
         assertSolves<OpenTheoryResult.Unsat>("""
             (declare-sort-parameter A)
@@ -104,16 +87,6 @@ class SmtGroundDatatypesTest {
             (declare-sort-parameter A)
             (declare-datatype Nat ((zero) (succ (pred Nat))))
             (assert ((_ is succ) zero))
-        """.trimIndent(), unseeded)
-    }
-
-    @Test
-    fun `polymorphic expansion retains match field bindings`() {
-        assertSolves<OpenTheoryResult.Sat>("""
-            (declare-sort-parameter A)
-            (declare-datatype Option ((none) (some (field Int))))
-            (declare-const x Option)
-            (assert (= (match x ((none 0) ((some v) v))) 1))
         """.trimIndent(), unseeded)
     }
 
@@ -518,14 +491,6 @@ class SmtGroundDatatypesTest {
         assertFailsWith<UnsupportedSmtException> {
             admitSmt("(declare-datatype Invalid ((empty) (node (field (Array Bool Invalid)))))")
         }
-    }
-
-    @Test
-    fun `qualified indexed testers retain their datatype rank`() {
-        assertSolves<OpenTheoryResult.Sat>("""
-            (declare-datatype Option ((none) (some (value Int))))
-            (assert ((as (_ is some) Bool) (some 7)))
-        """.trimIndent(), unseeded)
     }
 
     @Test

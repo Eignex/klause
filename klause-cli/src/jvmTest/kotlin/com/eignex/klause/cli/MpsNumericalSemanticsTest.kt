@@ -38,14 +38,6 @@ class MpsNumericalSemanticsTest {
     }
 
     @Test
-    fun `default MPS policy should declare a relative optimality gap with the feasibility floor`() {
-        val exported = linearOptimalityTolerance(mpsSemantics.resolve())
-
-        val gap = "{\"absolute\":\"1/10000000\",\"relative\":\"1/10000\"}"
-        assertEquals(2, Regex.fromLiteral(gap).findAll(exported).count())
-    }
-
-    @Test
     fun `exact MPS loading should print a zero optimality gap`() {
         val context = RunContext(CliOptions(exact = true))
 

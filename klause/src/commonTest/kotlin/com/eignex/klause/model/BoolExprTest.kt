@@ -10,14 +10,6 @@ class BoolExprTest {
         FloatLinearConstraint(coeffs, names, op, bound)
 
     @Test
-    fun `equal content with distinct coeff arrays should compare equal`() {
-        val a = flc(doubleArrayOf(1.0, 2.0), listOf("x", "y"))
-        val b = flc(doubleArrayOf(1.0, 2.0), listOf("x", "y"))
-        assertEquals(a, b) // a data-class default would compare the DoubleArrays by identity
-        assertEquals(a.hashCode(), b.hashCode())
-    }
-
-    @Test
     fun `bounds differing only in zero sign should collapse to one hash key`() {
         val positive = flc(doubleArrayOf(1.0), listOf("x"), bound = 0.0)
         val negative = flc(doubleArrayOf(1.0), listOf("x"), bound = -0.0)

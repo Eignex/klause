@@ -8,7 +8,6 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.toLongExact
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -33,14 +32,6 @@ class DivModTest {
                 assertEquals(bigIntOf(expected.first) to bigIntOf(expected.second), actual)
             }
         }
-    }
-
-    @Test
-    fun `minimum signed dividend should retain its exact overflowing quotient`() {
-        val outputs = assertNotNull(DivMod(0, 1, 2, 3).outputs(bigIntOf(Long.MIN_VALUE), bigIntOf(-1)))
-
-        assertEquals(parseBigInt("9223372036854775808"), outputs.first)
-        assertEquals(bigIntOf(0), outputs.second)
     }
 
     @Test

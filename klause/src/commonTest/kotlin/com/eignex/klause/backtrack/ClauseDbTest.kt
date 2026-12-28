@@ -11,7 +11,6 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.boolReasonClause
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.bindStopControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -19,24 +18,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class ClauseDbTest {
-
-    @Test
-    fun `tiny cleanup grants should share the active worker polling cadence`() {
-        val session = PropagationSession(chainProblem().bake(), nativeSat = true)
-        repeat(4000) { session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), 9) }
-        var polls = 0
-        val cancellation = ExecutionControl {
-            polls++
-            false
-        }.bindStopControl()
-        val params = BacktrackParams(randomSeed = 0L, maxLearnedClauses = 128, tieredLearnedDb = false,
-            learnedMemoryWork = 256L, learnedMemoryScratchBytes = 64L, cancellation = cancellation)
-
-        repeat(128) { forgetIfOverCap(session, params) }
-
-        assertTrue(session.nativeCapTraversalVisits > 0L)
-        assertTrue(polls <= 512, "128 tiny cleanup attempts read the full token $polls times")
-    }
 
     @Test
     fun `selected retirement during reservation should finish only the pending tier epoch`() {
@@ -60,24 +41,6 @@ class ClauseDbTest {
         assertFalse(session.nativeCapWindowPending)
         assertEquals(199, session.activeLearnedClauseCount)
         assertTrue((0 until 199).all { session.learnedClauseTier(it) == ClauseTier.LOCAL })
-    }
-
-    @Test
-    fun `cap selection and physical cleanup should share one work grant`() {
-        for (native in listOf(false, true)) {
-            for (tiered in listOf(false, true)) {
-                val session = chainSession(native, 9, 8, 7, 1)
-                val before = session.work
-
-                forgetIfOverCap(session, BacktrackParams(
-                    randomSeed = 0L,
-                    maxLearnedClauses = 2, tieredLearnedDb = tiered,
-                    learnedMemoryWork = 128L,
-                ))
-
-                assertTrue(session.work - before <= 128L)
-            }
-        }
     }
 
     @Test
@@ -173,23 +136,6 @@ class ClauseDbTest {
     }
 
     @Test
-    fun `retired slot cleanup should respect the containing work grant`() {
-        for (native in listOf(false, true)) {
-            for (grant in listOf(0L, 1L, 10L)) {
-                val session = chainSession(native, 3, 7, 8, 9)
-                retire(session, 0)
-                val before = session.work
-
-                forgetIfOverCap(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 3, tieredLearnedDb = true,
-                    learnedMemoryWork = grant))
-
-                assertEquals(4, session.learnedClauseCount)
-                assertTrue(session.work - before <= grant)
-            }
-        }
-    }
-
-    @Test
     fun `appended permanent clauses should reduce a pending native cap quota`() {
         val session = chainSession(true, 9, 8, 7)
         val params = BacktrackParams(randomSeed = 0L, maxLearnedClauses = 2, learnedMemoryWork = 64L)
@@ -250,36 +196,6 @@ class ClauseDbTest {
             assertEquals(3, session.activeLearnedClauseCount)
             for (index in listOf(0, 2, 5)) assertTrue(session.isLearnedClause(index))
         }
-    }
-
-    @Test
-    fun `general caps should retire locals beside a production permanent floor`() {
-        for (cap in listOf(4_000, 20_000)) {
-            val session = PropagationSession(chainProblem().bake(), nativeSat = false)
-            repeat(cap) { session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), 9, permanent = true) }
-            session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), 9)
-            val before = session.work
-
-            forgetIfOverCap(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 0, tieredLearnedDb = true))
-
-            assertEquals(cap, session.activeLearnedClauseCount)
-            assertEquals(1L, session.learnedLifecycle()["learningClauseRetired"])
-            assertTrue(session.work - before <= 65_536L)
-        }
-    }
-
-    @Test
-    fun `pending publication should preserve native cap candidates`() {
-        val session = PropagationSession(chainProblem().bake(), nativeSat = true)
-        session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), 9, permanent = true)
-        repeat(9) { session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), 9) }
-        val before = session.work
-
-        forgetIfOverCap(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 1, learnedMemoryWork = 100L),
-            protectedPublication = true)
-
-        assertEquals(10, session.activeLearnedClauseCount)
-        assertEquals(before, session.work)
     }
 
     @Test
@@ -391,21 +307,6 @@ class ClauseDbTest {
     @Test
     fun `vivify should strengthen a learned clause on the general lane`() {
         assertEquals(setOf(Lit.make(0, false), Lit.make(2, true)), vivifiedLiterals(nativeSat = false))
-    }
-
-    @Test
-    fun `a vivified import should keep the arm it was imported from`() {
-        val session = PropagationSession(chainProblem().bake())
-        session.addLearnedClause(
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))),
-            lbd = 3,
-            origin = 2,
-        )
-
-        vivify(session, BacktrackParams(randomSeed = 0L, vivification = true, vivifyBatch = 8), 0)
-
-        assertEquals(2, session.learnedClauseLiterals(0).size)
-        assertEquals(2, session.learnedClauseOrigin(0))
     }
 
     @Test

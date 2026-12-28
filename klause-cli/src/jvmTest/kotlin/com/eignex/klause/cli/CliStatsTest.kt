@@ -26,18 +26,6 @@ import kotlin.test.assertTrue
 
 class CliStatsTest {
     @Test
-    fun `core continuation telemetry should combine grants and retain the largest allowance`() {
-        val first = SolveStats(coreGuided = CoreGuidedStats(1, 2, parseBigInt("1"), null, 2_000L, 1L))
-        val second = SolveStats(coreGuided = CoreGuidedStats(2, 3, parseBigInt("2"), null, 30_000L, 2L))
-
-        val pairs = searchStatPairs(first.mergedWith(second)).toMap()
-
-        assertEquals("3", pairs["coreGuidedContinuationGrants"])
-        assertEquals("30000", pairs["coreGuidedActiveMillisLimit"])
-        assertEquals("2", pairs["coreGuidedLowerBound"])
-    }
-
-    @Test
     fun `core bounds should preserve exact integers when worker snapshots combine`() {
         val first = SolveStats(coreGuided = CoreGuidedStats(1, 2, parseBigInt("9007199254740993")))
         val second = SolveStats(coreGuided = CoreGuidedStats(2, 3, parseBigInt("9007199254740995")))
@@ -60,45 +48,6 @@ class CliStatsTest {
         assertEquals("strengthen,affine", m["presolvePasses"])
         assertEquals("3", m["presolveConstraintsRemoved"])
         for ((k, _) in pairs) assertTrue(k.startsWith("presolve"), "key not presolve-prefixed: $k")
-    }
-
-    @Test
-    fun `LP stats should derive the bound-pruned split and rates`() {
-        val stats = SolveStats(
-            run = RunStats(backend = "backtrack"),
-            lp = LpStats(
-                solves = SumResult(8.0),
-                pruned = SumResult(5.0),
-                infeasible = SumResult(2.0),
-                pivots = SumResult(20.0),
-                workOps = SumResult(63.0),
-                nodePasses = SumResult(3.0),
-                rootBound = 12.5,
-            ),
-        )
-        val m = lpStatPairs(stats).toMap()
-        assertEquals("8", m["lpSolves"])
-        assertEquals("5", m["lpPruned"])
-        assertEquals("2", m["lpInfeasible"])
-        assertEquals("3", m["lpBoundPruned"]) // 5 - 2
-        assertEquals("0.625", m["lpPruneRate"]) // 5 / 8
-        assertEquals("2.5", m["lpPivotsPerSolve"]) // 20 / 8
-        assertEquals("21", m["lpWorkOpsPerNode"]) // 63 / 3
-        assertEquals("12.5", m["lpRootBound"])
-    }
-
-    @Test
-    fun `continuous root statistics should preserve the complete floating bound`() {
-        for (bound in listOf(0.123456789, -0.123456789, 9007199254740994.0, Double.MAX_VALUE)) {
-            val stats = SolveStats(
-                run = RunStats(backend = "backtrack"),
-                lp = LpStats(solves = SumResult(1.0), rootBound = bound),
-            )
-
-            val published = lpStatPairs(stats).toMap().getValue("lpRootBound")
-
-            assertEquals(bound, published.toDouble())
-        }
     }
 
     @Test

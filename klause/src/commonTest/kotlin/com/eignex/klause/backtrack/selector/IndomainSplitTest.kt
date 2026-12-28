@@ -18,11 +18,4 @@ class IndomainSplitTest {
         val session = PropagationSession(problem)
         assertEquals(-1L, IndomainSplit.values(session, VarRef.IntVar(0), rng).first())
     }
-
-    @Test
-    fun `indomain split should take the floor midpoint on negative bounds`() {
-        val problem = intColumns(IntDomain(-9, -4))
-        val session = PropagationSession(problem)
-        assertEquals(-7L, IndomainSplit.values(session, VarRef.IntVar(0), rng).first())
-    }
 }

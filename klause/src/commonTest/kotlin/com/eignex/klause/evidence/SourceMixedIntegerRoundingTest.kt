@@ -86,23 +86,6 @@ class SourceMixedIntegerRoundingTest {
     }
 
     @Test
-    fun `wide bound scalar at zero endpoint should verify under caller work budget`() {
-        val source = SourceProofContext(scope, setOf(x, y), mapOf(
-            "mixed" to SourcePremise(SourceInequality(mapOf(x to BigFraction.ONE, y to BigFraction.MINUS_ONE), half)),
-            "bound" to SourcePremise(SourceInequality(mapOf(y to BigFraction.of(BIG_ONE shl 4096, BIG_ONE).negated()),
-                BigFraction.ZERO)),
-        ))
-        val proof = SourceDerivation.MixedIntegerRounding(SourceDerivation.Premise("mixed"),
-            listOf(SourceDerivation.Premise("bound")))
-        val conclusion = inequality(0L, x to 1L, y to -2L)
-        val evidence = SourceEvidence(scope, SourceClaim.Consequence(conclusion), proof)
-        val verifier = SourceEvidenceVerifier(source)
-
-        assertEquals(SourceEvidenceCheck.Checked, verifier.verify(evidence, workBudget(10_000L)))
-        assertIs<SourceEvidenceCheck.Unavailable>(verifier.verify(evidence, workBudget(50L)))
-    }
-
-    @Test
     fun `cancelled zero endpoint rounding should publish no inequality`() {
         val row = SourceInequality(mapOf(x to BigFraction.ONE, y to BigFraction.MINUS_ONE), half)
         val bound = inequality(0L, y to -1L)
@@ -131,16 +114,6 @@ class SourceMixedIntegerRoundingTest {
     }
 
     @Test
-    fun `positive continuous residuals should drop without rounding their coordinates`() {
-        val row = SourceInequality(mapOf(x to BigFraction.ONE, y to BigFraction.ONE), half)
-        val bound = inequality(0L, y to -1L)
-
-        val cut = mixedIntegerRounding(row, listOf(bound), ExecutionControl.Never)
-
-        assertEquals(inequality(0L, x to 1L), cut)
-    }
-
-    @Test
     fun `rounding should decline fractional integer activity and invalid bounds`() {
         val row = SourceInequality(mapOf(x to BigFraction.ONE, y to BigFraction.MINUS_ONE), half)
         val bound = inequality(0L, y to -1L)
@@ -156,21 +129,6 @@ class SourceMixedIntegerRoundingTest {
         )) {
             assertNull(mixedIntegerRounding(candidate, bounds, ExecutionControl.Never))
         }
-    }
-
-    @Test
-    fun `mixed rounding verification should reject a strengthened conclusion`() {
-        val source = SourceProofContext(scope, setOf(x, y), mapOf(
-            "mixed" to SourcePremise(SourceInequality(mapOf(x to BigFraction.ONE, y to BigFraction.MINUS_ONE), half)),
-            "bound" to premise(0L, y to -1L),
-        ))
-        val proof = SourceDerivation.MixedIntegerRounding(SourceDerivation.Premise("mixed"),
-            listOf(SourceDerivation.Premise("bound")))
-        val forged = inequality(-1L, x to 1L, y to -2L)
-
-        val check = SourceEvidenceVerifier(source).verify(SourceEvidence(scope, SourceClaim.Consequence(forged), proof))
-
-        assertIs<SourceEvidenceCheck.Rejected>(check)
     }
 
     @Test

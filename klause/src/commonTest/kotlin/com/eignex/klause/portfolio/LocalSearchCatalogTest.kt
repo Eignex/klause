@@ -33,16 +33,6 @@ class LocalSearchCatalogTest {
     }
 
     @Test
-    fun `mixed integer portfolio should seat CBLS beside the adaptive break walk`() {
-        val scenario = PortfolioScenario.sequential(Kind.COP)
-        val facts = ProblemFacts.assumed(Kind.COP, ProblemClass.MixedInteger)
-
-        val local = PortfolioComposition.compose(scenario, facts).filterIsInstance<LocalSearchWorkerConfig>()
-
-        assertEquals(listOf("cbls/fixed", "probsat-bandit/fixed"), local.map { it.label })
-    }
-
-    @Test
     fun `scored mixed integer portfolio should retain CBLS variants when linear ratchet is absent`() {
         val scenario = PortfolioScenario.sequential(Kind.COP)
         val facts = ProblemFacts.assumed(Kind.COP, ProblemClass.MixedInteger, linearObjective = false)

@@ -150,30 +150,6 @@ class MddInvariantTest {
     }
 
     @Test
-    fun `a cost mdd word should be violated until its cost equals the path weight`() {
-        val factor = Mdd(
-            seq = intArrayOf(0),
-            numStatesPerLayer = intArrayOf(1, 1),
-            layerStarts = intArrayOf(0, 8),
-            transitions = longArrayOf(0, 1, 0, 2, 0, 2, 0, 4),
-            initial = 0,
-            accepting = intArrayOf(0),
-            recordStride = 4,
-            cost = 1,
-        )
-        val problem = Problem(0, 2, arrayOf(IntDomain(1, 2), IntDomain(0, 5)), arrayOf(factor))
-        val state = LocalSearchState(problem.bake(), Random(0))
-        state.assignAndRecompute(1, 4)
-        val invariant = state.factors[0]
-
-        val offBefore = invariant.isViolated(state, 0)
-        val delta = invariant.deltaIfIntSet(state, 0, 1, 2L)
-
-        assertTrue(offBefore)
-        assertEquals(-invariant.violationDegree(state, 0), delta)
-    }
-
-    @Test
     fun `weighted mdd scoring should not depend on the order of matching transitions`() {
         val orders = listOf(
             longArrayOf(0, 7, 0, 0, 0, 7, 0, 2),

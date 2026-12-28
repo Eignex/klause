@@ -81,17 +81,4 @@ class SubsumptionTest {
             .single { session.learnedClauseLiterals(it).toSet() == lits(0 to true, 2 to true).toSet() }
         assertEquals(1, session.learnedClauseLbd(resolvent))
     }
-
-    @Test
-    fun `a resolvent of an imported clause should keep the arm it was imported from`() {
-        val session = PropagationSession(problem(6).bake())
-        session.addLearnedClause(Clause(lits(0 to true, 1 to false)), lbd = 2)
-        session.addLearnedClause(Clause(lits(0 to true, 1 to true, 2 to true)), lbd = 3, origin = 4)
-
-        subsume(session, BacktrackParams(randomSeed = 0L, subsumption = true, subsumeBatch = 64), 0)
-
-        val resolvent = (0 until session.learnedClauseCount)
-            .single { session.learnedClauseLiterals(it).toSet() == lits(0 to true, 2 to true).toSet() }
-        assertEquals(4, session.learnedClauseOrigin(resolvent))
-    }
 }

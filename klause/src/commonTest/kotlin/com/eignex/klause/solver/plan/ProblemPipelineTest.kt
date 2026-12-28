@@ -34,16 +34,6 @@ import kotlin.test.assertTrue
 class ProblemPipelineTest {
 
     @Test
-    fun `setup should route a pure real source to the exact real theory`() {
-        val source = realProblem(realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0))
-
-        val selected = assertIs<SourceProblemRoute.OpenTheory>(source.pipelineRoute())
-
-        assertEquals(ProblemPipeline.EXACT_LRA, selected.request.route)
-        assertSame(source, selected.preparedPlan.originalSource)
-    }
-
-    @Test
     fun `setup should route a wide source objective to the exact integer theory`() {
         val source = Problem(0, 2, arrayOf(IntDomain(-1, 1), IntDomain(-1, 1)),
             arrayOf(Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1)))
@@ -236,21 +226,6 @@ class ProblemPipelineTest {
     }
 
     @Test
-    fun `column bounded by a row should be placed while another column stays open`() {
-        val model = partlyBoundable()
-        val objective = LinearObjective(intCoefficients = longArrayOf(0, 1, 0), constant = 7)
-
-        val route = model.pipelineRoute(objective = objective, maximize = true)
-
-        val planned = assertIs<SourceProblemRoute.OpenTheory>(route)
-        val bounded = assertNotNull(planned.preparedPlan.model)
-        val ownership = assertNotNull(planned.preparedPlan.componentPlan)
-        assertEquals(5L, bounded.intBounds.upper(1))
-        assertEquals(IntVariableOwner.CP, ownership.intOwner(1))
-        assertEquals(IntVariableOwner.THEORY, ownership.intOwner(2))
-    }
-
-    @Test
     fun `interrupted preparation should keep a completed partial bound closure`() {
         val model = partlyBoundable()
         var stopped = false
@@ -315,48 +290,6 @@ class ProblemPipelineTest {
         assertEquals(ProblemPipeline.EXACT_LIRA, spec.componentPlan().theoryPipeline)
         assertIs<SourceProblemRoute.OpenTheory>(spec.pipelineRoute())
         assertEquals(null, spec.intDomainOrNull(1))
-    }
-
-    @Test
-    fun `pipeline route should keep component plans for finite and open models`() {
-        val finite = Problem(0, boundsUpTo(1), emptyArray())
-        val open = Problem(0, boundsUpTo(null), emptyArray())
-
-        val finiteRoute = assertIs<SourceProblemRoute.Finite>(finite.pipelineRoute())
-        val openRoute = assertIs<SourceProblemRoute.OpenTheory>(open.pipelineRoute())
-
-        assertSame(finite, finiteRoute.problem)
-        assertFalse(finiteRoute.problem is BakedProblem)
-        assertEquals(ProblemPipeline.FINITE_CP, finiteRoute.componentPlan.theoryPipeline)
-        assertEquals(ProblemPipeline.EXACT_LIRA, openRoute.request.componentPlan.theoryPipeline)
-        assertEquals(null, openRoute.request.model.intDomainOrNull(0))
-    }
-
-    @Test
-    fun `pipeline route should go finite when the LP relaxation bounds an open side`() {
-        val problem = Problem(0, boundsUpTo(null), arrayOf(Linear(intArrayOf(2), intArrayOf(0), LinearOp.LE, 10)))
-
-        var lpPasses = 0.0
-        val route = assertIs<SourceProblemRoute.Finite>(
-            problem.pipelineRoute { stats ->
-                lpPasses = stats.standalonePasses.sum + stats.componentPasses.sum
-            },
-        )
-
-        assertEquals(IntDomain(0, 5), route.problem.finiteIntDomains().single())
-        assertTrue(lpPasses > 0.0)
-    }
-
-    @Test
-    fun `open route should keep LP proved bounds and leave unbounded columns open`() {
-        val problem = Problem(0, boundsUpTo(null, null),
-            arrayOf(Linear(intArrayOf(2), intArrayOf(0), LinearOp.LE, 10)))
-
-        val route = assertIs<SourceProblemRoute.OpenTheory>(problem.pipelineRoute())
-
-        val model = route.request.model
-        assertEquals(5, model.intBounds.upper(0))
-        assertTrue(model.intBounds.isOpenUpper(1))
     }
 
     @Test

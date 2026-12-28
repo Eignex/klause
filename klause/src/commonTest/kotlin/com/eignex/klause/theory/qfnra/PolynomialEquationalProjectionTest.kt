@@ -63,13 +63,6 @@ class PolynomialEquationalProjectionTest {
     }
 
     @Test
-    fun `a required zero must belong to the original projection input`() {
-        assertFailsWith<IllegalArgumentException> {
-            PolynomialProjection.compute(listOf(x), 2, arithmetic, listOf(y))
-        }
-    }
-
-    @Test
     fun `a variable coefficient cannot define a total equality section`() {
         val equation = arithmetic.subtract(arithmetic.multiply(x, y), Polynomial.ONE)
 

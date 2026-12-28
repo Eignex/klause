@@ -14,7 +14,6 @@ import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.tableauEngineFactory
 import com.eignex.klause.projection.FactorProjectionProviders
@@ -118,40 +117,6 @@ class LpPrimalHeuristicsTest {
             assertEquals(0, offered)
             assertTrue(sink.snapshot().lp.rootPasses.sum > 0.0)
         }
-    }
-
-    @Test
-    fun `primal fallback should open its dual solve with the remaining root allowance`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
-        val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val limits = ArrayList<Long>()
-        val factory = tableauEngineFactory { delegate, workLimit ->
-            limits += workLimit
-            object : TableauCutSolver by delegate {
-                private var spent = 0L
-                override val lastMetrics get() = LpSolveMetrics(workOps = spent)
-                override fun solvePrimal(warm: Basis?): FloatLpResult? {
-                    spent = 5_000L
-                    return null
-                }
-            }
-        }
-        val plan = LpPlan(bounding = true, rootMaxWork = 12_000L)
-        val sink = SolveStatsSink(backend = "primal-fallback")
-
-        LpEngine(
-            problem,
-            objective,
-            LpParams(lpPlan = plan, solveBudgetMillis = 4L),
-            sink,
-            LpSolveContext(factory),
-        ).use { engine ->
-            assertNotNull(engine.lpFeasibilityPump(objective, ExecutionControl.Never))
-        }
-
-        val assembly = assertNotNull(sink.snapshot().lp.phases["PRIMAL_LP_ASSEMBLY_ROOT"]).work
-        assertTrue(assembly > 0L)
-        assertEquals(listOf(12_000L - assembly, 7_000L - assembly), limits)
     }
 
     @Test

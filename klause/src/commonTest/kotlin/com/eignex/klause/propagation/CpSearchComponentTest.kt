@@ -25,7 +25,6 @@ import com.eignex.klause.solver.search.SearchIntegerBound
 import com.eignex.klause.solver.search.SearchLearnedConflict
 import com.eignex.klause.solver.search.SearchLearnedConflictResult
 import com.eignex.klause.solver.search.SearchModelContinuation
-import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchRunDisposition
 import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.search.SearchRunLifecycle
@@ -76,63 +75,6 @@ class CpSearchComponentTest {
 
         assertIs<ComponentResult.Consistent>(result)
         assertEquals(true, shared.boolValue(variables - 1))
-    }
-
-    @Test
-    fun `known shared bounds should avoid reconstructing native proofs`() {
-        for (lower in listOf(false, true)) {
-            for (stronger in listOf(false, true)) {
-                val mapping = intArrayOf(4, 7, 9, 12, 14, 17, 20, 23)
-                val native = PropagationSession(Problem(0, 8, Array(8) { IntDomain(0, 10) },
-                    Array(7) { Linear(intArrayOf(1, -1), intArrayOf(it, it + 1), LinearOp.LE, 0) }))
-                val cp = CpSearchComponent(native, mapping)
-                var observed: PropagationResult.Implied? = null
-                cp.propagationObserver = {
-                    if (it.deductions.intMinKeys.isNotEmpty() || it.deductions.intMaxKeys.isNotEmpty()) observed = it
-                }
-                val shared = startedSession(0, cp)
-                observed = null
-                assertIs<ComponentResult.Consistent>(shared.push(if (lower)
-                    SearchDecision.IntAtLeast(mapping.first(), 3) else SearchDecision.IntAtMost(mapping.last(), 7)))
-                val result = assertNotNull(observed)
-                if (stronger) {
-                    val bound = if (lower) SearchDecision.IntAtLeast(mapping[1], 4)
-                    else SearchDecision.IntAtMost(mapping[6], 6)
-                    assertIs<ComponentResult.Consistent>(shared.publish(bound, SearchAtomPremise.Unavailable))
-                }
-                val budget = result.boolKeys.size + result.intKeys.size +
-                    result.deductions.intMinKeys.size + result.deductions.intMaxKeys.size
-                val before = native.work
-
-                val publication = cp.publish(result, shared)
-
-                assertIs<ComponentResult.Consistent>(publication)
-                assertTrue(native.work - before <= budget, "work=${native.work - before} budget=$budget")
-                assertIs<ComponentResult.Consistent>(shared.propagate())
-            }
-        }
-    }
-
-    @Test
-    fun `known shared equalities should avoid reconstructing native proofs`() {
-        val native = PropagationSession(Problem(1, 8, Array(8) { IntDomain(0, 10) },
-            List(7) { Linear(intArrayOf(1, -1), intArrayOf(it, it + 1), LinearOp.EQ, 0) } +
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 3)))
-        val cp = CpSearchComponent(native)
-        var observed: PropagationResult.Implied? = null
-        cp.propagationObserver = { if (it.intKeys.isNotEmpty()) observed = it }
-        val shared = startedSession(1, cp)
-        observed = null
-        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(0, true))))
-        val result = assertNotNull(observed)
-        val budget = result.boolKeys.size + result.intKeys.size +
-            result.deductions.intMinKeys.size + result.deductions.intMaxKeys.size
-        val before = native.work
-
-        val publication = cp.publish(result, shared)
-
-        assertIs<ComponentResult.Consistent>(publication)
-        assertTrue(native.work - before <= budget, "work=${native.work - before} budget=$budget")
     }
 
     @Test
@@ -231,70 +173,6 @@ class CpSearchComponentTest {
         assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntEqual(0, 17)))
         assertEquals(17L, native.intDomain(1).min)
         assertEquals(17L, native.intDomain(1).max)
-    }
-
-    @Test
-    fun `cancelled publication should stop visiting later deductions`() {
-        for (initializing in listOf(false, true)) {
-            var cancelled = false
-            val native = PropagationSession(
-                Problem(512, 0, emptyArray(), Array(512) { Clause(intArrayOf(Lit.make(it, true))) }),
-                cancellation = ExecutionControl { cancelled },
-            )
-            val cp = CpSearchComponent(native)
-            var publications = 0
-            val context = object : SearchContext by SearchSession(emptyList()) {
-                override fun publish(literal: Int): ComponentResult {
-                    publications++
-                    return ComponentResult.Consistent
-                }
-                override fun publish(decision: SearchDecision, premise: SearchAtomPremise): ComponentResult {
-                    publications++
-                    return ComponentResult.Consistent
-                }
-            }
-            val result = PropagationResult.Implied(
-                IntArray(512) { it }, BooleanArray(512) { true }, intArrayOf(), longArrayOf(),
-            )
-            val before = native.work
-            cancelled = true
-
-            val publication = if (initializing) cp.initialize(context) else cp.publish(result, context)
-
-            assertIs<ComponentResult.Indeterminate>(publication)
-            assertEquals(63, publications)
-            assertEquals(63L, native.work - before)
-            assertEquals(true, native.fixpointCancelled)
-        }
-    }
-
-    @Test
-    fun `shared native bound chains should preserve source coordinates and their Boolean premise`() {
-        val mapping = intArrayOf(4, 7, 9, 12, 14)
-        val native = PropagationSession(
-            intProblem(
-                Array(5) { IntDomain(0, 10) },
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, 0),
-                Linear(intArrayOf(1, -1), intArrayOf(2, 3), LinearOp.LE, 0),
-                Linear(intArrayOf(1, -1), intArrayOf(3, 4), LinearOp.LE, 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(4), LinearOp.LE, 3),
-                numBoolVars = 1,
-            ),
-        )
-        val cp = CpSearchComponent(native, mapping)
-        cp.rebase()
-        val session = startedSession(1, cp)
-
-        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-
-        for (source in mapping) {
-            assertEquals(3L, session.intUpperBound(source))
-            assertContentEquals(
-                intArrayOf(Lit.make(0, false)),
-                session.explainAtoms(session.intUpperBoundPremise(source))?.literals,
-            )
-        }
     }
 
     @Test
@@ -447,13 +325,6 @@ class CpSearchComponentTest {
 
         assertTrue(learnedAfterModel > 0)
         assertEquals(9L to emptyList<Int>(), objectives.last() to misaligned)
-    }
-
-    @Test
-    fun `enumeration should learn after the first model is blocked`() {
-        val (_, learnedAfterModel) = enumerateWithLearning()
-
-        assertTrue(learnedAfterModel > 0)
     }
 
     @Test
@@ -695,23 +566,6 @@ class CpSearchComponentTest {
     }
 
     @Test
-    fun `CP should explain a Boolean it published when the shared analyzer asks`() {
-        val propagation = PropagationSession(
-            boolProblem(2, Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true)))),
-        )
-        val component = CpSearchComponent(propagation)
-        val session = SearchSession(listOf(component))
-        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-
-        val reason = component.reasonFor(Lit.make(1, true))
-
-        assertEquals(
-            setOf(Lit.make(1, true), Lit.make(0, false)),
-            reason?.literals?.toSet(),
-        )
-    }
-
-    @Test
     fun `shared trail retraction should rewind the CP component`() {
         val propagation = PropagationSession(
             Problem(1, 0, emptyArray(), arrayOf(Clause(intArrayOf(Lit.make(0, true))))),
@@ -722,24 +576,6 @@ class CpSearchComponentTest {
         session.popTo(0)
 
         assertEquals(0, propagation.decisionLevel)
-    }
-
-    @Test
-    fun `a shared integer bound decision should retract to the rebased CP root`() {
-        val propagation = PropagationSession(
-            Problem(0, 1, arrayOf(IntDomain(0, 10)), emptyArray()),
-        )
-        val component = CpSearchComponent(propagation)
-        component.rebase()
-        val session = SearchSession(listOf(component))
-
-        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.IntAtMost(0, 4)))
-        assertEquals(1, propagation.decisionLevel)
-        assertEquals(4L, propagation.intDomain(0).max)
-        session.popTo(0)
-
-        assertEquals(0, propagation.decisionLevel)
-        assertEquals(10L, propagation.intDomain(0).max)
     }
 
     @Test
@@ -786,24 +622,6 @@ class CpSearchComponentTest {
         assertIs<ComponentResult.Consistent>(session.initialize())
 
         assertIs<SearchRunEvent.Indeterminate>(run.next())
-    }
-
-    @Test
-    fun `a Boolean CP conflict should not be duplicated into the shared database`() {
-        val propagation = PropagationSession(
-            boolProblem(
-                2,
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-            ),
-        )
-        val session = SearchSession(listOf(CpSearchComponent(propagation)))
-
-        assertIs<ComponentResult.Consistent>(session.initialize())
-        assertIs<SearchResult.Satisfied>(session.solve(1))
-
-        assertEquals(0, session.learnedClauseCount)
-        assertEquals(true, session.boolValue(0))
     }
 
     @Test

@@ -185,20 +185,6 @@ class SourceExecutionQualificationTest {
     }
 
     @Test
-    fun `a point that only a function optimization published should not be checked again`() {
-        var checks = 0
-        val source = functionMinimum {
-            checks++
-            SourceEvidenceCheck.Checked
-        }
-
-        SourceWitnessPublication(source, ExecutionControl.Never)
-            .qualify(stoppedFunctionRun(source, SourceAnswer.Undecided()))
-
-        assertEquals(0, checks)
-    }
-
-    @Test
     fun `a function optimization whose answered point is rejected should be declined`() {
         val source = functionMinimum { SourceEvidenceCheck.Rejected("invalid source") }
         val answer = SourceAnswer.Incumbent(

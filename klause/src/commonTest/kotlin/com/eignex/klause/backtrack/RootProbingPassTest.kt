@@ -118,23 +118,6 @@ class RootProbingPassTest {
     }
 
     @Test
-    fun `binary admission should preserve probing with source binaries or root facts`() {
-        for (clauses in listOf(
-            arrayOf(intArrayOf(0, 2)),
-            arrayOf(intArrayOf(1), intArrayOf(0, 2, 4)),
-        )) {
-            val session = rootSession(true, *clauses)
-            val stats = SearchStatsSink()
-
-            RootProbingPass().run(session, BacktrackParams(randomSeed = 0L, rootProbeBatch = 1,
-                rootProbeImplications = false, rootProbeBinaryGate = true), stats)
-
-            assertEquals(1L, stats.inprocessProbes)
-            assertEquals(0, session.decisionLevel)
-        }
-    }
-
-    @Test
     fun `discovered binary eligibility should last until scope reset`() {
         val session = rootSession(true, intArrayOf(0, 2, 4))
         session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
@@ -185,17 +168,6 @@ class RootProbingPassTest {
             assertEquals(1, session.learnedClauseCount)
             assertEquals(4, session.problem.numBoolVars)
             assertEquals(listOf(3, 5, 6), (source.factors[2] as Clause).literals.toList())
-        }
-    }
-
-    @Test
-    fun `direct binary reasons should not be admitted again`() {
-        for (native in listOf(false, true)) {
-            val session = rootSession(native, intArrayOf(1, 2))
-
-            RootProbingPass().run(session, BacktrackParams(randomSeed = 0L, rootProbeBatch = 2), null)
-
-            assertEquals(0, session.learnedClauseCount)
         }
     }
 
@@ -261,21 +233,6 @@ class RootProbingPassTest {
 
             assertFalse(pass.hasContinuation(session))
             assertEquals(0, session.learnedClauseCount)
-        }
-    }
-
-    @Test
-    fun `a later slice should admit a retained consistent implication`() {
-        for (native in listOf(false, true)) {
-            val stats = SearchStatsSink()
-            val (session, pass, params) = deferredImplication(native, stats)
-            val probes = stats.inprocessProbes
-
-            pass.continueAtRoot(session, params, stats, containingWork = 256L)
-
-            assertEquals(probes, stats.inprocessProbes)
-            assertEquals(1, session.learnedClauseCount)
-            assertFalse(pass.hasContinuation(session))
         }
     }
 

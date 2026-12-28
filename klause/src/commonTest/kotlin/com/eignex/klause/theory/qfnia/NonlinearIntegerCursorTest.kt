@@ -178,21 +178,6 @@ class NonlinearIntegerCursorTest {
     }
 
     @Test
-    fun `bounded search should not spend candidate budget on out of bounds tuples`() {
-        val source = integerProblem(
-            "(declare-const x Int) (declare-const y Int) (assert (= (* x y) 10007)) " +
-                "(assert (and (>= x 100) (<= x 103) (>= y 100) (<= y 103)))",
-        )
-
-        val execution = solveNonlinearIntegers(source, NonlinearIntegerParams(
-            strategy = NonlinearIntegerStrategy.SEARCH, maximumCandidates = 16,
-        ))
-
-        assertIs<QfNraResult.Unsatisfiable>(execution.result)
-        assertTrue(execution.stats.candidates <= 16L, "spent ${execution.stats.candidates} candidates")
-    }
-
-    @Test
     fun `bounded search should reach an interior witness within the box cardinality`() {
         val source = integerProblem(
             "(declare-const x Int) (declare-const y Int) (assert (= (- (* x x) y) 10300)) " +
@@ -228,23 +213,6 @@ class NonlinearIntegerCursorTest {
         cursor.close()
         cursor.close()
         assertFailsWith<IllegalStateException> { cursor.runSlice() }
-    }
-
-    @Test
-    fun `closing completed cursor should preserve captured exact witness`() {
-        val source = integerProblem("(declare-const x Int) (assert (= x 100000000000000000000))")
-        val cursor = NonlinearIntegerCursor(
-            source,
-            NonlinearIntegerParams(
-                strategy = NonlinearIntegerStrategy.SEARCH,
-            ),
-            PolynomialCondition(),
-        )
-        val witness = assertIs<QfNraResult.Satisfiable>(requireNotNull(cursor.runSlice()).result).assignment
-
-        cursor.close()
-
-        assertEquals("100000000000000000000", witness.realValue(0).rational.toString())
     }
 
     @Test

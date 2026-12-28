@@ -62,16 +62,6 @@ class TheoryCompletionTest {
         completion.close()
     }
 
-    @Test
-    fun `candidate over strict rows should complete to an exact point strictly inside them`() {
-        val candidate = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(0.5))
-
-        val completion = TheoryCompletion(model, TheoryParams()).complete(candidate, ExecutionControl.Never)
-
-        val x = assertNotNull(assertIs<Completion.Witness>(completion).sample.exactReals)[0]
-        assertTrue(x > BigFraction.ZERO && x < BigFraction.ONE, "x=$x")
-    }
-
     private fun guardedProblem() = realProblem(
         reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
         reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),

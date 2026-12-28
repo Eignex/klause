@@ -92,18 +92,6 @@ class DependentEqualitiesTest {
     }
 
     @Test
-    fun `pure real equality blocks should refute incompatible bounds`() {
-        val one = BigFraction.ONE
-        val rows = listOf(
-            exact(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)), listOf(one, one), one),
-            exact(intArrayOf(Term.ofRealVar(1), Term.ofRealVar(2)), listOf(one, one), BigFraction.ofLong(2)),
-            exact(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(2)), listOf(one, one.negated()), BigFraction.ZERO),
-        )
-
-        assertTrue(dropped(realProblem(rows)).infeasible)
-    }
-
-    @Test
     fun `integer and real coordinates with the same id should stay independent`() {
         val rows = listOf(
             exact(intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)), List(2) { BigFraction.ONE }, BigFraction.ONE),

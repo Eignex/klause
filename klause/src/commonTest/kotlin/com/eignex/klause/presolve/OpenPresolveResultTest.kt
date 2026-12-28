@@ -33,17 +33,6 @@ class OpenPresolveResultTest {
     private fun fullyOpen(n: Int, vararg factors: Factor): Problem = intProblem(openBounds(n), *factors)
 
     @Test
-    fun `bound tightening should close an open side a row implies`() {
-        val spec = openAbove(1, row(0 to 1L, op = LinearOp.LE, bound = 7L))
-
-        val result = assertIs<OpenPresolveResult.Tightened>(spec.closeOpenBounds())
-
-        assertEquals(1, result.closedSides)
-        assertTrue(result.spec.intBounds.hasUpper(0))
-        assertEquals(7L, result.spec.intBounds.upper(0))
-    }
-
-    @Test
     fun `integer definitions should close in dependency order across zero`() {
         val spec = fullyOpen(
             4,

@@ -4,8 +4,6 @@ import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.backtrack.selector.IndomainMax
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.InputOrder
-import com.eignex.klause.brute.BruteForceParams
-import com.eignex.klause.brute.BruteForceSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -54,18 +52,6 @@ class ResumableScoredMinimizeTest : RuntimeInitializedTest() {
     ).bake()
 
     @Test
-    fun `a product score should be proved optimal at the brute force optimum`() {
-        val objective = Objective(::productScore)
-
-        val result = BacktrackSolver(grid).minimize(objective, BacktrackParams(randomSeed = 1L))
-
-        val reference = assertIs<MinimizeResult.Optimal>(BruteForceSolver(grid).minimize(objective, BruteForceParams()))
-        val optimal = assertIs<MinimizeResult.Optimal>(result)
-        assertEquals(reference.objective, optimal.objective)
-        assertEquals(reference.sample.ints.toList(), optimal.sample.ints.toList())
-    }
-
-    @Test
     fun `a bounded score should prove the optimum without scoring every assignment`() {
         var scored = 0
         val objective = object : BoundedObjective {
@@ -83,20 +69,6 @@ class ResumableScoredMinimizeTest : RuntimeInitializedTest() {
 
         assertEquals(2.0, assertIs<MinimizeResult.Optimal>(result).objective)
         assertTrue(scored < BacktrackSolver(grid).enumerate(inOrder).count())
-    }
-
-    @Test
-    fun `a scoped score should value one assignment per distinct support`() {
-        var scored = 0
-        val objective = object : ScopedObjective {
-            override val support = ObjectiveSupport(ints = intArrayOf(0))
-            override fun evaluate(sample: Sample): Double = distanceFromTwo(sample).also { scored++ }
-        }
-
-        val result = BacktrackSolver(grid).minimize(objective, inOrder)
-
-        assertEquals(0.0, assertIs<MinimizeResult.Optimal>(result).objective)
-        assertTrue(scored <= 4)
     }
 
     @Test

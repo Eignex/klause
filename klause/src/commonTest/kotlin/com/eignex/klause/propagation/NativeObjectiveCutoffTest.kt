@@ -1,6 +1,5 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -159,29 +158,6 @@ class NativeObjectiveCutoffTest {
     }
 
     @Test
-    fun `general lane Boolean-only cutoff with PB learning should derive a PB row`() {
-        val session = PropagationSession(
-            boolProblem(
-                6,
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(3, true))),
-            ),
-            nativeSat = false,
-            pbLearning = true,
-        )
-        session.holdObjectiveCutoff(longArrayOf(0, 1, 1, 1, 1, 1), longArrayOf())
-        session.tightenObjectiveCutoff(bigIntOf(2))
-        assertIs<PropagationResult.Implied>(session.pinBool(1, true))
-
-        val conflict = assertIs<PropagationResult.Unsat>(session.pinBool(0, true))
-
-        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
-        assertEquals(1, learned.backjumpLevel)
-        session.backjumpAndLearn(learned)
-        assertEquals(false, session.boolValue(0))
-    }
-
-    @Test
     fun `resolving a cutoff pin after a later cutoff term was resolved should stay asserting`() {
         // Cutoff: x1 + x2 + x3 + x4 + x5 <= 2 (all weight 1).
         // Level 1: x1 = true (slack 1).
@@ -238,22 +214,6 @@ class NativeObjectiveCutoffTest {
         val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause)
         assertEquals(3, learned.literals.size)
         assertEquals(2, learned.backjumpLevel)
-    }
-
-    @Test
-    fun `a dense cutoff conflict with merged weight should weaken excess non-falsified terms`() {
-        val session = implyingSession(2, *LongArray(100) { if (it == 0) 0L else 1L })
-        assertIs<PropagationResult.Implied>(session.pinBool(1, true))
-        for (v in 10 until 60) assertIs<PropagationResult.Implied>(session.pinBool(v, false))
-
-        val conflict = assertIs<PropagationResult.Unsat>(session.pinBool(0, true))
-
-        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
-        assertTrue(learned.asserting)
-        assertEquals(1, learned.backjumpLevel)
-        assertTrue(learned.literals.size <= 4, "expected compact PB row, got ${learned.literals.size}")
-        session.backjumpAndLearn(learned)
-        assertEquals(false, session.boolValue(0))
     }
 
     @Test

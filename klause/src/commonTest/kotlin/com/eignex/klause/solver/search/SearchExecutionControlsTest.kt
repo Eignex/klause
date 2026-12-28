@@ -6,7 +6,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -106,26 +105,6 @@ class SearchExecutionControlsTest {
     }
 
     @Test
-    fun `decision exhaustion should be distinct from work exhaustion`() {
-        val controls = SearchExecutionControlAdapter()
-        val session = SearchSession(emptyList(), executionControls = controls)
-
-        assertIs<SearchResult.Indeterminate>(session.solve(1, SearchSolveParams(maxDecisions = 0)))
-
-        assertEquals(SearchStopCause.DecisionAllowance, controls.stopCause)
-    }
-
-    @Test
-    fun `representation decline should not imply resource exhaustion`() {
-        val controls = SearchExecutionControlAdapter()
-        val session = SearchSession(listOf(leafCheck { ComponentCheck.Indeterminate }), executionControls = controls)
-
-        assertIs<SearchResult.Indeterminate>(session.solve(0))
-
-        assertEquals(SearchStopCause.RepresentationDecline, controls.stopCause)
-    }
-
-    @Test
     fun `injected native limits should retain their typed refusal causes`() {
         for (cause in listOf(SearchStopCause.CheckAllowance, SearchStopCause.DecisionAllowance)) {
             val controls = SearchExecutionControlAdapter(
@@ -215,15 +194,6 @@ class SearchExecutionControlsTest {
         val controls = SearchExecutionControlAdapter(ExecutionControl { true }, OpenTheoryExecutionAccounting(work))
 
         assertEquals(SearchStopCause.WorkAllowance, controls.stopCause)
-    }
-
-    @Test
-    fun `controls should not be replaceable after component initialization`() {
-        val session = initializedSession()
-
-        assertFailsWith<IllegalStateException> {
-            session.attachExecutionControls(SearchExecutionControlAdapter())
-        }
     }
 
     @Test

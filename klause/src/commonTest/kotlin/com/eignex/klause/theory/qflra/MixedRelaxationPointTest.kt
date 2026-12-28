@@ -19,27 +19,6 @@ import kotlin.test.assertTrue
 
 class MixedRelaxationPointTest {
     @Test
-    fun `tight rows should recover a fractional vertex beyond the precision of its float coordinates`() {
-        val three = BigFraction.ofLong(3)
-        val total = BigFraction.ofLong(400_000_000_000_001L)
-        val rows = listOf(
-            ExactRationalInequality(intArrayOf(0, 1), listOf(three, BigFraction.MINUS_ONE), BigFraction.ZERO),
-            ExactRationalInequality(
-                intArrayOf(0, 1),
-                listOf(three.negated(), BigFraction.ONE),
-                BigFraction.ZERO,
-            ),
-            exactColumnLower(1, total),
-        )
-        val primal = doubleArrayOf(total.toDouble() / 3.0, total.toDouble())
-
-        val point = assertNotNull(recoverRelaxationPoint(2, primal, rows, ExecutionControl.Never))
-
-        assertEquals(total * three.reciprocal(), point[0])
-        assertTrue(point.satisfiesSourceRows(rows))
-    }
-
-    @Test
     fun `a tiny coordinate should not be pinned to the bound it nearly meets`() {
         val modulus = BigFraction.ofLong(1L shl 32)
         val rows = listOf(

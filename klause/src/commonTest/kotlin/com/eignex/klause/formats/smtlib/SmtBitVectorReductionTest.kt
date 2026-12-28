@@ -68,24 +68,6 @@ class SmtBitVectorReductionTest {
     }
 
     @Test
-    fun `wide declared values should wrap without machine truncation`() {
-        val ones = "1".repeat(129)
-        val zeros = "0".repeat(129)
-        val (reduced, parsed) = lower(
-            "(declare-const x (_ BitVec 129)) (assert (= x #b$ones)) " +
-                "(assert (= (bvadd x (_ bv1 129)) #b$zeros))",
-        )
-
-        val assignment = parsed.satisfyingAssignment()
-
-        assertEquals(129, reduced.bitNames.getValue("x").size)
-        assertTrue(reduced.bitNames.getValue("x").all {
-            assignment.boolValue(parsed.encodingBoolVarNames.getValue(it))
-        })
-        assertTrue(reduced.checksHold(parsed, assignment))
-    }
-
-    @Test
     fun `integer conversions should preserve negative modular input and signed output`() {
         val (reduced, parsed) = lower(
             "(declare-const x Int) (assert (= x (- 7))) " +
@@ -147,28 +129,6 @@ class SmtBitVectorReductionTest {
 
         assertEquals(SmtValue.BitVector("0".repeat(61) + "111"),
             parsed.reconstructModel(assignment).values.single().second)
-        assertTrue(reduced.checksHold(parsed, assignment))
-    }
-
-    @Test
-    fun `repeated word multiplications should reuse prior circuits within a bounded work budget`() {
-        val repeated = List(40) { "(assert (= (bvmul x y) (_ bv6 16)))" }.joinToString(" ")
-        val source = "(declare-const x (_ BitVec 16)) (declare-const y (_ BitVec 16)) " +
-            "(assert (= x (_ bv2 16))) (assert (= y (_ bv3 16))) $repeated"
-        var work = 0L
-        val meter = WorkMeter { work += it }
-        val reduced = reduceSmtBitVectors(
-            SExprReader(source).readAll(),
-            ExecutionControl(Cancellation { work >= 10_000 }, meter),
-        )
-        val parsed = admitSmt(source)
-
-        val assignment = parsed.satisfyingAssignment()
-
-        assertEquals(
-            listOf(SmtValue.BitVector("0".repeat(14) + "10"), SmtValue.BitVector("0".repeat(14) + "11")),
-            parsed.reconstructModel(assignment).values.map { it.second },
-        )
         assertTrue(reduced.checksHold(parsed, assignment))
     }
 

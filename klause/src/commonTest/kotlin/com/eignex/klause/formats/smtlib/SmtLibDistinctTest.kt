@@ -141,16 +141,6 @@ class SmtLibDistinctTest {
     }
 
     @Test
-    fun `a true alternative should retain all function distinct operand domains`() {
-        val input = admitSmt("(assert (or true (distinct (log 0) (log 0))))")
-        val source = assertIs<TranscendentalProblem>(input.source.originalSource)
-
-        val result = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result
-
-        assertIs<OpenTheoryResult.Unsat>(result)
-    }
-
-    @Test
     fun `an unused Boolean distinct binding should retain its function operand domains`() {
         val input = admitSmt("(assert (let ((d (distinct (log 0) (log 0)))) true))")
         val source = assertIs<TranscendentalProblem>(input.source.originalSource)

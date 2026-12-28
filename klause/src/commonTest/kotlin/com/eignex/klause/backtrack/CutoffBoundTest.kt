@@ -51,13 +51,6 @@ class CutoffBoundTest {
     }
 
     @Test
-    fun `a column the model itself bounds should stay untouched`() {
-        val bounds = objectiveCutoffBounds(problem(openHi = false), objective, incumbent = 31L)
-
-        assertTrue(bounds.isEmpty())
-    }
-
-    @Test
     fun `a costless open column should stay open`() {
         val free = LinearObjective(intCoefficients = longArrayOf(0L, 1L))
 

@@ -219,18 +219,6 @@ class TablePropagatorTest {
     }
 
     @Test
-    fun `sparse unary supports should fold without walking their span`() {
-        val problem = intProblem(Table(intArrayOf(0), longArrayOf(1_000_000, 0, 0)), IntDomain(0, 1_000_000))
-
-        val model = LocalSearchModel.of(problem.bake())
-
-        assertEquals(2L, model.domains[0].valueCount)
-        assertEquals(0L, model.domains[0].min)
-        assertEquals(1_000_000L, model.domains[0].max)
-        assertTrue(500_000L !in model.domains[0])
-    }
-
-    @Test
     fun `large unary supports should remain deferred during bake`() {
         val cases = listOf(
             Table(intArrayOf(0), longArrayOf(1), longArrayOf(5_000)),

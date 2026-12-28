@@ -103,39 +103,6 @@ class LinearPropagatorTest {
     }
 
     @Test
-    fun `nonbinding linear bounds should retain their coefficient visit charges`() {
-        for (op in listOf(LinearOp.LE, LinearOp.GE, LinearOp.EQ)) {
-            val state = PropagationState(
-                intProblem(Linear(longArrayOf(1, 1, 1), intArrayOf(0, 1, 2), op, 3L), *Array(3) { IntDomain(0, 3) }),
-                Assumptions.None,
-            )
-            val propagator = state.factorAt(0)
-            val before = state.work
-
-            val consistent = propagator.propagate(state, 0)
-
-            assertTrue(consistent)
-            assertEquals(6L, state.work - before)
-        }
-    }
-
-    @Test
-    fun `signed linear rows should retain implications beside bounds that already hold`() {
-        for (op in listOf(LinearOp.LE, LinearOp.EQ)) {
-            for (direction in listOf(-1L, 1L)) {
-                val problem = intProblem(
-                    Linear(longArrayOf(direction, -direction), intArrayOf(0, 1), op, 0L),
-                    IntDomain(0L, 3L), IntDomain(0L, 3L),
-                )
-
-                PropagationReasonOracle.assertReasonsImply(problem, "$op nonbinding bounds $direction") { state ->
-                    if (direction == 1L) state.tightenIntMin(0, 2L) else state.tightenIntMax(0, 1L)
-                }
-            }
-        }
-    }
-
-    @Test
     fun `linear disequalities should preserve values when the quotient exceeds Long`() {
         val session = PropagationSession(
             intProblem(

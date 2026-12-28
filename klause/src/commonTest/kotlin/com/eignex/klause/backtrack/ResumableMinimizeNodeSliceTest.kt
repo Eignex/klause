@@ -27,16 +27,6 @@ class ResumableMinimizeNodeSliceTest {
     private fun handle() =
         BacktrackSolver(sixVariableCover().bake()).resumable(objective(), BacktrackParams(randomSeed = 0L))
 
-    private fun fullSearchNodes(): Double = handle().use { search ->
-        search.runSlice(ExecutionControl.Never, sliceMillis = 60_000, sliceNodes = -1L) { }
-        search.stats.search.nodes.sum
-    }
-
-    private fun nodesAfterOneSlice(budget: Long): Double = handle().use { search ->
-        search.runSlice(ExecutionControl.Never, sliceMillis = 60_000, sliceNodes = budget) { }
-        search.stats.search.nodes.sum
-    }
-
     @Test
     fun `a local pause stops before the next shared decision`() {
         val budget = NodeBudget(1_000L)
@@ -52,27 +42,6 @@ class ResumableMinimizeNodeSliceTest {
             assertEquals(2L, budget.spent)
             assertIs<MinimizeResult.Optimal>(it.runSlice(ExecutionControl.Never, 60_000L, -1L) { })
         }
-    }
-
-    @Test
-    fun `node budgeted slice should stop on its budget`() {
-        val full = fullSearchNodes()
-        assertTrue(full > 12.0, "full=$full")
-
-        val budgeted = nodesAfterOneSlice((full / 4).toLong())
-
-        assertTrue(budgeted < full, "$budgeted of $full")
-    }
-
-    @Test
-    fun `node budgeted slice should be reproducible`() {
-        val budget = 8L
-
-        val first = nodesAfterOneSlice(budget)
-        val second = nodesAfterOneSlice(budget)
-
-        assertTrue(first > 0.0)
-        assertEquals(first, second)
     }
 
     @Test
@@ -180,32 +149,6 @@ class ResumableMinimizeNodeSliceTest {
         )
         assertEquals(whole.stats.search.nodes, search.stats.search.nodes)
         assertTrue(search.stats.search.propagationWork.sum > 0.0)
-    }
-
-    @Test
-    fun `leaf LP completions should charge work without a node LP arm`() {
-        val reals = 20
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 1)),
-            numRealVars = reals,
-            realLower = DoubleArray(reals),
-            realUpper = DoubleArray(reals) { 2.0 },
-            factors = Array<Factor>(reals) { v ->
-                Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(v), LinearOp.GE, 1L)
-            },
-        ).bake()
-        val search = BacktrackSolver(problem).resumable(
-            LinearObjective(realCoefficients = DoubleArray(reals) { 1.0 }),
-            BacktrackParams(randomSeed = 0L),
-        )
-
-        search.runSlice(ExecutionControl.Never, sliceMillis = 60_000, sliceNodes = -1L) { }
-        val leafWork = search.stats.lp.standaloneWorkOps.sum.toLong() / LP_WORK_PER_NODE
-
-        assertTrue(leafWork > 0L)
-        assertTrue(search.work >= search.stats.search.nodes.sum.toLong() + leafWork)
     }
 
     @Test

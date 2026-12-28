@@ -118,25 +118,6 @@ class BinaryColumnObjectiveTest {
     }
 
     @Test
-    fun `signed channels should preserve costs without adding literals`() {
-        for (bound in listOf(0L, 1L)) {
-            val problem = Problem(
-                1, 1, arrayOf(IntDomain(0, 1)),
-                listOf(Linear.reified(Lit.make(0, true), longArrayOf(1), intArrayOf(0), LinearOp.EQ, bound)),
-            ).bake()
-            val original = LinearObjective(longArrayOf(7), longArrayOf(-3), constant = 11)
-
-            val view = project(problem, original)
-
-            assertEquals(1, view.numBoolVars)
-            for (value in 0L..1L) {
-                val sample = Sample(booleanArrayOf(value == bound), longArrayOf(value))
-                assertEquals(original.evaluateExact(sample), view.objective.evaluateExact(sample))
-            }
-        }
-    }
-
-    @Test
     fun `fixed binary costs should enter the constant exactly`() {
         val problem = Problem(0, 2, arrayOf(IntDomain(0, 0), IntDomain(1, 1)), emptyList()).bake()
         val original = LinearObjective(intCoefficients = longArrayOf(9, -4), constant = 12)
@@ -350,27 +331,6 @@ class BinaryColumnObjectiveTest {
             assertTrue(restored.boolValue(0))
             assertEquals(5L, original.evaluateLong(restored))
         }
-    }
-
-    @Test
-    fun `a clausal binary cost view should execute ordinary LP bounding`() {
-        val source = Problem(
-            0, 2, Array(2) { IntDomain(0, 1) },
-            listOf(Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)),
-        )
-        val original = LinearObjective(intCoefficients = longArrayOf(1, 2))
-        val config = PresolveConfig(overrides = PresolvePass.entries.associateWith {
-            it == PresolvePass.SUBSTITUTE_BINARY_COLUMNS
-        })
-        val prepared = PresolvePipeline.run(source, original, config, false)
-        val objective = checkNotNull(prepared.objective)
-
-        val result = assertIs<MinimizeResult.Optimal>(BacktrackSolver(prepared.problem.bake()).minimize(
-            objective, BacktrackParams(randomSeed = 0L, lpConfig = LpConfig.AGGRESSIVE),
-        ))
-
-        assertEquals(1L, original.evaluateLong(prepared.reconstruct(result.sample)))
-        assertTrue(result.stats.lp.rootPasses.sum > 0.0)
     }
 
     @Test

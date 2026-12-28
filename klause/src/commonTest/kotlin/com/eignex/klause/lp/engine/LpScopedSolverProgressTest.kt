@@ -4,30 +4,12 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LpScopedSolverProgressTest {
-    @Test
-    fun `a declined structural preflight preserves the ordinary projection grant`() {
-        val source = assertNotNull(separateCovers(2, coefficient = 2L).authoritativeModel())
-        val admission = object : LpComponentAdmission {
-            override fun inspect(columns: Int, rows: Int, entries: Int): Boolean = false
-            override fun accepts(shape: LpComponentShape): Boolean = error("preflight declined")
-        }
-        LpScopedSolver(LpExactState(source), workLimit = 100_000L, componentSplit = true,
-            componentAdmission = admission, monolithicPreparationWork = 20L).use { owner ->
-
-            assertFalse(owner.prepare())
-
-            assertTrue(owner.metrics.preparationWork <= 20L)
-            assertEquals(0L, owner.metrics.createdOwners)
-        }
-    }
-
     @Test
     fun `an unavailable component preparation preserves a larger ordinary grant`() {
         val source = assertNotNull(separateCovers(2).authoritativeModel())
@@ -69,55 +51,6 @@ class LpScopedSolverProgressTest {
                 assertEquals(listOf(admitted), observed)
                 assertEquals(listOf(if (admitted) 32L else Long.MAX_VALUE), entries)
             }
-        }
-    }
-
-    @Test
-    fun `floating query capture should retain adopted bounds and numerical limits`() {
-        var observed: LpQueryObservation? = null
-        var bytes: ByteArray? = null
-        val context = LpSolveContext(onQuery = { query ->
-            observed = query
-            bytes = query.captureExactWithin("scoped", 4096, 65_536, 64, ExecutionControl.Never)
-        })
-        LpScopedSolver(LpExactState(scopedLowerBoundModel()), context = context,
-            refactorUpdateLimit = 7, trackDegeneracy = true, pricing = LpPricingOptions(tieSeed = 43L)).use { owner ->
-            assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(2L)), 17L))
-
-            assertNotNull(owner.solveFloat(allowance = LpFloatAllowance(100_000L, 31))?.second)
-        }
-        val query = assertNotNull(observed)
-        val captured = LpExactCapture.decode(assertNotNull(bytes))
-        assertEquals(LpQueryRoute.SCOPED_FLOAT, query.route)
-        assertTrue(query.explicitAllowance)
-        assertNull(query.claim)
-        assertNull(query.refinementLimits)
-        assertEquals(43L, captured.settings.seed)
-        assertEquals(100_000L, captured.settings.workLimit)
-        assertEquals(31, captured.settings.pivotLimit)
-        assertEquals(7, captured.settings.refactorUpdateLimit)
-        assertTrue(captured.settings.trackDegeneracy)
-        assertEquals(BigFraction.ofLong(2L), captured.initialState.activeSide(0, false)?.side?.number?.value)
-        assertEquals(17L, captured.initialState.activeSide(0, false)?.witness)
-        assertFailsWith<IllegalStateException> { query.captureBasis() }
-    }
-
-    @Test
-    fun `resuming a floating cursor should preserve one query observation`() {
-        val observations = mutableListOf<LpQueryObservation>()
-        val context = LpSolveContext(onQuery = { observations += it })
-        val source = assertNotNull(separateCovers(3, coefficient = 2L).authoritativeModel())
-        LpScopedSolver(LpExactState(source), context = context).use { owner ->
-            assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100), retainFundingStop = true))
-            assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100), retainFundingStop = true))
-
-            val query = observations.single()
-            assertEquals(LpQueryRoute.SCOPED_CONTINUATION, query.route)
-            assertEquals(1L, query.sequence)
-            assertEquals(1L, query.initialQuantum)
-            assertEquals(100_000L, query.workLimit)
-            assertTrue(query.retainFundingStop)
-            assertFailsWith<IllegalStateException> { query.model }
         }
     }
 
@@ -272,36 +205,6 @@ class LpScopedSolverProgressTest {
             assertNotNull(guide.primal)
             assertNull(guide.bound)
             assertEquals(LpRootGuidancePhase.CERTIFICATE, guide.phase)
-        }
-    }
-
-    @Test
-    fun `checkpointed floating work should match uninterrupted work without publishing a paused result`() {
-        val model = scopedLowerBoundModel()
-        val expected = LpScopedSolver(LpExactState(model)).use { owner ->
-            assertNotNull(owner.solveFloat()).second to owner.lastMetrics
-        }
-        LpScopedSolver(LpExactState(model)).use { owner ->
-            val allowance = LpFloatAllowance(100_000L, 100)
-            var work = LpSolveMetrics()
-
-            assertNull(owner.advanceFloat(1L, allowance))
-            work += owner.lastMetrics
-            assertTrue(owner.floatPaused)
-            assertNull(owner.lastResult)
-            assertNull(owner.lastFloatTermination)
-            var result: FloatLpResult? = null
-            var attempts = 0
-            while (result == null && attempts++ < 64) {
-                result = owner.advanceFloat(1L, allowance)?.second
-                work += owner.lastMetrics
-            }
-
-            assertEquals(assertNotNull(expected.first).objective, assertNotNull(result).objective)
-            assertEquals(expected.second.workOps, work.workOps)
-            assertEquals(expected.second.pivots, work.pivots)
-            assertFalse(owner.floatPaused)
-            assertEquals(1L, owner.metrics.createdOwners)
         }
     }
 

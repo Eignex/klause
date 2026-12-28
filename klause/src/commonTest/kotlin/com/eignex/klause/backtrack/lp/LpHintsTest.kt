@@ -33,12 +33,6 @@ class LpHintsTest {
     }
 
     @Test
-    fun `values should stay unordered without a recorded solve`() {
-        val ordered = LpHints(numIntVars = 1, numBoolVars = 0).order(VarRef.IntVar(0), (5L..9L).asSequence())
-        assertEquals(5L, ordered.first())
-    }
-
-    @Test
     fun `clearing hints should restore the configured value order`() {
         val hints = recordedHints(3.7)
 

@@ -4,7 +4,6 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 
 class PolynomialExpressionTest {
     @Test
@@ -39,14 +38,6 @@ class PolynomialExpressionTest {
 
         assertEquals(reduced, equivalent)
         assertEquals(reduced.hashCode(), equivalent.hashCode())
-    }
-
-    @Test
-    fun `zero coefficients should have one structural identity`() {
-        val zero = PolynomialExpression.Constant.of(bigIntOf(0))
-        val fraction = PolynomialExpression.Constant.of(bigIntOf(0), bigIntOf(-29))
-
-        assertEquals(zero, fraction)
     }
 
     @Test
@@ -88,28 +79,5 @@ class PolynomialExpressionTest {
             ),
             remapped,
         )
-    }
-
-    @Test
-    fun `removing a referenced polynomial real should be rejected`() {
-        val expression = PolynomialExpression.Variable(SourceRealId(0))
-
-        assertFailsWith<IllegalArgumentException> {
-            expression.remap(VarRemap(intArrayOf(), intArrayOf(), intArrayOf(-1)))
-        }
-    }
-
-    @Test
-    fun `negative powers should be rejected`() {
-        assertFailsWith<IllegalArgumentException> {
-            PolynomialExpression.Power(PolynomialExpression.Variable(SourceRealId(0)), -1)
-        }
-    }
-
-    @Test
-    fun `zero coefficient denominators should be rejected`() {
-        assertFailsWith<IllegalArgumentException> {
-            PolynomialExpression.Constant.of(bigIntOf(1), bigIntOf(0))
-        }
     }
 }

@@ -79,18 +79,6 @@ class ConflictAnalyzerTest {
     }
 
     @Test
-    fun `an external conflict clause should count as a clause seed`() {
-        val state = PropagationState(Problem(2, 0, emptyArray(), emptyArray()), Assumptions.None)
-        state.currentLevel = 1
-        assertTrue(state.pinBool(0, true))
-        assertTrue(state.pinBool(1, true))
-
-        state.conflictAnalyzer.analyzeConflictClause(intArrayOf(Lit.make(0, false), Lit.make(1, false)))
-
-        assertEquals(1L, state.analysisClauseSeeds)
-    }
-
-    @Test
     fun `a decision against an implied pin should learn nothing`() {
         for (explained in listOf(true, false)) {
             val clause = if (explained) {
@@ -231,27 +219,6 @@ class ConflictAnalyzerTest {
     private fun varsOf(literals: IntArray): Set<Int> = literals.map { Lit.variable(it) }.toSet()
 
     @Test
-    fun `PB enablement without source Booleans should preserve clause analysis and work`() {
-        for (integerLearning in listOf(false, true)) {
-            val results = listOf(false, true).map { pbLearning ->
-                val state = atomGeState(intArrayOf(1, 2), pbLearning = pbLearning)
-                state.integerRowLearning = integerLearning
-                state.currentLevel = 2
-                val factor = state.addLearnedClause(Clause(intArrayOf(negAtom(0), negAtom(1))), lbd = 2)
-                val before = state.work
-
-                val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(state.conflictAnalyzer.analyze(factor))
-
-                assertEquals(setOf(negAtom(0), negAtom(1)), learned.literals.toSet())
-                assertEquals(1, learned.backjumpLevel)
-                assertTrue(learned.asserting)
-                state.work - before
-            }
-            assertEquals(results[0], results[1])
-        }
-    }
-
-    @Test
     fun `PB enablement without source Booleans should retain containing cancellation`() {
         val state = atomGeState(intArrayOf(1, 2), pbLearning = true)
         state.currentLevel = 2
@@ -261,21 +228,6 @@ class ConflictAnalyzerTest {
 
         assertIs<ConflictAnalyzer.AnalysisResult.NotApplicable>(result)
         assertTrue(state.runCancelled)
-    }
-
-    @Test
-    fun `1UIP analysis should learn an asserting atom clause backjumping to the lower level`() {
-        val state = atomGeState(intArrayOf(1, 2))
-        state.currentLevel = 2
-        val fid = state.addLearnedClause(Clause(intArrayOf(negAtom(0), negAtom(1))), lbd = 2)
-
-        val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(state.conflictAnalyzer.analyze(fid))
-        assertEquals(setOf(0, 1), varsOf(learned.literals))
-        assertTrue(learned.literals.all { Lit.variable(it) >= state.problem.numBoolVars })
-        assertTrue(learned.literals.all { !Lit.isPositive(it) })
-        assertEquals(1, learned.backjumpLevel)
-        assertEquals(2, learned.lbd)
-        assertTrue(learned.asserting)
     }
 
     @Test

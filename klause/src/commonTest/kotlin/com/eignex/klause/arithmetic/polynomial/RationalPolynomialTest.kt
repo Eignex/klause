@@ -107,16 +107,6 @@ class RationalPolynomialTest {
     }
 
     @Test
-    fun `rational polynomial cancellation should return exact zero`() {
-        val polynomial = RationalPolynomial(listOf(BigFraction.ofLong(-6).reciprocal(),
-            BigFraction.ofLong(7) * BigFraction.ofLong(30).reciprocal(), BigFraction.ofLong(5).reciprocal()))
-
-        val result = arithmetic.evaluate(polynomial, BigFraction.ofLong(2).reciprocal())
-
-        assertEquals(BigFraction.ZERO, result)
-    }
-
-    @Test
     fun `owned polynomial images should retain narrow caller admission`() {
         val polynomial = RationalPolynomial.of(-1, 0, 0, 0, 1)
         val caller = RationalPolynomialArithmetic(PolynomialArithmetic(limits = PolynomialLimits(

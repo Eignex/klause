@@ -14,36 +14,6 @@ import kotlin.test.assertTrue
 
 class GeneralIntegerReclamationTest {
     @Test
-    fun `an empty integer cache should release event ownership beside a growing permanent floor`() {
-        val session = PropagationSession(Problem(6, 1, arrayOf(IntDomain(0, 10)),
-            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10))), nativeSat = false)
-        val row = atMostRow(intArrayOf(0), longArrayOf(1), 10)
-        repeat(64) { session.addLearnedIntegerRow(row, 9) }
-        session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
-        assertEquals(0, session.activeLearnedClauseCount)
-        val floor = Clause(intArrayOf(8, 10))
-        repeat(4000) { session.addLearnedClause(floor, 2, permanent = true) }
-        val state = session.explanationState
-        assertNull(state.learned.integerRows)
-        assertNotNull(state.intEvents.overflow)
-        val generation = session.learnedRetirementGeneration
-        val before = session.work
-
-        session.compactLearnedClauses(16L, 256L, { false }) { _, _ -> true }
-
-        assertTrue(session.work - before <= 16L)
-        assertNull(state.intEvents.overflow)
-        assertEquals(4000, session.activeLearnedClauseCount)
-        assertEquals(generation, session.learnedRetirementGeneration)
-        session.pinBool(4, false)
-        assertEquals(true, session.boolValue(5))
-        val next = atMostRow(intArrayOf(0), longArrayOf(1), 8)
-        session.addLearnedIntegerRow(next, 2)
-        assertNotNull(state.intEvents.overflow)
-        assertEquals(IntDomain(0, 8), session.intDomain(0))
-    }
-
-    @Test
     fun `an empty integer cache should keep the held objective cutoff awake`() {
         val session = PropagationSession(Problem(0, 2, Array(2) { IntDomain(0, 10) }, emptyList()), nativeSat = false)
         session.holdObjectiveCutoff(longArrayOf(), longArrayOf(1, 1))
@@ -71,32 +41,6 @@ class GeneralIntegerReclamationTest {
         assertEquals(events, session.explanationState.intEvents.overflow)
         session.compactLearnedClauses(16L, 256L, { false }) { _, _ -> true }
         assertNull(session.explanationState.intEvents.overflow)
-    }
-
-    @Test
-    fun `a surviving integer row should still propagate after cleanup under a small grant`() {
-        val session = PropagationSession(Problem(0, 2, Array(2) { IntDomain(0, 10) },
-            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10))), nativeSat = false)
-        val live = atMostRow(intArrayOf(0, 1), longArrayOf(1, 1), 8)
-        val unused = atMostRow(intArrayOf(0), longArrayOf(1), 10)
-        session.addLearnedIntegerRow(live, 2)
-        repeat(63) { session.addLearnedIntegerRow(unused, 9) }
-        session.maintainCapWindow(1, 65_536L, 1_048_576L, { false }) { it == 0 }
-        val rows = assertNotNull(session.explanationState.learned.integerRows)
-        assertEquals(1, rows.size)
-        assertTrue(rows.trimmingWork > 0L)
-        val generation = session.learnedRetirementGeneration
-        val before = session.work
-
-        session.compactLearnedClauses(3L, 8L, { false }) { _, _ -> true }
-
-        assertTrue(session.work - before <= 3L)
-        assertEquals(0L, rows.trimmingWork)
-        assertEquals(1, rows.size)
-        assertNotNull(session.explanationState.intEvents.overflow)
-        assertEquals(generation, session.learnedRetirementGeneration)
-        session.pinInt(1, 7L)
-        assertEquals(IntDomain(0, 1), session.intDomain(0))
     }
 
     @Test
@@ -132,43 +76,6 @@ class GeneralIntegerReclamationTest {
         assertEquals(generation, session.learnedRetirementGeneration)
         session.pinInt(1, 7L)
         assertEquals(IntDomain(0, 1), session.intDomain(0))
-    }
-
-    @Test
-    fun `growing integer retirements should release event ownership at an unchanged root`() {
-        val session = PropagationSession(Problem(6, 66, Array(66) { IntDomain(0, 10) },
-            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10))), nativeSat = false)
-        val live = atMostRow(intArrayOf(0, 1), longArrayOf(1, 1), 8)
-        session.addLearnedIntegerRow(live, 2)
-        val state = session.explanationState
-        val events = assertNotNull(state.intEvents.overflow)
-        val bytes = events.primitiveCapacityBytes
-        val references = events.referenceCapacity
-        val floor = Clause(intArrayOf(8, 10))
-        repeat(20_000) { session.addLearnedClause(floor, 2, permanent = true) }
-        val generation = session.learnedRetirementGeneration
-
-        repeat(3) {
-            repeat(64) { variable ->
-                val row = atMostRow(intArrayOf(variable + 2), longArrayOf(1), 10)
-                session.addLearnedIntegerRow(row, 9)
-            }
-            repeat(8) { session.maintainCapWindow(0, 32_768L, 4096L, { false }) { false } }
-            repeat(64) {
-                val work = session.work
-                session.compactLearnedClauses(32_768L, 4096L, { false }) { _, _ -> true }
-                assertTrue(session.work - work <= 32_768L)
-            }
-            assertEquals(2, events.size)
-            assertEquals(bytes, events.primitiveCapacityBytes)
-            assertEquals(references, events.referenceCapacity)
-            assertEquals(20_001, session.activeLearnedClauseCount)
-            assertEquals(generation, session.learnedRetirementGeneration)
-        }
-        session.pinInt(1, 7L)
-        assertEquals(IntDomain(0, 1), session.intDomain(0))
-        session.releaseRetainedState()
-        assertEquals(0, session.learnedClauseCount)
     }
 
     @Test

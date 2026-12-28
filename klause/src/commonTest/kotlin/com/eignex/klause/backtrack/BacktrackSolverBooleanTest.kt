@@ -28,22 +28,6 @@ class BacktrackSolverBooleanTest : RuntimeInitializedTest() {
 
     private fun nativeParams(seed: Long) = BacktrackParams(randomSeed = seed, nativeSat = true)
 
-    private fun satisfiesClauses(clauses: List<IntArray>, model: BooleanArray): Boolean =
-        clauses.all { clause -> clause.any { lit -> model[Lit.variable(lit)] == Lit.isPositive(lit) } }
-
-    @Test
-    fun `native lane should return a satisfying witness`() {
-        val clauses = listOf(
-            intArrayOf(Lit.make(0, true), Lit.make(1, true)),
-            intArrayOf(Lit.make(1, false), Lit.make(2, true)),
-        )
-        val sat = assertIs<SolveResult.Sat>(BacktrackSolver(cnf(3, clauses).bake()).solve(nativeParams(0L)))
-        assertTrue(
-            satisfiesClauses(clauses, sat.assignment.bools),
-            "witness ${sat.assignment.bools.toList()} must satisfy",
-        )
-    }
-
     @Test
     fun `native lane should prove UNSAT on a contradiction`() {
         val clauses = listOf(

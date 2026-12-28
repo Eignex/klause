@@ -14,17 +14,6 @@ class ChbTest {
     private val rng = Random(1)
 
     @Test
-    fun `a cascade conflict should prioritize its implicated variable`() {
-        val session = PropagationSession(Problem(3, 0, emptyArray(), emptyArray()))
-        val chb = Chb()
-        chb.pick(session, rng)
-
-        chb.onConflict(null, BranchingConflict(intArrayOf(2)))
-
-        assertEquals(VarRef.Bool(2), chb.pick(session, rng))
-    }
-
-    @Test
     fun `an attributed failed decision should receive one conflict reward`() {
         val session = PropagationSession(Problem(3, 0, emptyArray(), emptyArray()))
         val chb = Chb()

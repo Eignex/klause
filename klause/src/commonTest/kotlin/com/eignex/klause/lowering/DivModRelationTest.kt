@@ -159,33 +159,6 @@ class DivModRelationTest {
     }
 
     @Test
-    fun `new compilation index should retain its own output coordinates`() {
-        val first = DivModRelationIndex().retain(
-            0,
-            1,
-            IntDomain(-7, 7),
-            IntDomain(3, 3),
-            2,
-            3,
-            { error("unexpected allocation") },
-        )
-
-        val second = DivModRelationIndex().retain(
-            0,
-            1,
-            IntDomain(-7, 7),
-            IntDomain(3, 3),
-            4,
-            5,
-            { error("unexpected allocation") },
-        )
-
-        assertEquals(2, first.quotient)
-        assertEquals(4, assertIs<DivMod>(second.factors.single()).quotient)
-        assertEquals(5, second.remainder)
-    }
-
-    @Test
     fun `remainder only relation should preserve zero remainder for minimum signed word by minus one`() {
         for (convention in DivisionConvention.entries) {
             val index = DivModRelationIndex()

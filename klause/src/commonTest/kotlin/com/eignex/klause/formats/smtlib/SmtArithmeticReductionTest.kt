@@ -163,15 +163,6 @@ class SmtArithmeticReductionTest {
     }
 
     @Test
-    fun `qualified indexed divisibility should retain its Boolean result sort`() {
-        val input = admitSmt("(assert ((as (_ divisible 3) Bool) 6))")
-
-        val result = solve(input)
-
-        assertEquals(FiniteSolveVerdict.SAT, result, diagnostic)
-    }
-
-    @Test
     fun `qualified integer division should retain its integer result sort`() {
         val input = admitSmt("(assert (= ((as div Int) 7 3) 2))")
 

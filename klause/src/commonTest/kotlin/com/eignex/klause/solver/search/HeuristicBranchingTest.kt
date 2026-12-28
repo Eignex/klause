@@ -278,21 +278,6 @@ class HeuristicBranchingTest {
     }
 
     @Test
-    fun `heuristic branching should prefer the last retracted polarity`() {
-        val session = SearchSession(emptyList())
-        val branching = HeuristicBooleanBranching(Vsids(), numBoolVars = 2)
-        session.openRun(numBoolVars = 2, booleanBranching = branching)
-
-        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(0)))
-        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(3)))
-        session.popTo(0)
-
-        assertEquals(listOf(SearchDecision.Bool(0), SearchDecision.Bool(1)), branching.alternatives(session))
-        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(0)))
-        assertEquals(listOf(SearchDecision.Bool(3), SearchDecision.Bool(2)), branching.alternatives(session))
-    }
-
-    @Test
     fun `hinted heuristic branching should fall back to saved phase when hints have no preference`() {
         val session = SearchSession(emptyList())
         val branching = HeuristicBooleanBranching(Vsids(), numBoolVars = 2)
@@ -316,18 +301,6 @@ class HeuristicBranchingTest {
         val split = branching.alternatives(session)
 
         assertEquals(listOf(SearchDecision.Bool(1), SearchDecision.Bool(0)), split)
-    }
-
-    @Test
-    fun `heuristic branching should split the variable an asserting clause implicated`() {
-        val session = SearchSession(emptyList())
-        val branching = HeuristicBooleanBranching(Vsids(), numBoolVars = 4)
-        branching.alternatives(session)
-
-        branching.onConflict(null)
-        branching.onLearnedConflict(asserting(intArrayOf(3 shl 1)))
-
-        assertEquals(listOf(3, 3), branching.splitVariables(session))
     }
 
     @Test

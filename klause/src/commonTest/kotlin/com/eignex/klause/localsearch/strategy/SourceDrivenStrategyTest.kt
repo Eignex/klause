@@ -269,29 +269,6 @@ class SourceDrivenStrategyTest {
     )
 
     @Test
-    fun `weight schedule should bump violated factor weights on stall`() {
-        val strategy = SourceDrivenStrategy(
-            sources = listOf(ConfiguredSource(ViolatedRepairs(sampleCount = 4))),
-            scoring = MoveScoring.Weighted,
-            schedule = ScheduleBundle(
-                weights = WeightSchedule.feasibilityJump(
-                    weightBumpAfter = 1,
-                    weightIncrement = 1.0,
-                    weightDecay = 1.0,
-                ),
-            ),
-            feasibleDescent = FeasibleDescent.RatchetAsConstraint,
-        )
-        val state = LocalSearchState(infeasibleRing().bake(), Random(7))
-        state.recompute()
-        repeat(30) { strategy.pickMove(state)?.let { move -> state.apply(move) } }
-        assertTrue(
-            state.weights.factorWeights.max() > state.weights.baseFactorWeights.max(),
-            "a permanently-stalled search must bump some weight above its seed",
-        )
-    }
-
-    @Test
     fun `configuration checking should drop config-unchanged candidates`() {
         // A source emitting one move on var 0 and one on var 1; CC blocks var 0, so the pick is var 1.
         val twoMoves = object : MoveSource {

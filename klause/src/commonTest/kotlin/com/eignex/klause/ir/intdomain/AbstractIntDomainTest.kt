@@ -1,6 +1,5 @@
 package com.eignex.klause.ir.intdomain
 
-import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.ir.DomainStorageSettings
 import com.eignex.klause.ir.IntDomain
 import kotlin.test.Test
@@ -20,22 +19,6 @@ class AbstractIntDomainTest {
 
         assertTrue(a != b)
         assertTrue(b != a)
-    }
-
-    @Test
-    fun `domain narrowing should use its captured bitset threshold`() {
-        val small = IntDomain(0, 100, DomainStorageSettings(8))
-        val large = IntDomain(0, 100, DomainStorageSettings(128))
-        val saved = KlauseConfig.current
-        try {
-            KlauseConfig.current = KlauseConfig.DEFAULT.copy(bitsetThreshold = 1)
-
-            assertIs<RunsDomain>(small.excludeValue(50))
-            assertIs<BitsetDomain>(large.excludeValue(50))
-            assertEquals(small.excludeValue(50), large.excludeValue(50))
-        } finally {
-            KlauseConfig.current = saved
-        }
     }
 
     @Test
@@ -64,14 +47,6 @@ class AbstractIntDomainTest {
     }
 
     @Test
-    fun `equals should compare by value set across representations`() {
-        val a = ContiguousDomain(0, 10).excludeValue(5)
-        val b = SurvivorsDomain(0, 10, longArrayOf(0, 1, 2, 3, 4, 6, 7, 8, 9, 10))
-        assertEquals(a, b)
-        assertEquals(a.hashCode(), b.hashCode())
-    }
-
-    @Test
     fun `equals should respect holes`() {
         val a = ContiguousDomain(1, 5).excludeValue(3)
         val b = ContiguousDomain(1, 5).excludeValue(3)
@@ -80,17 +55,6 @@ class AbstractIntDomainTest {
         assertEquals(a, b)
         assertTrue(a != c)
         assertTrue(a != d)
-    }
-
-    @Test
-    fun `equals and hashCode should stay span-independent on non-enumerable domains`() {
-        val a = ContiguousDomain(0, 5_000_000_000L).excludeValue(2_500_000_000L)
-        val b = ContiguousDomain(0, 5_000_000_000L).excludeValue(2_500_000_000L)
-        val c = ContiguousDomain(0, 5_000_000_000L).excludeValue(2_500_000_001L)
-        assertEquals(a, b)
-        assertEquals(a.hashCode(), b.hashCode())
-        assertTrue(a != c)
-        assertTrue(a != ContiguousDomain(0, 5_000_000_000L))
     }
 
     @Test

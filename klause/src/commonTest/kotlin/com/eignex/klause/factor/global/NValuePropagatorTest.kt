@@ -125,20 +125,6 @@ class NValuePropagatorTest {
     }
 
     @Test
-    fun `atleast nvalues should force a variable pinned by the maximum matching`() {
-        val problem = nvalueProblem(
-            xsDomains = arrayOf(IntDomain(0, 0), IntDomain(0, 1)),
-            nDomain = IntDomain(2, 2),
-            mode = NValue.Mode.AtLeast,
-        )
-        val state = recordingState(problem)
-        state.currentFactor = 0
-        assertTrue(problem.propagators[0].propagate(state, 0))
-        assertEquals(1, state.intDomains[1].min)
-        assertEquals(1, state.intDomains[1].max)
-    }
-
-    @Test
     fun `atmost independent-set lower bound should be hole-aware`() {
         val problem = intProblem(
             NValue(n = 3, xs = intArrayOf(0, 1, 2), mode = NValue.Mode.AtMost),

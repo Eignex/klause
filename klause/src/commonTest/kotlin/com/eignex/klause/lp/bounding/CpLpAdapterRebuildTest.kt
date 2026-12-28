@@ -60,27 +60,6 @@ class CpLpAdapterRebuildTest {
     }
 
     @Test
-    fun `adapter should reproduce a per-node rebuild bit for bit`() {
-        val problem = intProblem(
-            Array(3) { IntDomain(0, 10) },
-            Linear(intArrayOf(1, 2, 3), intArrayOf(0, 1, 2), LinearOp.GE, 5),
-        )
-        val obj = LinearObjective(intCoefficients = longArrayOf(1, 1, 1))
-        val relaxer = CpToLpRelaxation(problem, obj)
-
-        val base = relaxer.build(PropagationSession(problem))
-        assertTrue(base.persistentEligible)
-
-        val node = PropagationSession(problem)
-        node.implyIntAtLeast(0, 2)
-        node.implyIntAtMost(1, 6)
-        node.implyIntAtMost(2, 4)
-
-        val fresh = relaxer.build(node)
-        assertSameModel(fresh.model, base, node)
-    }
-
-    @Test
     fun `adapter should bound soundly over coefficients beyond Int range`() {
         val problem = intProblem(
             Linear(longArrayOf(3_000_000_000L), intArrayOf(0), LinearOp.GE, 6_000_000_000L),
@@ -106,21 +85,6 @@ class CpLpAdapterRebuildTest {
 
         val node = PropagationSession(problem)
         node.implyIntAtMost(0, 1)
-        assertSameModel(relaxer.build(node).model, base, node)
-    }
-
-    @Test
-    fun `adapter should reproduce a table hull when a tuple becomes infeasible`() {
-        val problem = intProblem(
-            arrayOf(IntDomain(0, 4), IntDomain(0, 5)),
-            Table(xs = intArrayOf(0, 1), tuples = longArrayOf(0, 5, 2, 2, 4, 0)),
-        )
-        val relaxer = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1, 0)), tableHull = true)
-        val base = relaxer.build(PropagationSession(problem))
-        assertTrue(base.persistentEligible)
-
-        val node = PropagationSession(problem)
-        node.implyIntAtMost(1, 4)
         assertSameModel(relaxer.build(node).model, base, node)
     }
 

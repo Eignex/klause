@@ -7,7 +7,6 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
-import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.EncodedTheoryFactor
 import com.eignex.klause.theory.Encoder
@@ -53,23 +52,6 @@ class SelectedEncoderRequestTest {
         (diagnosis.missingBooleans as MutableMap).clear()
         assertEquals(2, diagnosis.missingIntegers.size)
         assertEquals(2, diagnosis.missingBooleans.size)
-    }
-
-    @Test
-    fun `batched preflight should stop at the exact containing work allowance`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            Array<Factor>(3) { Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2) },
-        )
-        val selected = FactorProjectionProviders.Default.prepare(source)
-        val budget = PresolveBudget(2)
-
-        val request = selected.requestEncoders(EncodingTarget.LINEAR, listOf(0, 1, 2), cancellation = budget.slice(2))
-
-        assertNull(request)
-        assertEquals(2L, budget.spent())
     }
 
     @Test

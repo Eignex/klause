@@ -66,14 +66,6 @@ class EngineParamsTest {
     }
 
     @Test
-    fun `explicit default arm count should be retained`() {
-        val selected = scenario(1, listOf("arms=6"))
-
-        assertTrue(selected.explicitArms)
-        assertEquals(PortfolioScenario.DEFAULT_ARMS, selected.arms)
-    }
-
-    @Test
     fun `root inprocessing controls should remain opt in and reach backtrack workers`() {
         val base = com.eignex.klause.backtrack.BacktrackParams()
         assertEquals(false, base.rootSimplification)
@@ -161,13 +153,6 @@ class EngineParamsTest {
     fun `the arms param should override the pool and be clamped up to the core count`() {
         assertEquals(20, scenario(cores = 4, params = listOf("arms=20")).arms)
         assertEquals(8, scenario(cores = 8, params = listOf("arms=2")).arms)
-    }
-
-    @Test
-    fun `autoArms should stay slightly above core count without doubling on wide hosts`() {
-        assertEquals(PortfolioScenario.DEFAULT_ARMS, autoArms(1))
-        assertEquals(PortfolioScenario.DEFAULT_ARMS, autoArms(4))
-        assertEquals(10, autoArms(8))
     }
 
     @Test

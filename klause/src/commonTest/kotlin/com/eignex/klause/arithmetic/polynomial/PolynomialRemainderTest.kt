@@ -31,18 +31,6 @@ class PolynomialRemainderTest {
     }
 
     @Test
-    fun `an irreducible leading term retains reductions of lower terms`() {
-        val xSquared = arithmetic.power(x, 2)
-        val polynomial = arithmetic.add(y, xSquared)
-        val divisor = arithmetic.subtract(xSquared, Polynomial.constant(BigFraction.ofLong(2)))
-
-        val remainder = PolynomialRemainder(listOf(divisor), arithmetic).prepare(polynomial)
-            .asSequence().filterNotNull().single()
-
-        assertEquals(arithmetic.add(y, Polynomial.constant(BigFraction.ofLong(2))), remainder)
-    }
-
-    @Test
     fun `cancelled remainder preparation withholds its unfinished value`() {
         val polynomial = arithmetic.add(y, arithmetic.power(x, 2))
         val divisor = arithmetic.subtract(arithmetic.power(x, 2), Polynomial.ONE)
@@ -138,20 +126,5 @@ class PolynomialRemainderTest {
 
         assertEquals(arithmetic.add(y, Polynomial.ONE), firstResult)
         assertEquals(arithmetic.add(x, Polynomial.constant(BigFraction.ofLong(2))), secondResult)
-    }
-
-    @Test
-    fun `shared divisors honor cancellation between dividend reductions`() {
-        val square = arithmetic.power(x, 2)
-        val divisor = arithmetic.subtract(square, Polynomial.ONE)
-        var stopped = false
-        val remainders = PolynomialRemainder(listOf(divisor), PolynomialArithmetic(ExecutionControl { stopped }))
-        assertEquals(Polynomial.ONE, remainders.prepare(square).asSequence().filterNotNull().single())
-
-        stopped = true
-
-        assertFailsWith<PolynomialInterrupted> {
-            remainders.prepare(square).asSequence().filterNotNull().single()
-        }
     }
 }

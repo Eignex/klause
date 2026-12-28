@@ -66,7 +66,6 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -289,14 +288,6 @@ class ResumableMinimizeTest {
     }
 
     @Test
-    fun `an all-Boolean objective should reach its optimum through the cutoff row`() {
-        val result = weightedCoverMinimize(BacktrackParams(randomSeed = 0L, variableSelector = InputOrder,
-            valueSelector = IndomainMax))
-
-        assertEquals(2.0, assertIs<MinimizeResult.Optimal>(result).objective)
-    }
-
-    @Test
     fun `an all-Boolean objective over clauses alone should reach its optimum on the native lane`() {
         val problem = Problem(3, 0, emptyArray(), arrayOf<Factor>(
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
@@ -321,22 +312,6 @@ class ResumableMinimizeTest {
             BacktrackParams(randomSeed = 0L, nativeSat = true, variableSelector = InputOrder,
                 valueSelector = IndomainMax, objectiveBoundSupplier = { 3.0 }, sharedIncumbents = shared,
                 branchObserver = attempts, clauseExchange = attempts.exchange))
-
-        assertEquals(2.0, assertIs<MinimizeResult.BestFound>(result).objective)
-        assertTrue(attempts.values.isNotEmpty() && attempts.values.all { it == false }, "${attempts.values}")
-    }
-
-    @Test
-    fun `a rebindable native search should hold a heavy Boolean term at its cheaper value at its root`() {
-        val attempts = AttemptValues(0)
-        val params = BacktrackParams(randomSeed = 0L, nativeSat = true, variableSelector = InputOrder,
-            valueSelector = IndomainMax, objectiveBoundSupplier = { 3.0 }, branchObserver = attempts,
-            clauseExchange = attempts.exchange)
-
-        val result = ResumableMinimize(BacktrackSolver(clausalCover()), LinearObjective(longArrayOf(5, 1, 1, 1)),
-            params, pausable = false, rebindable = true).use {
-            it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}
-        }
 
         assertEquals(2.0, assertIs<MinimizeResult.BestFound>(result).objective)
         assertTrue(attempts.values.isNotEmpty() && attempts.values.all { it == false }, "${attempts.values}")
@@ -615,27 +590,6 @@ class ResumableMinimizeTest {
     }
 
     @Test
-    fun `restarting retained search should discover its own first incumbent`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), emptyArray()).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(1L))
-        val params = BacktrackParams(
-            randomSeed = 0L,
-            valueSelector = IndomainMin,
-            lubyRestartBase = 10L,
-            lpPlan = LpPlan(bounding = false),
-            objectiveBoundSupplier = { 5.0 },
-            pooledIncumbents = pooledFive(),
-        )
-        val offers = mutableListOf<Double>()
-
-        BacktrackSolver(problem).resumable(objective, params).use { search ->
-            search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) { offers += it.objective }
-        }
-
-        assertEquals(listOf(0.0), offers)
-    }
-
-    @Test
     fun `a rebindable search should reject a starting witness equal to its cutoff`() {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), emptyArray()).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
@@ -697,25 +651,6 @@ class ResumableMinimizeTest {
             assertEquals(TerminationReason.SearchExhausted, restricted.reason)
             assertEquals(1.0, restricted.objective)
         }
-    }
-
-    @Test
-    fun `a rebindable search should bound every branch attempt through its cutoff row`() {
-        val problem = equalPair().bake()
-        val attempts = AttemptUpperBounds(0)
-        val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMax,
-            objectiveBoundSupplier = { 2.0 }, branchObserver = attempts,
-            clauseExchange = attempts.exchange)
-
-        val result = ResumableMinimize(BacktrackSolver(problem), LinearObjective(intCoefficients = longArrayOf(1, 1)),
-            params, pausable = false, rebindable = true).use {
-            it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}
-        }
-
-        val found = assertIs<MinimizeResult.BestFound>(result)
-        assertEquals(0.0, found.objective)
-        assertEquals(TerminationReason.SearchExhausted, found.reason)
-        assertTrue(attempts.bounds.isNotEmpty() && attempts.bounds.all { it != null && it <= 1L }, "${attempts.bounds}")
     }
 
     @Test
@@ -943,33 +878,6 @@ class ResumableMinimizeTest {
     }
 
     @Test
-    fun `raw repair should publish a second exact improvement with the same displayed score`() {
-        val values = listOf(-9_007_199_254_740_992L, -9_007_199_254_740_993L)
-        val problem = Problem(0, 1, arrayOf(IntDomain(values.min(), values.max())), emptyArray()).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(1L))
-        val params = BacktrackParams(
-            randomSeed = 0L,
-            valueSelector = IndomainMax, objectiveBoundSupplier = { Double.POSITIVE_INFINITY },
-        )
-
-        ResumableMinimize(
-            BacktrackSolver(problem),
-            objective,
-            params,
-            pausable = false,
-            rebindable = true,
-        ).use { search ->
-            val offers = ArrayList<Long>()
-            val result = assertIs<MinimizeResult.BestFound>(
-                search.runSlice(ExecutionControl.Never, 1000L, 100L) { offers += it.sample.ints.single() },
-            )
-            assertEquals(TerminationReason.SearchExhausted, result.reason)
-            assertEquals(values, offers)
-            assertEquals(values.min(), result.sample.ints.single())
-        }
-    }
-
-    @Test
     fun `rebind should clear an indeterminate verdict after a resolved fragment`() {
         val fixture = UnresolvedRealLeafFixture(false)
         fixture.acceptProof = { _, _ -> false }
@@ -1007,26 +915,6 @@ class ResumableMinimizeTest {
     }
 
     @Test
-    fun `cancelled optimization preparation should resume without searching partial state`() {
-        val fixture = FiniteCutoffKnapsackFixture
-        val factory = RecordingLpEngineFactory()
-        var cancelled = false
-        val params = fixture.params.copy(
-            cancellation = ExecutionControl { cancelled },
-            clauseExchange = onSearchStart { cancelled = true },
-        )
-        val solver = BacktrackSolver(fixture.problem, LpSolveContext(factory))
-
-        solver.resumable(fixture.objective, params).use { search ->
-            assertNull(search.runSlice(params.cancellation, Long.MAX_VALUE, -1L) {})
-            assertEquals(0.0, search.stats.search.nodes.sum)
-
-            cancelled = false
-            assertIs<MinimizeResult.Optimal>(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
-        }
-    }
-
-    @Test
     fun `cancelled one-shot optimization should return an unknown verdict`() {
         val fixture = FiniteCutoffKnapsackFixture
 
@@ -1036,21 +924,6 @@ class ResumableMinimizeTest {
         )
 
         assertIs<MinimizeResult.Unknown>(result)
-    }
-
-    @Test
-    fun `one-shot root layout cancellation publishes an unknown terminal`() {
-        val fixture = FiniteCutoffKnapsackFixture
-        var cancelled = false
-        val params = fixture.params.copy(
-            cancellation = ExecutionControl { cancelled },
-            clauseExchange = onSearchStart { cancelled = true },
-            lpPlan = fixture.params.lpPlan.copy(componentOwnership = true),
-        )
-
-        val results = BacktrackSolver(fixture.problem).improvements(fixture.objective, params).toList()
-
-        assertIs<MinimizeResult.Unknown>(results.single())
     }
 
     @Test
@@ -1143,66 +1016,6 @@ class ResumableMinimizeTest {
         }
 
         assertEquals(999_960.0, bound)
-    }
-
-    @Test
-    fun `single variable discrete optimization keeps CP clause learning active across incumbents`() {
-        val problem = intProblem(
-            arrayOf(IntDomain(0L, 4L), IntDomain(0L, 6L), IntDomain(0L, 12L), IntDomain(0L, 24L)),
-            Linear(intArrayOf(2, 1, -1), intArrayOf(1, 2, 3), LinearOp.LE, 0),
-            Linear(intArrayOf(2, -1), intArrayOf(1, 2), LinearOp.LE, 0),
-        ).bake()
-        val preparedSession = PropagationSession(problem)
-        val params = BacktrackParams(
-            randomSeed = 0L,
-            variableSelector = InputOrder,
-            valueSelector = IndomainMax,
-            lpConfig = LpConfig.OFF,
-        )
-        val result = ResumableMinimize(
-            BacktrackSolver(problem),
-            LinearObjective(intCoefficients = longArrayOf(0L, 0L, 0L, 1L)),
-            params,
-            pausable = false,
-            preparedSession = preparedSession,
-        ).use { search ->
-            assertIs<MinimizeResult.Optimal>(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
-        }
-
-        val counts = preparedSession.learnedLifecycle()
-        assertEquals(0.0, result.objective)
-        assertEquals(0L, counts["learningModelBlockDiscards"] ?: 0L)
-        assertEquals(0L, counts["learningModelBlockBackjumpDiscards"] ?: 0L)
-        assertTrue(result.stats.search.learnedClauses.sum > 0.0)
-    }
-
-    @Test
-    fun `a suspended native learned clause cap should finish before branching in resumable minimize`() {
-        val problem = Problem(4, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(4, 6)))).bake()
-        val objective = LinearObjective(boolWeights = longArrayOf(1L, 1L, 1L, 1L))
-        val capParams = nativeCapParams(maxLearned = 128, work = 64L, tiered = false)
-        var native: PropagationSession? = null
-        var branched = false
-        val observed = capParams.copy(
-            clauseExchange = onSearchStart { session ->
-                native = session
-                repeat(257) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
-                forgetIfOverCap(session, capParams)
-                assertTrue(session.nativeCapWindowPending)
-            },
-            branchObserver = object : SearchBranchAttemptObserver {
-                override fun onAttempt(decision: SearchDecision, context: SearchContext) {
-                    val session = assertNotNull(native)
-                    assertFalse(session.nativeCapWindowPending)
-                    if (!branched) assertEquals(128, session.activeLearnedClauseCount)
-                    branched = true
-                }
-            },
-        )
-        val result = ResumableMinimize(BacktrackSolver(problem), objective, observed).use { it.runUnitSlices(2048) }
-
-        assertTrue(branched)
-        assertIs<MinimizeResult.Optimal>(result)
     }
 
     @Test

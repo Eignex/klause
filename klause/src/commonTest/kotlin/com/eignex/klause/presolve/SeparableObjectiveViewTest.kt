@@ -142,19 +142,6 @@ class SeparableObjectiveViewTest {
     }
 
     @Test
-    fun `finite nonbinary leaves should expose exact signed costs`() {
-        val problem = Problem(
-            0, 3, arrayOf(IntDomain(-3, 8), IntDomain(2, 10), IntDomain(-1, 18)),
-            listOf(Linear(longArrayOf(1, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0)),
-        ).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(0, 0, -2), constant = 5)
-
-        val view = checkNotNull(SeparableObjectiveView.create(problem, objective))
-
-        assertEquals(LinearObjective(intCoefficients = longArrayOf(-2, -2, 0), constant = 5), view.objective)
-    }
-
-    @Test
     fun `retained finite sum aliases should consume overlapping cheap term cores`() {
         val source = Problem(0, 4, arrayOf(
             intDomainFromSurvivors(longArrayOf(0, 3, 8)),

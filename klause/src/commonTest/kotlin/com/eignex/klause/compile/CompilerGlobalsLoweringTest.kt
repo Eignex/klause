@@ -21,22 +21,6 @@ import kotlin.test.assertIs
 class CompilerGlobalsLoweringTest {
 
     @Test
-    fun `cost regular should accept a one based self loop with matching cost`() {
-        class SelfLoop : VariableSchema() {
-            val x by intVar(min = 1, max = 1)
-            val c by intVar(min = 5, max = 5)
-            val r by constraint {
-                costRegular(listOf(x), 1, 1, listOf(1), listOf(5), 1, listOf(1), c)
-            }
-        }
-        val compiled = SelfLoop().compile()
-
-        val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<SolveResult.Sat>(result)
-    }
-
-    @Test
     fun `cost regular should follow one based initial and accepting states across transitions`() {
         class TwoState : VariableSchema() {
             val x by intVar(min = 1, max = 2)

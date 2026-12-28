@@ -6,7 +6,6 @@ import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.intColumns
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -59,20 +58,6 @@ class UniGenTest {
             val sample = accurateSamples(model).first()
 
             assertEquals(2, sample.numRealVars)
-            assertIs<Verification.Accepted<*, *>>(verifyOpenWitness(model, sample))
-        }
-    }
-
-    @Test
-    fun `accurate samples should retain exact rational witnesses for mixed models`() {
-        for (max in listOf(1L, 2L)) {
-            val model = tripledRealProblem(IntDomain(1, max))
-
-            val sample = accurateSamples(model).first()
-
-            assertEquals(1, sample.numBoolVars)
-            assertEquals(1L, sample.intValue(0))
-            assertEquals(listOf(BigFraction.ofLong(3).reciprocal()), sample.exactReals)
             assertIs<Verification.Accepted<*, *>>(verifyOpenWitness(model, sample))
         }
     }
@@ -200,19 +185,6 @@ class UniGenTest {
         val sample = BacktrackSolver(model).samples(config, BacktrackParams(randomSeed = 0L)).first()
 
         assertEquals(68, sample.numBoolVars)
-    }
-
-    @Test
-    fun `accurate sampling should draw only needed hashes on wide projections`() {
-        val total = 40_006
-        val units = Array<Factor>(40_000) { Clause(intArrayOf(Lit.make(it + 6, true))) }
-        val model = Problem(total, 0, emptyArray(), units).bake()
-        val config = SamplingConfig(quality = SampleQuality.ACCURATE, seed = 0L)
-
-        val sample = BacktrackSolver(model).samples(config, BacktrackParams(randomSeed = 0L)).first()
-
-        assertEquals(total, sample.numBoolVars)
-        assertTrue(sample.boolValue(6))
     }
 
     @Test

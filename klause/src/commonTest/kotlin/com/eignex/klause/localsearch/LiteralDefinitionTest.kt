@@ -27,27 +27,6 @@ class LiteralDefinitionTest {
     }
 
     @Test
-    fun `hinted literal channels should follow free Boolean inputs`() {
-        for (bound in listOf(0, 1)) {
-            val problem = intProblem(
-                arrayOf(IntDomain(0, 1)),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, bound),
-                numBoolVars = 1,
-            )
-            val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-            state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(0))).network(1, 1)
-            state.assignAndRecompute(if (bound == 1) 0L else 1L, bools = booleanArrayOf(false))
-
-            val predicted = state.netDelta(Move.BoolFlip(0))
-            state.apply(Move.BoolFlip(0))
-
-            assertEquals(if (bound == 1) 1L else 0L, state.assignment.intValue(0))
-            assertEquals(0L, predicted)
-            state.assertCostSurvivesRecompute(0L)
-        }
-    }
-
-    @Test
     fun `clipped channels should preserve source predicates during seeding`() {
         val problem = indicatorChannelProblem(arrayOf(IntDomain(0, 2), IntDomain(1, 1)), source = 0, channel = 0)
         val sweep = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1)))

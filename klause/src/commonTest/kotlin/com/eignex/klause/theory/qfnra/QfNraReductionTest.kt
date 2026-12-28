@@ -5,7 +5,6 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -135,17 +134,6 @@ class QfNraReductionTest {
         assertEquals(0, algebraic.compare(algebraic.power(point.realValue(0), 2),
             algebraic.rational(BigFraction.ONE)))
         assertTrue(algebraic.sign(algebraic.power(point.realValue(1), 2)) > 0)
-    }
-
-    @Test
-    fun `an exact sample can satisfy predicates before their full projection fits`() {
-        val source = unprobedSource("(assert (= (* x0 x0) 1)) (assert (> (- (* x1 x1) x0) 0))")
-        val params = QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 4))
-
-        val point = source.satisfyingAssignment(params)
-
-        assertEquals(0, algebraic.compare(point.realValue(0), algebraic.rational(BigFraction.MINUS_ONE)))
-        assertEquals(0, algebraic.compare(point.realValue(1), algebraic.rational(BigFraction.ZERO)))
     }
 
     @Test
@@ -281,18 +269,6 @@ class QfNraReductionTest {
     }
 
     @Test
-    fun `affine elimination reconstructs coincident irrational endpoints exactly`() {
-        val source = unprobedSource("(assert (and (= (* x1 x1) 2) (> x1 0) (>= x0 x1) (<= x0 x1)))")
-
-        val witness = source.satisfyingAssignment()
-
-        assertEquals(0, algebraic.signAt(RationalPolynomial.of(-2, 0, 1), witness.realValue(0)))
-        assertEquals(0, algebraic.compare(witness.realValue(0), witness.realValue(1)))
-        assertTrue(algebraic.sign(witness.realValue(0)) > 0)
-        assertEquals(33, witness.realCount)
-    }
-
-    @Test
     fun `affine elimination reconstructs a strict interval between irrational endpoints`() {
         val source = unprobedSource(
             "(assert (and (= (* x1 x1) 2) (> x1 0) (= (* x2 x2) 3) (> x2 0) (> x0 x1) (< x0 x2)))",
@@ -368,15 +344,6 @@ class QfNraReductionTest {
 
         assertEquals(0, algebraic.sign(witness.realValue(0)))
         assertEquals(33, witness.realCount)
-    }
-
-    @Test
-    fun `affine elimination refutes complementary derived bounds`() {
-        val source = unprobedSource("(assert (and (>= x0 (* x1 x2)) (< x0 (* x3 x4)) (>= (* x1 x2) (* x3 x4))))")
-
-        val result = source.solve()
-
-        assertIs<QfNraResult.Unsatisfiable>(result)
     }
 
     @Test

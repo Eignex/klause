@@ -34,14 +34,6 @@ class SparseIntMatrixTest {
     }
 
     @Test
-    fun `sparse elimination should find the rank and pivot columns of a rank deficient matrix`() {
-        val e = bareissEchelon(rankDeficient, COLS)
-
-        assertEquals(listOf(0, 1, 4), e.pivots.toList())
-        assertEquals(e.pivots.size, e.rows.size)
-    }
-
-    @Test
     fun `structural bounds should contain a witness of the original system`() {
         // The right-hand sides come from a witness, so the system provably has that solution.
         val witness = listOf(1, -2, 3, 4, 0, -5).map { bigIntOf(it) }

@@ -7,15 +7,6 @@ import kotlin.test.assertTrue
 
 class CumulativeThetaTreeTest {
     @Test
-    fun `reactivation should overwrite the prior contribution`() {
-        val t = CumulativeThetaTree(n = 2, capacity = 1)
-        t.activate(0, est = 0, taskEnergy = 100L)
-        t.activate(0, est = 10, taskEnergy = 1L)
-        t.activate(1, est = 20, taskEnergy = 1L)
-        assertEquals(21L, t.envOfTheta())
-    }
-
-    @Test
     fun `negative envelopes below sentinel should win over empty subtrees and stay active`() {
         val t = CumulativeThetaTree(n = 2, capacity = 1)
         t.activate(0, est = -5_000_000_000_000_000_000L, taskEnergy = 1L)

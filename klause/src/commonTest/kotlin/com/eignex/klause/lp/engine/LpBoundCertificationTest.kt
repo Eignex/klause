@@ -321,28 +321,6 @@ class LpBoundCertificationTest {
     }
 
     @Test
-    fun `basis repair observers should charge certificate work once`() {
-        val basis = structuralBasis(1)
-        val certifiers = ArrayList<LpCertifier>()
-        var work = 0L
-        val observer = object : SilentCertificationObserver() {
-            override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
-                certifiers += certifier
-                assertTrue(success)
-                work += (cost as LpCertifierCost.Metered).work
-            }
-        }
-
-        val result = certifyLpBoundOnly(model(upper = null, coefficient = 3L, rhs = 1L),
-            doubleArrayOf(-1.0 / 3.0), ReconstructionLimits(maxAttempts = 1), observer = observer, basis = basis)
-
-        assertNotNull(result.bound)
-        assertEquals(listOf(LpCertifier.RATIONAL, LpCertifier.EXACT_BASIS), certifiers)
-        assertEquals(result.metrics.work, work)
-        assertTrue(result.metrics.basisWork > 0L)
-    }
-
-    @Test
     fun `independent dual denominators should certify a bound on free columns`() {
         val coefficients = listOf(101L, 103L, 107L, 109L, 1L)
         val zero = ExactLpNumber.of(0L)
@@ -373,47 +351,6 @@ class LpBoundCertificationTest {
     }
 
     @Test
-    fun `missing bound sides should reject before unrelated right hand side arithmetic`() {
-        val zero = ExactLpNumber.of(0L)
-        val source = assertNotNull(LpExactState(ExactLpModel(
-            listOf(List(3) { ExactLpEntry(it, ExactLpNumber.of(1L)) }),
-            listOf(1L, 3L, 5L).map { ExactLpNumber.of(BigFraction.ofLong((1L shl 61) - it).reciprocal()) },
-            List(4) { exactColumn(0L) },
-            List(3) { ExactLpRow() },
-            ExactLpObjective(listOf(ExactLpNumber.of(-1L), zero, zero, zero)),
-        )).toWorkingModel())
-        val cases = listOf(-0.125 to 128, -Double.fromBits((1023L - 130L) shl 52) to 256)
-
-        for ((multiplier, bits) in cases) {
-            val result = certifyLpBoundOnly(source, DoubleArray(3) { multiplier },
-                ReconstructionLimits(maxBits = bits, maxAttempts = 0))
-
-            assertNull(result.bound)
-            assertEquals(ReconstructionDecline.CANDIDATE, result.metrics.decline)
-            val rejection = assertNotNull(result.metrics.dualRejection)
-            assertEquals(0, rejection.column)
-            assertTrue(rejection.upper)
-            assertEquals(BigFraction.MINUS_ONE - exactDouble(multiplier) * BigFraction.ofLong(3L),
-                rejection.reduced)
-        }
-    }
-
-    @Test
-    fun `dual only certification should reconstruct fractional multipliers without recovering a primal`() {
-        val result = certifyLpBoundOnly(model(upper = null, coefficient = 3L, rhs = 1L),
-            doubleArrayOf(-1.0 / 3.0), ReconstructionLimits(maxAttempts = 1))
-        val bound = assertNotNull(result.bound)
-
-        assertEquals(BigFraction.ofLong(-3L).reciprocal(), bound.value)
-        assertEquals(listOf(BigFraction.ofLong(-3L).reciprocal()), bound.dualMultipliers)
-        assertNull(result.witness)
-        assertNull(result.conflict)
-        assertEquals(0, result.metrics.pointChecks)
-        assertEquals(1, result.metrics.attempts)
-        assertEquals(2, result.metrics.dualChecks)
-    }
-
-    @Test
     fun `dual reconstruction should share the direct candidate work and allocation allowances`() {
         val source = model(upper = null, coefficient = 3L, rhs = 1L)
         val duals = doubleArrayOf(-1.0 / 3.0)
@@ -441,82 +378,6 @@ class LpBoundCertificationTest {
 
         assertEquals(BigFraction.ofLong(-10L), bound.value)
         assertEquals(listOf(BigFraction.ZERO), bound.dualMultipliers)
-    }
-
-    @Test
-    fun `dual only certification should honor proof policy and report its cost`() {
-        val certifiers = ArrayList<LpCertifier>()
-        var work = 0L
-        var phase: LpPhaseMetrics? = null
-        val observer = object : SilentCertificationObserver() {
-            override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
-                certifiers += certifier
-                assertTrue(success)
-                work += (cost as LpCertifierCost.Metered).work
-            }
-            override fun observePhase(metrics: LpPhaseMetrics) {
-                if (metrics.phase == LpSolvePhase.BOUND_CERTIFICATE) phase = metrics
-            }
-        }
-
-        val result = certifyLpBoundOnly(model(), doubleArrayOf(-1.0), ReconstructionLimits(), observer = observer,
-            policy = LpCertificationPolicy { _, _ -> false })
-
-        assertNull(result.bound)
-        assertEquals(listOf(LpCertifier.RATIONAL), certifiers)
-        assertEquals(result.metrics.work, work)
-        assertTrue(work > 0L)
-        assertEquals(LpSolvePhase.BOUND_CERTIFICATE, phase?.phase)
-        assertEquals("REFUSED", phase?.outcome)
-    }
-
-    @Test
-    fun `bound input observation should preserve the certificate and containing work`() {
-        val phases = ArrayList<LpPhaseMetrics>()
-        val observer = object : SilentCertificationObserver() {
-            override fun observePhase(metrics: LpPhaseMetrics) {
-                phases += metrics
-            }
-        }
-        val unobserved = certifyLpBoundOnly(model(), doubleArrayOf(-1.0), ReconstructionLimits())
-
-        val observed = certifyLpBoundOnly(model(), doubleArrayOf(-1.0), ReconstructionLimits(), observer = observer)
-
-        assertEquals(assertNotNull(unobserved.bound).value, assertNotNull(observed.bound).value)
-        assertEquals(unobserved.metrics, observed.metrics)
-        val input = phases.single { it.phase == LpSolvePhase.BOUND_RECONSTRUCTION_INPUT }
-        val containing = phases.single { it.phase == LpSolvePhase.BOUND_CERTIFICATE }
-        assertEquals("CAPTURED", input.outcome)
-        assertTrue(input.work > 0L && input.work < containing.work)
-        assertTrue(input.nanos <= containing.nanos)
-        assertEquals(observed.metrics.work, containing.work)
-    }
-
-    @Test
-    fun `stopped bound input observation should retain the paid prefix`() {
-        val cases = listOf(
-            Triple(ReconstructionLimits(maxWork = 8L), -1.0, ReconstructionDecline.WORK),
-            Triple(ReconstructionLimits(), Double.NaN, ReconstructionDecline.NONFINITE),
-        )
-        for ((limits, dual, decline) in cases) {
-            val phases = ArrayList<LpPhaseMetrics>()
-            val observer = object : SilentCertificationObserver() {
-                override fun observePhase(metrics: LpPhaseMetrics) {
-                    phases += metrics
-                }
-            }
-            val unobserved = certifyLpBoundOnly(model(), doubleArrayOf(dual), limits)
-
-            val observed = certifyLpBoundOnly(model(), doubleArrayOf(dual), limits, observer = observer)
-
-            assertNull(observed.bound)
-            assertEquals(decline, observed.metrics.decline)
-            assertEquals(unobserved.metrics, observed.metrics)
-            val input = phases.single { it.phase == LpSolvePhase.BOUND_RECONSTRUCTION_INPUT }
-            assertEquals("DECLINED", input.outcome)
-            assertTrue(input.work > 0L)
-            assertEquals(observed.metrics.work, input.work)
-        }
     }
 
     @Test

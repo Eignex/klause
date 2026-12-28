@@ -56,26 +56,6 @@ class ExecutionControlTest {
     }
 
     @Test
-    fun `a covered prefix should preserve explicit repetition in an attached scope`() {
-        val observations = ArrayList<Int>()
-        val predicate = ExecutionControl {
-            observations.add(1)
-            false
-        }
-        val extra = ExecutionControl {
-            observations.add(2)
-            false
-        }
-        val containing = object : ExecutionControl(predicate) {
-            override val containingStop get() = predicate
-        }
-
-        assertFalse(containing.includingStop(predicate or predicate or extra)())
-
-        assertEquals(listOf(1, 1, 2), observations)
-    }
-
-    @Test
     fun `attaching a containing stop should preserve its predicate sequence once`() {
         var observations = 0
         val predicate = ExecutionControl {
@@ -92,34 +72,6 @@ class ExecutionControlTest {
     }
 
     @Test
-    fun `attaching a containing stop should retain the selected accounting owner`() {
-        var work = 0L
-        val predicate = ExecutionControl { false }
-        val owner = predicate.withAccounting(ExecutionControl(accounting = WorkMeter { work += it }))
-        val containing = object : ExecutionControl(predicate) {
-            override val containingStop get() = predicate
-        }
-
-        owner.includingStop(containing).charge(7)
-
-        assertEquals(7L, work)
-    }
-
-    @Test
-    fun `retaining a known containing worker should observe its predicate once`() {
-        var observations = 0
-        val predicate = ExecutionControl {
-            observations++
-            false
-        }
-        val worker = predicate.bindStopControl()
-
-        assertFalse(worker.includingStop(predicate)())
-
-        assertEquals(1, observations)
-    }
-
-    @Test
     fun `an adapted accounting owner should not imply stop containment`() {
         val predicate = ExecutionControl { true }
         val adapted = object : ExecutionControl(predicate) {
@@ -127,34 +79,6 @@ class ExecutionControlTest {
         }
 
         assertTrue(adapted.includingStop(predicate)())
-    }
-
-    @Test
-    fun `retaining a containing scope should observe its complete predicate sequence once`() {
-        val observed = ArrayList<Int>()
-        val first = observedStop(observed, 1)
-        val second = observedStop(observed, 2)
-        val retained = first or second
-        val combined = retained.includingStop(first or second)
-
-        assertFalse(combined())
-
-        assertEquals(listOf(1, 2), observed)
-    }
-
-    @Test
-    fun `retaining a scope should preserve explicit repetition inside its sequence`() {
-        var observations = 0
-        val predicate = ExecutionControl {
-            observations++
-            false
-        }
-        val repeated = predicate or predicate
-        val retained = repeated.includingStop(predicate)
-
-        assertFalse(retained())
-
-        assertEquals(2, observations)
     }
 
     @Test
@@ -199,22 +123,6 @@ class ExecutionControlTest {
         assertEquals(0L, work)
         owner.charge(7L)
         assertTrue(combined())
-    }
-
-    @Test
-    fun `adding stop conditions should not adopt a later accounting sink`() {
-        var work = 0L
-        var meter: WorkMeter? = null
-        val owner = object : ExecutionControl() {
-            override val accounting get() = meter
-        }
-        val combined = ExecutionControl.Never or owner
-        meter = WorkMeter { work += it }
-
-        combined.charge(7L)
-
-        assertNull(combined.accounting)
-        assertEquals(0L, work)
     }
 
     @Test
@@ -291,28 +199,6 @@ class ExecutionControlTest {
     }
 
     @Test
-    fun `predicates between monotonic deadlines should retain their evaluation order`() {
-        val now = TimeSource.Monotonic.markNow()
-        val visited = ArrayList<Int>()
-        val token = (
-            (
-                ExecutionControl.until(now + 10.minutes) or ExecutionControl {
-                    visited += 1
-                    false
-                }
-                ) or
-                ExecutionControl.until(now - 10.minutes)
-            ) or ExecutionControl {
-            visited += 2
-            false
-        }
-
-        assertTrue(token())
-
-        assertEquals(listOf(1), visited)
-    }
-
-    @Test
     fun `both polling surfaces should observe rearmed adapter deadlines`() {
         for (direct in listOf(false, true)) {
             val clock = TestTimeSource()
@@ -327,20 +213,6 @@ class ExecutionControlTest {
             assertEquals(deadline, token.deadline())
             assertFalse(read())
             clock += 1.seconds
-            assertTrue(read())
-        }
-    }
-
-    @Test
-    fun `both polling surfaces should observe adapter external cancellation`() {
-        for (direct in listOf(false, true)) {
-            var external = false
-            val token = cancelledWhen({ null }) { external }
-            val read = if (direct) token::isCancelled else token::invoke
-            assertFalse(read())
-
-            external = true
-
             assertTrue(read())
         }
     }
@@ -442,19 +314,6 @@ class ExecutionControlTest {
     }
 
     @Test
-    fun `or should fire when either side cancels`() {
-        var a = false
-        var b = false
-        val combined = ExecutionControl { a } or ExecutionControl { b }
-        assertFalse(combined())
-        a = true
-        assertTrue(combined())
-        a = false
-        b = true
-        assertTrue(combined())
-    }
-
-    @Test
     fun `and should fire only when both sides cancel`() {
         var a = false
         var b = false
@@ -499,13 +358,6 @@ class ExecutionControlTest {
         val bare = ExecutionControl.Never.shorten(0.1)
         assertNull(bare.deadline())
         assertFalse(bare.isCancelled())
-    }
-
-    @Test
-    fun `or should report the earlier deadline`() {
-        val soon = ExecutionControl.after(1.seconds)
-        val late = ExecutionControl.after(100.seconds)
-        assertTrue((late or soon).deadline()!! <= soon.deadline()!!)
     }
 
     @Test

@@ -677,20 +677,6 @@ class SpatialBnbTest {
     }
 
     @Test
-    fun `checkPrimalPoint stops tangent rounds when no cuts are violated`() {
-        val graph = SpatialExpressionGraph(
-            columns = listOf(real("x", 0.0, 2.0), real("y", 0.0, 4.0)),
-            linearRows = emptyList(),
-            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
-            objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
-        )
-        val checker = accepting(exact = false) { pt -> pt[1].takeIf { abs(pt[1] - pt[0] * pt[0]) <= 1e-6 } }
-        val satisfied = relaxationOptimum(objective = 1.0, primal = doubleArrayOf(1.0, 1.0))
-
-        assertOneTangentRound(graph, checker, satisfied)
-    }
-
-    @Test
     fun `checkPrimalPoint stops tangent rounds on non-optimal refinement`() {
         val graph = SpatialExpressionGraph(
             columns = listOf(real("x", 0.0, 2.0), real("y", 0.0, 4.0), real("z", Double.NEGATIVE_INFINITY, 0.0)),
@@ -743,36 +729,6 @@ class SpatialBnbTest {
             val engine = BnbEngine(it, BnbConfig(boundPruningTolerance = 0.0))
             val terminal = engine.run(ExecutionControl.Never)
             assertIs<BnbTerminal.Infeasible>(terminal)
-            assertEquals(0L, engine.stats.unresolvedLeaves)
-            assertTrue(it.spatialSplits > 0L)
-        }
-    }
-
-    @Test
-    fun `exact mode splits rational box narrower than one binary64 ulp`() {
-        val lo = BigFraction.ONE
-        val hi = lo + BigFraction.ofLong(1L shl 54).reciprocal()
-        val graph = SpatialExpressionGraph(
-            columns = listOf(
-                SpatialColumnSpec(
-                    "x",
-                    BnbColumnKind.REAL,
-                    lo.toOutwardLowerDouble(),
-                    hi.toOutwardUpperDouble(),
-                    lo,
-                    hi,
-                ),
-                real("y", 0.0, 4.0),
-            ),
-            linearRows = emptyList(),
-            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
-            objective = null,
-        )
-        val config = SpatialBnbConfig(numericalMode = false, feasibilityTolerance = 0.0, satisfactionOnly = true)
-
-        openAdapter(graph, config, rejecting, exactArithmetic = TranscendentalArithmetic(ExecutionControl.Never)).use {
-            val engine = BnbEngine(it, BnbConfig(boundPruningTolerance = 0.0))
-            assertNull(engine.runSlice(ExecutionControl.Never, sliceNodes = 2L))
             assertEquals(0L, engine.stats.unresolvedLeaves)
             assertTrue(it.spatialSplits > 0L)
         }

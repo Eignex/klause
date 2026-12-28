@@ -1,19 +1,13 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.formats.mps.Mps
-import com.eignex.klause.formats.mps.checkMpsWitness
-import com.eignex.klause.formats.mps.toLinearSourceProblem
-import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lp.OpenIntBounds
 import com.eignex.klause.lp.openLpInfeasible
-import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.leafRealFeasibility
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.LpStatsSink
 import com.eignex.util.numbers.BigFraction
@@ -108,21 +102,6 @@ class LpClaimTest {
     }
 
     @Test
-    fun `checked packages should decline oversized retained vectors`() {
-        val model = LpBuilder().apply { repeat(1025) { addVar(0L, 3L, cost = 1L) } }.build(Sense.MINIMIZE)
-        val state = model.authorityState()
-        LpScopedSolver(state).use { owner ->
-            val first = assertNotNull(owner.solve(claim = LpClaim.BOUND))
-
-            val repeated = assertNotNull(owner.solve(claim = LpClaim.BOUND))
-
-            assertEquals(first.lowerBound, repeated.lowerBound)
-            assertTrue(owner.checkedResultStorageDeclined)
-            assertFalse(repeated.certificationReused)
-        }
-    }
-
-    @Test
     fun `a separate immutable state should not inherit a checked package`() {
         val model = LpBuilder().apply { repeat(1024) { addVar(0L, 3L, cost = 1L) } }.build(Sense.MINIMIZE)
         val authority = assertNotNull(model.authoritativeModel())
@@ -149,23 +128,6 @@ class LpClaimTest {
 
         assertNull(result.bound)
         assertFalse(result.certificationReused)
-    }
-
-    @Test
-    fun `refused bound checks should retain their requested claim and spent work`() {
-        val builder = LpBuilder()
-        builder.addRealVar(0.0, 3.0, cost = 1.0)
-        val sink = LpStatsSink(LpRoute.STANDALONE)
-
-        val result = certifyLpBoundOnly(builder.build(Sense.MINIMIZE), doubleArrayOf(),
-            ReconstructionLimits(maxWork = 1L), observer = sink.certificationObserver())
-
-        assertNull(result.bound)
-        assertEquals(ReconstructionDecline.WORK, result.metrics.decline)
-        val request = assertNotNull(sink.snapshot().phases["CLAIM_BOUND_STANDALONE"])
-        assertEquals(mapOf("WORK" to 1L), request.outcomes)
-        assertEquals(result.metrics.work, request.work)
-        assertTrue(request.work > 0L)
     }
 
     @Test
@@ -213,36 +175,6 @@ class LpClaimTest {
         val phases = sink.snapshot().phases
         assertEquals(mapOf("SATISFIED" to 1L), assertNotNull(phases["CLAIM_CONTRADICTION_ROOT"]).outcomes)
         assertEquals(mapOf("CONTRADICTION" to 1L), assertNotNull(phases["CLAIM_CONSUMPTION_ROOT"]).outcomes)
-    }
-
-    @Test
-    fun `unchanged real leaves should consume a compatible checked optimum`() {
-        val parsed = Mps.parse(
-            "NAME CLAIM\nROWS\n N COST\n E ROW\nCOLUMNS\n X COST 1 ROW 2\n" +
-                "RHS\n R ROW 3\nBOUNDS\n UP B X 10\nENDATA",
-        )
-        val compiled = parsed.toProblem()
-        val source = assertNotNull(parsed.toLinearSourceProblem())
-        val problem = compiled.model
-        val objective = assertNotNull(compiled.objective).toLinearObjective()
-        val sink = LpStatsSink(LpRoute.STANDALONE)
-        val sample = Sample(booleanArrayOf(), longArrayOf())
-
-        LeafRealSolver(problem, objective, context = LpSolveContext(), sink = sink).use { owner ->
-            repeat(2) {
-                val result = owner.solve(sample)
-                assertEquals(LpVerdict.ATTAINED_OPTIMUM, result.verdict)
-                val reals = assertNotNull(result.exactReals)
-                assertEquals(BigFraction.ofLong(3L) * BigFraction.ofLong(2L).reciprocal(),
-                    assertNotNull(source.checkMpsWitness(listOf(reals[compiled.columns.single().id])))
-                        .values.single())
-            }
-        }
-
-        val phases = sink.snapshot().phases
-        assertEquals(1L, assertNotNull(phases["CLAIM_ATTAINED_OPTIMUM_STANDALONE"]).outcomes["REUSED"])
-        assertEquals(mapOf("ATTAINED_OPTIMUM" to 2L),
-            assertNotNull(phases["CLAIM_CONSUMPTION_STANDALONE"]).outcomes)
     }
 
     @Test

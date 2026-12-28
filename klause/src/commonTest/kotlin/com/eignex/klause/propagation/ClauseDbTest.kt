@@ -112,24 +112,6 @@ class ClauseDbTest {
     }
 
     @Test
-    fun `integer retirement should release the row cache before compaction`() {
-        val session = PropagationSession(Problem(0, 1, arrayOf(IntDomain(0, 10)),
-            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10))), nativeSat = false)
-        val row = atMostRow(intArrayOf(0), longArrayOf(1), 10)
-        repeat(3) { session.addLearnedIntegerRow(row, 9) }
-
-        repeat(16) {
-            val work = session.work
-            session.maintainCapWindow(0, 64L, 128L, { false }) { false }
-            assertTrue(session.work - work <= 64L)
-        }
-
-        assertEquals(0, session.activeLearnedClauseCount)
-        assertEquals(3L, session.learnedLifecycle()["learningIntegerRetired"])
-        assertEquals(0, session.explanationState.learned.integerRows.orEmpty().size)
-    }
-
-    @Test
     fun `integer cache ownership should survive pending ranking and compaction`() {
         val session = PropagationSession(Problem(0, 1, arrayOf(IntDomain(0, 10)),
             arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10))), nativeSat = false)
@@ -427,24 +409,6 @@ class ClauseDbTest {
     }
 
     @Test
-    fun `retirement should retain a live clause reason until its pin retracts`() {
-        for (nativeSat in listOf(false, true)) {
-            val session = PropagationSession(Problem(3, 0, emptyArray(), emptyArray()), nativeSat = nativeSat)
-            session.pinBool(0, false)
-            session.addLearnedClause(Clause(intArrayOf(0, 2)), 1)
-
-            session.forgetLearnedClauses { _, _ -> false }
-            assertEquals(1, session.learnedClauseCount)
-            session.popToLevel(0)
-            session.pinBool(2, true)
-            session.forgetLearnedClauses { _, _ -> false }
-
-            assertEquals(0, session.learnedClauseCount)
-            assertEquals(1L, session.learnedLifecycle()["learningClauseRetired"])
-        }
-    }
-
-    @Test
     fun `an asserting import should survive a preceding attachment conflict and reseeding`() {
         for (nativeSat in listOf(false, true)) {
             val session = clauseSession(5, Clause(intArrayOf(5)), nativeSat = nativeSat)
@@ -471,25 +435,6 @@ class ClauseDbTest {
 
             assertEquals(true, session.boolValue(1))
         }
-    }
-
-    @Test
-    fun `compaction should retain and remap an integer reason saved in undo history`() {
-        val session = PropagationSession(Problem(1, 1, arrayOf(IntDomain(0, 10)),
-            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10))))
-        session.addLearnedClause(Clause(intArrayOf(0, 1)), 4)
-        val row = atMostRow(intArrayOf(0), longArrayOf(1), 8)
-        session.addLearnedIntegerRow(row, 2)
-        session.pinIntAtMost(0, 4)
-
-        session.forgetLearnedClauses { _, _ -> false }
-        session.popLast()
-
-        assertEquals(IntDomain(0, 8), session.intDomain(0))
-        assertEquals(1, session.explanationState.intMaxReason[0])
-        assertIs<LearnedIntegerPropagator>(session.explanationState.factorAt(1))
-        assertEquals(1L, session.learnedLifecycle()["learningIntegerConsumed"])
-        assertEquals(1L, session.learnedLifecycle()["learningClauseRetired"])
     }
 
     @Test

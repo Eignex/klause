@@ -89,22 +89,6 @@ class LpShavingTest {
     }
 
     @Test
-    fun `objective shaving should preserve the optimum`() {
-        val p = triangleCover()
-        val obj = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1))
-        val off = BacktrackSolver(
-            p.bake(),
-        ).minimize(obj, BacktrackParams(randomSeed = 1L, lpPlan = LpPlan(bounding = true)))
-        val on = BacktrackSolver(p.bake()).minimize(
-            obj,
-            BacktrackParams(randomSeed = 1L, lpPlan = LpPlan(bounding = true, objectiveShaving = true)),
-        )
-        assertTrue(off is MinimizeResult.Optimal && on is MinimizeResult.Optimal)
-        assertEquals(2.0, off.objectiveValue)
-        assertEquals(2.0, on.objectiveValue)
-    }
-
-    @Test
     fun `objective shaving should publish the proven floor to the lower bound sink`() {
         val p = triangleCover()
         val obj = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1))

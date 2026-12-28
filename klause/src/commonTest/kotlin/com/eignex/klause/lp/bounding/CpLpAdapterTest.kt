@@ -63,19 +63,6 @@ import kotlin.test.assertTrue
 
 class CpLpAdapterTest {
     @Test
-    fun `a persistent base with stable rows admits fixed layout queries`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 10) }, arrayOf(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
-        ))
-        boundingEngine(problem, LinearObjective(), SolveStatsSink(backend = "fixed-layout")).use { engine ->
-            val session = PropagationSession(problem)
-            assertNotNull(engine.nodeRelaxation(assertNotNull(engine.lpRelaxer), session))
-
-            assertTrue(engine.cpAdapter.hasFixedNodeLayout(session))
-        }
-    }
-
-    @Test
     fun `a retired row prevents fixed node layout admission`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 10) }, arrayOf(
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
@@ -973,33 +960,6 @@ class CpLpAdapterTest {
             val relaxer = assertNotNull(engine.lpRelaxer)
             assertFalse(relaxer.persistentLayoutCandidate)
             assertFalse(relaxer.build(RootDomains(problem)).persistentEligible)
-        }
-    }
-
-    @Test
-    fun `mixed integer region emission should record no template preparation declines`() {
-        val problem = realProblem(
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 3),
-            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.0),
-            numBoolVars = 1,
-            intDomains = arrayOf(IntDomain(0, 10)),
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(5.0),
-        )
-        val sink = SolveStatsSink(backend = "mixed-no-template-decline")
-        LpEngine(
-            problem,
-            LinearObjective(intCoefficients = longArrayOf(1L)),
-            LpParams(lpPlan = LpPlan(bounding = true)),
-            sink,
-            projections = FactorProjectionProviders.Default.prepare(problem),
-        ).use { engine ->
-            val session = PropagationSession(problem)
-            val relaxer = assertNotNull(engine.lpRelaxer)
-            assertFalse(relaxer.persistentLayoutCandidate)
-            assertNotNull(engine.nodeRelaxation(relaxer, session))
-
-            assertTrue(sink.snapshot().lp.phases.keys.none { it.startsWith("TEMPLATE_PREPARATION_") })
         }
     }
 

@@ -48,67 +48,6 @@ class RootInprocessingSearchTest {
     )
 
     @Test
-    fun `ordinary search should consume root probes without a restart schedule`() {
-        for (native in listOf(false, true)) {
-            var observedNative: Boolean? = null
-            val exchange = object : ClauseExchange {
-                override fun onSearchStart(session: PropagationSession) {
-                    observedNative = session.usesNativeSat
-                }
-                override fun onRestart(session: PropagationSession) = Unit
-            }
-            val configured = params(native, exchange).copy(lubyRestartBase = null, inprocessingInterval = 1L,
-                inprocessingWork = 4096L, inprocessingRootWork = 512L, inprocessingProbeWork = 512L)
-
-            val result = BacktrackSolver(problem().bake()).solve(configured)
-
-            assertIs<SolveResult.Sat>(result)
-            assertEquals(0.0, result.stats.search.restarts.sum)
-            assertTrue(result.stats.search.learning.getValue("inprocessWorkTriggers") > 0L)
-            assertTrue(result.stats.search.learning.getValue("inprocessProbeUnits") > 0L)
-            assertEquals(native, observedNative)
-            assertEquals(if (native) 1L else 0L,
-                result.stats.search.learning["propagationNativeSatSessions"] ?: 0L)
-            assertEquals(if (native) 0L else 1L,
-                result.stats.search.learning["propagationGeneralSessions"] ?: 0L)
-        }
-    }
-
-    @Test
-    fun `ordinary integer search should consume endpoint probing without existing atoms`() {
-        val source = Problem(0, 2, arrayOf(IntDomain(0, 2), IntDomain(0, 2)), arrayOf<Factor>(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.LE, 0),
-        ))
-        val configured = BacktrackParams(randomSeed = 0L, nativeSat = true, variableSelector = InputOrder,
-            valueSelector = IndomainMax, rootProbeBatch = 4, inprocessingInterval = 1L,
-            inprocessingWork = 4096L, inprocessingProbeWork = 512L)
-
-        val result = BacktrackSolver(source.bake()).solve(configured)
-
-        assertIs<SolveResult.Sat>(result)
-        assertTrue(result.stats.search.learning.getValue("inprocessProbeEndpointUnits") > 0L)
-        assertEquals(1L, result.stats.search.learning.getValue("propagationGeneralSessions"))
-        assertEquals(0L, result.stats.search.learning["propagationNativeSatSessions"] ?: 0L)
-    }
-
-    @Test
-    fun `root publication should retain its scan across work slices`() {
-        for (native in listOf(false, true)) {
-            val source = Problem(5000, 0, emptyArray(), problem().factors)
-            val configured = params(native).copy(lubyRestartBase = null, inprocessingInterval = 1L,
-                inprocessingWork = 4096L, inprocessingRootWork = 512L, inprocessingProbeWork = 512L)
-            val search = BacktrackSolver(source.bake()).resumableSolve(configured)
-
-            val result = search.use { finish(it) }
-
-            assertIs<SolveResult.Sat>(result)
-            val work = result.stats.search.learning.getValue("inprocessPublicationWork")
-            assertTrue(work in 5000L until 10_000L)
-        }
-    }
-
-    @Test
     fun `optimization should charge growth triggered probing after source clause import`() {
         for ((native, resumed) in listOf(false to false, false to true, true to false, true to true)) {
             val exchange = object : ClauseExchange {

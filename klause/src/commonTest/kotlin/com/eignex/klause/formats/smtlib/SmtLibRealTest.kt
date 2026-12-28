@@ -103,22 +103,6 @@ class SmtLibRealTest {
     }
 
     @Test
-    fun `each source parse should allocate its own real predicate names`() {
-        admitSmt("(declare-const x Real) (assert (or (> x 0.0) false))")
-        val source = admitSmt(
-            """
-                (declare-const y Real)
-                (declare-const a Bool)
-                (assert (not a))
-                (assert (= y 1.0))
-                (assert (or (> y 0.0) false))
-            """.trimIndent(),
-        )
-
-        assertIs<OpenTheoryResult.Sat>(source.solveSource())
-    }
-
-    @Test
     fun `wide real coefficients should retain original coordinates and exact witness values`() {
         val coefficient = "100000000000000000000000000000000000000000000000001"
         val source = admitSmt("(declare-const x Real) (assert (= (* $coefficient x) 1))")

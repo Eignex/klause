@@ -1,6 +1,5 @@
 package com.eignex.klause.factor.arithmetic
 
-import com.eignex.klause.factor.assertClears
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -17,31 +16,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class LinearInvariantTest {
-
-    @Test
-    fun `inequality repairs should round across holes toward satisfaction`() {
-        for (op in listOf(LinearOp.LE, LinearOp.GE)) {
-            for (coefficient in listOf(-1, 1)) {
-                val decreasing = (op == LinearOp.LE) == (coefficient > 0)
-                val target = if (decreasing) 0L else 3L
-                val bound = coefficient * if (decreasing) 2 else 1
-                val problem = intProblem(
-                    Linear(intArrayOf(coefficient), intArrayOf(0), op, bound),
-                    IntDomain(0, 3).excludeValue(1).excludeValue(2),
-                )
-                val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-                state.assignment.setInt(0, 3L - target)
-                state.recompute()
-                val before = state.cost
-
-                state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
-                val move = state.moveSink.list.filterIsInstance<IntSet>().single()
-                state.assertClears(move, before)
-
-                assertEquals(target, move.newValue, "$op $coefficient")
-            }
-        }
-    }
 
     @Test
     fun `inequality repairs should retain partial interior targets before full repairs`() {

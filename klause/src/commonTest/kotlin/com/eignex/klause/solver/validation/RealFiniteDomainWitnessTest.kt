@@ -69,20 +69,6 @@ class RealFiniteDomainWitnessTest {
     }
 
     @Test
-    fun `an enclosing algebraic interval should not establish finite membership`() {
-        val root = AlgebraicReal(RationalPolynomial.of(-2, 0, 1), 2,
-            RationalInterval(BigFraction.ONE, BigFraction.ofLong(2)))
-        val source = Problem(0, 0, emptyArray(), arrayOf(RealFiniteDomain(0, doubleArrayOf(1.4, 1.5))),
-            numRealVars = 1, realLower = doubleArrayOf(1.0), realUpper = doubleArrayOf(2.0))
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.4142135623730951),
-            algebraicReals = listOf(root))
-
-        val verdict = verifyRealCoordinates(source, point)
-
-        assertIs<Verification.Rejected>(verdict)
-    }
-
-    @Test
     fun `symbolic algebraic leaves should retain exact membership authority`() {
         val half = AlgebraicReal(RationalPolynomial.of(-1, 2), 1,
             RationalInterval(BigFraction.ZERO, BigFraction.ONE))

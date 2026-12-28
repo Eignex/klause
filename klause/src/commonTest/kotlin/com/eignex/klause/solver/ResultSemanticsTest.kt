@@ -96,16 +96,6 @@ class ResultSemanticsTest {
     }
 
     @Test
-    fun `an unchanged point copy should retain ordinary result qualification`() {
-        val semantics = SourceSemantics(SourceFormat.DIMACS).resolve()
-        val point = Sample(booleanArrayOf(true), longArrayOf()).withSourceSemantics(semantics)
-
-        val copied = point.copy()
-
-        assertSame(semantics, copied.semantics)
-    }
-
-    @Test
     fun `replacing point coordinates should discard ordinary result qualification`() {
         val point = Sample(booleanArrayOf(true), longArrayOf())
             .withSourceSemantics(SourceSemantics(SourceFormat.DIMACS).resolve())

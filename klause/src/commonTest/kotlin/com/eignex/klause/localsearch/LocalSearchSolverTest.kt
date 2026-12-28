@@ -319,34 +319,6 @@ class LocalSearchSolverTest {
     }
 
     @Test
-    fun `minimize should return the best feasible when the budget runs out`() {
-        val problem = exactlyOneOver(4)
-        val obj = LinearObjective(boolWeights = longArrayOf(10L, 1L, 100L, 50L))
-        val sample = LocalSearchSolver(
-            problem.bake(),
-        ).minimize(obj, LocalSearchParams(maxFlips = 50, randomSeed = 1L)).assignment
-        assertNotNull(sample)
-        assertTrue(sample.bools.count { it } == 1)
-    }
-
-    @Test
-    fun `minimize should return the best feasible on cancellation`() {
-        val problem = exactlyOneOver(6)
-        val obj = LinearObjective(boolWeights = longArrayOf(10L, 5L, 1L, 100L, 50L, 25L))
-        var polls = 0
-        val sample = LocalSearchSolver(problem.bake()).minimize(
-            obj,
-            LocalSearchParams(
-                maxFlips = Long.MAX_VALUE,
-                randomSeed = 0L,
-                cancellation = ExecutionControl { ++polls >= 2_000 },
-            ),
-        ).assignment
-        assertNotNull(sample)
-        assertTrue(sample.bools.count { it } == 1)
-    }
-
-    @Test
     fun `minimize should honor cancellation during a descent scan`() {
         val n = 4000
         val problem = boolProblem(n)

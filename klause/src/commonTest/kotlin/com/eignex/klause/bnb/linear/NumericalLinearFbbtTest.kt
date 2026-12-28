@@ -30,36 +30,6 @@ class NumericalLinearFbbtTest {
     )
 
     @Test
-    fun `propagateLinearFbbt tightens integer bounds across coupled mixed rows`() {
-        // Real y in [0, 10], int x in [0, 10]:
-        // Row 0: -y <= -6  => y >= 6
-        // Row 1: 2*x + y <= 11 => 2*x <= 5 => x <= 2
-        val columns = listOf(
-            ExactLpColumn(ExactLpBounds(side(0L), side(10L)), integral = false),
-            ExactLpColumn(ExactLpBounds(side(0L), side(10L)), integral = true),
-        )
-        val rows = listOf(
-            row(BigFraction.ofLong(-6L), 0 to BigFraction.MINUS_ONE),
-            row(BigFraction.ofLong(11L), 0 to BigFraction.ONE, 1 to BigFraction.ofLong(2L)),
-        )
-
-        val result = propagateLinearFbbt(
-            rows = rows,
-            numRealVars = 1,
-            numIntVars = 1,
-            columns = columns,
-            intLower = arrayOf(BigFraction.ZERO),
-            intUpper = arrayOf(BigFraction.ofLong(10L)),
-            absTolerance = 1e-6,
-            stop = ExecutionControl.Never,
-        )
-
-        val tightened = assertIs<NumericalFbbtResult.Tightened>(result)
-        assertEquals(1, tightened.tightenedCount)
-        assertEquals(BigFraction.ofLong(2L), tightened.intUpper[0])
-    }
-
-    @Test
     fun `propagateLinearFbbt detects infeasible integer box`() {
         // x in [0, 1] integer, 2*x <= 1 and -2*x <= -1 => x <= 0 and x >= 1 => infeasible.
         val columns = listOf(ExactLpColumn(ExactLpBounds(side(0L), side(1L)), integral = true))

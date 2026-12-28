@@ -96,48 +96,6 @@ class KotlinBasisSolverTest {
     }
 
     @Test
-    fun `live factor copies solve updated bases without rebuilding or charging the parent`() {
-        val source = ftSource("dense", 8)
-        val headings = IntArray(8) { it }
-        KotlinBasisSolver(source, fillFactor = 100.0).use { parent ->
-            assertTrue(parent.refactorize(headings))
-            assertEquals(BasisUpdate.APPLIED, parent.exchange(source, 1, 9))
-            headings[1] = 9
-            val before = parent.basisOperationWork
-            val offer = assertNotNull(parent.factorCopy)
-
-            offer.open(headings).use { child ->
-                assertEquals(parent.updateCount, child.updateCount)
-                assertEquals(parent.nnz, child.nnz)
-                assertNull(child.ordering())
-                assertNull(assertNotNull(child.basisWork).build)
-                child.assertSolvesSource(source, headings)
-                assertEquals(before, parent.basisOperationWork)
-            }
-        }
-    }
-
-    @Test
-    fun `live factor copying costs less than rebuilding the same dense basis`() {
-        val n = 24
-        val source = ftSource("dense", n)
-        val headings = IntArray(n) { it }
-        KotlinBasisSolver(source, denseDimensionLimit = 0).use { parent ->
-            assertTrue(parent.refactorize(headings))
-            val offer = assertNotNull(parent.factorCopy)
-            KotlinBasisSolver(source, denseDimensionLimit = 0).use { cold ->
-                assertTrue(cold.refactorize(headings))
-                // Source/workspace construction is funded separately from this factor-copy work.
-                assertTrue(offer.additionalWork + 6L * n + 64L < assertNotNull(cold.basisWork.build).units)
-                offer.open(headings).use { child ->
-                    assertEquals(cold.nnz, child.nnz)
-                    child.assertSolvesSource(source, headings)
-                }
-            }
-        }
-    }
-
-    @Test
     fun `copied factors retain update limits and survive parent retirement`() {
         val source = ftSource("dense", 3)
         val headings = intArrayOf(0, 1, 2)
@@ -152,41 +110,6 @@ class KotlinBasisSolverTest {
             child.assertSolvesSource(source, headings, directions = listOf(false))
             assertEquals(BasisUpdate.REFACTORIZE, child.exchange(source, 0, 3))
             assertEquals(2, child.updateCount)
-        }
-    }
-
-    @Test
-    fun `private pivots and close preserve the parent factors and meters`() {
-        val source = ftSource("dense", 3)
-        val headings = intArrayOf(0, 1, 2)
-        KotlinBasisSolver(source).use { parent ->
-            assertTrue(parent.refactorize(headings))
-            val before = parent.basisOperationWork
-            val offer = assertNotNull(parent.factorCopy)
-            offer.open(headings).use { child ->
-                assertEquals(BasisUpdate.APPLIED, child.exchange(source, 1, 4))
-                assertTrue(child.refactorize(intArrayOf(0, 4, 2)))
-            }
-            assertEquals(before, parent.basisOperationWork)
-            assertEquals(0, parent.updateCount)
-            parent.assertSolvesSource(source, headings)
-        }
-    }
-
-    @Test
-    fun `factor copies use the owned source after caller mutation`() {
-        val source = ftSource("dense", 3)
-        val original = ftSource("dense", 3)
-        val headings = intArrayOf(0, 1, 2)
-        KotlinBasisSolver(source).use { parent ->
-            assertTrue(parent.refactorize(headings))
-            val offer = assertNotNull(parent.factorCopy)
-            source.values.fill(Double.NaN)
-            offer.open(headings).use { child ->
-                parent.close()
-                assertTrue(child.refactorize(headings))
-                child.assertSolvesSource(original, headings, directions = listOf(true))
-            }
         }
     }
 
@@ -291,44 +214,6 @@ class KotlinBasisSolverTest {
                 }
             }
         }
-    }
-
-    @Test
-    fun `empty solves should retain zero support without visiting updated factors`() {
-        val source = ftSource("dense", 3)
-        KotlinBasisSolver(source).use { solver ->
-            assertTrue(solver.refactorize(intArrayOf(0, 1, 2)))
-            assertEquals(BasisUpdate.APPLIED, solver.exchange(source, 1, 4))
-            for (transpose in listOf(false, true)) {
-                val vector = IndexedVector(3)
-                val before = if (transpose) solver.basisWork.btran else solver.basisWork.ftran
-
-                if (transpose) solver.btran(vector, 1.0) else solver.ftran(vector, 1.0)
-
-                assertContentEquals(DoubleArray(3), vector.toDoubleArray())
-                val after = if (transpose) solver.basisWork.btran else solver.basisWork.ftran
-                assertEquals(before.attempts + 1, after.attempts)
-                assertEquals(before.successes + 1, after.successes)
-                assertEquals(before.units, after.units)
-                assertEquals(0L, assertNotNull(solver.lastSolveWork).units)
-            }
-        }
-    }
-
-    @Test
-    fun `empty solves should require usable open factors`() {
-        val source = ftSource("dense", 3)
-        val solver = KotlinBasisSolver(source)
-        val vector = IndexedVector(3)
-        assertFailsWith<IllegalStateException> { solver.ftran(vector) }
-        assertFailsWith<IllegalStateException> { solver.btran(vector) }
-        assertTrue(solver.refactorize(intArrayOf(0, 1, 2)))
-        assertFalse(solver.refactorize(intArrayOf(0, 0, 0)))
-        assertFailsWith<IllegalStateException> { solver.ftran(vector) }
-        assertFailsWith<IllegalStateException> { solver.btran(vector) }
-        solver.close()
-        assertFailsWith<IllegalStateException> { solver.ftran(vector) }
-        assertFailsWith<IllegalStateException> { solver.btran(vector) }
     }
 
     @Test

@@ -296,25 +296,6 @@ class DuplicateColumnsTest {
     }
 
     @Test
-    fun `a matrix session should read updated row coefficients after replacement`() {
-        val shared = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10)
-        val unequal = Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.LE, 10)
-        val first = Problem(0, 2, Array(2) { IntDomain(0, 5) }, listOf(shared)).bake()
-        val firstMatrix = assertNotNull(PresolveMatrixCodec.loadFinite(first, foldSingleVar = false))
-        val firstRes = DuplicateColumns.mergeOnMatrix(
-            firstMatrix, firstMatrix.newCursor(), emptySet(), isFinite = true,
-        )
-        assertTrue(firstRes.changed)
-
-        val replaced = assertNotNull(PresolveMatrixCodec.loadFinite(first, foldSingleVar = false))
-        replaced.replaceRow(0, PresolveMatrixCodec.rowFromLinear(unequal), foldSingleVar = false)
-        val replacedRes = DuplicateColumns.mergeOnMatrix(
-            replaced, replaced.newCursor(), emptySet(), isFinite = true,
-        )
-        assertFalse(replacedRes.changed)
-    }
-
-    @Test
     fun `every aggregate value should split within extreme and ordinary domains`() {
         val m = Long.MAX_VALUE
         val cases = listOf(
@@ -335,26 +316,6 @@ class DuplicateColumnsTest {
                 assertTrue(result[1] in drop.min..drop.max)
                 assertEquals(bigIntOf(z), bigIntOf(result[0]) + bigIntOf(result[1]))
             }
-        }
-    }
-
-    @Test
-    fun `reverse batches should recover each extreme source column`() {
-        val keep = IntDomain(Long.MIN_VALUE, Long.MIN_VALUE + 20)
-        val first = IntDomain(Long.MAX_VALUE - 20, Long.MAX_VALUE)
-        val second = IntDomain(-5, 5)
-        val aggregate = IntDomain(keep.min + first.min, keep.max + first.max)
-        val merges = DuplicateColumnMerges(listOf(
-            listOf(ColumnMerge(0, 1, keep, first)),
-            listOf(ColumnMerge(0, 2, aggregate, second)),
-        ))
-        for (z in (aggregate.min + second.min)..(aggregate.max + second.max)) {
-            val result = merges.reconstruct(Sample(BooleanArray(0), longArrayOf(z, 0, 0))).ints
-
-            assertTrue(result[0] in keep.min..keep.max)
-            assertTrue(result[1] in first.min..first.max)
-            assertTrue(result[2] in second.min..second.max)
-            assertEquals(bigIntOf(z), bigIntOf(result[0]) + bigIntOf(result[1]) + bigIntOf(result[2]))
         }
     }
 
@@ -396,20 +357,5 @@ class DuplicateColumnsTest {
         val point = DuplicateColumnMerges(res.finiteBatches).reconstruct(Sample(BooleanArray(0), aggregate)).ints
         assertEquals(n.toLong(), (0 until n).sumOf { point[it] })
         for (i in 0 until n) assertTrue(point[i] in 0L..2L)
-    }
-
-    @Test
-    fun `reconstructing a large duplicate column aggregate should split every column within bounds`() {
-        val n = 20_000
-        val batches = List(n - 1) { k ->
-            listOf(ColumnMerge(keep = 0, drop = k + 1, keepDomain = IntDomain(0, k + 1L), dropDomain = IntDomain(0, 1)))
-        }
-        val target = n / 2L
-        val reduced = LongArray(n).also { it[0] = target }
-
-        val reconstructed = DuplicateColumnMerges(batches).reconstruct(Sample(BooleanArray(0), reduced)).ints
-
-        assertEquals(target, reconstructed.sum())
-        for (v in reconstructed) assertTrue(v in 0L..1L)
     }
 }

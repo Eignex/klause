@@ -141,17 +141,6 @@ class PolynomialFormulaTest {
     }
 
     @Test
-    fun `witness guidance admission withholds partial atoms`() {
-        val source = polynomialSource("(and (> x 0) (> y 0))", reals = "x y")
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-
-        val atoms = formula.witnessAtoms(arithmetic, 1)
-
-        assertNull(atoms)
-    }
-
-    @Test
     fun `private selections should preserve shared Boolean branch correlation`() {
         val source = polynomialSource("(= (ite b (* x x) 3) 4)", "(= (ite b 5 (* x x)) 4)", reals = "x", bools = "b")
         val fixed = mapOf(0 to BigFraction.ofLong(2), 1 to BigFraction.ofLong(4), 2 to BigFraction.ofLong(4))

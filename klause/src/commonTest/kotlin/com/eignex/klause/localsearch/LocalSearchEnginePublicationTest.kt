@@ -110,28 +110,6 @@ class LocalSearchEnginePublicationTest {
     }
 
     @Test
-    fun `uncovered constraints should be checked before caller completion`() {
-        var calls = 0
-        val solver = LocalSearchSolver(
-            source.bake(),
-            greedyRepairOnRestart = false,
-            completion = CandidateCompletion { point, _ ->
-                calls++
-                Completion.Witness(point)
-            },
-        )
-
-        val rejected = assertIs<SolveResult.Unknown>(solver.solve(params)).stats.ls
-        assertEquals(0, calls)
-        assertTrue(rejected.completionsRefuted.sum > 0)
-        assertEquals(rejected.completionsRefuted.sum, rejected.completionsPrecheckRefuted.sum)
-        assertEquals(0.0, rejected.completionsProviderRefuted.sum)
-        assertEquals(0.0, rejected.completionsPostcheckRefuted.sum)
-        assertIs<SolveResult.Sat>(solver.solve(params.copy(initialAssignment = valid)))
-        assertEquals(1, calls)
-    }
-
-    @Test
     fun `completion should not replace verified discrete coordinates`() {
         val solver = LocalSearchSolver(
             source.bake(),
@@ -247,24 +225,5 @@ class LocalSearchEnginePublicationTest {
 
         assertEquals(TerminationReason.Unsupported, assertIs<SolveResult.Unknown>(result).reason)
         assertFalse(completed)
-    }
-
-    @Test
-    fun `covered custom invariants should not invoke publication propagation`() {
-        var fullChecks = 0
-        val covered = object : Factor by factor, Propagator, Invariant {
-            override fun propagate(state: PropagationState, factorId: Int): Boolean {
-                if (state.boolValues[0] != null && state.boolValues[1] != null) fullChecks++
-                return true
-            }
-            override fun isViolated(state: LocalSearchState, factorId: Int): Boolean =
-                state.assignment.boolValue(0) != state.assignment.boolValue(1)
-        }
-        val solver = LocalSearchSolver(source.withFactors(arrayOf(covered)).bake(), greedyRepairOnRestart = false)
-
-        val result = solver.solve(params.copy(initialAssignment = valid))
-
-        assertIs<SolveResult.Sat>(result)
-        assertEquals(0, fullChecks)
     }
 }

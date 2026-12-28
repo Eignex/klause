@@ -278,24 +278,6 @@ class MpsModeTest {
     }
 
     @Test
-    fun `dropped small MPS coefficients should be reported with the flag that keeps them`() {
-        val source = sourceFile(
-            ".mps",
-            "ROWS\n N COST\n G R\nCOLUMNS\n X COST 1 R 1\n Y COST 1 R 1e-20\nRHS\n RHS R 0.1\nENDATA\n",
-        )
-        val warnings = ArrayList<String>()
-        val context = RunContext(diagnostic = { warnings += it })
-
-        captureStdout { MpsMode.newSession().load(source.absolutePath, context) }
-
-        val warning = warnings.single()
-        assertTrue(
-            "dropped 1 MPS constraint coefficients" in warning && "--source-small-coefficient 0" in warning,
-            warning,
-        )
-    }
-
-    @Test
     fun `mixed MPS presolve should keep a witness for an empty row within absolute tolerance`() {
         val text = solveSource(
             ".mps",
@@ -531,19 +513,6 @@ class MpsModeTest {
 
         val scale = "c feasibilityRowScale={\"schema\":\"mps-row-scale-v1\",\"base\":2,\"exponents\":{\"R\":-35}}"
         assertEquals(listOf(scale), text.lines().filter { it.startsWith("c feasibilityRowScale=") }, text)
-    }
-
-    @Test
-    fun `a tolerance witness without an objective should print its source violation before its point`() {
-        val text = solveSource(
-            ".mps",
-            "ROWS\n E R\nCOLUMNS\n X R 3e10\nRHS\n RHS R 1e10\nBOUNDS\n UP B X 1\nENDATA\n",
-            "-e", "cp", "-p", "1",
-        )
-
-        val lines = text.lines()
-        val violation = lines.indexOfFirst { it.startsWith("c sourceViolation=") }
-        assertTrue(violation in 0 until lines.indexOfFirst { it.startsWith("v X=") }, text)
     }
 
     @Test

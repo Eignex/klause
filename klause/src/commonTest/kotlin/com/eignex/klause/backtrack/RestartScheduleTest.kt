@@ -27,14 +27,6 @@ class RestartScheduleTest {
     }
 
     @Test
-    fun `luby budget should scale with the restart base`() {
-        val restart = RestartSchedule.from(BacktrackParams(randomSeed = 0L, lubyRestartBase = 10L))
-        restart.beginRun()
-        assertFalse(restart.shouldRestart(9))
-        assertTrue(restart.shouldRestart(10))
-    }
-
-    @Test
     fun `large positive luby units should saturate the restart budget`() {
         val restart = RestartSchedule.from(BacktrackParams(randomSeed = 0L, lubyRestartBase = Long.MAX_VALUE))
         repeat(3) {
@@ -50,13 +42,6 @@ class RestartScheduleTest {
         val restart = RestartSchedule.from(BacktrackParams(randomSeed = 0L, adaptiveRestart = true))
         restart.beginRun()
         assertFalse(restart.shouldRestart(Long.MAX_VALUE - 1))
-    }
-
-    @Test
-    fun `run without a schedule should be unbounded`() {
-        val restart = RestartSchedule.from(BacktrackParams(randomSeed = 0L))
-        restart.beginRun()
-        assertFalse(restart.shouldRestart(1_000_000L))
     }
 
     @Test

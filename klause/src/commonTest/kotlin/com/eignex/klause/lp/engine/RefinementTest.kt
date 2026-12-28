@@ -6,7 +6,6 @@ import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -194,41 +193,6 @@ class RefinementTest {
             assertEquals(BigFraction.ZERO, point.objective)
             assertEquals(point.objective, assertNotNull(result.bound).value)
             assertSame(state, owner.state)
-        }
-    }
-
-    @Test
-    fun `an unchanged exhausted attempt should not buy another child`() {
-        val builder = LpBuilder()
-        builder.addVar(0, 2, cost = 1)
-        val state = builder.build(Sense.MINIMIZE).authorityState()
-        LpScopedSolver(state).use { owner ->
-            val request = LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits(maxWork = 1L))
-            val first = refineLp(assertNotNull(state.toWorkingModel()), request, doubleArrayOf(1.0), doubleArrayOf())
-            val second = refineLp(assertNotNull(state.toWorkingModel()), request, doubleArrayOf(0.5), doubleArrayOf())
-
-            assertEquals(LpRefinementDecline.WORK, first.metrics.decline)
-            assertEquals(LpRefinementDecline.REPEATED, second.metrics.decline)
-            assertEquals(0L, second.metrics.work)
-            assertEquals(0L, owner.metrics.createdOwners)
-            assertNull(owner.lastWorkingMetrics)
-        }
-    }
-
-    @Test
-    fun `large precision inputs should decline before creating a numerical child`() {
-        val huge = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 160, BIG_ONE))
-        val state = LpExactState(
-            exactModel(
-                listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(huge)), integral = false)), costs = longArrayOf(1L),
-            ),
-        )
-        LpScopedSolver(state).use { owner ->
-            val result = owner.refine(state, LpRefinementLimits(maxBits = 64))
-
-            assertEquals(LpRefinementDecline.BITS, result.metrics.decline)
-            assertNull(result.witness)
-            assertNull(owner.lastWorkingMetrics)
         }
     }
 

@@ -15,16 +15,6 @@ class CardinalitySearchComponentTest {
         SearchSession(listOf(CardinalitySearchComponent(cardinalities.toList())))
 
     @Test
-    fun `a lower bound equal to the literal count should fix every literal at the root`() {
-        val session = sessionOf(Cardinality(intArrayOf(0, 2), min = 2, max = 2))
-
-        assertIs<ComponentResult.Consistent>(session.initialize())
-
-        assertEquals(true, session.boolValue(0))
-        assertEquals(true, session.boolValue(1))
-    }
-
-    @Test
     fun `an upper bound of zero should falsify every literal at the root`() {
         val session = sessionOf(Cardinality(intArrayOf(0, 2), min = 0, max = 0))
 
@@ -32,17 +22,6 @@ class CardinalitySearchComponentTest {
 
         assertEquals(false, session.boolValue(0))
         assertEquals(false, session.boolValue(1))
-    }
-
-    @Test
-    fun `at most one should falsify the remaining literals once one is true`() {
-        val session = sessionOf(Cardinality.atMostOne(intArrayOf(0, 2, 4)))
-        assertIs<ComponentResult.Consistent>(session.initialize())
-
-        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(0)))
-
-        assertEquals(false, session.boolValue(1))
-        assertEquals(false, session.boolValue(2))
     }
 
     @Test

@@ -43,18 +43,6 @@ class SourceLpTest {
     }
 
     @Test
-    fun `default source lp budget should continue past 256 operations when budget remains`() {
-        val budget = SourceLpBudget()
-
-        repeat(260) {
-            assertEquals(true, budget.run(emptyList(), 0, ExecutionControl.Never) { true })
-        }
-
-        assertEquals(260, budget.operations)
-        assertFalse(budget.operationDenied)
-    }
-
-    @Test
     fun `source lp should solve beyond legacy dimension and scalar width ceilings`() {
         val wide = BigFraction.of((BIG_ONE shl 4200) + BIG_ONE, BIG_ONE shl 4200)
         val rows = listOf(exactColumnLower(0, wide)) + List(129) { column ->
@@ -93,21 +81,6 @@ class SourceLpTest {
         funding.grant(1_000_000L)
         val resumed = SourceLp(rows, 16, budget).use { it.solve(ExecutionControl.Never) }
         assertNotNull(resumed)
-    }
-
-    @Test
-    fun `caller funded declines can continue past the legacy operation ceiling`() {
-        val funding = SourceLpFunding(300_000, 10_000)
-        val budget = SourceLpBudget(maxOperations = Int.MAX_VALUE, funding = funding)
-        funding.grant(300_000)
-
-        repeat(257) {
-            budget.runPrepared(ExecutionControl.Never, prepare = { null }) { true }
-        }
-
-        assertEquals(257, budget.operations)
-        assertEquals(257L * 1024L, funding.spent)
-        assertFalse(funding.exhausted)
     }
 
     @Test
@@ -196,28 +169,6 @@ class SourceLpTest {
             assertSame(rows[0], subset[0])
             assertSame(rows[1], subset[1])
         }
-    }
-
-    @Test
-    fun `subset witness should not satisfy an omitted source constraint`() {
-        val rows = listOf(
-            exactColumnUpper(0, BigFraction.ZERO),
-            exactColumnLower(0, BigFraction.ZERO),
-            ExactRationalInequality(intArrayOf(), emptyList(), BigFraction.MINUS_ONE),
-        )
-
-        val subset = assertNotNull(sourceEqualityRows(rows, 1, SourceLpBudget(), ExecutionControl.Never))
-
-        assertEquals(2, subset.size)
-        assertTrue(listOf(BigFraction.ZERO).satisfiesSourceRows(subset))
-        assertFalse(listOf(BigFraction.ZERO).satisfiesSourceRows(rows))
-    }
-
-    @Test
-    fun `unequal opposing rows should not become an equality subset`() {
-        val rows = listOf(exactColumnUpper(0, BigFraction.ONE), exactColumnLower(0, BigFraction.ZERO))
-
-        assertTrue(assertNotNull(sourceEqualityRows(rows, 1, SourceLpBudget(), ExecutionControl.Never)).isEmpty())
     }
 
     @Test

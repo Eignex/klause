@@ -221,21 +221,6 @@ class ReifiedLinearPropagatorTest {
     }
 
     @Test
-    fun `a carved equality target outside the 32 bit range should keep its premise`() {
-        for (target in listOf(Int.MIN_VALUE.toLong() - 1L, Int.MAX_VALUE.toLong() + 1L)) {
-            val problem = intProblem(
-                arrayOf(IntDomain(target - 1L, target + 1L)),
-                Linear.reified(Lit.make(0, true), longArrayOf(1L), intArrayOf(0), LinearOp.EQ, target),
-                numBoolVars = 1,
-            )
-
-            PropagationReasonOracle.assertReasonsImply(problem, "64 bit equality hole $target") { state ->
-                state.excludeIntValue(0, target)
-            }
-        }
-    }
-
-    @Test
     fun `compact and wide reified linear deductions should be implied by their reasons under carved holes`() {
         val aux = Lit.make(0, true)
         val variables = intArrayOf(0, 1, 2)

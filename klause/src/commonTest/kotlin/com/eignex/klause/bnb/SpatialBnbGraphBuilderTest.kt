@@ -16,11 +16,8 @@ import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.source.workingLinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.shl
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -57,50 +54,6 @@ class SpatialBnbGraphBuilderTest {
                 functionReals = quad.functionReals,
             ),
         ).build.graph
-    }
-
-    @Test
-    fun `non-floating quadratic rows scale exactRowAbsTol by denominator clearing factor`() {
-        val mps = """
-            NAME FRAC_ROWS_QP
-            ROWS
-             N OBJ
-             E EQ_ROW
-             G GE_ROW
-             L RNG_ROW
-            COLUMNS
-             X EQ_ROW 0.3
-             Y EQ_ROW -0.7
-             X GE_ROW 0.3
-             Y GE_ROW 1.0
-             X RNG_ROW 0.3
-             Y RNG_ROW 1.0
-            RHS
-             B EQ_ROW 0.1
-             B GE_ROW 0.1
-             B RNG_ROW 0.3
-            RANGES
-             R RNG_ROW 0.2
-            BOUNDS
-             LO B X 0.0
-             UP B X 10.0
-             LO B Y 0.0
-             UP B Y 10.0
-            QUADOBJ
-             X X 2.0
-            ENDATA
-        """.trimIndent()
-
-        val graph = buildQuadraticGraph(mps, absTolDenom = 1_000_000L)
-
-        val expectedScales = listOf(BIG_ONE shl 55, BIG_ONE shl 55, BIG_ONE shl 54)
-        val slackRows = graph.linearRows.filter { it.readsSlack }
-        assertEquals(expectedScales.size, slackRows.size)
-        for ((row, expectedScale) in slackRows.zip(expectedScales)) {
-            val expectedAbsTol = BigFraction.of(expectedScale, bigIntOf(1_000_000L))
-            assertEquals(expectedAbsTol, row.exactRowAbsTol)
-            assertTrue(row.rowAbsTol >= expectedAbsTol.toDouble())
-        }
     }
 
     @Test

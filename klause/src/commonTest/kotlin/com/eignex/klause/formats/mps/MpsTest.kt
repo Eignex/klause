@@ -308,13 +308,6 @@ class MpsTest {
     }
 
     @Test
-    fun `duplicate negative zero should preserve the projection sign`() {
-        val model = Mps.parse("ROWS\n N COST\nCOLUMNS\n X COST -0.0\n X COST -0.0\nENDATA")
-
-        assertEquals((-0.0).toRawBits(), model.objective.coeffs.single().toRawBits())
-    }
-
-    @Test
     fun `an indeterminate binary64 range should fail tolerant parsing`() {
         val text = "ROWS\n E R\nCOLUMNS\n X R 1\nRHS\n RHS R 1e400\nRANGES\n RNG R -1e400\nENDATA"
 

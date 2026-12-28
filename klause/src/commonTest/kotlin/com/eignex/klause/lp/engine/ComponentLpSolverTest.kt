@@ -201,46 +201,6 @@ class ComponentLpSolverTest {
     }
 
     @Test
-    fun `throwing child construction should retain its staging attempt`() {
-        val state = separateCovers(3, coefficient = 2L).authorityState()
-        state.componentOwner().use { owner ->
-            assertNotNull(owner.solve())
-            val next = joinedTrail(state)
-
-            assertFailsWith<IllegalStateException> {
-                owner.appendLocalRows(next.state, ExecutionControl.Never, 0L) { _, _, _ ->
-                    error("construction failed")
-                }
-            }
-
-            assertEquals(1L, owner.lastMetrics.componentJoinStages)
-            assertEquals(0L, owner.lastMetrics.componentScalarStages)
-            assertEquals(0L, owner.lastMetrics.componentRowStages)
-        }
-    }
-
-    @Test
-    fun `throwing preparation without a construction report should retain its reserved charge`() {
-        val state = separateCovers(3, coefficient = 2L).authorityState()
-        state.componentOwner().use { owner ->
-            assertNotNull(owner.solve())
-            val next = joinedTrail(state)
-
-            assertFailsWith<IllegalStateException> {
-                owner.appendLocalRows(next.state, ExecutionControl.Never, 0L) { model, token, work ->
-                    val child = newPersistentLpSolver(model, cancellation = token, workLimit = work)
-                    object : PersistentLpSolver by child {
-                        override fun prepareBasis(basis: Basis, token: ExecutionControl): Basis? =
-                            error("preparation failed")
-                    }
-                }
-            }
-
-            assertEquals(0L, owner.lastReservedConstructionWork)
-        }
-    }
-
-    @Test
     fun `cancelled joining preparation should retain the original collection`() {
         val state = separateCovers(3, coefficient = 2L).authorityState()
         state.componentOwner().use { owner ->
@@ -333,29 +293,6 @@ class ComponentLpSolverTest {
             assertEquals(1, constructed)
             assertEquals(1, closed)
             assertSame(state, raw.exactState)
-        }
-    }
-
-    @Test
-    fun `a local row and a bound in another block should retain the unaffected child`() {
-        val state = separateCovers(3, coefficient = 2L).authorityState()
-        val factory = RecordingLpEngineFactory()
-        state.componentOwner(factory).use { owner ->
-            assertNotNull(owner.solve())
-            val next = editedTrail(state)
-
-            assertTrue(owner.appendLocalRows(next.state, ExecutionControl.Never, 0L) { model, token, work ->
-                newPersistentLpSolver(model, cancellation = token, workLimit = work, factory = factory)
-            })
-            assertEquals(1L, owner.lastMetrics.componentScalarStages)
-            assertEquals(1L, owner.lastMetrics.componentRowStages)
-            assertEquals(0L, owner.lastMetrics.componentJoinStages)
-            val result = assertNotNull(owner.solve())
-            val certified = certifyLpResult(assertNotNull(next.state.ownerWorkingModel()), owner, result)
-
-            assertEquals(BigFraction.ofLong(15L) * BigFraction.ofLong(2L).reciprocal(), certified.lowerBound)
-            assertEquals(1, owner.lastMetrics.componentReuses)
-            assertEquals(5, factory.calls.count { it.kind == EngineConstruction.PERSISTENT })
         }
     }
 

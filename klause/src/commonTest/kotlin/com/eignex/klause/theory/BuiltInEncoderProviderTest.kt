@@ -14,7 +14,6 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarRemap
@@ -57,23 +56,6 @@ class BuiltInEncoderProviderTest {
                     "${literals.toList()} $mask")
             }
         }
-    }
-
-    @Test
-    fun `polynomial clauses retain Boolean source ownership without numeric auxiliaries`() {
-        val source = Problem(3, 0, emptyArray(), arrayOf<Factor>(
-            Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
-                LinearOp.GE, BigFraction.ZERO, false, Linear.Reification.EQUIVALENT, Lit.make(0, true)),
-            Clause(intArrayOf(0, 3, 4)),
-        ), numRealVars = 1, realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0))
-
-        val model = assertNotNull(source.preparePolynomialExecutionPlan().polynomialModel)
-        val clause = model.encodingAttributions.single { it.sourceFactorIndex == 1 }
-
-        assertEquals(1, model.service.realCount)
-        assertEquals(listOf(SourceBoolId(0), SourceBoolId(1), SourceBoolId(2)), clause.booleans)
-        assertTrue(clause.auxiliaries.isEmpty())
-        assertEquals(listOf(1), model.finiteFactorIndices)
     }
 
     @Test

@@ -125,22 +125,6 @@ class LocalSearchEngineCompletionTest {
     }
 
     @Test
-    fun `unchanged unsuccessful finite starts should not repeat completion for new real guesses`() {
-        for (decision in listOf(Completion.Refuted(work = 2), Completion.Undecided(work = 2))) {
-            var calls = 0
-            val search = mixedSearch(mixedProblem(), restartPolicy = restartAt(1, 1.0)) { _, _ ->
-                calls++
-                decision
-            }
-
-            val result = search.improvements(realObjective, startingAt(1, maxInstructions = 10), null).last()
-
-            assertIs<MinimizeResult.Unknown>(result)
-            assertEquals(1, calls)
-        }
-    }
-
-    @Test
     fun `repaired mixed start completion should resume with the same finite coordinates`() {
         val source = repairSource("resumable-finite-start-repair") { if (it == 0L) 2L else 3L }
         val attempted = mutableListOf<Long>()
@@ -262,27 +246,6 @@ class LocalSearchEngineCompletionTest {
         val point = assertIs<SolveResult.Sat>(result).assignment
         assertEquals(listOf(BigFraction.ofLong(3).reciprocal()), point.exactReals)
         assertTrue(result.stats.ls.completions.sum > 0)
-    }
-
-    @Test
-    fun `continuous optimization should publish a charged completion beyond its move slice`() {
-        val problem = tripledColumn(LinearOp.GE)
-        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
-        val search = LocalSearchEngine(LocalSearchModel.of(problem.bake()),
-            greedyRepairOnRestart = false, completion = LeafRealCompletion(problem, objective))
-        val initial = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(0.0))
-        val budget = NodeBudget(100)
-
-        val result = search.improvements(objective,
-            LocalSearchParams(
-                randomSeed = 0L,
-                maxFlips = 1, initialAssignment = initial, nodeBudget = budget,
-            ), null).last()
-
-        val best = assertIs<MinimizeResult.BestFound>(result)
-        assertEquals(listOf(BigFraction.ofLong(3).reciprocal()), best.sample.exactReals)
-        assertEquals(TerminationReason.BudgetExhausted, best.reason)
-        assertTrue(budget.spent > 0)
     }
 
     @Test

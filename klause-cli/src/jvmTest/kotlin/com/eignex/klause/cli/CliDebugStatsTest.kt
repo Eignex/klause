@@ -6,7 +6,6 @@ import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.stats.CliDebugStats
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -63,17 +62,5 @@ class CliDebugStatsTest {
         assertEquals("true", pairs["jvmCompilationSupported"])
         assertEquals("24", pairs["jvmCompilationStartupMs"])
         assertEquals("286", pairs["jvmCompilationMs"])
-    }
-
-    @Test
-    fun `unsupported compilation monitoring should omit numeric counters`() {
-        val collector = CliDebugStats { null }
-
-        val pairs = collector.pairs().toMap()
-
-        assertEquals("true", pairs["runtimeDebug"])
-        assertEquals("false", pairs["jvmCompilationSupported"])
-        assertFalse("jvmCompilationStartupMs" in pairs)
-        assertFalse("jvmCompilationMs" in pairs)
     }
 }

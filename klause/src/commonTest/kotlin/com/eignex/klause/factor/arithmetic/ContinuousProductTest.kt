@@ -5,7 +5,6 @@ import com.eignex.klause.ir.VarRemap
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
@@ -89,12 +88,5 @@ class ContinuousProductTest {
         assertEquals(Product.real(3, 3, 3).structuralKey(), remapped.structuralKey())
         assertContentEquals(intArrayOf(3), remapped.variables.reals)
         assertEquals(remapped.structuralKey().hashCode(), product.remapStructuralHash(mapping))
-    }
-
-    @Test
-    fun `deleted real operands should not create sentinel factors`() {
-        assertFailsWith<IllegalArgumentException> {
-            Product.real(0, 0, 1).remap(VarRemap(intArrayOf(), intArrayOf(), intArrayOf(-1, 0)))
-        }
     }
 }

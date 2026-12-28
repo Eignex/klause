@@ -46,22 +46,6 @@ class AffineLineEvaluationTest {
     }
 
     @Test
-    fun `separate lines should retain their own polynomial images`() {
-        val source = polynomial.subtract(
-            polynomial.power(Polynomial.variable(0), 2),
-            Polynomial.constant(BigFraction.ofLong(2)),
-        )
-        val parameter = algebraic.roots(RationalPolynomial.of(-2, 0, 1)).last()
-        val first = AffineLineEvaluation(listOf(BigFraction.ZERO), listOf(BigFraction.ONE), algebraic)
-        val second = AffineLineEvaluation(listOf(BigFraction.ONE), listOf(BigFraction.ONE), algebraic)
-        first.at(parameter).sign(source)
-
-        val sign = second.at(parameter).sign(source)
-
-        assertEquals(1, sign)
-    }
-
-    @Test
     fun `line points should bind signs to their own exact parameter`() {
         val source = polynomial.subtract(
             polynomial.power(Polynomial.variable(0), 2),

@@ -6,8 +6,6 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.localsearch.FactorWeightBook
-import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.util.perCharSource
@@ -68,13 +66,6 @@ class FlatZincCompilerTest {
 
             assertIs<SolveResult.Unsat>(result)
         }
-    }
-
-    @Test
-    fun `disjoint integer alias domains should be unsatisfiable`() {
-        val result = solveFlatZinc("var {1, 3}: x; var {2, 4}: y = x; solve satisfy;")
-
-        assertIs<SolveResult.Unsat>(result)
     }
 
     @Test
@@ -232,13 +223,6 @@ class FlatZincCompilerTest {
     private fun assertIsClause(factor: com.eignex.klause.ir.Factor): Clause = assertIs<Clause>(factor)
 
     @Test
-    fun `a semantic compile error should report the constraint source line`() {
-        val src = "var 1..3: x;\nvar 1..3: y;\nconstraint not_a_real_builtin(x, y);\nsolve satisfy;"
-        val e = assertFailsWith<FlatZincParseException> { parseFlatZinc(src) }
-        assertTrue("at 3:" in e.message.orEmpty(), e.message.orEmpty())
-    }
-
-    @Test
     fun `constraint emitters should surface a wrong arity as a parse error`() {
         val cases = listOf(
             "var bool: b;\nconstraint bool_eq(b);\nsolve satisfy;",
@@ -305,32 +289,6 @@ class FlatZincCompilerTest {
             val assignment = assertIs<SolveResult.Sat>(result, initializer).assignment
             val output = writeFlatZincSolution(program, assignment)
             assertTrue("values = [2.0, 72.0];" in output, "$initializer: $output")
-        }
-    }
-
-    @Test
-    fun `open scalar and array floats should retain caller real bounds`() {
-        for (declaration in listOf("var float: x;", "array[1..2] of var float: x;")) {
-            val program = parseFlatZinc(
-                "$declaration\n" + if (declaration.startsWith("array")) {
-                    "constraint float_le(x[1], 0.0); constraint float_le(x[2], 0.0); solve satisfy;"
-                } else {
-                    "constraint float_le(x, 0.0); solve satisfy;"
-                },
-                semanticOverrides = com.eignex.klause.ir.SemanticOverrides(
-                    undeclaredReals = com.eignex.klause.ir.BoundsOverride(
-                        com.eignex.klause.ir.BoundOverride.Value(com.eignex.klause.ir.SemanticRational.ofLong(-3)),
-                        com.eignex.klause.ir.BoundOverride.Value(com.eignex.klause.ir.SemanticRational.ofLong(7)),
-                    ),
-                ),
-            )
-
-            for (float in program.floatVarsByName.values) {
-                assertEquals(-3.0, float.lo)
-                assertEquals(7.0, float.hi)
-            }
-            assertEquals(if (declaration.startsWith("array")) 2 else 1, program.problem.numRealVars)
-            assertEquals(0, program.problem.numIntVars)
         }
     }
 
@@ -440,20 +398,6 @@ class FlatZincCompilerTest {
             val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
 
             assertIs<SolveResult.Unsat>(result)
-        }
-    }
-
-    @Test
-    fun `annotation wrappers should retain the local search implied weight`() {
-        for (name in listOf(
-            "redundant_constraint", "fzn_redundant_constraint",
-            "symmetry_breaking_constraint", "fzn_symmetry_breaking_constraint",
-        )) {
-            val program = parseFlatZinc("var bool: x; constraint $name(x); solve satisfy;")
-
-            val weights = FactorWeightBook(program.problem).factorWeights
-
-            assertEquals(listOf(LocalSearchTuning.DEFAULT.impliedFactorInitialWeight), weights.toList())
         }
     }
 

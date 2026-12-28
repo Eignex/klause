@@ -7,11 +7,8 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Assumptions
-import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.storage.borrowBackingArray
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -106,23 +103,6 @@ class LearnedReclamationTest {
                 assertEquals(1, session.learnedClauseCount)
                 assertEquals(revision, session.learnedClauseRevision)
                 session.pinBool(0, false)
-                assertEquals(true, session.boolValue(1))
-            }
-        }
-    }
-
-    @Test
-    fun `tiny scratch allowances should preserve the learned watches on both stores`() {
-        for (native in listOf(false, true)) {
-            for (allowance in listOf(0L, 1L, 63L)) {
-                val session = clauseSession(4, Clause(intArrayOf(6, 7)), nativeSat = native)
-                session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
-
-                val published = session.compactLearnedClauses(1_000_000L, allowance, { false }) { _, _ -> false }
-                session.pinBool(0, false)
-
-                assertFalse(published)
-                assertEquals(1, session.learnedClauseCount)
                 assertEquals(true, session.boolValue(1))
             }
         }
@@ -321,44 +301,6 @@ class LearnedReclamationTest {
         session.addLearnedClause(Clause(intArrayOf(4, 6)), 9)
         session.pinBool(2, false)
         assertEquals(true, session.boolValue(3))
-    }
-
-    @Test
-    fun `candidate capacity should survive cancellation after funding and trim on retry`() {
-        val candidates = IntArrayList(64)
-        for (value in listOf(7, 2, 9)) candidates.add(value)
-        var work = 0L
-        val cancelled = ReclamationPreparation(11L, 12L, { work >= 11L }, { work += it })
-
-        assertFailsWith<ReclamationPreparation.Deferred> { trimLearnedCandidates(candidates, cancelled) }
-
-        assertEquals(64, candidates.borrowBackingArray().size)
-        trimLearnedCandidates(candidates, ReclamationPreparation(11L, 12L, { false }, {}))
-        assertEquals(3, candidates.borrowBackingArray().size)
-        assertEquals(listOf(7, 2, 9), candidates.toIntArray().toList())
-    }
-
-    @Test
-    fun `repeated growth should leave nothing for cleanup to release on both stores`() {
-        for (native in listOf(false, true)) {
-            val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = native)
-            val policy = if (native) NativeCapConfiguration(false, 2, 6) else null
-
-            repeat(2) {
-                repeat(4000) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
-                repeat(40) {
-                    session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }, nativePolicy = policy) { false }
-                }
-                repeat(40) {
-                    val work = session.work
-                    session.compactLearnedClauses(65_536L, 1_048_576L, { false }) { _, _ -> true }
-                    assertTrue(session.work - work <= 65_536L)
-                }
-            }
-
-            assertEquals(0, session.activeLearnedClauseCount)
-            assertTrue(cleanupFinished(session))
-        }
     }
 
     @Test

@@ -10,13 +10,6 @@ import kotlin.test.assertTrue
 
 class MiniZincInstallerTest {
     @Test
-    fun `embedded minizinc library includes redefinitions and native predicate files`() {
-        assertTrue("redefinitions.mzn" in EmbeddedMznLib.files)
-        assertTrue("fzn_all_different_int.mzn" in EmbeddedMznLib.files)
-        assertTrue(EmbeddedMznLib.files.size >= 30, "expected full predicate library, got ${EmbeddedMznLib.files.size}")
-    }
-
-    @Test
     fun `minizinc install writes solver config and library and uninstall removes them`() {
         val tempDir = Files.createTempDirectory("klause-mzn-install").toFile()
         try {

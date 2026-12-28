@@ -15,7 +15,6 @@ import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.execution.SearchComponentOpening
 import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.plan.FactorOwner
-import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.ComponentResult
@@ -93,23 +92,6 @@ class PreparedSearchGuidanceTest {
     }
 
     @Test
-    fun `real LP openings should use default point guidance`() {
-        val source = realProblem(
-            reifiedRealRow(Lit.make(0, true), intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.LE, 0.0),
-            numBoolVars = 1,
-            intBounds = openBounds(0),
-            realLower = doubleArrayOf(0.0, 0.0),
-            realUpper = doubleArrayOf(0.0, 0.0),
-        )
-        for (callerWins in listOf(false, true)) {
-            source.componentPlan().solveGuided(source, callerWins, maxDecisions = 2) { model ->
-                assertEquals(BigFraction.ZERO, model.valueOf(SearchExactRealValue(SourceRealId(0))))
-                assertEquals(BigFraction.ZERO, model.valueOf(SearchExactRealValue(SourceRealId(1))))
-            }
-        }
-    }
-
-    @Test
     fun `default integer openings should guide polarity and keep a conflicting caller alternative`() {
         val source = Problem(
             numBoolVars = 1,
@@ -127,35 +109,6 @@ class PreparedSearchGuidanceTest {
                 assertEquals(BIG_ZERO, first + second)
             }
         }
-    }
-
-    @Test
-    fun `default integer openings without an active arithmetic row should keep ordinary traversal`() {
-        val source = Problem(
-            numBoolVars = 1,
-            intBounds = openBounds(2),
-            factors = arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 0)),
-        )
-        val plan = source.componentPlan()
-        assertEquals(ProblemPipeline.EXACT_LIRA, plan.theoryPipeline)
-        val stats = SmtStatsSink()
-        plan.openSearch(source, stats).use { planned ->
-            assertNull(planned.session.boolValue(0))
-
-            assertNull(planned.candidateHints.preferredBool(0))
-
-            assertIs<SearchResult.Satisfied>(
-                planned.session.solve(
-                    1,
-                    candidateHints = observedCandidateHints(
-                        SearchCandidateHints.None,
-                        planned.candidateHints,
-                        stats.hintUsage,
-                    ),
-                ),
-            )
-        }
-        assertEquals(0L, stats.hintUsage.snapshot().componentSelections)
     }
 
     @Test

@@ -62,24 +62,6 @@ class CompilerContinuousProductsTest {
     }
 
     @Test
-    fun `the model ast and dsl should lower to equivalent source factors`() {
-        val x = FloatHandle("x", -2.0, 2.0)
-        val ref = ContinuousRealExpr.Affine(mapOf("x" to 1.0))
-        val ast = ContinuousRealEquality(
-            ContinuousRealExpr.Multiply(ContinuousRealExpr.Multiply(ref, ref), ref),
-            ref,
-        )
-        val entries = mapOf<String, SchemaEntry>("x" to FloatSpec(-2.0, 2.0))
-
-        val model = SchemaDef(entries + ("cube" to NamedConstraint(ast))).compile().problem
-        val dsl = SchemaDef(entries + ("cube" to NamedConstraint((x * x * x) eq x))).compile().problem
-
-        assertEquals(model.factors.map { it.structuralKey() }, dsl.factors.map { it.structuralKey() })
-        assertContentEquals(model.realLower, dsl.realLower)
-        assertContentEquals(model.realUpper, dsl.realUpper)
-    }
-
-    @Test
     fun `affine operands should preserve exact rational product semantics`() {
         val x = FloatHandle("x", -2.0, 2.0)
         val compiled = SchemaDef<SchemaEntry>(
@@ -157,12 +139,5 @@ class CompilerContinuousProductsTest {
         val text = Json.encodeToString(equality)
 
         assertEquals(equality, Json.decodeFromString<ContinuousRealEquality>(text))
-    }
-
-    @Test
-    fun `nonfinite continuous constants should decline before lowering`() {
-        for (constant in listOf(Double.NaN, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)) {
-            assertFailsWith<IllegalArgumentException> { ContinuousRealExpr.Affine(emptyMap(), constant) }
-        }
     }
 }

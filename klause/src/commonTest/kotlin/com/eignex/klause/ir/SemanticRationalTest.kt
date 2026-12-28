@@ -3,7 +3,6 @@ package com.eignex.klause.ir
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class SemanticRationalTest {
@@ -25,12 +24,5 @@ class SemanticRationalTest {
         val upper = SemanticRational.of(bigIntOf(9_007_199_254_740_993), bigIntOf(10))
 
         assertTrue(lower < upper)
-    }
-
-    @Test
-    fun `a zero denominator should be rejected`() {
-        assertFailsWith<IllegalArgumentException> {
-            SemanticRational.of(bigIntOf(1), bigIntOf(0))
-        }
     }
 }

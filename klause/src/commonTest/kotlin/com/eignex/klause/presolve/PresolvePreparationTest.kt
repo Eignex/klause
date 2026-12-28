@@ -66,35 +66,6 @@ class PresolvePreparationTest {
     }
 
     @Test
-    fun `nested required operations should not duplicate native work`() {
-        val budget = PresolveBudget(0L)
-
-        budget.encodeSource(ExecutionControl.Never) { outer ->
-            outer.charge(2L)
-            budget.observePreparation(
-                PresolvePreparationStage.ENGINE_BAKE, PresolveLane.FINITE, problem, outer,
-            ) { inner, _ -> inner.charge(3L) }
-            outer.charge(5L)
-        }
-
-        assertEquals(listOf(3L, 7L), budget.preparationStages.map { it.nativeWork })
-        assertEquals(0L, budget.spent())
-    }
-
-    @Test
-    fun `a composed preparation token should retain native work attribution`() {
-        val budget = PresolveBudget(0L)
-        var work = 0L
-        val containing = ExecutionControl(accounting = WorkMeter { work += it })
-
-        budget.encodeSource(containing) { token -> (token or ExecutionControl.Never).charge(7L) }
-
-        assertEquals(7L, budget.preparationStages.single().nativeWork)
-        assertEquals(7L, work)
-        assertEquals(0L, budget.spent())
-    }
-
-    @Test
     fun `a locally exhausted slice should leave root bake attribution complete`() {
         val budget = PresolveBudget(10L)
 

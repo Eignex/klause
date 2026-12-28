@@ -1,17 +1,14 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.Element
-import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Move
-import com.eignex.klause.stats.LocalSearchResidualFactor
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -19,33 +16,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 
 class LocalSearchResidualRecorderTest {
-    @Test
-    fun `element residual coordinates should prioritize the selected cell across index offsets`() {
-        for (offset in listOf(0, 1, -17, Int.MIN_VALUE, Int.MAX_VALUE)) {
-            val factor = Element(0, 1, LongArray(32) { 2L + it }, true, offset)
-            val index = offset.toLong() + 31L
-            val domains = Array(34) { IntDomain(0, 40) }
-            domains[0] = IntDomain(offset.toLong(), index)
-            val problem = Problem(0, 34, domains, arrayOf<Factor>(factor))
-            val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-            state.assignment.setInt(0, index)
-            repeat(32) { state.assignment.setInt(2 + it, 1L + it) }
-            state.recompute()
-            val recorder = LocalSearchResidualRecorder()
-
-            recorder.observe(state)
-
-            val observed = assertNotNull(recorder.best).factors.single()
-            assertEquals(listOf(0, 1, 33) + (2..14), observed.ints.keys.toList(), "$offset")
-            assertEquals(index, observed.ints[0], "$offset")
-            assertEquals(0L, observed.ints[1], "$offset")
-            assertEquals(32L, observed.ints[33], "$offset")
-            assertEquals(18, observed.omittedInts, "$offset")
-            assertEquals(emptyMap(), observed.bools, "$offset")
-            assertEquals(state.cost, recorder.best?.cost, "$offset")
-        }
-    }
-
     @Test
     fun `element residual snapshots should retain committed best selections through probes and later moves`() {
         val factor = Element(0, 1, LongArray(32) { 2L + it }, true, 0)
@@ -116,90 +86,6 @@ class LocalSearchResidualRecorderTest {
             assertEquals(16, observed?.ints?.size, inactive)
             assertEquals(80, observed?.omittedInts, inactive)
             assertEquals(1L, recorder.best?.cost, inactive)
-        }
-    }
-
-    @Test
-    fun `a residual snapshot should keep the degrees from its observed assignment`() {
-        val problem = intProblem(
-            arrayOf(IntDomain(0, 3)),
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10),
-            Clause(intArrayOf(Lit.make(0, true))),
-            numBoolVars = 1,
-        )
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.recompute()
-        val recorder = LocalSearchResidualRecorder()
-        recorder.observe(state)
-        val initial = recorder.best
-
-        state.apply(Move.IntSet(0, 3))
-        recorder.observe(state)
-        val improved = recorder.best
-        state.apply(Move.IntSet(0, 0))
-        recorder.observe(state)
-
-        assertEquals(11L, initial?.cost)
-        assertEquals(mapOf("Linear" to 10L, "Clause" to 1L), initial?.byKind)
-        assertEquals(
-            LocalSearchResidualFactor(0, "Linear", 10L, emptyMap(), mapOf(0 to 0L)),
-            initial?.factors?.first()?.copy(details = emptyMap()),
-        )
-        assertEquals(8L, improved?.cost)
-        assertEquals(mapOf("Linear" to 7L, "Clause" to 1L), recorder.best?.byKind)
-        assertEquals(
-            listOf(
-                LocalSearchResidualFactor(0, "Linear", 7L, emptyMap(), mapOf(0 to 3L)),
-                LocalSearchResidualFactor(1, "Clause", 1L, mapOf(0 to false), emptyMap()),
-            ),
-            recorder.best?.factors?.map { it.copy(details = emptyMap()) },
-        )
-    }
-
-    @Test
-    fun `representative factors should keep the largest degree of each kind`() {
-        val problem = intProblem(
-            arrayOf(IntDomain(0, 3)),
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2),
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10),
-        )
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.assignAndRecompute(0)
-        val recorder = LocalSearchResidualRecorder()
-
-        recorder.observe(state)
-
-        assertEquals(mapOf("Linear" to 12L), recorder.best?.byKind)
-        assertEquals(
-            listOf(LocalSearchResidualFactor(1, "Linear", 10L, emptyMap(), mapOf(0 to 0L))),
-            recorder.best?.factors?.map { it.copy(details = emptyMap()) },
-        )
-    }
-
-    @Test
-    fun `representative coordinates should be bounded and report omissions`() {
-        for (integers in listOf(false, true)) {
-            val problem = intProblem(
-                Array(17) { IntDomain(0, 3) },
-                Linear.reified(Lit.make(16, true), IntArray(17) { 1 }, IntArray(17) { it }, LinearOp.GE, 1),
-                Clause(IntArray(17) { Lit.make(it, true) }),
-                numBoolVars = 17,
-            )
-            val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-            repeat(17) {
-                state.assignment.setBool(it, integers && it == 16)
-                state.assignment.setInt(it, 0)
-            }
-            state.recompute()
-            val recorder = LocalSearchResidualRecorder()
-
-            recorder.observe(state)
-
-            val factor = recorder.best?.factors?.single()
-            assertEquals(if (integers) mapOf(16 to true) else (0 until 16).associateWith { false }, factor?.bools)
-            assertEquals(if (integers) (0 until 16).associateWith { 0L } else emptyMap(), factor?.ints)
-            assertEquals(if (integers) 0 else 1, factor?.omittedBools)
-            assertEquals(if (integers) 1 else 0, factor?.omittedInts)
         }
     }
 

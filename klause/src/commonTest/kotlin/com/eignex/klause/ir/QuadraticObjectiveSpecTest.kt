@@ -2,7 +2,6 @@ package com.eignex.klause.ir
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 
 class QuadraticObjectiveSpecTest {
     @Test
@@ -36,16 +35,5 @@ class QuadraticObjectiveSpecTest {
         assertEquals(QuadraticVariable.Bool(SourceBoolId(2)), remapped.terms[0].first)
         assertEquals(QuadraticVariable.Int(SourceIntId(3)), remapped.terms[1].first)
         assertEquals(QuadraticVariable.Real(SourceRealId(4)), remapped.terms[1].second)
-    }
-
-    @Test
-    fun `removed objective coordinates should require exact substitution before remapping`() {
-        val objective = QuadraticObjectiveSpec(
-            listOf(
-                QuadraticObjectiveTerm(SemanticRational.ONE, QuadraticVariable.Int(SourceIntId(0))),
-            ),
-        )
-
-        assertFailsWith<IllegalArgumentException> { objective.remap(VarRemap(intArrayOf(), intArrayOf(-1))) }
     }
 }

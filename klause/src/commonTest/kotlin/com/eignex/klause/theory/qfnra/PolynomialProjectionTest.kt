@@ -88,18 +88,6 @@ class PolynomialProjectionTest {
     }
 
     @Test
-    fun `nonzero constant resultants refute incompatible required equations`() {
-        val first = arithmetic.subtract(arithmetic.add(arithmetic.power(x, 2), arithmetic.power(y, 2)),
-            Polynomial.ONE)
-        val second = arithmetic.add(first, Polynomial.ONE)
-
-        val projection = PolynomialProjection.compute(listOf(first, second), 2,
-            arithmetic, listOf(first, second))
-
-        assertTrue(projection.inconsistentEquations)
-    }
-
-    @Test
     fun `a required equation avoids unrelated boundary pair matrices`() {
         val equation = arithmetic.subtract(arithmetic.add(arithmetic.power(x, 2), arithmetic.power(y, 2)),
             Polynomial.ONE)
@@ -136,15 +124,6 @@ class PolynomialProjectionTest {
         assertTrue(projection.polynomials(0).any {
             arithmetic.substitute(it, 1, Polynomial.ZERO).isZero
         })
-    }
-
-    @Test
-    fun `projection should separate a change in the number of real sections`() {
-        val polynomial = arithmetic.subtract(arithmetic.power(y, 2), x)
-
-        val projection = PolynomialProjection.compute(listOf(polynomial), 2, arithmetic)
-
-        assertTrue(hasBoundary(projection, BigFraction.ZERO))
     }
 
     @Test

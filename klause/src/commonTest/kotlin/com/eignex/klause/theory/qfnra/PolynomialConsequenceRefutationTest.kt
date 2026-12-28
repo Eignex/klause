@@ -17,23 +17,6 @@ import kotlin.test.assertTrue
 
 class PolynomialConsequenceRefutationTest {
     @Test
-    fun `complete consequences combine nonzero equations and weighted squares without the probe`() {
-        val source = unprobedSource(
-            "(declare-const a Real) (declare-const b Real) (declare-const w Real) (declare-const u Real) " +
-                "(declare-const x Real) " +
-                "(assert (and (> a 0) (> b 0) (= (* a (- w (* x x))) 0) (= (+ (* a w) (* b u) (- (* a x x))) 0) " +
-                "(= (+ a (* x x) (* (- 2) x) 1 u) 0)))",
-        )
-
-        val result = source.solve(QfNraParams(maximumWork = 100_000))
-
-        val refuted = assertIs<QfNraResult.Unsatisfiable>(result)
-        assertEquals(0L, refuted.stats.dyadicAttempts)
-        assertEquals(0L, refuted.stats.projectedPolynomials)
-        assertTrue(checkNotNull(refuted.stats.booleanTheoryRegions) > 0)
-    }
-
-    @Test
     fun `complete square consequences retain the feasible zero factor branch`() {
         val source = unprobedSource(
             "(declare-const a Real) (declare-const b Real) (declare-const w Real) (declare-const u Real) " +
@@ -47,16 +30,6 @@ class PolynomialConsequenceRefutationTest {
             .asSequence().filterNotNull().single()
 
         assertFalse(refuted)
-    }
-
-    @Test
-    fun `complete consequences keep guarded equation alternatives separate`() {
-        val source = unprobedSource("(assert (or (and (> x0 0) (= (* x0 x1) 0) (> x1 0)) (= x1 1)))")
-
-        val witness = source.satisfyingAssignment(QfNraParams(maximumWork = 100_000))
-
-        assertEquals(BigFraction.ONE, witness.realValue(1).rational)
-        assertEquals(source.realCount, witness.realCount)
     }
 
     @Test

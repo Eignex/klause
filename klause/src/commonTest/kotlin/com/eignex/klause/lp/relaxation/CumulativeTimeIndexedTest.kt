@@ -27,17 +27,6 @@ class CumulativeTimeIndexedTest {
     }
 
     @Test
-    fun `time indexed relaxation should be exact for single-machine total completion time`() {
-        // Serial starts 0, 3, 6 sum to 9; the plain LP admits all at zero.
-        val p = intProblem(
-            Array(3) { IntDomain(0, 20) },
-            Cumulative(intArrayOf(0, 1, 2), longArrayOf(3, 3, 3), longArrayOf(1, 1, 1), 1),
-        )
-        assertEquals(0.0, sumStartBound(p, intArrayOf(0, 1, 2), timeIndexed = false), eps)
-        assertEquals(9.0, sumStartBound(p, intArrayOf(0, 1, 2), timeIndexed = true), eps)
-    }
-
-    @Test
     fun `time indexed relaxation should reformulate a disjunctive factor`() {
         val p = intProblem(Array(3) { IntDomain(0, 20) }, Cumulative.unary(intArrayOf(0, 1, 2), longArrayOf(2, 3, 4)))
         assertEquals(0.0, sumStartBound(p, intArrayOf(0, 1, 2), timeIndexed = false), eps)

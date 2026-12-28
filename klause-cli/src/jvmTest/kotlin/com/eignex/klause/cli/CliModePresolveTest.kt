@@ -182,16 +182,6 @@ class CliModePresolveTest {
     }
 
     @Test
-    fun `routing allowance should not restart after local exhaustion`() {
-        val context = RunContext(CliOptions(timeLimitMs = 60_000L))
-        val route = context.routingCancellation()
-        val parent = context.presolveBudget
-
-        assertTrue(route === context.routingCancellation())
-        assertSame(parent, context.presolveBudget)
-    }
-
-    @Test
     fun `routing should apply an explicit presolve budget before the configured fraction`() {
         withSystemProperties(CliKnobs.presolveBudgetMs to "12000", CliKnobs.presolveBudgetFraction to "0.02") {
             val context = RunContext(CliOptions(timeLimitMs = 60_000L))

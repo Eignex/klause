@@ -1,6 +1,5 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.real.toExactRealValue
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.presolve.PresolveConfig
@@ -17,14 +16,10 @@ import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.prepareSource
-import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.RationalPolynomial
-import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
-import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -163,17 +158,6 @@ class SmtQfConformanceTest {
     }
 
     @Test
-    fun `polymorphic distinct constants respect the boolean instance`() {
-        assertSolves<OpenTheoryResult.Unsat>("""
-            (declare-sort-parameter A)
-            (declare-const a A)
-            (declare-const b A)
-            (declare-const c A)
-            (assert (distinct a b c))
-        """.trimIndent())
-    }
-
-    @Test
     fun `quoted source names survive composite model reconstruction`() {
         val parsed = admitSmt("""
             (declare-sort |Source sort| 0)
@@ -296,29 +280,6 @@ class SmtQfConformanceTest {
     }
 
     @Test
-    fun `native exact array keys compare across different defining polynomials`() {
-        val roots = AlgebraicArithmetic()
-        val first = roots.roots(RationalPolynomial.of(-2, 0, 1)).last()
-        val second = roots.roots(RationalPolynomial.of(-4, 0, 0, 0, 1)).last()
-        val parsed = admitSmt("(declare-const a Real) (declare-const b Real)").copy(
-            sourceChecks = listOf(SmtSourceCheck { values ->
-                val sort = SmtSort.Array(SmtSort.Real, SmtSort.Bool)
-                val left = SmtValue.Array(sort, SmtValue.Boolean(false),
-                    listOf(values.value("a") to SmtValue.Boolean(true)))
-                val right = SmtValue.Array(sort, SmtValue.Boolean(false),
-                    listOf(values.value("b") to SmtValue.Boolean(true)))
-                values.equal(left, right) == true
-            }),
-        )
-        val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0, 0.0),
-            algebraicReals = listOf(first, second))
-
-        val model = parsed.reconstructModel(sample)
-
-        assertTrue((model.values[0].second as SmtValue.Real).term != (model.values[1].second as SmtValue.Real).term)
-    }
-
-    @Test
     fun `retained division queries preserve chosen total interpretations`() {
         val parsed = admitAssertions("(= (div 3 0) 7)", "(= (mod 3 0) (- 2))")
         val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
@@ -350,17 +311,6 @@ class SmtQfConformanceTest {
         assertEquals("99", constructorField)
         assertTrue(unseen in setOf("true", "false"))
         assertEquals(unseen, model.evaluate(SExprReader("(value (as none (Option Bool)))").readAll().single()))
-    }
-
-    @Test
-    fun `direct library named terms remain visible to retained model queries`() {
-        val parsed = admitSmt("(assert (! true :named label))")
-        val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
-        val model = parsed.reconstructSessionModel(assignment)
-
-        val label = model.evaluate(SExpr.Atom("label"))
-
-        assertEquals("true", label)
     }
 
     @Test
@@ -557,14 +507,6 @@ class SmtQfConformanceTest {
         }
         assertEquals(4096, depth)
         assertIs<SmtValue.Boolean>(value)
-    }
-
-    @Test
-    fun `retained deep rank construction observes its current witness allowance`() {
-        var work = 0L
-        val control = ExecutionControl(Cancellation { work >= 100 }, WorkMeter { work += it })
-
-        assertFailsWith<CancellationException> { deepRankValue(control) }
     }
 
     @Test

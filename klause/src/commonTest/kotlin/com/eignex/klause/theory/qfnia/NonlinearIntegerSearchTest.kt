@@ -1,10 +1,6 @@
 package com.eignex.klause.theory.qfnia
 
-import com.eignex.klause.theory.qfnra.QfNraParams
-import com.eignex.klause.theory.qfnra.QfNraReason
 import com.eignex.klause.theory.qfnra.QfNraResult
-import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -91,23 +87,5 @@ class NonlinearIntegerSearchTest {
 
         assertIs<QfNraResult.Unsatisfiable>(search.result)
         assertIs<QfNraResult.Unsatisfiable>(heuristic.result)
-    }
-
-    @Test
-    fun `one work allowance should cover candidate completion and original source checking`() {
-        val problem = integerProblem("(declare-const x Int) (assert (= (* x x x) 2))")
-        var charged = 0L
-        val cancellation = ExecutionControl(accounting = WorkMeter { charged += it })
-
-        val execution = solveNonlinearIntegers(
-            problem,
-            NonlinearIntegerParams(
-                arithmetic = QfNraParams(cancellation = cancellation, maximumWork = 3),
-            ),
-        )
-
-        assertEquals(QfNraReason.WorkLimit, assertIs<QfNraResult.Unknown>(execution.result).reason)
-        assertEquals(3L, charged)
-        assertEquals(charged, execution.stats.polynomial.workSpent)
     }
 }

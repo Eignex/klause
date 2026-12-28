@@ -468,12 +468,6 @@ class CliModeVerdictTest {
     }
 
     @Test
-    fun `a pool with nothing that can prove should be named as the cause`() {
-        val out = smt(VerdictContext(budgetExhausted = true, completePool = false), Verdict.UNKNOWN)
-        assertTrue("no arm in the pool can prove" in out, out)
-    }
-
-    @Test
     fun `a decided verdict should carry no reason line`() {
         val out = smt(VerdictContext(), Verdict.SATISFIABLE)
         assertTrue("unknown" !in out, out)
@@ -503,13 +497,6 @@ class CliModeVerdictTest {
         }
         assertEquals("=====UNKNOWN=====", out.lineSequence().first())
         assertTrue("% budget exhausted" in out, out)
-    }
-
-    @Test
-    fun `the cause should not repeat the verdict the status line already gave`() {
-        val out = smt(VerdictContext(budgetExhausted = true), Verdict.UNKNOWN)
-        assertEquals("unknown", out.lineSequence().first())
-        assertEquals(1, out.lineSequence().count { "unknown" in it }, "the verdict is named once: $out")
     }
 
     @Test

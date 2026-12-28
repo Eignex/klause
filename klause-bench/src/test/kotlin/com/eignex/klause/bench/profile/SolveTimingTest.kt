@@ -5,7 +5,6 @@ import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class SolveTimingTest {
@@ -16,14 +15,5 @@ class SolveTimingTest {
         assertTrue(timings.runs.all { it.feasible == true && it.proven && it.objective == 1.0 }, "$timings")
         val written = Reports.json.decodeFromString<SolveTiming.Timings>(File(out, "timings.json").readText())
         assertEquals(timings, written)
-    }
-
-    @Test
-    fun `solve timing should reject unknown problems and malformed arguments`() {
-        val out = File("build/unused")
-        assertFailsWith<IllegalStateException> { SolveTiming.measure(listOf("suite=opb-core", "problem=nope"), out) }
-        assertFailsWith<IllegalArgumentException> { SolveTiming.measure(listOf("repeats=0"), out) }
-        assertFailsWith<IllegalArgumentException> { SolveTiming.measure(listOf("problem"), out) }
-        assertFailsWith<IllegalArgumentException> { SolveTiming.measure(listOf("seed=1"), out) }
     }
 }

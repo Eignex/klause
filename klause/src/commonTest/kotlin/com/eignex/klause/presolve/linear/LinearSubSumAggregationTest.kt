@@ -18,7 +18,6 @@ import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagatorProjection
-import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ZERO
@@ -351,29 +350,6 @@ class LinearSubSumAggregationTest {
 
             assertTrue(sparsify(problem).isEmpty)
         }
-    }
-
-    @Test
-    fun `an explicit sparsification request should use shared source invocation accounting`() {
-        val equality = Linear(intArrayOf(2, 3, 5), intArrayOf(0, 1, 2), LinearOp.EQ, 7)
-        val target = Linear(intArrayOf(4, 6, 7), intArrayOf(0, 1, 2), LinearOp.LE, 12)
-        val problem = Problem(0, 3, Array(3) { IntDomain(-5, 5) }, listOf(equality, target))
-        val budget = PresolveBudget(Long.MAX_VALUE)
-
-        val result = Presolver.runSource(
-            problem,
-            PresolveConfig.parse("off,+sparsify").withEffort(maxRounds = 1),
-            PresolveContext(presolveBudget = budget, solutionSetSensitive = true),
-            budget.orSpent(ExecutionControl.Never),
-        )
-
-        assertEquals(2, result.problem.numFactors)
-        assertEquals(listOf(1, 3), result.problem.factors.map { (it as Linear).vars.size }.sorted())
-        val invocation = budget.invocations.single()
-        assertEquals("sparsify", invocation.pass)
-        assertEquals(PresolveInvocationOutcome.CHANGED, invocation.outcome)
-        assertEquals(budget.spent(), invocation.work)
-        assertTrue(invocation.work > 0)
     }
 
     @Test

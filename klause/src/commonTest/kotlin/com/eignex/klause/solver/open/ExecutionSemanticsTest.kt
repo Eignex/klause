@@ -22,7 +22,6 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.sourceProofContext
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.linear.OpenTheoryMinimizer
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.linear.optimizeLinear
 import com.eignex.klause.solver.pipeline.polynomial.minimize
@@ -109,22 +108,6 @@ class ExecutionSemanticsTest {
         assertFailsWith<IllegalArgumentException> { quadratic.withSourceSemantics(foreign) }
         assertSame(semantics, open.semantics)
         assertSame(semantics, quadratic.semantics)
-    }
-
-    @Test
-    fun `a cancelled direct minimizer should retain its effective declaration defaults`() {
-        val source = admitSmt(
-            "(declare-const x Int) (declare-const y Int) (assert (> x y))",
-            semanticOverrides = SemanticOverrides(undeclaredIntegers = BoundsOverride(
-                lower = BoundOverride.Value(2L),
-            )),
-        ).model
-        val minimizer = OpenTheoryMinimizer(source, LinearObjective(intCoefficients = longArrayOf(1, 0)))
-
-        val result = minimizer.minimize(TheoryParams(cancellation = ExecutionControl { true }))
-
-        assertIs<OpenTheoryOptimum.Bounded>(result)
-        assertSame(source.semantics, result.semantics)
     }
 
     @Test

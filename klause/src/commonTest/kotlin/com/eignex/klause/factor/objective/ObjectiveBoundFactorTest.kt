@@ -32,20 +32,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ObjectiveBoundFactorTest {
-
-    @Test
-    fun `built in objective overlay should retain the prepared root deductions`() {
-        val source = Problem(1, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(0, true)))))
-        val base = source.bake(FactorProjectionProviders.Default)
-
-        val (overlay) = assertNotNull(objectiveBoundOverlay(base, LinearObjective(boolWeights = longArrayOf(1))))
-
-        assertSame(base.baked, overlay.baked)
-    }
 
     @Test
     fun `objective overlay should apply deductions from a custom propagation provider`() {

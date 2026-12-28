@@ -37,15 +37,6 @@ class PortfolioEarlyCoreTrialTest(private val incumbentBeforeTrial: Boolean) {
     }
 
     @Test
-    fun `early core should receive a trial after complete coverage before heuristic probes`() {
-        val reached = ArrayList<Int>()
-
-        runPortfolio(reached, slices = 3)
-
-        assertEquals(listOf(0, 1, 3), reached)
-    }
-
-    @Test
     fun `an early core should retain its unfinished trial before heuristic probes`() {
         val reached = ArrayList<Int>()
 

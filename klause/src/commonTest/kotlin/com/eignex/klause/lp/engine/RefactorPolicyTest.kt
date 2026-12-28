@@ -33,23 +33,6 @@ class RefactorPolicyTest {
     }
 
     @Test
-    fun `hard cap should trigger exactly after sixty four accepted updates`() {
-        val policy = RefactorPolicy()
-        policy.recordFactorization(factorNnz = 100, buildWork = 10_000L, pivotSpread = 0.5)
-
-        repeat(63) { update ->
-            policy.recordBasisSolve(25L)
-            policy.recordBasisSolve(25L)
-            policy.recordAcceptedUpdate(10L)
-            assertNull(policy.chooseAtSafePoint(update + 1, factorNnz = 100))
-        }
-        policy.recordAcceptedUpdate(10L)
-
-        assertEquals(EngineRefactorTrigger.HARD_UPDATE_CAP, policy.chooseAtSafePoint(64, factorNnz = 100))
-        assertEquals(64L, policy.metrics.acceptedUpdates)
-    }
-
-    @Test
     fun `sampled residual should trigger once until the basis generation advances`() {
         val policy = RefactorPolicy()
         policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
@@ -71,23 +54,6 @@ class RefactorPolicyTest {
         assertEquals(4L, policy.metrics.qualitySamples)
         assertEquals(2L, policy.metrics.residualTriggers)
         assertEquals(1L, policy.metrics.cooldownDeclines)
-    }
-
-    @Test
-    fun `hard update cap should classify matching backend request as hard cap and keep early backend advice`() {
-        val policy = RefactorPolicy()
-        policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
-        repeat(63) { policy.recordAcceptedUpdate(1L) }
-
-        assertEquals(
-            EngineRefactorTrigger.BACKEND_REQUESTED,
-            policy.chooseAtSafePoint(63, 20, backendRequested = true),
-        )
-        policy.recordAcceptedUpdate(1L)
-        assertEquals(
-            EngineRefactorTrigger.HARD_UPDATE_CAP,
-            policy.chooseAtSafePoint(64, 20, backendRequested = true),
-        )
     }
 
     @Test

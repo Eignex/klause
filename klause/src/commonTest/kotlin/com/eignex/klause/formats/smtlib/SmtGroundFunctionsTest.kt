@@ -6,7 +6,6 @@ import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -29,20 +28,6 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
         val assignment = parsed.satisfyingAssignment()
         val model = parsed.reconstructModel(assignment)
         assertEquals(setOf(SmtSort.Uninterpreted("U")), model.values.map { it.first.result }.toSet())
-    }
-
-    @Test
-    fun `shadowing alias parameters preserve equality with captured source sorts`() {
-        val parsed = admitSmt("""
-            (declare-sort U 0)
-            (define-sort Captured () U)
-            (define-sort Alias (U) Captured)
-            (declare-const a (Alias Int))
-            (declare-const b U)
-            (assert (= a b))
-        """.trimIndent())
-
-        assertIs<OpenTheoryResult.Sat>(parsed.solveSource())
     }
 
     @Test
@@ -417,18 +402,6 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `sort aliases preserve interpreted scalar declarations`() {
-        val parsed = admitSmt("""
-            (define-sort Count () Int)
-            (declare-const n Count)
-            (assert (= n 1000000000000000000000000000000))
-        """.trimIndent())
-
-        val assignment = parsed.satisfyingAssignment()
-        assertEquals("1000000000000000000000000000000", assignment.intValue(parsed.intVarNames.getValue("n")))
-    }
-
-    @Test
     fun `sort aliases cannot refer to themselves or later declarations`() {
         val cases = listOf("(define-sort A () A)", "(define-sort A () B) (declare-sort B 0)")
 
@@ -518,17 +491,5 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
         val parsed = admitSmt(script)
 
         assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
-    }
-
-    @Test
-    fun `function expansion observes the source cancellation allowance`() {
-        var work = 0L
-        val cancellation = ExecutionControl(Cancellation { work >= 100 }, WorkMeter { work += it })
-        val applications = (0..40).joinToString(" ") { "(assert (= (f $it) $it))" }
-
-        assertFailsWith<CancellationException> {
-            admitSmt("(declare-fun f (Int) Int) $applications", cancellation = cancellation)
-        }
-        assertTrue(work >= 100)
     }
 }

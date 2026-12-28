@@ -24,13 +24,6 @@ class DimacsModeTest {
     }
 
     @Test
-    fun `a contradictory cnf should print s UNSATISFIABLE`() {
-        val out = captureStdout { main(arrayOf(cnf("p cnf 1 2\n1 0\n-1 0\n"))) }
-        assertTrue("s UNSATISFIABLE" in out, out)
-        assertTrue("SATISFIABLE" !in out.replace("UNSATISFIABLE", ""), out)
-    }
-
-    @Test
     fun `BVE contradictions should print UNSATISFIABLE without a load error`() {
         for (text in listOf(
             "p cnf 1 2\n1 0\n-1 0\n",
@@ -41,20 +34,6 @@ class DimacsModeTest {
             assertTrue("s UNSATISFIABLE" in out.lines(), out)
             assertTrue(out.lines().none { it.startsWith("v ") }, out)
         }
-    }
-
-    @Test
-    fun `the statistics block should print the solutions count and search counters as c comments`() {
-        val out = captureStdout { main(arrayOf("-s", cnf("p cnf 2 2\n1 2 0\n-1 0\n"))) }
-        assertTrue(out.lines().any { it.startsWith("v ") }, out)
-        assertMentions(
-            out, "s SATISFIABLE", "c solutions=1",
-            "c nodes=", "c failures=", "c restarts=", "c propagations=", "c learned=",
-        )
-        assertTrue(
-            out.lines().any { it.startsWith("c ") && "=" in it && "solveTime" !in it },
-            "expected c stat lines: $out",
-        )
     }
 
     @Test

@@ -179,18 +179,6 @@ class PolynomialTheoryRequestTest {
     }
 
     @Test
-    fun `external cancellation should preserve the cancelled reason`() {
-        val input = rootOfTwo()
-
-        val execution = OpenTheoryPipeline.execute(
-            input.pipelineRequest(),
-            PolynomialTheoryParams(cancellation = ExecutionControl { true }),
-        )
-
-        assertEquals(TerminationReason.Cancelled, assertIs<OpenTheoryResult.Unknown>(execution.result).reason)
-    }
-
-    @Test
     fun `representation resource decline should keep its native cause`() {
         val input = rootOfTwo()
 

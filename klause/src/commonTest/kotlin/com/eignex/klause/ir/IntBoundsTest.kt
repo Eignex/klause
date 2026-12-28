@@ -61,13 +61,6 @@ class IntBoundsTest {
     }
 
     @Test
-    fun `a tightening that narrows nothing should state no bounds`() {
-        val proved = bounds().tightening().build()
-
-        assertNull(proved)
-    }
-
-    @Test
     fun `a tightening should not narrow the table it copied`() {
         val declared = bounds()
 

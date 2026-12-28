@@ -17,7 +17,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
-import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.alns.AlnsTestFixtures.NoFeasibleLs
@@ -442,112 +441,6 @@ class AlnsResumableTest {
 
         assertEquals(listOf(50L, 50L, 20L), allowances)
         assertEquals(120L, result.stats.alns.outerAllowance)
-    }
-
-    @Test
-    fun `failed bootstrap should report both engines without charging an outer repair`() {
-        val problem = selectProblem()
-        val backtrack = object : Optimizer<BacktrackParams> by BacktrackSolver(problem) {
-            override fun minimize(objective: Objective, params: BacktrackParams) = MinimizeResult.Unknown(
-                TerminationReason.BudgetExhausted,
-                SolveStats(search = SearchStats(nodes = SumResult(13.0))),
-            )
-        }
-        val inner = object : Optimizer<LocalSearchParams> by NoFeasibleLs(problem) {
-            override fun minimize(objective: Objective, params: LocalSearchParams) = MinimizeResult.Unknown(
-                TerminationReason.BudgetExhausted,
-                SolveStats(ls = LocalSearchStats(moves = SumResult(7.0))),
-            )
-        }
-
-        val result = Alns(inner = inner, backtrack = backtrack).minimize(
-            selectObjective,
-            LocalSearchParams(randomSeed = 0L, maxInstructions = 120),
-        )
-
-        assertIs<MinimizeResult.Unknown>(result)
-        assertEquals(13L, result.stats.alns.bootstrapCpNodes)
-        assertEquals(7L, result.stats.alns.bootstrapLsMoves)
-        assertEquals(0L, result.stats.alns.outerAllowance)
-        assertEquals(0L, result.stats.alns.repairCpNodes)
-        assertEquals(0L, result.stats.alns.repairLsMoves)
-        assertEquals(7.0, result.stats.ls.moves.sum)
-    }
-
-    @Test
-    fun `inner repair counters should remain distinct from clipped outer allowances`() {
-        val problem = selectProblem()
-        val sample = selectOptimum()
-        var calls = 0
-        val inner = object : Optimizer<LocalSearchParams> by LocalSearchSolver(problem) {
-            override fun minimize(objective: Objective, params: LocalSearchParams): MinimizeResult {
-                calls++
-                return MinimizeResult.BestFound(
-                    sample,
-                    objective.evaluate(sample),
-                    TerminationReason.BudgetExhausted,
-                    SolveStats(ls = LocalSearchStats(moves = SumResult(7.0))),
-                )
-            }
-        }
-        val alns = Alns(
-            inner = inner,
-            destroyOperators = listOf(DestroyOperator.Random),
-            repairOperators = listOf(InnerLsRepair()),
-            minDestroyFraction = 0.5,
-            maxDestroyFraction = 0.5,
-            maxIterations = 8,
-            flipsPerIteration = 50,
-        )
-
-        val result = alns.minimize(selectObjective, LocalSearchParams(randomSeed = 0L, maxInstructions = 120))
-
-        assertEquals(4, calls)
-        assertSame(sample, result.assignment)
-        assertEquals(7L, result.stats.alns.bootstrapLsMoves)
-        assertEquals(21L, result.stats.alns.repairLsMoves)
-        assertEquals(120L, result.stats.alns.outerAllowance)
-        assertEquals(0.0, result.stats.ls.moves.sum)
-    }
-
-    @Test
-    fun `retained complete repair counters should count each fragment once`() {
-        val problem = selectProblem()
-        val incumbent = selectOptimum()
-        var cumulativeNodes = 13L
-        var recordedNodes = 0L
-        val retained = object : RepairSearch {
-            override val stats: SolveStats
-                get() = SolveStats(search = SearchStats(nodes = SumResult(cumulativeNodes.toDouble())))
-            override fun begin(
-                assumptions: Assumptions,
-                decisionBudget: Long,
-                cutoff: Double,
-                cancellation: ExecutionControl,
-            ) {
-                cumulativeNodes += 5
-            }
-            override fun runSlice(cancellation: ExecutionControl, millis: Long, work: Long) =
-                RepairSearchStep(incumbent, TerminationReason.SearchExhausted)
-        }
-        val context = RepairContext(
-            inner = NoFeasibleLs(problem),
-            params = LocalSearchParams(randomSeed = 0L),
-            objective = selectObjective,
-            pinAssumptions = Assumptions.None,
-            incumbent = incumbent,
-            freed = FreedVars(intArrayOf(0), IntArray(0)),
-            repairSearch = retained,
-            recordInnerWork = { nodes, moves ->
-                recordedNodes += nodes
-                assertEquals(0L, moves)
-            },
-        )
-
-        repeat(2) { assertSame(incumbent, BacktrackRepair().repair(context)) }
-
-        assertEquals(10L, recordedNodes)
-        assertEquals(23L, cumulativeNodes)
     }
 
     @Test

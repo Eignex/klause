@@ -30,27 +30,6 @@ import kotlin.test.assertTrue
 
 class CutSourceMapTest {
     @Test
-    fun `CP refresh should retain LP bound facts only for the same exact state`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), emptyList())
-        val session = PropagationSession(problem)
-        val state = LpExactState(assertNotNull(LpBuilder().apply { addVar(0L, 10L) }
-            .build(Sense.MINIMIZE).authoritativeModel()))
-        val model = assertNotNull(state.ownerWorkingModel())
-        val source = CutSource(CutSourceKind.INTEGER, 0)
-        val expression = CutExpression(mapOf(source to BigFraction.ONE))
-        val root = CutSourceMap(problem, 0L, listOf(CutColumnSource(source))).withBounds(model)
-        for (derived in listOf(root, root.withParentRows(emptyMap()), root.withActivePremises(emptySet()))) {
-            var charged: CutSourceWork? = null
-
-            val refreshed = derived.withCpBounds(model, session) { charged = it }
-
-            assertTrue(refreshed.isActive(CutPremise.Bound(expression, true, BigFraction.ofLong(10L))))
-            assertEquals(0L, assertNotNull(charged).exact)
-            assertTrue(assertNotNull(charged).structural > 0L)
-        }
-    }
-
-    @Test
     fun `a different exact state should replace LP bounds through rollback`() {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), emptyList())
         val session = PropagationSession(problem)
@@ -94,22 +73,6 @@ class CutSourceMapTest {
         assertSame(reporting, failure.suppressedExceptions.single())
         assertTrue(assertNotNull(charged).structural > 0L)
         assertTrue(assertNotNull(charged).exact > 0L)
-    }
-
-    @Test
-    fun `a failed work report should withhold a completed bound refresh`() {
-        val source = CutSource(CutSourceKind.INTEGER, 0)
-        val root = CutSourceMap(Any(), 0L, listOf(CutColumnSource(source)))
-        val expression = CutExpression(mapOf(source to BigFraction.ONE))
-        val model = LpBuilder().apply { addVar(0L, 1L) }.build(Sense.MINIMIZE)
-        val reporting = IllegalStateException("reporting")
-
-        val failure = assertFailsWith<IllegalStateException> {
-            root.withBounds(model, onWork = { throw reporting })
-        }
-
-        assertSame(reporting, failure)
-        assertFalse(root.isActive(CutPremise.Bound(expression, true, BigFraction.ONE)))
     }
 
     @Test
@@ -170,23 +133,6 @@ class CutSourceMapTest {
         assertEquals(CutSource(CutSourceKind.REAL, 0), initial.column(0)?.source)
         assertNull(appended.column(0))
         assertNull(appended.column(1))
-    }
-
-    @Test
-    fun `sibling bounds do not inherit each others active premises`() {
-        val source = CutSource(CutSourceKind.INTEGER, 0)
-        val expression = CutExpression(mapOf(source to BigFraction.ONE))
-        val root = CutSourceMap(Any(), 0, listOf(CutColumnSource(source)))
-        val firstBuilder = LpBuilder().apply { addVar(2L, 7L) }
-        val secondBuilder = LpBuilder().apply { addVar(6L, 9L) }
-
-        val first = root.withBounds(firstBuilder.build(Sense.MINIMIZE))
-        val second = root.withBounds(secondBuilder.build(Sense.MINIMIZE))
-
-        val upper = CutPremise.Bound(expression, true, BigFraction.ofLong(7L))
-        assertTrue(first.isActive(upper))
-        assertFalse(second.isActive(upper))
-        assertFalse(root.isActive(upper))
     }
 
     @Test

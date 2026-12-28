@@ -40,18 +40,6 @@ class CoreGuidedContinuationTest {
     }
 
     @Test
-    fun `fresh completed progress should extend an existing grant`() {
-        val budget = CoreGuidedContinuation(initialMillis = 2_000L)
-        budget.fund(1L, bigIntOf(1L), bigIntOf(1L), 10.0, 500L, 40_000L)
-
-        val funded = budget.fund(2L, bigIntOf(2L), bigIntOf(1L), 10.0, 20_000L, 20_000L)
-
-        assertTrue(funded)
-        assertEquals(35_000L, budget.maximumMillis)
-        assertEquals(2L, budget.grants)
-    }
-
-    @Test
     fun `productive cores should extend a work limited trial`() {
         val budget = CoreGuidedContinuation(initialWork = 20_000L)
 

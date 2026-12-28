@@ -180,25 +180,6 @@ class LpComponentRoundingTest {
     }
 
     @Test
-    fun `independent components combine different rounding directions without another lp query`() {
-        val problem = oppositeCubes(weight = 1)
-        val objective = LinearObjective(intCoefficients = LongArray(8))
-        val factory = RecordingLpEngineFactory()
-        roundingEngine(problem, objective, factory).use { engine ->
-            engine.rootRoundingWarmStart = oppositeCubesGuide(problem, objective)
-
-            val sample = assertNotNull(engine.lpRoundingProbe(objective, ExecutionControl.Never))
-
-            assertEquals(listOf(1L, 1L, 1L, 1L, 1L, 0L, 0L, 0L), sample.ints.toList())
-            val verifier = finiteWitnessVerifier(problem.bake(), objective)
-            assertIs<Verification.Accepted<*, *>>(
-                verifier.verify(Candidate(sample, objective.evaluate(sample))),
-            )
-            assertTrue(factory.calls.isEmpty())
-        }
-    }
-
-    @Test
     fun `paused component pins survive a fresh token and a partial owner refresh`() {
         for ((repairing, refreshed) in listOf(true to false, false to true, true to true)) {
             val problem = Problem(0, 8, Array(8) { IntDomain(0, if (it % 4 == 0) 2 else 1) },

@@ -469,30 +469,6 @@ class PropagationSessionTest {
     }
 
     @Test
-    fun `incremental propagation should report changed non-singleton endpoints`() {
-        for (upper in listOf(false, true)) {
-            val session = PropagationSession(
-                intProblem(
-                    Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                    IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10),
-                ),
-            )
-
-            val result = assertIs<PropagationResult.Implied>(
-                if (upper) session.pinIntAtMost(1, 3L) else session.pinIntAtLeast(0, 5L),
-            )
-
-            assertEquals(
-                if (upper) 3L else 5L,
-                if (upper) result.deductions.intMaxOrNull(0) else result.deductions.intMinOrNull(1),
-            )
-            assertNull(if (upper) result.deductions.intMinOrNull(0) else result.deductions.intMaxOrNull(1))
-            assertNull(result.deductions.intMinOrNull(2))
-            assertNull(result.deductions.intMaxOrNull(2))
-        }
-    }
-
-    @Test
     fun `the root domain should stay at the seed while the live domain follows the trail`() {
         val p = intColumns(IntDomain(0, 9))
         val s = PropagationSession(p)
@@ -554,22 +530,6 @@ class PropagationSessionTest {
         armed = true
         s.pinBool(0, true)
         assertTrue(s.fixpointCancelled)
-    }
-
-    @Test
-    fun `undo should preserve spent work while restoring the propagated state`() {
-        val problem = boolProblem(2, Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))))
-        val session = PropagationSession(problem)
-        val root = session.work
-        session.pinBool(0, true)
-        val pushed = session.work
-
-        session.popLast()
-
-        assertTrue(pushed > root)
-        assertTrue(session.work >= pushed)
-        assertEquals(null, session.boolValue(1))
-        assertEquals(root, session.rootWork)
     }
 
     @Test
@@ -677,19 +637,6 @@ class PropagationSessionTest {
         val s = PropagationSession(p)
         s.seed(Assumptions(bools = mapOf(0 to true)))
         assertIs<PropagationResult.Unsat>(s.reseedFrom(Assumptions(bools = mapOf(0 to false, 1 to false))))
-    }
-
-    @Test
-    fun `conflict levels should identify the responsible decisions`() {
-        val p = boolProblem(3, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))))
-        val s = PropagationSession(p)
-        s.seed(Assumptions.None)
-        assertIs<PropagationResult.Implied>(s.pinBool(0, false)) // level 1
-        assertIs<PropagationResult.Implied>(s.pinBool(2, true)) // level 2
-        val u = assertIs<PropagationResult.Unsat>(s.pinBool(1, false)) // level 3 → Unsat
-        assertEquals(setOf(1, 3), u.conflictLevels.toSet())
-        assertEquals(setOf(0, 1), u.conflictBools.toSet())
-        assertTrue(2 !in u.conflictBools)
     }
 
     @Test

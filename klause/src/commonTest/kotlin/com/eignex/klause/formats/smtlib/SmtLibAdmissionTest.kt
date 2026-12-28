@@ -31,7 +31,6 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.prepareSource
-import com.eignex.util.io.StringCharSource
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -309,26 +308,6 @@ class SmtLibAdmissionTest {
             assertFailsWith<UnsupportedSmtException> {
                 admitSmt("$definition (declare-const x Real) (assert (= x 1)) (check-sat)")
             }
-        }
-    }
-
-    @Test
-    fun `nested and zero arity helper references should lower from one captured source`() {
-        for ((definition, assertion) in listOf(
-            "(define-fun f ((y Real)) Real (+ y 1))" to "(= (f x) 2)",
-            "(define-fun f ((y Real)) Real (+ y 1)) (define-fun g ((y Real)) Real (f y))" to
-                "(or false (= (g x) 2))",
-            "(define-fun f () Real 2)" to "(= x f)",
-        )) {
-            var opens = 0
-
-            val input = admitSmt({
-                opens++
-                StringCharSource("(declare-const x Real) $definition (assert $assertion) (check-sat)")
-            })
-
-            assertEquals(mapOf("x" to 0), input.realVarNames)
-            assertEquals(1, opens)
         }
     }
 

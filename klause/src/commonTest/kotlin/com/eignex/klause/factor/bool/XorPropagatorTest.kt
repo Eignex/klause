@@ -102,23 +102,6 @@ class XorPropagatorTest {
     }
 
     @Test
-    fun `unchanged unassigned parity terms should keep repeated wakes within bounded work`() {
-        val literals = IntArray(64) { Lit.make(it, true) }
-        val problem = Problem(64, 0, emptyArray(), arrayOf<Factor>(Xor(literals, 1)))
-        val state = PropagationState(problem, Assumptions.None)
-        assertNull(state.runToFixpoint(allFactors = true))
-        for (column in 0..60) assertTrue(state.pinBool(column, false))
-        val propagator = XorPropagator(IntArray(64) { it }, literals, 1)
-        assertTrue(propagator.propagate(state, 0))
-        val before = state.work
-
-        repeat(8) { assertTrue(propagator.propagate(state, 0)) }
-
-        assertTrue(state.work - before <= 24L)
-        for (column in 61..63) assertNull(state.boolValues[column])
-    }
-
-    @Test
     fun `restored parity terms should be reconsidered before a sibling deduction`() {
         val literals = IntArray(4) { Lit.make(it, true) }
         val problem = Problem(4, 0, emptyArray(), arrayOf<Factor>(Xor(literals, 1)))

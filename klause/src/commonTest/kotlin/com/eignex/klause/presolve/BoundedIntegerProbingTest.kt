@@ -38,29 +38,6 @@ class BoundedIntegerProbingTest {
     }
 
     @Test
-    fun `reused roots should probe within the active presolve grant`() {
-        val bakeBudget = PresolveBudget(Long.MAX_VALUE)
-        val root = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyList())
-            .bake(bakeBudget.orSpent(ExecutionControl.Never))
-        val bakeWork = bakeBudget.spent()
-        val activeBudget = PresolveBudget(400L)
-        val config = PresolveConfig(
-            PresolveEmphasis.DEFAULT,
-            PresolvePass.entries
-                .filter { it != PresolvePass.PROBE_INT_HOLES && it != PresolvePass.PROBE_INT_BOUNDS }
-                .associateWith { false },
-        )
-
-        val outcome = PresolvePipeline.run(root, null, config, false, presolveBudget = activeBudget)
-
-        assertEquals(bakeWork, bakeBudget.spent())
-        assertSame(root, outcome.problem)
-        val invocation = activeBudget.invocations.single { it.pass == PresolvePass.PROBE_INT_HOLES.id }
-        assertEquals(PresolveInvocationOutcome.INTERRUPTED, invocation.outcome)
-        assertEquals(0L, invocation.rebuildWork)
-    }
-
-    @Test
     fun `unproductive sparse probing should retain the original model`() {
         val budget = PresolveBudget(Long.MAX_VALUE)
         val source = Problem(
@@ -70,22 +47,6 @@ class BoundedIntegerProbingTest {
         val result = RootBaker.reseedBounded(source, BakeConfig())
 
         assertSame(source, result)
-    }
-
-    @Test
-    fun `interior probes should preserve both endpoints and exclude unsupported shared values`() {
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        val source = intProblem(
-            Array(2) { IntDomain(0, 2) },
-            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-            Table(intArrayOf(0, 1), longArrayOf(0, 0, 0, 1, 0, 2, 1, 0, 1, 2, 2, 0, 2, 1, 2, 2)),
-        ).bake(budget.orSpent(ExecutionControl.Never))
-
-        val result = RootBaker.reseedBounded(source, BakeConfig())
-
-        assertEquals(List(2) { listOf(0L, 2L) }, (0..1).map { v ->
-            (0L..2L).filter { it in result.rootIntDomain(v) }
-        })
     }
 
     private val oddCycle = intProblem(

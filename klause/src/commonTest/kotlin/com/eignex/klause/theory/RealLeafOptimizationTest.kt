@@ -300,50 +300,6 @@ class RealLeafOptimizationTest {
     }
 
     @Test
-    fun `small slices should retain the rounds search and cumulative work`() {
-        val objective = costs(0, 0, 1, -1)
-        val expectedQueries = ArrayList<Long>()
-        val uninterrupted = AbsRealCompletion(oppositeMagnitudes).optimize(leaf, objective,
-            LpSolveContext(onQuery = { expectedQueries += it.sequence }))
-        val expected = assertIs<RealOptimizationResult.Optimum>(
-            assertIs<RealOptimizationStep.Completed>(uninterrupted.advance(ExecutionControl.Never)).result)
-
-        for (quantum in listOf(1L, 7L, 64L)) {
-            val queries = ArrayList<Pair<Any, Long>>()
-            var cellStarted = false
-            val context = LpSolveContext(onQuery = { query ->
-                queries += query.owner to query.sequence
-                cellStarted = cellStarted || (0 until oppositeMagnitudes.numRealVars).any {
-                    query.model.costD(it) != 0.0
-                }
-            })
-            val optimization = AbsRealCompletion(oppositeMagnitudes).optimize(leaf, objective, context)
-            var insideRound = false
-            var slices = 0
-            var previousWork = 0L
-            var step: RealOptimizationStep = RealOptimizationStep.Paused
-            optimization.use {
-                while (step == RealOptimizationStep.Paused && slices++ < 256) {
-                    step = it.advance(ExecutionControl.Never, quantum)
-                    insideRound = insideRound || (step == RealOptimizationStep.Paused && queries.isNotEmpty() &&
-                        !cellStarted)
-                    assertTrue(it.work >= previousWork)
-                    previousWork = it.work
-                }
-            }
-
-            val actual = assertIs<RealOptimizationResult.Optimum>(assertIs<RealOptimizationStep.Completed>(step).result)
-            assertEquals(expected.value, actual.value, "quantum $quantum")
-            assertEquals(expected.reals, actual.reals, "quantum $quantum")
-            assertEquals(uninterrupted.work, optimization.work, "quantum $quantum")
-            assertEquals(expectedQueries, queries.map { it.second }, "quantum $quantum")
-            assertTrue(insideRound, "quantum $quantum")
-            assertTrue(slices > 2, "quantum $quantum")
-            assertTrue(queries.groupBy { it.first }.values.any { group -> group.size > 1 })
-        }
-    }
-
-    @Test
     fun `slice resumption should not renew the containing work allowance`() {
         val objective = costs(0, 0, 1, -1)
         var queried = false

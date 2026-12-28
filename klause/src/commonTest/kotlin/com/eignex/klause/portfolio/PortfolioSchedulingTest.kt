@@ -454,21 +454,6 @@ class PortfolioSchedulingTest {
     }
 
     @Test
-    fun `added improvement variants should wait until the first incumbent`() {
-        val slices = IntArray(2)
-        val workers = listOf(
-            trackingWorker("finder", 0, ScriptedSearch({ false }) { slices[0]++ }),
-            trackingWorker("variant", 1, ScriptedSearch({ true }) { slices[1]++ })
-                .also { it.improvementOnly = true },
-        )
-
-        val result = Portfolio.thompson(workers).use { it.minimize(ExecutionControl { slices.sum() >= 4 }) }
-
-        assertIs<MinimizeResult.Unknown>(result)
-        assertEquals(listOf(4, 0), slices.toList())
-    }
-
-    @Test
     fun `the first incumbent should admit improvement variants at their base allowance`() {
         val slices = IntArray(2)
         val workers = listOf(

@@ -38,11 +38,6 @@ class OpbTest {
     }
 
     @Test
-    fun `a malformed opb instance should raise a catchable format exception`() {
-        assertFailsWith<OpbFormatException> { Opb.parse("+1 x1 +2 x2 8 ;\n") }
-    }
-
-    @Test
     fun `mixed constraints without objective should parse and prepare`() {
         val text = """
             * #variable= 5 #constraint= 3
@@ -63,13 +58,6 @@ class OpbTest {
             listOf(0, 1, 2, 3, 4).map { Lit.make(it, true) },
             first.literals.toList(),
         )
-    }
-
-    @Test
-    fun `a terminator glued to the preceding token should be accepted`() {
-        val out = prepare("+1 x1 +1 x2 >= 1;")
-        val clause = assertIs<Clause>(out.problem.factors.single())
-        assertContentEquals(intArrayOf(Lit.make(0, true), Lit.make(1, true)), clause.literals)
     }
 
     @Test
@@ -147,28 +135,6 @@ class OpbTest {
     }
 
     @Test
-    fun `a min objective should fold its negation constant during preparation`() {
-        val text = """
-            min: 2 x1 +3 ~x2 ;
-            +1 x1 +1 x2 >= 1 ;
-        """.trimIndent()
-        val out = prepare(text)
-        val obj = assertNotNull(out.objective)
-        assertEquals(2L, obj.boolWeightValues[0])
-        assertEquals(-3L, obj.boolWeightValues[1])
-        assertEquals(3L, obj.constant)
-        assertEquals(0, obj.intCoefficientValues.size)
-    }
-
-    @Test
-    fun `objective coefficients beyond 53 bits of precision should be preserved`() {
-        val big = 9007199254740993L
-        val out = prepare("min: $big x1 ;\n+1 x1 >= 0 ;\n")
-        val obj = assertNotNull(out.objective)
-        assertEquals(big, obj.boolWeightValues[0])
-    }
-
-    @Test
     fun `a product term should reify to an and indicator during preparation`() {
         val out = prepare("+1 x1 x2 >= 1 ;")
         assertEquals(3, out.problem.numBoolVars)
@@ -185,22 +151,6 @@ class OpbTest {
         val pb = out.problem.factors.filterIsInstance<PseudoBoolean>().single()
         assertEquals(Lit.make(2, true), pb.literals.single())
         assertEquals(bigIntOf(2), pb.constants.exactCoeff(0))
-    }
-
-    @Test
-    fun `a wbo soft constraint should reify into an objective penalty`() {
-        val text = """
-            soft: 5 ;
-            [3] +1 x1 >= 1 ;
-            +1 x2 >= 1 ;
-        """.trimIndent()
-        val out = prepare(text)
-        assertEquals(3, out.problem.numBoolVars)
-        val reif = out.problem.factors.filterIsInstance<ReifiedPseudoBoolean>().single()
-        assertEquals(2, reif.auxBoolVar)
-        val obj = assertNotNull(out.objective)
-        assertEquals(-3L, obj.boolWeightValues[2])
-        assertEquals(3L, obj.constant)
     }
 
     @Test

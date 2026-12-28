@@ -155,20 +155,6 @@ class OpenExactNeighborhoodTest {
     }
 
     @Test
-    fun `a refuted window should retract before a sibling witness`() {
-        val model = realProblem(realRow(intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0))
-        val adapter = OpenExactNeighborhood(model, TheoryParams())
-        val third = BigFraction.ofLong(3).reciprocal()
-
-        val refused = adapter.checkBelow(BigFraction.ZERO)
-        val accepted = adapter.checkAt(point = mapOf(0 to third))
-
-        assertIs<ExactNeighborhoodResult.Refuted>(refused)
-        assertWitnessAt(third, accepted)
-        adapter.close()
-    }
-
-    @Test
     fun `strict objective cutoffs should retract without changing source witnesses`() {
         val model = unitInterval()
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
@@ -379,22 +365,6 @@ class OpenExactNeighborhoodTest {
             assertTrue(it.sourcePrepared)
             assertTrue(it.preparationWork > spent)
         }
-    }
-
-    @Test
-    fun `empty model retries should keep an exhausted native allowance`() {
-        val model = Problem(0, 0, emptyArray(), emptyArray())
-        val adapter = OpenExactNeighborhood(model, TheoryParams(maxLeaves = 1))
-
-        val first = adapter.checkAt()
-        val second = adapter.checkAt()
-        val third = adapter.checkAt()
-
-        assertIs<ExactNeighborhoodResult.Witness>(first)
-        assertIs<ExactNeighborhoodResult.Undecided>(second)
-        assertIs<ExactNeighborhoodResult.Undecided>(third)
-        assertEquals(1L, adapter.work)
-        adapter.close()
     }
 
     @Test

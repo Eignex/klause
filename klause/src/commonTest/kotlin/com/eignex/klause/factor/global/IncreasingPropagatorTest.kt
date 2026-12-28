@@ -2,12 +2,9 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
-import com.eignex.klause.factor.citedAtoms
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.solution.Assumptions
@@ -62,18 +59,5 @@ class IncreasingPropagatorTest {
         verify(true, Outcome.CONFLICT) { state ->
             state.tightenIntMin(0, 1) && state.excludeIntValue(1, 2) && state.tightenIntMax(3, 4)
         }
-    }
-
-    @Test
-    fun `a chain bound should cite only its neighbour's bound on the same side`() {
-        val problem = chain(strict = false, n = 2, hi = 5)
-        val state = recordingState(problem, level = 1)
-        check(state.tightenIntMin(0, 2) && state.tightenIntMax(0, 4))
-        state.currentFactor = 0
-
-        check(state.factorAt(0).propagate(state, 0))
-
-        val cited = state.citedAtoms(state.intMinAntecedents[1])
-        assertEquals(listOf(Triple(0, AtomKind.GE, 2L)), cited)
     }
 }

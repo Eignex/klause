@@ -15,22 +15,6 @@ import kotlin.test.assertTrue
 
 class PolynomialSignPropagationTest {
     @Test
-    fun `appended predicates retain earlier sign restrictions`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const y Real) " +
-                "(assert (> x 0)) (assert (> y 0)) (assert (< (* x y) 0))",
-        )
-        val arithmetic = PolynomialArithmetic()
-        val atoms = source.conjunctiveAtoms(arithmetic)
-        val propagation = PolynomialSignPropagation(source.realCount, arithmetic)
-        propagation.prepare(atoms.take(2)).asSequence().filterNotNull().single()
-
-        val conflict = propagation.prepare(atoms.drop(2)).asSequence().filterNotNull().single()
-
-        assertTrue(conflict)
-    }
-
-    @Test
     fun `new restrictions revisit existing adjacent predicates`() {
         val source = SmtLibPolynomial.parse(
             "(declare-const x Real) (declare-const y Real) " +

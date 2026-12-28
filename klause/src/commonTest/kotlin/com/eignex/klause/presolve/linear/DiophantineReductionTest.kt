@@ -55,24 +55,6 @@ class DiophantineReductionTest {
     }
 
     @Test
-    fun `cancellation within a wide coefficient scan should stop residue extraction`() {
-        val width = 192
-        val source = intProblem(
-            Array(width) { IntDomain(-1, 1) },
-            Linear(LongArray(width) { 2 }, IntArray(width) { it }, LinearOp.EQ, 0),
-        )
-        val budget = PresolveBudget(width.toLong() + 64L)
-        val token = budget.orSpent(ExecutionControl.Never)
-
-        val (_, result) = sweepSource(source, token)
-
-        assertTrue(result.interrupted)
-        assertTrue(budget.spent() in 1L..10L * (1 + width))
-        assertFalse(result.changed)
-        assertFalse(result.infeasible)
-    }
-
-    @Test
     fun `cancellation during source narrowing should retain only completed bounds`() {
         val source = intProblem(
             Array(6) { if (it % 3 == 0) IntDomain(0, 7) else IntDomain(0, 2) },

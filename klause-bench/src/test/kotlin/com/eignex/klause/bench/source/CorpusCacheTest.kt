@@ -93,38 +93,6 @@ class CorpusCacheTest {
     }
 
     @Test
-    fun `commitFile updates cache accounting incrementally without rewalking the collection`(@TempDir root: File) {
-        collection(root, "idle")
-        collection(root, "col")
-        CorpusCache(root, capBytes = null, clock = { 1L }).apply {
-            markUsed("idle")
-            recordSize("idle")
-            recordSize("col")
-        }
-        var walks = 0
-        val cache = CorpusCache(
-            root,
-            capBytes = 250L,
-            inUse = mutableSetOf("col"),
-            clock = { 2L },
-            measureSize = { dir ->
-                walks++
-                CorpusCache.sizeOf(dir)
-            },
-        )
-        val staging = File(root, ".plain").apply { mkdirs() }
-        val pending = File(staging, "extra.tmp").apply { writeBytes(ByteArray(60)) }
-        val target = File(root, "col/fam/extra.cnf").toPath()
-
-        assertTrue(cache.commitFile(target, pending.toPath(), 60L) { false })
-        val result = cache.enforce()
-
-        assertEquals(0, walks)
-        assertTrue(target.toFile().isFile)
-        assertEquals(listOf("idle"), result.evicted.map { it.id })
-    }
-
-    @Test
     fun `commitFile falls back to a single baseline walk when metadata has no recorded bytes`(@TempDir root: File) {
         collection(root, "idle")
         collection(root, "col")

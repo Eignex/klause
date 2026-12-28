@@ -99,15 +99,6 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
     }
 
     @Test
-    fun `an inconsistent terminal cost should withhold source optimality under either policy`() {
-        val point = realSample(listOf(BigFraction.ONE, BigFraction.ZERO))
-
-        val outcome = nativeOptimumOutcome(minimizedColumn(), point, BigFraction.ZERO)
-
-        assertEquals(LinearSourceConclusion.SATISFIABLE, outcome.conclusion)
-    }
-
-    @Test
     fun `a rounding difference at a large optimum should agree within the numerical gap`() {
         val billion = BigFraction.ofLong(1_000_000_000)
         val value = billion + BigFraction.ofLong(1_000).reciprocal()

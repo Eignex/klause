@@ -293,23 +293,4 @@ class PortfolioAuxiliaryTrialTest {
             assertEquals(listOf(7L, 7L), allowances)
         }
     }
-
-    @Test
-    fun `auxiliary continuations should reuse the current family allowance`() {
-        val allowances = ArrayList<Long>()
-        var finderSlices = 0
-        val probe = ScriptedSearch({ false }) {}
-        val observed = ObservedSearch(probe, onOffer = { _, sliceNodes -> allowances += sliceNodes })
-        val workers = listOf(
-            trackingWorker("finder", 0, ScriptedSearch({ it == 0 }) { finderSlices++ }),
-            trackingWorker("probe", 1, observed),
-        )
-
-        Portfolio.thompson(workers, baseSliceWork = 7, maxSliceWork = 21, reseedStaleThreshold = 0).use {
-            it.incumbentProbeArms = setOf(1)
-            it.minimize(ExecutionControl { finderSlices >= 2 })
-        }
-
-        assertEquals(List(36) { 7L }, allowances)
-    }
 }

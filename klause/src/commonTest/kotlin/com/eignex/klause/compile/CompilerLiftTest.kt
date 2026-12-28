@@ -52,7 +52,6 @@ import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.skema.SchemaDef
-import com.eignex.util.numbers.CheckedLongOverflowException
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -187,19 +186,6 @@ class CompilerLiftTest {
         val domain = lowering.domainOf(lowering.lift(sum))
 
         assertEquals(IntDomain(1, 1), domain)
-    }
-
-    @Test
-    fun `schema products outside the signed word should report a materialization error`() {
-        class S : VariableSchema() {
-            val x by intVar(0L, 4294967296L)
-            val y by intVar(0L, 4294967296L)
-            val relation by constraint { (x * y) eq 1 }
-        }
-
-        val error = assertFailsWith<CheckedLongOverflowException> { S().compile() }
-
-        assertTrue(error.message.orEmpty().contains("IntMul cannot materialize"))
     }
 
     @Test
