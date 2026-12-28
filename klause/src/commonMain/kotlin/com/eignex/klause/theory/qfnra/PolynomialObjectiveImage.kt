@@ -15,6 +15,8 @@ import com.eignex.klause.ir.requireVariableCounts
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.RetainedArithmeticCursor
+import com.eignex.klause.util.awaitNext
+import com.eignex.klause.util.awaitResult
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
@@ -110,14 +112,9 @@ internal fun preparePolynomialObjectiveImage(
             ))
             arithmetic.step()
             val normalized = PolynomialFormula.normalize(image, arithmetic, fixed)
-            val projecting = PolynomialProjection.prepare(
+            val projection = awaitResult(PolynomialProjection.prepare(
                 normalized.atoms.map { it.polynomial }, realCount + 1, arithmetic,
-            )
-            var projection = projecting.next()
-            while (projection == null) {
-                yield(null)
-                projection = projecting.next()
-            }
+            ))
             work.projected = projection.polynomialCount
             val roots = distinctRoots(projection, 0, 0, emptyMap(), algebraic, arithmetic)
             var result: PolynomialObjectiveResult? = null
@@ -139,11 +136,7 @@ internal fun preparePolynomialObjectiveImage(
                     cancellation = work, maximumWork = null,
                 ), fixing)
                 own(fibre)
-                var checked = fibre.next()
-                while (checked == null) {
-                    yield(null)
-                    checked = fibre.next()
-                }
+                val checked = awaitNext { fibre.next() }
                 own(null)
                 work.projected = saturatedAdd(work.projected, checked.stats.projectedPolynomials)
                 when (checked) {
