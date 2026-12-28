@@ -35,3 +35,19 @@ internal fun mergeReasons(first: IntArray?, second: IntArray?): IntArray? = when
         out.toIntArray()
     }
 }
+
+// The falsified literal of one current bound of `v`, or [Lit.NONE] for a root bound.
+internal fun PropagationState.boundLiteral(v: Int, upper: Boolean): Int {
+    val d = intDomains[v]
+    val root = rootDomains[v]
+    return when {
+        upper && d.max < root.max -> Lit.make(atomVarLe(v, d.max), false)
+        !upper && d.min > root.min -> Lit.make(atomVarGe(v, d.min), false)
+        else -> Lit.NONE
+    }
+}
+
+internal fun PropagationState.boundReason(v: Int, upper: Boolean): IntArray? {
+    val literal = boundLiteral(v, upper)
+    return if (literal == Lit.NONE) null else intArrayOf(literal)
+}
