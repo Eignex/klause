@@ -30,9 +30,11 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.pipeline.polynomial.DeepeningSolve
+import com.eignex.klause.solver.pipeline.polynomial.NonlinearRealWorkerAdapter.Companion.downgradeHeuristic
 import com.eignex.klause.solver.pipeline.polynomial.PolynomialAlnsSolve
 import com.eignex.klause.solver.pipeline.polynomial.WITNESS_ITERATIONS
 import com.eignex.klause.solver.pipeline.polynomial.solveDeepening
+import com.eignex.klause.solver.pipeline.polynomial.withinInstructions
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.SharedTranscendentalModel
@@ -260,7 +262,7 @@ internal class FiniteTranscendentalWorker(
 
     fun solve(engine: FiniteEngine): SolveResult = when (engine) {
         FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> solvePasses(backtrack, exactBacktrack()::solve)
-        FiniteEngine.LOCAL_SEARCH -> heuristic(localSearch().solve(local)).publishSource()
+        FiniteEngine.LOCAL_SEARCH -> downgradeHeuristic(localSearch().solve(local)).publishSource()
         FiniteEngine.ALNS -> alns(cancellation)
         FiniteEngine.MIXED -> error("mixed execution requires the shared invocation")
     }
@@ -274,7 +276,7 @@ internal class FiniteTranscendentalWorker(
         ).bindEvidence(identity)
         ExecutionStrategy.LOCAL_SEARCH -> PortfolioWorker.of(
             "${strategy.labelPrefix}+finite-functions", strategy.arm, localSearch().session().publishingSource(), local,
-            withInstructionBudget = { p, units -> p.copy(maxInstructions = minOf(units, p.maxInstructions ?: units)) })
+            withInstructionBudget = { p, units -> p.withinInstructions(units) })
             .bindEvidence(identity, provesResults = false)
         ExecutionStrategy.ALNS -> {
             val inner = localSearch()
@@ -295,17 +297,10 @@ internal class FiniteTranscendentalWorker(
         val result = inner.session().use { session ->
             Alns(inner, session = session, backtrack = exactBacktrack(), backtrackParams = repair,
                 repairOperators = BacktrackRepair.Defaults, maxIterations = WITNESS_ITERATIONS)
-                .minimize(objective, local.copy(cancellation = cancellation or stop,
-                    maxInstructions = instructions?.let { minOf(it, local.maxInstructions ?: it) }
-                        ?: local.maxInstructions))
+                .minimize(objective, local.copy(cancellation = cancellation or stop).withinInstructions(instructions))
         }
         return result.assignment?.let { SolveResult.Sat(it, result.stats).publishSource() }
             ?: SolveResult.Unknown((result as? MinimizeResult.Unknown)?.reason
                 ?: TerminationReason.BudgetExhausted, result.stats)
-    }
-
-    private fun heuristic(result: SolveResult): SolveResult = when (result) {
-        is SolveResult.Unsat -> SolveResult.Unknown(TerminationReason.BudgetExhausted, result.stats)
-        else -> result
     }
 }
