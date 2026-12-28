@@ -90,6 +90,12 @@ internal class TablePropagator(
     private fun cellLo(row: Int, col: Int): Long = tuples[row * arity + col]
     private fun cellHi(row: Int, col: Int): Long = hi?.get(row * arity + col) ?: tuples[row * arity + col]
 
+    // Keep short-circuit scans on primitive indices even when explaining every discarded tuple.
+    private inline fun allIndices(size: Int, matches: (Int) -> Boolean): Boolean {
+        for (i in 0 until size) if (!matches(i)) return false
+        return true
+    }
+
     private fun boundedUnarySupports(): LongArray? {
         if (arity != 1 || numTuples > DEFAULT_DOMAIN_WALK_CAP) return null
         val supports = LongArrayList()
@@ -193,7 +199,7 @@ internal class TablePropagator(
         for (row in 0 until numTuples) {
             state.checkFiniteWork()
             if (col >= 0 && cellAt(state, row, col, snapshot, null) == Cell.KILLED) continue
-            val stood = (0 until arity).all { c -> c == col || cellAt(state, row, c, snapshot, null) == Cell.LIVE }
+            val stood = allIndices(arity) { c -> c == col || cellAt(state, row, c, snapshot, null) == Cell.LIVE }
             when {
                 !stood -> ruledOut.add(row)
 
@@ -235,7 +241,7 @@ internal class TablePropagator(
                 if (c == col) continue
                 pick.clear()
                 if (cellAt(state, row, c, snapshot, pick) == Cell.LIVE) continue
-                if ((0 until pick.size).all { out.has(pick[it]) }) {
+                if (allIndices(pick.size) { out.has(pick[it]) }) {
                     covered = true
                     break
                 }
@@ -440,7 +446,7 @@ internal class TablePropagator(
             return ok
         }
         // The bitset support map is sized to the column span; wider columns take the value-keyed path.
-        val bitsetEligible = (0 until arity).all { col ->
+        val bitsetEligible = allIndices(arity) { col ->
             val d = state.intDomains[xs[col]]
             d.min >= Int.MIN_VALUE.toLong() && d.max <= Int.MAX_VALUE.toLong() && d.max - d.min < TABLE_MAX_BITSET_SPAN
         }
@@ -602,7 +608,7 @@ internal class TablePropagator(
             }
         }
         if (!anyValid) return false
-        if ((0 until arity).all { fullySupported[it] }) return true
+        if (allIndices(arity) { fullySupported[it] }) return true
         val coarse by lazy(LazyThreadSafetyMode.NONE) { collectHoleAndBoundAntecedents(state, xs) }
         val wordCounts = scratch.wordCounts
         val removeBuf = scratch.removeBuf
