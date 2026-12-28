@@ -192,7 +192,7 @@ class PortfolioSchedulerTest {
         scheduler.finish(banditFirst, 0)
         val wholeRunAfter = checkNotNull(scheduler.claim(0))
         assertEquals(0, wholeRunAfter.arm)
-        scheduler.settle(wholeRunAfter, null, newSearch = false, work = 30L, failed = false,
+        scheduler.settle(wholeRunAfter, null, newSearch = false, work = 40L, failed = false,
             initializationCancelled = false)
         scheduler.finish(wholeRunAfter, 0)
         val preDropped = checkNotNull(scheduler.claim(0))

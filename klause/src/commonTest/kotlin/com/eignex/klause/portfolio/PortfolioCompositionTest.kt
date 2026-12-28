@@ -316,7 +316,7 @@ class PortfolioCompositionTest {
 
         val labels = PortfolioComposition.compose(scenario, facts).map { it.label }
 
-        assertEquals(listOf("core-guided", "satOptimized", "probsat/plain", "alns/balanced"), labels)
+        assertEquals(listOf("core-guided", "satOptimized", "probsat/plain", "alns-balanced"), labels)
     }
 
     @Test
