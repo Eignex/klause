@@ -3150,12 +3150,6 @@ public final class com/eignex/klause/factor/scheduling/internals/CumulativeTheta
 public final class com/eignex/klause/factor/scheduling/internals/CumulativeThetaTree$Companion {
 }
 
-public final class com/eignex/klause/factor/scheduling/internals/DiffnLsState {
-	public fun <init> (I)V
-	public final fun getOverlappingPairs ()I
-	public final fun setOverlappingPairs (I)V
-}
-
 public final class com/eignex/klause/factor/symmetry/SymmetryHandling : com/eignex/klause/ir/Factor {
 	public fun <init> (Ljava/util/List;)V
 	public fun canSubstituteAffine (IIII)Z
