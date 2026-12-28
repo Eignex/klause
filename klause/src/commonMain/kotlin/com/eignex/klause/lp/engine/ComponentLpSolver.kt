@@ -820,11 +820,7 @@ internal class ComponentLpSolver(
                 val support = bound.support ?: return null
                 for ((row, _) in support.rows) citedRows.add(part.rows[row])
                 for (side in support.sides) {
-                    val column = part.parentColumn(side.column, model.n)
-                    citedSides += side.copy(
-                        column = column,
-                        witness = state.activeSide(column, side.upper)?.takeIf { it.side == side.side }?.witness,
-                    )
+                    citedSides += state.cite(part.parentColumn(side.column, model.n), side.upper, side.side)
                 }
             }
         }
