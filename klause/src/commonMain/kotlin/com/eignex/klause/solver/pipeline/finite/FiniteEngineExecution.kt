@@ -44,7 +44,6 @@ import com.eignex.klause.portfolio.ResumableBlockSearch
 import com.eignex.klause.portfolio.capLp
 import com.eignex.klause.portfolio.editing
 import com.eignex.klause.portfolio.finiteObjectiveBound
-import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
@@ -615,10 +614,7 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
         return PreparedPortfolioExecution.Enumerate(plan.scenario)
     }
     val weighted = request.preparedPlan.weightedClauses
-    val hardProfile = problemProfileOf(request.problem, request.optimize)
-    val profile = if (request.problem.numFactors == 0 && (weighted?.numSoftClauses ?: 0) > 0) {
-        hardProfile.copy(problemClass = ProblemClass.Sat)
-    } else hardProfile
+    val profile = finiteProblemProfile(request.problem, request.optimize, weighted)
     val initialScenario = plan.scenario.copy(
         numericalLp = request.lpSolveContext.numericalDeductions,
         optimalityGap = request.optimalityGap,
@@ -637,24 +633,13 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
         request.defaultArms,
         explicitArms = request.executionOptions.explicitArms,
     )
-    val scenario = if (request.optimize && baseScenario.cores == 1 && baseScenario.engine == EngineMix.MIXED &&
-        !request.executionOptions.explicitArms && request.defaultArms == autoArms(1) &&
-        baseScenario.arms == request.defaultArms && baseScenario.btPool == null && baseScenario.lsPool == null &&
-        baseScenario.btEdit == null && baseScenario.annotationArm == null
+    val scenario = if (request.optimize &&
+        baseScenario.isDefaultMix(Kind.COP, request.defaultArms, request.executionOptions.explicitArms)
     ) {
-        val facts = when {
-            request.scorer != null -> ProblemFacts.ofScored(
-                request.problem, profile, baseScenario.lpCeiling, lpTuning = request.executionOptions.tuning.lp,
-            )
-            weighted == null -> ProblemFacts.of(
-                request.problem, profile, baseScenario.lpCeiling, request.objective,
-                lpTuning = request.executionOptions.tuning.lp,
-            )
-            else -> ProblemFacts.ofWeightedClauses(
-                request.problem, profile, baseScenario.lpCeiling, weighted.numSoftClauses > 0, null,
-                lpTuning = request.executionOptions.tuning.lp,
-            )
-        }
+        val facts = finiteProblemFacts(
+            request.problem, profile, baseScenario.lpCeiling, request.objective, weighted, request.scorer,
+            request.executionOptions.tuning.lp,
+        )
         defaultOptimizationScenario(
             baseScenario, profile, facts, request.defaultArms, explicitArms = request.executionOptions.explicitArms,
         )
@@ -753,13 +738,7 @@ internal fun clausalDefaultScenario(
     defaultArms: Int,
     explicitArms: Boolean,
 ): PortfolioScenario {
-    if (explicitArms || defaultArms != autoArms(1) || scenario.arms != defaultArms) return scenario
-    if (scenario.cores != 1 || scenario.kind != Kind.CSP || scenario.engine != EngineMix.MIXED) return scenario
-    if (scenario.btPool != null || scenario.lsPool != null ||
-        scenario.btEdit != null || scenario.annotationArm != null
-    ) {
-        return scenario
-    }
+    if (!scenario.isDefaultMix(Kind.CSP, defaultArms, explicitArms)) return scenario
     val arms = when (profile.problemClass) {
         ProblemClass.Sat -> CLAUSAL_CSP_DEFAULT_ARMS
         ProblemClass.PseudoBoolean -> PB_CSP_DEFAULT_ARMS
@@ -775,13 +754,7 @@ internal fun defaultOptimizationScenario(
     defaultArms: Int,
     explicitArms: Boolean,
 ): PortfolioScenario {
-    if (explicitArms || defaultArms != autoArms(1) || scenario.arms != defaultArms) return scenario
-    if (scenario.cores != 1 || scenario.kind != Kind.COP || scenario.engine != EngineMix.MIXED) return scenario
-    if (scenario.btPool != null || scenario.lsPool != null ||
-        scenario.btEdit != null || scenario.annotationArm != null
-    ) {
-        return scenario
-    }
+    if (!scenario.isDefaultMix(Kind.COP, defaultArms, explicitArms)) return scenario
     val arms = when {
         profile.problemClass == ProblemClass.Sat && facts.offers(ArmNeed.BooleanObjective) -> CLAUSAL_COP_DEFAULT_ARMS
         facts.isLinearMip -> LINEAR_MIP_COP_DEFAULT_ARMS
@@ -789,6 +762,11 @@ internal fun defaultOptimizationScenario(
     }
     return scenario.copy(arms = arms)
 }
+
+// The automatic single-core mix, with nothing about its arms chosen by the caller.
+private fun PortfolioScenario.isDefaultMix(kind: Kind, defaultArms: Int, explicitArms: Boolean): Boolean =
+    !explicitArms && defaultArms == autoArms(1) && arms == defaultArms && cores == 1 && this.kind == kind &&
+        engine == EngineMix.MIXED && !customArms
 
 private fun completeSatisfy(
     result: SolveResult,

@@ -86,9 +86,9 @@ internal fun finiteNumericalCompanionEligibility(
     val declines = buildList {
         if (scenario.kind != Kind.COP || objective == null) add("canonical-objective-required")
         if (scenario.engine != EngineMix.MIXED) add("mixed-pool-required")
-        if (scenario.explicitArms || !isAutomaticCompanionArmCount(scenario) || scenario.btPool != null ||
-            scenario.lsPool != null || scenario.btEdit != null || scenario.annotationArm != null
-        ) add("explicit-finite-recipe")
+        if (scenario.explicitArms || !isAutomaticCompanionArmCount(scenario) || scenario.customArms) {
+            add("explicit-finite-recipe")
+        }
         if (problem.numIntVars == 0 || problem.numRealVars == 0 || problem.numBoolVars != 0) {
             add("integer-continuous-fragment-required")
         }
@@ -128,9 +128,9 @@ internal fun numericalJointRepairEligibility(
         if (scenario.kind != Kind.COP || objective == null) add("canonical-objective-required")
         if (scenario.engine != EngineMix.MIXED) add("mixed-pool-required")
         // An explicit recipe names its whole worker set.
-        if (scenario.explicitArms || !isAutomaticCompanionArmCount(scenario) || scenario.btPool != null ||
-            scenario.lsPool != null || scenario.btEdit != null || scenario.annotationArm != null
-        ) add("explicit-finite-recipe")
+        if (scenario.explicitArms || !isAutomaticCompanionArmCount(scenario) || scenario.customArms) {
+            add("explicit-finite-recipe")
+        }
         // Without both parts there is no residual for the LP to complete.
         if (problem.numIntVars + problem.numBoolVars == 0 || problem.numRealVars == 0) {
             add("integer-continuous-fragment-required")
