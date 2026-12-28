@@ -31,6 +31,7 @@ internal fun VarStatus.allowsReducedCost(value: Double, tolerance: Double): Bool
 
 // Branch-and-bound only tightens bounds, so a parent basis stays dual-feasible and a child re-optimizes with a few
 // pivots instead of a cold solve.
+@Suppress("LongParameterList")
 internal class Basis(
     // Position identifies the basis coordinate.
     val basicVars: IntArray,
@@ -42,6 +43,7 @@ internal class Basis(
     val weightScaleVersion: Long = 0L,
     val weightPrefixRows: Int = basicVars.size,
     val weightPrefixCols: Int = status.size - basicVars.size,
+    val residualBackoff: ResidualBackoffState? = null,
 )
 
 internal fun Basis.validFor(model: ExactLpModel): Boolean {
@@ -77,7 +79,7 @@ internal fun Basis.adaptedTo(model: ExactLpModel): Basis? {
         val statuses = Array(model.numVars) { j ->
             if (j < prevVars) status[j] else VarStatus.BASIC
         }
-        val extended = Basis(headings, statuses, captureEligible = false)
+        val extended = Basis(headings, statuses, captureEligible = false, residualBackoff = residualBackoff)
         if (extended.validFor(model)) return extended
     }
     return null
@@ -129,6 +131,7 @@ internal fun Basis.extended(previous: ExactLpModel, next: ExactLpModel): Basis? 
         weightScaleVersion = weightScaleVersion,
         weightPrefixRows = weightPrefixRows,
         weightPrefixCols = weightPrefixCols,
+        residualBackoff = residualBackoff,
     ).takeIf { it.validFor(next) }
 }
 

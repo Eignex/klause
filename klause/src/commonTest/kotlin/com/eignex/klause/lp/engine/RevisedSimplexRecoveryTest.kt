@@ -6,6 +6,7 @@ import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.linalg.SparseMatrix
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -242,6 +243,43 @@ class RevisedSimplexRecoveryTest {
 
             assertTrue(result.optimal)
             assertEquals(-2.0, result.objective, 1e-9)
+        }
+    }
+
+    @Test
+    fun `warm started solver should inherit learned residual backoff across basis handoff`() {
+        val parentModel = separateRows(40, 1L, Relation.LE, 0L) { addVar(0L, 1L, cost = -1L) }
+        val childModel = separateRows(40, 1L, Relation.LE, 1L) { addVar(0L, 1L, cost = 1L) }
+        val factory: (SparseMatrix) -> BasisSolver = { matrix ->
+            val delegate = KotlinBasisSolver(matrix)
+            object : BasisSolver by delegate {
+                override fun solveQuality(
+                    rhs: DoubleArray,
+                    solution: IndexedVector,
+                    transpose: Boolean,
+                ): BasisSolveQuality = if (delegate.updateCount == 0) {
+                    BasisSolveQuality(1e-12, 1e-12)
+                } else {
+                    BasisSolveQuality(3e-8, 3e-8)
+                }
+            }
+        }
+        val parentBasis = RevisedSimplex(parentModel, basisSolverFactory = factory).use { parent ->
+            val first = assertNotNull(parent.solvePrimal())
+            assertTrue(first.optimal)
+            first.basis
+        }
+
+        RevisedSimplex(childModel, basisSolverFactory = factory).use { child ->
+            val second = assertNotNull(
+                child.withFloatAllowance(LpFloatAllowance(work = 0L, iterations = 0, restarts = 1)) {
+                    child.solvePrimal(warm = parentBasis)
+                },
+            )
+
+            assertTrue(second.optimal)
+            assertEquals(0.0, second.objective, 1e-9)
+            assertTrue(verifyExactBasis(childModel, second.basis).complementary)
         }
     }
 }

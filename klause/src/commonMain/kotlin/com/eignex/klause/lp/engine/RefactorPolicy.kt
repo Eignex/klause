@@ -36,6 +36,17 @@ internal data class RefactorPolicyConfig(
     }
 }
 
+internal data class ResidualBackoffState(
+    val level: Int,
+    val freshResidualFloor: Double,
+    val lastFactorizationFromResidual: Boolean = false,
+) {
+    init {
+        require(level >= 0)
+        require(freshResidualFloor.isFinite() && freshResidualFloor >= 0.0)
+    }
+}
+
 internal data class RefactorPolicyMetrics(
     val successfulBasisSolves: Long = 0,
     val acceptedUpdates: Long = 0,
@@ -77,7 +88,8 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
     private var freshResidualFloor = 0.0
     private var pendingTrigger: EngineRefactorTrigger? = null
     private var lastFactorizationFromResidual = false
-    private var freshResidualProbeArmed = false
+    private var freshFtranProbeArmed = false
+    private var freshBtranProbeArmed = false
     private var samplesSinceFactorization = 0
     private var maxSampledResidualSinceFactorization = 0.0
     private val triggers = mutableMapOf<EngineRefactorTrigger, Long>()
@@ -93,6 +105,22 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
             residualToleranceCeiling(),
             maxOf(levelResidualTolerance(residualBackoffLevel), freshResidualFloor),
         )
+
+    fun exportResidualBackoff(): ResidualBackoffState? =
+        if (residualBackoffLevel > 0 || freshResidualFloor > 0.0 || lastFactorizationFromResidual) {
+            ResidualBackoffState(residualBackoffLevel, freshResidualFloor, lastFactorizationFromResidual)
+        } else {
+            null
+        }
+
+    fun importResidualBackoff(state: ResidualBackoffState?) {
+        if (state == null || config.maxResidualBackoffLevel == 0) return
+        val importedLevel = minOf(state.level, config.maxResidualBackoffLevel)
+        if (importedLevel > residualBackoffLevel) residualBackoffLevel = importedLevel
+        val importedFloor = minOf(residualToleranceCeiling(), state.freshResidualFloor)
+        if (importedFloor > freshResidualFloor) freshResidualFloor = importedFloor
+        if (state.lastFactorizationFromResidual) lastFactorizationFromResidual = true
+    }
 
     val metrics: RefactorPolicyMetrics
         get() = RefactorPolicyMetrics(
@@ -121,17 +149,17 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
                 if (basisChanged) {
                     resetResidualBackoff()
                     lastFactorizationFromResidual = false
-                    freshResidualProbeArmed = false
+                    clearFreshProbes()
                 } else {
                     lastFactorizationFromResidual = true
-                    freshResidualProbeArmed = true
+                    armFreshProbes()
                 }
             }
 
             EngineRefactorTrigger.BACKEND_SINGULAR -> {
                 resetResidualBackoff()
                 lastFactorizationFromResidual = false
-                freshResidualProbeArmed = false
+                clearFreshProbes()
             }
 
             EngineRefactorTrigger.HARD_UPDATE_CAP,
@@ -141,13 +169,19 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
             -> {
                 if (basisChanged) resetResidualBackoff() else decayResidualBackoff()
                 lastFactorizationFromResidual = false
-                freshResidualProbeArmed = false
+                clearFreshProbes()
             }
 
             else -> {
-                if (basisChanged) resetResidualBackoff()
-                lastFactorizationFromResidual = false
-                freshResidualProbeArmed = false
+                if (basisChanged) {
+                    resetResidualBackoff()
+                    lastFactorizationFromResidual = false
+                    clearFreshProbes()
+                } else if (residualBackoffLevel > 0 || freshResidualFloor > 0.0 || lastFactorizationFromResidual) {
+                    armFreshProbes()
+                } else {
+                    clearFreshProbes()
+                }
             }
         }
         freshFactorNnz = factorNnz
@@ -177,24 +211,31 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
     fun recordAcceptedUpdate(work: Long?) {
         acceptedUpdates = saturatedAdd(acceptedUpdates, 1L)
         if (updatesSinceFactorization < Int.MAX_VALUE) updatesSinceFactorization++
+        if (updatesSinceFactorization > config.minimumUpdatesForAdaptiveTrigger) {
+            lastFactorizationFromResidual = false
+        }
         accumulatedSolveWork = saturatedAdd(accumulatedSolveWork, recordWork(work))
         generation = saturatedAdd(generation, 1L)
         consumedGeneration = -1L
-        freshResidualProbeArmed = false
+        clearFreshProbes()
         pendingTrigger = null
     }
 
-    fun shouldSample(cancelled: Boolean, updateCount: Int = updatesSinceFactorization): Boolean = when {
+    fun shouldSample(
+        cancelled: Boolean,
+        updateCount: Int = updatesSinceFactorization,
+        transpose: Boolean = false,
+    ): Boolean = when {
         cancelled || basisSolvesSinceFactorization <= 0L -> false
-        updateCount == 0 -> freshResidualProbeArmed
+        updateCount == 0 -> if (transpose) freshBtranProbeArmed else freshFtranProbeArmed
         else -> basisSolvesSinceFactorization % effectiveResidualSampleInterval == 0L
     }
 
     fun isResidualAcceptable(quality: BasisSolveQuality): Boolean =
         quality.relativeResidual.isFinite() && quality.relativeResidual <= effectiveResidualTolerance
 
-    fun recordFreshResidual(quality: BasisSolveQuality) {
-        freshResidualProbeArmed = false
+    fun recordFreshResidual(quality: BasisSolveQuality, transpose: Boolean = false) {
+        if (transpose) freshBtranProbeArmed = false else freshFtranProbeArmed = false
         recordQualitySample(quality)
         val rel = quality.relativeResidual
         val ceiling = residualToleranceCeiling()
@@ -281,6 +322,16 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
     private fun resetResidualBackoff() {
         residualBackoffLevel = 0
         freshResidualFloor = 0.0
+    }
+
+    private fun armFreshProbes() {
+        freshFtranProbeArmed = true
+        freshBtranProbeArmed = true
+    }
+
+    private fun clearFreshProbes() {
+        freshFtranProbeArmed = false
+        freshBtranProbeArmed = false
     }
 
     private fun advanceResidualBackoff(observedRelativeResidual: Double) {
