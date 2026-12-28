@@ -104,6 +104,10 @@ internal class DiffnInvariant(
         val newY = ry(state, r, variable, value)
         val newW = rw(state, r, variable, value)
         val newH = rh(state, r, variable, value)
+        if (w == newW && h == newH) {
+            if (y == newY) return axisDelta(state, r, x, newX, w, y, h, horizontal = true)
+            if (x == newX) return axisDelta(state, r, y, newY, h, x, w, horizontal = false)
+        }
         var delta = 0
         for (j in 0 until n) {
             if (j == r) continue
@@ -113,6 +117,36 @@ internal class DiffnInvariant(
             val hj = rh(state, j, -1, 0L)
             if (overlaps(x, y, w, h, xj, yj, wj, hj)) delta--
             if (overlaps(newX, newY, newW, newH, xj, yj, wj, hj)) delta++
+        }
+        return delta
+    }
+
+    // Both positions have the same projection on the perpendicular axis.
+    private fun axisDelta(
+        state: LocalSearchState,
+        r: Int,
+        from: Long,
+        to: Long,
+        size: Long,
+        cross: Long,
+        span: Long,
+        horizontal: Boolean,
+    ): Int {
+        if (from == to || (nonStrict && (size == 0L || span == 0L))) return 0
+        val along = if (horizontal) xs else ys
+        val across = if (horizontal) ys else xs
+        var delta = 0
+        for (j in 0 until n) {
+            if (j == r) continue
+            val otherCross = state.assignment.intValue(across[j])
+            if (!beforeDiffnEnd(otherCross, cross, span)) continue
+            val otherSpan = if (horizontal) rh(state, j, -1, 0L) else rw(state, j, -1, 0L)
+            if (!beforeDiffnEnd(cross, otherCross, otherSpan)) continue
+            val otherSize = if (horizontal) rw(state, j, -1, 0L) else rh(state, j, -1, 0L)
+            if (nonStrict && (otherSize == 0L || otherSpan == 0L)) continue
+            val other = state.assignment.intValue(along[j])
+            if (beforeDiffnEnd(from, other, otherSize) && beforeDiffnEnd(other, from, size)) delta--
+            if (beforeDiffnEnd(to, other, otherSize) && beforeDiffnEnd(other, to, size)) delta++
         }
         return delta
     }
