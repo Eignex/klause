@@ -259,23 +259,7 @@ internal class LpDirectionalHistory(
         pending = null
         val parent = parents?.getOrNull(level - 1) ?: return
         val floor = floor(parent.value)
-        val up = when (decision) {
-            is SearchDecision.Bool -> {
-                if (parent.variable != VarRef.Bool(decision.literal ushr 1)) return
-                decision.literal and 1 == 0
-            }
-            is SearchDecision.IntAtMost -> {
-                if (parent.variable != VarRef.IntVar(decision.variable) || decision.upper.toDouble() != floor) return
-                false
-            }
-            is SearchDecision.IntAtLeast -> {
-                if (parent.variable != VarRef.IntVar(decision.variable) ||
-                    decision.lower.toDouble() != floor + 1.0
-                ) return
-                true
-            }
-            else -> return
-        }
+        val up = branchSide(parent.variable, decision, floor) ?: return
         val distance = if (up) floor + 1.0 - parent.value else parent.value - floor
         if (distance <= integralityTolerance || distance >= 1.0 - integralityTolerance) return
         pending = Pending(parent, up, distance, level)
@@ -350,4 +334,18 @@ internal class LpDirectionalHistory(
     private companion object {
         const val RELIABILITY = 2
     }
+}
+
+// Whether `decision` takes the upper half of a branch on `variable` at `split`; null when it is no half of it.
+internal fun branchSide(variable: VarRef, decision: SearchDecision, split: Double): Boolean? = when (decision) {
+    is SearchDecision.IntAtMost -> false.takeIf {
+        variable == VarRef.IntVar(decision.variable) && decision.upper.toDouble() == split
+    }
+    is SearchDecision.IntAtLeast -> true.takeIf {
+        variable == VarRef.IntVar(decision.variable) && decision.lower.toDouble() == split + 1.0
+    }
+    is SearchDecision.Bool -> (decision.literal and 1 == 0).takeIf {
+        variable == VarRef.Bool(decision.literal ushr 1)
+    }
+    else -> null
 }
