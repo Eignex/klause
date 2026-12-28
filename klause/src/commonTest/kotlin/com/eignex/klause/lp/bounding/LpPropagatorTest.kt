@@ -794,6 +794,62 @@ class LpPropagatorTest {
         }
     }
 
+    @Test
+    fun `single bound batch skips unchanged sides and explains single side conflicts`() {
+        val problem = Problem(2, 1, arrayOf(IntDomain(0, 10)), emptyArray())
+        val base = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1)))
+            .build(PropagationSession(problem))
+        LpPropagator(object : LpSearchPolicy {}).use { lp ->
+            assertTrue(lp.install(base, assertNotNull(base.model.authoritativeModel())))
+            val session = SearchSession(listOf(lp))
+            session.initialize()
+            session.publish(SearchDecision.Bool(Lit.make(0, true)))
+            session.publish(SearchDecision.Bool(Lit.make(1, true)))
+            val col = base.intColOf[0]
+            val before = assertNotNull(lp.state)
+
+            assertEquals(
+                LpBoundBatchResult.Applied(0),
+                lp.assertBounds(
+                    LpPremisedBound(
+                        col,
+                        false,
+                        ExactLpSide(ExactLpNumber.of(0L)),
+                        SearchAtomPremise.Asserted(SearchDecision.Bool(0)),
+                    ),
+                ),
+            )
+            assertSame(before, lp.state)
+
+            assertEquals(
+                LpBoundBatchResult.Applied(1),
+                lp.assertBounds(
+                    LpPremisedBound(
+                        col,
+                        false,
+                        ExactLpSide(ExactLpNumber.of(6L)),
+                        SearchAtomPremise.Asserted(SearchDecision.Bool(0)),
+                    ),
+                ),
+            )
+            assertEquals(BigFraction.ofLong(6L), assertNotNull(lp.state?.activeSide(col, false)).side.number.value)
+
+            val conflict = assertIs<LpBoundBatchResult.Conflict>(
+                lp.assertBounds(
+                    LpPremisedBound(
+                        col,
+                        true,
+                        ExactLpSide(ExactLpNumber.of(4L)),
+                        SearchAtomPremise.Asserted(SearchDecision.Bool(2)),
+                    ),
+                ),
+            )
+            assertEquals(1, conflict.count)
+            val explained = assertIs<ComponentResult.Conflict>(lp.propagate(session))
+            assertEquals(listOf(1, 3), assertNotNull(explained.explanation).literals.sorted())
+        }
+    }
+
     private fun wrappingFactory(wrap: (PersistentLpSolver) -> PersistentLpSolver): LpEngineFactory =
         persistentEngineFactory { wrap(it.production()) }
 }
