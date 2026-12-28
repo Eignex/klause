@@ -1,8 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
-import com.eignex.util.numbers.magnitudeBitLength
-import com.eignex.util.numbers.parseBigInt
 
 internal fun smtBitVectorBuiltinSort(head: SExpr, arguments: List<SmtSort>): SmtSort? = when (head) {
     is SExpr.Atom -> smtBitVectorOperatorSort(polynomialSymbol(head.text), arguments)
@@ -63,7 +61,7 @@ internal fun smtIndexedBitVectorSort(indexed: SExpr.SList, arguments: List<SmtSo
         }) {
         if (arguments.isNotEmpty() || indices.size != 1) return null
         val sort = bitVectorSort(parsePositiveWidth(indices[0]) ?: return null) ?: return null
-        if (parseBigInt(operator.drop(2)).magnitudeBitLength() > sort.width) return null
+        if (!smtBitVectorNumeralFitsWidth(operator.drop(2), sort.width)) return null
         return sort
     }
     if (operator == "int_to_bv" || operator == "int2bv") {

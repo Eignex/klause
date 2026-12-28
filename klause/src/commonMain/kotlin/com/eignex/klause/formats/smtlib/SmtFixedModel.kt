@@ -556,13 +556,12 @@ internal class SmtFixedModel(
         }
         if (name.startsWith("bv") && args.isEmpty()) {
             val width = (identifier.items[2] as SExpr.Atom).text.toInt()
-            var value = parseBigInt(name.drop(2))
+            val words = smtBitVectorMagnitudeWords(name.drop(2), width, ::checkpoint)
+                ?: unavailable("bitvector numeral exceeds its declared width")
             val bits = CharArray(width)
-            val two = BIG_ONE + BIG_ONE
             for (index in 0 until width) {
                 checkpoint()
-                bits[width - index - 1] = if (value.remainderOf(two).isZero()) '0' else '1'
-                value /= two
+                bits[width - index - 1] = if (smtBitVectorWordBit(words, index)) '1' else '0'
             }
             return SmtValue.BitVector(bits.concatToString())
         }
