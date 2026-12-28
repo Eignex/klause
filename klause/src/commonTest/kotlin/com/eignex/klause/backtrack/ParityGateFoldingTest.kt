@@ -51,8 +51,8 @@ class ParityGateFoldingTest {
         val distractor = ArrayList<Clause>(partialCount + 3)
         distractor.add(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, true))))
         distractor.add(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(2, true))))
-        distractor.add(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true), Lit.make(3, true))))
-        val firstTripletVar = 4
+        distractor.add(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(3, true), Lit.make(4, true))))
+        val firstTripletVar = 5
         for (i in 0 until partialCount) {
             val base = firstTripletVar + i
             distractor.add(
@@ -89,14 +89,15 @@ class ParityGateFoldingTest {
         val count = 400
         val distractor = ArrayList<Clause>(count * 3 + 1)
         val shortBase = 2
-        val longBase = shortBase + count
+        val negBase = shortBase + count
+        val longBase = negBase + 2
         distractor.add(
             Clause(
                 intArrayOf(
                     Lit.make(0, false),
                     Lit.make(1, false),
-                    Lit.make(shortBase, true),
-                    Lit.make(longBase, true),
+                    Lit.make(negBase, true),
+                    Lit.make(negBase + 1, true),
                 ),
             ),
         )
@@ -239,7 +240,8 @@ class ParityGateFoldingTest {
         val shortCount = 50
         val longCount = 1_000
         val shortBase = 2
-        val longBase = shortBase + shortCount
+        val negBase = shortBase + shortCount
+        val longBase = negBase + 2
         val numVars = longBase + longCount + 3
         val clauses = ArrayList<Clause>(shortCount * 2 + longCount + 1)
         clauses.add(
@@ -247,8 +249,8 @@ class ParityGateFoldingTest {
                 intArrayOf(
                     Lit.make(0, false),
                     Lit.make(1, false),
-                    Lit.make(shortBase, true),
-                    Lit.make(longBase, true),
+                    Lit.make(negBase, true),
+                    Lit.make(negBase + 1, true),
                 ),
             ),
         )
