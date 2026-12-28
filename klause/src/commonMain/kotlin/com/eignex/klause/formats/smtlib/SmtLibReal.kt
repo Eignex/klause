@@ -9,6 +9,7 @@ import com.eignex.klause.ir.holds
 import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.WideLinComb
+import com.eignex.klause.lowering.constantLit
 import com.eignex.klause.lowering.isConstant
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.lowering.trueLit
@@ -180,7 +181,7 @@ internal fun Compiler.Builder.reifyRealRel(op: String, a: RealComb, b: RealComb)
 
 private fun Compiler.Builder.reifyRealAtom(d: RealComb, linOp: LinearOp, strict: Boolean): Int {
     if (d.isConstant) {
-        return if (linOp.holds(d.constant.signum(), strict)) trueLit() else Lit.negate(trueLit())
+        return constantLit(linOp.holds(d.constant.signum(), strict))
     }
     return realPredicates.literal(d, linOp, strict) {
         val lit = Lit.make(newBool(), true)
