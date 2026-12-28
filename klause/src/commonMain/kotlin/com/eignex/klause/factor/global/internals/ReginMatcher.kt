@@ -48,7 +48,10 @@ internal fun reginFilter(
 
     // A domain too large to walk would make the value graph enumerate its span. Excepted values may repeat,
     // so that variant falls back to fixed non-excepted values rather than Hall intervals.
-    if (filteredVars.any { state.intDomains[it].spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null }) {
+    if (filteredVars.any {
+            state.intDomains[it].spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null || hasUnexplainableHoleGap(state, it)
+        }
+    ) {
         return if (exceptSet.isEmpty()) boundsAllDifferentFilter(state, filteredVars, premises, tag)
         else filterFixedDistinctness(state, filteredVars, exceptSet, premises)
     }

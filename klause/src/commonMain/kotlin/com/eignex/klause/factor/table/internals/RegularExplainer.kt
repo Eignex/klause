@@ -2,6 +2,7 @@ package com.eignex.klause.factor.table.internals
 
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.exclusionLiteral
 import com.eignex.klause.propagation.inDomainAt
 import com.eignex.util.collections.IntArrayList
@@ -43,9 +44,11 @@ internal class RegularExplainer(
         val cut = Cut(state, atTrail, pos)
         val v = seq[pos]
         for (s in 1..alphabetSize) {
+            state.checkFiniteWork()
             if (!state.inDomainAt(v, s.toLong(), atTrail)) continue
             var live = false
             for (q in 1..numStates) {
+                state.checkFiniteWork()
                 val t = next(q, s)
                 if (t != 0 && cut.fwd[pos][q] && cut.bwd[pos + 1][t]) {
                     live = true
@@ -54,6 +57,7 @@ internal class RegularExplainer(
             }
             if (live) continue
             for (q in 1..numStates) {
+                state.checkFiniteWork()
                 val t = next(q, s)
                 if (t == 0) continue
                 if (!cut.fwd[pos][q]) cut.unreachable(pos, q) else cut.dead(pos + 1, t)
@@ -64,7 +68,10 @@ internal class RegularExplainer(
 
     fun conflict(state: PropagationState, atTrail: Int): IntArray {
         val cut = Cut(state, atTrail, n)
-        for (q in accepting) if (q in 1..numStates) cut.unreachable(n, q)
+        for (q in accepting) {
+            state.checkFiniteWork()
+            if (q in 1..numStates) cut.unreachable(n, q)
+        }
         return cut.literals()
     }
 
@@ -112,8 +119,10 @@ internal class RegularExplainer(
             if (q0 in 1..numStates) fwd[0][q0] = true
             for (i in 0 until pos) {
                 for (s in 1..alphabetSize) {
+                    state.checkFiniteWork()
                     if (!state.inDomainAt(seq[i], s.toLong(), atTrail)) continue
                     for (q in 1..numStates) {
+                        state.checkFiniteWork()
                         if (fwd[i][q]) next(q, s).let { if (it != 0) fwd[i + 1][it] = true }
                     }
                 }
@@ -124,8 +133,10 @@ internal class RegularExplainer(
             for (q in accepting) if (q in 1..numStates) bwd[n][q] = true
             for (i in n - 1 downTo (pos + 1)) {
                 for (s in 1..alphabetSize) {
+                    state.checkFiniteWork()
                     if (!state.inDomainAt(seq[i], s.toLong(), atTrail)) continue
                     for (q in 1..numStates) {
+                        state.checkFiniteWork()
                         val t = next(q, s)
                         if (t != 0 && bwd[i + 1][t]) bwd[i][q] = true
                     }
@@ -136,12 +147,14 @@ internal class RegularExplainer(
         fun unreachable(layer: Int, q: Int) {
             push(scratch.explainedFwd, layer, q)
             while (stack.size > 0) {
+                state.checkFiniteWork()
                 val packed = stack.last()
                 stack.truncateTo(stack.size - 1)
                 val i = packed / (numStates + 1)
                 val t = packed % (numStates + 1)
                 if (i == 0) continue // only the start state begins reachable
                 for (edge in incoming[t]) {
+                    state.checkFiniteWork()
                     val p = edge / (alphabetSize + 1)
                     val s = edge % (alphabetSize + 1)
                     if (!fwd[i - 1][p]) {
@@ -156,12 +169,14 @@ internal class RegularExplainer(
         fun dead(layer: Int, q: Int) {
             push(scratch.explainedBwd, layer, q)
             while (stack.size > 0) {
+                state.checkFiniteWork()
                 val packed = stack.last()
                 stack.truncateTo(stack.size - 1)
                 val i = packed / (numStates + 1)
                 val p = packed % (numStates + 1)
                 if (i == n) continue // a non-accepting state at the end accepts nothing
                 for (s in 1..alphabetSize) {
+                    state.checkFiniteWork()
                     val t = next(p, s)
                     if (t == 0) continue
                     if (!bwd[i + 1][t]) push(scratch.explainedBwd, i + 1, t) else cite(i, s)

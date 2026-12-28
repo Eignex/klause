@@ -1,10 +1,13 @@
 package com.eignex.klause.factor.table.internals
 
 import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecedents
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.RevLongArray
+import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.excludeIntValues
 import com.eignex.klause.propagation.lazyReason
 import com.eignex.util.collections.LongArrayList
@@ -24,6 +27,7 @@ internal class RegularIncrementalState(
     private val q0: Int,
     private val accepting: IntArray,
 ) {
+    private val owner = state
     private val n = seq.size
     private val w = (numStates + 63) ushr 6
 
@@ -35,6 +39,11 @@ internal class RegularIncrementalState(
     // Read by conflictReason just before the engine backtracks, so it need not be reversible.
     var conflictPrefix: IntArray? = null
         private set
+
+    fun invalidate() {
+        valid.set(0)
+        conflictPrefix = null
+    }
 
     private fun delta(stateQ: Int, symbol: Long): Int {
         if (stateQ < 1 || stateQ > numStates) return 0
@@ -48,8 +57,10 @@ internal class RegularIncrementalState(
     private inline fun forEachState(rev: RevLongArray, layer: Int, action: (Int) -> Unit) {
         val base = layer * w
         for (k in 0 until w) {
+            owner.checkFiniteWork()
             var word = rev[base + k]
             while (word != 0L) {
+                owner.checkFiniteWork()
                 val q = (k shl 6) + word.countTrailingZeroBits() + 1
                 if (q <= numStates) action(q)
                 word = word and (word - 1)
@@ -59,7 +70,10 @@ internal class RegularIncrementalState(
 
     private fun layerEmpty(rev: RevLongArray, layer: Int): Boolean {
         val base = layer * w
-        for (k in 0 until w) if (rev[base + k] != 0L) return false
+        for (k in 0 until w) {
+            owner.checkFiniteWork()
+            if (rev[base + k] != 0L) return false
+        }
         return true
     }
 
@@ -67,6 +81,7 @@ internal class RegularIncrementalState(
         val base = layer * w
         var changed = false
         for (k in 0 until w) {
+            owner.checkFiniteWork()
             if (rev[base + k] != tmp[k]) {
                 rev[base + k] = tmp[k]
                 changed = true
@@ -80,7 +95,8 @@ internal class RegularIncrementalState(
         scratch.fill(0L)
         val d = state.intDomains[seq[i]]
         forEachState(fwd, i) { q ->
-            d.values.forEach { s ->
+            d.values.forEachValue { s ->
+                state.checkFiniteWork()
                 val nx = delta(q, s)
                 if (nx != 0) scratch[(nx - 1) ushr 6] = scratch[(nx - 1) ushr 6] or (1L shl ((nx - 1) and 63))
             }
@@ -88,17 +104,23 @@ internal class RegularIncrementalState(
         return writeLayer(fwd, i + 1, scratch)
     }
 
+    private fun hasBackwardSupport(state: PropagationState, d: IntDomain, i: Int, q: Int): Boolean {
+        d.values.forEachValue { s ->
+            state.checkFiniteWork()
+            val nx = delta(q, s)
+            if (nx != 0 && testBit(bwd, i + 1, nx - 1)) return true
+        }
+        return false
+    }
+
     // bwd(i) = { q ∈ fwd(i) : ∃ s ∈ dom(seq(i)), δ(q,s) ∈ bwd(i+1) }
     private fun recomputeBackward(state: PropagationState, i: Int, scratch: LongArray): Boolean {
         scratch.fill(0L)
         val d = state.intDomains[seq[i]]
         forEachState(fwd, i) { q ->
-            var alive = false
-            d.values.forEach { s ->
-                val nx = delta(q, s)
-                if (nx != 0 && testBit(bwd, i + 1, nx - 1)) alive = true
+            if (hasBackwardSupport(state, d, i, q)) {
+                scratch[(q - 1) ushr 6] = scratch[(q - 1) ushr 6] or (1L shl ((q - 1) and 63))
             }
-            if (alive) scratch[(q - 1) ushr 6] = scratch[(q - 1) ushr 6] or (1L shl ((q - 1) and 63))
         }
         return writeLayer(bwd, i, scratch)
     }
@@ -107,6 +129,7 @@ internal class RegularIncrementalState(
     private fun recomputeAcceptLayer(scratch: LongArray): Boolean {
         scratch.fill(0L)
         for (q in accepting) {
+            owner.checkFiniteWork()
             if (q in 1..numStates && testBit(fwd, n, q - 1)) {
                 scratch[(q - 1) ushr 6] = scratch[(q - 1) ushr 6] or (1L shl ((q - 1) and 63))
             }
@@ -114,22 +137,25 @@ internal class RegularIncrementalState(
         return writeLayer(bwd, n, scratch)
     }
 
+    private fun symbolHasSupport(i: Int, s: Long): Boolean {
+        forEachState(fwd, i) { q ->
+            val nx = delta(q, s)
+            if (nx != 0 && testBit(bwd, i + 1, nx - 1)) return true
+        }
+        return false
+    }
+
     private fun prune(state: PropagationState, lo: Int, hi: Int): Boolean {
         // Reachability reads every symbol each position still holds. With the undo log a position's reason is
         // the graph cut `RegularExplainer` builds if analysis reads it; without one nothing reads reasons.
         val coarse by lazy(LazyThreadSafetyMode.NONE) { collectHoleAndBoundAntecedents(state, seq) }
         for (i in lo..hi) {
+            state.checkFiniteWork()
             val d = state.intDomains[seq[i]]
             var toRemove: LongArrayList? = null
-            d.values.forEach { s ->
-                var live = false
-                forEachState(fwd, i) { q ->
-                    if (!live) {
-                        val nx = delta(q, s)
-                        if (nx != 0 && testBit(bwd, i + 1, nx - 1)) live = true
-                    }
-                }
-                if (!live) (toRemove ?: LongArrayList().also { toRemove = it }).add(s)
+            d.values.forEachValue { s ->
+                state.checkFiniteWork()
+                if (!symbolHasSupport(i, s)) (toRemove ?: LongArrayList().also { toRemove = it }).add(s)
             }
             toRemove?.let {
                 val ant = when {
@@ -153,6 +179,7 @@ internal class RegularIncrementalState(
     private fun rebuild(state: PropagationState): Boolean {
         val scratch = LongArray(w)
         for (k in 0 until (n + 1) * w) {
+            state.checkFiniteWork()
             fwd[k] = 0L
             bwd[k] = 0L
         }
@@ -160,6 +187,7 @@ internal class RegularIncrementalState(
         scratch[(q0 - 1) ushr 6] = 1L shl ((q0 - 1) and 63)
         writeLayer(fwd, 0, scratch)
         for (i in 0 until n) {
+            state.checkFiniteWork()
             if (layerEmpty(fwd, i)) {
                 conflictPrefix = seq.copyOfRange(0, i)
                 return false
@@ -172,7 +200,10 @@ internal class RegularIncrementalState(
         }
         recomputeAcceptLayer(scratch)
         if (layerEmpty(bwd, n)) return false
-        for (i in n - 1 downTo 0) recomputeBackward(state, i, scratch)
+        for (i in n - 1 downTo 0) {
+            state.checkFiniteWork()
+            recomputeBackward(state, i, scratch)
+        }
         if (!testBit(bwd, 0, q0 - 1)) return false
         valid.set(1)
         return prune(state, 0, n - 1)
@@ -183,8 +214,10 @@ internal class RegularIncrementalState(
         var minD = n
         var maxD = -1
         for (i in seq.indices) {
+            state.checkFiniteWork()
             val v = seq[i]
             for (d in dirty) {
+                state.checkFiniteWork()
                 if (d == v) {
                     if (i < minD) minD = i
                     if (i > maxD) maxD = i
@@ -198,6 +231,7 @@ internal class RegularIncrementalState(
         var lastFwdChanged = minD
         var i = minD
         while (i < n) {
+            state.checkFiniteWork()
             if (layerEmpty(fwd, i)) {
                 conflictPrefix = seq.copyOfRange(0, i)
                 return false
@@ -221,6 +255,7 @@ internal class RegularIncrementalState(
         }
         var j = bwdStart
         while (j >= 0) {
+            state.checkFiniteWork()
             val ch = recomputeBackward(state, j, scratch)
             if (ch) firstBwdChanged = j
             if (j <= minD && !ch) break
