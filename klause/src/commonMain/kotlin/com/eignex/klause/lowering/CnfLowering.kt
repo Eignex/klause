@@ -60,6 +60,11 @@ internal fun CnfLowering.tseitinOr(lits: List<Int>, target: Int): Int {
     return target
 }
 
+internal fun CnfLowering.postEquivalence(x: Int, y: Int) {
+    factors.add(Clause(intArrayOf(Lit.negate(x), y)))
+    factors.add(Clause(intArrayOf(x, Lit.negate(y))))
+}
+
 internal fun CnfLowering.tseitinIff(x: Int, y: Int): Int {
     val a = Lit.make(newBool(), true)
     factors.add(Clause(intArrayOf(Lit.negate(a), Lit.negate(x), y)))

@@ -5,6 +5,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
+import com.eignex.klause.lowering.postEquivalence
 import com.eignex.klause.lowering.reifyLinear
 import com.eignex.klause.lowering.trueLit
 
@@ -85,20 +86,8 @@ internal fun Compiler.Builder.assert(top: SExpr) = withScopedBindings {
                             if (left == Lit.negate(right)) {
                                 factors.add(Clause(guards))
                             } else {
-                                factors.add(Clause(IntArray(guards.size + 2) { idx ->
-                                    when (idx) {
-                                        guards.size -> Lit.negate(left)
-                                        guards.size + 1 -> right
-                                        else -> guards[idx]
-                                    }
-                                }))
-                                factors.add(Clause(IntArray(guards.size + 2) { idx ->
-                                    when (idx) {
-                                        guards.size -> left
-                                        guards.size + 1 -> Lit.negate(right)
-                                        else -> guards[idx]
-                                    }
-                                }))
+                                factors.add(Clause(guards + intArrayOf(Lit.negate(left), right)))
+                                factors.add(Clause(guards + intArrayOf(left, Lit.negate(right))))
                             }
                         }
                         continue
@@ -155,28 +144,8 @@ private fun Compiler.Builder.assertBoolEquality(left: SExpr, right: SExpr) {
         forceTrue(Lit.negate(trueLit()))
         return
     }
-    if (trueLitCache >= 0) {
-        when {
-            a == trueLitCache -> {
-                forceTrue(b)
-                return
-            }
-            b == trueLitCache -> {
-                forceTrue(a)
-                return
-            }
-            a == Lit.negate(trueLitCache) -> {
-                forceTrue(Lit.negate(b))
-                return
-            }
-            b == Lit.negate(trueLitCache) -> {
-                forceTrue(Lit.negate(a))
-                return
-            }
-        }
-    }
-    factors.add(Clause(intArrayOf(Lit.negate(a), b)))
-    factors.add(Clause(intArrayOf(a, Lit.negate(b))))
+    val known = constantEquivalence(a, b)
+    if (known != null) forceTrue(known) else postEquivalence(a, b)
 }
 
 private fun Compiler.Builder.assertBoolGateDefinition(gate: Int, definition: SExpr.SList): Boolean {
@@ -192,8 +161,7 @@ private fun Compiler.Builder.assertBoolGateDefinition(gate: Int, definition: SEx
                 forceTrue(Lit.negate(trueLit()))
                 return true
             }
-            factors.add(Clause(intArrayOf(Lit.negate(gate), negA)))
-            factors.add(Clause(intArrayOf(gate, a)))
+            postEquivalence(gate, negA)
             return true
         }
         "and" -> if (count >= 2) {
@@ -225,12 +193,7 @@ private fun Compiler.Builder.assertBoolGateDefinition(gate: Int, definition: SEx
             val c = compileBool(definition.items[1])
             val x = compileBool(definition.items[2])
             val y = compileBool(definition.items[3])
-            val negC = Lit.negate(c)
-            val negGate = Lit.negate(gate)
-            factors.add(Clause(intArrayOf(negC, Lit.negate(x), gate)))
-            factors.add(Clause(intArrayOf(negC, x, negGate)))
-            factors.add(Clause(intArrayOf(c, Lit.negate(y), gate)))
-            factors.add(Clause(intArrayOf(c, y, negGate)))
+            postIte(c, x, y, gate)
             return true
         }
     }
@@ -251,6 +214,13 @@ internal fun Compiler.Builder.compileBool(t: SExpr): Int = (evalTerm(t, Sort.BOO
 internal fun Compiler.Builder.boolBinding(name: String, b: Compiler.Builder.Binding): Int {
     if (!b.isBool) throw UnsupportedSmtException("'$name' used as Bool but bound to an Int term")
     return boolLit(b)
+}
+
+private fun Compiler.Builder.postIte(condition: Int, whenTrue: Int, whenFalse: Int, result: Int) {
+    factors.add(Clause(intArrayOf(Lit.negate(condition), Lit.negate(whenTrue), result)))
+    factors.add(Clause(intArrayOf(Lit.negate(condition), whenTrue, Lit.negate(result))))
+    factors.add(Clause(intArrayOf(condition, Lit.negate(whenFalse), result)))
+    factors.add(Clause(intArrayOf(condition, whenFalse, Lit.negate(result))))
 }
 
 internal fun Compiler.Builder.tseitinIte(c: Int, x: Int, y: Int): Int {
@@ -275,12 +245,7 @@ internal fun Compiler.Builder.tseitinIte(c: Int, x: Int, y: Int): Int {
         else -> {
             val start = factors.size
             val r = Lit.make(newBool(), true)
-            val negC = Lit.negate(c)
-            val negR = Lit.negate(r)
-            factors.add(Clause(intArrayOf(negC, Lit.negate(x), r)))
-            factors.add(Clause(intArrayOf(negC, x, negR)))
-            factors.add(Clause(intArrayOf(c, Lit.negate(y), r)))
-            factors.add(Clause(intArrayOf(c, y, negR)))
+            postIte(c, x, y, r)
             conditionalEqualities.definePredicate(Lit.variable(r), factors.subList(start, factors.size))
             r
         }
