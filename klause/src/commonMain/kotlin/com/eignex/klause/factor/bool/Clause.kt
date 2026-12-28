@@ -135,28 +135,8 @@ class Clause(literals: IntArray) :
             }
 
             n == 3 -> {
-                var x = literals[0]
-                var y = literals[1]
-                var z = literals[2]
-                if (x > y) {
-                    val t = x
-                    x = y
-                    y = t
-                }
-                if (y > z) {
-                    val t = y
-                    y = z
-                    z = t
-                }
-                if (x > y) {
-                    val t = x
-                    x = y
-                    y = t
-                }
                 sink.int(3)
-                sink.int(x)
-                sink.int(y)
-                sink.int(z)
+                for (k in 0 until 3) sink.int(kthOfThree(literals[0], literals[1], literals[2], k))
             }
 
             else -> sink.constInts(sortedLiterals())
@@ -211,28 +191,12 @@ class Clause(literals: IntArray) :
 
     private companion object {
         fun kthOfThree(a: Int, b: Int, c: Int, k: Int): Int {
-            var x = a
-            var y = b
-            var z = c
-            if (x > y) {
-                val t = x
-                x = y
-                y = t
-            }
-            if (y > z) {
-                val t = y
-                y = z
-                z = t
-            }
-            if (x > y) {
-                val t = x
-                x = y
-                y = t
-            }
+            val least = minOf(a, b, c)
+            val greatest = maxOf(a, b, c)
             return when (k) {
-                0 -> x
-                1 -> y
-                2 -> z
+                0 -> least
+                1 -> a xor b xor c xor least xor greatest
+                2 -> greatest
                 else -> throw IndexOutOfBoundsException("Index $k out of bounds for length 3")
             }
         }
