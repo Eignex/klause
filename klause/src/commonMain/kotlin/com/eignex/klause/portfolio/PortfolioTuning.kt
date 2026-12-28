@@ -34,6 +34,11 @@ internal const val AUXILIARY_SEARCH_WORK_ALLOWANCES: Int = 12
 internal const val AUXILIARY_SEARCH_TIME_ALLOWANCES: Int = 4
 internal const val AUXILIARY_PREPARATION_ALLOWANCES: Int = 12
 
+// Completed post-root search segments with node LP passes but zero node LP solves, pivots, cuts, fixes, or prunes
+// before retiring bt/lp-default when a non-LP complete peer is active; exceeding it retires the duplicate arm so
+// surviving peers keep the lane budget while giving multi-segment node LP startup time to prepare.
+internal const val LP_DECLINED_POST_ROOT_SEGMENTS: Int = 3
+
 // Beta(1, 1): uniform, so an arm with no evidence is as likely as any to be the best.
 internal const val ARM_PRIOR: Double = 1.0
 

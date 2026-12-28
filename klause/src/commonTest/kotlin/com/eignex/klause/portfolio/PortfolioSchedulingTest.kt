@@ -14,6 +14,9 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.stats.LocalSearchStats
+import com.eignex.klause.stats.LpStatsSink
+import com.eignex.klause.stats.ProblemClass
+import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.bandit.UnivariateBandit
@@ -791,5 +794,103 @@ class PortfolioSchedulingTest {
         }
 
         assertTrue(slices[1] > slices[0], "recovering=${slices[1]}, idle=${slices[0]}")
+    }
+
+    @Test
+    fun `stagnant local search on a finite csp prior should cede turns to backtrack peers`() {
+        val slices = IntArray(5)
+        val workers = List(5) { arm ->
+            if (arm == 0) {
+                val handle = object : ResumableSolve {
+                    override val isDone: Boolean get() = false
+                    override val stats: SolveStats
+                        get() = SolveStats(
+                            ls = LocalSearchStats(
+                                moves = SumResult(0.0),
+                                incumbentViolation = 10.0,
+                            ),
+                        )
+                    override val work: Long get() = 0L
+                    override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
+                        slices[0]++
+                        return null
+                    }
+                }
+                PortfolioWorker.ofSolve("ls", 0, countsInstructions = true, resumable = { handle }) { _, _ ->
+                    error("the retained handle must run")
+                }.also { it.family = ArmFamily.LocalSearch }
+            } else {
+                val handle = object : ResumableSolve {
+                    override val isDone: Boolean get() = false
+                    override val stats: SolveStats get() = SolveStats.EMPTY
+                    override var work: Long = 0L
+                        private set
+                    override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
+                        slices[arm]++
+                        work += 10L
+                        return null
+                    }
+                }
+                PortfolioWorker.ofSolve("bt$arm", arm, resumable = { handle }) { _, _ ->
+                    error("the retained handle must run")
+                }
+            }
+        }
+        val profile = ProblemProfile(ProblemClass.FiniteCp, optimizing = false, wide = false, scheduling = false)
+
+        Portfolio.thompson(workers, seed = 3L, profile = profile, baseSliceWork = 10L, maxSliceWork = 10L,
+            sliceGrowth = 1.0).also { it.runTimeSource = TestTimeSource() }.use {
+            it.solve(ExecutionControl { slices.sum() >= 200 })
+        }
+
+        val localShare = slices[0].toDouble() / slices.sum()
+        assertTrue(localShare < 0.30, "stagnant local search took $localShare of ${slices.sum()} slices")
+    }
+
+    @Test
+    fun `declined lp default arm should retire in satisfaction and leave remaining turns to complete peer`() {
+        val slices = IntArray(2)
+        val declinedLp = LpStatsSink().also {
+            it.observeComponentAdmission("FUNDING", 0, 0L)
+            it.observeNodePass()
+        }.snapshot()
+        val lpHandle = object : ResumableSolve {
+            override val isDone: Boolean get() = false
+            override val stats: SolveStats get() = SolveStats(lp = declinedLp)
+            override var work: Long = 0L
+                private set
+            override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
+                slices[0]++
+                work += 10L
+                return null
+            }
+        }
+        val cpHandle = object : ResumableSolve {
+            override val isDone: Boolean get() = false
+            override val stats: SolveStats get() = SolveStats.EMPTY
+            override var work: Long = 0L
+                private set
+            override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
+                slices[1]++
+                work += 10L
+                return null
+            }
+        }
+        val workers = listOf(
+            PortfolioWorker.ofSolve("bt/lp-default", 0, resumable = { lpHandle }) { _, _ ->
+                error("the retained handle must run")
+            }.also { it.backtrackArm = BacktrackArm.LpDefault },
+            PortfolioWorker.ofSolve("bt/satOptimized", 1, resumable = { cpHandle }) { _, _ ->
+                error("the retained handle must run")
+            }.also { it.backtrackArm = BacktrackArm.SatOptimized },
+        )
+
+        Portfolio.thompson(workers, seed = 3L, baseSliceWork = 10L, maxSliceWork = 10L, sliceGrowth = 1.0)
+            .also { it.runTimeSource = TestTimeSource() }.use {
+                it.solve(ExecutionControl { slices.sum() >= 10 })
+            }
+
+        assertEquals(1, slices[0])
+        assertEquals(9, slices[1])
     }
 }
