@@ -6937,6 +6937,8 @@ final class com.eignex.klause.backtrack/TieredVariableSelector : com.eignex.klau
         final fun <get-fallback>(): com.eignex.klause.backtrack.selector/VariableSelector // com.eignex.klause.backtrack/TieredVariableSelector.fallback.<get-fallback>|<get-fallback>(){}[0]
     final val tiers // com.eignex.klause.backtrack/TieredVariableSelector.tiers|{}tiers[0]
         final fun <get-tiers>(): kotlin.collections/List<com.eignex.klause.backtrack/SearchTier> // com.eignex.klause.backtrack/TieredVariableSelector.tiers.<get-tiers>|<get-tiers>(){}[0]
+    final val tracksUnassign // com.eignex.klause.backtrack/TieredVariableSelector.tracksUnassign|{}tracksUnassign[0]
+        final fun <get-tracksUnassign>(): kotlin/Boolean // com.eignex.klause.backtrack/TieredVariableSelector.tracksUnassign.<get-tracksUnassign>|<get-tracksUnassign>(){}[0]
 
     final fun fresh(): com.eignex.klause.backtrack/TieredVariableSelector // com.eignex.klause.backtrack/TieredVariableSelector.fresh|fresh(){}[0]
     final fun onCommit(com.eignex.klause.solver.search/VarRef) // com.eignex.klause.backtrack/TieredVariableSelector.onCommit|onCommit(com.eignex.klause.solver.search.VarRef){}[0]
@@ -6945,6 +6947,7 @@ final class com.eignex.klause.backtrack/TieredVariableSelector : com.eignex.klau
     final fun onPropagation(com.eignex.klause.propagation/PropagationResult.Implied) // com.eignex.klause.backtrack/TieredVariableSelector.onPropagation|onPropagation(com.eignex.klause.propagation.PropagationResult.Implied){}[0]
     final fun onRestart() // com.eignex.klause.backtrack/TieredVariableSelector.onRestart|onRestart(){}[0]
     final fun onSolution(com.eignex.klause.solution/Sample) // com.eignex.klause.backtrack/TieredVariableSelector.onSolution|onSolution(com.eignex.klause.solution.Sample){}[0]
+    final fun onUnassign(com.eignex.klause.solver.search/VarRef) // com.eignex.klause.backtrack/TieredVariableSelector.onUnassign|onUnassign(com.eignex.klause.solver.search.VarRef){}[0]
     final fun pick(com.eignex.klause.propagation/PropagationSession, kotlin.random/Random): com.eignex.klause.solver.search/VarRef? // com.eignex.klause.backtrack/TieredVariableSelector.pick|pick(com.eignex.klause.propagation.PropagationSession;kotlin.random.Random){}[0]
 }
 
