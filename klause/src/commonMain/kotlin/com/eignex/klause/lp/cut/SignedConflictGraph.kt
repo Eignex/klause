@@ -89,7 +89,7 @@ internal class SignedConflictGraph(
         for (i in 0 until shorter.size) {
             work.visit(searchCost(longer.size))
             val group = shorter[i]
-            if (!containsGroup(longer, group)) continue
+            if (!longer.containsSorted(group)) continue
             if (group in retained || group in pending) return group
             if (best == NO_EDGE || groups[group].source.size < groups[best].source.size) best = group
         }
@@ -105,7 +105,7 @@ internal class SignedConflictGraph(
             if (members.all { literal ->
                     val list = checkNotNull(incidence[literal]).groups
                     work.visit(searchCost(list.size))
-                    containsGroup(list, group)
+                    list.containsSorted(group)
                 }
             ) {
                 return true
@@ -169,11 +169,6 @@ internal class SignedConflictGraph(
             val literal = factor.literals[it]
             if (constants.coeff(it) == expected) literal else Lit.negate(literal)
         }
-    }
-
-    private fun containsGroup(list: IntArrayList, group: Int): Boolean {
-        val index = list.lowerBound(group)
-        return index < list.size && list[index] == group
     }
 
     companion object {
