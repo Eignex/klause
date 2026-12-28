@@ -134,11 +134,10 @@ internal class TableInvariant(
         return s.probeMinimum() - before
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
         val s = state.refPayload[factorId] as TableLsState
         val newVal = state.assignment.intValue(intVar)
-        if (newVal == oldValue) return 0
-        val before = s.minDist
+        if (newVal == oldValue) return
         val index = supportCache.supports {}
         if (index == null) {
             tableRescanForChange(
@@ -148,7 +147,6 @@ internal class TableInvariant(
         } else {
             indexedChange(s, index, intVar, oldValue, newVal)
         }
-        return s.minDist - before
     }
 
     private fun indexedChange(

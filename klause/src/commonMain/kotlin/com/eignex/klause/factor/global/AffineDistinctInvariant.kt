@@ -118,15 +118,13 @@ internal class AffineDistinctInvariant(private val vars: IntArray, private val o
         return state.violationChange(before = counts.excess.toLong(), after = (counts.excess + delta).toLong())
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
         val newValue = state.assignment.intValue(intVar)
-        if (oldValue == newValue) return 0
-        val affected = positions[intVar] ?: return 0
+        if (oldValue == newValue) return
+        val affected = positions[intVar] ?: return
         val counts = state.refPayload[factorId] as Counts
-        val before = counts.excess
         for (k in 0 until affected.size) counts.excess += counts.change(affected[k], oldValue, -1)
         for (k in 0 until affected.size) counts.excess += counts.change(affected[k], newValue, 1)
-        return state.violationChange(before = before.toLong(), after = counts.excess.toLong())
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

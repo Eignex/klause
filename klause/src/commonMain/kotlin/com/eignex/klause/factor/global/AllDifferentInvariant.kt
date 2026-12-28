@@ -67,16 +67,14 @@ internal class AllDifferentInvariant(
         return state.violationChange(before = s.excess.toLong(), after = (s.excess + rawDelta).toLong())
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
         val s = state.refPayload[factorId] as AllDifferentState
         val cur = state.assignment.intValue(intVar)
-        if (cur == oldValue) return 0
+        if (cur == oldValue) return
         val n = presentOccurrences(state, intVar)
-        if (n == 0) return 0
-        val before = s.excess
+        if (n == 0) return
         if (oldValue !in exceptValues) s.excess += adjustExcess(s.counts, oldValue, -n)
         if (cur !in exceptValues) s.excess += adjustExcess(s.counts, cur, n)
-        return state.violationChange(before = before.toLong(), after = s.excess.toLong())
     }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
@@ -100,19 +98,15 @@ internal class AllDifferentInvariant(
         return state.violationChange(before = s.excess.toLong(), after = (s.excess + excessDelta).toLong())
     }
 
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        if (presents.isEmpty()) return 0
+    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
+        if (presents.isEmpty()) return
         val s = state.refPayload[factorId] as AllDifferentState
-        val before = s.excess
         for (i in presents.indices) {
             if (Lit.variable(presents[i]) != boolVar) continue
             val value = state.assignment.intValue(vars[i])
             if (value in exceptValues) continue
-            val nowP = presentInvFn(state, i)
-            val delta = if (nowP) +1 else -1
-            s.excess += adjustExcess(s.counts, value, delta)
+            s.excess += adjustExcess(s.counts, value, if (presentInvFn(state, i)) +1 else -1)
         }
-        return state.violationChange(before = before.toLong(), after = s.excess.toLong())
     }
 
     override val providesImplicitNeighbourhood: Boolean get() = true

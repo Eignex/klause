@@ -58,9 +58,11 @@ class ContinuousProductInvariantTest {
             state.assignment.setBool(0, true)
             state.recompute()
             val before = state.cost
+            val degree = state.factors[0].violationDegree(state, 0)
             val predicted = state.netDelta(Move.BoolFlip(0))
             state.assignment.setBool(0, false)
-            val applied = state.factors[0].applyBoolFlip(state, 0, 0)
+            state.factors[0].applyBoolFlip(state, 0, 0)
+            val applied = state.factors[0].violationDegree(state, 0) - degree
             state.recompute()
 
             assertEquals(state.cost - before, predicted)

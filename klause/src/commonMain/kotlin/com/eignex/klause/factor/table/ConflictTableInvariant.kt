@@ -59,20 +59,14 @@ internal class ConflictTableInvariant(
         return state.violationChange(before = prev.toLong(), after = (prev + delta).toLong())
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        val newValue = state.assignment.intValue(intVar)
-        if (oldValue == newValue) return 0
-        val rows = rowsByVar[intVar] ?: return 0
-        var delta = 0
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
+        if (oldValue == state.assignment.intValue(intVar)) return
+        val rows = rowsByVar[intVar] ?: return
         for (r in rows) {
             val before = rowMatches(state, r, overrideVar = intVar, overrideValue = oldValue)
             val after = rowMatches(state, r)
-            if (before != after) delta += if (after) 1 else -1
+            if (before != after) state.intPayload[factorId] += if (after) 1 else -1
         }
-        val prev = state.intPayload[factorId]
-        val next = prev + delta
-        state.intPayload[factorId] = next
-        return state.violationChange(before = prev.toLong(), after = next.toLong())
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

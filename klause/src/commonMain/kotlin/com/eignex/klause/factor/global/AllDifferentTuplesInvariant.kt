@@ -47,8 +47,8 @@ internal class AllDifferentTuplesInvariant(private val tuples: List<IntArray>) :
         return state.violationChange(before = payload.excess.toLong(), after = (payload.excess + delta).toLong())
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        val rows = rowsByVariable[intVar] ?: return 0
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
+        val rows = rowsByVariable[intVar] ?: return
         val payload = state.refPayload[factorId] as TupleState
         for (row in rows) payload.excess += adjust(payload.counts, payload.keys[row], -1)
         for (row in rows) {
@@ -56,7 +56,6 @@ internal class AllDifferentTuplesInvariant(private val tuples: List<IntArray>) :
             payload.keys[row] = replacement
             payload.excess += adjust(payload.counts, replacement, 1)
         }
-        return 0
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

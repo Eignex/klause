@@ -197,18 +197,14 @@ internal class ExactLinearInvariant(
         return degree(sum.candidate, sum.residual, aux, state.violationSoftCap) - state.factorDegree[factorId]
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        val sum = sumOf(state, factorId)
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
+        val sum = sumOf(state, factorId).value
         val new = state.assignment.intValue(intVar)
-        val aux = aux(state)
-        val softCap = state.violationSoftCap
-        val before = degree(sum.value, sum.residual, aux, softCap)
         if (longCoeffs != null) {
-            sum.value.addDelta(longCoeffOf(intVar), oldValue, new)
+            sum.addDelta(longCoeffOf(intVar), oldValue, new)
         } else {
-            sum.value.addDelta(coeffOf(intVar), oldValue, new)
+            sum.addDelta(coeffOf(intVar), oldValue, new)
         }
-        return degree(sum.value, sum.residual, aux, softCap) - before
     }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
@@ -226,15 +222,9 @@ internal class ExactLinearInvariant(
         return nextDegree - state.factorDegree[factorId]
     }
 
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
+    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
         val delta = boolDelta(state, boolVar, alreadyFlipped = true)
-        if (boolVar != activatorVar && delta == BIG_ZERO) return 0
-        val sum = sumOf(state, factorId)
-        val auxNow = aux(state)
-        val auxBefore = if (boolVar == activatorVar) !auxNow else auxNow
-        val before = degree(sum.value, sum.residual, auxBefore, state.violationSoftCap)
-        if (delta != BIG_ZERO) sum.value.add(delta)
-        return degree(sum.value, sum.residual, auxNow, state.violationSoftCap) - before
+        if (delta != BIG_ZERO) sumOf(state, factorId).value.add(delta)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

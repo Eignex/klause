@@ -46,11 +46,8 @@ internal class InverseInvariant(
         return state.violationChange(before = s.violated.toLong(), after = after.toLong())
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        val s = state.refPayload[factorId] as InverseState
-        val before = s.violated
-        s.violated = countBrokenPairs(state)
-        return state.violationChange(before = before.toLong(), after = s.violated.toLong())
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
+        (state.refPayload[factorId] as InverseState).violated = countBrokenPairs(state)
     }
 
     override val providesImplicitNeighbourhood: Boolean get() = true
