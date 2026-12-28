@@ -107,16 +107,14 @@ class RegressionVariableSelector private constructor(
     private class Candidate(val ref: VarRef, val domSize: Int)
 
     private fun collectCandidates(session: PropagationSession): List<Candidate> {
-        val problem = session.problem
         val all = ArrayList<Candidate>()
-        for (v in 0 until session.numBoolVars) {
-            if (session.needsBoolDecision(v)) all.add(Candidate(VarRef.Bool(v), 2))
-        }
-        for (v in 0 until problem.numIntVars) {
-            val d = session.intDomain(v)
-            if (!session.needsIntDecision(v)) continue
-            all.add(Candidate(VarRef.IntVar(v), d.valueCount.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()))
-        }
+        session.forEachOpenVariable(
+            onBool = { all.add(Candidate(VarRef.Bool(it), 2)) },
+            onInt = {
+                val size = session.intDomain(it).valueCount.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                all.add(Candidate(VarRef.IntVar(it), size))
+            },
+        )
         if (all.size <= scoreCap) return all
         return all.sortedBy { it.domSize }.subList(0, scoreCap)
     }

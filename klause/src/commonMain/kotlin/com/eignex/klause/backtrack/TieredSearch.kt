@@ -2,7 +2,10 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.backtrack.selector.ValueSelector
 import com.eignex.klause.backtrack.selector.VariableSelector
+import com.eignex.klause.backtrack.selector.firstOpenVariable
+import com.eignex.klause.backtrack.selector.highestOpenVariable
 import com.eignex.klause.backtrack.selector.primitiveUnassignOrNull
+import com.eignex.klause.backtrack.selector.randomOpenVariable
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
@@ -84,58 +87,29 @@ class TieredVariableSelector(
 
     private fun pickInTier(tier: SearchTier, session: PropagationSession, rng: Random): VarRef? =
         when (tier.varSelect) {
-            TierVarSelect.InputOrder -> firstFree(tier, session)
-            TierVarSelect.RandomOrder -> randomFree(tier, session, rng)
-            TierVarSelect.SmallestDomain -> bestFree(tier, session, maximize = false, boolScore = 2L) { it.valueCount }
-            TierVarSelect.LargestDomain -> bestFree(tier, session, maximize = true, boolScore = 2L) { it.valueCount }
-            TierVarSelect.SmallestLowerBound -> bestFree(tier, session, maximize = false, boolScore = 0L) { it.min }
-            TierVarSelect.LargestUpperBound -> bestFree(tier, session, maximize = true, boolScore = 1L) { it.max }
-            TierVarSelect.MaxRegret -> bestFree(tier, session, maximize = true, boolScore = 1L) {
+            TierVarSelect.InputOrder -> session.firstOpenVariable(tier.boolVars, tier.intVars)
+            TierVarSelect.RandomOrder -> session.randomOpenVariable(rng, tier.boolVars, tier.intVars)
+            TierVarSelect.SmallestDomain -> bestOpen(tier, session, boolScore = 2L.inv()) { it.valueCount.inv() }
+            TierVarSelect.LargestDomain -> bestOpen(tier, session, boolScore = 2L) { it.valueCount }
+            TierVarSelect.SmallestLowerBound -> bestOpen(tier, session, boolScore = 0L.inv()) { it.min.inv() }
+            TierVarSelect.LargestUpperBound -> bestOpen(tier, session, boolScore = 1L) { it.max }
+            TierVarSelect.MaxRegret -> bestOpen(tier, session, boolScore = 1L) {
                 saturatedSub(it.higher(it.min), it.min)
             }
         }
 
-    private fun firstFree(tier: SearchTier, session: PropagationSession): VarRef? {
-        for (v in tier.boolVars) if (session.needsBoolDecision(v)) return VarRef.Bool(v)
-        for (v in tier.intVars) if (session.needsIntDecision(v)) return VarRef.IntVar(v)
-        return null
-    }
-
-    private fun randomFree(tier: SearchTier, session: PropagationSession, rng: Random): VarRef? {
-        val candidates = ArrayList<VarRef>(tier.boolVars.size + tier.intVars.size)
-        for (v in tier.boolVars) if (session.needsBoolDecision(v)) candidates.add(VarRef.Bool(v))
-        for (v in tier.intVars) if (session.needsIntDecision(v)) candidates.add(VarRef.IntVar(v))
-        return if (candidates.isEmpty()) null else candidates[rng.nextInt(candidates.size)]
-    }
-
-    // `boolScore` is what `intScore` gives the domain {0, 1}; ties keep the earliest listed variable.
-    private inline fun bestFree(
+    // `boolScore` is what `intScore` gives the domain {0, 1}.
+    private inline fun bestOpen(
         tier: SearchTier,
         session: PropagationSession,
-        maximize: Boolean,
         boolScore: Long,
         intScore: (IntDomain) -> Long,
-    ): VarRef? {
-        var best: VarRef? = null
-        var bestScore = 0L
-        for (v in tier.boolVars) {
-            if (session.needsBoolDecision(v)) {
-                bestScore = boolScore
-                best = VarRef.Bool(v)
-                break
-            }
-        }
-        for (v in tier.intVars) {
-            if (!session.needsIntDecision(v)) continue
-            val s = intScore(session.intDomain(v))
-            val beats = if (maximize) s > bestScore else s < bestScore
-            if (best == null || beats) {
-                bestScore = s
-                best = VarRef.IntVar(v)
-            }
-        }
-        return best
-    }
+    ): VarRef? = session.highestOpenVariable(
+        tier.boolVars,
+        tier.intVars,
+        boolScore = { boolScore },
+        intScore = { intScore(session.intDomain(it)) },
+    )
 
     override fun onConflict(varRef: VarRef) = fallback.onConflict(varRef)
     override fun onConflict(varRef: VarRef, unsat: PropagationResult.Unsat) = fallback.onConflict(varRef, unsat)
