@@ -44,6 +44,7 @@ internal class CongruenceClosure {
     private val undoRepB = IntArrayList()
     private val undoInsertedStart = IntArrayList()
     private val undoProofStart = IntArrayList()
+    private val undoColumns = arrayOf(undoLevel, undoRepA, undoRepB, undoInsertedStart, undoProofStart)
     private val trailInsertedSigKeys = LongArrayList()
     private val trailProofNodes = IntArrayList()
     private val lateApps = ArrayList<LateApp>()
@@ -225,11 +226,7 @@ internal class CongruenceClosure {
         }
         val newSize = top + 1
         if (newSize < undoLevel.size) {
-            undoLevel.truncateTo(newSize)
-            undoRepA.truncateTo(newSize)
-            undoRepB.truncateTo(newSize)
-            undoInsertedStart.truncateTo(newSize)
-            undoProofStart.truncateTo(newSize)
+            for (column in undoColumns) column.truncateTo(newSize)
         }
         currentLevel = targetLevel
         lateApps.retractLate(targetLevel) { indexAppAtLevel(it.node, targetLevel) }
@@ -336,37 +333,27 @@ internal class CongruenceClosure {
         for (i in trailProofNodes.size - 1 downTo start + 1) {
             val child = trailProofNodes[i]
             val prev = trailProofNodes[i - 1]
-            proofParent[child] = prev
-            proofEdgeLiteral[child] = proofEdgeLiteral[prev]
-            proofEdgeP[child] = proofEdgeP[prev]
-            proofEdgeQ[child] = proofEdgeQ[prev]
+            setProofEdge(child, prev, proofEdgeLiteral[prev], proofEdgeP[prev], proofEdgeQ[prev])
         }
-        proofParent[u] = v
-        proofEdgeLiteral[u] = literal
-        proofEdgeP[u] = p
-        proofEdgeQ[u] = q
+        setProofEdge(u, v, literal, p, q)
+    }
+
+    private fun setProofEdge(node: Int, parent: Int, literal: Int, p: Int, q: Int) {
+        proofParent[node] = parent
+        proofEdgeLiteral[node] = literal
+        proofEdgeP[node] = p
+        proofEdgeQ[node] = q
     }
 
     private fun undoProofEdge(start: Int) {
         val end = trailProofNodes.size
-        val u = trailProofNodes[start]
-        proofParent[u] = -1
-        proofEdgeLiteral[u] = -1
-        proofEdgeP[u] = -1
-        proofEdgeQ[u] = -1
         for (i in start until end - 1) {
             val prev = trailProofNodes[i]
             val child = trailProofNodes[i + 1]
-            proofParent[prev] = child
-            proofEdgeLiteral[prev] = proofEdgeLiteral[child]
-            proofEdgeP[prev] = proofEdgeP[child]
-            proofEdgeQ[prev] = proofEdgeQ[child]
+            setProofEdge(prev, child, proofEdgeLiteral[child], proofEdgeP[child], proofEdgeQ[child])
         }
         val oldRoot = trailProofNodes[end - 1]
-        proofParent[oldRoot] = -1
-        proofEdgeLiteral[oldRoot] = -1
-        proofEdgeP[oldRoot] = -1
-        proofEdgeQ[oldRoot] = -1
+        setProofEdge(oldRoot, -1, -1, -1, -1)
         trailProofNodes.truncateTo(start)
     }
 
