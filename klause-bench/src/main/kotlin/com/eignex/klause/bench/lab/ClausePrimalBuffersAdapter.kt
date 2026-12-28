@@ -1,6 +1,5 @@
 package com.eignex.klause.bench.lab
 
-import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.lab.bench.BenchCase
 import com.eignex.lab.bench.BenchContext
 import com.eignex.lab.bench.BenchDescriptor
@@ -14,7 +13,6 @@ import com.eignex.lab.bench.MetricDirection
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 
@@ -45,25 +43,12 @@ internal object ClausePrimalBuffersSuite : BenchSuite {
     }
 
     override fun run(case: BenchCase, context: BenchContext): BenchResult {
-        val root = CorpusFetcher.workspaceRoot()
-        val profile = root.resolve("klause/build/lp-profile/jvm")
-        val classpath = listOf(profile.resolve("classes"), profile.resolve("lib/*"))
-            .joinToString(File.pathSeparator) { it.absolutePath }
         val out = context.outputDirectory
         Files.createDirectories(out)
         val report = out.resolve("buffers.json")
-        val java = File(System.getProperty("java.home"), "bin/java").absolutePath
-        val argv = listOf(java, "-Xms512m", "-Xmx512m", "-XX:ActiveProcessorCount=1", "-cp", classpath,
-            "com.eignex.klause.bench.profile.ClausePrimalBuffersProfile", case.parameters.getValue("groups"),
-            case.parameters.getValue("costs"), case.parameters.getValue("seed"), report.toAbsolutePath().toString())
-        val process = ProcessBuilder(argv).redirectErrorStream(true).redirectOutput(out.resolve("profile.log").toFile())
-            .start()
-        try {
-            check(process.waitFor(100, TimeUnit.SECONDS)) { "Clausal buffer profile timed out" }
-            check(process.exitValue() == 0) { "Clausal buffer profile failed; see profile.log" }
-        } finally {
-            if (process.isAlive) process.destroyForcibly()
-        }
+        LabRuntime.profile("ClausePrimalBuffersProfile", heap = listOf("-Xms512m", "-Xmx512m"),
+            listOf("groups", "costs", "seed").map { case.parameters.getValue(it) } + report.toAbsolutePath().toString(),
+            out.resolve("profile.log"), TimeUnit.SECONDS.toNanos(100))
         val details = BenchProtocol.json.parseToJsonElement(Files.readString(report)).jsonObject
         val metrics = listOf("constructionBytes" to "bytes/walk", "trialBytes" to "bytes/trial",
             "constructionNs" to "ns/walk", "trialNs" to "ns/trial").map { (name, unit) ->

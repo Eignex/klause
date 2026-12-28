@@ -1,7 +1,6 @@
 package com.eignex.klause.bench.lab
 
 import com.eignex.klause.bench.metric.sha256
-import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.lab.bench.BenchCase
 import com.eignex.lab.bench.BenchContext
 import com.eignex.lab.bench.BenchDescriptor
@@ -18,7 +17,6 @@ import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
@@ -78,23 +76,9 @@ internal object IntegerAuthorityCutsSuite : BenchSuite {
     }
 
     private fun profile(report: Path, phase: String, parameters: List<String>, deadline: Long): JsonObject {
-        val profile = CorpusFetcher.workspaceRoot().resolve("klause/build/lp-profile/jvm")
-        val classpath = listOf(profile.resolve("classes"), profile.resolve("lib/*")).joinToString(File.pathSeparator)
-        val java = File(System.getProperty("java.home"), "bin/java").absolutePath
         val result = report.resolve("$phase.json")
-        val args = listOf(java, "-Xmx512m", "-XX:ActiveProcessorCount=1", "-cp", classpath,
-            "com.eignex.klause.bench.profile.IntegerAuthorityCutsProfile", phase, result.toString()) + parameters
-        val process = ProcessBuilder(args).redirectErrorStream(true)
-            .redirectOutput(report.resolve("$phase.log").toFile()).start()
-        try {
-            val remaining = deadline - System.nanoTime()
-            check(remaining > 0L && process.waitFor(remaining, TimeUnit.NANOSECONDS)) {
-                "Integer cut $phase profile timed out"
-            }
-            check(process.exitValue() == 0) { "Integer cut $phase profile failed. See $phase.log." }
-        } finally {
-            if (process.isAlive) process.destroyForcibly()
-        }
+        LabRuntime.profile("IntegerAuthorityCutsProfile", heap = listOf("-Xmx512m"),
+            listOf(phase, result.toString()) + parameters, report.resolve("$phase.log"), deadline - System.nanoTime())
         return BenchProtocol.json.parseToJsonElement(Files.readString(result)).jsonObject
     }
 
