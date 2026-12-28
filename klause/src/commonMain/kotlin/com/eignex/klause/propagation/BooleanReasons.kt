@@ -114,8 +114,7 @@ internal class BooleanReasons private constructor(
                 visit()
                 val factor = page[offset]
                 if (factor >= baseFactorCount) {
-                    val index = remap.getOrElse(factor - baseFactorCount) { -1 }
-                    reasons[start + offset] = if (index >= 0) baseFactorCount + index else -1
+                    reasons[start + offset] = remappedFactor(factor, remap, baseFactorCount)
                 }
             }
         }
