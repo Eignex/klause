@@ -2,6 +2,8 @@ package com.eignex.klause.lp
 
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
+import com.eignex.klause.factor.arithmetic.internals.predecessorOrNull
+import com.eignex.klause.factor.arithmetic.internals.successorOrNull
 import com.eignex.klause.factor.bool.internals.permitsLongPseudoBoolean
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -14,11 +16,8 @@ internal fun ReifiedCardinality.emitLpRelaxation(builder: RelaxationBuilder) {
     val sum = BoolReifiedSum.fold(builder, distinctLiterals, literalWeights)
     val a = builder.boolColumn(auxBoolVar)
     val lo = subExact(min.toLong(), sum.constant)
-    val hi = subExact(max.toLong(), sum.constant)
-    val mHi = maxOf(0L, subExact(sum.lMax, hi))
-    sum.reifiedRow(builder, a, mHi, LinearOp.LE, addExact(hi, mHi))
-    val mLo = maxOf(0L, subExact(lo, sum.lMin))
-    sum.reifiedRow(builder, a, -mLo, LinearOp.GE, subExact(lo, mLo))
+    sum.upper(builder, a, subExact(max.toLong(), sum.constant), active = true)
+    sum.lower(builder, a, lo, active = true)
 }
 
 internal fun ReifiedPseudoBoolean.emitLpRelaxation(builder: RelaxationBuilder) {
@@ -28,30 +27,18 @@ internal fun ReifiedPseudoBoolean.emitLpRelaxation(builder: RelaxationBuilder) {
     val b = subExact(bound, sum.constant)
     when (op) {
         PbOp.LE -> {
-            val m1 = maxOf(0L, subExact(sum.lMax, b))
-            sum.reifiedRow(builder, a, m1, LinearOp.LE, addExact(b, m1))
-            if (b != Long.MAX_VALUE) {
-                val falseBound = addExact(b, 1L)
-                val m2 = maxOf(0L, subExact(falseBound, sum.lMin))
-                sum.reifiedRow(builder, a, m2, LinearOp.GE, falseBound)
-            }
+            sum.upper(builder, a, b, active = true)
+            successorOrNull(b)?.let { sum.lower(builder, a, it, active = false) }
         }
 
         PbOp.GE -> {
-            val m1 = maxOf(0L, subExact(b, sum.lMin))
-            sum.reifiedRow(builder, a, -m1, LinearOp.GE, subExact(b, m1))
-            if (b != Long.MIN_VALUE) {
-                val falseBound = subExact(b, 1L)
-                val m2 = maxOf(0L, subExact(sum.lMax, falseBound))
-                sum.reifiedRow(builder, a, -m2, LinearOp.LE, falseBound)
-            }
+            sum.lower(builder, a, b, active = true)
+            predecessorOrNull(b)?.let { sum.upper(builder, a, it, active = false) }
         }
 
         PbOp.EQ -> {
-            val mHi = maxOf(0L, subExact(sum.lMax, b))
-            sum.reifiedRow(builder, a, mHi, LinearOp.LE, addExact(b, mHi))
-            val mLo = maxOf(0L, subExact(b, sum.lMin))
-            sum.reifiedRow(builder, a, -mLo, LinearOp.GE, subExact(b, mLo))
+            sum.upper(builder, a, b, active = true)
+            sum.lower(builder, a, b, active = true)
         }
     }
 }
@@ -60,10 +47,22 @@ private class BoolReifiedSum private constructor(
     private val cols: IntArray,
     private val coeffs: LongArray,
     val constant: Long,
-    val lMin: Long,
-    val lMax: Long,
+    private val lMin: Long,
+    private val lMax: Long,
 ) {
-    fun reifiedRow(builder: RelaxationBuilder, auxCol: Int, auxCoeff: Long, op: LinearOp, rhs: Long) {
+    // `Σ ≤ bound` while the auxiliary column agrees with [active].
+    fun upper(builder: RelaxationBuilder, auxCol: Int, bound: Long, active: Boolean) {
+        val m = maxOf(0L, subExact(lMax, bound))
+        reifiedRow(builder, auxCol, if (active) m else -m, LinearOp.LE, if (active) addExact(bound, m) else bound)
+    }
+
+    // `Σ ≥ bound` while the auxiliary column agrees with [active].
+    fun lower(builder: RelaxationBuilder, auxCol: Int, bound: Long, active: Boolean) {
+        val m = maxOf(0L, subExact(bound, lMin))
+        reifiedRow(builder, auxCol, if (active) -m else m, LinearOp.GE, if (active) subExact(bound, m) else bound)
+    }
+
+    private fun reifiedRow(builder: RelaxationBuilder, auxCol: Int, auxCoeff: Long, op: LinearOp, rhs: Long) {
         val existing = cols.indexOf(auxCol)
         if (existing >= 0) {
             val rowVals = coeffs.copyOf()

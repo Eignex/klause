@@ -31,15 +31,5 @@ internal inline fun RelaxationBuilder.emitOneHotValues(
     return true
 }
 
-internal fun RelaxationBuilder.emitValueChannel(variable: Int, columns: IntArrayList, values: LongArrayList) {
-    val count = columns.size
-    val channelColumns = IntArray(count + 1)
-    val channelValues = LongArray(count + 1)
-    for (i in 0 until count) {
-        channelColumns[i] = columns[i]
-        channelValues[i] = values[i]
-    }
-    channelColumns[count] = intColumn(variable)
-    channelValues[count] = -1L
-    row(channelColumns, channelValues, LinearOp.EQ, 0L, Contribution.HULL)
-}
+internal fun RelaxationBuilder.emitValueChannel(variable: Int, columns: IntArrayList, values: LongArrayList) =
+    hullSumRow(columns.size, variable, -1L, LinearOp.EQ, { columns[it] }, { values[it] })

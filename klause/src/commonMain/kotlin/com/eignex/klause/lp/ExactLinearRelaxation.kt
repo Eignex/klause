@@ -60,13 +60,25 @@ internal fun LinearRow.emitExactLpRelaxation(builder: RelaxationBuilder, activat
         if (activatorLit == Lit.NONE && isIntegerOnly) emitWideLpRelaxation(builder)
         return
     }
+    emitCompactRow(builder, constants, activatorLit)
+}
+
+internal fun LinearRow.emitCompactRow(
+    builder: RelaxationBuilder,
+    constants: IntegralConstants,
+    activatorLit: Int = Lit.NONE,
+) {
     try {
         val columns = IntArray(size)
         val coefficients = LongArray(size)
-        var bound = constants.exactBound.toLongExact()
+        var bound = if (constants is IntegerConstants) constants.bound else constants.exactBound.toLongExact()
         for (index in 0 until size) {
             val reference = ref(index)
-            val coeff = constants.exactCoeff(index).toLongExact()
+            val coeff = if (constants is IntegerConstants) {
+                constants.coeff(index)
+            } else {
+                constants.exactCoeff(index).toLongExact()
+            }
             columns[index] = builder.termColumn(reference) { return }
             if (Term.isBool(reference) && !Lit.isPositive(Term.lit(reference))) {
                 coefficients[index] = subExact(0L, coeff)
@@ -78,6 +90,7 @@ internal fun LinearRow.emitExactLpRelaxation(builder: RelaxationBuilder, activat
         if (activatorLit == Lit.NONE) builder.row(columns, coefficients, relation, bound)
         else builder.conditionedRow(columns, coefficients, relation, bound, activatorLit)
     } catch (_: CheckedLongOverflowException) {
+        // Omitting an unrepresentable row weakens the relaxation.
         return
     }
 }
