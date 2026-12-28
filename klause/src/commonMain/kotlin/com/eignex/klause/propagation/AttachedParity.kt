@@ -24,7 +24,7 @@ internal class AttachedParity(val factor: GaussianXor) {
         state.currentFactor = -1
         state.currentLevel = state.levelToDecisionVar.size
         try {
-            if (propagator.propagateIncremental(state, cache)) return null
+            if (propagator.propagate(state, cache)) return null
             val reason = cache.conflict
             state.nativeConflictClause = -1
             state.nativeConflictReason = reason

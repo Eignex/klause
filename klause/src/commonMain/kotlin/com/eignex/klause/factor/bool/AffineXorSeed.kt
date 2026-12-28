@@ -37,7 +37,6 @@ internal class AffineXorSeed(
     val localCount: Int get() = variables.size
     val words: Int = ((freeColumns.toLong() + 63L) / 64L).toInt()
     val reasonWords: Int = ((freeColumns.toLong() + 64L) / 64L).toInt()
-    val initializationWork: Long = initializationWork(variables.size, freeColumns)
 
     fun localIndex(variable: Int): Int {
         val dense = denseLocalIndex
