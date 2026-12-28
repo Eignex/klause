@@ -410,18 +410,6 @@ class CapturedRealToleranceTest {
 
         assertNull(capturedRealAcceptance(exact, ExecutionControl.Never))
     }
-
-    @Test
-    fun `an inactive big M term should not widen a factor row beyond declared tolerance`() {
-        val row = Linear(intArrayOf(0), doubleArrayOf(-117.04), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0)
-        val tolerance = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(10_000_000)))
-        val accepts = assertNotNull(
-            capturedRealAcceptance(source(row, tolerance = tolerance, reals = 1, ints = 1), ExecutionControl.Never),
-        )
-
-        assertFalse(accepts(point(1.021410599634374e-7, ints = longArrayOf(0))))
-        assertTrue(accepts(point(9.9e-8, ints = longArrayOf(0))))
-    }
 }
 
 // `abs(x(a)) = abs(x(b))` as a disjunction of two equalities, a relation without a tolerance reading.

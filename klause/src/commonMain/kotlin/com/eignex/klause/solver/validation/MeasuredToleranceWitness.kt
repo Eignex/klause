@@ -145,10 +145,10 @@ internal class MeasuredToleranceWitness(
     private fun holds(row: LinearRow, exponent: Int, exact: Boolean): Boolean {
         if (cancellation.stoppedAfter(row.authoredSize.toLong() + 1L)) return false
         val active = row.activator == LinearRow.ALWAYS || point.boolValue(row.activator)
-        val measured = measure(row, needParts = active && row.readsSlack && !exact && exponent < 0)
+        val measured = measure(row)
         val difference = (measured.activity - measured.bound).settled(measured.scale)
         if (active && row.readsSlack) {
-            val allowed = slack(measured.bound, measured.magnitude, exponent, exact, measured.partScale)
+            val allowed = slack(measured.bound, measured.magnitude, exponent, exact)
             return when (row.relation) {
                 LinearOp.LE -> covers(difference, allowed)
                 LinearOp.GE -> covers(-difference, allowed)
@@ -172,22 +172,16 @@ internal class MeasuredToleranceWitness(
         val magnitude: MeasuredReal,
         val bound: MeasuredReal,
         val scale: Double,
-        val partScale: MeasuredReal? = null,
     )
 
-    private fun measure(row: LinearRow, needParts: Boolean = false): MeasuredRow {
+    private fun measure(row: LinearRow): MeasuredRow {
         val constants = row.constants
         val activity = MeasuredReal.Sum()
         val magnitude = MeasuredReal.Sum()
-        val positive = if (needParts) MeasuredReal.Sum() else null
-        val negative = if (needParts) MeasuredReal.Sum() else null
         fun add(coefficient: MeasuredReal, value: MeasuredReal) {
             cancellation.charge(1L)
             activity.addProduct(coefficient, value)
             if (readsRelative) magnitude.addProductMagnitude(coefficient, value)
-            if (positive != null && negative != null) {
-                addMeasuredProductParts(coefficient, value, positive, negative)
-            }
         }
         for (index in 0 until row.size) {
             val value = termValue(row.ref(index))
@@ -206,10 +200,7 @@ internal class MeasuredToleranceWitness(
             is IntegralConstants -> measured(constants.exactBound)
             is RealConstants -> MeasuredReal.exact(constants.bound)
         }
-        val partScale = if (positive != null && negative != null) {
-            measuredIntervalMax(positive.total(), negative.total())
-        } else null
-        return MeasuredRow(activity.total(), magnitude.total(), bound, activity.scale + bound.magnitude().hi, partScale)
+        return MeasuredRow(activity.total(), magnitude.total(), bound, activity.scale + bound.magnitude().hi)
     }
 
     private fun termValue(reference: Int): MeasuredReal = when {
@@ -307,17 +298,15 @@ internal class MeasuredToleranceWitness(
             .coveredBy(slack(MeasuredReal.ZERO, result.magnitude() + value.magnitude(), exact = exact))
     }
 
-    // `max(min(absolute * 2^-exponent, absolute * max(1, |bound|, partScale)), relative * max(|bound|, magnitude))`.
+    // `max(absolute * 2^-exponent, relative * max(abs(bound), magnitude))`, as `capturedSourceSlack` defines it.
     private fun slack(
         bound: MeasuredReal,
         magnitude: MeasuredReal = MeasuredReal.ZERO,
         exponent: Int = 0,
         exact: Boolean = false,
-        partScale: MeasuredReal? = null,
     ): MeasuredReal {
         if (exact) return MeasuredReal.ZERO
-        val rawFloor = if (exponent == 0) absolute else absolute.scaled(-exponent)
-        val floor = cappedMeasuredFloor(absolute, bound, rawFloor, partScale)
+        val floor = if (exponent == 0) absolute else absolute.scaled(-exponent)
         if (!readsRelative) return floor
         val boundMagnitude = bound.magnitude()
         val scale = if (boundMagnitude > magnitude) boundMagnitude else magnitude

@@ -51,7 +51,6 @@ private class NumericalSourcePoint(
 ) {
     private val tolerance = source.semantics.effective.feasibilityTolerance
     override val zero: MeasuredReal get() = MeasuredReal.ZERO
-    override val one: MeasuredReal get() = MeasuredReal.ONE
     override val absolute = tolerance?.absolute?.measured ?: MeasuredReal.ZERO
     override val relative = tolerance?.relative?.measured ?: MeasuredReal.ZERO
     override val readsRelative = relative.measuredSign() > 0
@@ -101,11 +100,9 @@ private class NumericalSourcePoint(
         (originals[id].isInteger &&
             (!binary || matches(coordinates[id], one = false) || matches(coordinates[id], one = true)))
 
-    override fun measure(row: LinearSourceRow, needParts: Boolean): RowMeasurement<MeasuredReal> {
+    override fun measure(row: LinearSourceRow): Pair<MeasuredReal, MeasuredReal> {
         val activity = MeasuredReal.Sum()
         val magnitude = MeasuredReal.Sum()
-        val positive = if (needParts) MeasuredReal.Sum() else null
-        val negative = if (needParts) MeasuredReal.Sum() else null
         val cols = row.doubleColumns
         val coeffs = row.doubleCoeffs
         if (cols != null && coeffs != null) {
@@ -114,9 +111,6 @@ private class NumericalSourcePoint(
                 val coord = coordinates[cols[i]]
                 activity.addProduct(coeffs[i], coord)
                 if (readsRelative) magnitude.addProductMagnitude(coeffs[i], coord)
-                if (positive != null && negative != null) {
-                    addMeasuredProductParts(coeffs[i], coord, positive, negative)
-                }
             }
         } else {
             for (term in row.termValues) {
@@ -124,21 +118,12 @@ private class NumericalSourcePoint(
                 val coord = coordinates[term.column]
                 activity.addProduct(term.coefficient.measured, coord)
                 if (readsRelative) magnitude.addProductMagnitude(term.coefficient.measured, coord)
-                if (positive != null && negative != null) {
-                    addMeasuredProductParts(term.coefficient.measured, coord, positive, negative)
-                }
             }
         }
-        val partScale = if (positive != null && negative != null) {
-            measuredIntervalMax(positive.total(), negative.total())
-        } else null
-        return RowMeasurement(activity.total(), magnitude.total(), partScale)
+        return activity.total() to magnitude.total()
     }
 
     override fun rowSlack(exponent: Int): MeasuredReal = if (exponent == 0) absolute else absolute.scaled(-exponent)
-
-    override fun effectiveFloor(bound: MeasuredReal, floor: MeasuredReal, partScale: MeasuredReal?): MeasuredReal =
-        cappedMeasuredFloor(absolute, bound, floor, partScale)
 
     override fun checkBand(
         value: MeasuredReal,
@@ -146,9 +131,8 @@ private class NumericalSourcePoint(
         upper: SemanticRational?,
         magnitude: MeasuredReal,
         floor: MeasuredReal,
-        partScale: MeasuredReal?,
     ): Boolean {
-        val missed = bandMiss(value, lower?.measured, upper?.measured, magnitude, floor, partScale) ?: reject()
+        val missed = bandMiss(value, lower?.measured, upper?.measured, magnitude, floor) ?: reject()
         record(missed)
         return !(missed - absolute).isAtMostZero()
     }
@@ -315,83 +299,4 @@ private class NumericalSourcePoint(
         val upper = missed.upper
         if (!(upper <= violation)) violation = upper
     }
-}
-
-internal fun addMeasuredProductParts(
-    coeff: Double,
-    coord: MeasuredReal,
-    positive: MeasuredReal.Sum,
-    negative: MeasuredReal.Sum,
-) {
-    if (coeff == 0.0 || coord.isZero()) return
-    val coordSign = coord.sign()
-    if (coordSign != null) {
-        if ((coeff > 0.0) == (coordSign > 0)) positive.addProduct(coeff, coord)
-        else negative.addProduct(-coeff, coord)
-        return
-    }
-    addMeasuredUncertainParts(MeasuredReal.exact(coeff) * coord, positive, negative)
-}
-
-internal fun addMeasuredProductParts(
-    coeff: MeasuredReal,
-    coord: MeasuredReal,
-    positive: MeasuredReal.Sum,
-    negative: MeasuredReal.Sum,
-) {
-    if (coeff.isZero() || coord.isZero()) return
-    val coeffSign = coeff.sign()
-    val coordSign = coord.sign()
-    if (coeffSign != null && coordSign != null) {
-        if ((coeffSign > 0) == (coordSign > 0)) positive.addProduct(coeff, coord)
-        else negative.addProduct(-coeff, coord)
-        return
-    }
-    addMeasuredUncertainParts(coeff * coord, positive, negative)
-}
-
-private fun addMeasuredUncertainParts(
-    product: MeasuredReal,
-    positive: MeasuredReal.Sum,
-    negative: MeasuredReal.Sum,
-) {
-    if (!product.isDecided) {
-        positive.add(MeasuredReal.UNDECIDED)
-        negative.add(MeasuredReal.UNDECIDED)
-        return
-    }
-    val posUpper = product.upper
-    val negUpper = (-product).upper
-    if (posUpper > 0.0) positive.add(MeasuredReal.within(0.0, posUpper))
-    if (negUpper > 0.0) negative.add(MeasuredReal.within(0.0, negUpper))
-}
-
-internal fun measuredIntervalMax(left: MeasuredReal, right: MeasuredReal): MeasuredReal = when {
-    !left.isDecided || !right.isDecided -> MeasuredReal.UNDECIDED
-    (left - right).isAtMostZero() -> right
-    (right - left).isAtMostZero() -> left
-    else -> MeasuredReal.within(maxOf(left.lower, right.lower), maxOf(left.upper, right.upper))
-}
-
-internal fun measuredIntervalMin(left: MeasuredReal, right: MeasuredReal): MeasuredReal = when {
-    !left.isDecided || !right.isDecided -> MeasuredReal.UNDECIDED
-    (left - right).isAtMostZero() -> left
-    (right - left).isAtMostZero() -> right
-    else -> MeasuredReal.within(minOf(left.lower, right.lower), minOf(left.upper, right.upper))
-}
-
-// Bounds a widened equilibrated row floor (`exponent < 0`, supplying `partScale = max(posact, negact)`) by
-// `absolute * max(1, |bound|, partScale)`. If the product overflows binary64 while `partScale` and `bound` are
-// decided, the true cap exceeds any finite `floor`, so `floor` stands unchanged.
-internal fun cappedMeasuredFloor(
-    absolute: MeasuredReal,
-    bound: MeasuredReal,
-    floor: MeasuredReal,
-    partScale: MeasuredReal?,
-): MeasuredReal {
-    if (partScale == null) return floor
-    if (!partScale.isDecided || !bound.isDecided) return MeasuredReal.UNDECIDED
-    val evaluatedScale = measuredIntervalMax(MeasuredReal.ONE, measuredIntervalMax(bound.magnitude(), partScale))
-    val cap = absolute * evaluatedScale
-    return if (!cap.isDecided) floor else measuredIntervalMin(floor, cap)
 }

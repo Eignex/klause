@@ -662,5 +662,37 @@ class LeafRealSolverTest {
             assertEquals(0.0, result.reals[1], 1e-9)
         }
         assertTrue(observedModels.any { (cols, tol) -> cols == 2 && tol == 1e-9 })
+
+        // When scaled tolerance admits the drifted point (1.02141e-7 <= 1.28e-5) but unscaledAccept rejects it
+        // (> 1e-7), polishing still replaces it with the unscaled-feasible leaf point; if no unscaled point exists,
+        // the accepted scaled optimum is preserved.
+        val polishOnly = FiniteSourceAcceptance(
+            accepts = { sample ->
+                sample.approximateRealValue(0) <= 1.28e-5 && sample.approximateRealValue(1) >= -1e-7
+            },
+            permitsToleranceOptimum = true,
+            unscaledAccept = { sample ->
+                sample.approximateRealValue(0) <= 1e-7 && sample.approximateRealValue(1) >= -1e-7
+            },
+        )
+        val polished = LeafRealSolver(problem, objective, context = context).use {
+            it.solve(leaf, toleranceCheck = polishOnly)
+        }
+        assertEquals(LpVerdict.TOLERANCE_OPTIMUM, polished.verdict)
+        assertEquals(0.0, polished.reals[0], 1e-9)
+        assertEquals(0.0, polished.reals[1], 1e-9)
+
+        val fallbackScaled = FiniteSourceAcceptance(
+            accepts = { sample ->
+                sample.approximateRealValue(0) <= 1.28e-5 && sample.approximateRealValue(1) >= -1e-7
+            },
+            permitsToleranceOptimum = true,
+            unscaledAccept = { false },
+        )
+        val preserved = LeafRealSolver(problem, objective, context = context).use {
+            it.solve(leaf, toleranceCheck = fallbackScaled)
+        }
+        assertEquals(LpVerdict.TOLERANCE_OPTIMUM, preserved.verdict)
+        assertEquals(1.021410599634374e-7, preserved.reals[0], 1e-12)
     }
 }

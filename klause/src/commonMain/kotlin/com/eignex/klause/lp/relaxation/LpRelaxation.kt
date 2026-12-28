@@ -27,6 +27,7 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.floatingOptimumAcceptance
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
+import com.eignex.klause.solver.validation.unscaledOptimumAcceptance
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.LpStatsSink
@@ -273,6 +274,7 @@ internal fun leafRealFeasibility(
     // A single leaf LP on a continuous-heavy model can outlast the budget, so the solve honors cancellation;
     // a solve cut short returns INDETERMINATE, never an unsound verdict.
     val accept = toleranceCheck.floatingOptimumAcceptance()
+    val unscaled = toleranceCheck.unscaledOptimumAcceptance()
     var refused = false
     val certified = solveAndCertify(
         relaxation.model,
@@ -296,11 +298,12 @@ internal fun leafRealFeasibility(
         )
         retry?.use { return (it.advance() as LpSolveStep.Completed).value }
     }
-    if (refused && accept != null && context.numericalDeductions && !cancellation() &&
-        (certified.verdict == LpVerdict.INDETERMINATE || certified.verdict == LpVerdict.CERTIFIED_BOUND)
-    ) {
+    val polishTarget = retryTargetForFloatLeaf(
+        certified, relaxation, problem, sample, accept, unscaled, refused, context.numericalDeductions,
+    )
+    if (polishTarget != null && !cancellation()) {
         retryRefusedFloatLeaf(
-            relaxation, problem, sample, accept, cancellation, context, pricing, sink,
+            relaxation, problem, sample, polishTarget, cancellation, context, pricing, sink,
         )?.let { retried ->
             return retried.checkedEncoding(encoded, sample, cancellation).also { it.observeConsumption(sink) }
         }

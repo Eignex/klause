@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntDomains
+import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ComponentLpSolverCapability
 import com.eignex.klause.lp.engine.LpBoundTrail
 import com.eignex.klause.lp.engine.LpBuilder
@@ -30,6 +31,7 @@ import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.solver.validation.floatingOptimumAcceptance
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
+import com.eignex.klause.solver.validation.unscaledOptimumAcceptance
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.theory.finiteLinearModel
@@ -241,6 +243,7 @@ internal class LeafRealSolver(
             null
         } ?: return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
         val accept = toleranceCheck.floatingOptimumAcceptance()
+        val unscaled = toleranceCheck.unscaledOptimumAcceptance()
         var refused = false
         val certified = solvers.solve(
             relaxation.model,
@@ -265,13 +268,14 @@ internal class LeafRealSolver(
             val retry = openToleranceRetry(sample, cancellation, toleranceCheck, remaining)
             retry?.use { return (it.advance() as LpSolveStep.Completed).value }
         }
-        if (refused && accept != null && context.numericalDeductions && !cancellation() &&
-            (certified.verdict == LpVerdict.INDETERMINATE || certified.verdict == LpVerdict.CERTIFIED_BOUND)
-        ) {
+        val polishTarget = retryTargetForFloatLeaf(
+            certified, relaxation, problem, sample, accept, unscaled, refused, context.numericalDeductions,
+        )
+        if (polishTarget != null && !cancellation()) {
             val remaining = if (workLimit == 0L) 0L else (workLimit - solvers.lastSolveWork).coerceAtLeast(0L)
             if (workLimit == 0L || remaining > 0L) {
                 retryRefusedFloatLeaf(
-                    relaxation, problem, sample, accept, cancellation, context, pricing, sink, remaining,
+                    relaxation, problem, sample, polishTarget, cancellation, context, pricing, sink, remaining,
                 )?.let { retried ->
                     return retried.checkedEncoding(encoded, sample, cancellation).also { it.observeConsumption(sink) }
                 }
@@ -308,6 +312,7 @@ internal class LeafRealSolver(
                 null
             } ?: return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
             val accept = toleranceCheck.floatingOptimumAcceptance()
+            val unscaled = toleranceCheck.unscaledOptimumAcceptance()
             var refused = false
             val certified = await(solvers.openSolve(
                 relaxation.model,
@@ -330,11 +335,12 @@ internal class LeafRealSolver(
                 val retry = openToleranceRetry(sample, cancellation, toleranceCheck, workLimit = null)
                 if (retry != null) return@LpSolveCursor await(retry)
             }
-            if (refused && accept != null && context.numericalDeductions && !cancellation() &&
-                (certified.verdict == LpVerdict.INDETERMINATE || certified.verdict == LpVerdict.CERTIFIED_BOUND)
-            ) {
+            val polishTarget = retryTargetForFloatLeaf(
+                certified, relaxation, problem, sample, accept, unscaled, refused, context.numericalDeductions,
+            )
+            if (polishTarget != null && !cancellation()) {
                 await(openRetryRefusedFloatLeaf(
-                    relaxation, problem, sample, accept, cancellation, context, pricing, sink,
+                    relaxation, problem, sample, polishTarget, cancellation, context, pricing, sink,
                 ))?.let { retried ->
                     val checked = retried.checkedEncoding(encoded, sample, cancellation)
                     return@LpSolveCursor if (cancellation()) LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
@@ -657,6 +663,35 @@ private fun addReducedRow(
             true
         }
     }
+}
+
+// Returns the acceptance predicate for a reduced-model tighter-tolerance retry when either:
+// (1) a numerical leaf optimum only passed via scaled-row slack (failing `unscaled`), so polishing tries to find an
+//     unscaled-feasible point without withdrawing the scaled optimum if none exists, or
+// (2) source acceptance refused the first float optimum completely.
+@Suppress("LongParameterList")
+internal fun retryTargetForFloatLeaf(
+    certified: CertifiedLpResult,
+    relaxation: LpRelaxation,
+    problem: Problem,
+    sample: Sample,
+    accept: ((Sample) -> Boolean)?,
+    unscaled: ((Sample) -> Boolean)?,
+    refused: Boolean,
+    numericalDeductions: Boolean,
+): ((Sample) -> Boolean)? {
+    if (!numericalDeductions) return null
+    val floatOptimum = certified.floatOptimum
+    if (certified.verdict == LpVerdict.TOLERANCE_OPTIMUM && floatOptimum != null && unscaled != null) {
+        val candidate = sample.copy(reals = relaxation.floatReals(floatOptimum.primal, problem))
+        return if (!unscaled(candidate)) unscaled else null
+    }
+    if (refused && accept != null &&
+        (certified.verdict == LpVerdict.INDETERMINATE || certified.verdict == LpVerdict.CERTIFIED_BOUND)
+    ) {
+        return accept
+    }
+    return null
 }
 
 @Suppress("LongParameterList")

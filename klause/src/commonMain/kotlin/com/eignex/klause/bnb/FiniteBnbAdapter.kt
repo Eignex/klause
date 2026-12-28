@@ -2154,7 +2154,11 @@ internal class FiniteBnbAdapter(
         val reals = relaxation.floatReals(primal, problem)
         if (!reals.all { it.isFinite() }) return null
         val candidate = sample.copy(reals = reals)
-        if (params.toleranceCheck?.invoke(candidate) != true) return null
+        val acceptance = params.toleranceCheck as? FiniteSourceAcceptance
+        // Require unscaled source feasibility to shortcut via node-LP reals; scaled-row drift falls through to the
+        // leaf LP so fixed discrete columns can be removed and the continuous solution polished inside source units.
+        val reuseCheck = acceptance?.unscaledAccept ?: params.toleranceCheck
+        if (reuseCheck?.invoke(candidate) != true) return null
         val obj = objective ?: return LeafOutcome.Feasible(
             BnbIncumbentCheck.Feasible(0.0, null, candidate),
             optimalCompletion = true,

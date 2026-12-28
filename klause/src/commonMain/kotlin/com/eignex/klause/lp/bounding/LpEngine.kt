@@ -87,6 +87,7 @@ import com.eignex.klause.lp.relaxation.openLeafInteriorPoint
 import com.eignex.klause.lp.relaxation.openLeafToleranceSolve
 import com.eignex.klause.lp.relaxation.openRetryRefusedFloatLeaf
 import com.eignex.klause.lp.relaxation.prepareSchedulingViews
+import com.eignex.klause.lp.relaxation.retryTargetForFloatLeaf
 import com.eignex.klause.lp.relaxation.toleranceUnboundedLeaf
 import com.eignex.klause.lp.relaxation.withModel
 import com.eignex.klause.projection.PreparedFactorProjections
@@ -99,6 +100,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.floatingOptimumAcceptance
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
+import com.eignex.klause.solver.validation.unscaledOptimumAcceptance
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
@@ -2027,6 +2029,7 @@ internal class LpEngine(
         val solver = leafSolver ?: LpSolveSession(solveContext, pricingOptions).also { leafSolver = it }
         val interior = (toleranceCheck as? FiniteSourceAcceptance)?.leafInteriorModel
         val accept = toleranceCheck.floatingOptimumAcceptance()
+        val unscaled = toleranceCheck.unscaledOptimumAcceptance()
         var refused = false
         val certified = await(solver.openSolve(
             model,
@@ -2043,6 +2046,16 @@ internal class LpEngine(
             acceptFloatInfeasibility = toleranceCheck.permitsToleranceOptimum(),
         ))
         certified.float?.let { sink.lp.observeComponentSplit(it.blocks) }
+        val baseSample = leafSample(session, DoubleArray(problem.numRealVars))
+        val polishTarget = retryTargetForFloatLeaf(
+            certified, relaxation, problem, baseSample, accept, unscaled, refused, solveContext.numericalDeductions,
+        )
+        if (polishTarget != null && !params.cancellation()) {
+            await(openRetryRefusedFloatLeaf(
+                relaxation, problem, baseSample, polishTarget,
+                params.cancellation, solveContext, pricingOptions, sink.lp,
+            ))?.let { return@LpSolveCursor it.also { res -> res.observeConsumption(sink.lp) } }
+        }
         when (certified.verdict) {
             LpVerdict.TOLERANCE_OPTIMUM -> LeafRealResult(
                 LpVerdict.TOLERANCE_OPTIMUM,
@@ -2077,17 +2090,11 @@ internal class LpEngine(
             }
 
             LpVerdict.INDETERMINATE, LpVerdict.CERTIFIED_BOUND -> {
-                if (refused && accept != null && solveContext.numericalDeductions && !params.cancellation()) {
-                    await(openRetryRefusedFloatLeaf(
-                        relaxation, problem, leafSample(session, DoubleArray(problem.numRealVars)), accept,
-                        params.cancellation, solveContext, pricingOptions, sink.lp,
-                    ))?.let { return@LpSolveCursor it.also { res -> res.observeConsumption(sink.lp) } }
-                }
                 val point = if (refused && interior != null && solveContext.numericalDeductions &&
                     !params.cancellation()
                 ) {
                     await(openLeafInteriorPoint(
-                        interior, leafSample(session, DoubleArray(problem.numRealVars)), toleranceCheck,
+                        interior, baseSample, toleranceCheck,
                         params.cancellation, solveContext, pricingOptions, sink.lp,
                         onSetupWork = ::noteNodeOverhead,
                     ))
