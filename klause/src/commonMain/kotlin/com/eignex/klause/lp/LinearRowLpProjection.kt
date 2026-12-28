@@ -11,8 +11,6 @@ import com.eignex.klause.ir.UnitConsts
 import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.complemented
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.CheckedLongOverflowException
-import com.eignex.util.numbers.subExact
 
 internal fun LinearRow.emitLpRelaxation(builder: RelaxationBuilder, projection: LinearLpProjection? = null) {
     when (constants) {
@@ -68,26 +66,7 @@ private fun LinearRow.emitIntegerLpRelaxation(builder: RelaxationBuilder, projec
         }
         return
     }
-    try {
-        val columns = IntArray(size)
-        val coefficients = LongArray(size)
-        var rhs = bound
-        for (k in 0 until size) {
-            val ref = ref(k)
-            val coefficient = coeff(k)
-            columns[k] = builder.termColumn(ref) { return }
-            if (Term.isBool(ref) && !Lit.isPositive(Term.lit(ref))) {
-                coefficients[k] = subExact(0L, coefficient)
-                rhs = subExact(rhs, coefficient)
-            } else {
-                coefficients[k] = coefficient
-            }
-        }
-        builder.row(columns, coefficients, relation, rhs)
-    } catch (_: CheckedLongOverflowException) {
-        // Omitting an unrepresentable row weakens the relaxation.
-        return
-    }
+    emitCompactRow(builder, constants as IntegerConstants)
 }
 
 internal fun LinearRow.emitImpliedLpRelaxation(builder: RelaxationBuilder, activatorLit: Int) {

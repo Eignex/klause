@@ -7,13 +7,9 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.MAX_EXACT_INTEGER
-import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
-import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
 
@@ -86,18 +82,8 @@ private fun LinearRow.emitPinnedReifiedIntegerRow(
         builder.conditionedRow(columns, coeffs, activeOp, activeBound, premiseLit)
         return
     }
-    var scale = bigIntOf(activeBound).abs()
-    val coeffs = Array(variables.size) { index ->
-        bigIntOf(row.coeff(index)).also { c ->
-            val mag = c.abs()
-            if (mag > scale) scale = mag
-        }
-    }
-    if (scale < BIG_ONE) scale = BIG_ONE
-    val scaled = List(variables.size) { BigFraction.of(coeffs[it], scale) }
-    val rhs = BigFraction.of(bigIntOf(activeBound), scale)
-    if (!rhs.projectsToDouble() || scaled.any { !it.projectsToDouble() }) return
-    builder.exactRow(columns, NumericalLinearRow(scaled, rhs), activeOp, premiseLit)
+    val scaled = normalizedRow(Array(variables.size) { bigIntOf(row.coeff(it)) }, bigIntOf(activeBound)) ?: return
+    builder.exactRow(columns, scaled, activeOp, premiseLit)
 }
 
 // Exact hull of `aux ⇔ (c·v == bound)` over a two-value root box. The box must be the model's own: over
