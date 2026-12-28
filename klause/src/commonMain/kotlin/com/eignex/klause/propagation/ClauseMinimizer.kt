@@ -230,6 +230,11 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
                     break
                 }
                 val um = m[u].toInt()
+                // A back-edge is a cycle and cannot be proven redundant, even when it returns to `root`.
+                if ((um and MARK_ON_PATH) != 0) {
+                    failed = true
+                    break
+                }
                 if ((um and (MARK_IN_CLAUSE or MARK_REDUNDANT)) != 0) continue
                 // If the learned clause has no literal at `u`'s decision level, an antecedent chain from `u`
                 // cannot terminate solely in clause literals and level-0 facts.
@@ -239,8 +244,7 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
                     failed = true
                     break
                 }
-                // A back-edge is a cycle and cannot be proven redundant; a poisoned node already failed.
-                if ((um and (MARK_ON_PATH or MARK_POISON)) != 0) {
+                if ((um and MARK_POISON) != 0) {
                     failed = true
                     break
                 }

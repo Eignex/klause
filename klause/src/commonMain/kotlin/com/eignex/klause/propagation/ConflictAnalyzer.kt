@@ -604,7 +604,10 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                 cursor = pivotPos - 1
                 clauseResolvent.resolveOut(pivot)
                 val fid = if (denseFactors != null) denseFactors[pivot] else booleanReasons.factorAt(pivot)
-                if (fid >= baseCount) state.noteLearnedUse(fid)
+                if (fid >= baseCount) {
+                    state.noteLearnedUse(fid)
+                    recomputeBinaryLearnedLbd(fid, pivot, Lit.variable(binAnt))
+                }
                 clauseResolvent.resolvePureBoolLiteral(binAnt, currentLevel)
                 continue
             }
@@ -899,6 +902,23 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         state.noteLearnedUse(fid)
         val extraLevel = if (booleanReasons.antecedentsAt(pivot) != null) booleanReasons.levelAt(pivot) else 0
         recomputeLearnedLbd(fid, slice.data, slice.start, slice.end, extraLevel)
+    }
+
+    private fun recomputeBinaryLearnedLbd(fid: Int, pivot: Int, antVar: Int) {
+        val learnedIndex = fid - state.problem.numFactors
+        val count = state.nativeEngine?.count ?: state.learned.size
+        if (learnedIndex !in 0 until count) return
+        val oldLbd = state.learnedClauseLbd(learnedIndex)
+        if (oldLbd <= LEARNED_LBD_RECOMPUTE_FLOOR) return
+        val levels = booleanReasons.denseLevels
+        val l0 = levels?.get(pivot) ?: levelOf(pivot)
+        val l1 = levels?.get(antVar) ?: levelOf(antVar)
+        val newLbd = when {
+            l0 > 0 && l1 > 0 -> if (l0 == l1) 1 else 2
+            l0 > 0 || l1 > 0 -> 1
+            else -> 0
+        }
+        if (newLbd < oldLbd) state.updateLearnedLbdIfBetter(fid, newLbd)
     }
 
     private fun recomputeLearnedLbd(fid: Int, data: IntArray, start: Int, end: Int, extraLevel: Int = 0) {
