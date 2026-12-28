@@ -84,7 +84,10 @@ internal class ParityInprocessingPass(
         if (wideSpan.hasWide && wideSpan.hasPlainCandidate &&
             wideTable != null && widePosCount != null && wideNegCount != null
         ) {
-            if (!recordPlainWideCubes(session, wideSpan, widePosCount, wideNegCount, wideTable, maxWidth, budget)) {
+            if (!recordPlainWideCubes(
+                    session, wideSpan, widePosCount, wideNegCount, table, wideTable, maxWidth, budget,
+                )
+            ) {
                 return
             }
         }
@@ -259,6 +262,7 @@ internal class ParityInprocessingPass(
         wideSpan: WideClauseSpan,
         widePosCount: MutableIntIntMap,
         wideNegCount: MutableIntIntMap,
+        table: ParityCubeTable,
         wideTable: WideParityCubeTable,
         maxWidth: Int,
         budget: InprocessingBudget,
@@ -285,13 +289,7 @@ internal class ParityInprocessingPass(
                 }
             }
             if (!eligible) continue
-            var forbidden = 0
-            for (i in 0 until width) {
-                val lit = litBuf[i]
-                colsScratch[i] = Lit.variable(lit)
-                if (!Lit.isPositive(lit)) forbidden = forbidden or (1 shl i)
-            }
-            if (!wideTable.record(colsScratch, width, forbidden, budget)) return false
+            if (!parityRecordSortedLiterals(litBuf, width, colsScratch, table, wideTable, budget)) return false
         }
         return true
     }
@@ -492,28 +490,9 @@ internal class ParityInprocessingPass(
         val width = extractActiveSortedClause(session, literals, numBoolVars, maxWidth, litBuf, budget)
         if (width <= 0) return width
         if (buffer != null && !buffer.addSortedGlobalClause(litBuf, width, localScratch, budget)) return -1
-        if (width == 2) {
-            val a = litBuf[0]
-            val b = litBuf[1]
-            val forbidden = (if (Lit.isPositive(a)) 0 else 1) or (if (Lit.isPositive(b)) 0 else 2)
-            return if (table.record(Lit.variable(a), Lit.variable(b), PARITY_BINARY_SENTINEL, forbidden, budget)) {
-                width
-            } else {
-                -1
-            }
-        }
-        if (width == 3) {
-            val a = litBuf[0]
-            val b = litBuf[1]
-            val c = litBuf[2]
-            val forbidden = (if (Lit.isPositive(a)) 0 else 1) or
-                (if (Lit.isPositive(b)) 0 else 2) or
-                (if (Lit.isPositive(c)) 0 else 4)
-            return if (table.record(Lit.variable(a), Lit.variable(b), Lit.variable(c), forbidden, budget)) {
-                width
-            } else {
-                -1
-            }
+        if (width <= 3) {
+            val recorded = parityRecordSortedLiterals(litBuf, width, localScratch, table, null, budget)
+            return if (recorded) width else -1
         }
         if (widePosCount != null && wideNegCount != null) {
             for (i in 0 until width) {
@@ -553,16 +532,7 @@ internal class ParityInprocessingPass(
         }
         if (!budget.visitRemainder(scanned)) return -1
         if (width < 2) return 0
-        for (i in 1 until width) {
-            val cur = litBuf[i]
-            val curVar = Lit.variable(cur)
-            var j = i - 1
-            while (j >= 0 && Lit.variable(litBuf[j]) > curVar) {
-                litBuf[j + 1] = litBuf[j]
-                j--
-            }
-            litBuf[j + 1] = cur
-        }
+        sortByVar(litBuf, width)
         for (i in 1 until width) {
             if (Lit.variable(litBuf[i]) == Lit.variable(litBuf[i - 1])) return 0
         }

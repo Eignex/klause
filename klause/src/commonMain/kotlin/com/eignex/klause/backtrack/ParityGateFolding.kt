@@ -46,7 +46,7 @@ internal class ParityClauseBuffer {
     }
 }
 
-private fun sortByVar(lits: IntArray, width: Int) {
+internal fun sortByVar(lits: IntArray, width: Int) {
     for (i in 1 until width) {
         val cur = lits[i]
         val curVar = Lit.variable(cur)
