@@ -1,6 +1,5 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 
 internal data class SmtDatatypeCoordinate(val name: String, val sort: SmtSort.Uninterpreted)
@@ -21,37 +20,18 @@ internal fun exposeSmtGroundDatatypes(input: SmtReduction, cancellation: Executi
         }) SmtGroundDatatypeReducer(input, cancellation).reduce()
     else input
 
-private class SmtGroundDatatypeReducer(private val input: SmtReduction, private val cancellation: ExecutionControl) {
-    private data class Term(val sort: SmtSort, val expression: SExpr, val partial: Boolean = false)
-    private data class Function(val parameters: List<SmtSort>, val result: SmtSort)
+private class SmtGroundDatatypeReducer(private val input: SmtReduction, cancellation: ExecutionControl) :
+    SmtTermWalk<SmtGroundDatatypeReducer.Term, SmtSort>(cancellation) {
+    data class Term(val sort: SmtSort, val expression: SExpr, val partial: Boolean = false)
+    private class FunctionBinding(val result: SmtSort) : SmtBinding<Term, SmtSort>()
     private data class OperationApplication(val function: String, val arguments: List<String>)
-    private class Versioned<T>(val version: Int, val value: T)
-    private class Macro(val parameters: List<String>, val sorts: List<SmtSort>, val result: SmtSort,
-        val body: SExpr, val visibleVersion: Int, val usage: SmtBindingUsage)
-    private sealed interface Frame {
-        class Evaluate(val expression: SExpr, val usage: SmtBindingUsage) : Frame
-        class Combine(val identifier: SExpr, val name: String?, val qualification: SmtSort?,
-            val tester: Boolean, val count: Int) : Frame
-        class Let(val names: List<String>, val body: SExpr, val usage: SmtBindingUsage,
-            val shared: BooleanArray?) : Frame
-        class PushLocals(val names: List<String>, val terms: List<Term>) : Frame
-        class PopLocals(val names: List<String>) : Frame
-        class RestoreScope(val visibleVersion: Int, val locals: HashMap<String, ArrayDeque<Term>>) : Frame
-        class Match(val cases: SExpr, val usage: SmtBindingUsage) : Frame
-        class Branches(val shape: SmtDatatypeShape, val cases: List<SmtDatatypeCase>) : Frame
-        class Coerce(val sort: SmtSort) : Frame
-        class CacheNullary(val macro: Macro) : Frame
-    }
+
     private val scope = SmtLibScope(cancellation, allowSolverSymbols = true)
     private val registry get() = scope.datatypes
-    private val symbols = HashMap<String, Versioned<Term>>()
-    private val functions = HashMap<String, Versioned<Function>>()
-    private val macros = HashMap<String, Versioned<Macro>>()
-    private var globalVersion = 0
     private val output = ArrayList<SExpr>()
     private val axioms = ArrayList<SExpr>()
     private val generated = ArrayList<SExpr>()
-    private val usedNames = HashSet<String>()
+    private val usedNames = collectNames(input.commands)
     private val privateBindings = input.privateBindings.toMutableMap()
     private val operationNames = HashMap<Pair<SmtSort, String>, String>()
     private val operationValues = HashMap<OperationApplication, Term>()
@@ -63,12 +43,9 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
     private val selectorDefinitions = ArrayList<SmtDatatypeSelectorDefinition>()
     private val capturedAtoms = HashMap<Pair<SmtSort, String>, Term>()
     private val capturedLists = HashMap<Pair<SmtSort, SmtExpressionIdentity>, Term>()
-    private val nullaryMacroCache = HashMap<Macro, Term>()
-    private var hasLet = false
     private var nextName = 0
 
     fun reduce(): SmtReduction {
-        collectNames()
         for (expression in input.commands) {
             step()
             val command = expression as SExpr.SList
@@ -95,30 +72,19 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
                     val result = scope.sourceSort(command.items.last())
                     scope.command(command)
                     for (sort in parameters + result) registerSort(sort)
-                    if (parameters.isEmpty()) symbols[name] = Versioned(globalVersion++, Term(result, command.items[1]))
-                    else functions[name] = Versioned(globalVersion++, Function(parameters, result))
+                    bindings[name] = if (parameters.isEmpty()) SmtBinding(Term(result, command.items[1]))
+                    else FunctionBinding(result)
                     output += command
                 }
                 "define-fun" -> {
                     scope.command(command)
-                    val arguments = (command.items[2] as SExpr.SList).items
-                    val parameters = arguments.map {
-                        (it as SExpr.SList).polynomialName(0)
-                    }
-                    val sorts = arguments.map { scope.sourceSort((it as SExpr.SList).items[1]) }
-                    val usage = if (hasLet || parameters.isNotEmpty()) {
-                        analyzeSmtBindingUsage(command.items[4], parameters, ::step)
-                    } else SmtBindingUsage.EMPTY
-                    val macro = Macro(parameters, sorts, scope.sourceSort(command.items[3]),
-                        command.items[4], globalVersion, usage)
-                    macros[command.polynomialName(1)] = Versioned(globalVersion++, macro)
+                    define(command, scope::sourceSort)
                 }
                 "assert", "minimize", "maximize" -> {
-                    output += form(command.items[0], rewrite(command.items[1], globalVersion).expression)
+                    output += form(command.items[0], evaluate(command.items[1]).expression)
                 }
                 "check-sat-assuming", "get-value" -> {
-                    val version = globalVersion
-                    val terms = (command.items[1] as SExpr.SList).items.map { rewrite(it, version).expression }
+                    val terms = (command.items[1] as SExpr.SList).items.map { evaluate(it).expression }
                     output += form(command.items[0], SExpr.SList(terms))
                 }
                 else -> output += command
@@ -144,213 +110,87 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
                 explicit.toList() + defined.values, selectors.toList(), selectorDefinitions.toList()))
     }
 
-    private fun visibleSymbol(name: String, visibleVersion: Int): Term? =
-        symbols[name]?.takeIf { it.version < visibleVersion }?.value
+    override fun literal(node: SExpr.Atom): Term? = if (lexicalLiteral(node.text)) constant(node) else null
 
-    private fun visibleFunction(name: String, visibleVersion: Int): Function? =
-        functions[name]?.takeIf { it.version < visibleVersion }?.value
+    override fun unbound(node: SExpr.Atom): Term =
+        registry.resolve(polynomialSymbol(node.text), emptyList())?.let { constructor(it, emptyList()) }
+            ?: constant(node)
 
-    private fun visibleMacro(name: String, visibleVersion: Int): Macro? =
-        macros[name]?.takeIf { it.version < visibleVersion }?.value
-
-    private fun rewrite(expression: SExpr, visibleVersion: Int): Term {
-        val work = ArrayDeque<Frame>()
-        val values = ArrayDeque<Term>()
-        var currentVersion = visibleVersion
-        var currentLocals = HashMap<String, ArrayDeque<Term>>()
-        fun lookupSymbol(name: String): Term? =
-            currentLocals[name]?.lastOrNull() ?: visibleSymbol(name, currentVersion)
-        fun pushLocals(names: List<String>, terms: List<Term>) {
-            for (index in names.indices) {
-                currentLocals.getOrPut(names[index]) { ArrayDeque() }.addLast(terms[index])
+    override fun application(node: SExpr.SList) {
+        val head = node.items.firstOrNull() ?: smtUnsupported("empty datatype expression")
+        when ((head as? SExpr.Atom)?.text) {
+            "match" -> match(node)
+            "as" -> qualifiedConstant(node)
+            "_" -> {
+                val width = node.polynomialAtom(2).toIntOrNull()
+                    ?: smtUnsupported("invalid indexed bitvector constant")
+                push(Term(SmtSort.BitVector(width), node))
             }
+            else -> applyOperator(head, node.items.drop(1))
         }
-        fun popLocals(names: List<String>) {
-            for (index in names.lastIndex downTo 0) {
-                val name = names[index]
-                val stack = currentLocals[name] ?: continue
-                stack.removeLast()
-                if (stack.isEmpty()) currentLocals.remove(name)
-            }
-        }
-        val rootUsage = if (hasLet) analyzeSmtBindingUsage(expression, step = ::step) else SmtBindingUsage.EMPTY
-        work.addLast(Frame.Evaluate(expression, rootUsage))
-        fun pop(count: Int): List<Term> = List(count) { values.removeLast() }.reversed()
-        while (work.isNotEmpty()) {
-            step()
-            when (val frame = work.removeLast()) {
-                is Frame.Evaluate -> when (val node = frame.expression) {
-                    is SExpr.Atom -> {
-                        val name = polynomialSymbol(node.text)
-                        val bound = lookupSymbol(name)
-                        val macro = visibleMacro(name, currentVersion)?.takeIf { it.parameters.isEmpty() }
-                        when {
-                            lexicalLiteral(node.text) -> values.addLast(literal(node))
-                            bound != null -> values.addLast(bound)
-                            macro != null -> {
-                                val cached = nullaryMacroCache[macro]
-                                if (cached != null) values.addLast(cached) else {
-                                    work.addLast(Frame.CacheNullary(macro))
-                                    work.addLast(Frame.Coerce(macro.result))
-                                    work.addLast(Frame.RestoreScope(currentVersion, currentLocals))
-                                    currentVersion = macro.visibleVersion
-                                    currentLocals = HashMap()
-                                    work.addLast(Frame.Evaluate(macro.body, macro.usage))
-                                }
-                            }
-                            else -> values.addLast(registry.resolve(name, emptyList())?.let {
-                                constructor(it, emptyList())
-                            } ?: literal(node))
-                        }
-                    }
-                    is SExpr.SList -> {
-                        val original = node.items.firstOrNull() ?: smtUnsupported("empty datatype expression")
-                        val qualified = (original as? SExpr.SList)?.takeIf {
-                            (it.items.firstOrNull() as? SExpr.Atom)?.text == "as"
-                        }
-                        val identifier = qualified?.items?.get(1) ?: original
-                        val indexed = identifier as? SExpr.SList
-                        val testerName = indexed?.takeIf {
-                            (it.items.firstOrNull() as? SExpr.Atom)?.text == "_" && it.items.size == 3 &&
-                                (it.items[1] as? SExpr.Atom)?.text == "is"
-                        }?.polynomialName(2)
-                        val tester = testerName != null
-                        val name = when {
-                            testerName != null -> testerName
-                            identifier is SExpr.Atom -> polynomialSymbol(identifier.text)
-                            else -> null
-                        }
-                        when ((original as? SExpr.Atom)?.text) {
-                            "let" -> {
-                                val bindings = (node.items[1] as SExpr.SList).items.map { it as SExpr.SList }
-                                work.addLast(Frame.Let(bindings.map { it.polynomialName(0) }, node.items[2],
-                                    frame.usage, frame.usage.sharedLetBindings(node)))
-                                for (binding in bindings.asReversed()) {
-                                    work.addLast(Frame.Evaluate(binding.items[1], frame.usage))
-                                }
-                            }
-                            "!" -> work.addLast(Frame.Evaluate(node.items[1], frame.usage))
-                            "match" -> {
-                                work.addLast(Frame.Match(node.items[2], frame.usage))
-                                work.addLast(Frame.Evaluate(node.items[1], frame.usage))
-                            }
-                            "as" -> {
-                                val constant = node.polynomialName(1)
-                                val sort = scope.sourceSort(node.items[2])
-                                val macro = visibleMacro(constant, currentVersion)
-                                if (macro != null) {
-                                    val cached = if (macro.parameters.isEmpty()) nullaryMacroCache[macro] else null
-                                    if (cached != null) values.addLast(cached) else {
-                                        if (macro.parameters.isEmpty()) work.addLast(Frame.CacheNullary(macro))
-                                        work.addLast(Frame.Coerce(macro.result))
-                                        work.addLast(Frame.RestoreScope(currentVersion, currentLocals))
-                                        currentVersion = macro.visibleVersion
-                                        currentLocals = HashMap()
-                                        work.addLast(Frame.Evaluate(macro.body, macro.usage))
-                                    }
-                                    continue
-                                }
-                                val term = lookupSymbol(constant) ?: registry.resolve(constant,
-                                    emptyList(), sort)?.let { constructor(it, emptyList()) }
-                                    ?: smtUnsupported("ambiguous qualified datatype constant")
-                                values.addLast(term)
-                            }
-                            "_" -> {
-                                val width = node.polynomialAtom(2).toIntOrNull()
-                                    ?: smtUnsupported("invalid indexed bitvector constant")
-                                values.addLast(Term(SmtSort.BitVector(width), node))
-                            }
-                            else -> {
-                                work.addLast(Frame.Combine(identifier, name,
-                                    qualified?.let { scope.sourceSort(it.items[2]) }, tester,
-                                    node.items.size - 1))
-                                for (argument in node.items.drop(1).asReversed()) {
-                                    work.addLast(Frame.Evaluate(argument, frame.usage))
-                                }
-                            }
-                        }
-                    }
-                }
-                is Frame.Let -> {
-                    val evaluated = pop(frame.names.size).mapIndexed { index, term ->
-                        if (frame.shared?.getOrNull(index) == true) shareBinding(term) else term
-                    }
-                    work.addLast(Frame.PopLocals(frame.names))
-                    pushLocals(frame.names, evaluated)
-                    work.addLast(Frame.Evaluate(frame.body, frame.usage))
-                }
-                is Frame.PushLocals -> pushLocals(frame.names, frame.terms)
-                is Frame.PopLocals -> popLocals(frame.names)
-                is Frame.RestoreScope -> {
-                    currentVersion = frame.visibleVersion
-                    currentLocals = frame.locals
-                }
-                is Frame.Combine -> {
-                    val arguments = pop(frame.count)
-                    val macro = frame.name?.let { visibleMacro(it, currentVersion) }
-                    if (macro != null) {
-                        val selected = arguments.indices.map { index ->
-                            val coerced = coerce(arguments[index], macro.sorts[index])
-                            if (macro.usage.sharedParams[index]) shareBinding(coerced) else coerced
-                        }
-                        work.addLast(Frame.Coerce(macro.result))
-                        work.addLast(Frame.RestoreScope(currentVersion, currentLocals))
-                        currentVersion = macro.visibleVersion
-                        currentLocals = HashMap(macro.parameters.size * 2)
-                        pushLocals(macro.parameters, selected)
-                        work.addLast(Frame.Evaluate(macro.body, macro.usage))
-                    } else values.addLast(combine(frame, arguments, currentVersion))
-                }
-                is Frame.Coerce -> values.addLast(coerce(values.removeLast(), frame.sort))
-                is Frame.CacheNullary -> {
-                    val result = shareBinding(values.removeLast())
-                    if (!result.partial) nullaryMacroCache[frame.macro] = result
-                    values.addLast(result)
-                }
-                is Frame.Match -> {
-                    val scrutinee = capture(values.removeLast())
-                    val instance = registry.instance(scrutinee.sort) ?: smtUnsupported("match expects datatype")
-                    val shape = define(scrutinee)
-                    val cases = registry.cases(scrutinee.sort, frame.cases)
-                    work.addLast(Frame.Branches(shape, cases))
-                    for (case in cases.asReversed()) {
-                        val arguments = if (case.constructor == null) listOf(scrutinee) else {
-                            instance.constructors[case.constructor].fields.mapIndexed { index, field ->
-                                operation(instance, "selector:${case.constructor}:$index", listOf(scrutinee),
-                                    field.sort)
-                            }
-                        }
-                        if (case.variables.isEmpty()) {
-                            work.addLast(Frame.Evaluate(case.body, frame.usage))
-                        } else {
-                            work.addLast(Frame.PopLocals(case.variables))
-                            work.addLast(Frame.Evaluate(case.body, frame.usage))
-                            work.addLast(Frame.PushLocals(case.variables, arguments))
-                        }
-                    }
-                }
-                is Frame.Branches -> {
-                    val branches = pop(frame.cases.size)
-                    var result = branches.last().expression
-                    for (index in frame.cases.lastIndex - 1 downTo 0) {
-                        val constructor = frame.cases[index].constructor
-                            ?: smtUnsupported("non-final catch-all pattern")
-                        result = form("ite", form("=", SExpr.Atom(frame.shape.tag), SExpr.Atom(constructor.toString())),
-                            branches[index].expression, result)
-                    }
-                    val sort = if (branches.any { it.sort == SmtSort.Real }) SmtSort.Real else branches.first().sort
-                    values.addLast(Term(sort, result, branches.any { it.partial }))
-                }
-            }
-        }
-        return values.single()
     }
 
-    private fun coerce(term: Term, sort: SmtSort): Term = if (term.sort == SmtSort.Int && sort == SmtSort.Real)
-        Term(SmtSort.Real, form("to_real", term.expression), term.partial) else term
+    private fun qualifiedConstant(node: SExpr.SList) {
+        val constant = node.polynomialName(1)
+        val sort = scope.sourceSort(node.items[2])
+        val macro = visible(constant)?.macro
+        if (macro != null) return callNullary(macro)
+        push(lookup(constant)
+            ?: registry.resolve(constant, emptyList(), sort)?.let { constructor(it, emptyList()) }
+            ?: smtUnsupported("ambiguous qualified datatype constant"))
+    }
 
-    private fun combine(frame: Frame.Combine, arguments: List<Term>, visibleVersion: Int): Term {
-        val operator = registry.resolve(frame.name ?: "", arguments.map { it.sort }, frame.qualification, frame.tester)
+    private fun applyOperator(head: SExpr, arguments: List<SExpr>) {
+        val qualified = (head as? SExpr.SList)?.takeIf { (it.items.firstOrNull() as? SExpr.Atom)?.text == "as" }
+        val identifier = qualified?.items?.get(1) ?: head
+        val testerName = (identifier as? SExpr.SList)?.takeIf {
+            (it.items.firstOrNull() as? SExpr.Atom)?.text == "_" && it.items.size == 3 &&
+                (it.items[1] as? SExpr.Atom)?.text == "is"
+        }?.polynomialName(2)
+        val name = testerName ?: (identifier as? SExpr.Atom)?.text?.let(::polynomialSymbol)
+        val qualification = qualified?.let { scope.sourceSort(it.items[2]) }
+        val macro = name?.let(::visible)?.macro
+        if (macro != null) call(macro, arguments)
+        else withOperands(arguments) { push(combine(identifier, name, qualification, testerName != null, it)) }
+    }
+
+    private fun match(node: SExpr.SList) = withOperands(listOf(node.items[1])) { (value) ->
+        val scrutinee = capture(value)
+        val instance = registry.instance(scrutinee.sort) ?: smtUnsupported("match expects datatype")
+        val shape = define(scrutinee)
+        val cases = registry.cases(scrutinee.sort, node.items[2])
+        defer { push(select(shape, cases, pop(cases.size))) }
+        for (case in cases.asReversed()) {
+            val arguments = if (case.constructor == null) listOf(scrutinee) else {
+                instance.constructors[case.constructor].fields.mapIndexed { index, field ->
+                    operation(instance, "selector:${case.constructor}:$index", listOf(scrutinee), field.sort)
+                }
+            }
+            if (case.variables.isEmpty()) schedule(case.body) else {
+                defer { unbind(case.variables) }
+                schedule(case.body)
+                defer { bind(case.variables, arguments) }
+            }
+        }
+    }
+
+    private fun select(shape: SmtDatatypeShape, cases: List<SmtDatatypeCase>, branches: List<Term>): Term {
+        var result = branches.last().expression
+        for (index in cases.lastIndex - 1 downTo 0) {
+            val constructor = cases[index].constructor ?: smtUnsupported("non-final catch-all pattern")
+            result = form("ite", form("=", SExpr.Atom(shape.tag), SExpr.Atom(constructor.toString())),
+                branches[index].expression, result)
+        }
+        val sort = if (branches.any { it.sort == SmtSort.Real }) SmtSort.Real else branches.first().sort
+        return Term(sort, result, branches.any { it.partial })
+    }
+
+    override fun coerce(value: Term, sort: SmtSort): Term = if (value.sort == SmtSort.Int && sort == SmtSort.Real)
+        Term(SmtSort.Real, form("to_real", value.expression), value.partial) else value
+
+    private fun combine(identifier: SExpr, name: String?, qualification: SmtSort?, tester: Boolean,
+        arguments: List<Term>): Term {
+        val operator = registry.resolve(name ?: "", arguments.map { it.sort }, qualification, tester)
         if (operator != null) return when {
             operator.tester -> {
                 val shape = define(capture(arguments.single()))
@@ -368,14 +208,14 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
             }
             else -> constructor(operator, arguments)
         }
-        val function = frame.name?.let { visibleFunction(it, visibleVersion) }
+        val function = name?.let(::visible) as? FunctionBinding
         val sort = function?.result
-            ?: smtBuiltinResultSort(frame.identifier, arguments.map { it.sort }, frame.qualification)
+            ?: smtBuiltinResultSort(identifier, arguments.map { it.sort }, qualification)
             ?: smtUnsupported("unsupported datatype scalar expression")
-        val identifier = if (function == null)
-            smtBuiltinIdentifierAtRank(frame.identifier, arguments.map { it.sort }, sort) else frame.identifier
-        val partial = (function == null && frame.name == "log") || arguments.any { it.partial }
-        return Term(sort, form(identifier, *arguments.map { it.expression }.toTypedArray()), partial)
+        val head = if (function == null)
+            smtBuiltinIdentifierAtRank(identifier, arguments.map { it.sort }, sort) else identifier
+        val partial = (function == null && name == "log") || arguments.any { it.partial }
+        return Term(sort, form(head, *arguments.map { it.expression }.toTypedArray()), partial)
     }
 
     private fun constructor(operator: SmtDatatypeOperator, arguments: List<Term>): Term {
@@ -457,10 +297,10 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
         return captured
     }
 
-    private fun shareBinding(term: Term): Term {
-        if (term.partial || isTrivialSmtValue(term.expression)) return term
-        return capture(term)
-    }
+    override fun cacheable(value: Term): Boolean = !value.partial
+
+    override fun share(value: Term): Term =
+        if (value.partial || isTrivialSmtValue(value.expression)) value else capture(value)
 
     private fun capture(term: Term): Term {
         if (term.partial) {
@@ -468,7 +308,7 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
         }
         val expr = term.expression
         if (expr is SExpr.Atom) {
-            if (!lexicalLiteral(expr.text) && polynomialSymbol(expr.text) in symbols) return term
+            if (!lexicalLiteral(expr.text) && bindings[polynomialSymbol(expr.text)]?.value != null) return term
             return capturedAtoms.getOrPut(term.sort to expr.text) {
                 fresh(term.sort).also { axioms += form("assert", form("=", it.expression, expr)) }
             }
@@ -484,7 +324,7 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
         generated += form("declare-const", SExpr.Atom(name), sortSyntax(sort))
         privateBindings[name] = SmtReconstruction.Scalar(name, sort)
         val term = Term(sort, SExpr.Atom(name))
-        symbols[name] = Versioned(globalVersion++, term)
+        bindings[name] = SmtBinding(term)
         return term
     }
 
@@ -519,7 +359,7 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
 
     private fun freshName(): String = generateSequence { "@klause.adt.${nextName++}" }.first(usedNames::add)
 
-    private fun literal(expression: SExpr.Atom): Term {
+    private fun constant(expression: SExpr.Atom): Term {
         val text = expression.text
         val sort = when {
             text in setOf("true", "false") -> SmtSort.Bool
@@ -539,13 +379,7 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
             dot > 0 && dot < text.lastIndex && text.indices.all { it == dot || text[it] in '0'..'9' }
         }
 
-    private fun collectNames() = input.commands.forEachAtom(::step) {
-        if (it.text == "let") hasLet = true
-        usedNames += polynomialSymbol(it.text)
-    }
-
     private fun Term.name() = (expression as SExpr.Atom).text
-    private fun step() = cancellation.polynomialSourceCheckpoint(1)
 }
 
 private fun form(head: String, vararg args: SExpr): SExpr.SList = form(SExpr.Atom(head), *args)
