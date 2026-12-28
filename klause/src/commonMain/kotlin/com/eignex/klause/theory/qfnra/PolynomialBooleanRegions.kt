@@ -193,8 +193,7 @@ internal class PolynomialBooleanRegions(
             if (state.decisionLevel(nodeIndex) != chunkLevel) break
             val node = nodes[nodeIndex]
             if (node is FormulaNode.Atom) {
-                val atom = atoms[node.atom]
-                added.add(if (state.value(nodeIndex) == TRUE) atom else atom.complemented())
+                added.add(atoms[node.atom].asserted(state.value(nodeIndex) == TRUE))
                 addedNodes.add(nodeIndex)
             }
             cursor++
@@ -212,8 +211,7 @@ internal class PolynomialBooleanRegions(
             blockingLits[i] = PolynomialBooleanPropagation.lit(nodeIndex, value xor 1)
             if (required != null) {
                 val node = nodes[nodeIndex] as FormulaNode.Atom
-                val atom = atoms[node.atom]
-                required.add(if (value == TRUE) atom else atom.complemented())
+                required.add(atoms[node.atom].asserted(value == TRUE))
             }
         }
         pendingSignConflict = blockingLits

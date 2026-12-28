@@ -63,8 +63,7 @@ internal class PolynomialAffineReduction private constructor(
         ): Iterator<PolynomialAffineReduction?> = sequence {
             var current = region.atoms.map { (index, truth) ->
                 arithmetic.step()
-                val atom = formula.atoms[index]
-                if (truth) atom else atom.complemented()
+                formula.atoms[index].asserted(truth)
             }
             val signConflict = awaitResult(preparePolynomialSignRefutation(current, realCount, arithmetic))
             if (signConflict) {
