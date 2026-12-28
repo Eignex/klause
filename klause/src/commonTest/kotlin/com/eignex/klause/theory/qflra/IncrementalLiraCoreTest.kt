@@ -1282,10 +1282,17 @@ class IncrementalLiraCoreTest {
                 override fun solve(warm: Basis?): FloatLpResult? = null
                 override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? = null
                 override fun continuationBasis(model: LpModel): Basis? =
-                    if (model.m == 2 && model.n == 2) {
+                    if (model.m == 3 && model.n == 3) {
                         Basis(
-                            intArrayOf(2, 3),
-                            arrayOf(VarStatus.FREE, VarStatus.FREE, VarStatus.BASIC, VarStatus.BASIC),
+                            intArrayOf(3, 4, 5),
+                            arrayOf(
+                                VarStatus.FREE,
+                                VarStatus.FREE,
+                                VarStatus.FREE,
+                                VarStatus.BASIC,
+                                VarStatus.BASIC,
+                                VarStatus.BASIC,
+                            ),
                         )
                     } else {
                         delegate.continuationBasis(model)
@@ -1302,12 +1309,14 @@ class IncrementalLiraCoreTest {
         IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.None, solveContext = { context }).use { core ->
             val x = core.addRealVariable()
             val y = core.addRealVariable()
-            val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(2))
+            val z = core.addRealVariable()
+            val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(3))
             assertIs<ComponentResult.Consistent>(session.initialize())
             assertTrue(core.install())
 
             val litA = Lit.make(0, true)
             val litB = Lit.make(1, true)
+            val litC = Lit.make(2, true)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(litA)))
             assertTrue(core.atLevel(session.decisionLevel))
             core.enqueueAssertion(
@@ -1327,13 +1336,27 @@ class IncrementalLiraCoreTest {
             core.enqueueAssertion(
                 assertNotNull(
                     core.normalizeRelation(
-                        listOf(realTerm(x, 1), realTerm(y, 1)),
-                        LinearOp.GE,
-                        BigFraction.ofLong(2),
+                        listOf(realTerm(y, 1), realTerm(z, 1)),
+                        LinearOp.LE,
+                        BigFraction.ONE,
                         false,
                     ),
                 ),
                 SearchAtomPremise.Asserted(SearchDecision.Bool(litB)),
+                session.decisionLevel,
+            )
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(litC)))
+            assertTrue(core.atLevel(session.decisionLevel))
+            core.enqueueAssertion(
+                assertNotNull(
+                    core.normalizeRelation(
+                        listOf(realTerm(x, 1), realTerm(y, 2), realTerm(z, 1)),
+                        LinearOp.GE,
+                        BigFraction.ofLong(3),
+                        false,
+                    ),
+                ),
+                SearchAtomPremise.Asserted(SearchDecision.Bool(litC)),
                 session.decisionLevel,
             )
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
@@ -1346,7 +1369,7 @@ class IncrementalLiraCoreTest {
                 core.solveRelaxation(session, partialConflictOnly = false, requirePositiveMargin = false),
             )
             assertEquals(
-                setOf(Lit.make(0, false), Lit.make(1, false)),
+                setOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false)),
                 assertNotNull(conflict.explanation).literals.toSet(),
             )
         }
