@@ -4,7 +4,6 @@ import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.ClauseTier
 import com.eignex.klause.propagation.LearnedReferenceScope
-import com.eignex.klause.propagation.NativeCapConfiguration
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
@@ -16,12 +15,14 @@ internal fun forgetIfOverCap(
     session: PropagationSession,
     params: BacktrackParams,
     protectedPublication: Boolean = false,
+    capInterval: (Int) -> Long = { 0L },
 ) {
     if (protectedPublication) return
     val cap = params.maxLearnedClauses ?: return
     val startWork = session.work
     val cancelled = { params.cancellation() }
-    if (session.reducibleLearnedClauseCount > cap || session.nativeCapWindowPending) {
+    if (session.nativeCapWindowPending || (session.reducibleLearnedClauseCount > cap &&
+            session.learnedAdmissionsSincePass >= capInterval(cap))) {
         forgetWindow(session, params, cap, startWork, cancelled)
     }
     if (session.pbRowsOverCap(cap)) {
@@ -48,19 +49,14 @@ internal fun forgetWindow(
     references: LearnedReferenceScope? = null,
     retiredPerMille: Int = 0,
 ) {
-    // An idle-share pass ranks every idle row before it retires any; the incremental native index ranks against the cap
-    // alone, so such a pass takes the ranking window on both stores.
-    val indexed = session.usesNativeSat && retiredPerMille == 0
-    val retired = session.maintainCapWindow(cap,
+    val ranked = session.maintainCapWindow(cap,
         (params.learnedMemoryWork - (session.work - startWork)).coerceAtLeast(0L),
         params.learnedMemoryScratchBytes, cancelled, { index ->
             !session.learnedClausePermanent(index) && session.learnedClauseLbd(index) > params.lbdGlueThreshold &&
                 (admittedBefore == Long.MAX_VALUE || session.learnedClauseAdmission(index) < admittedBefore) &&
                 (!params.tieredLearnedDb || (session.learnedClauseTier(index) == ClauseTier.LOCAL &&
                     !session.learnedClauseUsedSinceReduction(index)))
-        }, nativePolicy = if (indexed) NativeCapConfiguration(
-            params.tieredLearnedDb, params.lbdGlueThreshold, params.midLbdThreshold,
-        ) else null, polling = params.cancellation.stopPolling, references = references,
+        }, polling = params.cancellation.stopPolling, references = references,
         retiredPerMille = retiredPerMille) { index ->
         val lbd = session.learnedClauseLbd(index)
         if (!params.tieredLearnedDb) {
@@ -73,6 +69,8 @@ internal fun forgetWindow(
             tier != ClauseTier.LOCAL || used
         }
     }
+    val retired = ranked + session.reducePbRows(
+        cap, params.tieredLearnedDb, params.lbdGlueThreshold, params.midLbdThreshold, retiredPerMille)
     if (retired > 0) {
         params.onEvent?.invoke(SearchEvent.LearnedDbSweep(kept = session.activeLearnedClauseCount, dropped = retired))
     }

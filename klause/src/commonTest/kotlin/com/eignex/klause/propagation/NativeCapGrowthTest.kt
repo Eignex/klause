@@ -9,15 +9,13 @@ import kotlin.test.assertTrue
 
 class NativeCapGrowthTest {
     @Test
-    fun `growing an initialized native window should rank admissions under tiny grants`() {
+    fun `a grown native store should rank every row once per pass under tiny grants`() {
         val cap = 4_000
         val session = clauseSession(3, Clause(intArrayOf(1, 2)), Clause(intArrayOf(3, 4)), nativeSat = true)
         val clause = Clause(intArrayOf(1, 3, 4))
         val classifications = IntArray(cap + 1)
-        val configuration = NativeCapConfiguration(false, 2, 6)
         repeat(32) { session.addLearnedClause(clause, cap + 9) }
-        session.maintainCapWindow(31, 65_536L, 1_048_576L, { false },
-            canDrop = { false }, nativePolicy = configuration) { index ->
+        session.maintainCapWindow(31, 65_536L, 1_048_576L, { false }, canDrop = { false }) { index ->
             classifications[index]++
             false
         }
@@ -32,7 +30,7 @@ class NativeCapGrowthTest {
         var maximumWork = 0L
         while ((session.activeLearnedClauseCount > cap || session.nativeCapWindowPending) && grants < cap * 4) {
             val before = session.work
-            session.maintainCapWindow(cap, 256L, 64L, { false }, nativePolicy = configuration) { index ->
+            session.maintainCapWindow(cap, 256L, 64L, { false }) { index ->
                 classifications[index]++
                 false
             }
@@ -43,7 +41,7 @@ class NativeCapGrowthTest {
         assertEquals(cap, session.activeLearnedClauseCount)
         assertFalse(session.nativeCapWindowPending)
         assertTrue(maximumWork <= 256L)
-        assertTrue(classifications.all { it == 1 })
+        assertTrue((0..cap).all { classifications[it] == if (it < 32) 2 else 1 })
         assertTrue((0..cap).all { session.isLearnedClause(it) == (it != 31) })
     }
 }

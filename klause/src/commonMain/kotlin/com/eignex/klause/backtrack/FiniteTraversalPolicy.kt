@@ -121,7 +121,7 @@ internal abstract class FiniteTraversalPolicy(
         var heap = state.nativeCapContinuationHeap
         var operation = state.nativeCapContinuationOperation
         if (restarting || (context.decisionLevel == 0 && continueCap(context) && state.nativeCapWindowPending)) {
-            forgetIfOverCap(state, maintenance, inprocessing?.retainsPublication == true)
+            forgetIfOverCap(state, maintenance, inprocessing?.retainsPublication == true, learnedStore::capInterval)
         }
         val simplified = simplify(context, restarting)
         if (simplified != SearchRunDisposition.Continue) return simplified
@@ -138,7 +138,7 @@ internal abstract class FiniteTraversalPolicy(
             cursor = state.nativeCapContinuationCursor
             heap = state.nativeCapContinuationHeap
             operation = state.nativeCapContinuationOperation
-            forgetIfOverCap(state, maintenance, inprocessing?.retainsPublication == true)
+            forgetIfOverCap(state, maintenance, inprocessing?.retainsPublication == true, learnedStore::capInterval)
         }
         return SearchRunDisposition.Continue
     }

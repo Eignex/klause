@@ -7,17 +7,7 @@ internal class NativeWatchEntries(initialSize: Int = 0, geometryOnly: Boolean = 
     private var capacityWords = 0L
     var size = 0
         private set
-    private var retirement = 0
-    var retirementEpoch: Int
-        get() = retirement and Int.MAX_VALUE
-        set(value) {
-            retirement = (retirement and Int.MIN_VALUE) or value
-        }
-    var holdsRetired: Boolean
-        get() = retirement < 0
-        set(value) {
-            retirement = if (value) retirement or Int.MIN_VALUE else retirement and Int.MAX_VALUE
-        }
+    var holdsRetired = false
     var learnedPrefixSize = 0
     val primitiveBytes: Long get() = 24L + capacityWords * Long.SIZE_BYTES
     val postingPayloadBytes: Long get() = capacityWords * Long.SIZE_BYTES
