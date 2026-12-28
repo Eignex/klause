@@ -8,6 +8,7 @@ import com.eignex.klause.intColumns
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
+import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.VarRef
 import kotlin.random.Random
@@ -94,7 +95,7 @@ class TieredSearchTest {
         session.pinBool(0, true)
         val first = assertNotNull(tiered.pick(session, rng))
         val target = VarRef.Bool(if (first == VarRef.Bool(1)) 2 else 1)
-        tiered.onConflict(target)
+        tiered.onConflict(target, PropagationResult.Unsat())
         session.pinBool(target.varId, true)
         val second = assertNotNull(tiered.pick(session, rng))
         assertNotEquals(target, second)
@@ -118,7 +119,7 @@ class TieredSearchTest {
         )
         session.pinBool(0, true)
         assertNotNull(tiered.pick(session, rng))
-        tiered.onConflict(VarRef.IntVar(2))
+        tiered.onConflict(VarRef.IntVar(2), PropagationResult.Unsat())
         session.pinInt(2, 0)
         assertNotEquals(VarRef.IntVar(2), tiered.pick(session, rng))
 
