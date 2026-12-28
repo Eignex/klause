@@ -1,25 +1,21 @@
 package com.eignex.klause.factor.table.internals
 
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.MutableIntIntMap
+import com.eignex.util.collections.MutableIntObjectMap
 
-// Domain refs and per-cell array positions for the variable-array Element unchanged/dead-cell fast path.
-internal class ElementCache(cells: LongArray) {
-    var indexDomain: IntDomain? = null
+// Only cells selectable under this index domain can wake the element. Aliases share one entry.
+internal class ElementCache(val indexDomain: IntDomain) {
     var resultDomain: IntDomain? = null
-    val cellDomains = arrayOfNulls<IntDomain>(cells.size)
-    private val first = MutableIntIntMap(cells.size)
-    val cellNextPos = IntArray(cells.size)
+    val cellDomains = MutableIntObjectMap<IntDomain>()
     val excludeBuf = IntArrayList()
 
-    init {
-        for (pos in cells.indices.reversed()) {
-            val variable = cells[pos].toInt()
-            cellNextPos[pos] = first.getOrDefault(variable, -1)
-            first.put(variable, pos)
+    fun hasChangedCell(state: PropagationState, factorId: Int): Boolean =
+        state.anyIntEventDirtyVar(factorId) { vid ->
+            state.checkFiniteWork()
+            val domain = cellDomains[vid]
+            domain != null && domain !== state.intDomains[vid]
         }
-    }
-
-    fun firstPosition(variable: Int): Int = first.getOrDefault(variable, -1)
 }
