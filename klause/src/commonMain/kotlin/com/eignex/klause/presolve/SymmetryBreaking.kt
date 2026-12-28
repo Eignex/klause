@@ -479,20 +479,28 @@ internal object SymmetryBreaking {
         for (cell in colourCells(colours.ints, heldInts)) {
             if (cancellation()) break
             for (group in verifiedGroups(problem, cell, intInc, intMap, mapping, cancellation)) {
-                for (j in 0 until group.size - 1) {
-                    extra.add(Linear(intArrayOf(1, -1), intArrayOf(group[j], group[j + 1]), LinearOp.LE, 0))
-                }
+                orderInts(group, extra)
             }
         }
         for (cell in colourCells(colours.bools, heldBools)) {
             if (cancellation()) break
             for (group in verifiedGroups(problem, cell, boolInc, boolMap, mapping, cancellation)) {
-                for (j in 0 until group.size - 1) {
-                    extra.add(Clause(intArrayOf(Lit.make(group[j], false), Lit.make(group[j + 1], true))))
-                }
+                orderBools(group, extra)
             }
         }
         return extra
+    }
+
+    private fun orderInts(group: IntArray, out: MutableList<Factor>) {
+        for (j in 0 until group.size - 1) {
+            out.add(Linear(intArrayOf(1, -1), intArrayOf(group[j], group[j + 1]), LinearOp.LE, 0))
+        }
+    }
+
+    private fun orderBools(group: IntArray, out: MutableList<Factor>) {
+        for (j in 0 until group.size - 1) {
+            out.add(Clause(intArrayOf(Lit.make(group[j], false), Lit.make(group[j + 1], true))))
+        }
     }
 
     private fun colourCells(colour: IntArray, held: Set<Int>): List<IntArray> {
@@ -518,33 +526,35 @@ internal object SymmetryBreaking {
         var pairCost = 0L
         for (v in cell) pairCost += incident[v].size
         unionVerifiedPairs(ds, IntArray(cell.size) { it }, pairCost, cancellation) { i, j ->
-            swapsOntoItself(problem, incident, cell[i], cell[j], identity, mapping)
+            val factors = factorsReading(problem, incident, cell[i], cell[j])
+            swapsOntoItself(factors, cell[i], cell[j], identity, mapping)
         }
         return ds.groups().filter { it.size >= 2 }.map { group ->
             IntArray(group.size) { cell[group[it]] }.apply { sort() }
         }
     }
 
+    private fun factorsReading(problem: Problem, incident: Array<IntArrayList>, a: Int, b: Int): List<Factor> =
+        (incident[a].toIntArray() + incident[b].toIntArray()).distinct().map { problem.factors[it] }
+
     // Only factors reading `a` or `b` can change under the swap. `identity` is restored before returning.
     private fun swapsOntoItself(
-        problem: Problem,
-        incident: Array<IntArrayList>,
+        reading: List<Factor>,
         a: Int,
         b: Int,
         identity: IntArray,
         mapping: VarRemap,
     ): Boolean {
-        val reading = (incident[a].toIntArray() + incident[b].toIntArray()).distinct()
-        val factors = reading.map { problem.factors[it] }
         identity[a] = b
         identity[b] = a
-        val swapped = PresolveShared.matchesMultiset(factors, PresolveShared.structuralKeyMultiset(factors)) {
-            it.remap(mapping)
-        }
+        val swapped = remapsOntoItself(reading, mapping)
         identity[a] = a
         identity[b] = b
         return swapped
     }
+
+    private fun remapsOntoItself(factors: List<Factor>, mapping: VarRemap): Boolean =
+        PresolveShared.matchesMultiset(factors, PresolveShared.structuralKeyMultiset(factors)) { it.remap(mapping) }
 
     // A value permutation mapping every domain and the factor set to itself is a symmetry. Candidate orbits
     // share domain incidence, so a swap within one maps every domain to itself; each swap is verified via
@@ -1202,10 +1212,7 @@ internal object SymmetryBreaking {
             if (cancellation.stoppedAfter(checkCost + 2L)) return false
             setImage(a, b)
             setImage(b, a)
-            val ok = PresolveShared.matchesMultiset(
-                affectedFactors,
-                PresolveShared.structuralKeyMultiset(affectedFactors),
-            ) { it.remap(mapping) }
+            val ok = remapsOntoItself(affectedFactors, mapping)
             setImage(a, a)
             setImage(b, b)
             return ok
@@ -1237,10 +1244,7 @@ internal object SymmetryBreaking {
             if (cancellation.stoppedAfter(checkCost + movedVerts.size.toLong())) return null
 
             applyMoved(refLeaf, leaf, sameComp)
-            val ok = PresolveShared.matchesMultiset(
-                affectedFactors,
-                PresolveShared.structuralKeyMultiset(affectedFactors),
-            ) { it.remap(mapping) }
+            val ok = remapsOntoItself(affectedFactors, mapping)
             val perm = if (ok && !cancellation.stoppedAfter(nInt.toLong() + nBool + nReal)) {
                 FullPerm(intMap.copyOf(), boolMap.copyOf(), realMap.copyOf())
             } else {
@@ -1343,35 +1347,13 @@ internal object SymmetryBreaking {
     ): List<Factor> {
         val generators = discovered.generators
         if (generators.isEmpty() && discovered.intSwaps.isEmpty() && discovered.boolSwaps.isEmpty()) return emptyList()
-        val nInt = problem.numIntVars
-        val nBool = problem.numBoolVars
-        val dsInt = IntDisjointSet(nInt)
-        val dsBool = IntDisjointSet(nBool)
-        val intTranspositions = IntDisjointSet(nInt)
-        val boolTranspositions = IntDisjointSet(nBool)
-        val intSwapEdges = ArrayList<Pair<Int, Int>>(discovered.intSwaps.size)
-        val boolSwapEdges = ArrayList<Pair<Int, Int>>(discovered.boolSwaps.size)
-        for ((a, b) in discovered.intSwaps) {
-            dsInt.union(a, b)
-            intSwapEdges.add(a to b)
-        }
-        for ((a, b) in discovered.boolSwaps) {
-            dsBool.union(a, b)
-            boolSwapEdges.add(a to b)
-        }
-        for (g in generators) {
-            for (v in g.ints.indices) if (g.ints[v] != v) dsInt.union(v, g.ints[v])
-            for (v in g.bools.indices) if (g.bools[v] != v) dsBool.union(v, g.bools[v])
-            recordDiscreteTransposition(g, intSwapEdges, boolSwapEdges)
-        }
-        // Conjugating a single discrete transposition `(a b)` by any verified full automorphism `g` yields another
-        // full automorphism whose discrete action is `(g(a) g(b))` while fixing every other discrete column.
-        closeTranspositionsByConjugation(intTranspositions, intSwapEdges, generators) { it.ints }
-        closeTranspositionsByConjugation(boolTranspositions, boolSwapEdges, generators) { it.bools }
+        val intSwapEdges = ArrayList(discovered.intSwaps)
+        val boolSwapEdges = ArrayList(discovered.boolSwaps)
+        for (g in generators) recordDiscreteTransposition(g, intSwapEdges, boolSwapEdges)
 
         var lazyIncidence: SymmetryIncidence? = null
-        val intMapId = IntArray(nInt) { it }
-        val boolMapId = IntArray(nBool) { it }
+        val intMapId = IntArray(problem.numIntVars) { it }
+        val boolMapId = IntArray(problem.numBoolVars) { it }
         val realMapId = IntArray(problem.numRealVars) { it }
         val mapping = VarRemap.borrowed(boolMapId, intMapId, realMapId)
         fun swapAuto(isInt: Boolean, a: Int, b: Int): Boolean {
@@ -1381,62 +1363,61 @@ internal object SymmetryBreaking {
             }
             val inc = lazyIncidence ?: SymmetryIncidence.build(problem, cancellation)?.also { lazyIncidence = it }
                 ?: return false
-            val incident = if (isInt) inc.ints else inc.bools
-            val reading = (incident[a].toIntArray() + incident[b].toIntArray()).distinct()
-            val factors = reading.map { problem.factors[it] }
+            val factors = factorsReading(problem, if (isInt) inc.ints else inc.bools, a, b)
             val cost = factors.size.toLong() +
                 saturatedMul(SYMMETRY_KEY_WORK_WEIGHT, factors.sumOf { it.symmetryKeyWeight() })
             if (cancellation.stoppedAfter(cost)) return false
-            val map = if (isInt) intMapId else boolMapId
-            map[a] = b
-            map[b] = a
-            val ok = PresolveShared.matchesMultiset(factors, PresolveShared.structuralKeyMultiset(factors)) {
-                it.remap(mapping)
-            }
-            map[a] = a
-            map[b] = b
-            return ok
+            return swapsOntoItself(factors, a, b, if (isInt) intMapId else boolMapId, mapping)
         }
         val extra = ArrayList<Factor>()
-        val coveredInts = BooleanArray(nInt)
-        for (orbit in dsInt.groups()) {
-            if (orbit.size < 2 || orbit.any { it in heldIntVars }) continue
-            val o = orbit.sorted()
-            val allConnected = (0 until o.size - 1).all { intTranspositions.connected(o[it], o[it + 1]) }
-            if (allConnected || (0 until o.size - 1).all { swapAuto(isInt = true, o[it], o[it + 1]) }) {
-                for (v in o) coveredInts[v] = true
-                for (j in 0 until o.size - 1) {
-                    extra.add(Linear(intArrayOf(1, -1), intArrayOf(o[j], o[j + 1]), LinearOp.LE, 0))
-                }
-            }
-        }
-        for (group in intTranspositions.groups()) {
-            if (group.size < 2 || group.any { it in heldIntVars || coveredInts[it] }) continue
-            val o = group.sorted()
-            for (j in 0 until o.size - 1) {
-                extra.add(Linear(intArrayOf(1, -1), intArrayOf(o[j], o[j + 1]), LinearOp.LE, 0))
-            }
-        }
-        val coveredBools = BooleanArray(nBool)
-        for (orbit in dsBool.groups()) {
-            if (orbit.size < 2 || orbit.any { it in heldBoolVars }) continue
-            val o = orbit.sorted()
-            val allConnected = (0 until o.size - 1).all { boolTranspositions.connected(o[it], o[it + 1]) }
-            if (allConnected || (0 until o.size - 1).all { swapAuto(isInt = false, o[it], o[it + 1]) }) {
-                for (v in o) coveredBools[v] = true
-                for (j in 0 until o.size - 1) {
-                    extra.add(Clause(intArrayOf(Lit.make(o[j], false), Lit.make(o[j + 1], true))))
-                }
-            }
-        }
-        for (group in boolTranspositions.groups()) {
-            if (group.size < 2 || group.any { it in heldBoolVars || coveredBools[it] }) continue
-            val o = group.sorted()
-            for (j in 0 until o.size - 1) {
-                extra.add(Clause(intArrayOf(Lit.make(o[j], false), Lit.make(o[j + 1], true))))
-            }
-        }
+        forEachTotalOrder(
+            problem.numIntVars, discovered.intSwaps, intSwapEdges, generators, heldIntVars, { it.ints },
+            { a, b -> swapAuto(isInt = true, a, b) },
+        ) { orderInts(it, extra) }
+        forEachTotalOrder(
+            problem.numBoolVars, discovered.boolSwaps, boolSwapEdges, generators, heldBoolVars, { it.bools },
+            { a, b -> swapAuto(isInt = false, a, b) },
+        ) { orderBools(it, extra) }
         return extra
+    }
+
+    // Visits the groups of one variable space that verified transpositions connect, whole orbits first.
+    @Suppress("LongParameterList")
+    private inline fun forEachTotalOrder(
+        size: Int,
+        swaps: List<Pair<Int, Int>>,
+        swapEdges: List<Pair<Int, Int>>,
+        generators: List<FullPerm>,
+        held: Set<Int>,
+        imageOf: (FullPerm) -> IntArray,
+        verifySwap: (Int, Int) -> Boolean,
+        visit: (IntArray) -> Unit,
+    ) {
+        val orbits = IntDisjointSet(size)
+        for ((a, b) in swaps) orbits.union(a, b)
+        for (g in generators) {
+            val image = imageOf(g)
+            for (v in image.indices) if (image[v] != v) orbits.union(v, image[v])
+        }
+        // Conjugating a single discrete transposition `(a b)` by any verified full automorphism `g` yields another
+        // full automorphism whose discrete action is `(g(a) g(b))` while fixing every other discrete column.
+        val transpositions = IntDisjointSet(size)
+        closeTranspositionsByConjugation(transpositions, swapEdges, generators, imageOf)
+        val covered = BooleanArray(size)
+        for (orbit in orbits.groups()) {
+            if (orbit.size < 2 || orbit.any { it in held }) continue
+            val links = 0 until orbit.size - 1
+            if (links.all { transpositions.connected(orbit[it], orbit[it + 1]) } ||
+                links.all { verifySwap(orbit[it], orbit[it + 1]) }
+            ) {
+                for (v in orbit) covered[v] = true
+                visit(orbit)
+            }
+        }
+        for (group in transpositions.groups()) {
+            if (group.size < 2 || group.any { it in held || covered[it] }) continue
+            visit(group)
+        }
     }
 
     private fun recordDiscreteTransposition(
@@ -1444,29 +1425,17 @@ internal object SymmetryBreaking {
         intEdges: MutableList<Pair<Int, Int>>,
         boolEdges: MutableList<Pair<Int, Int>>,
     ) {
-        var intA = -1
-        var intB = -1
-        var intMoved = 0
-        for (v in g.ints.indices) {
-            if (g.ints[v] != v) {
-                intMoved++
-                if (intMoved == 1) intA = v else if (intMoved == 2) intB = v else return
-            }
-        }
-        var boolA = -1
-        var boolB = -1
-        var boolMoved = 0
-        for (v in g.bools.indices) {
-            if (g.bools[v] != v) {
-                boolMoved++
-                if (boolMoved == 1) boolA = v else if (boolMoved == 2) boolB = v else return
-            }
-        }
-        if (intMoved == 2 && boolMoved == 0 && g.ints[intA] == intB && g.ints[intB] == intA) {
-            intEdges.add(intA to intB)
-        } else if (boolMoved == 2 && intMoved == 0 && g.bools[boolA] == boolB && g.bools[boolB] == boolA) {
-            boolEdges.add(boolA to boolB)
-        }
+        val intsFixed = g.ints.indices.all { g.ints[it] == it }
+        val boolsFixed = g.bools.indices.all { g.bools[it] == it }
+        if (boolsFixed) soleTransposition(g.ints)?.let(intEdges::add)
+        if (intsFixed) soleTransposition(g.bools)?.let(boolEdges::add)
+    }
+
+    private fun soleTransposition(image: IntArray): Pair<Int, Int>? {
+        val a = image.indices.firstOrNull { image[it] != it } ?: return null
+        val b = image[a]
+        val sole = image[b] == a && (a + 1 until image.size).all { it == b || image[it] == it }
+        return if (sole) a to b else null
     }
 
     private inline fun closeTranspositionsByConjugation(
