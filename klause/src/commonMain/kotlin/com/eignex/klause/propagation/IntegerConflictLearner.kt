@@ -422,13 +422,8 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             return endpointDecline(IntegerEndpointDecline.SourceShape)
         }
         val useLo = marker[LAZY_PAYLOAD + 1] == 1
-        if (if (useLo) !source.hasUpper else !source.hasLower) {
-            return endpointDecline(IntegerEndpointDecline.SourceShape)
-        }
-        val sourceRow = normalizedSource(source, useLo) ?: return endpointDecline(IntegerEndpointDecline.SourceShape)
-        if ((sourceRow.coefficient(variable) > BIG_ZERO) == lower) {
-            return endpointDecline(IntegerEndpointDecline.SourceShape)
-        }
+        val sourceRow = opposingRow(source, variable, lower, useLo)
+            ?: return endpointDecline(IntegerEndpointDecline.SourceShape)
         state.arithmeticLearningTrace?.row("integer.endpoint-row", sourceRow, state, marker[2])
         val proposed = sourceRow.boundFor(state, variable, marker[2], budget)
         if (proposed == null) {
@@ -460,8 +455,9 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             state.arithmeticLearningTrace?.record("integer.endpoint-decline.incompatible-guard")
             return endpointDecline(IntegerEndpointDecline.Source)
         }
-        var useLo = true
-        val sourceRow = pickOppositeRow(source, variable, lower) { useLo = it }
+        val upperRow = opposingRow(source, variable, lower, useLo = true)
+        val useLo = upperRow != null
+        val sourceRow = upperRow ?: opposingRow(source, variable, lower, useLo = false)
             ?: return endpointDecline(IntegerEndpointDecline.SourceShape)
         state.arithmeticLearningTrace?.row("integer.endpoint-row", sourceRow, state, trail)
         val proposed = sourceRow.boundFor(state, variable, trail, budget)
@@ -476,33 +472,17 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         return combineEndpoint(row, sourceRow, variable, factorId, trail, key)
     }
 
-    private inline fun pickOppositeRow(
+    // The chosen side of [source] when it bounds [variable] against the row's own direction.
+    private fun opposingRow(
         source: IntegerSourceRow,
         variable: Int,
         lower: Boolean,
-        onSide: (Boolean) -> Unit,
+        useLo: Boolean,
     ): IntegerConflictRow? {
-        if (source.hasUpper) {
-            val upper = normalizedSource(source, useLo = true)
-            if (upper != null) {
-                val c = upper.coefficient(variable)
-                if (c != BIG_ZERO && (c > BIG_ZERO) != lower) {
-                    onSide(true)
-                    return upper
-                }
-            }
-        }
-        if (source.hasLower) {
-            val lowerRow = normalizedSource(source, useLo = false)
-            if (lowerRow != null) {
-                val c = lowerRow.coefficient(variable)
-                if (c != BIG_ZERO && (c > BIG_ZERO) != lower) {
-                    onSide(false)
-                    return lowerRow
-                }
-            }
-        }
-        return null
+        if (if (useLo) !source.hasUpper else !source.hasLower) return null
+        val row = normalizedSource(source, useLo) ?: return null
+        val coefficient = row.coefficient(variable)
+        return if (coefficient != BIG_ZERO && (coefficient > BIG_ZERO) != lower) row else null
     }
 
     private fun combineEndpoint(
