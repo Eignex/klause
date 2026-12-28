@@ -1,5 +1,7 @@
 package com.eignex.klause.formats.lp
 
+import com.eignex.klause.formats.MipBinary64Terms
+import com.eignex.klause.formats.MipColumn
 import com.eignex.klause.formats.MipExpressionRow
 import com.eignex.klause.formats.MipExpressionSections
 import com.eignex.klause.formats.MipExpressionTree
@@ -9,8 +11,13 @@ import com.eignex.klause.formats.MipGeneralArgument
 import com.eignex.klause.formats.MipGeneralConstraint
 import com.eignex.klause.formats.MipGeneralRelation
 import com.eignex.klause.formats.MipGeneralType
+import com.eignex.klause.formats.MipObjective
 import com.eignex.klause.formats.MipOrderedSet
+import com.eignex.klause.formats.MipParsedModel
 import com.eignex.klause.formats.MipPiecewiseLinear
+import com.eignex.klause.formats.MipRow
+import com.eignex.klause.formats.MipTerms
+import com.eignex.klause.formats.MipWrittenTerms
 import com.eignex.klause.formats.SourceNumber
 import com.eignex.klause.formats.mipFunctionKind
 import com.eignex.klause.formats.mipFunctionalNorm
@@ -23,8 +30,6 @@ import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceIndicator
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialRelation
-import com.eignex.util.arrays.emptyDoubleArray
-import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.BigFraction
 
 private enum class Section(vararg val headers: String) {
@@ -102,65 +107,59 @@ private class Column(val name: String, val index: Int) {
         }
     }
 
-    fun snapshot(): LpParsedColumn = LpParsedColumn(
-        name, index, general, declaredBinary || logicalBinary, semi, lower, upper, hasLower, hasUpper, guard != null,
-    )
+    fun toMipColumn(): MipColumn {
+        val binary = declaredBinary || logicalBinary || guard != null
+        val policyRange = !binary || (general && !declaredBinary && !logicalBinary)
+        return MipColumn(
+            name, general || binary, binary, semi, undeclared = policyRange && !hasLower && !hasUpper, lower, upper,
+        )
+    }
 }
 
-private class Expression(private val numerical: Boolean) {
-    val terms = ArrayList<LpRawTerm>()
-    private var termCols: IntArray = emptyIntArray()
-    private var termDoubles: DoubleArray = emptyDoubleArray()
-    private var termCount: Int = 0
-    val products = ArrayList<LpRawQuadraticTerm>()
-    val hasColumns: Boolean get() = termCount > 0 || terms.isNotEmpty() || products.isNotEmpty()
+// An objective adds up its repeated columns. A row keeps them apart and omits a written zero.
+private class Expression(numerical: Boolean, val objective: Boolean = false) {
+    private val doubles = if (numerical) MipBinary64Terms(merges = objective) else null
+    private val numbers = if (numerical) null else {
+        MipWrittenTerms<SourceNumber>(if (objective) SourceNumber::plus else null)
+    }
+    val products = ArrayList<LpProduct>()
+    var hasColumns: Boolean = false
+        private set
     var constant: SourceNumber = SourceNumber.ZERO
         private set
 
-    fun add(column: Column?, coefficient: SourceNumber) {
-        if (column == null) {
-            constant += coefficient
-        } else {
-            terms.add(LpRawTerm(column.index, coefficient))
-        }
+    fun add(coefficient: SourceNumber) {
+        constant += coefficient
     }
 
-    fun addDouble(column: Column, coefficient: Double) {
-        val slot = termCount
-        if (slot == termCols.size) {
-            val nextCap = if (termCols.isEmpty()) 4 else termCols.size * 2
-            termCols = termCols.copyOf(nextCap)
-            termDoubles = termDoubles.copyOf(nextCap)
-        }
-        termCols[slot] = column.index
-        termDoubles[slot] = coefficient
-        termCount = slot + 1
+    fun add(column: Column, coefficient: SourceNumber) {
+        hasColumns = true
+        if (objective || !coefficient.isZero) checkNotNull(numbers).add(column.index, coefficient)
     }
 
-    fun doubleColumnsOrNull(): IntArray? = if (!numerical) null else when {
-        termCount == 0 -> emptyIntArray()
-        termCount == termCols.size -> termCols
-        else -> termCols.copyOf(termCount)
+    fun add(column: Column, coefficient: Double) {
+        hasColumns = true
+        if (objective || coefficient != 0.0) checkNotNull(doubles).add(column.index, coefficient)
     }
 
-    fun doubleCoeffsOrNull(): DoubleArray? = if (!numerical) null else when {
-        termCount == 0 -> emptyDoubleArray()
-        termCount == termDoubles.size -> termDoubles
-        else -> termDoubles.copyOf(termCount)
+    fun addProduct(first: Column, second: Column, coefficient: SourceNumber) {
+        hasColumns = true
+        products.add(LpProduct(first.index, second.index, coefficient))
     }
 
-    fun addProduct(first: Int, second: Int, coefficient: SourceNumber) {
-        products.add(LpRawQuadraticTerm(first, second, coefficient))
-    }
+    fun terms(): MipTerms = doubles?.toTerms()
+        ?: checkNotNull(numbers).let { MipTerms.Written(it.columns(), it.coefficients) }
 }
 
 internal class LpReader(private val tokens: LpTokens, private val semantics: EffectiveSourceSemantics) {
     private val columns = LinkedHashMap<String, Column>()
-    private val rows = ArrayList<LpParsedRow>()
+    private val rows = ArrayList<MipRow>()
+    private val rowProducts = HashMap<Int, List<LpProduct>>()
     private val orderedSets = ArrayList<MipOrderedSet>()
     private val generalConstraints = ArrayList<MipGeneralRelation>()
     private val functionConstraints = ArrayList<MipFunctionalConstraint>()
-    private var objective: LpParsedObjective? = null
+    private var objective: Expression? = null
+    private var objectiveSense = ObjectiveSense.MINIMIZE
     private var nonlinearObjective: MipExpressionTree? = null
     private val nonlinearRows = ArrayList<MipExpressionRow>()
     private var emptyObjective: LpToken? = null
@@ -216,18 +215,20 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         if (nonlinearObjective == null) emptyObjective?.error("missing LP objective expression")
         val parsedColumns = columns.values.map { column ->
             column.validate(semantics, tokens::error)
-            column.snapshot()
+            column.toMipColumn()
         }
-        return LpModel(
-            semantics = semantics,
+        val cost = objective ?: nonlinearObjective?.let { Expression(semantics.relaxesFeasibility, objective = true) }
+        val parsed = MipParsedModel(
             columns = parsedColumns,
             rows = rows.toList(),
-            objective = objective,
-            orderedSets = orderedSets.toList(),
-            generalConstraints = generalConstraints.toList(),
+            objective = cost?.let { MipObjective(it.terms(), it.constant, omitsZeros = true) },
+            sense = objectiveSense,
+            relations = orderedSets + generalConstraints,
             functions = functionConstraints.toList(),
             expressions = expressions,
+            formatError = ::lpError,
         )
+        return LpModel(semantics, parsed, cost?.products.orEmpty(), rowProducts)
     }
 
     private fun header(): Pair<List<String>, Section>? {
@@ -249,15 +250,12 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             tokens.peek(1)?.text == "-" && tokens.peek(2)?.text?.equals("objectives", ignoreCase = true) == true
         ) start.error("multiple objectives are unsupported")
         readLabel()
-        val expression = if (moreInSection()) expression(halfQuadratics = true) else {
+        val expression = if (moreInSection()) expression(objective = true) else {
             emptyObjective = start
-            Expression(semantics.relaxesFeasibility)
+            Expression(semantics.relaxesFeasibility, objective = true)
         }
-        val sense = if (section == Section.MINIMIZE) ObjectiveSense.MINIMIZE else ObjectiveSense.MAXIMIZE
-        objective = LpParsedObjective(
-            sense, expression.terms, expression.constant, expression.products,
-            expression.doubleColumnsOrNull(), expression.doubleCoeffsOrNull(),
-        )
+        objectiveSense = if (section == Section.MINIMIZE) ObjectiveSense.MINIMIZE else ObjectiveSense.MAXIMIZE
+        objective = expression
         if (moreInSection()) unexpectedExpressionToken()
     }
 
@@ -298,19 +296,12 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
                 if (left.products.isNotEmpty() && indicator != null) {
                     tokens.error("a quadratic LP row cannot have an indicator")
                 }
-                val cols = left.doubleColumnsOrNull()
-                val coeffs = left.doubleCoeffsOrNull()
-                when (relation) {
-                    Sense.LE -> LpParsedRow(
-                        label, left.terms, left.products, lower = null, upper = bound, indicator, cols, coeffs,
-                    )
-                    Sense.EQ -> LpParsedRow(
-                        label, left.terms, left.products, lower = bound, upper = bound, indicator, cols, coeffs,
-                    )
-                    Sense.GE -> LpParsedRow(
-                        label, left.terms, left.products, lower = bound, upper = null, indicator, cols, coeffs,
-                    )
-                }
+                parsedRow(
+                    label, left,
+                    lower = bound.takeUnless { relation == Sense.LE },
+                    upper = bound.takeUnless { relation == Sense.GE },
+                    indicator,
+                )
             } else {
                 tokens.take()
                 readRangedRow(label, left, relation, right, second, indicator)
@@ -342,7 +333,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         middle: Expression,
         second: Sense,
         indicator: LinearSourceIndicator?,
-    ): LpParsedRow {
+    ): MipRow {
         if (left.hasColumns || first == Sense.EQ || first != second) {
             tokens.error("expected two numeric endpoints oriented in the same direction")
         }
@@ -352,13 +343,19 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         val last = number()
         val firstSide = left.constant - middle.constant
         val lastSide = last - middle.constant
-        val cols = middle.doubleColumnsOrNull()
-        val coeffs = middle.doubleCoeffsOrNull()
-        return if (first == Sense.LE) {
-            LpParsedRow(label, middle.terms, middle.products, firstSide, lastSide, indicator, cols, coeffs)
-        } else {
-            LpParsedRow(label, middle.terms, middle.products, lastSide, firstSide, indicator, cols, coeffs)
-        }
+        return if (first == Sense.LE) parsedRow(label, middle, firstSide, lastSide, indicator)
+        else parsedRow(label, middle, lastSide, firstSide, indicator)
+    }
+
+    private fun parsedRow(
+        label: String?,
+        expression: Expression,
+        lower: SourceNumber?,
+        upper: SourceNumber?,
+        indicator: LinearSourceIndicator?,
+    ): MipRow {
+        if (expression.products.isNotEmpty()) rowProducts[rows.size] = expression.products
+        return MipRow(label, expression.terms(), lower, upper, indicator)
     }
 
     private fun readLabel(): String? {
@@ -372,17 +369,17 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
 
     private fun expression(
         wrapCoefficient: Boolean = true,
-        halfQuadratics: Boolean = false,
+        objective: Boolean = false,
     ): Expression {
-        val result = Expression(semantics.relaxesFeasibility)
-        addTerm(result, wrapCoefficient, halfQuadratics)
+        val result = Expression(semantics.relaxesFeasibility, objective)
+        addTerm(result, wrapCoefficient)
         while (tokens.peek()?.isTermSeparator(wrapCoefficient || result.hasColumns) == true) {
-            addTerm(result, wrapCoefficient || result.hasColumns, halfQuadratics)
+            addTerm(result, wrapCoefficient || result.hasColumns)
         }
         return result
     }
 
-    private fun addTerm(result: Expression, wrapCoefficient: Boolean, halfQuadratics: Boolean) {
+    private fun addTerm(result: Expression, wrapCoefficient: Boolean) {
         val negative = readSign()
         if (!moreInSection()) tokens.error("expected an LP expression term")
         val token = tokens.peek() ?: tokens.error("expected an LP expression term")
@@ -390,7 +387,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             LpTokenKind.NAME -> {
                 val column = readColumn()
                 if (semantics.relaxesFeasibility) {
-                    result.addDouble(column, if (negative) -1.0 else 1.0)
+                    result.add(column, if (negative) -1.0 else 1.0)
                 } else {
                     result.add(column, if (negative) SourceNumber.MINUS_ONE else SourceNumber.ONE)
                 }
@@ -403,27 +400,28 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
                 ) readColumn() else null
                 if (semantics.relaxesFeasibility && column != null) {
                     val value = parseDoubleToken(token)
-                    result.addDouble(column, if (negative) -value else value)
+                    result.add(column, if (negative) -value else value)
                 } else {
-                    val coefficient = numericValue(token)
-                    result.add(column, if (negative) coefficient.negated() else coefficient)
+                    val magnitude = numericValue(token)
+                    val coefficient = if (negative) magnitude.negated() else magnitude
+                    if (column == null) result.add(coefficient) else result.add(column, coefficient)
                 }
             }
 
             LpTokenKind.SYMBOL -> if (tokens.accept("[")) {
-                addQuadraticBlock(result, negative, halfQuadratics)
+                addQuadraticBlock(result, negative)
             } else unexpectedExpressionToken()
         }
     }
 
-    private fun addQuadraticBlock(result: Expression, negative: Boolean, halfQuadratics: Boolean) {
+    private fun addQuadraticBlock(result: Expression, negative: Boolean) {
         do {
             val subtract = readSign() != negative
             val coefficient = if (tokens.peek()?.kind == LpTokenKind.NUMBER) numericValue(tokens.take())
             else SourceNumber.ONE
-            val first = readColumn().index
+            val first = readColumn()
             val second = when {
-                tokens.accept("*") -> readColumn().index
+                tokens.accept("*") -> readColumn()
                 tokens.accept("^") -> {
                     val exponent = tokens.take()
                     if (numericValue(exponent, exact = true).smallIntOrNull() != 2L) {
@@ -434,10 +432,10 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
                 else -> tokens.error("an LP quadratic term must be a product or a square")
             }
             val signed = if (subtract) coefficient.negated() else coefficient
-            result.addProduct(first, second, if (halfQuadratics) SourceNumber.Halved(signed) else signed)
+            result.addProduct(first, second, if (result.objective) SourceNumber.Halved(signed) else signed)
         } while (tokens.peek()?.isTermSeparator(wrapped = true) == true)
         expect("]")
-        if (halfQuadratics) {
+        if (result.objective) {
             expect("/")
             val divisor = tokens.take()
             if (numericValue(divisor, exact = true).smallIntOrNull() != 2L) {
