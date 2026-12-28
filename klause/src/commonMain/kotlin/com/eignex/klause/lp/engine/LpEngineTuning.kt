@@ -48,9 +48,9 @@ internal const val COMPACT_AUTHORITY_SCALAR_RADIUS: Int = 8
 internal const val REFACTOR_RESIDUAL_SAMPLE_INTERVAL: Int = 8
 internal const val REFACTOR_MAX_RESIDUAL_BACKOFF_LEVEL: Int = 3
 
-// Bounded alternating-direction passes nudging float dual multipliers onto the finite side of open-sided structural
-// columns in `FloatDeductionCertificate`. Exceeding the cap declines the certificate safely (returns null).
-internal const val OPEN_COLUMN_DUAL_REPAIR_PASSES: Int = 8
+// Work-flush and cancellation-poll batch during open-column dual repair in `FloatDeductionCertificate`; matches the
+// 256-step poll cadence used across simplex and retained-line scans.
+internal const val FLOAT_DUAL_REPAIR_POLL_BATCH: Int = 256
 
 // Every heuristic tuning constant of the LP engine, carried on LpSolveContext so lab sweeps can override individual
 // values via .copy(...) without touching defaults or adding public options. Float margin defaults live in

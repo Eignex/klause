@@ -6,6 +6,12 @@ package com.eignex.klause.lp.cut
 // Work-flush batch of every separator that meters its work.
 internal const val SEPARATOR_POLL_BATCH: Long = 256L
 
+// Maximum ULP nudges applied to the 2-row aggregation multiplier `λ = |a₁/a₂|` so the directed lower enclosure
+// `(a1Z + (λ * a2Z).nextDown()).nextDown()` on the cancelled continuous column lands >= 0. Computing `|a₁/a₂|`,
+// multiplying, and applying two `.nextDown()` steps introduces at most 3 ULPs of deficit; 4 ULPs covers the
+// worst case with 1 ULP headroom, and exceeding it leaves the column uncancelled without distorting `λ`.
+internal const val MODEL_CUT_AGG_MULTIPLIER_MAX_ULP_NUDGES: Int = 4
+
 // Splits a total cut-separation work budget evenly across [rounds] rounds, keeping at least 1 op when totalWork > 0.
 internal fun perRoundCutWorkLimit(totalWork: Long, rounds: Int): Long = when {
     totalWork <= 0L -> 0L

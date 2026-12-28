@@ -961,7 +961,10 @@ internal object ModelCutSeparator {
             val a1Z = shift.coefficient(sharedPos, a1)
             val a2Z = shift.coefficient(sharedPos, a2)
             var nudges = 0
-            while ((a1Z + (lambda * a2Z).nextDown()).nextDown() < 0.0 && nudges < 4) {
+            while (
+                (a1Z + (lambda * a2Z).nextDown()).nextDown() < 0.0 &&
+                nudges < MODEL_CUT_AGG_MULTIPLIER_MAX_ULP_NUDGES
+            ) {
                 lambda = if (a2Z > 0.0) lambda.nextUp() else lambda.nextDown()
                 nudges++
             }

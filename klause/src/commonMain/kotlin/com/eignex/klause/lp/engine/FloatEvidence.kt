@@ -6,6 +6,7 @@ import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.PollStride
 import com.eignex.klause.util.UNIT_ROUNDOFF
+import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.addExactOrNull
@@ -634,7 +635,7 @@ private fun ExactLpNumber.roundTripsThroughFloat(): Boolean =
 // Shared by the certificates priced against one node model.
 internal class FloatNodeView(
     model: LpModel,
-    private val cancellation: ExecutionControl = ExecutionControl.Never,
+    internal val cancellation: ExecutionControl = ExecutionControl.Never,
 ) {
     val finite: Boolean by lazy { model.finiteExactInput() }
     val evidence = FloatEvidenceModel(model)
@@ -774,6 +775,7 @@ internal class FloatDeductionCertificate private constructor(
             return build(
                 view, rows, y, arrayOf("INPUT"), retainDeductions = retainDeductions,
                 feasibilityTolerance = feasibilityTolerance,
+                onWork = { work -> meter.reserve(work, 0L, matrix = false) },
             ) { _, _, _, _, _, _, lowerBound, _ -> lowerBound }
         }
     }
@@ -786,13 +788,17 @@ internal class FloatDeductionCertificate private constructor(
             observer: LpCertificationObserver? = null,
             node: FloatNodeView = FloatNodeView(model),
             feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+            cancellation: ExecutionControl = node.cancellation,
         ): FloatDeductionCertificate? {
             val timer = LpPhaseTimer(observer, LpSolvePhase.NODE_DEDUCTION)
             val declined = arrayOf("INPUT")
+            var repairWork = 0L
             val certificate = if (node.finite) {
                 build(
                     node.evidence, node.rows, y, declined, retainDeductions = true,
                     feasibilityTolerance = feasibilityTolerance,
+                    cancellation = cancellation,
+                    onWork = { work -> repairWork += work },
                 ) { checkedModel, duals, dualScale, reduced, sides, citedRows, lowerBound, continuousBound ->
                     FloatDeductionCertificate(
                         checkedModel, duals, dualScale, checkNotNull(reduced), checkNotNull(sides),
@@ -801,7 +807,7 @@ internal class FloatDeductionCertificate private constructor(
                 }
             } else null
             return certificate.also {
-                timer.finish(if (it != null) "FLOAT_COMPLETE" else "FLOAT_${declined[0]}")
+                timer.finish(if (it != null) "FLOAT_COMPLETE" else "FLOAT_${declined[0]}", work = repairWork)
             }
         }
 
@@ -810,6 +816,8 @@ internal class FloatDeductionCertificate private constructor(
             view: FloatEvidenceModel, rows: Lazy<RowView>, y: DoubleArray, declined: Array<String>,
             retainDeductions: Boolean,
             feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+            cancellation: ExecutionControl = ExecutionControl.Never,
+            onWork: ((Long) -> Unit)? = null,
             finish: (LpModel, DoubleArray, Double, DoubleArray?, ByteArray?, BooleanArray?, Double, Double) -> T,
         ): T? {
             val model = view.model
@@ -832,13 +840,16 @@ internal class FloatDeductionCertificate private constructor(
             }
             if (declined[0] != "OPEN_SIDE_ROUNDING" && declined[0] != "OPEN_COLUMN") return null
             return buildWithNudgedOpenDuals(
-                view, rows, duals, scale, declined, retainDeductions, feasibilityTolerance, finish,
+                view, rows, duals, scale, declined, retainDeductions, feasibilityTolerance,
+                cancellation, onWork, finish,
             )
         }
 
         // Nudges dual multipliers within slack feasibility so one-sided open columns with near-zero or tiny
         // wrong-sign reduced costs sit strictly on their finite side, then re-certifies from scratch via
-        // `buildWithScale` so soundness never depends on the nudge heuristic.
+        // `buildWithScale` so soundness never depends on the nudge heuristic. Monotone per-row directions prevent
+        // oscillation, and alternating passes run up to the structural open-column count while funded by the
+        // solve's cancellation and work meter.
         @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth")
         private fun <T> buildWithNudgedOpenDuals(
             view: FloatEvidenceModel,
@@ -848,15 +859,25 @@ internal class FloatDeductionCertificate private constructor(
             declined: Array<String>,
             retainDeductions: Boolean,
             feasibilityTolerance: Double,
+            cancellation: ExecutionControl,
+            onWork: ((Long) -> Unit)?,
             finish: (LpModel, DoubleArray, Double, DoubleArray?, ByteArray?, BooleanArray?, Double, Double) -> T,
         ): T? {
+            if (cancellation.pollStop()) {
+                declined[0] = "CANCELLED"
+                return null
+            }
             val hurtIfDeltaPos = IntArray(view.m)
             val hurtIfDeltaNeg = IntArray(view.m)
+            val openColList = IntArrayList()
+            var setupWork = view.n.toLong()
             for (j in 0 until view.n) {
                 val openBelow = !view.lower(j).isFinite()
                 val openAbove = !view.upper(j).isFinite()
                 if (!openBelow && !openAbove) continue
+                if (openBelow != openAbove) openColList.add(j)
                 view.forEachInColumn(j) { row, a ->
+                    setupWork++
                     if (a == 0.0 || !a.isFinite()) return@forEachInColumn
                     if (openAbove) {
                         if (a > 0.0) hurtIfDeltaPos[row]++ else hurtIfDeltaNeg[row]++
@@ -866,18 +887,37 @@ internal class FloatDeductionCertificate private constructor(
                     }
                 }
             }
+            onWork?.invoke(setupWork)
+            val openCount = openColList.size
+            if (openCount == 0) return null
             val nudged = initialDuals.copyOf()
+            val rowDirection = ByteArray(view.m)
             val toleranceCap = openDualNudgeCap(feasibilityTolerance)
-            for (pass in 0 until OPEN_COLUMN_DUAL_REPAIR_PASSES) {
+            var converged = false
+            for (pass in 0 until openCount) {
+                if (cancellation.pollStop()) {
+                    declined[0] = "CANCELLED"
+                    return null
+                }
                 var changed = false
+                var passWork = 0L
+                var pollCountdown = FLOAT_DUAL_REPAIR_POLL_BATCH
                 val forward = pass and 1 == 0
-                for (step in 0 until view.n) {
-                    val j = if (forward) step else view.n - 1 - step
-                    val lower = view.lower(j)
-                    val upper = view.upper(j)
-                    val openAbove = lower.isFinite() && !upper.isFinite()
-                    val openBelow = !lower.isFinite() && upper.isFinite()
-                    if (!openAbove && !openBelow) continue
+                for (step in 0 until openCount) {
+                    passWork++
+                    pollCountdown--
+                    if (pollCountdown <= 0) {
+                        onWork?.invoke(passWork)
+                        passWork = 0L
+                        pollCountdown = FLOAT_DUAL_REPAIR_POLL_BATCH
+                        if (cancellation.pollStop()) {
+                            declined[0] = "CANCELLED"
+                            return null
+                        }
+                    }
+                    val j = openColList[if (forward) step else openCount - 1 - step]
+                    val openAbove = view.lower(j).isFinite() && !view.upper(j).isFinite()
+                    val openBelow = !openAbove
                     val (d, error) = reducedCost(view, nudged, j, trackUnderflow = true, objectiveScale = 1.0)
                     if (!d.isFinite() || !error.isFinite()) return null
                     if (openAbove && d > error) continue
@@ -893,9 +933,13 @@ internal class FloatDeductionCertificate private constructor(
                     var bestActive = false
                     var bestAbsA = 0.0
                     var bestDelta = 0.0
+                    var bestDir: Byte = 0
                     view.forEachInColumn(j) { row, a ->
+                        passWork++
                         if (a == 0.0 || !a.isFinite()) return@forEachInColumn
                         val delta = wantYDotA / a
+                        val dir: Byte = if (delta > 0.0) 1 else -1
+                        if (rowDirection[row] != 0.toByte() && rowDirection[row] != dir) return@forEachInColumn
                         val nextY = nudged[row] + delta
                         if (!delta.isFinite() || !nextY.isFinite()) return@forEachInColumn
                         val slack = view.n + row
@@ -923,19 +967,28 @@ internal class FloatDeductionCertificate private constructor(
                             bestActive = active
                             bestAbsA = abs(a)
                             bestDelta = delta
+                            bestDir = dir
                         }
                     }
                     if (bestRow < 0) return null
                     nudged[bestRow] += bestDelta
+                    rowDirection[bestRow] = bestDir
                     changed = true
                 }
-                if (!changed) return null
-                buildWithScale(
-                    view, rows, nudged, 1.0, scale, declined, retainDeductions, feasibilityTolerance, finish,
-                )?.let { return it }
-                if (declined[0] != "OPEN_SIDE_ROUNDING" && declined[0] != "OPEN_COLUMN") return null
+                if (passWork > 0L) onWork?.invoke(passWork)
+                if (!changed) {
+                    if (pass == 0) return null
+                    converged = true
+                    break
+                }
             }
-            return null
+            if (!converged && cancellation.pollStop()) {
+                declined[0] = "CANCELLED"
+                return null
+            }
+            return buildWithScale(
+                view, rows, nudged, 1.0, scale, declined, retainDeductions, feasibilityTolerance, finish,
+            )
         }
 
         @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod", "LongParameterList")

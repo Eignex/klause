@@ -891,6 +891,7 @@ internal fun LpEngine.sparseCertifiedPrune(
         val cert = FloatDeductionCertificate.of(
             relaxation.model, result.duals, sink.lp.certificationObserver(LpRoute.NODE),
             feasibilityTolerance = solveContext.feasibilityTolerance,
+            cancellation = cancellation,
         ) ?: return LpNodeOutcome(false, null)
         val pruneBound = numericalPruneBound(cert, relaxation.objectiveConstant, bound)
             ?: return LpNodeOutcome(false, null)

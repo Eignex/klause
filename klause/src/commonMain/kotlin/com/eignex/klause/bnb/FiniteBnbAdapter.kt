@@ -619,7 +619,7 @@ internal class FiniteBnbAdapter(
         val observer = sink.lp.certificationObserver(LpRoute.NODE)
         if (numericalMode) {
             val cert = FloatDeductionCertificate.of(
-                workingModel, res.duals, observer, feasibilityTolerance = feasibilityTolerance,
+                workingModel, res.duals, observer, feasibilityTolerance = feasibilityTolerance, cancellation = stop,
             )
             if (cert != null) {
                 val full = sumDown(cert.roundedLowerBound, relaxation.objectiveConstant)
@@ -1667,7 +1667,7 @@ internal class FiniteBnbAdapter(
         }
         val workingModel = driver.solver.state.ownerWorkingModel() ?: return BnbPropagationOutcome.Consistent()
         val cert = FloatDeductionCertificate.of(
-            workingModel, result.duals, feasibilityTolerance = feasibilityTolerance,
+            workingModel, result.duals, feasibilityTolerance = feasibilityTolerance, cancellation = stop,
         ) ?: return BnbPropagationOutcome.Consistent()
         val fixing = ReducedCostFixing.of(workingModel, cert, cutoff, feasibilityTolerance, objectiveConstant)
             ?: return BnbPropagationOutcome.Consistent()

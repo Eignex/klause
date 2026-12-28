@@ -573,7 +573,7 @@ internal class SpatialBnbAdapter(
             }
             LpFloatTermination.OPTIMAL_CANDIDATE -> {
                 val res = floatRes ?: return fallbackNodeResult(node, null, iters)
-                val certBound = computeNumericalDualBound(workingModel, res)
+                val certBound = computeNumericalDualBound(workingModel, res, stop)
                 BnbNodeLpResult.Optimal(
                     objective = res.objective,
                     certifiedBound = certBound,
@@ -599,11 +599,16 @@ internal class SpatialBnbAdapter(
         }
     }
 
-    private fun computeNumericalDualBound(workingModel: LpModel?, res: FloatLpResult): Double {
+    private fun computeNumericalDualBound(
+        workingModel: LpModel?,
+        res: FloatLpResult,
+        stop: ExecutionControl,
+    ): Double {
         if (workingModel == null) return Double.NEGATIVE_INFINITY
         val observer = sink.lp.certificationObserver(LpRoute.NODE)
         val cert = FloatDeductionCertificate.of(
             workingModel, res.duals, observer, feasibilityTolerance = solveContext.feasibilityTolerance,
+            cancellation = stop,
         )
         if (cert != null) {
             val full = if (cert.isIntegralObjective()) cert.roundedLowerBound else cert.continuousLowerBound
@@ -975,7 +980,7 @@ internal class SpatialBnbAdapter(
         }
         val workingModel = driver.solver.state.ownerWorkingModel() ?: return BnbPropagationOutcome.Consistent()
         val cert = FloatDeductionCertificate.of(
-            workingModel, result.duals, feasibilityTolerance = solveContext.feasibilityTolerance,
+            workingModel, result.duals, feasibilityTolerance = solveContext.feasibilityTolerance, cancellation = stop,
         ) ?: return BnbPropagationOutcome.Consistent()
         val lowerBound = if (hasAnyToleranceSlack) {
             obbtRelaxedDualBound(workingModel, cert, currentRowSlack()) ?: return BnbPropagationOutcome.Consistent()
@@ -3272,6 +3277,7 @@ internal class SpatialBnbAdapter(
                 if (res != null && wm != null) {
                     val cert = FloatDeductionCertificate.of(
                         wm, res.duals, null, feasibilityTolerance = solveContext.feasibilityTolerance,
+                        cancellation = stop,
                     )
                     if (cert != null) {
                         val bound = obbtRelaxedDualBound(wm, cert, rowSlack)
