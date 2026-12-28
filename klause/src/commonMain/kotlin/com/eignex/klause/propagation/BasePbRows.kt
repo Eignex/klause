@@ -295,17 +295,11 @@ internal class BasePbCatalog(
 // Static CSR postings never retire and rows never enter above level 0, so only per-row slack and prefix live on the
 // reversible trail and lazy reasons defer explanation construction until conflict analysis resolves through a pin.
 internal class BasePbRows(
-    private val state: PropagationState,
+    state: PropagationState,
     val catalog: BasePbCatalog,
-) : Trailed {
+) : TrailedSlackRows(state) {
     private val slack = catalog.limits.copyOf()
     private val prefix = IntArray(catalog.rowCount)
-
-    // Reversible trail of `slack` (non-negative row id) and `prefix` (bitwise inverted row id) updates, batched per
-    // propagation step.
-    private val undoRowId = IntArrayList()
-    private val undoOldValue = LongArrayList()
-    private val undoFrameStart = IntArrayList()
 
     var bcpHead: Int = 0
     private var initialCheckCursor: Int = 0
@@ -623,47 +617,8 @@ internal class BasePbRows(
         if (stepBudget != Int.MAX_VALUE) stepBudget--
     }
 
-    private fun logSlack(rowId: Int, oldSlack: Long) {
-        if (!state.undoLogging) return
-        undoRowId.add(rowId)
-        undoOldValue.add(oldSlack)
-    }
-
-    private fun logPrefix(rowId: Int, oldPrefix: Int) {
-        if (!state.undoLogging) return
-        undoRowId.add(rowId.inv())
-        undoOldValue.add(oldPrefix.toLong())
-    }
-
-    private fun commitUndoFrame(startUndo: Int) {
-        if (undoRowId.size > startUndo) {
-            undoFrameStart.add(startUndo)
-            state.logReversible(this)
-        }
-    }
-
-    override fun restore() {
-        val frameIdx = undoFrameStart.size - 1
-        val target = undoFrameStart[frameIdx]
-        undoFrameStart.truncateTo(frameIdx)
-        var i = undoRowId.size - 1
-        while (i >= target) {
-            val encoded = undoRowId[i]
-            val value = undoOldValue[i]
-            if (encoded >= 0) {
-                slack[encoded] = value
-            } else {
-                prefix[encoded.inv()] = value.toInt()
-            }
-            i--
-        }
-        undoRowId.truncateTo(target)
-        undoOldValue.truncateTo(target)
-    }
-
-    private fun stopRequested(cancellation: ExecutionControl, count: Int, floor: Int): Boolean {
-        if (cancellation === ExecutionControl.Never || count < floor) return false
-        val due = cancellation.stopPolling?.due(1) ?: ((count and NATIVE_CANCEL_POLL_MASK) == 0)
-        return due && cancellation()
-    }
+    override fun restore() = restoreFrame(
+        restoreSlack = { rowId, oldSlack -> slack[rowId] = oldSlack },
+        restorePrefix = { rowId, oldPrefix -> prefix[rowId] = oldPrefix },
+    )
 }

@@ -14,7 +14,7 @@ internal abstract class PbSlackRow(var slack: Long, var prefix: Int, var baseTra
 
 // Learned pseudo-Boolean rows over static per-literal postings, with trailed slack and prefix per row. Retirement is
 // logical: a retired row's postings are dropped when their literal is next touched, and `compactRows` frees its slot.
-internal abstract class PbSlackRows<R : PbSlackRow>(protected val state: PropagationState) : Trailed {
+internal abstract class PbSlackRows<R : PbSlackRow>(state: PropagationState) : TrailedSlackRows(state) {
     protected val rows = ArrayList<R>()
     private var literalCount = state.numBoolVars * 2
     protected var watches: Array<LongArrayList?> = arrayOfNulls(literalCount)
@@ -36,12 +36,6 @@ internal abstract class PbSlackRows<R : PbSlackRow>(protected val state: Propaga
 
     // Rows needing an immediate check on the next pass, such as after a retraction resync.
     protected val pendingChecks = IntArrayList()
-
-    // Reversible trail of `slack` (non-negative row id) and `prefix` (bitwise inverted row id) updates, batched per
-    // propagation step.
-    protected val undoRowId = IntArrayList()
-    private val undoOldValue = LongArrayList()
-    private val undoFrameStart = IntArrayList()
 
     // Every active row id, ascending, plus the ids retired since [activeRowIds] last dropped them.
     private val activeIds = IntArrayList()
@@ -180,51 +174,10 @@ internal abstract class PbSlackRows<R : PbSlackRow>(protected val state: Propaga
         ids.truncateTo(kept)
     }
 
-    protected fun logSlack(rowId: Int, oldSlack: Long) {
-        if (!state.undoLogging) return
-        undoRowId.add(rowId)
-        undoOldValue.add(oldSlack)
-    }
-
-    protected fun logPrefix(rowId: Int, oldPrefix: Int) {
-        if (!state.undoLogging) return
-        undoRowId.add(rowId.inv())
-        undoOldValue.add(oldPrefix.toLong())
-    }
-
-    protected fun commitUndoFrame(startUndo: Int) {
-        if (undoRowId.size > startUndo) {
-            undoFrameStart.add(startUndo)
-            state.logReversible(this)
-        }
-    }
-
-    final override fun restore() {
-        val frameIdx = undoFrameStart.size - 1
-        val target = undoFrameStart[frameIdx]
-        undoFrameStart.truncateTo(frameIdx)
-        var i = undoRowId.size - 1
-        while (i >= target) {
-            val encoded = undoRowId[i]
-            if (encoded != RETIRED_UNDO) {
-                val value = undoOldValue[i]
-                if (encoded >= 0) {
-                    rows[encoded].slack = value
-                } else {
-                    rows[encoded.inv()].prefix = value.toInt()
-                }
-            }
-            i--
-        }
-        undoRowId.truncateTo(target)
-        undoOldValue.truncateTo(target)
-    }
-
-    protected fun stopRequested(cancellation: ExecutionControl, count: Int, floor: Int): Boolean {
-        if (cancellation === ExecutionControl.Never || count < floor) return false
-        val due = cancellation.stopPolling?.due(1) ?: ((count and NATIVE_CANCEL_POLL_MASK) == 0)
-        return due && cancellation()
-    }
+    final override fun restore() = restoreFrame(
+        restoreSlack = { rowId, slack -> rows[rowId].slack = slack },
+        restorePrefix = { rowId, prefix -> if (rowId != RETIRED_UNDO.inv()) rows[rowId].prefix = prefix },
+    )
 
     // The slack left by the literals `isFalse` holds for, counting only the pins below `head`.
     protected inline fun slackBelow(
