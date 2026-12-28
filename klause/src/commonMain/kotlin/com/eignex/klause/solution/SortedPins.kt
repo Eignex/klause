@@ -1,6 +1,6 @@
 package com.eignex.klause.solution
 
-// Edits and views of the parallel arrays, sorted by key, that hold pins and deduced restrictions.
+// Edits and merges of the parallel arrays, sorted by key, that hold pins and deduced restrictions.
 
 internal fun IntArray.inserted(at: Int, value: Int): IntArray {
     val out = copyOf(size + 1)
@@ -39,9 +39,4 @@ internal inline fun forEachMerged(a: IntArray, b: IntArray, take: (fromB: Boolea
             take(true, j++)
         }
     }
-}
-
-internal inline fun <V> pinMap(keys: IntArray, value: (index: Int) -> V): Map<Int, V> {
-    if (keys.isEmpty()) return emptyMap()
-    return keys.indices.associateTo(LinkedHashMap<Int, V>(keys.size)) { keys[it] to value(it) }
 }

@@ -7,7 +7,6 @@ import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
-import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.sortedKeys
@@ -22,22 +21,14 @@ import com.eignex.util.collections.sortedKeys
  *
  * Exact pins come from [withBool] / [withInt] / [mergedWith]. Presolve-derived bound tightenings, holes and
  * set restrictions ride alongside in [deductions] and are applied together with the pins at seed time.
- *
- * Storage is parallel arrays sorted by key. The [bools] / [ints] map views allocate on every access; hot
- * paths use [forEachBool], [forEachInt], [boolValueOrNull] and [intValueOrNull].
  */
 class Assumptions internal constructor(
-    /** Bool var ids, ascending. Public for primitive iteration in [forEachBool]. */
-    val boolKeys: IntArray,
-    /** Pinned values aligned with [boolKeys]. */
-    val boolValues: BooleanArray,
-    /** Int var ids pinned to an exact value, ascending. */
-    val intKeys: IntArray,
-    /** Pinned values aligned with [intKeys]. */
-    val intValues: LongArray,
-    /** Presolve-derived bound/hole/set narrowings applied alongside the pins; disjoint from [intKeys]. */
-    val deductions: DeducedRestrictions = DeducedRestrictions.None,
-) {
+    boolKeys: IntArray,
+    boolValues: BooleanArray,
+    intKeys: IntArray,
+    intValues: LongArray,
+    deductions: DeducedRestrictions = DeducedRestrictions.None,
+) : VariablePins(boolKeys, boolValues, intKeys, intValues, deductions) {
 
     // Operations may outlive the caller's scope, so capture every pin and restriction array.
     internal fun snapshot(): Assumptions = Assumptions(
@@ -50,42 +41,11 @@ class Assumptions internal constructor(
         ),
     )
 
-    /** True iff no bool or int variable is pinned. */
-    val isEmpty: Boolean get() = boolKeys.isEmpty() && intKeys.isEmpty()
-
-    /** Number of pinned Boolean variables. */
-    val numBools: Int get() = boolKeys.size
-
-    /** Number of exactly-pinned integer variables. */
-    val numInts: Int get() = intKeys.size
-
     /** True iff Boolean variable [id] is pinned. */
     fun isFrozenBool(id: Int): Boolean = boolKeys.binarySearchInt(id) >= 0
 
     /** True iff integer variable [id] is pinned to an exact value. */
     fun isFrozenInt(id: Int): Boolean = intKeys.binarySearchInt(id) >= 0
-
-    /** Pinned value for bool [id], or `null` if it isn't an assumption. */
-    fun boolValueOrNull(id: Int): Boolean? {
-        val idx = boolKeys.binarySearchInt(id)
-        return if (idx >= 0) boolValues[idx] else null
-    }
-
-    /** Pinned value for int [id], or `null` if it isn't an assumption. */
-    fun intValueOrNull(id: Int): Long? {
-        val idx = intKeys.binarySearchInt(id)
-        return if (idx >= 0) intValues[idx] else null
-    }
-
-    /** Primitive iteration over bool pins in ascending-key order. No allocation. */
-    inline fun forEachBool(action: (id: Int, value: Boolean) -> Unit) {
-        for (i in boolKeys.indices) action(boolKeys[i], boolValues[i])
-    }
-
-    /** Primitive iteration over int pins in ascending-key order. No allocation. */
-    inline fun forEachInt(action: (id: Int, value: Long) -> Unit) {
-        for (i in intKeys.indices) action(intKeys[i], intValues[i])
-    }
 
     /**
      * Merge `this` with [other]; on key overlap, [other]'s value wins (last-write
@@ -111,7 +71,7 @@ class Assumptions internal constructor(
         // Bound/hole/set tightenings drop any var the merge pins exactly (the pin subsumes).
         val pinned = IntHashSet()
         for (i in 0 until mergedIntKeys.size) pinned.add(mergedIntKeys[i])
-        val mergedDeductions = deductions.mergedWith(other.deductions, pinned)
+        val mergedDeductions = DeducedRestrictions.merge(listOf(this, other)) { it in pinned }
         return Assumptions(
             boolKeys = mergedBoolKeys.toIntArray(),
             boolValues = mergedBoolValues.copyOf(mergedBoolKeys.size),
@@ -174,32 +134,10 @@ class Assumptions internal constructor(
      *  engine raises on an attempt to exclude a singleton's sole value. */
     fun withIntHole(id: Int, value: Long): Assumptions = copy(deductions = deductions.withIntHole(id, value))
 
-    /** Map view. Allocates a `LinkedHashMap` per access; hot paths should call [forEachBool] /
-     *  [boolValueOrNull] instead. */
-    val bools: Map<Int, Boolean>
-        get() = pinMap(boolKeys) { boolValues[it] }
+    override fun equals(other: Any?): Boolean =
+        other is Assumptions && sameValues(other) && deductions == other.deductions
 
-    /** Map view. Allocates per access — see [bools]. */
-    val ints: Map<Int, Long>
-        get() = pinMap(intKeys) { intValues[it] }
-
-    override fun equals(other: Any?): Boolean {
-        if (other !is Assumptions) return false
-        return boolKeys.contentEquals(other.boolKeys) &&
-            boolValues.contentEquals(other.boolValues) &&
-            intKeys.contentEquals(other.intKeys) &&
-            intValues.contentEquals(other.intValues) &&
-            deductions == other.deductions
-    }
-
-    override fun hashCode(): Int {
-        var h = boolKeys.contentHashCode()
-        h = 31 * h + boolValues.contentHashCode()
-        h = 31 * h + intKeys.contentHashCode()
-        h = 31 * h + intValues.contentHashCode()
-        h = 31 * h + deductions.hashCode()
-        return h
-    }
+    override fun hashCode(): Int = 31 * valuesHash() + deductions.hashCode()
 
     override fun toString(): String = "Assumptions(bools=$bools, ints=$ints)"
 
@@ -223,13 +161,10 @@ class Assumptions internal constructor(
         internal fun mergeAll(scopes: Iterable<Assumptions>): Assumptions {
             var single: Assumptions? = null
             var nonEmptyCount = 0
-            var anyDeductions = false
             for (scope in scopes) {
-                val hasDeductions = !scope.deductions.isEmpty
-                if (scope.isEmpty && !hasDeductions) continue
+                if (scope.isEmpty && scope.deductions.isEmpty) continue
                 nonEmptyCount++
                 if (nonEmptyCount == 1) single = scope
-                if (hasDeductions) anyDeductions = true
             }
             if (nonEmptyCount == 0) return None
             if (nonEmptyCount == 1) return checkNotNull(single)
@@ -244,36 +179,8 @@ class Assumptions internal constructor(
             val boolValues = BooleanArray(boolKeys.size) { boolMap.getValue(boolKeys[it]) }
             val intKeys = intMap.sortedKeys()
             val intValues = LongArray(intKeys.size) { intMap.getOrDefault(intKeys[it], 0L) }
-            val mergedDeductions = if (anyDeductions) mergeDeductions(scopes, intMap) else DeducedRestrictions.None
+            val mergedDeductions = DeducedRestrictions.merge(scopes) { intMap.containsKey(it) }
             return Assumptions(boolKeys, boolValues, intKeys, intValues, mergedDeductions)
-        }
-
-        private fun mergeDeductions(scopes: Iterable<Assumptions>, pinnedInts: MutableIntLongMap): DeducedRestrictions {
-            val minMap = MutableIntLongMap()
-            val maxMap = MutableIntLongMap()
-            val holeMap = MutableIntObjectMap<LongHashSet>()
-            val setMap = MutableIntObjectMap<LongArray>()
-            for (scope in scopes) {
-                val restrictions = scope.deductions
-                if (restrictions.isEmpty) continue
-                restrictions.forEachIntMin { id, value ->
-                    if (!pinnedInts.containsKey(id)) {
-                        minMap.put(id, maxOf(minMap.getOrDefault(id, Long.MIN_VALUE), value))
-                    }
-                }
-                restrictions.forEachIntMax { id, value ->
-                    if (!pinnedInts.containsKey(id)) {
-                        maxMap.put(id, minOf(maxMap.getOrDefault(id, Long.MAX_VALUE), value))
-                    }
-                }
-                restrictions.forEachIntHole { id, value ->
-                    if (!pinnedInts.containsKey(id)) holeMap.getOrPut(id) { LongHashSet() }.add(value)
-                }
-                restrictions.forEachIntSet { id, survivors ->
-                    if (!pinnedInts.containsKey(id)) setMap.put(id, survivors)
-                }
-            }
-            return DeducedRestrictions.build(minMap, maxMap, holeMap, setMap)
         }
     }
 }
