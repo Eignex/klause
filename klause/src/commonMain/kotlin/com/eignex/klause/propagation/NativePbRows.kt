@@ -107,25 +107,8 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
         origin: Int,
         bcpHead: Int,
     ): Int {
-        var total = BIG_ZERO
-        var largest = BIG_ZERO
-        for (w in weights) {
-            state.checkFiniteWork()
-            state.checkIntegerScalarWork(total, w)
-            total += w
-            if (w > largest) largest = w
-        }
-        state.checkIntegerScalarWork(degree, largest)
-        if (total.fitsLong() && (degree + largest).fitsLong()) {
-            return addRow(
-                LongArray(weights.size) { weights[it].toLongExact() },
-                literals,
-                degree.toLongExact(),
-                lbd,
-                permanent,
-                origin,
-                bcpHead,
-            )
+        val total = state.pbWeightTotal(weights, degree) { words, wordDegree ->
+            return addRow(words, literals, wordDegree, lbd, permanent, origin, bcpHead)
         }
         state.learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Constructed)
         val n = literals.size
