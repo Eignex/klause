@@ -1,6 +1,7 @@
 package com.eignex.klause.bench.profile
 
 import com.eignex.klause.bench.metric.sha256
+import com.eignex.klause.util.ExecutionControl
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
@@ -159,10 +160,13 @@ class JointRepairLpCaptureTest {
             "handoff" to "true",
             "capture-mode" to "joint-before",
             "captures" to "1",
-            "timeout-ms" to "1000",
         )
+        var stopPolls = 0
+        val stop = ExecutionControl { ++stopPolls > 50_000 }
+        var activePolls = 0
+        val active = ExecutionControl { ++activePolls > 50_000 }
 
-        JointRepairLpCapture.inspect(options, mps, out)
+        JointRepairLpCapture.inspect(options, mps, out, stopControl = stop, activeControl = active)
 
         assertTrue(out.resolve("result.json").isFile)
         assertTrue(out.resolve("source-queries.json").isFile)
