@@ -1,14 +1,11 @@
 package com.eignex.klause.cli.driver
 
-import com.eignex.klause.cli.cliLogger
 import com.eignex.klause.cli.config.RunContext
-import com.eignex.klause.cli.fileName
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryAssignment
-import com.eignex.klause.solver.source.DeferredSource
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceExecutionKind
@@ -57,24 +54,6 @@ internal fun attachedSourceSolvable(
         render,
         routingLpStats = lpStats,
         realObjectiveValue = LinearObjective::evaluate,
-    )
-}
-
-internal fun booleanSourceSolvable(
-    path: String,
-    document: DeferredSource,
-    size: String,
-    context: RunContext,
-    render: ((Int) -> Boolean) -> String,
-): Solvable {
-    cliLogger(context.options.verbose, context.diagnostic, context.commentPrefix).v {
-        "parsed ${fileName(path)}: $size"
-    }
-    return attachedSourceSolvable(
-        SourceAttachment(document, context.config.problemSettings()),
-        context,
-        { assignment -> render(assignment::boolValue) },
-        renderFinite = { sample -> render(sample::boolValue) },
     )
 }
 
