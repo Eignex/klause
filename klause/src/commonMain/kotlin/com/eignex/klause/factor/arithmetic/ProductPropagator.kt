@@ -32,7 +32,7 @@ internal class ProductPropagator(
         val p4 = saturatedMul(da.max, db.max)
         val pLo = minOf(minOf(p1, p2), minOf(p3, p4))
         val pHi = maxOf(maxOf(p1, p2), maxOf(p3, p4))
-        if (!tightenLong(state, result, pLo, pHi) { state.composeIntVarAtomAntecedents(a, b) }) return false
+        if (!tightenRange(state, result, pLo, pHi) { state.composeIntVarAtomAntecedents(a, b) }) return false
 
         val dr = state.intDomains[result]
         val dbAfter = state.intDomains[b]
@@ -69,7 +69,7 @@ internal class ProductPropagator(
             domain.max <= 0L -> last
             else -> 0L
         }
-        if (!tightenLong(state, result, lower, maxOf(first, last)) { state.composeIntVarAtomAntecedents(a) }) {
+        if (!tightenRange(state, result, lower, maxOf(first, last)) { state.composeIntVarAtomAntecedents(a) }) {
             return false
         }
         val output = state.intDomains[result]
@@ -79,7 +79,7 @@ internal class ProductPropagator(
         val current = state.intDomains[a]
         val lo = if (current.min >= 0L) lowerRoot else -upperRoot
         val hi = if (current.max <= 0L) -lowerRoot else upperRoot
-        return tightenLong(state, a, lo, hi) { state.composeIntVarAtomAntecedents(a, result) }
+        return tightenRange(state, a, lo, hi) { state.composeIntVarAtomAntecedents(a, result) }
     }
 
     private fun floorSquareRoot(value: Long): Long {
@@ -116,7 +116,7 @@ internal class ProductPropagator(
             }
         }
         if (tLo > tHi) return false
-        return tightenLong(state, target, tLo, tHi) {
+        return tightenRange(state, target, tLo, tHi) {
             state.composeIntVarAtomAntecedents(if (target == a) b else a, result)
         }
     }
@@ -129,24 +129,24 @@ internal class ProductPropagator(
         val lo = ceilDivOrNull(loNum, divisor)
         val hi = floorDivOrNull(hiNum, divisor) ?: Long.MAX_VALUE
         if (lo == null || lo > hi) return false
-        return tightenLong(state, target, lo, hi) {
+        return tightenRange(state, target, lo, hi) {
             state.composeIntVarAtomAntecedents(if (target == a) b else a, result)
         }
     }
+}
 
-    private inline fun tightenLong(
-        state: PropagationState,
-        v: Int,
-        lo: Long,
-        hi: Long,
-        reason: () -> IntArray?,
-    ): Boolean {
-        val d = state.intDomains[v]
-        if (lo <= d.min && hi >= d.max) return true
-        val ant = reason()
-        // A saturated corner bound is still sound; the mutator no-ops when it does not constrain the domain.
-        if (lo > d.min && !state.tightenIntMin(v, lo, ant)) return false
-        if (hi < state.intDomains[v].max && !state.tightenIntMax(v, hi, ant)) return false
-        return true
-    }
+internal inline fun tightenRange(
+    state: PropagationState,
+    v: Int,
+    lo: Long,
+    hi: Long,
+    reason: () -> IntArray?,
+): Boolean {
+    val d = state.intDomains[v]
+    if (lo <= d.min && hi >= d.max) return true
+    val ant = reason()
+    // A saturated corner bound is still sound; the mutator no-ops when it does not constrain the domain.
+    if (lo > d.min && !state.tightenIntMin(v, lo, ant)) return false
+    if (hi < state.intDomains[v].max && !state.tightenIntMax(v, hi, ant)) return false
+    return true
 }
