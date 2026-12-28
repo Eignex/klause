@@ -10,6 +10,7 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.channelBoolTo01
+import com.eignex.klause.lowering.postEquivalence
 import com.eignex.klause.lowering.tseitinAnd
 import com.eignex.klause.lowering.tseitinOr
 
@@ -33,9 +34,8 @@ internal fun FlatZincCompiler.evalBoolVarArrayNegated(e: FznExpr): IntArray {
 internal fun FlatZincCompiler.emitBoolEq(c: FznConstraint, negate: Boolean) {
     expectArity(c, 2)
     val a = resolveBoolLit(c.args[0])
-    val b = if (negate) Lit.negate(resolveBoolLit(c.args[1])) else resolveBoolLit(c.args[1])
-    factors.add(Clause(intArrayOf(Lit.negate(a), b)))
-    factors.add(Clause(intArrayOf(a, Lit.negate(b))))
+    val b = resolveBoolLit(c.args[1])
+    postEquivalence(a, if (negate) Lit.negate(b) else b)
 }
 
 internal fun FlatZincCompiler.emitBoolXor(c: FznConstraint) {

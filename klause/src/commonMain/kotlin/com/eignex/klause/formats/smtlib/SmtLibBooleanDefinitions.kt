@@ -19,13 +19,18 @@ internal fun Compiler.Builder.reifyIff(first: Int, second: Int): Int = retainBoo
     when {
         first == second -> trueLit()
         first == Lit.negate(second) -> Lit.negate(trueLit())
-        trueLitCache < 0 -> tseitinIff(first, second)
-        first == trueLitCache -> second
-        second == trueLitCache -> first
-        first == Lit.negate(trueLitCache) -> Lit.negate(second)
-        second == Lit.negate(trueLitCache) -> Lit.negate(first)
-        else -> tseitinIff(first, second)
+        else -> constantEquivalence(first, second) ?: tseitinIff(first, second)
     }
+}
+
+// The literal equivalent to `first = second` when one side is a constant, else null.
+internal fun Compiler.Builder.constantEquivalence(first: Int, second: Int): Int? = when {
+    trueLitCache < 0 -> null
+    first == trueLitCache -> second
+    second == trueLitCache -> first
+    first == Lit.negate(trueLitCache) -> Lit.negate(second)
+    second == Lit.negate(trueLitCache) -> Lit.negate(first)
+    else -> null
 }
 
 private fun Compiler.Builder.reifyLogical(literals: List<Int>, conjunction: Boolean): Int {
