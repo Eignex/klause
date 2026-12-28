@@ -18,7 +18,6 @@ import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.labelPrefix
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
 import com.eignex.klause.solver.evidence.quadraticEngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
@@ -70,13 +69,12 @@ import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RetainedArithmeticCursor
+import com.eignex.klause.util.resumeOwned
 import com.eignex.klause.util.runAll
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.minus
-import com.eignex.util.numbers.toLongExact
 
 // Optimize a quadratic objective over exact open integer and real source coordinates.
 // Shared search splits at arbitrary-precision integer thresholds; heuristic neighborhoods supply incumbents only.
@@ -400,7 +398,7 @@ internal class QuadraticIntegerOptimization(
         own: (AutoCloseable?) -> Unit,
     ): QuadraticIntegerNode {
         if (relevantBooleans.any { it !in condition.bools }) return QuadraticIntegerNode.BranchBooleans
-        val result = resumeRelaxation(condition, stop, own)
+        val result = resumeOwned(relaxation.prepare(condition, stop), own)
         if (result is QuadraticRelaxationResult.Infeasible) {
             if (global) ledger.record(QuadraticEngineDerivation.Condition(result.condition))
             return QuadraticIntegerNode.Empty(QuadraticEngineDerivation.Condition(result.condition))
@@ -448,7 +446,7 @@ internal class QuadraticIntegerOptimization(
                 ?: condition.lower[id]?.ceilInteger() ?: condition.upper[id]?.floorInteger() ?: bigIntOf(0)
             BigFraction.of(value, BIG_ONE)
         }
-        val candidate = resumeRelaxation(intersect(condition, proposed, proposed), stop, own)
+        val candidate = resumeOwned(relaxation.prepare(intersect(condition, proposed, proposed), stop), own)
         when (candidate) {
             is QuadraticRelaxationResult.Minimum -> {
                 ledger.accept(capture(candidate.assignment), heuristic = !global)
@@ -492,22 +490,6 @@ internal class QuadraticIntegerOptimization(
         return QuadraticIntegerNode.Split(id, threshold)
     }
 
-    private suspend fun SequenceScope<QuadraticIntegerNode?>.resumeRelaxation(
-        condition: PolynomialCondition,
-        stop: ExecutionControl,
-        own: (AutoCloseable?) -> Unit,
-    ): QuadraticRelaxationResult {
-        val completion = relaxation.prepare(condition, stop)
-        own(completion)
-        var result = completion.next()
-        while (result == null) {
-            yield(null)
-            result = completion.next()
-        }
-        own(null)
-        return result
-    }
-
     private fun capture(assignment: QfNraAssignment): QuadraticIncumbent {
         check(checkNonlinearSource(source.formula, assignment, relaxation.arithmetic)) {
             "quadratic integer source check failed"
@@ -515,13 +497,7 @@ internal class QuadraticIntegerOptimization(
         val integers = source.integerCoordinates.map {
             requireNotNull(algebraic.exactInteger(assignment.realValue(it)))
         }
-        val reals = source.realCoordinates.map(assignment::realValue)
-        val sample = Sample(
-            assignment.bools,
-            if (integers.all { it.fitsLong() }) LongArray(integers.size) { integers[it].toLongExact() }
-            else longArrayOf(),
-            DoubleArray(reals.size) { reals[it].guideDouble }, exactInts = integers, algebraicReals = reals,
-        )
+        val sample = algebraicSample(assignment.bools, integers, source.realCoordinates.map(assignment::realValue))
         return QuadraticIncumbent(sample, objective.evaluateExact(sample, algebraic))
     }
 
