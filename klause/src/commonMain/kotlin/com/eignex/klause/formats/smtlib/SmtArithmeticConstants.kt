@@ -2,8 +2,7 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.arithmetic.ArithmeticInterrupted
 import com.eignex.klause.arithmetic.ArithmeticResourceLimit
-import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
-import com.eignex.klause.arithmetic.real.RealDomainInvalid
+import com.eignex.klause.arithmetic.real.definedOrNull
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
@@ -85,11 +84,7 @@ internal class SmtArithmeticConstants(private val control: ExecutionControl) {
     }
 
     fun fold(operator: String, arguments: List<SExpr>): SExpr? = try {
-        foldExact(operator, arguments)
-    } catch (_: RealCertificationUnavailable) {
-        null
-    } catch (_: RealDomainInvalid) {
-        null
+        definedOrNull { foldExact(operator, arguments) }
     } catch (_: ArithmeticResourceLimit) {
         null
     } catch (_: ArithmeticInterrupted) {

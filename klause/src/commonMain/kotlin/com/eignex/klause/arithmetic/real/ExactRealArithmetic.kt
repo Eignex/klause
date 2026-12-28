@@ -41,6 +41,15 @@ internal inline fun <T> certifiedOr(withheld: T, invalid: T, block: () -> T): T 
     invalid
 }
 
+// The value of `block`, or null when a function has none there or its domain has no certificate.
+internal inline fun <T : Any> definedOrNull(block: () -> T?): T? = try {
+    block()
+} catch (_: RealDomainInvalid) {
+    null
+} catch (_: RealCertificationUnavailable) {
+    null
+}
+
 internal class ExactRealArithmetic(
     val transcendental: TranscendentalArithmetic,
     val algebraic: AlgebraicArithmetic,
