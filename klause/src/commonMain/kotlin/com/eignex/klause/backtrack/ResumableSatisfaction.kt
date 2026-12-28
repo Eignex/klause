@@ -13,6 +13,7 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.cancelledWhen
+import com.eignex.klause.util.earlierDeadline
 import com.eignex.klause.util.followStopControl
 import com.eignex.klause.util.lifetimeCancellation
 import com.eignex.klause.util.suppressing
@@ -51,12 +52,12 @@ internal class ResumableSatisfaction(
     private val params = params0.copy(
         cancellation = object : ExecutionControl() {
             override fun isCancelled(): Boolean = globalToken() || slice.expired()
-            override fun deadline() = listOfNotNull(globalToken.deadline(), slice.deadline).minOrNull()
+            override fun deadline() = earlierDeadline(globalToken.deadline(), slice.deadline)
             override val workScheduled get() = globalToken.workScheduled()
             override val stopPolling get() = globalToken.stopPolling
         }.let { control ->
             if (containingSlice === ExecutionControl.Never) control else cancelledWhen(
-                { listOfNotNull(control.deadline(), containingSlice.deadline()).minOrNull() },
+                { earlierDeadline(control.deadline(), containingSlice.deadline()) },
                 { control.workScheduled() || containingSlice.workScheduled() },
                 { control.stopPolling ?: containingSlice.stopPolling },
             ) { control() || containingSlice() }

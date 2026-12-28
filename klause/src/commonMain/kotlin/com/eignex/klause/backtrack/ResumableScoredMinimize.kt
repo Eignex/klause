@@ -16,6 +16,7 @@ import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.cancelledWhen
+import com.eignex.klause.util.earlierDeadline
 import com.eignex.klause.util.followStopControl
 import com.eignex.klause.util.lifetimeCancellation
 import com.eignex.klause.util.suppressing
@@ -56,7 +57,7 @@ internal class ResumableScoredMinimize(
     )
     private val params = if (!pausable) params0 else params0.copy(
         cancellation = cancelledWhen(
-            { listOfNotNull(globalToken.deadline(), slice.deadline).minOrNull() },
+            { earlierDeadline(globalToken.deadline(), slice.deadline) },
             { globalToken.workScheduled() },
             { globalToken.stopPolling },
         ) { globalToken() || slice.expired() || slicePause.isCancelled() },
