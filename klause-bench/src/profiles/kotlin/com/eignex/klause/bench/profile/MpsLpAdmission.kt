@@ -129,8 +129,9 @@ internal object MpsLpAdmission {
             .copy(numericalLp = problem.semantics.relaxesFeasibility)
         val factsType = Class.forName("com.eignex.klause.portfolio.ProblemFacts")
         val companion = factsType.getField("Companion").get(null)
-        val facts = companion.javaClass.methods.single { it.name == "of" && it.parameterCount == 6 }.invoke(
-            companion, problem, problemProfileOf(problem, true), scenario.lpCeiling, objective, null, defaultLpTuning(),
+        val facts = companion.javaClass.methods.single { it.name == "of" && it.parameterCount == 8 }.invoke(
+            companion, problem, problemProfileOf(problem, true), scenario.lpCeiling, objective, null, null, null,
+            defaultLpTuning(),
         )
         val compositionType = Class.forName("com.eignex.klause.portfolio.PortfolioComposition")
         val composition = compositionType.getField("INSTANCE").get(null)

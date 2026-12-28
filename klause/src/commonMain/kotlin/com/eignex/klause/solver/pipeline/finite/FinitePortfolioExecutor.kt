@@ -1,13 +1,9 @@
 package com.eignex.klause.solver.pipeline.finite
 
-import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.WeightedClauseSource
-import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.bounding.LpRootPointObservation
 import com.eignex.klause.lp.bounding.LpTechnique
-import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.ArmFault
 import com.eignex.klause.portfolio.BacktrackArm
@@ -35,13 +31,12 @@ import com.eignex.klause.portfolio.continuousMajority
 import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.portfolio.scoreVerifier
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solver.execution.PortfolioObservers
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.incumbent.ModelIdentity
-import com.eignex.klause.solver.neighborhood.JointRepairObservation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.WeightedClauseObjective
@@ -78,11 +73,7 @@ internal fun FinitePipeline.portfolioExecutor(
     sourceHints: ((Set<ExecutionStrategy>) -> PreparedSourceHints?)? = null,
     numericalCompanions: FiniteNumericalOptions? = null,
     booleanProofTasks: Boolean? = false,
-    onLpQuery: ((String, Double?, LpQueryObservation) -> Unit)? = null,
-    onGuidance: ((String, PooledGuidanceObservation) -> Unit)? = null,
-    onJointRepair: ((String, Long, JointRepairObservation) -> Unit)? = null,
-    onSession: ((String, PropagationSession) -> Unit)? = null,
-    onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
+    observers: PortfolioObservers = PortfolioObservers(),
     weightedSource: WeightedClauseSource? = null,
     scorer: ObjectiveScorer? = null,
     tuning: EngineTuning = EngineTuning.DEFAULT,
@@ -100,17 +91,19 @@ internal fun FinitePipeline.portfolioExecutor(
     }
     val companionArms = FiniteCompanionArms.assemble(problem, scenario, objective,
         FiniteCompanionControls(params = numericalCompanions?.params,
-            onJointRepair = onJointRepair,
+            onJointRepair = observers.onJointRepair,
             numericalRepairCheck = numericalCompanions?.numericalRepairCheck,
             tuning = tuning),
         cancellation, onEvent)
     val finiteFactories = PortfolioBuilder.factories(
         problem, scenario, objective, null, null, onEvent,
-        profile, sourceHints, onLpQuery,
+        profile, sourceHints, observers.onLpQuery,
         acceptedIncumbents = companionArms.guidanceIncumbents?.let { canonical ->
             IncumbentSource { canonical.projected()?.takeIf { it.objective.isFinite() } }
         },
-        onGuidance = onGuidance, onSession = onSession, onRootPoint = onRootPoint,
+        onGuidance = observers.onGuidance,
+        onSession = observers.onSession,
+        onRootPoint = observers.onRootPoint,
         weightedSource = weightedSource,
         weightedCancellation = cancellation,
         scorer = scorer,
@@ -168,8 +161,8 @@ internal fun FinitePipeline.portfolioExecutor(
         objectiveBound = companionArms.objectiveBound,
     ) { workers ->
         val arms = workers.map { it.backtrackArm }
-        val facts = finiteProblemFacts(
-            problem, profile, scenario.lpCeiling, objective, weightedSource, scorer, tuning.lp,
+        val facts = ProblemFacts.of(
+            problem, profile, scenario.lpCeiling, objective, weightedSource, scorer, lpTuning = tuning.lp,
         )
         val wholeRun = clausalProofShares(scenario, profile, arms).orElse {
             maxSatCoreShares(scenario, profile, workers).orElse {
@@ -226,22 +219,6 @@ internal fun finiteProblemProfile(
     // A soft-only WCNF has clausal structure even though its hard model is empty.
     val softOnly = problem.numFactors == 0 && (weighted?.numSoftClauses ?: 0) > 0
     return if (softOnly) profile.copy(problemClass = ProblemClass.Sat) else profile
-}
-
-internal fun finiteProblemFacts(
-    problem: BakedProblem,
-    profile: ProblemProfile,
-    lpCeiling: LpConfig,
-    objective: LinearObjective?,
-    weighted: WeightedClauseSource?,
-    scorer: ObjectiveScorer?,
-    lpTuning: LpTuning,
-): ProblemFacts = when {
-    scorer != null -> ProblemFacts.ofScored(problem, profile, lpCeiling, lpTuning = lpTuning)
-    weighted == null -> ProblemFacts.of(problem, profile, lpCeiling, objective, lpTuning = lpTuning)
-    else -> ProblemFacts.ofWeightedClauses(
-        problem, profile, lpCeiling, weighted.numSoftClauses > 0, null, lpTuning = lpTuning,
-    )
 }
 
 internal val PortfolioScenario.customArms: Boolean
