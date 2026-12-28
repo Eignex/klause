@@ -19,6 +19,7 @@ import com.eignex.klause.util.siftHeapDown
 import com.eignex.klause.util.siftHeapUp
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -615,24 +616,7 @@ internal fun extractFiniteQuadraticProducts(
             productMap = emptyMap(),
         )
     }
-    val parent = IntArray(numCols) { it }
-    fun find(x: Int): Int {
-        var r = x
-        while (parent[r] != r) r = parent[r]
-        var c = x
-        while (c != r) {
-            val n = parent[c]
-            parent[c] = r
-            c = n
-        }
-        return r
-    }
-    fun union(a: Int, b: Int) {
-        val ra = find(a)
-        val rb = find(b)
-        if (ra == rb) return
-        if (ra < rb) parent[rb] = ra else parent[ra] = rb
-    }
+    val equal = IntDisjointSet(numCols)
 
     // 1. Canonicalize exact 2-column equalities (e.g. bool2int channeling `b - i = 0`).
     for (factor in problem.factors) {
@@ -693,10 +677,15 @@ internal fun extractFiniteQuadraticProducts(
         if (ok && idx == 2 && rhs == 0L && a0 != 0L &&
             a0 != Long.MIN_VALUE && a1 != Long.MIN_VALUE && a0 == -a1 && c0 != c1
         ) {
-            union(c0, c1)
+            equal.union(c0, c1)
         }
     }
-    val canonical = IntArray(numCols) { find(it) }
+    val smallestOf = IntArray(numCols) { -1 }
+    val canonical = IntArray(numCols) { col ->
+        val root = equal.find(col)
+        if (smallestOf[root] < 0) smallestOf[root] = col
+        smallestOf[root]
+    }
 
     // 2. Mark globally binary LP columns.
     val isBinary = BooleanArray(numCols)
