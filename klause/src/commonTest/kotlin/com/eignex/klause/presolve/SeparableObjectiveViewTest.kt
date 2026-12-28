@@ -320,7 +320,13 @@ class SeparableObjectiveViewTest {
         val problem = Problem(
             0,
             numInts,
-            Array(numInts) { IntDomain(0, if (it == wideTerms) wideTerms.toLong() else 1L) },
+            Array(numInts) {
+                when {
+                    it < wideTerms -> IntDomain(0, 1)
+                    it == wideTerms -> IntDomain(0, wideTerms.toLong())
+                    else -> IntDomain(0, 0)
+                }
+            },
             listOf(
                 Linear(
                     LongArray(wideTerms + 1) { if (it == wideTerms) -1L else 1L },
@@ -340,7 +346,7 @@ class SeparableObjectiveViewTest {
         val result = search.use {
             var outcome: MinimizeResult? = null
             while (outcome == null && slices < 1_000) {
-                outcome = it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L) {}
+                outcome = it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 2L) {}
                 slices++
             }
             assertIs<MinimizeResult.Optimal>(outcome)
