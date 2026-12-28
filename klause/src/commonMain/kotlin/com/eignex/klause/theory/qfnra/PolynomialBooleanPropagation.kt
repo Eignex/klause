@@ -218,7 +218,9 @@ internal class PolynomialBooleanPropagation(
         return true
     }
 
-    override fun propagate(): Boolean {
+    override fun propagate(): Boolean = arithmetic.execution.operation { propagateClauses() }
+
+    private fun propagateClauses(): Boolean {
         pendingConflictKind = REASON_NONE
         pendingConflictClause = NO_CONFLICT
         while (true) {
