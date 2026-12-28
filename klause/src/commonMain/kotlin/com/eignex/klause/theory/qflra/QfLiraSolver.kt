@@ -1298,15 +1298,7 @@ class ExactLiraSearchComponent internal constructor(
         for (column in 0 until model.numRealVars + model.numIntVars) {
             operationAccounting?.charge(1)
             if (lpStop.poll()) return null
-            val lower = state.activeSide(column, false)?.side
-            val upper = state.activeSide(column, true)?.side
-            fixed += if (lower != null && upper != null && !lower.strict && !upper.strict &&
-                lower.number.value == upper.number.value && lower.premises == null && upper.premises == null
-            ) {
-                lower.number.value
-            } else {
-                null
-            }
+            fixed += if (state.isRootFixed(column)) state.activeSide(column, false)?.side?.number?.value else null
         }
         return fixed
     }
