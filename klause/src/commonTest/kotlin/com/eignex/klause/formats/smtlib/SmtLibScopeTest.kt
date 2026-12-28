@@ -243,13 +243,21 @@ class SmtLibScopeTest {
     }
 
     @Test
-    fun `qualified identifier resolves unbound let binding and rejects mismatched local sort`() {
+    fun `qualified identifier resolves let binding without a global declaration`() {
         val localOnly = admitSmt("(set-logic QF_LIA) (assert (let ((c 5)) (= (as c Int) 5)))")
-        assertIs<OpenTheoryResult.Sat>(localOnly.solveSource())
 
+        assertIs<OpenTheoryResult.Sat>(localOnly.solveSource())
+    }
+
+    @Test
+    fun `qualified identifier rejects mismatched local let sort`() {
         assertFailsWith<UnsupportedSmtException> {
             admitSmt("(set-logic QF_LIA) (declare-const c Int) (assert (let ((c true)) (= (as c Int) 5)))")
         }
+    }
+
+    @Test
+    fun `qualified identifier rejects unquoted numeral even when quoted symbol is let bound`() {
         assertFailsWith<UnsupportedSmtException> {
             admitSmt("(set-logic QF_LIA) (assert (let ((|1| 5)) (= (as 1 Int) 5)))")
         }
