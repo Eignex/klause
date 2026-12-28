@@ -23,6 +23,9 @@ internal class LpNeighborhood(
     val cols: IntArray,
 ) {
     fun colOf(j: Int): Int = checkNotNull(colMap) { "this restriction tracks columns via cols only" }[j]
+
+    fun parentColumn(local: Int, parentColumns: Int): Int =
+        if (local < cols.size) cols[local] else parentColumns + rows[local - cols.size]
 }
 
 // Built once in O(nnz) and shared across `columnNeighborhood` walks. Covers the exact state's nonzeros when present,
@@ -296,13 +299,12 @@ internal fun LpNeighborhood.rebindExact(
     if (token()) return null
     val previous = model.exactState ?: return null
     val source = state.model
-    fun parentColumn(local: Int): Int = if (local < cols.size) cols[local] else source.n + rows[local - cols.size]
     projection?.reserve(model.numVars.toLong() + rows.size, 0L, matrix = false)
     var changed = false
     var boundsOnly = true
     for (local in 0 until model.numVars) {
         if (token.pollStop()) return null
-        val original = parentColumn(local)
+        val original = parentColumn(local, source.n)
         val column = source.column(original)
         val old = previous.model.column(local)
         val declared = previous.baseModel.column(local)
@@ -334,13 +336,13 @@ internal fun LpNeighborhood.rebindExact(
         List(rows.size) { LpRowIdentity(it.toLong(), null, active = state.rows.row(rows[it]).active) },
         rows.size - 1L,
     )
-    val columns = List(model.numVars) { source.column(parentColumn(it)) }
+    val columns = List(model.numVars) { source.column(parentColumn(it, source.n)) }
     // Checked origins and unchanged metadata let this owned column list preserve the other immutable witnesses.
     val rebound = if (boundsOnly) previous.baseModel.withBoundColumns(columns) else previous.baseModel.copy(
         rhs = rows.map { source.rhs(it) },
         columns = columns,
         rows = rows.map { source.row(it) },
-        objective = ExactLpObjective(List(model.numVars) { source.objective.cost(parentColumn(it)) }),
+        objective = ExactLpObjective(List(model.numVars) { source.objective.cost(parentColumn(it, source.n)) }),
     )
     val next = LpExactState(
         rebound,
