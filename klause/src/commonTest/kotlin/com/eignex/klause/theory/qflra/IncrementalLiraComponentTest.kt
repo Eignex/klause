@@ -10,6 +10,7 @@ import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
+import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchExactRealValue
 import com.eignex.klause.solver.search.SearchExecutionControlAdapter
@@ -21,10 +22,12 @@ import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.times
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -385,6 +388,82 @@ class IncrementalLiraComponentTest {
             val yv = assertNotNull(result.model.valueOf(SearchExactIntValue(SourceIntId(y))))
             assertTrue(xv >= bigIntOf(0) && xv <= bigIntOf(2))
             assertTrue(yv >= bigIntOf(0) && yv <= bigIntOf(2))
+        }
+    }
+
+    @Test
+    fun `retracting unrelated boolean levels should preserve retained point and recheck late guarded rows`() {
+        IncrementalLiraComponent().use { lira ->
+            val x = lira.addIntVariable(lower = bigIntOf(0), upper = bigIntOf(10))
+            val y = lira.addIntVariable(lower = bigIntOf(0), upper = bigIntOf(10))
+            assertTrue(lira.addRow(listOf(intTerm(x, 1), intTerm(y, 1)), LinearOp.GE, BigFraction.of(5L, 1L)))
+
+            val session = startedSession(3, lira)
+            assertIs<ComponentResult.Consistent>(session.propagate())
+            // Push unrelated Booleans at levels 1 and 2, adding a late guarded row at level 2.
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            assertTrue(
+                lira.addGuardedRow(
+                    Lit.make(0, true),
+                    listOf(intTerm(x, 1)),
+                    LinearOp.GE,
+                    BigFraction.of(8L, 1L),
+                    reified = true,
+                ),
+            )
+            assertIs<ComponentResult.Consistent>(session.propagate())
+
+            // Retract level 2 (unrelated Boolean 1) while level 1 (Boolean 0) stays active: late row must re-apply.
+            session.popTo(1)
+            assertIs<ComponentResult.Consistent>(session.propagate())
+            assertIs<ComponentCheck.Feasible>(session.check())
+            val xv = assertNotNull(lira.currentIntValue(x))
+            assertTrue(xv >= bigIntOf(8), "Expected late guarded bound x >= 8 to hold after retract, got $xv")
+        }
+    }
+
+    @Test
+    fun `wide integer guarded bounds should remain sound on sat and unsat leaves`() {
+        val base = BIG_ONE shl 256
+        val offset = BigFraction.of(base, BIG_ONE)
+        IncrementalLiraComponent().use { lira ->
+            val x = lira.addIntVariable(lower = base)
+            val y = lira.addIntVariable(lower = bigIntOf(0))
+            val numFlags = 8
+            for (i in 0 until numFlags) {
+                val rhs = offset + BigFraction.of(i.toLong() + 1L, 1L)
+                assertTrue(
+                    lira.addGuardedRow(
+                        Lit.make(i, true),
+                        listOf(intTerm(x, 1), intTerm(y, -1)),
+                        LinearOp.GE,
+                        rhs,
+                        reified = false,
+                    ),
+                )
+            }
+            val session = startedSession(numFlags, lira)
+            for (i in 0 until numFlags) {
+                assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(i, true))))
+            }
+            val sat = assertIs<SearchResult.Satisfied>(session.solve(numFlags))
+            val xv = assertNotNull(sat.model.valueOf(SearchExactIntValue(SourceIntId(x))))
+            val yv = assertNotNull(sat.model.valueOf(SearchExactIntValue(SourceIntId(y))))
+            assertTrue(xv >= base + bigIntOf(numFlags) + yv)
+
+            session.popTo(0)
+            assertTrue(
+                lira.addRow(
+                    listOf(intTerm(x, 1), intTerm(y, -1)),
+                    LinearOp.LE,
+                    offset + BigFraction.of(2L, 1L),
+                ),
+            )
+            for (i in 0 until numFlags) {
+                session.addLemma(SearchExplanation(intArrayOf(Lit.make(i, true))))
+            }
+            assertIs<SearchResult.Exhausted>(session.solve(numFlags))
         }
     }
 

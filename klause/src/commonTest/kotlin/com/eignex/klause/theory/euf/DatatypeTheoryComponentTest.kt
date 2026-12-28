@@ -379,6 +379,36 @@ class DatatypeTheoryComponentTest {
         assertFalse(cc.areEqual(p1, p2))
     }
 
+    @Test
+    fun `nullary constructor exhaustiveness should reuse equality literals and prune disequal constructors`() {
+        dt.registerSort(
+            constructor("c0"),
+            constructor("c1"),
+            constructor("c2"),
+            constructor("c3"),
+        )
+        val c0 = dt.addConstructor(dtSortA, 0, IntArray(0))
+        val c1 = dt.addConstructor(dtSortA, 1, IntArray(0))
+        val c2 = dt.addConstructor(dtSortA, 2, IntArray(0))
+        val c3 = dt.addConstructor(dtSortA, 3, IntArray(0))
+        val x = cc.addConstant(dtSortA)
+        dt.registerTerm(x, dtSortA)
+
+        val session = startedSession(0, cc, dt)
+        val eq0 = cc.equalityLiteral(session, x, c0)!!
+        val eq1 = cc.equalityLiteral(session, x, c1)!!
+        val eq2 = cc.equalityLiteral(session, x, c2)!!
+        val eq3 = cc.equalityLiteral(session, x, c3)!!
+        session.addUnits(eq0 xor 1, eq1 xor 1, eq2 xor 1)
+
+        assertIs<SearchResult.Satisfied>(solveAtRoot(session))
+        assertTrue(cc.areEqual(x, c3))
+        assertEquals(c3, dt.nullaryNodeOf(dtSortA, 3))
+        assertEquals(true, session.boolValue(eq3 ushr 1))
+
+        assertIs<ComponentResult.Conflict>(session.addLemma(SearchExplanation(intArrayOf(eq3 xor 1))))
+    }
+
     private fun constructor(name: String, vararg fields: Pair<String, Int>) =
         DatatypeConstructorSpec(name, fields.map { it.second }.toIntArray(), fields.map { it.first })
 

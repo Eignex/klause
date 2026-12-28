@@ -866,6 +866,52 @@ class SmtLibIncrementalSessionTest {
         assertEquals("unsat", replies[4])
     }
 
+    @Test
+    fun `incremental session should lower root disjunctions implications and distinct directly across push and pop`() {
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (set-option :produce-unsat-cores true)
+            (set-logic QF_UFDT)
+            (declare-sort U 0)
+            (declare-datatype Color ((red) (green) (blue)))
+            (declare-const u0 U)
+            (declare-const u1 U)
+            (declare-const u2 U)
+            (declare-const u3 U)
+            (declare-const c Color)
+            (declare-const p Bool)
+            (declare-const q Bool)
+            (assert (distinct u0 u1 u2 u3))
+            (assert (=> p (or ((_ is red) c) ((_ is blue) c))))
+            (assert (not (and p ((_ is red) c))))
+            (assert (ite p q (not q)))
+            (assert p)
+            (check-sat)
+            (get-value (c q))
+            (push 1)
+            (assert (! (= u0 u3) :named eq_u0_u3))
+            (check-sat)
+            (get-unsat-core)
+            (pop 1)
+            (push 1)
+            (assert (! (not (= c blue)) :named not_blue))
+            (check-sat)
+            (get-unsat-core)
+            (pop 1)
+            (check-sat)
+            """.trimIndent(),
+        )
+
+        assertEquals("sat", replies[0])
+        assertEquals("((c blue) (q true))", replies[1])
+        assertEquals("unsat", replies[2])
+        assertEquals("(eq_u0_u3)", replies[3])
+        assertEquals("unsat", replies[4])
+        assertEquals("(not_blue)", replies[5])
+        assertEquals("sat", replies[6])
+    }
+
     private fun nativeReplies(script: String): List<String> {
         val (fallbackCalls, replies) = runSession(script) { error("snapshot fallback must not run for this script") }
         assertEquals(0, fallbackCalls)

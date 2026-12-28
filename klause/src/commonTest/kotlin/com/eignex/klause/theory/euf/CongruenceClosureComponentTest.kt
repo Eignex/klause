@@ -314,4 +314,76 @@ class CongruenceClosureComponentTest {
         budget = Long.MAX_VALUE
         assertIs<SearchResult.Exhausted>(session.solve(0))
     }
+
+    @Test
+    fun `late equality watch backtracking with many active disequalities should stay bounded and keep propagating`() {
+        val cc = CongruenceClosureComponent()
+        val constants = IntArray(40) { cc.addConstant(sort = 1) }
+        var nextVar = 0
+        // Register 120 root equality literals that will be asserted false as active disequalities.
+        val rootDiseqLits = ArrayList<Int>(120)
+        for (i in 0 until 20) {
+            for (j in i + 1 until 20) {
+                if (rootDiseqLits.size < 120) {
+                    val lit = Lit.make(nextVar++, true)
+                    assertTrue(cc.addEqualityLiteral(lit, constants[i], constants[j]))
+                    rootDiseqLits.add(lit xor 1)
+                }
+            }
+        }
+        val extraVar = nextVar++
+        val lateEqVar = nextVar++
+        var charged = 0L
+        val control = ExecutionControl(
+            cancellationPredicate = { false },
+            accounting = WorkMeter { charged += it },
+        )
+        val session = SearchSession(listOf(cc), atoms = SearchAtomRegistry(nextVar))
+        session.attachExecutionControls(SearchExecutionControlAdapter(control))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        for (diseqLit in rootDiseqLits) {
+            assertIs<ComponentResult.Consistent>(session.addLemma(
+                com.eignex.klause.solver.search.SearchExplanation(intArrayOf(diseqLit)),
+            ))
+        }
+        assertIs<ComponentResult.Consistent>(session.propagate())
+
+        // Register a late equality watch at level 1 while its variable is already false, then backtrack repeatedly.
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(lateEqVar, false))))
+        assertTrue(cc.addEqualityLiteral(Lit.make(lateEqVar, true), constants[0], constants[1]))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        session.popTo(0)
+        assertIs<ComponentResult.Consistent>(session.propagate())
+
+        val workBeforeCycles = charged
+        repeat(30) {
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(extraVar, true))))
+            session.popTo(0)
+            assertIs<ComponentResult.Consistent>(session.propagate())
+        }
+        val cycleWork = charged - workBeforeCycles
+
+        assertTrue(cycleWork < 5_000L, "Expected bounded work across backtracks, got $cycleWork")
+        assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(lateEqVar, true))))
+    }
+
+    @Test
+    fun `auto allocated distinct groups should stay isolated from explicit groups and detect conflicts`() {
+        val cc = CongruenceClosureComponent()
+        val a = cc.addConstant(sort = 1)
+        val b = cc.addConstant(sort = 1)
+        val c = cc.addConstant(sort = 1)
+        val d = cc.addConstant(sort = 1)
+        cc.markDistinctConstant(a, group = 0)
+        cc.markDistinctConstant(b, group = 0)
+        val autoGroup = cc.allocateDistinctGroup()
+        cc.markDistinctConstant(c, group = autoGroup)
+        cc.markDistinctConstant(d, group = autoGroup)
+        assertTrue(cc.addEqualityLiteral(Lit.make(0, true), a, c))
+        assertTrue(cc.addEqualityLiteral(Lit.make(1, true), c, d))
+
+        val session = startedSession(2, cc)
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+        assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+    }
 }

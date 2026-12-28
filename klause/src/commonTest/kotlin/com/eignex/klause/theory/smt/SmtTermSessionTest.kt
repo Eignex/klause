@@ -747,4 +747,99 @@ class SmtTermSessionTest {
             assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
         }
     }
+
+    @Test
+    fun `root clauses and distinct over uninterpreted and datatype sorts should preserve soundness across push and pop`() {
+        SmtTermSession().use { smt ->
+            val u = SmtTermSort.Uninterpreted("U")
+            val color = SmtTermSort.Datatype("Color")
+            smt.declareDatatypes(
+                listOf(
+                    SmtDatatypeDeclaration(
+                        sort = color,
+                        constructors = listOf(
+                            SmtDatatypeConstructor("red"),
+                            SmtDatatypeConstructor("green"),
+                            SmtDatatypeConstructor("blue"),
+                        ),
+                    ),
+                ),
+            )
+            val cs = List(5) { i -> smt.declareConst("u$i", u) }
+            val c = smt.declareConst("c", color)
+            val red = smt.construct(color, 0, emptyList())
+            val green = smt.construct(color, 1, emptyList())
+            val blue = smt.construct(color, 2, emptyList())
+
+            // Direct constructor tester applications constant-fold cleanly.
+            assertEquals(smt.boolConst(true), smt.isConstructor(red, 0))
+            assertEquals(smt.boolConst(false), smt.isConstructor(green, 0))
+
+            smt.assertRootDistinct(cs)
+            smt.assertRootClause(listOf(smt.isConstructor(c, 0), smt.isConstructor(c, 2)))
+            smt.assertFormula(smt.not(smt.eq(c, red)))
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            val distinctVals = cs.map { sat.model.value(it) }.toSet()
+            assertEquals(5, distinctVals.size)
+            assertEquals("blue", sat.model.datatypeValue(c).constructor)
+
+            smt.push()
+            smt.assertFormula(smt.eq(cs[1], cs[4]))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+            smt.pop()
+
+            smt.push()
+            smt.assertFormula(smt.or(listOf(smt.eq(c, red), smt.eq(c, green))))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+            smt.pop()
+
+            assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            assertEquals(blue, smt.construct(color, 2, emptyList()))
+        }
+    }
+
+    @Test
+    fun `boolean junctions xor and ite should fold constants and complements soundly`() {
+        SmtTermSession().use { smt ->
+            val p = smt.declareConst("p", SmtTermSort.Bool)
+            val t = smt.boolConst(true)
+            val f = smt.boolConst(false)
+
+            val checks = listOf(
+                Triple(smt.and(listOf(t, p)), true, false),
+                Triple(smt.and(listOf(f, p)), false, false),
+                Triple(smt.and(listOf(p, smt.not(p))), false, false),
+                Triple(smt.and(listOf(t, t)), true, true),
+                Triple(smt.or(listOf(t, p)), true, true),
+                Triple(smt.or(listOf(f, p)), true, false),
+                Triple(smt.or(listOf(p, smt.not(p))), true, true),
+                Triple(smt.or(listOf(f, f)), false, false),
+                Triple(smt.xor(f, p), true, false),
+                Triple(smt.xor(t, p), false, true),
+                Triple(smt.xor(p, p), false, false),
+                Triple(smt.xor(p, smt.not(p)), true, true),
+                Triple(smt.ite(p, t, f), true, false),
+                Triple(smt.ite(p, f, t), false, true),
+                Triple(smt.ite(t, p, f), true, false),
+                Triple(smt.ite(f, p, f), false, false),
+            )
+
+            smt.push()
+            smt.assertFormula(p)
+            val satTrue = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            for ((term, expectedWhenTrue, _) in checks) {
+                assertEquals(expectedWhenTrue, satTrue.model.boolValue(term))
+            }
+            smt.pop()
+
+            smt.push()
+            smt.assertFormula(smt.not(p))
+            val satFalse = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            for ((term, _, expectedWhenFalse) in checks) {
+                assertEquals(expectedWhenFalse, satFalse.model.boolValue(term))
+            }
+            smt.pop()
+        }
+    }
 }

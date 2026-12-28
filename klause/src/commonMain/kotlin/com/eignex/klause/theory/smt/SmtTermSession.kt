@@ -755,8 +755,10 @@ class SmtTermSession(
             require(args[0].sort == SmtTermSort.Bool) { "$name expects Bool" }
             return args[0]
         }
-        val domLit = trueLit xor flip
-        val idLit = domLit xor 1
+        // In the flipped space (`lit = raw xor flip`), `trueLit` is always the dominating literal
+        // (`true` for `or`, `false` for `and`) and `trueLit xor 1` is always the identity literal.
+        val domLit = trueLit
+        val idLit = trueLit xor 1
         val filtered = IntArrayList(args.size)
         val seen = IntHashSet(args.size)
         for (idx in args.indices) {
