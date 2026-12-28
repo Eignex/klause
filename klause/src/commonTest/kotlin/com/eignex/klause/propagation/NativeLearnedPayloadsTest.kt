@@ -9,6 +9,44 @@ import kotlin.test.assertTrue
 
 class NativeLearnedPayloadsTest {
     @Test
+    fun `a slab whose next doubling exceeds the array range should grow to the requested length`() {
+        val current = 1_500_000_000
+
+        assertEquals(current + 1, NativeLearnedPayloads.slabCapacityFor(current, current + 1))
+    }
+
+    @Test
+    fun `admission should reject a combined live span outside the array range`() {
+        val payloads = NativeLearnedPayloads()
+        payloads.add(intArrayOf(2))
+
+        assertFailsWith<IllegalArgumentException> { payloads.admissionWork(Int.MAX_VALUE) }
+    }
+
+    @Test
+    fun `admission should price repacking when only the unreclaimed span exceeds the array range`() {
+        val payloads = NativeLearnedPayloads()
+        payloads.add(intArrayOf(2))
+        payloads.add(intArrayOf(4))
+        payloads.release(0)
+
+        val price = payloads.pageFor(1).growthWork(2, Int.MAX_VALUE - 1)
+
+        assertTrue(price > 0L)
+    }
+
+    @Test
+    fun `remapping should defer when survivors from two pages cannot share a slab`() {
+        val payloads = NativeLearnedPayloads()
+        repeat(65) { payloads.add(intArrayOf(it)) }
+        payloads.pageFor(64).lengths[0] = Int.MAX_VALUE
+        val retained = BooleanArray(65) { it == 0 || it == 64 }
+        val budget = ReclamationPreparation(Long.MAX_VALUE, Long.MAX_VALUE, { false }, {})
+
+        assertFailsWith<ReclamationPreparation.Deferred> { payloads.prepareRetainedRemap(budget, retained) }
+    }
+
+    @Test
     fun `failed cold lookups should preserve the colliding cached payload page`() {
         val payloads = NativeLearnedPayloads()
         repeat(64 * 2049 + 1) { payloads.add(intArrayOf(it)) }
