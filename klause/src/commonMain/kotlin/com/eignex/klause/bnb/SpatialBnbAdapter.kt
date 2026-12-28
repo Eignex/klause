@@ -1959,16 +1959,34 @@ internal class SpatialBnbAdapter(
         return if (lo != null && hi != null && lo < hi) hi - lo else null
     }
 
-    private fun selectNumericalRealColumn(arguments: IntArray, primal: DoubleArray): Int {
+    // The bounded real column worth splitting most among `column(0 until count)`, or -1. `onOpen` takes each real
+    // column whose box is unbounded.
+    private inline fun widestRealColumn(
+        count: Int,
+        column: (Int) -> Int,
+        primal: DoubleArray,
+        onOpen: (Int) -> Unit,
+    ): Int {
         var bestCol = -1
         var bestScore = -1.0
-        for (arg in arguments) {
-            if (graph.columns[arg].kind != BnbColumnKind.REAL) continue
-            if (!nodeBoxes[arg].isBounded) return arg
-            val score = boundedSplitScore(arg, primal)
-            if (score > bestScore) {
-                bestScore = score
-                bestCol = arg
+        var bestWidth: BigFraction? = null
+        for (index in 0 until count) {
+            val col = column(index)
+            if (!graph.isNonlinearArgument[col] || graph.columns[col].kind != BnbColumnKind.REAL) continue
+            if (!isColumnBounded(col)) {
+                onOpen(col)
+            } else if (numericalMode) {
+                val score = boundedSplitScore(col, primal)
+                if (score > bestScore) {
+                    bestScore = score
+                    bestCol = col
+                }
+            } else {
+                val width = exactBoundedWidth(col) ?: continue
+                if (bestWidth == null || width > bestWidth) {
+                    bestWidth = width
+                    bestCol = col
+                }
             }
         }
         return bestCol
@@ -1985,19 +2003,8 @@ internal class SpatialBnbAdapter(
         return ps.score(ps.estimatedDownGain(column, frac), ps.estimatedUpGain(column, frac)) * w
     }
 
-    private fun selectExactRealColumn(arguments: IntArray): Int {
-        var bestCol = -1
-        var bestWidth: BigFraction? = null
-        for (arg in arguments) {
-            if (graph.columns[arg].kind != BnbColumnKind.REAL) continue
-            if (!nodeExactBoxes[arg].isBounded) return arg
-            val w = exactBoundedWidth(arg) ?: continue
-            if (bestWidth == null || w > bestWidth) {
-                bestWidth = w
-                bestCol = arg
-            }
-        }
-        return bestCol
+    private fun selectRealColumn(arguments: IntArray, primal: DoubleArray): Int {
+        return widestRealColumn(arguments.size, { arguments[it] }, primal) { open -> return open }
     }
 
     private fun buildSpatialBranchForViolation(
@@ -2007,11 +2014,7 @@ internal class SpatialBnbAdapter(
         stop: ExecutionControl,
     ): BnbBranch? {
         val op = graph.ops[violation.opIndex]
-        val bestCol = if (numericalMode) {
-            selectNumericalRealColumn(op.arguments, primal)
-        } else {
-            selectExactRealColumn(op.arguments)
-        }
+        val bestCol = selectRealColumn(op.arguments, primal)
         return when {
             bestCol < 0 -> buildIntegerOperandSplitBranch(node, op, primal)
             isColumnBounded(bestCol) -> splitBoundedRealColumn(node, bestCol, primal)
@@ -2164,45 +2167,9 @@ internal class SpatialBnbAdapter(
         return (loExact == null || big >= loExact) && (hiExact == null || big < hiExact)
     }
 
-    private fun findAnySplittableNonlinearBranch(node: BnbNode, primal: DoubleArray): BnbBranch? =
-        if (numericalMode) {
-            findAnyNumericalNonlinearBranch(node, primal)
-        } else {
-            findAnyExactNonlinearBranch(node, primal)
-        }
-
-    private fun findAnyNumericalNonlinearBranch(node: BnbNode, primal: DoubleArray): BnbBranch? {
-        var bestCol = -1
-        var bestScore = -1.0
-        for (col in 0 until graph.numColumns) {
-            if (!graph.isNonlinearArgument[col] || graph.columns[col].kind != BnbColumnKind.REAL) continue
-            if (!nodeBoxes[col].isBounded) {
-                splitOpenRealColumn(node, col, primal)?.let { return it }
-                continue
-            }
-            val score = boundedSplitScore(col, primal)
-            if (score > bestScore) {
-                bestScore = score
-                bestCol = col
-            }
-        }
-        return if (bestCol >= 0) splitBoundedRealColumn(node, bestCol, primal) else null
-    }
-
-    private fun findAnyExactNonlinearBranch(node: BnbNode, primal: DoubleArray): BnbBranch? {
-        var bestCol = -1
-        var bestWidth: BigFraction? = null
-        for (col in 0 until graph.numColumns) {
-            if (!graph.isNonlinearArgument[col] || graph.columns[col].kind != BnbColumnKind.REAL) continue
-            if (!nodeExactBoxes[col].isBounded) {
-                splitOpenRealColumn(node, col, primal)?.let { return it }
-                continue
-            }
-            val w = exactBoundedWidth(col) ?: continue
-            if (bestWidth == null || w > bestWidth) {
-                bestWidth = w
-                bestCol = col
-            }
+    private fun findAnySplittableNonlinearBranch(node: BnbNode, primal: DoubleArray): BnbBranch? {
+        val bestCol = widestRealColumn(graph.numColumns, { it }, primal) { open ->
+            splitOpenRealColumn(node, open, primal)?.let { return it }
         }
         return if (bestCol >= 0) splitBoundedRealColumn(node, bestCol, primal) else null
     }
