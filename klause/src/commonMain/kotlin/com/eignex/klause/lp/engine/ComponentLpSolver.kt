@@ -39,9 +39,7 @@ internal class ComponentLpSolver(
     var queryAllowance: LpFloatAllowance? = null
     private val certificationKey = if (model.exactState == null) exactLpStateKey(model) else null
     private var blockResults: List<FloatLpResult?>? = null
-    private var solveOrder = parts.indices.sortedWith(
-        compareBy<Int> { parts[it].model.m.toLong() + parts[it].model.n }.thenBy { it },
-    )
+    private var solveOrder = smallestFirst(parts)
     private var metrics = LpSolveMetrics()
     override var lastDegenerateColumns: Int = 0
         private set
@@ -114,12 +112,13 @@ internal class ComponentLpSolver(
         } catch (cleanup: Throwable) {
             failure = cleanup
         }
-        clearEvidence()
-        reusable.fill(null)
-        checkedBounds.fill(null)
-        deductions.clear()
-        closeComponentSolvers(solvers, failure)
+        release(failure)
         failure?.let { throw it }
+    }
+
+    private fun release(failure: Throwable?) {
+        clearRetained()
+        closeComponentSolvers(solvers, failure)
     }
 
     override fun solve(warm: Basis?): FloatLpResult? {
@@ -232,11 +231,7 @@ internal class ComponentLpSolver(
         } catch (primary: Throwable) {
             if (!isClosed) {
                 isClosed = true
-                clearEvidence()
-                reusable.fill(null)
-                checkedBounds.fill(null)
-                deductions.clear()
-                closeComponentSolvers(solvers, primary)
+                release(primary)
             }
             throw primary
         }
@@ -255,6 +250,13 @@ internal class ComponentLpSolver(
         failedBlock = null
         liftedInfeasibleRay = null
         lastTermination = null
+    }
+
+    private fun clearRetained() {
+        clearEvidence()
+        reusable.fill(null)
+        checkedBounds.fill(null)
+        deductions.clear()
     }
 
     @Suppress("TooGenericExceptionCaught") // Child reporting preserves the preparation failure.
@@ -473,9 +475,7 @@ internal class ComponentLpSolver(
             origins[index].takeIf { it >= 0 }?.let { checkedBounds[it] }
         }
         val nextDeductions = deductions.remapped(origins)
-        val nextOrder = plan.parts.indices.sortedWith(
-            compareBy<Int> { plan.parts[it].model.m.toLong() + plan.parts[it].model.n }.thenBy { it },
-        )
+        val nextOrder = smallestFirst(plan.parts)
         commitScalarEdits()
         model = plan.model
         parts = plan.parts
@@ -528,15 +528,7 @@ internal class ComponentLpSolver(
     ): FloatLpResult? = try {
         stitch(allowance, op)
     } catch (primary: Throwable) {
-        lastTermination = null
-        blockResults = null
-        solvedExactState = null
-        continuationTarget = null
-        recessionDirection = null
-        floatRecession = null
-        reusable.fill(null)
-        checkedBounds.fill(null)
-        deductions.clear()
+        clearRetained()
         throw primary
     }
 
@@ -663,9 +655,7 @@ internal class ComponentLpSolver(
                 duals[part.rows[i]] = r.duals[i]
                 status[model.slackCol(part.rows[i])] = r.basis.status[sub.n + i]
             }
-            for (b in r.basis.basicVars) {
-                basicVars[basicAt++] = if (b < sub.n) part.cols[b] else model.slackCol(part.rows[b - sub.n])
-            }
+            for (b in r.basis.basicVars) basicVars[basicAt++] = part.parentColumn(b, model.n)
             if (reused == null) pivots += r.pivots
             if (reused == null && r.luMaxFill > maxFill) maxFill = r.luMaxFill
             if (reused == null && r.luMaxDensity > maxDensity) {
@@ -834,8 +824,7 @@ internal class ComponentLpSolver(
                 val support = bound.support ?: return null
                 for ((row, _) in support.rows) citedRows.add(part.rows[row])
                 for (side in support.sides) {
-                    val column = if (side.column < part.model.n) part.cols[side.column] else
-                        model.slackCol(part.rows[side.column - part.model.n])
+                    val column = part.parentColumn(side.column, model.n)
                     citedSides += side.copy(
                         column = column,
                         witness = state.activeSide(column, side.upper)?.takeIf { it.side == side.side }?.witness,
@@ -1027,14 +1016,9 @@ internal class ComponentLpSolver(
                 IntArray(sub.m) { sub.slackCol(it) },
                 Array(sub.numVars) { if (it >= sub.n) VarStatus.BASIC else status[part.cols[it]] },
             )
-            for (column in 0 until sub.numVars) {
-                val parent = if (column < sub.n) part.cols[column] else model.slackCol(part.rows[column - sub.n])
-                status[parent] = basis.status[column]
-            }
+            for (column in 0 until sub.numVars) status[part.parentColumn(column, model.n)] = basis.status[column]
             for (row in basis.basicVars.indices) {
-                val column = basis.basicVars[row]
-                basic[part.rows[row]] = if (column < sub.n) part.cols[column] else
-                    model.slackCol(part.rows[column - sub.n])
+                basic[part.rows[row]] = part.parentColumn(basis.basicVars[row], model.n)
             }
         }
         return Basis(basic, status, captureEligible = false)
@@ -1238,6 +1222,10 @@ private fun LpModel.componentRestrictions(
     }
     return parts
 }
+
+private fun smallestFirst(parts: List<LpNeighborhood>): List<Int> = parts.indices.sortedWith(
+    compareBy<Int> { parts[it].model.m.toLong() + parts[it].model.n }.thenBy { it },
+)
 
 // Releases every child. A failure under `primary` is suppressed instead of thrown.
 private fun closeComponentSolvers(solvers: List<LpSolver>, primary: Throwable? = null) {
