@@ -75,14 +75,10 @@ internal object SolveCore {
         )
         when (val pipeline = rawSolvable.rendering) {
             is SourceRendering.LinearSource ->
-                solveLinearSource(rawSolvable, pipeline, sourceControls, context, output, publication) {
-                    budgetSpent(context, it)
-                }
+                solveLinearSource(rawSolvable, pipeline, sourceControls, context, output, publication)
 
             is SourceRendering.ExactSource ->
-                solveCapturedSource(rawSolvable, pipeline, context, output, publication, sourceControls) {
-                    budgetSpent(context, it)
-                }
+                solveCapturedSource(rawSolvable, pipeline, context, output, publication, sourceControls)
 
             SourceRendering.FiniteCp ->
                 executeFinite(rawSolvable, context, output, publication, engine,
@@ -91,10 +87,6 @@ internal object SolveCore {
                 }
         }
     }
-
-    // Some backends leave backendTimedOut false, so the shared deadline also identifies timeouts.
-    private fun budgetSpent(context: RunContext, backendTimedOut: Boolean): Boolean =
-        backendTimedOut || context.timeLimitPassed
 
     // The elapsed ceiling reserves time for search when work underprices preparation.
     internal fun presolveAllowance(
@@ -195,7 +187,8 @@ internal object SolveCore {
                 reportResult(
                     finiteStatement(execution, outcome, stats, modelObjective(stats, solvable, outcome.bestSample)),
                     output, publication, context.clock, context.statistics, solvable.routingLpStats,
-                ) { budgetSpent(context, it) }
+                    context::budgetSpent,
+                )
             }
         }
     }
