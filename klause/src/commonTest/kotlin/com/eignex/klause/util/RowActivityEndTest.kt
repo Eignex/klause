@@ -45,6 +45,14 @@ class RowActivityEndTest {
         assertEquals(Double.NEGATIVE_INFINITY, end.without(0))
     }
 
+    @Test
+    fun `a term that underflows should still enclose the exact product`() {
+        val tiny = Double.MIN_VALUE
+        val product = exact(1.5) * exact(tiny)
+
+        assertTrue(exact(termDown(1.5, tiny)) < product && product < exact(termUp(1.5, tiny)))
+    }
+
     private fun endOf(greatest: Boolean, vararg terms: Double): RowActivityEnd {
         val end = RowActivityEnd(greatest, terms.size)
         for (k in terms.indices) end.add(k, terms[k])
