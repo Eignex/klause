@@ -284,17 +284,8 @@ private class IntegerRealImages(private val source: Problem, private val scan: S
     }
 
     private fun pushMaxRank(heap: IntArrayList, id: Int) {
-        val pos = heap.size
         heap.add(id)
-        siftHeapUp(
-            pos,
-            precedes = { a, b -> topoRank[heap[a]] > topoRank[heap[b]] },
-            swap = { a, b ->
-                val t = heap[a]
-                heap[a] = heap[b]
-                heap[b] = t
-            },
-        )
+        siftHeapUp(heap.size - 1, { a, b -> outranks(heap, a, b) }, { a, b -> swap(heap, a, b) })
     }
 
     private fun popMaxRank(heap: IntArrayList): Int {
@@ -302,19 +293,16 @@ private class IntegerRealImages(private val source: Problem, private val scan: S
         val last = heap.size - 1
         heap[0] = heap[last]
         heap.truncateTo(last)
-        if (last > 0) {
-            siftHeapDown(
-                0,
-                last,
-                precedes = { a, b -> topoRank[heap[a]] > topoRank[heap[b]] },
-                swap = { a, b ->
-                    val t = heap[a]
-                    heap[a] = heap[b]
-                    heap[b] = t
-                },
-            )
-        }
+        siftHeapDown(0, last, { a, b -> outranks(heap, a, b) }, { a, b -> swap(heap, a, b) })
         return top
+    }
+
+    private fun outranks(heap: IntArrayList, a: Int, b: Int): Boolean = topoRank[heap[a]] > topoRank[heap[b]]
+
+    private fun swap(heap: IntArrayList, a: Int, b: Int) {
+        val t = heap[a]
+        heap[a] = heap[b]
+        heap[b] = t
     }
 
     private fun scaled(image: Image, scale: BigFraction): Image {

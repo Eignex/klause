@@ -5,6 +5,7 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.forEachEqualTermGroup
+import com.eignex.klause.ir.positiveTerm
 import com.eignex.klause.ir.termOrderKey
 import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.klause.util.ceilDivOrNull
@@ -412,9 +413,6 @@ internal sealed class MatrixRow(
     }
 
     companion object {
-        fun canonicalRef(ref: Int): Int =
-            if (Term.isBool(ref)) Term.ofLit(Lit.make(Lit.variable(Term.lit(ref)), true)) else ref
-
         internal fun canonicalOrderKey(ref: Int): Long = termOrderKey(ref)
 
         fun ofLong(
@@ -446,18 +444,15 @@ internal sealed class MatrixRow(
                 upperDivisor = upperDivisor,
             )
             var shift = 0L
-            val rawCanonical = IntArray(n)
+            val rawCanonical = IntArray(n) { positiveTerm(refs[it]) }
             val rawCoeffs = LongArray(n)
             for (k in 0 until n) {
-                val r = refs[k]
                 val c = coeffs[k]
-                if (Term.isBool(r) && !Lit.isPositive(Term.lit(r))) {
-                    rawCanonical[k] = Term.ofLit(Lit.make(Lit.variable(Term.lit(r)), true))
+                if (rawCanonical[k] != refs[k]) {
                     if (c == Long.MIN_VALUE) return widened()
                     rawCoeffs[k] = -c
                     shift = addExactOrNull(shift, c) ?: return widened()
                 } else {
-                    rawCanonical[k] = r
                     rawCoeffs[k] = c
                 }
             }
@@ -536,17 +531,14 @@ internal sealed class MatrixRow(
             require(refs.size == coeffs.size) { "row refs and coeffs size mismatch" }
             val n = refs.size
             var shift = BIG_ZERO
-            val rawCanonical = IntArray(n)
+            val rawCanonical = IntArray(n) { positiveTerm(refs[it]) }
             val rawCoeffs = Array(n) { BIG_ZERO }
             for (k in 0 until n) {
-                val r = refs[k]
                 val c = coeffs[k]
-                if (Term.isBool(r) && !Lit.isPositive(Term.lit(r))) {
-                    rawCanonical[k] = Term.ofLit(Lit.make(Lit.variable(Term.lit(r)), true))
+                if (rawCanonical[k] != refs[k]) {
                     rawCoeffs[k] = -c
                     shift += c
                 } else {
-                    rawCanonical[k] = r
                     rawCoeffs[k] = c
                 }
             }
@@ -640,19 +632,16 @@ internal sealed class MatrixRow(
             require(refs.size == coeffs.size) { "row refs and coeffs size mismatch" }
             val n = refs.size
             var shift = 0.0
-            val rawCanonical = IntArray(n)
+            val rawCanonical = IntArray(n) { positiveTerm(refs[it]) }
             val rawCoeffs = DoubleArray(n)
             for (k in 0 until n) {
-                val r = refs[k]
                 val c = coeffs[k]
-                if (Term.isBool(r) && !Lit.isPositive(Term.lit(r))) {
-                    rawCanonical[k] = Term.ofLit(Lit.make(Lit.variable(Term.lit(r)), true))
+                if (rawCanonical[k] != refs[k]) {
                     rawCoeffs[k] = MatrixColumns.normalizeZero(-c)
                     val nextShift = shift + c
                     if (exactOnly && !isExactSum(shift, c, nextShift)) return null
                     shift = nextShift
                 } else {
-                    rawCanonical[k] = r
                     rawCoeffs[k] = MatrixColumns.normalizeZero(c)
                 }
             }

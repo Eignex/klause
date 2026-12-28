@@ -36,7 +36,6 @@ import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 import kotlin.math.abs
-import kotlin.math.nextDown
 import kotlin.math.nextUp
 
 // Persistent canonical parallel-row hashing and two-tier non-linear duplicate detector over PresolveMatrix.
@@ -1491,16 +1490,7 @@ internal class MatrixParallelRows {
             }
         }
 
-        private fun addDown(a: Double, b: Double): Double {
-            if (a == 0.0) return MatrixColumns.normalizeZero(b)
-            if (b == 0.0) return MatrixColumns.normalizeZero(a)
-            val s = MatrixColumns.normalizeZero(a + b)
-            return when {
-                s.isFinite() -> s.nextDown()
-                s == Double.POSITIVE_INFINITY && a.isFinite() && b.isFinite() -> Double.MAX_VALUE
-                else -> s
-            }
-        }
+        private fun addDown(a: Double, b: Double): Double = MatrixColumns.normalizeZero(-addUp(-a, -b))
 
         private fun subDown(a: Double, b: Double): Double = addDown(a, -b)
 
@@ -1509,9 +1499,6 @@ internal class MatrixParallelRows {
             return if (isExactQuotient(num, den, q)) q else q.nextUp()
         }
 
-        private fun divDown(num: Double, den: Double): Double {
-            val q = MatrixColumns.normalizeZero(num / den)
-            return if (isExactQuotient(num, den, q)) q else q.nextDown()
-        }
+        private fun divDown(num: Double, den: Double): Double = MatrixColumns.normalizeZero(-divUp(-num, den))
     }
 }

@@ -6,11 +6,11 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.ir.linearRows
+import com.eignex.klause.ir.positiveTerm
 import com.eignex.klause.presolve.MatrixColumns
 import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
@@ -413,17 +413,15 @@ internal object FloatDependentEqualities {
         fun addContribution(rawRef: Int, rawCoeff: Double): Boolean {
             if (!rawCoeff.isFinite()) return false
             if (rawCoeff == 0.0) return true
-            val ref: Int
+            val ref = positiveTerm(rawRef)
             val coeff: Double
-            if (Term.isBool(rawRef) && !Lit.isPositive(Term.lit(rawRef))) {
-                ref = Term.ofLit(Lit.make(Lit.variable(Term.lit(rawRef)), true))
+            if (ref != rawRef) {
                 coeff = -rawCoeff
                 val nextShift = shift + rawCoeff
                 shiftErr += abs(sumTail(shift, rawCoeff, nextShift))
                 shift = nextShift
                 roundedBound = true
             } else {
-                ref = rawRef
                 coeff = rawCoeff
             }
             if (!merged.containsKey(ref)) {

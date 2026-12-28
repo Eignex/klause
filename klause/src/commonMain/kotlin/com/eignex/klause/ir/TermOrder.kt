@@ -9,6 +9,10 @@ internal fun termOrderKey(ref: Int): Long = when {
     else -> (2L shl 32) or Term.realVar(ref).toLong()
 }
 
+// A Boolean term over its positive literal; any other term is unchanged.
+internal fun positiveTerm(ref: Int): Int =
+    if (Term.isBool(ref)) Term.ofLit(Lit.make(Lit.variable(Term.lit(ref)), true)) else ref
+
 // Null when [refs] already follow the term order.
 internal fun termOrderOrNull(refs: IntArray): IntArray? {
     for (k in 1 until refs.size) {
