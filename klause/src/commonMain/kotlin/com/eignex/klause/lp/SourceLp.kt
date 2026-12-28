@@ -25,6 +25,7 @@ import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.stats.SourceLpWorkStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MutableExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.suppressing
@@ -342,15 +343,7 @@ internal class SourceLp(
     private var frozenRows: List<ExactRationalInequality>? = null
     private val rows: List<ExactRationalInequality> get() = checkNotNull(frozenRows)
     private var owner: LpScopedSolver? = null
-    private var currentToken = ExecutionControl.Never
-    private val ownerToken = object : ExecutionControl() {
-        override fun isCancelled(): Boolean = currentToken()
-        override fun deadline() = currentToken.deadline()
-        override val accounting get() = currentToken.accounting
-        override val admission get() = admissionFrom(currentToken)
-        override val workScheduled get() = currentToken.workScheduled
-        override val stopPolling get() = currentToken.stopPolling
-    }
+    private val ownerToken = MutableExecutionControl()
     private val definitions = LinkedHashMap<List<Pair<Int, BigFraction>>, Int>()
     private val definitionRows = ArrayList<ExactRationalInequality>()
     private var installedRhs: List<BigFraction>? = null
@@ -387,7 +380,7 @@ internal class SourceLp(
                 listOf(definitionRows, branches),
             ) { admitted ->
                 val token = budget.solveToken(admitted)
-                currentToken = token
+                ownerToken.delegate = token
                 if (token()) return@run null
                 if (frozenRows == null) {
                     frozenRows = admittedRows.map {
