@@ -15773,6 +15773,7 @@ final class com.eignex.klause.solver.search/Vsids : com.eignex.klause.solver.sea
 
     final fun fresh(): com.eignex.klause.solver.search/Vsids // com.eignex.klause.solver.search/Vsids.fresh|fresh(){}[0]
     final fun onConflict(com.eignex.klause.solver.search/VarRef?, com.eignex.klause.solver.search/BranchingConflict) // com.eignex.klause.solver.search/Vsids.onConflict|onConflict(com.eignex.klause.solver.search.VarRef?;com.eignex.klause.solver.search.BranchingConflict){}[0]
+    final fun onRestart() // com.eignex.klause.solver.search/Vsids.onRestart|onRestart(){}[0]
     final fun onUnassign(com.eignex.klause.solver.search/VarRef) // com.eignex.klause.solver.search/Vsids.onUnassign|onUnassign(com.eignex.klause.solver.search.VarRef){}[0]
     final fun pick(com.eignex.klause.solver.search/BranchingState, kotlin.random/Random): com.eignex.klause.solver.search/VarRef? // com.eignex.klause.solver.search/Vsids.pick|pick(com.eignex.klause.solver.search.BranchingState;kotlin.random.Random){}[0]
 
