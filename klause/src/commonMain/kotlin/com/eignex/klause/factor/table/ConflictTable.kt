@@ -77,21 +77,8 @@ class ConflictTable private constructor(
         sink.constWords(tupleKey())
     }
 
-    override fun remapValues(valueMap: (Long) -> Long): Factor? {
-        val h = hi ?: return ConflictTable(xs, LongArray(tuples.size) { valueMap(tuples[it]) })
-        for (i in tuples.indices) {
-            val lo = tuples[i]
-            val hiC = h[i]
-            if (lo != hiC && !(lo == Long.MIN_VALUE && hiC == Long.MAX_VALUE)) return null
-        }
-        val newLo = LongArray(tuples.size) { i ->
-            if (tuples[i] == Long.MIN_VALUE && h[i] == Long.MAX_VALUE) Long.MIN_VALUE else valueMap(tuples[i])
-        }
-        val newHi = LongArray(h.size) { i ->
-            if (tuples[i] == Long.MIN_VALUE && h[i] == Long.MAX_VALUE) Long.MAX_VALUE else newLo[i]
-        }
-        return ConflictTable(xs, newLo, newHi)
-    }
+    override fun remapValues(valueMap: (Long) -> Long): Factor? =
+        remapTupleValues(tuples, hi, valueMap) { lo, high -> ConflictTable(xs, lo, high) }
 
     override val variables: VarList = SpanIntVars(xs)
 }
