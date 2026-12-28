@@ -2,21 +2,13 @@ package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.bnb.SpatialBnbGraphBuild
 import com.eignex.klause.bnb.linear.integralRay
-import com.eignex.klause.ir.LinearSourceExtension
-import com.eignex.klause.ir.LinearSourcePredicate
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.QuadraticSourceProblem
-import com.eignex.klause.ir.SourceCircularFunction
-import com.eignex.klause.ir.SourceEuclideanNorm
-import com.eignex.klause.ir.SourceExponentialFunction
-import com.eignex.klause.ir.SourceLogarithmFunction
-import com.eignex.klause.ir.SourceLogisticFunction
-import com.eignex.klause.ir.SourceNumericalFunction
-import com.eignex.klause.ir.SourcePolynomialFunction
-import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.allColumns
+import com.eignex.klause.ir.allOperands
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.LpBuilder
 import com.eignex.klause.lp.engine.Relation
@@ -304,7 +296,10 @@ internal class NumericalQuadraticRays(
                 is QuadraticSourceDefinition.Affine -> {
                     affineConeRow(definition)?.let { extraRows.add(it) } ?: hold(r)
                 }
-                else -> holdDefinition(definition, ::hold)
+                else -> {
+                    hold(r)
+                    definition.allOperands(holding(::hold))
+                }
             }
         }
         holdNonPolynomialColumns(::hold)
@@ -370,7 +365,10 @@ internal class NumericalQuadraticRays(
                         affineConeRow(definition)?.let { affineRows.add(it) } ?: hold(r)
                     }
                 }
-                else -> holdDefinition(definition, ::hold)
+                else -> {
+                    hold(r)
+                    definition.allOperands(holding(::hold))
+                }
             }
         }
         if (prodByResult.isEmpty()) {
@@ -583,8 +581,8 @@ internal class NumericalQuadraticRays(
     }
 
     private fun holdNonPolynomialColumns(hold: (Int) -> Unit) {
-        for (extension in linearized.extensions) holdExtension(extension, hold)
-        for (function in quadratic.functions) holdFunction(function, hold)
+        for (extension in linearized.extensions) extension.allColumns(holding(hold))
+        for (function in quadratic.functions) function.allColumns(holding(hold))
         for (fr in quadratic.functionResults) {
             hold(fr.result)
             hold(fr.expected)
@@ -605,90 +603,8 @@ internal class NumericalQuadraticRays(
     )
 }
 
-private fun holdDefinition(definition: QuadraticSourceDefinition, hold: (Int) -> Unit) {
-    hold(definition.result)
-    when (definition) {
-        is QuadraticSourceDefinition.Product -> {
-            hold(definition.left)
-            hold(definition.right)
-        }
-        is QuadraticSourceDefinition.Affine -> definition.terms.forEach { hold(it.column) }
-        is QuadraticSourceDefinition.PrincipalRoot -> hold(definition.radicand)
-        is QuadraticSourceDefinition.Reciprocal -> hold(definition.argument)
-        is QuadraticSourceDefinition.Exponential -> hold(definition.argument)
-        is QuadraticSourceDefinition.Logarithm -> hold(definition.argument)
-        is QuadraticSourceDefinition.Circular -> hold(definition.argument)
-        is QuadraticSourceDefinition.Elementary -> hold(definition.argument)
-        is QuadraticSourceDefinition.Atan2 -> {
-            hold(definition.ordinate)
-            hold(definition.abscissa)
-            definition.negativeZeroOrdinate?.let(hold)
-            definition.negativeZeroAbscissa?.let(hold)
-        }
-        is QuadraticSourceDefinition.Selection -> {
-            hold(definition.whenTrue)
-            hold(definition.whenFalse)
-            holdLogical(definition.condition, hold)
-        }
-        is QuadraticSourceDefinition.Extremum -> definition.operands.forEach(hold)
-    }
-}
-
-private fun holdExtension(extension: LinearSourceExtension, hold: (Int) -> Unit) {
-    when (extension) {
-        is LinearSourceExtension.OrderedSet -> extension.columns.forEach(hold)
-        is LinearSourceExtension.SemiRange -> hold(extension.column)
-        is LinearSourceExtension.Complementarity -> {
-            hold(extension.column)
-            hold(extension.body)
-        }
-        is LinearSourceExtension.Logical -> holdLogical(extension, hold)
-        is LinearSourceExtension.Extremum -> {
-            hold(extension.result)
-            extension.operands.forEach { hold(it.column) }
-        }
-        is LinearSourceExtension.BooleanFold -> {
-            hold(extension.result)
-            extension.operands.forEach(hold)
-        }
-        is LinearSourceExtension.AbsoluteSum -> {
-            hold(extension.result)
-            extension.operands.forEach(hold)
-        }
-        is LinearSourceExtension.NonzeroCount -> {
-            hold(extension.result)
-            extension.operands.forEach(hold)
-        }
-        is LinearSourceExtension.Piecewise -> {
-            hold(extension.input)
-            hold(extension.result)
-        }
-    }
-}
-
-private fun holdFunction(function: SourceNumericalFunction, hold: (Int) -> Unit) {
-    hold(function.result)
-    hold(function.expected)
-    when (function) {
-        is SourceEuclideanNorm -> function.inputs.forEach(hold)
-        is SourcePolynomialFunction -> function.input?.let(hold)
-        is SourceRationalPower -> hold(function.input)
-        is SourceExponentialFunction -> hold(function.input)
-        is SourceLogarithmFunction -> hold(function.input)
-        is SourceLogisticFunction -> hold(function.input)
-        is SourceCircularFunction -> hold(function.input)
-    }
-}
-
-private fun holdLogical(condition: LinearSourceExtension.Logical, hold: (Int) -> Unit) {
-    for (node in condition.nodes) {
-        when (node) {
-            is LinearSourcePredicate.Comparison -> node.difference.terms.forEach { hold(it.column) }
-            is LinearSourcePredicate.Distinct -> node.operands.forEach { a -> a.terms.forEach { hold(it.column) } }
-            is LinearSourcePredicate.Fixed,
-            is LinearSourcePredicate.Not,
-            is LinearSourcePredicate.Junction,
-            -> Unit
-        }
-    }
+// Holds every column a walk over the source relations offers.
+private fun holding(hold: (Int) -> Unit): (Int) -> Boolean = { column ->
+    hold(column)
+    true
 }
