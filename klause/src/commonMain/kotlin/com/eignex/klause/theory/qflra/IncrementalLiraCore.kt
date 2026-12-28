@@ -2019,11 +2019,7 @@ internal class IncrementalLiraCore(
 
     private fun fixedColumns(columns: IntArray, state: LpExactState): Map<Int, FixedSmtColumn> {
         val fixed = columns.filter { column ->
-            if (column in declaredFixed) return@filter false
-            val lower = state.activeSide(column, false)?.side ?: return@filter false
-            val upper = state.activeSide(column, true)?.side ?: return@filter false
-            !lower.strict && !upper.strict && lower.number.value == upper.number.value &&
-                lower.premises == null && upper.premises == null
+            column !in declaredFixed && state.isRootFixed(column)
         }
         if (fixed.isEmpty()) return emptyMap()
         // Capture both immutable witnesses before asserting a bound that can depend on them.
@@ -2153,6 +2149,14 @@ private class CoreSourceBoundBatch(
 
 internal fun integerTerm(variable: Int): List<SourceBoundTerm> =
     listOf(SourceBoundTerm(SearchIntValue(variable), BigFraction.ONE))
+
+// Whether bounds without premises leave the column one value.
+internal fun LpExactState.isRootFixed(column: Int): Boolean {
+    val lower = activeSide(column, false)?.side ?: return false
+    val upper = activeSide(column, true)?.side ?: return false
+    return !lower.strict && !upper.strict && lower.number.value == upper.number.value &&
+        lower.premises == null && upper.premises == null
+}
 
 private fun IntArrayList.dropAbove(level: Int): Boolean {
     val before = size
