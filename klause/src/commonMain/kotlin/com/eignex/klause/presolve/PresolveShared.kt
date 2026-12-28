@@ -154,6 +154,11 @@ internal object PresolveShared {
         return base
     }
 
+    // Values whose pairwise products fit a Long with room to add a third.
+    fun fitsHalfLong(v: Long): Boolean = v > -(1L shl 31) && v < (1L shl 31)
+
+    fun fitsHalfLong(values: LongArray): Boolean = values.all { fitsHalfLong(it) }
+
     // Whether `transform` is an automorphism of the constraint set. A factor it cannot map (null) fails.
     fun matchesMultiset(factors: List<Factor>, base: Map<StructuralKey, Int>, transform: (Factor) -> Factor?): Boolean {
         val counts = HashMap<StructuralKey, Int>(base.size)

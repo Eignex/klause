@@ -7,6 +7,7 @@ import com.eignex.klause.presolve.MatrixPassResult
 import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveScan
+import com.eignex.klause.presolve.PresolveShared.fitsHalfLong
 import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.util.ExecutionControl
@@ -21,8 +22,6 @@ import kotlin.math.abs
 // a*x + rest <=/>= b becomes rest <=/>= b - a*x_best with x pinned at the bound giving rest the most room.
 // Pinning collapses the solution set, so solution-set-sensitive queries skip it. Values are gated to |v| < 2^31.
 internal object SingletonInequalityProjection {
-
-    private fun fitsHalfLong(v: Long): Boolean = v > -(1L shl 31) && v < (1L shl 31)
 
     fun projectOnMatrix(
         matrix: PresolveMatrix,
