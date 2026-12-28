@@ -97,12 +97,7 @@ internal object RealLinearElimination {
 
             for (slot in 0 until matrix.slotCount) {
                 if ((slot and 63) == 0 && scan.poll()) return@use MatrixPassResult.INTERRUPTED
-                if (!matrix.isRow(slot)) continue
-                val row = matrix.rowOrNull(slot) ?: continue
-                if (isCandidateEquality(row)) {
-                    queuedSlot.set(slot)
-                    eqQueue.addLast(slot)
-                }
+                enqueueIfEquality(slot)
             }
 
             if (eqQueue.isEmpty()) {
@@ -162,24 +157,14 @@ internal object RealLinearElimination {
                     } else {
                         null
                     }
-                    val (restRefs, negRestCoeffs) = extractComplementTerms(row.refs, coeffs, k)
+                    val solved = solvedColumn(row.refs, coeffs, k, rhs, loR, hiR)
                     matrix.tombstone(slot, scan)
                     if (objUpdate != null) {
                         objState.apply(r, objUpdate, matrix)
                     }
-                    steps.add(
-                        RebuildStep.RealAffineValue(
-                            variable = r,
-                            constTerm = rhs,
-                            termRefs = restRefs,
-                            termCoeffs = negRestCoeffs,
-                            divisor = a,
-                            clampLower = loR,
-                            clampUpper = hiR,
-                        ),
-                    )
+                    steps.add(solved)
                     eliminated.set(r)
-                    enqueueNeighborEqualities(restRefs, matrix, scan, ::enqueueIfEquality)
+                    enqueueNeighborEqualities(solved.termRefs, matrix, scan, ::enqueueIfEquality)
                     eliminatedInRow = true
                     break
                 }
@@ -333,19 +318,9 @@ internal object RealLinearElimination {
                 ) {
                     continue
                 }
-                val (restRefs, negRestCoeffs) = extractComplementTerms(row.refs, dbl.coeffs, ix)
+                val solved = solvedColumn(row.refs, dbl.coeffs, ix, bound, loR, hiR)
                 matrix.tombstone(slot, scan)
-                steps.add(
-                    RebuildStep.RealAffineValue(
-                        variable = r,
-                        constTerm = bound,
-                        termRefs = restRefs,
-                        termCoeffs = negRestCoeffs,
-                        divisor = a,
-                        clampLower = loR,
-                        clampUpper = hiR,
-                    ),
-                )
+                steps.add(solved)
                 eliminated.set(r)
             }
 
@@ -596,30 +571,11 @@ internal object RealLinearElimination {
                 continue
             }
             val ranged = computeSlackRangedBounds(rhs, a, loR, hiR, columns.absTolerance) ?: continue
-            val restRefs = IntArray(n - 1)
-            val restCoeffs = DoubleArray(n - 1)
-            val negRestCoeffs = DoubleArray(n - 1)
-            var w = 0
-            for (j in 0 until n) {
-                if (j == k) continue
-                restRefs[w] = refs[j]
-                restCoeffs[w] = coeffs[j]
-                negRestCoeffs[w] = MatrixColumns.normalizeZero(-coeffs[j])
-                w++
-            }
-            val replacement = MatrixRow.ofDouble(restRefs, restCoeffs, lower = ranged.lower, upper = ranged.upper)
+            val solved = solvedColumn(refs, coeffs, k, rhs, loR, hiR)
+            val restCoeffs = DoubleArray(n - 1) { -solved.termCoeffs[it] }
+            val replacement = MatrixRow.ofDouble(solved.termRefs, restCoeffs, ranged.lower, ranged.upper)
             matrix.replaceRow(slot, replacement, foldSingleVar = false, control = scan)
-            steps.add(
-                RebuildStep.RealAffineValue(
-                    variable = r,
-                    constTerm = rhs,
-                    termRefs = restRefs,
-                    termCoeffs = negRestCoeffs,
-                    divisor = a,
-                    clampLower = loR,
-                    clampUpper = hiR,
-                ),
-            )
+            steps.add(solved)
             eliminated.set(r)
             return true
         }
@@ -711,17 +667,7 @@ internal object RealLinearElimination {
             if (matrix.infeasible) return true
             matrix.tombstone(slot, scan)
             if (objUpdate != null) objState.apply(r, objUpdate, matrix)
-            steps.add(
-                RebuildStep.RealAffineValue(
-                    variable = r,
-                    constTerm = rhs,
-                    termRefs = intArrayOf(sRef),
-                    termCoeffs = doubleArrayOf(MatrixColumns.normalizeZero(-aS)),
-                    divisor = aR,
-                    clampLower = loR,
-                    clampUpper = hiR,
-                ),
-            )
+            steps.add(solvedColumn(refs, coeffs, p, rhs, loR, hiR))
             eliminated.set(r)
             if (Term.isReal(sRef)) {
                 enqueueNeighborEqualities(intArrayOf(sRef), matrix, scan, enqueueSlot)
@@ -785,20 +731,10 @@ internal object RealLinearElimination {
         if (matrix.infeasible) return true
         matrix.tombstone(slot, scan)
         if (objUpdate != null) objState.apply(r, objUpdate, matrix)
-        val (restRefs, negRestCoeffs) = extractComplementTerms(refs, coeffs, bestK)
-        steps.add(
-            RebuildStep.RealAffineValue(
-                variable = r,
-                constTerm = rhs,
-                termRefs = restRefs,
-                termCoeffs = negRestCoeffs,
-                divisor = aR,
-                clampLower = columns.realLower(r),
-                clampUpper = columns.realUpper(r),
-            ),
-        )
+        val solved = solvedColumn(refs, coeffs, bestK, rhs, columns.realLower(r), columns.realUpper(r))
+        steps.add(solved)
         eliminated.set(r)
-        enqueueNeighborEqualities(restRefs, matrix, scan, enqueueSlot)
+        enqueueNeighborEqualities(solved.termRefs, matrix, scan, enqueueSlot)
         return true
     }
 
@@ -1164,22 +1100,28 @@ internal object RealLinearElimination {
         return prod.toLong()
     }
 
-    private fun extractComplementTerms(
+    // The real column at [pivotIdx] in terms of the rest of its equality, clamped to its bounds.
+    private fun solvedColumn(
         refs: IntArray,
         coeffs: DoubleArray,
         pivotIdx: Int,
-    ): Pair<IntArray, DoubleArray> {
+        rhs: Double,
+        lower: Double,
+        upper: Double,
+    ): RebuildStep.RealAffineValue {
         val n = refs.size - 1
-        val outRefs = IntArray(n)
-        val outCoeffs = DoubleArray(n)
+        val restRefs = IntArray(n)
+        val restCoeffs = DoubleArray(n)
         var w = 0
         for (k in refs.indices) {
             if (k == pivotIdx) continue
-            outRefs[w] = refs[k]
-            outCoeffs[w] = MatrixColumns.normalizeZero(-coeffs[k])
+            restRefs[w] = refs[k]
+            restCoeffs[w] = MatrixColumns.normalizeZero(-coeffs[k])
             w++
         }
-        return outRefs to outCoeffs
+        return RebuildStep.RealAffineValue(
+            Term.realVar(refs[pivotIdx]), rhs, restRefs, restCoeffs, coeffs[pivotIdx], lower, upper,
+        )
     }
 
     private fun enqueueNeighborEqualities(
