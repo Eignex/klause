@@ -1,12 +1,6 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.arithmetic.ReifiedPseudoBooleanPropagator
-import com.eignex.klause.factor.bool.CardinalityPropagator
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.bool.ExactPseudoBooleanPropagator
-import com.eignex.klause.factor.bool.IndexedPseudoBooleanPropagator
-import com.eignex.klause.factor.bool.PseudoBoolean
-import com.eignex.klause.factor.bool.PseudoBooleanPropagator
 import com.eignex.klause.ir.Lit
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
@@ -470,18 +464,11 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
 
     private fun isLoadableGeneralPbFactor(fid: Int): Boolean {
         if (fid < 0 || fid >= state.totalFactorCount || state.nativeBaseClauseAt(fid)) return false
-        val numBools = state.numBoolVars
-        return when (val f = state.factorAt(fid)) {
-            is ReifiedPseudoBooleanPropagator -> f.literals.all { Lit.variable(it) < numBools }
-            is ExactPseudoBooleanPropagator -> f.literals.all { Lit.variable(it) < numBools }
-            is LearnedExactPbPropagator -> f.literals.all { Lit.variable(it) < numBools }
-            IndexedPseudoBooleanPropagator ->
-                (state.problem.factors[fid] as PseudoBoolean).literals.all { Lit.variable(it) < numBools }
-            is PseudoBooleanPropagator -> f.literals.all { Lit.variable(it) < numBools }
-            is CardinalityPropagator -> f.literals.all { Lit.variable(it) < numBools }
-            is ObjectiveCutoffPropagator -> f.intVars.isEmpty() && f.bound != null
-            else -> false
+        val propagator = state.factorAt(fid)
+        if (propagator is ObjectiveCutoffPropagator) {
+            return propagator.intVars.isEmpty() && propagator.bound != null
         }
+        return PbConflictResolvent.loadsAsRow(state.problem, fid, propagator)
     }
 
     // Checks whether [v] has an antecedent without expanding a lazy reason, while honoring binding cutoff declines.

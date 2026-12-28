@@ -101,6 +101,17 @@ internal fun PropagationState.collectLevelsForVars(boolVars: IntArray, intVars: 
     return levelScratch.toIntArray()
 }
 
+// Distinct levels above the root that `levelAt` gives for `count` premises.
+internal inline fun PropagationState.distinctLevels(count: Int, levelAt: (Int) -> Int): IntArray {
+    val levels = levelScratch
+    levels.clear()
+    for (index in 0 until count) {
+        val level = levelAt(index)
+        if (level > 0) levels.add(level)
+    }
+    return if (levels.isEmpty()) emptyIntArray() else levels.toIntArray()
+}
+
 internal fun PropagationState.extractConflictBools(levels: IntArray): IntArray =
     collectDecisions(levels) { encoded, out -> if (encoded < numBoolVars) out.add(encoded) }
 

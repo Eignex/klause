@@ -212,32 +212,35 @@ internal class ParityInprocessingPass(
         val factors = problem.factors
         val litBuf = IntArray(maxWidth)
         val localScratch = IntArray(maxWidth)
+        fun addActive(literals: IntArray): Boolean {
+            val width = extractActiveSortedClause(session, literals, numBoolVars, maxWidth, litBuf, budget)
+            if (width < 0) return false
+            return width < 2 || !touchesWideVar(litBuf, width, widePosCount, wideNegCount) ||
+                buffer.addSortedGlobalClause(litBuf, width, localScratch, budget)
+        }
         for (index in factors.indices) {
             if (!budget.visit(1)) return false
             val factor = factors[index] as? Clause ?: continue
             if (factor.tautological || session.rootSourceClauseSize(index) == 0) continue
-            val width = extractActiveSortedClause(session, factor.literals, numBoolVars, maxWidth, litBuf, budget)
-            if (width < 0) return false
-            if (width < 2 || !touchesWideVar(litBuf, width, widePosCount, wideNegCount)) continue
-            if (!buffer.addSortedGlobalClause(litBuf, width, localScratch, budget)) return false
+            if (!addActive(factor.literals)) return false
         }
-        val learnedCount = session.learnedClauseCount
-        if (learnedCount > 0) {
-            val scanLimit = minOf(learnedCount, tuning.parityMaxLearnedBinaryScan)
-            var checked = 0
-            for (li in learnedCount - 1 downTo 0) {
-                if (checked >= scanLimit) break
-                if (!budget.visit(1)) return false
-                if (!session.isLearnedClause(li) || session.learnedClauseLiteralCount(li) != 2) continue
-                checked++
-                val width = extractActiveSortedClause(
-                    session, session.learnedClauseLiterals(li), numBoolVars, maxWidth, litBuf, budget,
-                )
-                if (width < 0) return false
-                if (width >= 2 && touchesWideVar(litBuf, width, widePosCount, wideNegCount)) {
-                    if (!buffer.addSortedGlobalClause(litBuf, width, localScratch, budget)) return false
-                }
-            }
+        return forEachLearnedBinary(session, 1, budget, ::addActive)
+    }
+
+    // Newest first, over at most the scan limit of binaries. False when the budget or action stops the scan.
+    private inline fun forEachLearnedBinary(
+        session: PropagationSession,
+        visitUnits: Int,
+        budget: InprocessingBudget,
+        action: (IntArray) -> Boolean,
+    ): Boolean {
+        var unscanned = tuning.parityMaxLearnedBinaryScan
+        for (index in session.learnedClauseCount - 1 downTo 0) {
+            if (unscanned <= 0) break
+            if (!budget.visit(visitUnits)) return false
+            if (!session.isLearnedClause(index) || session.learnedClauseLiteralCount(index) != 2) continue
+            unscanned--
+            if (!action(session.learnedClauseLiterals(index))) return false
         }
         return true
     }
@@ -463,25 +466,12 @@ internal class ParityInprocessingPass(
                 }
             }
         }
-        val learnedCount = session.learnedClauseCount
-        if (learnedCount > 0) {
-            val scanLimit = minOf(learnedCount, tuning.parityMaxLearnedBinaryScan)
-            var checked = 0
-            for (index in learnedCount - 1 downTo 0) {
-                if (checked >= scanLimit) break
-                if (!budget.visit(2)) return null
-                if (!session.isLearnedClause(index) || session.learnedClauseLiteralCount(index) != 2) continue
-                checked++
-                val literals = session.learnedClauseLiterals(index)
-                if (recordClause(
-                        session, literals, numBoolVars, maxWidth, litBuf, localScratch, table, buffer,
-                        null, null, budget,
-                    ) < 0
-                ) {
-                    return null
-                }
-            }
+        val scanned = forEachLearnedBinary(session, 2, budget) { literals ->
+            recordClause(
+                session, literals, numBoolVars, maxWidth, litBuf, localScratch, table, buffer, null, null, budget,
+            ) >= 0
         }
+        if (!scanned) return null
         return WideClauseSpan(firstWide, lastWide, hasPlainCandidate)
     }
 

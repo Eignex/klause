@@ -135,12 +135,7 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
         val slack = entry.slack
         if (slack < 0L) return recordConflict(entry, -slack - 1L)
         if (entry.size > 0 && entry.maxWeight > slack) {
-            val startUndo = undoRowId.size
-            try {
-                pinHeavierThan(slot, entry, slack, cancellation, floor)
-            } finally {
-                commitUndoFrame(startUndo)
-            }
+            undoFrame { pinHeavierThan(slot, entry, slack, cancellation, floor) }
         }
         return null
     }
