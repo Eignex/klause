@@ -8,7 +8,6 @@ import com.eignex.klause.solver.execution.SourceRouteRun
 import com.eignex.klause.solver.execution.declineBeforeExecution
 import com.eignex.klause.solver.execution.nativeDeadline
 import com.eignex.klause.solver.execution.sourceAnswer
-import com.eignex.klause.solver.execution.sourceSense
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.TranscendentalAssignment
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
@@ -17,7 +16,6 @@ import com.eignex.klause.solver.pipeline.linear.sourceAnswer
 import com.eignex.klause.solver.pipeline.polynomial.sourceAnswer
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.source.SourceProblemRoute
-import com.eignex.klause.solver.source.sourceQuadraticObjective
 import com.eignex.klause.util.ExecutionControl
 
 internal object FunctionRoute : SourceRouteExecutor<SourceProblemRoute.Functions> {
@@ -67,9 +65,7 @@ internal object FunctionRoute : SourceRouteExecutor<SourceProblemRoute.Functions
             backtrackTuning, lpEngineTuning,
         )
         return if (invocation.request.requiresQuadraticCompletion) {
-            val quadratic = result.asQuadraticExecution(
-                invocation.source.problem, requireNotNull(invocation.sourceQuadraticObjective), invocation.sourceSense,
-            )
+            val quadratic = result.asQuadraticExecution(invocation)
             val answer = quadratic.result.sourceAnswer(invocation)
             SourceExecutionResult(invocation, answer, NativeEvidence.Quadratic(quadratic))
         } else {

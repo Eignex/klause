@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline.transcendental
 
-import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.engine.ResumableSolve
@@ -8,7 +7,6 @@ import com.eignex.klause.engine.SearchInitializationCancelled
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SemanticRational
@@ -21,13 +19,12 @@ import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.incumbent.ModelIdentity
+import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
 import com.eignex.klause.solver.open.OpenEvidence
+import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
-import com.eignex.klause.solver.open.PolynomialTheoryStats
-import com.eignex.klause.solver.open.QuadraticIncumbentPublication
 import com.eignex.klause.solver.open.QuadraticOptimizationExecution
 import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.SourcePublicationObserver
@@ -37,20 +34,16 @@ import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.open.TranscendentalTheoryRequest
 import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
-import com.eignex.klause.solver.pipeline.polynomial.toAlgebraic
+import com.eignex.klause.solver.pipeline.polynomial.asQuadraticExecution
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.admission
-import com.eignex.klause.solver.result.QuadraticCertificate
-import com.eignex.klause.solver.result.QuadraticClaim
-import com.eignex.klause.solver.result.QuadraticIncumbent
-import com.eignex.klause.solver.result.QuadraticObjectiveBound
-import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.stats.RunStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.transcendental.TranscendentalCondition
@@ -62,42 +55,19 @@ import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.TimeSource
 
 internal fun TranscendentalOptimizationExecution.asQuadraticExecution(
-    source: Problem,
-    objective: QuadraticObjectiveSpec,
-    sense: ObjectiveSense,
+    invocation: PreparedSourceInvocation,
 ): QuadraticOptimizationExecution {
     // The publication retains source units even when the open result reports a minimized score.
     val accepted = result.acceptedIncumbent
-    val value = accepted?.value?.toAlgebraic(AlgebraicArithmetic())
-    val incumbent = value?.let { QuadraticIncumbent(requireNotNull(accepted).sample, it) }
-    val model = ModelIdentity.of(source, objective)
-    fun attestation(claim: QuadraticClaim) = QuadraticCertificate.attested(model, null, claim)
-    val outcome = when (val optimum = result.result) {
-        is OpenTheoryOptimum.Optimal, is OpenTheoryOptimum.ExactOptimal -> if (incumbent == null) {
-            QuadraticOptimizationResult.Unknown(null, TerminationReason.Unsupported, sense, optimum.stats)
-        } else {
-            QuadraticOptimizationResult.Optimal(incumbent,
-                QuadraticObjectiveBound(incumbent.value, false, attestation(QuadraticClaim.Bound)),
-                attestation(QuadraticClaim.Optimal), sense, optimum.stats)
-        }
-
-        is OpenTheoryOptimum.Infeasible ->
-            QuadraticOptimizationResult.Infeasible(attestation(QuadraticClaim.Infeasible), sense, optimum.stats)
-
-        is OpenTheoryOptimum.Bounded -> if (incumbent == null) {
-            QuadraticOptimizationResult.Unknown(null, optimum.reason, sense, optimum.stats)
-        } else {
-            QuadraticOptimizationResult.BestFound(incumbent, null, optimum.reason, sense, optimum.stats)
-        }
-
+    val answer = when (result.result) {
+        is OpenTheoryOptimum.Infeasible -> SourceAnswer.Infeasible
         is OpenTheoryOptimum.Unbounded -> error("function objective descent requires a ray to report unboundedness")
+        is OpenTheoryOptimum.Bounded ->
+            accepted?.let { SourceAnswer.Incumbent(OpenTheoryAssignment.Sampled(it.sample), it.value) }
+        is OpenTheoryOptimum.Optimal, is OpenTheoryOptimum.ExactOptimal ->
+            accepted?.let { SourceAnswer.Optimal(OpenTheoryAssignment.Sampled(it.sample), it.value) }
     }
-    return QuadraticOptimizationExecution(outcome, PolynomialTheoryStats(), 0L, workSpent,
-        semantics = result.semantics).also {
-        if (incumbent != null) {
-            it.retainPublication(QuadraticIncumbentPublication(requireNotNull(accepted).version, incumbent))
-        }
-    }
+    return result.asQuadraticExecution(invocation, answer ?: SourceAnswer.Undecided(), workSpent)
 }
 
 // Optimize the request's captured objective and observe exact incumbent improvements.
