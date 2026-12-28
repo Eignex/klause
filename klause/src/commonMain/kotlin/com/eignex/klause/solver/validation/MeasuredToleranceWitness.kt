@@ -292,10 +292,7 @@ internal class MeasuredToleranceWitness(
         val arguments = List(factor.arguments.size) { reals[factor.arguments[it]] }
         val value = measuredFunction(factor.toNonlinearOperator(), arguments) { cancellation.charge(1) }
         if (cancellation()) return null
-        if (value == null) return false
-        val result = reals[factor.result]
-        return (result - value).magnitude()
-            .coveredBy(slack(MeasuredReal.ZERO, result.magnitude() + value.magnitude(), exact = exact))
+        return value != null && residual(reals[factor.result], value, exact)
     }
 
     // `max(absolute * 2^-exponent, relative * max(abs(bound), magnitude))`, as `capturedSourceSlack` defines it.
