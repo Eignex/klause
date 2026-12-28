@@ -404,19 +404,28 @@ class ParityGateFoldingTest {
         val distractorBase = 5
         val distractors = ArrayList<Clause>(distractorCount)
         for (i in 0 until distractorCount) {
+            val base = distractorBase + i
+            // Single-variable +1 clauses carry identical partial mask 0x3 with both=0 so gate (1, 2) stays polarity 3.
             distractors.add(
-                Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true), Lit.make(distractorBase + i, true))),
+                Clause(
+                    intArrayOf(
+                        Lit.make(1, true),
+                        Lit.make(base, true),
+                        Lit.make(base + 1, true),
+                        Lit.make(base + 2, true),
+                    ),
+                ),
             )
         }
         val problem = parityProblem(
-            distractorBase + distractorCount,
+            distractorBase + distractorCount + 2,
             distractors,
             unionRequiredRhs0(0, 1, 2, 3, 4),
             subsumedTwoGateRhs1(0, 1, 2, 3, 4),
         )
         val session = PropagationSession(problem, nativeSat = true)
 
-        ParityInprocessingPass().run(session, BacktrackParams(randomSeed = 0L, inprocessingRootWork = 25_000L), null)
+        ParityInprocessingPass().run(session, BacktrackParams(randomSeed = 0L, inprocessingRootWork = 35_000L), null)
 
         assertTrue(session.isUnsatAtRoot)
     }
@@ -429,18 +438,28 @@ class ParityGateFoldingTest {
         distractors.add(
             Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true), Lit.make(4, true))),
         )
-        distractors.add(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(3, true))))
-        distractors.add(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(3, true))))
-        distractors.add(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(3, true))))
+        distractors.add(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(3, true), Lit.make(4, true))))
+        distractors.add(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(3, true), Lit.make(4, true))))
+        distractors.add(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(3, true), Lit.make(4, true))))
         for (i in 0 until perMask) {
-            val v0 = distractorBase + i * 3
-            val v1 = v0 + 1
-            val v2 = v0 + 2
-            distractors.add(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(v0, true))))
-            distractors.add(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(v1, true))))
-            distractors.add(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(v2, true))))
+            val base = distractorBase + i
+            distractors.add(
+                Clause(
+                    intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(base, true), Lit.make(base + 1, true)),
+                ),
+            )
+            distractors.add(
+                Clause(
+                    intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(base, true), Lit.make(base + 2, true)),
+                ),
+            )
+            distractors.add(
+                Clause(
+                    intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(base, true), Lit.make(base + 3, true)),
+                ),
+            )
         }
-        val xorBase = distractorBase + perMask * 3
+        val xorBase = distractorBase + perMask + 3
         val problem = parityProblem(
             xorBase + 6,
             distractors,
@@ -450,7 +469,7 @@ class ParityGateFoldingTest {
         )
         val session = PropagationSession(problem, nativeSat = true)
 
-        ParityInprocessingPass().run(session, BacktrackParams(randomSeed = 0L, inprocessingRootWork = 28_000L), null)
+        ParityInprocessingPass().run(session, BacktrackParams(randomSeed = 0L, inprocessingRootWork = 35_000L), null)
 
         assertTrue(session.isUnsatAtRoot)
     }

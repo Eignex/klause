@@ -1354,6 +1354,7 @@ internal fun compactPosMask(rawMask: Int, lowMask: Int, highMask: Int): Int =
 // so union emission visits only compatible higher-id pairs (i < j) in exact ascending (i, j) order.
 internal class PartialCoverIndex {
     val partialIds = IntArrayList()
+
     // Index m in 1..6 holds every partial id whose 3-bit mask is a superset of m, in ascending id order.
     val compatIds = Array(7) { IntArrayList() }
     val compatCursor = IntArray(7)
