@@ -4,12 +4,12 @@ import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecede
 import com.eignex.klause.factor.circuit.internals.CandidateArcs
 import com.eignex.klause.factor.circuit.internals.DominatorScratch
 import com.eignex.klause.factor.circuit.internals.SuccessorReason
-import com.eignex.klause.factor.circuit.internals.changedArcs
 import com.eignex.klause.factor.circuit.internals.excludeClaimedSuccessors
 import com.eignex.klause.factor.circuit.internals.reachedNodes
 import com.eignex.klause.factor.circuit.internals.shortFixedCycle
 import com.eignex.klause.factor.circuit.internals.tightenSuccToRange
 import com.eignex.klause.factor.circuit.internals.walkPredChain
+import com.eignex.klause.factor.circuit.internals.withChangedArcs
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.values
@@ -45,7 +45,10 @@ internal class CircuitPropagator(private val succ: IntArray, private val n: Int)
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         state.propagatorFailures.remove(this)
-        val arcs = state.changedArcs(factorId, succ) ?: return true
+        return state.withChangedArcs(factorId, succ) { arcs -> propagate(state, arcs) }
+    }
+
+    private fun propagate(state: PropagationState, arcs: CandidateArcs): Boolean {
         if (!tightenSuccToRange(state, succ, n)) return false
         if (n == 1) {
             val v = succ[0]

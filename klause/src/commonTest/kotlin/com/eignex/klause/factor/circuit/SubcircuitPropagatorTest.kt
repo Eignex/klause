@@ -112,6 +112,21 @@ class SubcircuitPropagatorTest {
     }
 
     @Test
+    fun `a chain closure should prefer a root outsider over an earlier decision`() {
+        val factor = Circuit(IntArray(6) { it }, subcircuit = true)
+        val domains = Array(6) { IntDomain(0, 5) }
+        domains[5] = IntDomain(0, 4)
+        val state = recordingState(intProblem(domains, factor), level = 1)
+        check(state.excludeIntValue(0, 0) && state.setInt(1, 3))
+        state.currentFactor = 0
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+
+        val edge = setOf(Lit.make(state.atomVarGe(1, 3), false), Lit.make(state.atomVarLe(1, 3), false))
+        assertEquals(edge, state.reasonOf(state.holeReasonFor(3, 1))?.toSet())
+    }
+
+    @Test
     fun `a fixed incoming edge should exclude interior alternatives and retract with its premise`() {
         val state = rootPropagatedState(problem(5))
         val mark = state.mark()
