@@ -267,12 +267,14 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
     override fun share(value: Term): Term {
         if (value.partial || isTrivialSmtValue(value.expression)) return value
         val sort = value.sort ?: return value
-        return capturedTerms.getOrPut(value.id to sort) {
-            val captured = freshValue(sort)
-            output += smtForm("assert", smtForm("=", captured.expression, value.expression))
-            if (!hasScopes) recordCaptureEquality((captured.expression as SExpr.Atom).text, value.expression)
-            captured
-        }
+        return capture(value, sort)
+    }
+
+    private fun capture(value: Term, sort: SmtSort): Term = capturedTerms.getOrPut(value.id to sort) {
+        val captured = freshValue(sort)
+        output += smtForm("assert", smtForm("=", captured.expression, value.expression))
+        if (!hasScopes) recordCaptureEquality((captured.expression as SExpr.Atom).text, value.expression)
+        captured
     }
 
     private fun apply(function: Function, args: List<Term>): Term {
@@ -289,13 +291,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
                 parameter.checkpointStructure(cancellation)
                 if (sort == parameter) return@mapIndexed (argument.expression as SExpr.Atom).text
             }
-            val captured = capturedTerms.getOrPut(argument.id to parameter) {
-                val fresh = freshValue(parameter)
-                output += smtForm("assert", smtForm("=", fresh.expression, argument.expression))
-                if (!hasScopes) recordCaptureEquality((fresh.expression as SExpr.Atom).text, argument.expression)
-                fresh
-            }
-            (captured.expression as SExpr.Atom).text
+            (capture(argument, parameter).expression as SExpr.Atom).text
         }
         val result = freshValue(function.declaration.result)
         val resultName = (result.expression as SExpr.Atom).text

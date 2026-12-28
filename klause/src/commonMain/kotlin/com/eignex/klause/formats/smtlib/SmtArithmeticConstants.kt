@@ -13,7 +13,6 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.signum
 
 internal class SmtArithmeticConstants(private val control: ExecutionControl) {
@@ -27,54 +26,15 @@ internal class SmtArithmeticConstants(private val control: ExecutionControl) {
         throw PolynomialSourceInterrupted()
     }
 
-    // Deeply nested negations and divisions share the containing work control and
-    // an explicit evaluation stack.
-    fun rational(expression: SExpr): BigFraction? {
-        val work = ArrayDeque<SExpr>()
-        val pending = ArrayDeque<SExpr.SList>()
-        val values = ArrayDeque<BigFraction>()
-        work.addLast(expression)
-        while (work.isNotEmpty()) {
-            control.polynomialSourceCheckpoint(1)
-            val node = work.removeLast()
-            when (node) {
-                is SExpr.Atom -> values.addLast(atomRational(node.text) ?: return null)
-                is SExpr.SList -> {
-                    val head = node.headText
-                    if ((head != "-" && head != "/") || (head == "-" && node.items.size != 2) ||
-                        (head == "/" && node.items.size != 3)) return null
-                    if (pending.lastOrNull() !== node) {
-                        pending.addLast(node)
-                        work.addLast(node)
-                        for (index in node.items.lastIndex downTo 1) work.addLast(node.items[index])
-                    } else {
-                        pending.removeLast()
-                        val last = values.removeLast()
-                        if (head == "-") values.addLast(last.negated()) else {
-                            if (last.isZero) return null
-                            values.addLast(arithmetic.transcendental.divide(values.removeLast(), last))
-                        }
-                    }
-                }
+    fun rational(expression: SExpr): BigFraction? =
+        smtRationalTerm(expression, arithmetic.transcendental, control::polynomialSourceCheckpoint) { text ->
+            control.polynomialSourceCheckpoint(text.length.toLong())
+            when (text) {
+                "0" -> BigFraction.ZERO
+                "1" -> BigFraction.ONE
+                else -> smtDecimalValue(text, arithmetic.transcendental, control::polynomialSourceCheckpoint)
             }
         }
-        return values.single()
-    }
-
-    private fun atomRational(text: String): BigFraction? {
-        control.polynomialSourceCheckpoint(text.length.toLong())
-        if (text == "0") return BigFraction.ZERO
-        if (text == "1") return BigFraction.ONE
-        val parts = text.split('.')
-        if (parts.size !in 1..2 || parts.any { it.isEmpty() || it.any { c -> c !in '0'..'9' } }) return null
-        val numerator = parseBigInt(parts.joinToString(""))
-        var denominator = BigFraction.ONE
-        if (parts.size == 2) repeat(parts[1].length) {
-            control.polynomialSourceCheckpoint(1)
-            denominator = arithmetic.transcendental.multiply(denominator, BigFraction.ofLong(10))
-        }
-        return BigFraction.of(numerator, denominator.num)
-    }
 
     fun literal(value: BigFraction): SExpr {
         fun integer(number: BigInt): SExpr = if (number.signum() < 0) {

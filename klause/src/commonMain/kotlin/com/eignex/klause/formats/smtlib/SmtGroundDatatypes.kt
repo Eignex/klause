@@ -225,8 +225,7 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, cancella
     private fun constructor(operator: SmtDatatypeOperator, arguments: List<Term>): Term {
         val values = arguments.mapIndexed { index, argument ->
             val expected = operator.arguments[index]
-            capture(if (expected == SmtSort.Real && argument.sort == SmtSort.Int)
-                Term(SmtSort.Real, smtForm("to_real", argument.expression), argument.partial) else argument)
+            capture(coerce(argument, expected))
         }
         val result = operation(operator.instance, "constructor:${operator.constructor}", values, operator.instance.sort)
         if (result.name() in constructedShapes) return result
@@ -364,15 +363,8 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, cancella
     private fun freshName(): String = generateSequence { "@klause.adt.${nextName++}" }.first(usedNames::add)
 
     private fun constant(expression: SExpr.Atom): Term {
-        val text = expression.text
-        val sort = when {
-            text in setOf("true", "false") -> SmtSort.Bool
-            text.startsWith("#b") -> SmtSort.BitVector(text.length - 2)
-            text.startsWith("#x") -> SmtSort.BitVector((text.length - 2) * 4)
-            text == "pi" || '.' in text -> SmtSort.Real
-            text.isNotEmpty() && text.all { it in '0'..'9' } -> SmtSort.Int
-            else -> smtUnsupported("unbound datatype-lowering symbol '$text'")
-        }
+        val sort = smtConstantSort(expression.text)
+            ?: smtUnsupported("unbound datatype-lowering symbol '${expression.text}'")
         return Term(sort, expression)
     }
 

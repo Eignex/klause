@@ -45,7 +45,6 @@ internal class SmtLibScope(
         // Reuse the evaluation cursor across a single binding's value and body while
         // the continuation keeps the enclosing scope active until the binding value completes.
         class SingleLet(val name: String, val body: SExpr, val cursor: Evaluate) : Frame
-        class PopSingleLocal(val name: String) : Frame
         class PushLocals(val names: List<String>, val nodes: List<Int>) : Frame
         class PopLocals(val names: List<String>) : Frame
         class Match(val cases: SExpr) : Frame
@@ -195,11 +194,8 @@ internal class SmtLibScope(
                 val addedSorts = ArrayList<String>()
                 for ((spelling, arity) in datatypes.headers(command)) {
                     val name = smtSymbol(spelling)
-                    if (name in freeSorts || name in sortAliases || name in globalSortParameters ||
-                        theorySort(name) || reservedName(name)) return false
-                    freeSorts[name] = arity
-                    freeSortNames[name] = spelling
-                    if (trackUndo) undoLog += UndoEntry.FreeSort(name)
+                    if (isTakenSort(name)) return false
+                    declareSort(name, spelling, arity)
                     addedSorts += name
                 }
                 datatypes.declare(command) { sort, parameters ->
@@ -214,8 +210,7 @@ internal class SmtLibScope(
             "declare-sort-parameter" -> {
                 command.polynomialSize(2)
                 val name = command.polynomialName(1)
-                if (name in freeSorts || name in sortAliases || name in globalSortParameters ||
-                    theorySort(name) || reservedName(name)) return false
+                if (isTakenSort(name)) return false
                 globalSortParameters += name
                 if (trackUndo) undoLog += UndoEntry.SortParameter(name)
                 true
@@ -224,21 +219,14 @@ internal class SmtLibScope(
                 command.polynomialSize(3)
                 val name = command.polynomialName(1)
                 val arity = command.polynomialAtom(2).toIntOrNull() ?: return false
-                if (arity < 0 || name in freeSorts || name in sortAliases ||
-                    name in globalSortParameters || theorySort(name) || reservedName(name)) {
-                    false
-                } else {
-                    freeSorts[name] = arity
-                    freeSortNames[name] = (command.items[1] as SExpr.Atom).text
-                    if (trackUndo) undoLog += UndoEntry.FreeSort(name)
-                    true
-                }
+                if (arity < 0 || isTakenSort(name)) return false
+                declareSort(name, (command.items[1] as SExpr.Atom).text, arity)
+                true
             }
             "define-sort" -> {
                 command.polynomialSize(4)
                 val name = command.polynomialName(1)
-                if (name in freeSorts || name in sortAliases || name in globalSortParameters ||
-                    theorySort(name) || reservedName(name)) return false
+                if (isTakenSort(name)) return false
                 val parameters = (command.items[2] as? SExpr.SList)?.items?.map {
                     (it as? SExpr.Atom)?.text?.let(::smtSymbol) ?: return false
                 } ?: return false
@@ -260,7 +248,7 @@ internal class SmtLibScope(
                 } else emptyList()
                 val name = command.polynomialName(1)
                 val result = sourceSort(command.items[if (head == "declare-const") 2 else 3])
-                if (name in globals || datatypes.hasOperator(name) || theoryFunction(name) || reservedName(name)) {
+                if (isTakenSymbol(name)) {
                     smtUnsupported("duplicate declaration of '$name'")
                 } else {
                     val identity = symbolIdentity++
@@ -355,15 +343,25 @@ internal class SmtLibScope(
         }
     }
 
+    private fun isTakenSort(name: String): Boolean = name in freeSorts || name in sortAliases ||
+        name in globalSortParameters || theorySort(name) || reservedName(name)
+
+    private fun declareSort(name: String, spelling: String, arity: Int) {
+        freeSorts[name] = arity
+        freeSortNames[name] = spelling
+        if (trackUndo) undoLog += UndoEntry.FreeSort(name)
+    }
+
     private fun acceptsCommand(head: String): Boolean = !exited &&
         (!querySeen || head in setOf("get-model", "get-objectives", "exit", "set-info", "set-option"))
 
     private fun definitionName(label: SExpr.Atom): String? {
         val name = SExpr.SList(listOf(label)).polynomialName(0)
-        return name.takeUnless {
-            it in globals || datatypes.hasOperator(it) || theoryFunction(it) || reservedName(it)
-        }
+        return name.takeUnless(::isTakenSymbol)
     }
+
+    private fun isTakenSymbol(name: String): Boolean =
+        name in globals || datatypes.hasOperator(name) || theoryFunction(name) || reservedName(name)
 
     private fun registerDefinition(name: String, declaration: SmtSourceDeclaration,
         parameters: List<Int>, body: Int): Boolean {
@@ -511,14 +509,10 @@ internal class SmtLibScope(
         val values = ArrayDeque<Int>()
         val specialized = HashMap<SmtSort, SmtSort>()
         val localStacks = HashMap<String, ArrayDeque<Int>>()
-        if (!initialLocals.isNullOrEmpty()) {
-            for ((name, node) in initialLocals) {
-                localStacks.getOrPut(name) { ArrayDeque() }.addLast(node)
-            }
-        }
         fun pushLocal(name: String, node: Int) {
             localStacks.getOrPut(name) { ArrayDeque() }.addLast(node)
         }
+        initialLocals?.forEach { (name, node) -> pushLocal(name, node) }
         fun popLocal(name: String) {
             val stack = localStacks[name] ?: return
             stack.removeLast()
@@ -667,12 +661,11 @@ internal class SmtLibScope(
                     work.addLast(Frame.Evaluate(frame.body))
                 }
                 is Frame.SingleLet -> {
-                    work.addLast(Frame.PopSingleLocal(frame.name))
+                    work.addLast(Frame.PopLocals(listOf(frame.name)))
                     pushLocal(frame.name, values.removeLast())
                     frame.cursor.expression = frame.body
                     work.addLast(frame.cursor)
                 }
-                is Frame.PopSingleLocal -> popLocal(frame.name)
                 is Frame.PushLocals -> {
                     for (index in frame.names.indices) pushLocal(frame.names[index], frame.nodes[index])
                 }
