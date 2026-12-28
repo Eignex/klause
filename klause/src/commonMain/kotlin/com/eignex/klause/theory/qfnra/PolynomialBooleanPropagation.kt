@@ -70,6 +70,7 @@ internal class PolynomialBooleanPropagation(
     private var atomScanCursor = 0
     private var conflicts = 0L
 
+    // Positive stamps mark even literals (and polarity-agnostic visits); negative stamps mark odd literals.
     private val dedupSeen = IntArray(nodes.size)
     private var dedupStamp = 0
     private val dedupScratch = IntArrayList()
@@ -572,16 +573,11 @@ internal class PolynomialBooleanPropagation(
             arithmetic.step()
             val l = raw[i]
             val v = l ushr 1
-            if (dedupSeen[v] == stamp) {
-                for (j in 0 until dedupScratch.size) {
-                    if ((dedupScratch[j] ushr 1) == v) {
-                        if (dedupScratch[j] != l) return true
-                        break
-                    }
-                }
-                continue
-            }
-            dedupSeen[v] = stamp
+            val signedStamp = if ((l and 1) == 0) stamp else -stamp
+            val seen = dedupSeen[v]
+            if (seen == signedStamp) continue
+            if (seen == -signedStamp) return true
+            dedupSeen[v] = signedStamp
             dedupScratch.add(l)
         }
         return when (dedupScratch.size) {

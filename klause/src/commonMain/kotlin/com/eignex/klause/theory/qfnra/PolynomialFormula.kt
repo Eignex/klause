@@ -14,6 +14,7 @@ import com.eignex.klause.ir.holds
 import com.eignex.klause.lowering.polynomialDistinctEncoding
 import com.eignex.klause.lowering.polynomialSelectionEncoding
 import com.eignex.klause.solver.search.BooleanRegionResult
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.foldGraph
 import com.eignex.klause.util.postOrder
 import com.eignex.util.collections.IntArrayDeque
@@ -455,51 +456,18 @@ internal class PolynomialFormula private constructor(
     private fun extractResidual(initial: IntArray, arithmetic: PolynomialArithmetic): ResidualFormula {
         val needed = markUnassigned(initial, arithmetic)
         val remap = IntArray(nodes.size)
-        val residualNodes = ArrayList<FormulaNode>()
+        val builder = ResidualBuilder(nodes.size)
         for ((index, node) in nodes.withIndex()) {
             arithmetic.step()
             if (!needed[index]) continue
             remap[index] = when (node) {
-                is FormulaNode.BooleanVariable -> {
-                    residualNodes.add(node)
-                    residualNodes.lastIndex
-                }
-                is FormulaNode.Not -> {
-                    residualNodes.add(FormulaNode.Not(remap[node.child]))
-                    residualNodes.lastIndex
-                }
-                is FormulaNode.Junction -> compactJunction(node, initial, remap, residualNodes, arithmetic)
+                is FormulaNode.BooleanVariable -> builder.add(node)
+                is FormulaNode.Not -> builder.add(FormulaNode.Not(remap[node.child]))
+                is FormulaNode.Junction -> builder.compactJunction(node, initial, remap, arithmetic)
                 is FormulaNode.Constant, is FormulaNode.Atom -> error("decided node cannot remain unassigned")
             }
         }
-        return ResidualFormula(residualNodes, remap[root])
-    }
-
-    private fun compactJunction(
-        node: FormulaNode.Junction,
-        initial: IntArray,
-        remap: IntArray,
-        residualNodes: MutableList<FormulaNode>,
-        arithmetic: PolynomialArithmetic,
-    ): Int {
-        var count = 0
-        var single = -1
-        for (child in node.children) {
-            arithmetic.step()
-            if (initial[child] == UNASSIGNED) {
-                count++
-                single = child
-            }
-        }
-        if (count == 1) return remap[single]
-        val children = IntArray(count)
-        var write = 0
-        for (child in node.children) {
-            arithmetic.step()
-            if (initial[child] == UNASSIGNED) children[write++] = remap[child]
-        }
-        residualNodes.add(FormulaNode.Junction(children, node.conjunction))
-        return residualNodes.lastIndex
+        return ResidualFormula(builder.nodes, remap[root])
     }
 
     private fun solveResidualBooleans(
@@ -519,6 +487,35 @@ internal class PolynomialFormula private constructor(
             }
         }
         return result
+    }
+
+    private class ResidualBuilder(nodeCount: Int) {
+        val nodes = ArrayList<FormulaNode>()
+        private val seen = GenerationMarks(nodeCount)
+        private val scratch = IntArrayList()
+
+        fun add(node: FormulaNode): Int {
+            nodes.add(node)
+            return nodes.lastIndex
+        }
+
+        fun compactJunction(
+            node: FormulaNode.Junction,
+            initial: IntArray,
+            remap: IntArray,
+            arithmetic: PolynomialArithmetic,
+        ): Int {
+            seen.clear()
+            scratch.clear()
+            for (child in node.children) {
+                arithmetic.step()
+                if (initial[child] != UNASSIGNED) continue
+                val remapped = remap[child]
+                if (seen.add(remapped)) scratch.add(remapped)
+            }
+            if (scratch.size == 1) return scratch[0]
+            return add(FormulaNode.Junction(scratch.toIntArray(), node.conjunction))
+        }
     }
 
     private class ResidualFormula(val nodes: List<FormulaNode>, val root: Int)
