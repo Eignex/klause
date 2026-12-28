@@ -1,0 +1,316 @@
+package com.eignex.klause.solver.search
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+class FlatLearnedClauseStoreTest {
+    private class TrailWatchHost(
+        val trail: SearchTrail = SearchTrail(),
+    ) : ClauseWatchHost {
+        val impliedLiterals = ArrayList<Int>()
+        val conflictedClauses = ArrayList<Int>()
+
+        fun assignLiteral(literal: Int) {
+            trail.assignBool(literal ushr 1, if ((literal and 1) == 0) 1 else 0, source = null, atoms = null)
+        }
+
+        override fun truth(literal: Int): Boolean? = when (trail.literalTruth(literal)) {
+            1 -> true
+            0 -> false
+            else -> null
+        }
+
+        override fun levelOf(literal: Int): Int = trail.levelOf(literal)
+
+        override fun implied(clause: Int, literal: Int): ComponentResult {
+            impliedLiterals.add(literal)
+            return ComponentResult.Consistent
+        }
+
+        override fun conflicted(clause: Int): ComponentResult {
+            conflictedClauses.add(clause)
+            return ComponentResult.Conflict(SearchExplanation(intArrayOf(clause)))
+        }
+    }
+
+    private fun unboundedBudget() = SharedReclamationBudget(
+        allowance = Long.MAX_VALUE,
+        scratchAllowance = Long.MAX_VALUE,
+        cancelled = { false },
+        charge = {},
+    )
+
+    private fun assertImplied(store: FlatLearnedClauseStore, falsified: Int, expected: Set<Int>) {
+        val host = TrailWatchHost()
+        host.assignLiteral(falsified xor 1)
+        assertIs<ComponentResult.Consistent>(store.propagate(falsified, host, host.trail))
+        assertEquals(expected, host.impliedLiterals.toSet())
+    }
+
+    private fun stepReclamation(
+        store: FlatLearnedClauseStore,
+        allowance: Long,
+        cancelled: () -> Boolean = { false },
+    ): Long {
+        var charged = 0L
+        val budget = SharedReclamationBudget(allowance, Long.MAX_VALUE, cancelled) { charged++ }
+        try {
+            store.advanceReclamation(budget) {}
+        } catch (_: SharedReclamationBudget.Stopped) {
+            // Expected when a bounded window pauses mid-reclamation.
+        }
+        return charged
+    }
+
+    @Test
+    fun `interrupted watch reclamation should finish linearly across tiny restart allowances`() {
+        val store = FlatLearnedClauseStore(glueLbd = 0)
+        val setupHost = TrailWatchHost()
+        val liveA = store.add(intArrayOf(0, 2), lbd = 1)
+        val liveB = store.add(intArrayOf(0, 4), lbd = 1)
+        assertIs<ComponentResult.Consistent>(store.attach(liveA, setupHost))
+        assertIs<ComponentResult.Consistent>(store.attach(liveB, setupHost))
+        val retiredCount = LEARNED_COMPACTION_MIN_RETIRED + 576
+        val retiredIds = IntArray(retiredCount) { i ->
+            val id = store.add(intArrayOf(0, (i + 4) * 2), lbd = 4)
+            assertIs<ComponentResult.Consistent>(store.attach(id, setupHost))
+            id
+        }
+        val retireBudget = unboundedBudget()
+        for (id in retiredIds) store.retire(id, retireBudget)
+        assertTrue(store.shouldReclaim())
+
+        var totalCharged = stepReclamation(store, allowance = 16L)
+        assertTrue(store.reclaimActive)
+        var rounds = 1
+        while (store.reclaimActive && rounds < 20_000) {
+            val charged = stepReclamation(store, allowance = 4L)
+            assertTrue(charged <= 4L)
+            totalCharged += charged
+            rounds++
+        }
+
+        assertFalse(store.reclaimActive)
+        assertTrue(totalCharged < retiredCount.toLong() * 8L)
+        val slotsAfterReclaim = store.allocatedSlots
+        val reusedId = store.add(intArrayOf(10_000, 10_002), lbd = 2)
+        assertTrue(reusedId >= 0)
+        assertEquals(slotsAfterReclaim, store.allocatedSlots)
+
+        val propHost = TrailWatchHost()
+        propHost.assignLiteral(1)
+        assertIs<ComponentResult.Consistent>(store.propagate(0, propHost, propHost.trail))
+        assertEquals(setOf(2, 4), propHost.impliedLiterals.toSet())
+    }
+
+    @Test
+    fun `partial watch reclamation should keep live postings active for propagation between restarts`() {
+        val store = FlatLearnedClauseStore(glueLbd = 0)
+        val setupHost = TrailWatchHost()
+        val retiredCount = LEARNED_COMPACTION_MIN_RETIRED + 176
+        val liveFront = store.add(intArrayOf(0, 2), lbd = 1)
+        assertIs<ComponentResult.Consistent>(store.attach(liveFront, setupHost))
+        val retiredIds = IntArray(retiredCount)
+        for (i in 0 until retiredCount / 2) {
+            val id = store.add(intArrayOf(0, (i + 10) * 2), lbd = 4)
+            assertIs<ComponentResult.Consistent>(store.attach(id, setupHost))
+            retiredIds[i] = id
+        }
+        val liveMiddle = store.add(intArrayOf(0, 6), lbd = 1)
+        assertIs<ComponentResult.Consistent>(store.attach(liveMiddle, setupHost))
+        for (i in retiredCount / 2 until retiredCount) {
+            val id = store.add(intArrayOf(0, (i + 10) * 2), lbd = 4)
+            assertIs<ComponentResult.Consistent>(store.attach(id, setupHost))
+            retiredIds[i] = id
+        }
+        val liveBack = store.add(intArrayOf(0, 4), lbd = 1)
+        assertIs<ComponentResult.Consistent>(store.attach(liveBack, setupHost))
+
+        val retireBudget = unboundedBudget()
+        for (id in retiredIds) store.retire(id, retireBudget)
+
+        var pausedChecks = 0
+        while (store.shouldReclaim()) {
+            stepReclamation(store, allowance = 64L)
+            if (store.reclaimActive && pausedChecks < 4) {
+                pausedChecks++
+                val host = TrailWatchHost()
+                host.assignLiteral(1)
+                assertIs<ComponentResult.Consistent>(store.propagate(0, host, host.trail))
+                assertEquals(setOf(2, 4, 6), host.impliedLiterals.toSet())
+            }
+        }
+        assertTrue(pausedChecks > 0)
+
+        val finalHost = TrailWatchHost()
+        finalHost.assignLiteral(1)
+        assertIs<ComponentResult.Consistent>(store.propagate(0, finalHost, finalHost.trail))
+        assertEquals(setOf(2, 4, 6), finalHost.impliedLiterals.toSet())
+    }
+
+    @Test
+    fun `interleaved watch mutations during partial sweeps should keep recycled clause ids sound`() {
+        val store = FlatLearnedClauseStore(glueLbd = 0)
+        val setupHost = TrailWatchHost()
+        val sparseLitA = MAX_DENSE_CLAUSE_LITERAL + 4
+        val sparseLitB = MAX_DENSE_CLAUSE_LITERAL + 8
+        val sparseLitEmpty = MAX_DENSE_CLAUSE_LITERAL + 12
+
+        val liveDenseConflict = store.add(intArrayOf(0, 2), lbd = 1)
+        val liveDenseRecheck = store.add(intArrayOf(0, 4, 6), lbd = 1)
+        val liveSparseA = store.add(intArrayOf(sparseLitA, 10), lbd = 1)
+        val liveSparseB = store.add(intArrayOf(sparseLitB, 12), lbd = 1)
+        for (id in intArrayOf(liveDenseConflict, liveDenseRecheck, liveSparseA, liveSparseB)) {
+            assertIs<ComponentResult.Consistent>(store.attach(id, setupHost))
+        }
+
+        val retiredIds = ArrayList<Int>()
+        repeat(LEARNED_COMPACTION_MIN_RETIRED) { i ->
+            val id = store.add(intArrayOf(0, (i + 20) * 2), lbd = 4)
+            assertIs<ComponentResult.Consistent>(store.attach(id, setupHost))
+            retiredIds.add(id)
+        }
+        repeat(200) { i ->
+            val idA = store.add(intArrayOf(sparseLitA, (i + 1_100) * 2), lbd = 4)
+            val idB = store.add(intArrayOf(sparseLitB, (i + 1_300) * 2), lbd = 4)
+            val idEmpty = store.add(intArrayOf(sparseLitEmpty, (i + 1_500) * 2), lbd = 4)
+            assertIs<ComponentResult.Consistent>(store.attach(idA, setupHost))
+            assertIs<ComponentResult.Consistent>(store.attach(idB, setupHost))
+            assertIs<ComponentResult.Consistent>(store.attach(idEmpty, setupHost))
+            retiredIds.add(idA)
+            retiredIds.add(idB)
+            retiredIds.add(idEmpty)
+        }
+        val retireBudget = unboundedBudget()
+        for (id in retiredIds) store.retire(id, retireBudget)
+
+        // Pause inside dense list 0, then interleave addWatch, early-conflict propagate, removeWatch via recheck,
+        // and post-cutoff retirement.
+        stepReclamation(store, allowance = 48L)
+        assertTrue(store.reclaimActive)
+
+        val liveAddedDuringSweep = store.add(intArrayOf(0, 14), lbd = 1)
+        assertIs<ComponentResult.Consistent>(store.attach(liveAddedDuringSweep, setupHost))
+        val retiredAfterCutoff = store.add(intArrayOf(0, 16), lbd = 4)
+        assertIs<ComponentResult.Consistent>(store.attach(retiredAfterCutoff, setupHost))
+        store.retire(retiredAfterCutoff, retireBudget)
+
+        val conflictHost = TrailWatchHost()
+        conflictHost.assignLiteral(1)
+        conflictHost.assignLiteral(3)
+        assertIs<ComponentResult.Conflict>(store.propagate(0, conflictHost, conflictHost.trail))
+
+        val recheckHost = TrailWatchHost()
+        recheckHost.assignLiteral(1)
+        assertIs<ComponentResult.Consistent>(store.recheck(liveDenseRecheck, recheckHost))
+
+        // Advance into sparse lists, then grow denseWatches and empty one sparse list while paused.
+        var denseGrown = false
+        var sparseEmptied = false
+        var steps = 0
+        while (store.reclaimActive && steps < 400) {
+            stepReclamation(store, allowance = 64L)
+            steps++
+            if (store.reclaimActive && !denseGrown && steps == 42) {
+                denseGrown = true
+                val highDense = store.add(intArrayOf(8_192, 8_194), lbd = 1)
+                assertIs<ComponentResult.Consistent>(store.attach(highDense, setupHost))
+            }
+            if (store.reclaimActive && !sparseEmptied && steps == 44) {
+                sparseEmptied = true
+                val emptyHost = TrailWatchHost()
+                emptyHost.assignLiteral(sparseLitEmpty xor 1)
+                assertIs<ComponentResult.Consistent>(store.propagate(sparseLitEmpty, emptyHost, emptyHost.trail))
+            }
+        }
+        assertFalse(store.reclaimActive)
+
+        // Reuse every recycled clause id with unrelated literals; any missed retired watch would now misfire.
+        val slotsBeforeReuse = store.allocatedSlots
+        repeat(1_000) { i ->
+            val base = 30_000 + i * 4
+            val reused = store.add(intArrayOf(base, base + 2), lbd = 2)
+            assertIs<ComponentResult.Consistent>(store.attach(reused, setupHost))
+        }
+        assertEquals(slotsBeforeReuse, store.allocatedSlots)
+        assertImplied(store, 0, setOf(2, 14))
+        assertImplied(store, sparseLitA, setOf(10))
+        assertImplied(store, sparseLitB, setOf(12))
+        assertImplied(store, 8_192, setOf(8_194))
+    }
+
+    @Test
+    fun `cancellation during watch reclamation should stop promptly and resume cleanly`() {
+        val store = FlatLearnedClauseStore(glueLbd = 0)
+        val setupHost = TrailWatchHost()
+        val retiredCount = LEARNED_COMPACTION_MIN_RETIRED + 76
+        val retiredIds = IntArray(retiredCount) { i ->
+            val id = store.add(intArrayOf(0, (i + 10) * 2), lbd = 4)
+            assertIs<ComponentResult.Consistent>(store.attach(id, setupHost))
+            id
+        }
+        // Append live clauses at the tail so the backward sweep encounters live entries immediately.
+        val liveCount = 400
+        for (i in 0 until liveCount) {
+            val id = store.add(intArrayOf(0, (i + 5_000) * 2), lbd = 1)
+            assertIs<ComponentResult.Consistent>(store.attach(id, setupHost))
+        }
+        val retireBudget = unboundedBudget()
+        for (id in retiredIds) store.retire(id, retireBudget)
+
+        var polls = 0
+        val chargedBeforeCancel = stepReclamation(
+            store,
+            allowance = Long.MAX_VALUE,
+            cancelled = { ++polls > 20 },
+        )
+
+        assertTrue(store.reclaimActive)
+        assertTrue(chargedBeforeCancel <= 20L)
+
+        var resumedSteps = 0
+        while (store.reclaimActive && resumedSteps < 500) {
+            stepReclamation(store, allowance = 64L)
+            resumedSteps++
+        }
+        assertFalse(store.reclaimActive)
+
+        val verifyHost = TrailWatchHost()
+        verifyHost.assignLiteral(1)
+        assertIs<ComponentResult.Consistent>(store.propagate(0, verifyHost, verifyHost.trail))
+        assertEquals(liveCount, verifyHost.impliedLiterals.size)
+        assertEquals(10_000, verifyHost.impliedLiterals.min())
+        assertEquals((liveCount - 1 + 5_000) * 2, verifyHost.impliedLiterals.max())
+    }
+
+    @Test
+    fun `clear all during active watch reclamation should reset sweep state cleanly`() {
+        val store = FlatLearnedClauseStore(glueLbd = 0)
+        val setupHost = TrailWatchHost()
+        val liveId = store.add(intArrayOf(0, 2), lbd = 1)
+        assertIs<ComponentResult.Consistent>(store.attach(liveId, setupHost))
+        val retireBudget = unboundedBudget()
+        repeat(LEARNED_COMPACTION_MIN_RETIRED) { i ->
+            val id = store.add(intArrayOf(0, (i + 4) * 2), lbd = 4)
+            assertIs<ComponentResult.Consistent>(store.attach(id, setupHost))
+            store.retire(id, retireBudget)
+        }
+
+        stepReclamation(store, allowance = 32L)
+        assertTrue(store.reclaimActive)
+
+        store.retire(liveId, retireBudget)
+        store.clearAll()
+
+        assertFalse(store.reclaimActive)
+        val freshId = store.add(intArrayOf(0, 4), lbd = 1)
+        assertIs<ComponentResult.Consistent>(store.attach(freshId, setupHost))
+        val verifyHost = TrailWatchHost()
+        verifyHost.assignLiteral(1)
+        assertIs<ComponentResult.Consistent>(store.propagate(0, verifyHost, verifyHost.trail))
+        assertEquals(listOf(4), verifyHost.impliedLiterals)
+    }
+}
