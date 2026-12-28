@@ -13,7 +13,6 @@ import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
-import com.eignex.util.arrays.emptyIntArray
 
 // One family of XOR-hash cells over a fixed projection: the problem the solver enumerates, the variable ids the
 // hashes range over, and how to project and decode a model. A purely Boolean projection runs over the original
@@ -82,22 +81,13 @@ internal class CellContext private constructor(
     }
 
     companion object {
-        // Both sets null projects over every variable.
         fun resolve(
             base: BakedProblem,
             boolSet: IntArray?,
             intSet: IntArray?,
             cancellation: ExecutionControl = ExecutionControl.Never,
         ): CellContext {
-            val bools: IntArray
-            val ints: IntArray
-            if (boolSet == null && intSet == null) {
-                bools = base.allBoolVars()
-                ints = IntArray(base.numIntVars) { it }
-            } else {
-                bools = boolSet?.distinct()?.toIntArray() ?: emptyIntArray()
-                ints = intSet?.distinct()?.toIntArray() ?: emptyIntArray()
-            }
+            val (bools, ints) = base.countedVars(boolSet, intSet)
             return build(base, bools, ints, cancellation)
         }
 

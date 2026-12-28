@@ -37,7 +37,7 @@ internal object ApproxMC {
         val eps = config.epsilon
         val thresh = threshold(eps)
 
-        val base = cellCount(ctx, hashes = emptyList(), cap = thresh, cancellation = cancellation)
+        val base = ctx.countCell(hashes = emptyList(), cap = thresh, cancellation = cancellation)
         if (base.complete) {
             val c = base.count.toLong()
             val log2C = if (c > 0L) log2(c.toDouble()) else Double.NEGATIVE_INFINITY
@@ -116,7 +116,7 @@ internal object ApproxMC {
                 }
                 drawnHashes.add(next)
             }
-            val res = cellCount(ctx, drawnHashes.subList(0, m), cap = thresh, cancellation = cancellation)
+            val res = ctx.countCell(drawnHashes.subList(0, m), cap = thresh, cancellation = cancellation)
             cache.put(m, res)
             return res
         }
