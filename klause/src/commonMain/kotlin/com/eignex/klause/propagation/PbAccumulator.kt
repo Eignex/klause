@@ -716,16 +716,12 @@ internal class PbAccumulator(initialVars: Int = 0) {
 
     fun divideKeepingCompact(keepVar: Int, divisor: Long, isFalse: (Int) -> Boolean) {
         if (divisor <= 1L) return
-        if (wideMode) {
-            divideKeeping(keepVar, bigIntOf(divisor), isFalse)
-            return
-        }
-        val priorDegree = addExactOrNull(compactRhs, compactNegativeSum)
-        if (priorDegree == null) {
-            promoteToWide()
-            divideKeeping(keepVar, bigIntOf(divisor), isFalse)
-            return
-        }
+        if (wideMode || !divideCompact(keepVar, divisor, isFalse)) divideKeeping(keepVar, bigIntOf(divisor), isFalse)
+    }
+
+    // False on an overflow, leaving a row the wide path can take over.
+    private fun divideCompact(keepVar: Int, divisor: Long, isFalse: (Int) -> Boolean): Boolean {
+        val priorDegree = addExactOrNull(compactRhs, compactNegativeSum) ?: return false
         // Pass 1: weaken non-false non-divisible literals before dividing so any overflow promotes cleanly.
         var weakened: Long = priorDegree
         for (i in 0 until compactActive.size) {
@@ -739,22 +735,14 @@ internal class PbAccumulator(initialVars: Int = 0) {
             val w = if (c < 0L) -c else c
             val rem = w % divisor
             if (rem != 0L && v != keepVar && !isFalse(Lit.make(v, c > 0L))) {
-                val nextWeak = subExactOrNull(weakened, w)
-                if (nextWeak == null) {
-                    promoteToWide()
-                    divideKeeping(keepVar, bigIntOf(divisor), isFalse)
-                    return
-                }
-                weakened = nextWeak
+                weakened = subExactOrNull(weakened, w) ?: return false
                 compactCoef[v] = 0L
                 if (c < 0L) compactNegativeSum += c else {
                     val nextRhs = subExactOrNull(compactRhs, w)
                     if (nextRhs == null) {
                         // Restore weakened variable before promoting so wide path sees a consistent accumulator.
                         compactCoef[v] = c
-                        promoteToWide()
-                        divideKeeping(keepVar, bigIntOf(divisor), isFalse)
-                        return
+                        return false
                     }
                     compactRhs = nextRhs
                 }
@@ -785,6 +773,7 @@ internal class PbAccumulator(initialVars: Int = 0) {
         compactNegativeSum = negatives
         compactMaxAbs = peak
         compactRhs = degree - negatives
+        return true
     }
 
     // Weakens away every literal other than [keepVar] that is not false and whose coefficient [divisor] does not

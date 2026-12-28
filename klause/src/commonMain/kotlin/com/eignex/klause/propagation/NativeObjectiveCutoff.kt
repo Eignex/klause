@@ -151,17 +151,12 @@ internal class NativeObjectiveCutoff(
             return false
         }
         lastConflictExcess = excess
-        val levels = state.levelScratch
-        levels.clear()
-        for (k in terms.vars.indices) {
-            state.work++
-            if (!terms.off(state, k)) continue
-            val level = state.booleanReasons.levelAt(terms.vars[k])
-            if (level > 0) levels.add(level)
-        }
         state.nativeConflictReason = null
         state.nativeCutoffConflict = true
-        state.conflictLevels = if (levels.isEmpty()) emptyIntArray() else levels.toIntArray()
+        state.conflictLevels = state.distinctLevels(terms.vars.size) { k ->
+            state.work++
+            if (terms.off(state, k)) state.booleanReasons.levelAt(terms.vars[k]) else -1
+        }
         return false
     }
 

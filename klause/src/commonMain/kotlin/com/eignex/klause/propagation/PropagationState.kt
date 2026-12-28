@@ -566,7 +566,7 @@ class PropagationState private constructor(
     // count from their admission and stay counted after retirement, so the answer only turns true within a session.
     private val basePbRowSource: Boolean by lazy(LazyThreadSafetyMode.NONE) {
         !usesNativeSat && (0 until baseFactorCount).any {
-            !nativeBaseClauseAt(it) && PbConflictResolvent.loadsAsRow(problem, problem.factors[it], factorAt(it))
+            !nativeBaseClauseAt(it) && PbConflictResolvent.loadsAsRow(problem, it, factorAt(it))
         }
     }
     internal var admittedPbRows = 0L

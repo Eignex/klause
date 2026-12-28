@@ -339,14 +339,9 @@ internal class BasePbRows(
 
     private fun finishResumedRow(cancellation: ExecutionControl, floor: Int, cancelIsPause: Boolean): Boolean {
         val rowId = resumeRow
-        val startUndo = undoRowId.size
-        val completed = try {
-            pinHeavierThan(rowId, slack[rowId], cancellation, floor, cancelIsPause)
-        } finally {
-            commitUndoFrame(startUndo)
-        }
-        if (completed) resumeRow = -1
-        return completed
+        undoFrame { if (!pinHeavierThan(rowId, slack[rowId], cancellation, floor, cancelIsPause)) return false }
+        resumeRow = -1
+        return true
     }
 
     private fun sweepTrail(
@@ -405,13 +400,7 @@ internal class BasePbRows(
             val weights = allWeights[rowId]
             val p = prefix[rowId]
             if (p < weights.size && weights[p] > rowSlack) {
-                val startUndo = undoRowId.size
-                val completed = try {
-                    pinHeavierThan(rowId, rowSlack, cancellation, floor, cancelIsPause)
-                } finally {
-                    commitUndoFrame(startUndo)
-                }
-                if (!completed) return null
+                undoFrame { if (!pinHeavierThan(rowId, rowSlack, cancellation, floor, cancelIsPause)) return null }
             }
             initialCheckCursor++
         }
@@ -433,10 +422,9 @@ internal class BasePbRows(
         if (i >= end) return null
         val postings = catalog.watchPostings
         val allWeights = catalog.weights
-        val startUndo = undoRowId.size
         var work = 0L
         var visited = 0
-        try {
+        undoFrame {
             while (i < end) {
                 if (budgetExhausted()) {
                     postingCursor = i
@@ -475,11 +463,9 @@ internal class BasePbRows(
                     }
                 }
             }
-            state.work += work
-            return null
-        } finally {
-            commitUndoFrame(startUndo)
         }
+        state.work += work
+        return null
     }
 
     private fun pinHeavierThan(
@@ -545,23 +531,14 @@ internal class BasePbRows(
         lastConflictExcess = excess
         state.currentFactor = fid
         state.seedConflictFactor(fid)
-        val out = falseLevels(catalog.literals[rowId])
+        val literals = catalog.literals[rowId]
+        val out = state.distinctLevels(literals.size) { term ->
+            state.work++
+            val lit = literals[term]
+            if (state.litFalse(lit)) state.booleanReasons.levelAt(Lit.variable(lit)) else -1
+        }
         state.conflictLevels = out
         return out
-    }
-
-    private fun falseLevels(literals: IntArray): IntArray {
-        val reasons = state.booleanReasons
-        val levels = state.levelScratch
-        levels.clear()
-        for (lit in literals) {
-            state.work++
-            if (state.litFalse(lit)) {
-                val level = reasons.levelAt(Lit.variable(lit))
-                if (level > 0) levels.add(level)
-            }
-        }
-        return if (levels.size == 0) emptyIntArray() else levels.toIntArray()
     }
 
     fun explain(payload: IntArray, atTrail: Int, atLevel: Int): IntArray {

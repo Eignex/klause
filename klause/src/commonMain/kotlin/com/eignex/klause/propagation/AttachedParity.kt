@@ -50,12 +50,6 @@ internal class AttachedParity(val factor: GaussianXor) {
 
     private fun conflictLevelsOf(state: PropagationState, reason: IntArray?): IntArray {
         if (reason == null || reason.isEmpty()) return emptyIntArray()
-        val levels = state.levelScratch
-        levels.clear()
-        for (literal in reason) {
-            val level = state.booleanReasons.levelAt(Lit.variable(literal))
-            if (level > 0) levels.add(level)
-        }
-        return if (levels.isEmpty()) emptyIntArray() else levels.toIntArray()
+        return state.distinctLevels(reason.size) { state.booleanReasons.levelAt(Lit.variable(reason[it])) }
     }
 }

@@ -136,6 +136,8 @@ internal class NativeSatState(
 
     internal fun hasClauseAntecedent(h: Int): Boolean = clauseLen(h) > 1
 
+    private val clauseSlice = ReasonSlice()
+
     internal fun fillClauseSlice(h: Int, out: ReasonSlice): Boolean {
         if (h < baseCount) return out.cover(baseLitsOf(h))
         val index = h - baseCount
@@ -151,16 +153,9 @@ internal class NativeSatState(
         fillClauseSlice(h, out) && out.end - out.start > 1
 
     internal fun antecedentsForVar(h: Int, variable: Int): IntArray? {
-        if (h < baseCount) {
-            val lits = (baseFactors[h] as Clause).literals
-            return antecedentsExceptVar(lits, 0, lits.size, variable)
-        }
-        val index = h - baseCount
-        val page = learnedPayloads.pageOrNull(index) ?: return null
-        val slot = index and NativeLearnedPayloads.PAGE_MASK
-        val len = if (slot < page.lengths.size) page.lengths[slot] else 0
-        if (len <= 1) return null
-        return antecedentsExceptVar(page.slab, page.offsets[slot], len, variable)
+        val slice = clauseSlice
+        if (!fillClauseSlice(h, slice)) return null
+        return antecedentsExceptVar(slice.data, slice.start, slice.end - slice.start, variable)
     }
 
     internal fun clauseLitsCopy(h: Int): IntArray = clauseLits(h)
@@ -388,28 +383,14 @@ internal class NativeSatState(
         } else {
             state.nativeConflictClause = h
         }
-        val levels = state.levelScratch
-        levels.clear()
-        val lits: IntArray
-        val start: Int
-        val len: Int
-        if (h < baseCount) {
-            lits = baseLitsOf(h)
-            start = 0
-            len = lits.size
+        val slice = clauseSlice
+        state.conflictLevels = if (fillClauseSlice(h, slice)) {
+            state.distinctLevels(slice.end - slice.start) {
+                reasons.levelAt(Lit.variable(slice.data[slice.start + it]))
+            }
         } else {
-            val index = h - baseCount
-            val page = learnedPayloads.pageFor(index)
-            val slot = index and NativeLearnedPayloads.PAGE_MASK
-            lits = page.slab
-            start = page.offsets[slot]
-            len = page.lengths[slot]
+            emptyIntArray()
         }
-        for (k in 0 until len) {
-            val lvl = reasons.levelAt(Lit.variable(lits[start + k]))
-            if (lvl > 0) levels.add(lvl)
-        }
-        state.conflictLevels = if (levels.isEmpty()) emptyIntArray() else levels.toIntArray()
     }
 
     internal fun growBoolVars(newBoolVars: Int) {
