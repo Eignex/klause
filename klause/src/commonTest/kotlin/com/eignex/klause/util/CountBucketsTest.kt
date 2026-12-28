@@ -1,12 +1,12 @@
-package com.eignex.klause.simplex.basis
+package com.eignex.klause.util
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class SymbolicLuTest {
+class CountBucketsTest {
     @Test
     fun `moving and removing members should preserve bucket membership`() {
-        val buckets = LuCountBuckets(4)
+        val buckets = CountBuckets(4)
         buckets.move(0, 2)
         buckets.move(1, 2)
         buckets.move(2, 2)

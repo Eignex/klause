@@ -1,5 +1,6 @@
 package com.eignex.klause.simplex.basis
 
+import com.eignex.klause.util.CountBuckets
 import com.eignex.util.linalg.SparseMatrix
 import kotlin.math.abs
 
@@ -197,8 +198,8 @@ private class LuBuffers(size: Int) {
     val seenEpoch = IntArray(size)
     val compactScratch = IntArray(size)
     val columnMax = DoubleArray(size)
-    val rowBuckets = LuCountBuckets(size)
-    val columnBuckets = LuCountBuckets(size)
+    val rowBuckets = CountBuckets(size)
+    val columnBuckets = CountBuckets(size)
     val lowerTranspose = LuEntries()
     val upper = LuEntries()
     val scatterCounts = IntArray(size + 1)
