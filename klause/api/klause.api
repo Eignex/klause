@@ -2148,12 +2148,10 @@ public final class com/eignex/klause/factor/Reified : com/eignex/klause/factor/R
 	public fun getLinearForm ()Lcom/eignex/klause/ir/LinearForm;
 	public fun getStructuralKeyWeight ()I
 	public fun getVariables ()Lcom/eignex/klause/ir/VarList;
-	public fun holdsNow (Lcom/eignex/klause/localsearch/LocalSearchState;I)Z
 	public fun isValueAnonymous ()Z
 	public fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/Factor;
 	public fun remapStructuralHash (Lcom/eignex/klause/ir/VarRemap;)I
 	public fun remapValues (Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/ir/Factor;
-	public fun residualNow (Lcom/eignex/klause/localsearch/LocalSearchState;II)I
 	public fun structuralKey ()Lcom/eignex/klause/ir/StructuralKey;
 	public fun structuralReduce ([Lcom/eignex/klause/ir/IntDomain;)Lcom/eignex/klause/ir/FactorReduction;
 	public fun substituteAffine (IIII)Lcom/eignex/klause/ir/Factor;
@@ -2161,8 +2159,6 @@ public final class com/eignex/klause/factor/Reified : com/eignex/klause/factor/R
 
 public abstract interface class com/eignex/klause/factor/ReifiedFactor : com/eignex/klause/ir/Factor {
 	public abstract fun getAuxBoolVar ()I
-	public abstract fun holdsNow (Lcom/eignex/klause/localsearch/LocalSearchState;I)Z
-	public abstract fun residualNow (Lcom/eignex/klause/localsearch/LocalSearchState;II)I
 }
 
 public final class com/eignex/klause/factor/ReifiedFactor$DefaultImpls {
@@ -2523,12 +2519,10 @@ public final class com/eignex/klause/factor/arithmetic/ReifiedCardinality : com/
 	public final fun getMin ()I
 	public fun getStructuralKeyWeight ()I
 	public fun getVariables ()Lcom/eignex/klause/ir/VarList;
-	public fun holdsNow (Lcom/eignex/klause/localsearch/LocalSearchState;I)Z
 	public fun isValueAnonymous ()Z
 	public fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/Factor;
 	public fun remapStructuralHash (Lcom/eignex/klause/ir/VarRemap;)I
 	public fun remapValues (Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/ir/Factor;
-	public fun residualNow (Lcom/eignex/klause/localsearch/LocalSearchState;II)I
 	public fun structuralKey ()Lcom/eignex/klause/ir/StructuralKey;
 	public fun structuralReduce ([Lcom/eignex/klause/ir/IntDomain;)Lcom/eignex/klause/ir/FactorReduction;
 	public fun substituteAffine (IIII)Lcom/eignex/klause/ir/Factor;
@@ -2556,7 +2550,6 @@ public final class com/eignex/klause/factor/arithmetic/ReifiedPseudoBoolean : co
 	public fun getStructuralKeyWeight ()I
 	public fun getVariables ()Lcom/eignex/klause/ir/VarList;
 	public final fun getWeights ()[J
-	public fun holdsNow (Lcom/eignex/klause/localsearch/LocalSearchState;I)Z
 	public fun isIntegerOnly ()Z
 	public fun isLongUnconditional ()Z
 	public fun isValueAnonymous ()Z
@@ -2564,7 +2557,6 @@ public final class com/eignex/klause/factor/arithmetic/ReifiedPseudoBoolean : co
 	public fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/Factor;
 	public fun remapStructuralHash (Lcom/eignex/klause/ir/VarRemap;)I
 	public fun remapValues (Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/ir/Factor;
-	public fun residualNow (Lcom/eignex/klause/localsearch/LocalSearchState;II)I
 	public fun structuralKey ()Lcom/eignex/klause/ir/StructuralKey;
 	public fun structuralReduce ([Lcom/eignex/klause/ir/IntDomain;)Lcom/eignex/klause/ir/FactorReduction;
 	public fun substituteAffine (IIII)Lcom/eignex/klause/ir/Factor;
@@ -6089,9 +6081,9 @@ public final class com/eignex/klause/localsearch/ImplicitSeeding {
 }
 
 public abstract interface class com/eignex/klause/localsearch/Invariant {
-	public fun applyBoolFlip (Lcom/eignex/klause/localsearch/LocalSearchState;II)I
-	public fun applyIntSet (Lcom/eignex/klause/localsearch/LocalSearchState;IIJ)I
-	public fun applyRealSet (Lcom/eignex/klause/localsearch/LocalSearchState;IID)I
+	public fun applyBoolFlip (Lcom/eignex/klause/localsearch/LocalSearchState;II)V
+	public fun applyIntSet (Lcom/eignex/klause/localsearch/LocalSearchState;IIJ)V
+	public fun applyRealSet (Lcom/eignex/klause/localsearch/LocalSearchState;IID)V
 	public fun contributeChanneling (Lcom/eignex/klause/localsearch/LocalSearchState;IIJJLcom/eignex/klause/localsearch/ChannelingSink;)V
 	public fun deltaIfBoolFlipped (Lcom/eignex/klause/localsearch/LocalSearchState;II)I
 	public fun deltaIfIntSet (Lcom/eignex/klause/localsearch/LocalSearchState;IIJ)I
@@ -6110,9 +6102,9 @@ public abstract interface class com/eignex/klause/localsearch/Invariant {
 }
 
 public final class com/eignex/klause/localsearch/Invariant$DefaultImpls {
-	public static fun applyBoolFlip (Lcom/eignex/klause/localsearch/Invariant;Lcom/eignex/klause/localsearch/LocalSearchState;II)I
-	public static fun applyIntSet (Lcom/eignex/klause/localsearch/Invariant;Lcom/eignex/klause/localsearch/LocalSearchState;IIJ)I
-	public static fun applyRealSet (Lcom/eignex/klause/localsearch/Invariant;Lcom/eignex/klause/localsearch/LocalSearchState;IID)I
+	public static fun applyBoolFlip (Lcom/eignex/klause/localsearch/Invariant;Lcom/eignex/klause/localsearch/LocalSearchState;II)V
+	public static fun applyIntSet (Lcom/eignex/klause/localsearch/Invariant;Lcom/eignex/klause/localsearch/LocalSearchState;IIJ)V
+	public static fun applyRealSet (Lcom/eignex/klause/localsearch/Invariant;Lcom/eignex/klause/localsearch/LocalSearchState;IID)V
 	public static fun contributeChanneling (Lcom/eignex/klause/localsearch/Invariant;Lcom/eignex/klause/localsearch/LocalSearchState;IIJJLcom/eignex/klause/localsearch/ChannelingSink;)V
 	public static fun deltaIfBoolFlipped (Lcom/eignex/klause/localsearch/Invariant;Lcom/eignex/klause/localsearch/LocalSearchState;II)I
 	public static fun deltaIfIntSet (Lcom/eignex/klause/localsearch/Invariant;Lcom/eignex/klause/localsearch/LocalSearchState;IIJ)I
@@ -6429,9 +6421,9 @@ public final class com/eignex/klause/localsearch/MoveSink$Companion {
 
 public final class com/eignex/klause/localsearch/NoInvariant : com/eignex/klause/localsearch/Invariant {
 	public static final field INSTANCE Lcom/eignex/klause/localsearch/NoInvariant;
-	public fun applyBoolFlip (Lcom/eignex/klause/localsearch/LocalSearchState;II)I
-	public fun applyIntSet (Lcom/eignex/klause/localsearch/LocalSearchState;IIJ)I
-	public fun applyRealSet (Lcom/eignex/klause/localsearch/LocalSearchState;IID)I
+	public fun applyBoolFlip (Lcom/eignex/klause/localsearch/LocalSearchState;II)V
+	public fun applyIntSet (Lcom/eignex/klause/localsearch/LocalSearchState;IIJ)V
+	public fun applyRealSet (Lcom/eignex/klause/localsearch/LocalSearchState;IID)V
 	public fun contributeChanneling (Lcom/eignex/klause/localsearch/LocalSearchState;IIJJLcom/eignex/klause/localsearch/ChannelingSink;)V
 	public fun deltaIfBoolFlipped (Lcom/eignex/klause/localsearch/LocalSearchState;II)I
 	public fun deltaIfIntSet (Lcom/eignex/klause/localsearch/LocalSearchState;IIJ)I

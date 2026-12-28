@@ -1476,9 +1476,6 @@ abstract interface com.eignex.klause.evidence/SourceSemanticsChecker { // com.ei
 abstract interface com.eignex.klause.factor/ReifiedFactor : com.eignex.klause.ir/Factor { // com.eignex.klause.factor/ReifiedFactor|null[0]
     abstract val auxBoolVar // com.eignex.klause.factor/ReifiedFactor.auxBoolVar|{}auxBoolVar[0]
         abstract fun <get-auxBoolVar>(): kotlin/Int // com.eignex.klause.factor/ReifiedFactor.auxBoolVar.<get-auxBoolVar>|<get-auxBoolVar>(){}[0]
-
-    abstract fun holdsNow(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int): kotlin/Boolean // com.eignex.klause.factor/ReifiedFactor.holdsNow|holdsNow(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int){}[0]
-    abstract fun residualNow(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int): kotlin/Int // com.eignex.klause.factor/ReifiedFactor.residualNow|residualNow(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int){}[0]
 }
 
 abstract interface com.eignex.klause.formats.smtlib/SmtCheckObserver { // com.eignex.klause.formats.smtlib/SmtCheckObserver|null[0]
@@ -1638,9 +1635,9 @@ abstract interface com.eignex.klause.localsearch/Invariant { // com.eignex.klaus
     open val providesImplicitNeighbourhood // com.eignex.klause.localsearch/Invariant.providesImplicitNeighbourhood|{}providesImplicitNeighbourhood[0]
         open fun <get-providesImplicitNeighbourhood>(): kotlin/Boolean // com.eignex.klause.localsearch/Invariant.providesImplicitNeighbourhood.<get-providesImplicitNeighbourhood>|<get-providesImplicitNeighbourhood>(){}[0]
 
-    open fun applyBoolFlip(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int): kotlin/Int // com.eignex.klause.localsearch/Invariant.applyBoolFlip|applyBoolFlip(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int){}[0]
-    open fun applyIntSet(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int, kotlin/Long): kotlin/Int // com.eignex.klause.localsearch/Invariant.applyIntSet|applyIntSet(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int;kotlin.Long){}[0]
-    open fun applyRealSet(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int, kotlin/Double): kotlin/Int // com.eignex.klause.localsearch/Invariant.applyRealSet|applyRealSet(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int;kotlin.Double){}[0]
+    open fun applyBoolFlip(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int) // com.eignex.klause.localsearch/Invariant.applyBoolFlip|applyBoolFlip(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int){}[0]
+    open fun applyIntSet(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int, kotlin/Long) // com.eignex.klause.localsearch/Invariant.applyIntSet|applyIntSet(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int;kotlin.Long){}[0]
+    open fun applyRealSet(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int, kotlin/Double) // com.eignex.klause.localsearch/Invariant.applyRealSet|applyRealSet(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int;kotlin.Double){}[0]
     open fun contributeChanneling(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int, kotlin/Long, kotlin/Long, com.eignex.klause.localsearch/ChannelingSink) // com.eignex.klause.localsearch/Invariant.contributeChanneling|contributeChanneling(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int;kotlin.Long;kotlin.Long;com.eignex.klause.localsearch.ChannelingSink){}[0]
     open fun deltaIfBoolFlipped(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int): kotlin/Int // com.eignex.klause.localsearch/Invariant.deltaIfBoolFlipped|deltaIfBoolFlipped(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int){}[0]
     open fun deltaIfIntSet(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int, kotlin/Long): kotlin/Int // com.eignex.klause.localsearch/Invariant.deltaIfIntSet|deltaIfIntSet(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int;kotlin.Long){}[0]
@@ -7930,10 +7927,8 @@ final class com.eignex.klause.factor.arithmetic/ReifiedCardinality : com.eignex.
     final val variables // com.eignex.klause.factor.arithmetic/ReifiedCardinality.variables|{}variables[0]
         final fun <get-variables>(): com.eignex.klause.ir/VarList // com.eignex.klause.factor.arithmetic/ReifiedCardinality.variables.<get-variables>|<get-variables>(){}[0]
 
-    final fun holdsNow(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int): kotlin/Boolean // com.eignex.klause.factor.arithmetic/ReifiedCardinality.holdsNow|holdsNow(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int){}[0]
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.arithmetic/ReifiedCardinality.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
     final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.arithmetic/ReifiedCardinality.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
-    final fun residualNow(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int): kotlin/Int // com.eignex.klause.factor.arithmetic/ReifiedCardinality.residualNow|residualNow(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int){}[0]
     final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.arithmetic/ReifiedCardinality.structuralKey|structuralKey(){}[0]
 }
 
@@ -7968,11 +7963,9 @@ final class com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean : com.eigne
     final val weights // com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean.weights|{}weights[0]
         final fun <get-weights>(): kotlin/LongArray // com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean.weights.<get-weights>|<get-weights>(){}[0]
 
-    final fun holdsNow(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int): kotlin/Boolean // com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean.holdsNow|holdsNow(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int){}[0]
     final fun ref(kotlin/Int): kotlin/Int // com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean.ref|ref(kotlin.Int){}[0]
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
     final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
-    final fun residualNow(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int): kotlin/Int // com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean.residualNow|residualNow(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int){}[0]
     final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean.structuralKey|structuralKey(){}[0]
 }
 
@@ -8655,10 +8648,8 @@ final class com.eignex.klause.factor/Reified : com.eignex.klause.factor/ReifiedF
     final val variables // com.eignex.klause.factor/Reified.variables|{}variables[0]
         final fun <get-variables>(): com.eignex.klause.ir/VarList // com.eignex.klause.factor/Reified.variables.<get-variables>|<get-variables>(){}[0]
 
-    final fun holdsNow(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int): kotlin/Boolean // com.eignex.klause.factor/Reified.holdsNow|holdsNow(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int){}[0]
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor/Reified.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
     final fun remapValues(kotlin/Function1<kotlin/Long, kotlin/Long>): com.eignex.klause.ir/Factor? // com.eignex.klause.factor/Reified.remapValues|remapValues(kotlin.Function1<kotlin.Long,kotlin.Long>){}[0]
-    final fun residualNow(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int): kotlin/Int // com.eignex.klause.factor/Reified.residualNow|residualNow(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int){}[0]
     final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor/Reified.structuralKey|structuralKey(){}[0]
 }
 
