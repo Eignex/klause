@@ -221,9 +221,9 @@ internal class MddInvariant(
         refreshCostGapSteps(state, st, batch)
     }
 
-    // The stepped forms run the same kernels and yield once per batch. A batch spans the whole update, so a deep diagram
-    // of small layers yields too. Each is a function of its own to keep the sequence bodies within the size the JIT
-    // compiles.
+    // The stepped forms run the same kernels and yield once per batch. A batch spans the whole update, so a deep
+    // diagram of small layers yields too. Each is a function of its own to keep the sequence bodies within the size
+    // the JIT compiles.
     private suspend fun SequenceScope<Unit>.updateLayerSteps(
         state: LocalSearchState,
         st: MddLsState,
