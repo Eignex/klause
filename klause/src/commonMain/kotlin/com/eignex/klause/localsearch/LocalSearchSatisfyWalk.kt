@@ -37,8 +37,7 @@ internal fun LocalSearchEngine.streamImpl(
         // Bounded per yield, not per session: maxFlips elapsing without a fresh sample means the
         // search neighbourhood is effectively exhausted, so end the sequence.
         var flipsSinceYield = 0L
-        var cancelCountdown = 0
-        var lastCheckMs = 0L
+        val window = CancellationWindow(sink)
         var moves = 0L
         var restartCount = 0L
         var stallCount = 0L
@@ -60,25 +59,21 @@ internal fun LocalSearchEngine.streamImpl(
             checkContinuousStart = continuousStart
         }
 
+        suspend fun SequenceScope<Sample?>.pause() {
+            reportProgress()
+            yield(null)
+        }
+
         try {
             while (flipsSinceYield < maxFlips) {
                 progress.observeResidual()
                 if (params.nodeBudget?.allowance?.movesLeft() == 0L) return@sequence
-                if (cancelCountdown-- <= 0) {
+                if (window.isDue()) {
                     while (params.cancellation()) {
                         if (checkpoint == null) return@sequence
-                        reportProgress()
-                        yield(null)
+                        pause()
                     }
-                    val nowMs = sink?.elapsedMs() ?: 0L
-                    cancelCountdown = cancelCheckWindow(nowMs - lastCheckMs)
-                    lastCheckMs = nowMs
-                } else if ((cancelCountdown and (LS_CANCEL_CLOCK_STRIDE - 1)) == 0 &&
-                    sink != null &&
-                    sink.elapsedMs() - lastCheckMs >=
-                    LS_CANCEL_CHECK_TARGET_MS * LS_CANCEL_OVERRUN_FACTOR
-                ) {
-                    cancelCountdown = 0
+                    window.open()
                 }
                 val continuousCandidate = if (checkContinuousStart) {
                     checkContinuousStart = false
@@ -100,16 +95,12 @@ internal fun LocalSearchEngine.streamImpl(
                         if (checkpoint != null && decided is Completion.Undecided && params.cancellation()) {
                             checkContinuousStart = continuousStart
                             checkpoint.shouldPause(moves)
-                            reportProgress()
-                            yield(null)
+                            pause()
                             continue
                         }
                         if (unboundedEmpty) break
                         countedRestart()
-                        if (checkpoint?.shouldPause(moves) == true) {
-                            reportProgress()
-                            yield(null)
-                        }
+                        if (checkpoint?.shouldPause(moves) == true) pause()
                         continue
                     }
                     val solution = decided.sample
@@ -140,16 +131,13 @@ internal fun LocalSearchEngine.streamImpl(
                 }
                 if (restarts.shouldRestart(flipsSinceRestart)) {
                     countedRestart()
-                    if (checkpoint?.shouldPause(moves) == true) {
-                        reportProgress()
-                        yield(null)
-                    }
+                    if (checkpoint?.shouldPause(moves) == true) pause()
                     continue
                 }
                 val move = timing.inPhase("selection") { strategy.pickMove(state, params.cancellation) }
                 if (move == null) {
                     if (params.cancellation()) {
-                        cancelCountdown = 0
+                        window.expire()
                         continue
                     }
                     if (unboundedEmpty) break
@@ -160,17 +148,11 @@ internal fun LocalSearchEngine.streamImpl(
                         flipsSinceYield++
                         progress.charge(moves)
                         sink?.ls?.recordWork(moves = moves, restarts = restartCount, stalls = stallCount)
-                        if (checkpoint?.shouldPause(moves) == true) {
-                            reportProgress()
-                            yield(null)
-                        }
+                        if (checkpoint?.shouldPause(moves) == true) pause()
                         continue
                     }
                     countedRestart()
-                    if (checkpoint?.shouldPause(moves) == true) {
-                        reportProgress()
-                        yield(null)
-                    }
+                    if (checkpoint?.shouldPause(moves) == true) pause()
                     continue
                 }
                 applyMoveSteps(state, move, params, checkpoint, timing) {
@@ -185,10 +167,7 @@ internal fun LocalSearchEngine.streamImpl(
                 }
                 flipsSinceRestart++
                 flipsSinceYield++
-                if (checkpoint?.shouldPause(moves) == true) {
-                    reportProgress()
-                    yield(null)
-                }
+                if (checkpoint?.shouldPause(moves) == true) pause()
             }
         } finally {
             // Sync learned weights back into warm state on natural exit or consumer cancel.
