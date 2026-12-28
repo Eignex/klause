@@ -21,6 +21,8 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.counting
+import com.eignex.klause.util.heapInsert
+import com.eignex.klause.util.heapRemoveLeast
 import com.eignex.klause.util.includingStop
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.concurrent.Mutex
@@ -1591,43 +1593,14 @@ internal class NumericalSpatialLocalSearch(
                 }
             } else {
                 var heapSize = 0
-                fun heapPush(opIdx: Int) {
+                fun queue(opIdx: Int) {
                     if (opStamp[opIdx] == stamp) return
                     opStamp[opIdx] = stamp
-                    var idx = ++heapSize
-                    val rank = topoRank[opIdx]
-                    while (idx > 1) {
-                        val parent = idx ushr 1
-                        if (topoRank[opHeap[parent]] <= rank) break
-                        opHeap[idx] = opHeap[parent]
-                        idx = parent
-                    }
-                    opHeap[idx] = opIdx
+                    heapInsert(opHeap, heapSize++, opIdx) { topoRank[it] }
                 }
-                fun heapPop(): Int {
-                    val top = opHeap[1]
-                    val last = opHeap[heapSize--]
-                    if (heapSize > 0) {
-                        var idx = 1
-                        val rank = topoRank[last]
-                        while (true) {
-                            val left = idx shl 1
-                            if (left > heapSize) break
-                            val right = left + 1
-                            val best = if (right <= heapSize && topoRank[opHeap[right]] < topoRank[opHeap[left]]) {
-                                right
-                            } else left
-                            if (topoRank[opHeap[best]] >= rank) break
-                            opHeap[idx] = opHeap[best]
-                            idx = best
-                        }
-                        opHeap[idx] = last
-                    }
-                    return top
-                }
-                for (opIdx in direct) heapPush(opIdx)
+                for (opIdx in direct) queue(opIdx)
                 while (heapSize > 0) {
-                    val opIdx = heapPop()
+                    val opIdx = heapRemoveLeast(opHeap, heapSize--) { topoRank[it] }
                     val op = graph.ops[opIdx]
                     val nextV = evalOperator(op, useTrial = true)
                     if (!nextV.isFinite()) {
@@ -1644,7 +1617,7 @@ internal class NumericalSpatialLocalSearch(
                             weightedDelta += boundWeights[bIdx] * dB
                         }
                         applyColChange(res, nextV)
-                        for (child in directDefinedOps[res]) heapPush(child)
+                        for (child in directDefinedOps[res]) queue(child)
                     }
                 }
             }

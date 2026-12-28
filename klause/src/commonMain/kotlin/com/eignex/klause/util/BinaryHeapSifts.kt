@@ -37,3 +37,44 @@ internal inline fun siftHeapDown(
         position = child
     }
 }
+
+// Inserts [id] into the heap of the first [size] entries, which keeps the least [key] at position 0.
+internal inline fun heapInsert(heap: IntArray, size: Int, id: Int, key: (Int) -> Int) {
+    val inserted = key(id)
+    var position = size
+    while (position > 0) {
+        val parent = (position - 1) ushr 1
+        val above = heap[parent]
+        if (key(above) <= inserted) break
+        heap[position] = above
+        position = parent
+    }
+    heap[position] = id
+}
+
+// Removes the entry of least [key] from the heap of the first [size] entries.
+internal inline fun heapRemoveLeast(heap: IntArray, size: Int, key: (Int) -> Int): Int {
+    val least = heap[0]
+    val remaining = size - 1
+    if (remaining == 0) return least
+    val last = heap[remaining]
+    val lastKey = key(last)
+    val leaves = remaining ushr 1
+    var position = 0
+    while (position < leaves) {
+        var child = 2 * position + 1
+        var childKey = key(heap[child])
+        if (child + 1 < remaining) {
+            val rightKey = key(heap[child + 1])
+            if (rightKey < childKey) {
+                child++
+                childKey = rightKey
+            }
+        }
+        if (lastKey <= childKey) break
+        heap[position] = heap[child]
+        position = child
+    }
+    heap[position] = last
+    return least
+}
