@@ -23,6 +23,8 @@ import com.eignex.klause.theory.qfnra.prepareSampleCheck
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RetainedArithmeticCursor
+import com.eignex.klause.util.awaitNext
+import com.eignex.klause.util.awaitResult
 import com.eignex.util.numbers.BigFraction
 
 internal fun prepareProjectedPolynomialWitness(
@@ -103,12 +105,7 @@ internal suspend fun SequenceScope<SourceEvidenceCheck?>.checkProjectedPolynomia
                 val conditioned = PolynomialCondition(bools).apply(formula, boolCount, realCount, arithmetic::step)
                 PolynomialFormula.normalize(conditioned, arithmetic, fixed)
             }
-            val checking = prepareSampleCheck(normalized, values, boolCount, arithmetic, algebraic)
-            var checked = checking.next()
-            while (checked == null) {
-                yield(null)
-                checked = checking.next()
-            }
+            val checked = awaitResult(prepareSampleCheck(normalized, values, boolCount, arithmetic, algebraic))
             return if (checked.assignment == null) {
                 SourceEvidenceCheck.Rejected("polynomial source point has no feasible lowering extension")
             } else SourceEvidenceCheck.Checked
@@ -130,11 +127,7 @@ internal suspend fun SequenceScope<SourceEvidenceCheck?>.checkProjectedPolynomia
         PolynomialCondition(bools, fixed, fixed),
     )
     own(query)
-    var checked = query.next()
-    while (checked == null) {
-        yield(null)
-        checked = query.next()
-    }
+    val checked = awaitNext { query.next() }
     own(null)
     arithmetic.step()
     return when (checked) {
