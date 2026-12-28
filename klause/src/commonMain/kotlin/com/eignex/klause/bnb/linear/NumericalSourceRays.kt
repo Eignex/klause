@@ -19,6 +19,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.Relation
+import com.eignex.klause.lp.relaxation.numericalValue
 import com.eignex.klause.lp.relaxation.provesNumericalUnboundedWithinTolerance
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -117,13 +118,6 @@ internal class NumericalSourceRays(
             rises[column(reference)] = false
         }
 
-        fun termValue(reference: Int): Double = when {
-            Term.isReal(reference) -> point.reals[Term.realVar(reference)]
-            Term.isInt(reference) -> point.intValue(Term.intVar(reference)).toDouble()
-            else -> if (Lit.evaluate(Term.lit(reference), point.boolValue(Lit.variable(Term.lit(reference))))) 1.0
-            else 0.0
-        }
-
         // rate(result) = sum of the scaled operand rates
         fun follows(result: Int, vararg operands: Pair<Int, Double>): Boolean {
             val terms = LinkedHashMap<Int, Double>()
@@ -143,8 +137,8 @@ internal class NumericalSourceRays(
             if (factor.references().none(::moves)) continue
             when (factor) {
                 is Product -> {
-                    val a = termValue(factor.aRef)
-                    val b = termValue(factor.bRef)
+                    val a = point.numericalValue(factor.aRef)
+                    val b = point.numericalValue(factor.bRef)
                     if (!a.isFinite() || !b.isFinite()) {
                         factor.references().forEach(::hold)
                         continue
@@ -168,7 +162,7 @@ internal class NumericalSourceRays(
                     val coordinates = factor.storage as? AbsStorage.Coordinates
                     if (coordinates == null) factor.references().forEach(::hold) else {
                         // The operand keeps its sign, and zero may take either.
-                        val value = termValue(coordinates.operandRef)
+                        val value = point.numericalValue(coordinates.operandRef)
                         val positive = if (value == 0.0) holdLarger else value > 0.0
                         val operand = column(coordinates.operandRef)
                         if (positive) falls[operand] = false else rises[operand] = false
@@ -177,7 +171,7 @@ internal class NumericalSourceRays(
                         }
                     }
                 }
-                else -> if (!factor.linearRowsInto(rows, point, ::termValue, absTol, relTol)) {
+                else -> if (!factor.linearRowsInto(rows, point, absTol, relTol)) {
                     factor.references().forEach(::hold)
                 }
             }
@@ -190,7 +184,6 @@ internal class NumericalSourceRays(
     private fun Factor.linearRowsInto(
         rows: MutableList<HomogeneousRow>,
         point: Sample,
-        termValue: (Int) -> Double,
         absTol: Double,
         relTol: Double,
     ): Boolean {
@@ -200,7 +193,7 @@ internal class NumericalSourceRays(
         } else linearForm
         if (form == null || form is LinearForm.Relaxation) return false
         val comparisons = form.rows.map { row ->
-            row.numericalComparison(point, termValue) ?: return false
+            row.numericalComparison(point) ?: return false
         }
         if (form is LinearForm.Disjunction) {
             val active = comparisons.firstOrNull { it.holdsWithin(absTol, relTol) } ?: return false
@@ -258,10 +251,7 @@ internal class NumericalSourceRays(
     }
 
     @Suppress("ReturnCount")
-    private fun LinearRow.numericalComparison(
-        point: Sample,
-        termValue: (Int) -> Double,
-    ): NumericalComparison? {
+    private fun LinearRow.numericalComparison(point: Sample): NumericalComparison? {
         val truth = activator == LinearRow.ALWAYS || point.boolValue(activator)
         val op = if (truth) relation else relation.complemented()
         val strictSide = if (truth) strict else !strict
@@ -288,7 +278,7 @@ internal class NumericalSourceRays(
                 boundD = c.bound.toDouble()
                 for (k in 0 until size) {
                     val r = ref(k)
-                    if (!add(r, c.coeff(k).toDouble(), termValue(r))) return null
+                    if (!add(r, c.coeff(k).toDouble(), point.numericalValue(r))) return null
                 }
             }
             is RealConstants -> {
@@ -296,7 +286,7 @@ internal class NumericalSourceRays(
                 if (!boundD.isFinite()) return null
                 for (k in 0 until size) {
                     val r = ref(k)
-                    val value = termValue(r)
+                    val value = point.numericalValue(r)
                     c.forEachSource(k) { coeff ->
                         if (!coeff.isFinite() || !add(r, coeff, value)) return null
                     }
