@@ -1,0 +1,452 @@
+package com.eignex.klause.lp.engine
+
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class ReconstructedCertificateBoundTest {
+    @Test
+    fun `cancelling coupled dual repair should retain the work spent inside its factors`() {
+        val n = 8
+        val model = LpBuilder().apply {
+            repeat(n) { addVar(0L, 10L) }
+            repeat(n) { row ->
+                addRow(intArrayOf(row, (row + 1) % n), longArrayOf(2L, 1L), Relation.EQ, 1L)
+            }
+        }.build(Sense.MINIMIZE)
+        val basis = structuralBasis(n, VarStatus.FIXED)
+        var pollsLeft = Int.MAX_VALUE
+        val meter = ReconstructionMeter(cancellation = ExecutionControl { --pollsLeft <= 0 })
+        val authority = ReconstructionAuthority(model, meter)
+        val layout = LogicalBasisLayout.prepare(n, n, basis.basicVars, { authority.matrix[it] },
+            { work, _ -> meter.step(work) }, { error(it.name) })
+        pollsLeft = 6
+
+        val stopped = assertFailsWith<ReconstructionStop> {
+            reconstructBasisDual(authority, basis, layout, List(n) { BigFraction.ZERO }, meter)
+        }
+
+        assertEquals(ReconstructionDecline.CANCELLED, stopped.reason)
+        val repair = assertNotNull(meter.basisRepair)
+        assertTrue(repair.factorWork > 0L)
+        assertEquals("CANCELLED", repair.decline)
+    }
+
+    @Test
+    fun `dual reconstruction should honor the caller basis envelope`() {
+        val zero = ExactLpNumber.of(0L)
+        val source = assertNotNull(LpExactState(exactModel(
+            List(3) { exactColumn() } + List(3) { exactColumn(0L) },
+            matrix = List(3) { cyclicColumn(it, 3) },
+            rhs = LongArray(3),
+            objective = ExactLpObjective(List(3) { ExactLpNumber.of(-1L) } + List(3) { zero }),
+        )).toWorkingModel())
+        val basis = structuralBasis(3)
+        val cases = listOf(
+            ReconstructionLimits(maxBasisDimension = 2) to false,
+            ReconstructionLimits(maxBasisDimension = 3, maxBasisFill = 0) to false,
+            ReconstructionLimits(maxBasisDimension = 3, maxBasisFill = 9) to true,
+        )
+        for ((limits, funded) in cases) {
+            val result = certifyLpBoundOnly(source, DoubleArray(3), limits, basis = basis)
+
+            if (funded) assertEquals(BigFraction.ZERO, assertNotNull(result.bound).value)
+            else assertNull(result.bound)
+        }
+    }
+
+    @Test
+    fun `partial basis repair should restore a newly violated one sided direction`() {
+        val size = 129
+        val zero = ExactLpNumber.of(0L)
+        for (upper in listOf(false, true)) {
+            val sign = if (upper) 1L else -1L
+            val bounds = if (upper) ExactLpBounds(upper = ExactLpSide(zero)) else
+                ExactLpBounds(ExactLpSide(zero))
+            val source = assertNotNull(LpExactState(ExactLpModel(
+                List(size) { cyclicColumn(it, size, next = if (it == size - 1) -1L else 1L) },
+                List(size) { zero },
+                List(size * 2) { ExactLpColumn(bounds) },
+                List(size) { ExactLpRow() },
+                ExactLpObjective(List(size) { column ->
+                    when (column) {
+                        0 -> ExactLpNumber.of(sign * 3L)
+                        size - 1 -> ExactLpNumber.of(BigFraction.ofLong(sign * 49L) *
+                            BigFraction.ofLong(50L).reciprocal())
+                        else -> zero
+                    }
+                } + List(size) { zero }),
+            )).toWorkingModel())
+            val basis = structuralBasis(size, if (upper) VarStatus.AT_UPPER else VarStatus.AT_LOWER)
+
+            val result = certifyInBasis(source, DoubleArray(size) { sign * 0.99 }, basis)
+
+            assertEquals(BigFraction.ZERO, assertNotNull(result.bound).value)
+        }
+    }
+
+    @Test
+    fun `large basis repair should retain admissible one sided residuals`() {
+        val size = 129
+        val zero = ExactLpNumber.of(0L)
+        for ((upper, openColumns) in listOf(false to 98, false to size, true to 98, true to size)) {
+            val sign = if (upper) 1L else -1L
+            val bounds = if (upper) ExactLpBounds(upper = ExactLpSide(zero)) else
+                ExactLpBounds(ExactLpSide(zero))
+            val boxed = ExactLpBounds(ExactLpSide(ExactLpNumber.of(if (upper) -1L else 0L)),
+                ExactLpSide(ExactLpNumber.of(if (upper) 0L else 1L)))
+            val source = assertNotNull(LpExactState(exactModel(
+                List(size) { ExactLpColumn(if (it < openColumns) bounds else boxed) } +
+                    List(size) { ExactLpColumn(bounds) },
+                matrix = List(size) { cyclicColumn(it, size) },
+                rhs = LongArray(size),
+                objective = ExactLpObjective(
+                    List(size) { ExactLpNumber.of(sign * if (it == 0) 3L else 2L) } + List(size) { zero },
+                ),
+            )).toWorkingModel())
+            val basis = structuralBasis(size, if (upper) VarStatus.AT_UPPER else VarStatus.AT_LOWER)
+
+            val result = certifyInBasis(source, DoubleArray(size) { sign * 0.99 }, basis)
+
+            assertEquals(BigFraction.ZERO, assertNotNull(result.bound).value)
+        }
+    }
+
+    @Test
+    fun `partial basis repair should still check untouched open directions`() {
+        val size = 9
+        val limits = ReconstructionLimits(maxAttempts = 1, maxBasisDimension = size - 1)
+        val zero = ExactLpNumber.of(0L)
+        val eighth = BigFraction.ofLong(8L).reciprocal()
+        val source = assertNotNull(LpExactState(ExactLpModel(
+            List(size) { cyclicColumn(it, size, if (it == 0) 2L else -2L, if (it == size - 1) -1L else 1L) },
+            List(size) { zero },
+            List(size * 2) { exactColumn(0L) },
+            List(size) { ExactLpRow() },
+            ExactLpObjective(List(size) { column ->
+                when (column) {
+                    0 -> ExactLpNumber.of(-1L)
+                    size - 1 -> ExactLpNumber.of(eighth)
+                    else -> zero
+                }
+            } + List(size) { zero }),
+        )).toWorkingModel())
+        val basis = structuralBasis(size)
+
+        val result = certifyLpBoundOnly(source, DoubleArray(size) { if (it == 0) -0.125 else 0.0 }, limits,
+            basis = basis)
+
+        assertNull(result.bound)
+    }
+
+    @Test
+    fun `large basis repair should certify only admitted open directions`() {
+        val size = 129
+        val zero = ExactLpNumber.of(0L)
+        val basis = structuralBasis(size)
+        for (boxed in listOf(true, false)) {
+            val source = assertNotNull(LpExactState(exactModel(
+                List(size) { column -> exactColumn(0L, 1L.takeIf { boxed && column > 0 }) } +
+                    List(size) { exactColumn(0L) },
+                matrix = List(size) { cyclicColumn(it, size) },
+                rhs = LongArray(size),
+                objective = ExactLpObjective(List(size) { ExactLpNumber.of(-3L) } + List(size) { zero }),
+            )).toWorkingModel())
+
+            val result = certifyInBasis(source, DoubleArray(size) { -0.99 }, basis)
+
+            assertEquals(0, result.metrics.pointChecks)
+            if (boxed) {
+                assertTrue(assertNotNull(result.bound).value < BigFraction.ZERO)
+            } else {
+                assertNull(result.bound)
+                assertEquals("DIMENSION", assertNotNull(result.metrics.basisRepair).decline)
+            }
+        }
+    }
+
+    @Test
+    fun `open direction repair should avoid a structurally matched singular subsystem`() {
+        val size = 129
+        val zero = ExactLpNumber.of(0L)
+        val source = assertNotNull(LpExactState(ExactLpModel(
+            List(size) { column ->
+                val entries = when (column) {
+                    0 -> listOf(0 to 1L, 1 to 1L, 2 to 1L)
+                    1 -> listOf(0 to 1L, 1 to 1L, 2 to 2L)
+                    2 -> listOf(0 to 1L, 1 to 2L, 2 to 4L, 3 to 1L)
+                    else -> listOf(column to 2L, (column + 1) % size to 1L)
+                }
+                entries.sortedBy { it.first }.map { (row, coefficient) ->
+                    ExactLpEntry(row, ExactLpNumber.of(coefficient))
+                }
+            },
+            List(size) { zero },
+            List(size) { column ->
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero),
+                    ExactLpSide(ExactLpNumber.of(1L)).takeIf { column >= 2 }))
+            } +
+                List(size) { exactColumn(0L) },
+            List(size) { ExactLpRow() },
+            ExactLpObjective(List(size) { ExactLpNumber.of(if (it == 1) -4L else -3L) } +
+                List(size) { zero }),
+        )).toWorkingModel())
+        val basis = structuralBasis(size)
+
+        val result = certifyInBasis(source, DoubleArray(size) { -0.99 }, basis)
+
+        assertTrue(assertNotNull(result.bound).value < BigFraction.ZERO)
+        assertEquals(0, result.metrics.pointChecks)
+    }
+
+    @Test
+    fun `retained basis should recover coupled dual equations without a primal`() {
+        val source = assertNotNull(LpExactState(exactModel(
+            List(2) { exactColumn() } + List(2) { exactColumn(0L) },
+            matrix = listOf(exactEntries(3L, 1L), exactEntries(2L, 4L)),
+            rhs = longArrayOf(5L, 5L),
+            costs = longArrayOf(-1L, -1L, 0L, 0L),
+        )).toWorkingModel())
+        val basis = structuralBasis(2)
+
+        val result = certifyInBasis(source, doubleArrayOf(-0.3 + 1e-10, -0.1 - 1e-10), basis)
+
+        assertEquals(BigFraction.ofLong(-2L), assertNotNull(result.bound).value)
+        val repair = assertNotNull(result.metrics.basisRepair)
+        assertEquals(2, repair.largestComponent)
+        assertEquals(1, repair.solvedComponents)
+        assertEquals(0, result.metrics.pointChecks)
+        assertEquals(2, result.metrics.dualChecks)
+        assertTrue(repair.factorWork > 0L)
+    }
+
+    @Test
+    fun `singleton basis equations should recover fractional multipliers`() {
+        val basis = structuralBasis(1)
+
+        val result = certifyInBasis(model(upper = null, coefficient = 3L, rhs = 1L), doubleArrayOf(-1.0 / 3.0), basis)
+
+        assertEquals(BigFraction.ofLong(-3L).reciprocal(), assertNotNull(result.bound).value)
+        assertEquals(1, assertNotNull(result.metrics.basisRepair).peeledRows)
+        assertEquals(0, result.metrics.pointChecks)
+    }
+
+    @Test
+    fun `basis bounds should remain available when unrepaired residuals exceed the scalar limit`() {
+        val source = assertNotNull(LpExactState(exactModel(
+            listOf(exactColumn()) + List(2) { exactColumn(0L) },
+            matrix = listOf(exactEntries(3L), listOf(ExactLpEntry(0, ExactLpNumber.of((1L shl 60) + 1L)))),
+            rhs = longArrayOf(1L),
+            costs = longArrayOf(-1L, 0L, 0L),
+        )).toWorkingModel())
+        val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.AT_LOWER, VarStatus.AT_LOWER))
+
+        val result = certifyLpBoundOnly(source, doubleArrayOf(-1.0 / 3.0),
+            ReconstructionLimits(maxBits = 64, maxAttempts = 1), basis = basis)
+
+        assertEquals(BigFraction.ofLong(-3L).reciprocal(), assertNotNull(result.bound).value)
+        assertTrue(result.metrics.maxBits <= 64)
+    }
+
+    @Test
+    fun `deferred singleton columns should recover after the coupled dual core`() {
+        val zero = ExactLpNumber.of(0L)
+        val source = assertNotNull(LpExactState(exactModel(
+            List(3) { exactColumn() } + List(3) { exactColumn(0L) },
+            matrix = listOf(
+                exactEntries(3L, 1L),
+                listOf(ExactLpEntry(1, ExactLpNumber.of(2L)), ExactLpEntry(2, ExactLpNumber.of(1L))),
+                listOf(ExactLpEntry(1, ExactLpNumber.of(1L)), ExactLpEntry(2, ExactLpNumber.of(3L))),
+            ),
+            rhs = longArrayOf(3L, 4L, 4L),
+            objective = ExactLpObjective(List(3) { ExactLpNumber.of(-1L) } + List(3) { zero }),
+        )).toWorkingModel())
+        val basis = structuralBasis(3)
+
+        val result = certifyInBasis(source, doubleArrayOf(-0.2 + 1e-10, -0.4 - 1e-10, -0.2 + 1e-10), basis)
+
+        assertEquals(BigFraction.ofLong(-3L), assertNotNull(result.bound).value)
+        val repair = assertNotNull(result.metrics.basisRepair)
+        assertEquals(1, repair.peeledColumns)
+        assertEquals(1, repair.solvedComponents)
+        assertEquals(2, result.metrics.dualChecks)
+    }
+
+    @Test
+    fun `eliminated logical basics should contribute their costs to dual repair`() {
+        val source = assertNotNull(LpExactState(exactModel(
+            listOf(exactColumn()) + List(2) { exactColumn(0L) },
+            matrix = listOf(exactEntries(1L, 3L)),
+            rhs = longArrayOf(5L, 3L),
+            costs = longArrayOf(-1L, 2L, 0L),
+        )).toWorkingModel())
+        val basis = Basis(intArrayOf(1, 0), arrayOf(VarStatus.BASIC, VarStatus.BASIC, VarStatus.AT_LOWER))
+
+        val result = certifyInBasis(source, doubleArrayOf(2.0, -1.0 + 1e-10), basis)
+
+        val bound = assertNotNull(result.bound)
+        assertEquals(BigFraction.ofLong(7L), bound.value)
+        assertEquals(listOf(BigFraction.ofLong(2L), BigFraction.MINUS_ONE), bound.dualMultipliers)
+        assertEquals(2, result.metrics.dualChecks)
+    }
+
+    @Test
+    fun `singular retained basis should supply no bound on an open objective`() {
+        val basis = structuralBasis(1)
+
+        val result = certifyInBasis(model(upper = null, coefficient = 0L), doubleArrayOf(-1.0), basis)
+
+        assertNull(result.bound)
+        assertEquals("SINGULAR", assertNotNull(result.metrics.basisRepair).decline)
+    }
+
+    @Test
+    fun `basis derived bounds should require both acceptance gates`() {
+        val basis = structuralBasis(1)
+        for (denied in listOf(null, LpCertifier.RATIONAL, LpCertifier.EXACT_BASIS)) {
+            val result = certifyLpBoundOnly(model(upper = null, coefficient = 3L, rhs = 1L),
+                doubleArrayOf(-1.0 / 3.0), ReconstructionLimits(maxAttempts = 1),
+                policy = LpCertificationPolicy { certifier, successful -> successful && certifier != denied },
+                basis = basis)
+
+            assertEquals(denied == null, result.bound != null)
+        }
+    }
+
+    @Test
+    fun `independent dual denominators should certify a bound on free columns`() {
+        val coefficients = listOf(101L, 103L, 107L, 109L, 1L)
+        val zero = ExactLpNumber.of(0L)
+        val source = assertNotNull(LpExactState(ExactLpModel(
+            coefficients.mapIndexed { row, value -> listOf(ExactLpEntry(row, ExactLpNumber.of(value))) },
+            coefficients.map { ExactLpNumber.of(1L) },
+            coefficients.map { exactColumn() } + coefficients.map { exactColumn(0L) },
+            coefficients.map { ExactLpRow() },
+            ExactLpObjective(
+                coefficients.indices.map { ExactLpNumber.of(if (it < 4) -1L else 0L) } + coefficients.map { zero },
+            ),
+        )).toWorkingModel())
+
+        for (noise in listOf(0.0, -1e-8)) {
+            val duals = coefficients.take(4).map { -1.0 / it } + noise
+            val result = certifyLpBoundOnly(source, duals.toDoubleArray(), ReconstructionLimits(maxAttempts = 1))
+
+            val multipliers = coefficients.take(4).map { BigFraction.ofLong(-it).reciprocal() } + BigFraction.ZERO
+            val bound = assertNotNull(result.bound)
+            assertEquals(multipliers, bound.dualMultipliers)
+            assertEquals(multipliers.reduce(BigFraction::plus), bound.value)
+            assertEquals(0, result.metrics.pointChecks)
+            assertNotNull(bound.support)
+        }
+    }
+
+    @Test
+    fun `dual reconstruction should share the direct candidate work and allocation allowances`() {
+        val source = model(upper = null, coefficient = 3L, rhs = 1L)
+        val duals = doubleArrayOf(-1.0 / 3.0)
+        val direct = certifyLpBoundOnly(source, duals, ReconstructionLimits(maxAttempts = 0))
+        val allowances = listOf(
+            ReconstructionLimits(maxAttempts = 1, maxWork = direct.metrics.work) to ReconstructionDecline.WORK,
+            ReconstructionLimits(maxAttempts = 1, maxAllocation = direct.metrics.allocation) to
+                ReconstructionDecline.ALLOCATION,
+        )
+        for ((limits, reason) in allowances) {
+            val result = certifyLpBoundOnly(source, duals, limits)
+
+            assertNull(result.bound)
+            assertEquals(reason, result.metrics.decline)
+            assertTrue(result.metrics.work <= limits.maxWork)
+            assertTrue(result.metrics.allocation <= limits.maxAllocation)
+            assertEquals(0, result.metrics.pointChecks)
+        }
+    }
+
+    @Test
+    fun `unsupported slack multiplier should weaken the bound instead of supplying authority`() {
+        val result = certifyLpBoundOnly(model(), doubleArrayOf(1.0), ReconstructionLimits())
+        val bound = assertNotNull(result.bound)
+
+        assertEquals(BigFraction.ofLong(-10L), bound.value)
+        assertEquals(listOf(BigFraction.ZERO), bound.dualMultipliers)
+    }
+
+    @Test
+    fun `integer bound checking should certify current authority without a primal`() {
+        val source = model()
+
+        val result = certifyLpIntegerBoundOnly(source, doubleArrayOf(-1.0), ReconstructionLimits())
+
+        val bound = assertNotNull(result.bound)
+        assertEquals(BigFraction.ofLong(-5L), bound.value)
+        assertTrue(assertNotNull(bound.certificate).belongsTo(source))
+        assertNull(result.witness)
+        assertEquals(0, result.metrics.pointChecks)
+    }
+
+    @Test
+    fun `integer bound checking should stop at the caller resource limit`() {
+        val cases = listOf(
+            ReconstructionLimits(maxCoordinates = 1) to ReconstructionDecline.DIMENSION,
+            ReconstructionLimits(maxEntries = 1) to ReconstructionDecline.DIMENSION,
+            ReconstructionLimits(maxBits = 64) to ReconstructionDecline.BITS,
+            ReconstructionLimits(maxWork = 0L) to ReconstructionDecline.WORK,
+            ReconstructionLimits(maxWork = 1L) to ReconstructionDecline.WORK,
+            ReconstructionLimits(maxAllocation = 0L) to ReconstructionDecline.ALLOCATION,
+        )
+        for ((limits, reason) in cases) {
+            val result = certifyLpIntegerBoundOnly(model(), doubleArrayOf(-1.0), limits)
+
+            assertNull(result.bound)
+            assertEquals(reason, result.metrics.decline)
+            assertTrue(result.metrics.work <= limits.maxWork)
+            assertTrue(result.metrics.allocation <= limits.maxAllocation)
+        }
+    }
+
+    @Test
+    fun `integer bound checking should withhold a proof after cancellation during policy review`() {
+        var cancelled = false
+        val token = ExecutionControl { cancelled }
+        val policy = LpCertificationPolicy { _, success ->
+            assertTrue(success)
+            cancelled = true
+            success
+        }
+
+        val result = certifyLpIntegerBoundOnly(model(), doubleArrayOf(-1.0), ReconstructionLimits(), token,
+            policy = policy)
+
+        assertNull(result.bound)
+        assertEquals(ReconstructionDecline.CANCELLED, result.metrics.decline)
+        assertTrue(result.metrics.work > 0L)
+    }
+
+    private fun cyclicColumn(column: Int, size: Int, own: Long = 2L, next: Long = 1L): List<ExactLpEntry> =
+        listOf(column to own, (column + 1) % size to next).sortedBy { it.first }
+            .map { (row, coefficient) -> ExactLpEntry(row, ExactLpNumber.of(coefficient)) }
+
+    private fun structuralBasis(size: Int, logicals: VarStatus = VarStatus.AT_LOWER): Basis =
+        Basis(IntArray(size) { it }, Array(size * 2) { if (it < size) VarStatus.BASIC else logicals })
+
+    private fun certifyInBasis(source: LpModel, duals: DoubleArray, basis: Basis): ReconstructedCertificate =
+        certifyLpBoundOnly(source, duals, ReconstructionLimits(maxAttempts = 1), basis = basis)
+
+    private fun model(upper: Long? = 10L, coefficient: Long = 1L, rhs: Long = 5L): LpModel {
+        val zero = ExactLpNumber.of(0L)
+        return assertNotNull(LpExactState(ExactLpModel(
+            listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(coefficient)))),
+            listOf(ExactLpNumber.of(rhs)),
+            listOf(
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), upper?.let { ExactLpSide(ExactLpNumber.of(it)) })),
+                exactColumn(0L),
+            ),
+            listOf(ExactLpRow()),
+            ExactLpObjective(listOf(ExactLpNumber.of(-1L), zero)),
+        )).toWorkingModel())
+    }
+}
