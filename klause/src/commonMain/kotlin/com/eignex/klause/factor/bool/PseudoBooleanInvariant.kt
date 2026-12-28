@@ -14,6 +14,7 @@ import com.eignex.klause.solution.Move.BoolFlip
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableLongObjectMap
+import kotlin.math.abs
 
 internal class PseudoBooleanInvariant(
     private val source: PseudoBoolean,
@@ -23,6 +24,24 @@ internal class PseudoBooleanInvariant(
     private val literals get() = source.literals
     private val op get() = source.op
     private val bound get() = words.bound
+    private val maxFlip = largestFlip()
+
+    private fun largestFlip(): Long {
+        if (op == PbOp.EQ) return 0L
+        val weights = words.coefficients
+        var largest = 0L
+        var term = 0
+        while (term < literals.size) {
+            val variable = Lit.variable(literals[term])
+            var change = 0L
+            do {
+                change += signed(literals[term], weights.at(term))
+                term++
+            } while (term < literals.size && Lit.variable(literals[term]) == variable)
+            largest = maxOf(largest, abs(change))
+        }
+        return largest
+    }
 
     private fun signedForVar(variable: Int, weights: LongConstList = words.coefficients): Long {
         val first = literals.binarySearchInt(Lit.make(variable, positive = true))
@@ -161,6 +180,11 @@ internal class PseudoBooleanInvariant(
         val changeV = if (flippedPost) signedFlipped else -signedFlipped
         val oldSum = newSum - changeV
         val op = op
+
+        // If both assignments can absorb every single flip, every break and make contribution stays zero.
+        if (op == PbOp.LE && words.bound - maxOf(oldSum, newSum) >= maxFlip) return
+        if (op == PbOp.GE && minOf(oldSum, newSum) - words.bound >= maxFlip) return
+
         // The variables and canonical literals follow the same variable order.
         var term = 0
         nonReifiedBoolUpdateBreakMakeLoop(state, flippedVar, { variable ->
