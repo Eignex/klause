@@ -3,6 +3,7 @@ package com.eignex.klause.bnb
 import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PROPAGATION_WORK_PER_NODE
+import com.eignex.klause.backtrack.stopReason
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.engine.ReseedGuard
@@ -586,7 +587,7 @@ internal class NumericalSpatialLocalSearch(
     }
 
     private fun endReason(stop: ExecutionControl): TerminationReason? =
-        if (stop()) stopReason(stop) else if (budgetExhausted()) TerminationReason.BudgetExhausted else null
+        if (stop()) nodeBudget.stopReason(stop) else if (budgetExhausted()) TerminationReason.BudgetExhausted else null
 
     private fun executeSolveSlice(
         global: ExecutionControl,
@@ -2032,13 +2033,6 @@ internal class NumericalSpatialLocalSearch(
             val allowedWork = minOf(da, nb.decisionsLeft())
             if (allowedWork > 0L) nb.allowance.spendWork(allowedWork)
         }
-    }
-
-    private fun stopReason(stop: ExecutionControl): TerminationReason = when {
-        stop.deadline()?.hasPassedNow() == true -> TerminationReason.Timeout
-        nodeBudget?.exhausted() == true -> TerminationReason.BudgetExhausted
-        stop() -> TerminationReason.Cancelled
-        else -> TerminationReason.BudgetExhausted
     }
 
     private fun settleStats() {

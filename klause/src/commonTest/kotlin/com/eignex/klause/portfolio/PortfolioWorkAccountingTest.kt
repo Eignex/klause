@@ -2,7 +2,6 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.backtrack.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.boolProblem
 import com.eignex.klause.engine.PortfolioEvent
@@ -19,6 +18,7 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
+import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals

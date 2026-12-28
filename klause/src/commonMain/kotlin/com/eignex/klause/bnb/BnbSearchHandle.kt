@@ -239,13 +239,6 @@ internal abstract class BnbSearchHandle<A>(
     protected fun stopped(reason: TerminationReason) =
         BnbTerminal.Stopped(reason, null, null, null, Double.NEGATIVE_INFINITY, null)
 
-    protected fun stopReason(stop: ExecutionControl): TerminationReason = when {
-        stop.deadline()?.hasPassedNow() == true -> TerminationReason.Timeout
-        nodeBudget?.exhausted() == true -> TerminationReason.BudgetExhausted
-        stop() -> TerminationReason.Cancelled
-        else -> TerminationReason.BudgetExhausted
-    }
-
     override fun close() {
         if (closed) return
         closed = true

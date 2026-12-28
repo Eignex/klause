@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.finite
 
+import com.eignex.klause.backtrack.stopReason
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -430,9 +431,5 @@ private fun FiniteSolveOutcome.Completed.liftedDirection(
     return List(from.size) { to[it] - from[it] }
 }
 
-private fun FiniteSolveRequest.interruptedReason(): TerminationReason = when {
-    deadlineExceeded() || cancellation.deadline()?.hasPassedNow() == true -> TerminationReason.Timeout
-    nodeBudget?.exhausted() == true -> TerminationReason.BudgetExhausted
-    cancellation() -> TerminationReason.Cancelled
-    else -> TerminationReason.BudgetExhausted
-}
+private fun FiniteSolveRequest.interruptedReason(): TerminationReason =
+    if (deadlineExceeded()) TerminationReason.Timeout else nodeBudget.stopReason(cancellation)

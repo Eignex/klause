@@ -1,6 +1,7 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.stopReason
 import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.simplexToleranceFor
@@ -69,7 +70,7 @@ internal class NumericalSpatialBnbSearch(
 
     override fun openTree(stop: ExecutionControl): BnbTerminal? = when {
         nodeBudget?.exhausted() == true -> stopped(TerminationReason.BudgetExhausted)
-        stop() -> stopped(stopReason(stop))
+        stop() -> stopped(nodeBudget.stopReason(stop))
         else -> buildTree(stop)
     }
 
