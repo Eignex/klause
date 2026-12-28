@@ -243,10 +243,7 @@ internal class LinearAuthority(
                 !source.containsCoordinate(SourceCoordinate(SourceCoordinate.Kind.Boolean, it))
             }
         ) return null
-        if (source.scope.objective == null || source.coordinates.any {
-                it.kind == SourceCoordinate.Kind.Boolean && it.id !in source.scope.condition.bools
-            }
-        ) return null
+        if (source.scope.objective == null || source.hasOpenBoolean()) return null
         if (budget.funding != null) {
             val condition = source.scope.condition
             val remaining = budget.funding.remainingWork

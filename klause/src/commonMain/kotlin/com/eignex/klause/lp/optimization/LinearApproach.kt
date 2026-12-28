@@ -67,23 +67,18 @@ class LinearAuthoritySemantics(private val source: SourceProofContext) : SourceS
         if (claim != SourceClaim.Refutation && !source.affineObjectiveAvailable) {
             return SourceEvidenceCheck.Unavailable("exact affine objective unavailable")
         }
-        if ((claim == SourceClaim.Refutation || claim is SourceClaim.Bound) &&
-            derivation is LinearPinnedRefutation
-        ) {
-            if (!compatible(scope) || source.coordinates.any {
-                    it.kind == SourceCoordinate.Kind.Boolean && it.id !in scope.condition.bools
-                }
-            ) return SourceEvidenceCheck.Rejected("linear refutation requires complete Boolean scope")
-            return SourceEvidenceVerifier(source.atScope(scope).numericContext()).verify(
-                SourceEvidence(scope, claim, derivation.conflict), cancellation)
+        val pinned = when {
+            derivation is LinearPinnedRefutation && (claim == SourceClaim.Refutation || claim is SourceClaim.Bound) ->
+                derivation.conflict
+            derivation is LinearPinnedObjective && claim is SourceClaim.Bound -> derivation.bound
+            else -> null
         }
-        if (claim is SourceClaim.Bound && derivation is LinearPinnedObjective) {
-            if (!compatible(scope) || source.coordinates.any {
-                    it.kind == SourceCoordinate.Kind.Boolean && it.id !in scope.condition.bools
-                }
-            ) return SourceEvidenceCheck.Rejected("linear bound requires complete Boolean scope")
+        if (pinned != null) {
+            if (!compatible(scope) || source.hasOpenBoolean(scope)) {
+                return SourceEvidenceCheck.Rejected("pinned linear evidence requires complete Boolean scope")
+            }
             return SourceEvidenceVerifier(source.atScope(scope).numericContext()).verify(
-                SourceEvidence(scope, claim, derivation.bound), cancellation)
+                SourceEvidence(scope, claim, pinned), cancellation)
         }
         if (claim !is SourceClaim.Limit || derivation !is LinearApproach) {
             return SourceEvidenceCheck.Unavailable("unsupported linear authority derivation")
@@ -136,6 +131,10 @@ internal fun SourceProofContext.checkWitness(sample: Sample, stop: ExecutionCont
         SourceEvidence(scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness), stop)
 
 internal fun SourceProofContext.atScope(scope: SourceScope): SourceProofContext = view(scope)
+
+internal fun SourceProofContext.hasOpenBoolean(scope: SourceScope = this.scope): Boolean = coordinates.any {
+    it.kind == SourceCoordinate.Kind.Boolean && it.id !in scope.condition.bools
+}
 
 internal fun SourceProofContext.linearCoordinatesSupported(): Boolean = coordinates.groupBy { it.kind }.values.all {
     it.map { coordinate -> coordinate.id }.sorted() == it.indices.toList()
