@@ -1,5 +1,6 @@
 package com.eignex.klause.bnb
 
+import com.eignex.klause.result.TerminationReason
 import com.eignex.util.numbers.BigFraction
 
 // A worker can keep one preferred child for a warm plunge. Its active bound and unstarted
@@ -8,14 +9,21 @@ internal class BestBoundFrontier(
     private val shared: BnbSharedTree,
     private val config: BnbConfig,
     private val stats: BnbStats,
+    private val retainPausedNode: Boolean = false,
 ) : AutoCloseable {
     private val slot = shared.registerWorker()
     private var plungeDepth = 0
     private var closed = false
+    private var paused: BnbNode? = null
+    val hasPausedNode: Boolean get() = paused != null
 
     val workerId: Int get() = slot.id
 
     fun claim(): BnbClaimResult {
+        paused?.let {
+            paused = null
+            return BnbClaimResult.Node(it, stolen = false)
+        }
         val claim = shared.claimNext(slot)
         if (claim is BnbClaimResult.Node) {
             if (!claim.fromPlunge) plungeDepth = 0
@@ -62,7 +70,11 @@ internal class BestBoundFrontier(
 
     fun raiseBounds(bound: Double, exact: BigFraction?): Boolean = shared.raiseOpenDualBounds(bound, exact, slot)
 
-    fun release(requeue: BnbNode? = null) = shared.releaseActive(slot, requeue)
+    fun release(requeue: BnbNode? = null) {
+        // A live theory query captures its owner's arithmetic and caches. Keep both its
+        // active bound and its claim until that worker resumes the query.
+        if (retainPausedNode && requeue != null) paused = requeue else shared.releaseActive(slot, requeue)
+    }
 
     fun pause() {
         if (shared.concurrent) shared.releasePlunge(slot)
@@ -76,6 +88,8 @@ internal class BestBoundFrontier(
     override fun close() {
         if (closed) return
         closed = true
+        if (paused != null) shared.finishStopped(TerminationReason.Cancelled)
+        paused = null
         shared.unregisterWorker(slot)
     }
 }

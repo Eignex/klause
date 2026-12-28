@@ -47,6 +47,7 @@ import com.eignex.klause.util.suppressSafely
 import com.eignex.klause.util.withStopFlag
 import com.eignex.klause.util.workScheduled
 import com.eignex.kumulant.bandit.UnivariateBandit
+import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.concurrent.Mutex
 import com.eignex.util.concurrent.parallelRun
 import com.eignex.util.numbers.saturatedAdd
@@ -154,6 +155,7 @@ class Portfolio(
     internal var workerExitReporting: Boolean = onProgress != null
     internal var invocationStarted: TimeMark? = null
     internal var nodeBudget: NodeBudget? = null
+    internal var executionScope: ExecutionScope? = null
     internal var reserveBeforeIncumbentOnly: Boolean = false
     internal var disjointBooleanProof: Boolean = false
     internal var disjointBooleanProbe: Boolean = false
@@ -1258,7 +1260,9 @@ class Portfolio(
                 begin()
                 sliceGlobal = global
                 activeTurn = turn
-                parallelRun(List(lanes) { index -> { lane(index, segment) } })
+                val scope = executionScope
+                if (scope == null) parallelRun(List(lanes) { index -> { lane(index, segment) } })
+                else scope.forkJoin(lanes) { lane(it, segment) }
             } catch (caught: Throwable) {
                 failure = caught
             } finally {

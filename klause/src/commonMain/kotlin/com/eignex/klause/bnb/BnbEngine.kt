@@ -6,12 +6,9 @@ import com.eignex.klause.solver.search.SearchEngine
 import com.eignex.klause.solver.search.SearchStep
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
-import com.eignex.klause.util.withStopFlag
 import com.eignex.klause.util.yieldWorker
-import com.eignex.util.concurrent.parallelRun
+import com.eignex.util.concurrent.executionScope
 import com.eignex.util.numbers.BigFraction
-import kotlin.concurrent.atomics.AtomicBoolean
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
@@ -42,11 +39,13 @@ internal class BnbEngine(
         concurrent = false,
         pseudocosts = pseudocosts,
     ),
+    retainPausedNode: Boolean = false,
 ) : AutoCloseable {
     val tree: BnbTree get() = shared.tree
     val stats = BnbStats()
     private val brancher = ReliabilityBrancher(pseudocosts, config)
-    private val frontier = BestBoundFrontier(shared, config, stats)
+    private val frontier = BestBoundFrontier(shared, config, stats, retainPausedNode)
+    val hasPausedNode: Boolean get() = frontier.hasPausedNode
 
     init {
         adapter.attachPseudocosts(pseudocosts)
@@ -884,7 +883,6 @@ internal class BnbEngine(
     companion object {
         // Run work-stealing parallel branch-and-bound over one shared open-node tree, pseudocost store,
         // global dual bound, incumbent, and global root bounds/cuts across `workers` threads.
-        @OptIn(ExperimentalAtomicApi::class)
         fun runParallel(
             workers: Int,
             config: BnbConfig = BnbConfig(),
@@ -911,43 +909,20 @@ internal class BnbEngine(
                     (adapter as? AutoCloseable)?.close()
                 }
             }
-            val finished = AtomicBoolean(false)
-            val shared = BnbSharedTree(
-                dfsTieBreak = config.dfsTieBreak,
-                reliabilityThreshold = config.reliabilityThreshold,
-                integralityTolerance = config.integralityTolerance,
-                boundPruningTolerance = config.boundPruningTolerance,
-                concurrent = true,
-                onTerminal = { finished.store(true) },
-            )
-            val sharedStop = stop.withStopFlag(finished)
-            val workerStats = parallelRun(List(workers) { idx ->
-                {
-                    val adapter = createAdapter(idx)
-                    try {
-                        BnbEngine(adapter, config, shared.pseudocosts, clock, shared).use { engine ->
-                            try {
-                                engine.run(sharedStop)
-                            } finally {
-                                if (shared.terminal != null) finished.store(true)
-                            }
-                            engine.stats
-                        }
-                    } finally {
-                        (adapter as? AutoCloseable)?.close()
-                    }
+            return executionScope(workers) { scope ->
+                BnbWorkers<BnbNodeAdapter>(config, scope, clock) { index, _ -> createAdapter(index) }.use { frontier ->
+                    repeat(workers) { frontier.openLane() }
+                    val token = stop or ExecutionControl { frontier.stopped }
+                    val terminal = checkNotNull(frontier.advance(token))
+                    val workerStats = frontier.lanes.map { it.engine.stats }
+                    val combined = BnbStats()
+                    for (stats in workerStats) combined.addFrom(stats)
+                    ParallelBnbResult(
+                        terminal, combined, workerStats,
+                        frontier.shared.globalDualBound, frontier.shared.globalExactDualBound,
+                    )
                 }
-            })
-            val combined = BnbStats()
-            for (ws in workerStats) combined.addFrom(ws)
-            val terminal = shared.terminal ?: shared.finishStopped(TerminationReason.Cancelled)
-            return ParallelBnbResult(
-                terminal = terminal,
-                stats = combined,
-                workerStats = workerStats,
-                globalDualBound = shared.globalDualBound,
-                globalExactDualBound = shared.globalExactDualBound,
-            )
+            }
         }
     }
 }

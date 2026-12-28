@@ -15,15 +15,16 @@ import com.eignex.klause.bnb.BnbBranchColumns
 import com.eignex.klause.bnb.BnbBranchSource
 import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbConfig
-import com.eignex.klause.bnb.BnbEngine
 import com.eignex.klause.bnb.BnbIncumbentCheck
 import com.eignex.klause.bnb.BnbNode
 import com.eignex.klause.bnb.BnbNodeEvaluation
 import com.eignex.klause.bnb.BnbNodePoint
 import com.eignex.klause.bnb.BnbPropagationOutcome
+import com.eignex.klause.bnb.BnbStats
 import com.eignex.klause.bnb.BnbTerminal
 import com.eignex.klause.bnb.BnbTheoryAdapter
 import com.eignex.klause.bnb.BnbTuning
+import com.eignex.klause.bnb.BnbWorkers
 import com.eignex.klause.bnb.BranchSelection
 import com.eignex.klause.bnb.integerBranchChildren
 import com.eignex.klause.engine.ResumableSolve
@@ -35,6 +36,7 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.PolynomialTheoryResource
+import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
 import com.eignex.klause.solver.pipeline.polynomial.theoryResource
 import com.eignex.klause.solver.resources.NodeAllowance
 import com.eignex.klause.stats.SearchStats
@@ -73,6 +75,9 @@ import com.eignex.kumulant.stat.summary.SumResult
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableLongObjectMap
+import com.eignex.util.concurrent.ExecutionScope
+import com.eignex.util.concurrent.Mutex
+import com.eignex.util.concurrent.guarded
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_TWO
 import com.eignex.util.numbers.BigFraction
@@ -82,6 +87,7 @@ import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedMul
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.toLongExact
@@ -104,17 +110,43 @@ internal class NonlinearIntegerBnbSearch(
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     private val initialCadWorkBudget: Long = NONLINEAR_NODE_CAD_INITIAL_WORK,
+    private val scope: ExecutionScope? = null,
 ) : ResumableSolve {
     private var activeGlobal: ExecutionControl = ExecutionControl.Never
+    private val funding = if (scope != null && polynomial.maximumWork != null) {
+        QuadraticNativeScope(polynomial).polynomial
+    } else external
     private val lifetime: ExecutionControl = object : ExecutionControl() {
-        override fun isCancelled(): Boolean = external() || activeGlobal()
+        override fun isCancelled(): Boolean = funding() || activeGlobal() || frontier.stopped
         override fun deadline() = external.deadline() ?: activeGlobal.deadline()
-        override val accounting get() = external.accounting
-        override val admission get() = admissionFrom(external)
+        override val accounting get() = funding.accounting
+        override val admission get() = admissionFrom(funding)
     }
 
-    private var adapter: NonlinearIntegerBnbAdapter? = null
-    private var engine: BnbEngine? = null
+    private val config = BnbConfig(
+        rootCutRounds = false,
+        boundPruningTolerance = 0.0,
+        preemptOnSliceDeadline = false,
+        tuning = bnbTuning,
+    )
+    private val admission = Mutex(scope != null)
+    private var startedNodes = 0L
+
+    private fun startNode(): Boolean = admission.guarded {
+        if (startedNodes >= maxNodes || nodeAllowance?.exhausted() == true) return false
+        startedNodes++
+        nodeAllowance?.spend()
+        true
+    }
+
+    private val frontier: BnbWorkers<NonlinearIntegerBnbAdapter> = BnbWorkers(config, scope) { _, root ->
+        NonlinearIntegerBnbAdapter(
+            source, pins, lifetime, if (scope == null) polynomial.maximumWork else null,
+            PolynomialLimits(polynomial.maximumDenseCoefficients, polynomial.maximumMatrixCells),
+            ::startNode, ::stopReason, bnbTuning, lpEngineTuning, initialCadWorkBudget, root?.rootForPeer(),
+        )
+    }
+    private val lanes get() = frontier.lanes
     private var retainedNodes = 0L
     private var retainedWork = 0L
     private var retainedNative = QfNraStats(0, 0, 0)
@@ -124,16 +156,19 @@ internal class NonlinearIntegerBnbSearch(
     private var searchStats: SolveStats = SolveStats.EMPTY
 
     private val slice = SliceBudget(
-        nodeCount = { adapter?.completedNodes ?: retainedNodes },
-        lpWork = { adapter?.workSpent ?: retainedWork },
+        nodeCount = { retainedNodes + lanes.sumOf { it.adapter.completedNodes } },
+        lpWork = { lanes.fold(retainedWork) { total, lane -> saturatedAdd(total, lane.adapter.workSpent) } },
         propagationWork = { 0L },
     )
 
     override val isDone: Boolean get() = result != null
     override val stats: SolveStats get() = searchStats
     override val work: Long get() = slice.spent()
-    val nativeStats: QfNraStats get() = adapter?.snapshotStats() ?: retainedNative
-    val declinedResource: PolynomialTheoryResource? get() = adapter?.resource ?: retainedResource
+    val nativeStats: QfNraStats get() = lanes.fold(retainedNative) { total, lane ->
+        total.followedBy(lane.adapter.snapshotStats())
+    }
+    val declinedResource: PolynomialTheoryResource? get() =
+        lanes.firstNotNullOfOrNull { it.adapter.resource } ?: retainedResource
 
     @Suppress("ReturnCount")
     override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
@@ -145,45 +180,26 @@ internal class NonlinearIntegerBnbSearch(
                 return finish(SolveResult.Unknown(stopReason(), buildStats()))
             }
             if (maxNodes == 0L || polynomial.maximumWork == 0L ||
-                (adapter == null && nodeAllowance?.exhausted() == true)
+                (lanes.isEmpty() && nodeAllowance?.exhausted() == true)
             ) {
                 return finish(SolveResult.Unknown(TerminationReason.BudgetExhausted, buildStats()))
             }
             if (!slice.begin(sliceMillis, sliceNodes)) return null
 
-            val bnbAdapter = adapter ?: NonlinearIntegerBnbAdapter(
-                source = source,
-                pins = pins,
-                lifetime = lifetime,
-                maximumWork = polynomial.maximumWork,
-                limits = PolynomialLimits(polynomial.maximumDenseCoefficients, polynomial.maximumMatrixCells),
-                maxNodes = maxNodes,
-                nodeAllowance = nodeAllowance,
-                stopReason = ::stopReason,
-                bnbTuning = bnbTuning,
-                lpEngineTuning = lpEngineTuning,
-                initialCadWorkBudget = initialCadWorkBudget,
-            ).also { adapter = it }
-            val bnbEngine = engine ?: BnbEngine(
-                adapter = bnbAdapter,
-                config = BnbConfig(
-                    rootCutRounds = false,
-                    boundPruningTolerance = 0.0,
-                    preemptOnSliceDeadline = false,
-                    plungeLimit = 16,
-                    dfsTieBreak = false,
-                    tuning = bnbTuning,
-                ),
-            ).also { engine = it }
-
-            bnbAdapter.sliceExpired = { slice.expired() }
-            val remainingSlice = slice.remainingNodes()
-            val terminal = bnbEngine.runSlice(
-                stop = lifetime,
-                sliceMillis = sliceMillis,
-                sliceNodes = remainingSlice,
-                workExpired = { slice.expired() },
-            )
+            val terminal = if (scope == null) {
+                val lane = lanes.singleOrNull() ?: frontier.openLane()
+                lane.adapter.sliceExpired = slice::expired
+                lane.engine.runSlice(lifetime, sliceMillis, slice.remainingNodes(), workExpired = slice::expired)
+            } else {
+                frontier.advance(lifetime, slice::expired) { adapter, index, width ->
+                    val start = adapter.workSpent
+                    val allowance = slice.remainingLpWork()?.let { it / width + if (index < it % width) 1 else 0 }
+                    adapter.sliceExpired = {
+                        slice.deadline?.hasPassedNow() == true ||
+                            (allowance != null && adapter.workSpent - start >= allowance)
+                    }
+                }
+            }
             slice.noteOverspend()
             publishProgress()
 
@@ -194,7 +210,7 @@ internal class NonlinearIntegerBnbSearch(
 
             return finish(convertTerminal(terminal))
         } finally {
-            adapter?.sliceExpired = { false }
+            for (lane in lanes) lane.adapter.sliceExpired = { false }
             activeGlobal = ExecutionControl.Never
         }
     }
@@ -232,8 +248,9 @@ internal class NonlinearIntegerBnbSearch(
     }
 
     private fun buildStats(): SolveStats {
-        val eng = engine ?: return SolveStats.EMPTY
-        val s = eng.stats
+        if (lanes.isEmpty()) return searchStats
+        val s = BnbStats()
+        for (lane in lanes) s.addFrom(lane.engine.stats)
         val bnbTelemetry = linkedMapOf(
             "bnbNodes" to s.nodesProcessed,
             "bnbNodeLpSolves" to s.nodeLpSolves,
@@ -257,19 +274,17 @@ internal class NonlinearIntegerBnbSearch(
     private fun stopReason(): TerminationReason = when {
         polynomial.timeout() -> TerminationReason.Timeout
         polynomial.cancellation() || activeGlobal() -> TerminationReason.Cancelled
-        declinedResource != null -> TerminationReason.RepresentationDeclined
+        scope == null && declinedResource != null -> TerminationReason.RepresentationDeclined
         else -> TerminationReason.BudgetExhausted
     }
 
     private fun closeResources() {
-        retainedNodes = adapter?.completedNodes ?: engine?.stats?.nodesProcessed ?: retainedNodes
-        adapter?.let {
-            retainedWork = it.workSpent
-            retainedNative = it.snapshotStats()
-            retainedResource = it.resource
-            it.close()
-        }
-        adapter = null
+        if (lanes.isEmpty()) return
+        retainedNodes = lanes.sumOf { it.adapter.completedNodes }
+        retainedNative = nativeStats
+        retainedWork = retainedNative.workSpent
+        retainedResource = declinedResource
+        frontier.close()
     }
 
     override fun close() {
@@ -320,12 +335,12 @@ private class NonlinearIntegerBnbAdapter(
     private val lifetime: ExecutionControl,
     private val maximumWork: Long?,
     private val limits: PolynomialLimits,
-    private val maxNodes: Long,
-    private val nodeAllowance: NodeAllowance?,
+    private val startNode: () -> Boolean,
     private val stopReason: () -> TerminationReason,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     private val initialCadWorkBudget: Long = NONLINEAR_NODE_CAD_INITIAL_WORK,
+    root: PreparedPolynomialRoot? = null,
 ) : BnbTheoryAdapter, BnbBranchColumns, AutoCloseable {
     private val work = ArithmeticBudget(lifetime, maximumWork)
     private val arithmetic = PolynomialArithmetic(work, limits).also { work.execution = it.execution }
@@ -335,11 +350,16 @@ private class NonlinearIntegerBnbAdapter(
 
     private var rootState: NonlinearBnbNode? = null
     private var rootSimplifying: Iterator<PolynomialFormula?>? = null
-    private var rootNormalized: PolynomialFormula? = null
-    private var rootCondition: PolynomialCondition = pins
-    private var preparedRoot: PreparedPolynomialRoot? = null
+    private var rootNormalized: PolynomialFormula? = root?.normalized
+    private var rootCondition: PolynomialCondition = root?.rootCondition ?: pins
+    private var preparedRoot: PreparedPolynomialRoot? = root
+
+    // A worker records new reductions privately. Only copy the root between joined batches.
+    fun rootForPeer(): PreparedPolynomialRoot = checkNotNull(preparedRoot).let {
+        PreparedPolynomialRoot(it.normalized, it.reduction, it.rootCondition)
+    }
+
     private var activeCondition: PolynomialCondition = pins
-    private var nodesStarted = 0L
     private var completedStats = QfNraStats(0, 0, 0)
     private val activeQueries = MutableLongObjectMap<QfNraQuery>()
     private val activeEnvelopes = MutableLongObjectMap<ExactPolynomialTighteningCursor>()
@@ -389,12 +409,10 @@ private class NonlinearIntegerBnbAdapter(
         if (work()) return BnbPropagationOutcome.Indeterminate(workStopReason())
         val state = stateOf(node)
         if (!state.started) {
-            if (nodesStarted >= maxNodes || nodeAllowance?.exhausted() == true) {
+            if (!startNode()) {
                 return BnbPropagationOutcome.Indeterminate(TerminationReason.BudgetExhausted)
             }
             state.started = true
-            nodesStarted++
-            nodeAllowance?.spend()
         }
 
         val tightenOutcome = tightenNode(node, state)
