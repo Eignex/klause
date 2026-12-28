@@ -2,7 +2,7 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.identityHashCode
+import com.eignex.klause.util.IdentityKey
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
@@ -95,10 +95,6 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         var processed = false
     }
     private data class Frame(val expression: SExpr, val combine: Boolean)
-    private class IdentityKey(val value: SExpr.SList) {
-        override fun equals(other: Any?): Boolean = other is IdentityKey && value === other.value
-        override fun hashCode(): Int = identityHashCode(value)
-    }
 
     private val output = ArrayList<SExpr>()
     private val sortScope = SmtLibScope(cancellation)
