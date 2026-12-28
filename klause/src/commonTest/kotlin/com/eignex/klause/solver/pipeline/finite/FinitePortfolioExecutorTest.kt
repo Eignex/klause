@@ -4,6 +4,7 @@ import com.eignex.klause.engine.PortfolioEvent
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.portfolio.BacktrackCatalog
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.PortfolioInvocation
@@ -24,6 +25,31 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class FinitePortfolioExecutorTest {
+    @Test
+    fun `a continuous root needs just one owner for a repeated LP recipe`() {
+        continuousRoot("lp-default").use {
+            assertEquals(1, it.resources.slots.size)
+            assertIs<MinimizeResult.Optimal>(it.minimize(ExecutionControl.Never, null))
+        }
+    }
+
+    @Test
+    fun `explicitly different LP recipes keep their parallel workers on a continuous root`() {
+        continuousRoot("lp-default", "lp-aggressive").use {
+            assertEquals(4, it.resources.slots.size)
+        }
+    }
+
+    private fun continuousRoot(vararg labels: String): PortfolioInvocation {
+        val source = Problem(0, 0, emptyArray(), emptyArray(), numRealVars = 1,
+            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
+        val scenario = PortfolioScenario(cores = 4, arms = 4, kind = Kind.COP, engine = EngineMix.BACKTRACK,
+            btPool = labels.map { label -> { BacktrackCatalog.byLabel(label) } })
+        return FinitePipeline.portfolioExecutor(source.bake(), scenario, objective, null, null,
+            source.prepareExecutionPlan(objective, preferFinite = true), ExecutionControl.Never)
+    }
+
     @Test
     fun `diagnostic finite invocations should reproduce the source schedule and rewards`() {
         val traces = List(2) {
