@@ -589,11 +589,15 @@ object Mps {
         rowByName: NameTable<Row>,
         vector: VectorSelection,
         keepDecimals: Boolean,
-    ) {
+    ) = forEachRow(line, fields, rowByName, "RHS", vector) { row, valueField, admitted ->
+        val marker = row.type != RowType.OBJECTIVE
         if (!keepDecimals) {
-            forEachRowDouble(line, fields, rowByName, "RHS", vector) { row, value -> row.rhsDouble = value }
+            val start = fields.starts[valueField]
+            val value = parseDoubleNum(line, start, fields.ends[valueField], "RHS value", marker)
+            if (admitted) row.rhsDouble = value
         } else {
-            forEachRowExact(line, fields, rowByName, "RHS", vector) { row, value -> row.rhsExact = value }
+            val value = parseDecimal(fields.text(line, valueField), "RHS value", marker)
+            if (admitted) row.rhsExact = value
         }
     }
 
@@ -603,24 +607,29 @@ object Mps {
         rowByName: NameTable<Row>,
         vector: VectorSelection,
         keepDecimals: Boolean,
-    ) {
+    ) = forEachRow(line, fields, rowByName, "RANGES", vector) { row, valueField, admitted ->
+        val marker = row.type != RowType.OBJECTIVE
         if (!keepDecimals) {
-            forEachRowDouble(line, fields, rowByName, "RANGES", vector) { row, value ->
+            val start = fields.starts[valueField]
+            val value = parseDoubleNum(line, start, fields.ends[valueField], "RANGES value", marker)
+            if (admitted) {
                 row.hasRange = true
                 row.rangeDouble = value
             }
         } else {
-            forEachRowExact(line, fields, rowByName, "RANGES", vector) { row, value -> row.rangeExact = value }
+            val value = parseDecimal(fields.text(line, valueField), "RANGES value", marker)
+            if (admitted) row.rangeExact = value
         }
     }
 
-    private inline fun forEachRowDouble(
+    // Visits the row and the value field of each pair, and whether [vector] admits the line.
+    private inline fun forEachRow(
         line: String,
         fields: LineFields,
         rowByName: NameTable<Row>,
         section: String,
         vector: VectorSelection,
-        apply: (Row, Double) -> Unit,
+        visit: (row: Row, valueField: Int, admitted: Boolean) -> Unit,
     ) {
         if (fields.count < 2) {
             mpsError("$section line needs a row and a value: '${fields.toList(line).joinToString(" ")}'")
@@ -637,43 +646,7 @@ object Mps {
             }
             val row = rowByName.get(line, fields.starts[i], fields.ends[i])
                 ?: throw MpsFormatException("$section references unknown row '${fields.text(line, i)}'")
-            val number = parseDoubleNum(
-                line,
-                fields.starts[i + 1],
-                fields.ends[i + 1],
-                "$section value",
-                marker = row.type != RowType.OBJECTIVE,
-            )
-            if (admitted) apply(row, number)
-            i += 2
-        }
-    }
-
-    private inline fun forEachRowExact(
-        line: String,
-        fields: LineFields,
-        rowByName: NameTable<Row>,
-        section: String,
-        vector: VectorSelection,
-        apply: (Row, MpsSourceNumber) -> Unit,
-    ) {
-        if (fields.count < 2) {
-            mpsError("$section line needs a row and a value: '${fields.toList(line).joinToString(" ")}'")
-        }
-        val start = if (fields.count % 2 == 0) 0 else 1
-        val admitted = if (start == 1) vector.admits(line, fields.starts[0], fields.ends[0])
-        else vector.admits(line, -1, -1)
-        var i = start
-        while (i < fields.count) {
-            if (i + 1 >= fields.count) {
-                throw MpsFormatException("$section entry missing value for row '${fields.text(line, i)}'")
-            }
-            val row = rowByName.get(line, fields.starts[i], fields.ends[i])
-                ?: throw MpsFormatException("$section references unknown row '${fields.text(line, i)}'")
-            val number = parseDecimal(
-                fields.text(line, i + 1), "$section value", marker = row.type != RowType.OBJECTIVE,
-            )
-            if (admitted) apply(row, number)
+            visit(row, i + 1, admitted)
             i += 2
         }
     }
