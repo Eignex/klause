@@ -9,7 +9,7 @@ import com.eignex.util.collections.LongArrayList
 // 1 int change (the full prior int-var state), 2 interior carve (just the carved value). Atom slots have their own
 // trail in `AtomStore`.
 internal class UndoLog(pagedBool: Boolean = false) {
-    private val boolEntries = if (pagedBool) BooleanUndoEntries() else null
+    internal val boolEntries = if (pagedBool) BooleanUndoEntries() else null
     private val tags = if (pagedBool) null else IntArrayList()
     private val variableIds = if (pagedBool) null else IntArrayList()
     val level = IntArrayList() // int: prior intLevel
@@ -28,6 +28,11 @@ internal class UndoLog(pagedBool: Boolean = false) {
     val revTrail = ArrayList<Trailed>()
 
     val size: Int get() = boolEntries?.size ?: checkNotNull(tags).size
+    internal val isPureBool: Boolean get() = boolEntries != null
+
+    internal inline fun forEachBoolReversedFrom(undoSize: Int, action: (Int) -> Unit) {
+        checkNotNull(boolEntries).forEachReversedFrom(undoSize, action)
+    }
 
     fun add(tag: Int, variable: Int) {
         val entries = boolEntries
@@ -65,8 +70,8 @@ internal class UndoLog(pagedBool: Boolean = false) {
     }
 }
 
-private class BooleanUndoEntries {
-    private var pages = emptyArray<IntArray?>()
+internal class BooleanUndoEntries {
+    internal var pages = emptyArray<IntArray?>()
     var size = 0
         private set
 
@@ -102,7 +107,22 @@ private class BooleanUndoEntries {
         size = minOf(size, count)
     }
 
-    private companion object {
+    internal inline fun forEachReversedFrom(undoSize: Int, action: (Int) -> Unit) {
+        var i = size - 1
+        while (i >= undoSize) {
+            val pageIndex = i ushr PAGE_SHIFT
+            val page = checkNotNull(pages[pageIndex])
+            val start = maxOf(undoSize - (pageIndex shl PAGE_SHIFT), 0)
+            var offset = i and PAGE_MASK
+            while (offset >= start) {
+                action(page[offset])
+                offset--
+            }
+            i = (pageIndex shl PAGE_SHIFT) - 1
+        }
+    }
+
+    internal companion object {
         const val PAGE_SHIFT = 10
         const val PAGE_SIZE = 1 shl PAGE_SHIFT
         const val PAGE_MASK = PAGE_SIZE - 1

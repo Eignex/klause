@@ -200,7 +200,16 @@ class PropagationState private constructor(
 
     internal val booleanReasons = prepared?.booleanReasons ?: BooleanReasons.create(
         assignments, problem.numBoolVars, compactRootBools, assumptions, usesNativeSat, nativeVariablePromotion,
+        trackPositions = !usesNativeSat || pbLearning,
     )
+
+    internal fun enableBoolPositionTracking() {
+        if (booleanReasons.tracksPositions) return
+        booleanReasons.enablePositions()
+        for (i in 0 until undo.size) {
+            if (undo.tagAt(i) == 0) booleanReasons.recordPosition(undo.variableAt(i), i)
+        }
+    }
 
     /** Deepest decision level contributing to this int var's current domain (-1 = untouched). */
     val intLevel: IntArray = prepared?.intLevel ?: (IntArray(problem.numIntVars) { -1 })
@@ -725,6 +734,7 @@ class PropagationState private constructor(
         }
     internal var primitiveUnassignListener: VariableUndoListener? = null
     internal var retractingListener: VariableUndoListener? = null
+    internal var flatBoolPhaseSink: ByteArray? = null
 
     internal val undo: UndoLog = UndoLog(
         pagedBool = problem.numIntVars == 0 && problem.numRealVars == 0,

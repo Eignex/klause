@@ -233,10 +233,16 @@ class PropagationSession private constructor(
 
     // Decision pins only. Implied facts are read from `state`.
     // `trail` entries are `v` (bool) or `numBoolVars + v` (int).
+    private val denseNativeBoolPins =
+        if (preparedBuffers == null && state.nativeEngine != null && state.assignments.denseTruth != null) {
+            ByteArray(problem.numBoolVars)
+        } else null
     private val nativeBoolPins =
-        if (preparedBuffers == null && state.nativeEngine != null) PagedByteColumn(problem.numBoolVars) else null
+        if (preparedBuffers == null && state.nativeEngine != null && denseNativeBoolPins == null) {
+            PagedByteColumn(problem.numBoolVars)
+        } else null
     private val boolPinned = preparedBuffers?.boolPinned
-        ?: if (nativeBoolPins == null) IntArray(problem.numBoolVars) { -1 } else null
+        ?: if (denseNativeBoolPins == null && nativeBoolPins == null) IntArray(problem.numBoolVars) { -1 } else null
 
     private val intPinnedSet: BooleanArray = preparedBuffers?.intPinnedSet ?: (BooleanArray(problem.numIntVars))
     private val intPinnedVal: LongArray = preparedBuffers?.intPinnedVal ?: (LongArray(problem.numIntVars))
@@ -246,11 +252,18 @@ class PropagationSession private constructor(
     private var scopedLearnedAssertion = false
 
     private fun decisionBoolPin(variable: Int): Int {
+        val dense = denseNativeBoolPins
+        if (dense != null) return dense[variable].toInt() - 1
         val native = nativeBoolPins
         return if (native != null) native[variable].toInt() - 1 else checkNotNull(boolPinned)[variable]
     }
 
     private fun setDecisionBoolPin(variable: Int, value: Int) {
+        val dense = denseNativeBoolPins
+        if (dense != null) {
+            dense[variable] = (value + 1).toByte()
+            return
+        }
         val native = nativeBoolPins
         if (native != null) native[variable] = (value + 1).toByte()
         else checkNotNull(boolPinned)[variable] = value
@@ -1281,6 +1294,7 @@ class PropagationSession private constructor(
             "an objective cutoff row must cover every objective term"
         }
         if (native != null) {
+            state.enableBoolPositionTracking()
             val terms = CutoffBoolTerms(bools.toIntArray(), LongArray(bools.size) { boolWeights[bools[it]] })
             native.objectiveCutoff = NativeObjectiveCutoff(state, terms, boolWeights)
             return

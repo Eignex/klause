@@ -1,11 +1,21 @@
 package com.eignex.klause.util
 
 // An untouched page reads as zero. The final page covers only the declared range.
-internal class PagedByteColumn(private val size: Int, promotion: ContiguousColumnPromotion? = null) {
-    private val promotion = promotion?.takeIf { it.supports(size, Byte.SIZE_BYTES) }
-    private var pages = arrayOfNulls<ByteArray>(((size.toLong() + PAGE_MASK) ushr PAGE_SHIFT).toInt())
-    private var dense: ByteArray? = null
-    private var allocatedValues = 0L
+internal class PagedByteColumn private constructor(
+    private val size: Int,
+    private val promotion: ContiguousColumnPromotion?,
+    initialDense: ByteArray?,
+) {
+    constructor(size: Int, promotion: ContiguousColumnPromotion? = null) : this(
+        size,
+        promotion?.takeIf { it.supports(size, Byte.SIZE_BYTES) },
+        initialDense = null,
+    )
+
+    private var pages = if (initialDense != null) emptyArray()
+    else arrayOfNulls<ByteArray>(((size.toLong() + PAGE_MASK) ushr PAGE_SHIFT).toInt())
+    private var dense: ByteArray? = initialDense
+    private var allocatedValues = if (initialDense != null) size.toLong() else 0L
 
     // A borrowed backing keeps its identity while propagation updates its entries.
     fun borrowContiguous(): ByteArray? = dense ?: if (pages.size == 1) pages[0] else null
@@ -56,9 +66,11 @@ internal class PagedByteColumn(private val size: Int, promotion: ContiguousColum
         if (index >= size) throw IndexOutOfBoundsException("Index $index out of bounds for length $size")
     }
 
-    private companion object {
+    internal companion object {
         const val PAGE_SHIFT = 8
         const val PAGE_SIZE = 1 shl PAGE_SHIFT
         const val PAGE_MASK = PAGE_SIZE - 1
+
+        fun dense(backing: ByteArray): PagedByteColumn = PagedByteColumn(backing.size, null, backing)
     }
 }

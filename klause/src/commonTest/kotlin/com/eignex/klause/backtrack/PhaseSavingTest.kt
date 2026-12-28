@@ -166,4 +166,39 @@ class PhaseSavingTest {
         assertEquals(listOf(false, false, false), samples[0].bools.toList())
         assertEquals(listOf(false, false, true), samples[1].bools.toList())
     }
+
+    @Test
+    fun `native pure boolean backtrack should save phases and keep assigned count exact`() {
+        val problem = boolProblem(
+            4,
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true))),
+        )
+        val native = PropagationSession(problem, nativeSat = true)
+        val cp = CpSearchComponent(native, branching = CpBranching.None)
+        val session = SearchSession(listOf(cp), atoms = SearchAtomRegistry(4))
+        val selector = object : VariableSelector by InputOrder {
+            override fun fresh(): VariableSelector = this
+            override fun pick(session: PropagationSession, rng: Random): VarRef = VarRef.Bool(2)
+        }
+        val brancher = BacktrackBrancher(
+            native,
+            BacktrackParams(
+                randomSeed = 0L,
+                variableSelector = selector,
+                valueSelector = IndomainMin,
+                phaseSaving = true,
+            ),
+            null,
+        )
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertEquals(0, native.explanationState.assignments.assignedCount)
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+        assertEquals(3, native.explanationState.assignments.assignedCount)
+
+        session.popTo(0)
+
+        assertEquals(0, native.explanationState.assignments.assignedCount)
+        assertEquals(SearchDecision.Bool(Lit.make(2, true)), brancher.nextBranch(session)?.first())
+    }
 }

@@ -5,33 +5,61 @@ import com.eignex.klause.util.ContiguousColumnPromotion
 
 internal class BooleanReasons private constructor(
     private val assignments: BooleanAssignments,
+    private val size: Int,
     private val levels: IntArray? = null,
     private val factors: IntArray? = null,
     private val premises: Array<IntArray?>? = null,
-    private val positions: IntArray? = null,
+    private var positions: IntArray? = null,
     private val nativeLevels: PagedPropagationInts? = null,
     private val nativeFactors: PagedPropagationInts? = null,
     private val nativePremises: NativeBoolAntecedents? = null,
-    private val nativePositions: PagedPropagationInts? = null,
+    private var nativePositions: PagedPropagationInts? = null,
     private val rootFactors: RootBoolReasons? = null,
+    private val positionPromotion: ContiguousColumnPromotion? = null,
 ) {
+    internal val denseLevels: IntArray? get() = levels
+    internal val denseFactors: IntArray? get() = factors
+    internal var tracksPositions: Boolean = positions != null || nativePositions != null
+        private set
+    internal var hasPremises: Boolean = false
+        private set
+
     val storesAntecedents: Boolean get() = nativePremises != null || premises != null
 
-    fun materializeFactors(): IntArray = nativeFactors?.materialize() ?: checkNotNull(factors)
+    fun enablePositions() {
+        if (tracksPositions) return
+        if (factors != null || positionPromotion?.supports(size, Int.SIZE_BYTES) == true) {
+            positions = IntArray(size)
+        } else {
+            nativePositions = PagedPropagationInts(size, promotion = positionPromotion)
+        }
+        tracksPositions = true
+    }
+
+    fun materializeFactors(): IntArray = factors ?: checkNotNull(nativeFactors).materialize()
 
     fun levelAt(variable: Int): Int =
-        nativeLevels?.get(variable) ?: levels?.get(variable) ?: if (assignments.assignedAt(variable)) 0 else -1
+        levels?.get(variable) ?: nativeLevels?.get(variable) ?: if (assignments.assignedAt(variable)) 0 else -1
 
     // A lazy reason may cite only pins logged before its deduction.
     fun positionAt(variable: Int): Int =
-        nativePositions?.get(variable) ?: positions?.get(variable) ?: 0
+        positions?.get(variable) ?: nativePositions?.get(variable) ?: 0
 
     fun recordPosition(variable: Int, position: Int) {
-        nativePositions?.set(variable, position) ?: checkNotNull(positions).set(variable, position)
+        if (!tracksPositions) return
+        positions?.set(variable, position) ?: nativePositions?.set(variable, position)
+    }
+
+    fun clearPositionAt(variable: Int) {
+        positions?.set(variable, 0) ?: nativePositions?.set(variable, 0)
+    }
+
+    fun clearPremiseAt(variable: Int) {
+        premises?.set(variable, null) ?: nativePremises?.set(variable, null)
     }
 
     fun factorAt(variable: Int): Int =
-        nativeFactors?.get(variable) ?: factors?.get(variable) ?: rootFactors?.get(variable) ?: -1
+        factors?.get(variable) ?: nativeFactors?.get(variable) ?: rootFactors?.get(variable) ?: -1
 
     val scanWork: Long
         get() = nativeFactors?.scanWork ?: checkNotNull(factors).size.toLong()
@@ -41,6 +69,18 @@ internal class BooleanReasons private constructor(
     }
 
     inline fun remapNativeFactors(remap: IntArray, baseFactorCount: Int, crossinline visit: () -> Unit) {
+        val dense = denseFactors
+        if (dense != null) {
+            for (i in dense.indices) {
+                visit()
+                val factor = dense[i]
+                if (factor >= baseFactorCount) {
+                    val index = remap.getOrElse(factor - baseFactorCount) { -1 }
+                    dense[i] = if (index >= 0) baseFactorCount + index else -1
+                }
+            }
+            return
+        }
         val reasons = checkNotNull(nativeFactors)
         reasons.forEachStoredPage({ visit() }) { start, page ->
             for (offset in page.indices) {
@@ -55,6 +95,18 @@ internal class BooleanReasons private constructor(
     }
 
     inline fun remapNativePbFactors(remap: IntArray, crossinline visit: () -> Unit) {
+        val dense = denseFactors
+        if (dense != null) {
+            for (i in dense.indices) {
+                visit()
+                val factor = dense[i]
+                if (NativePbRows.isNativePbFactor(factor)) {
+                    val nextId = remap.getOrElse(NativePbRows.rowIdOfFactor(factor)) { -1 }
+                    dense[i] = if (nextId >= 0) NativePbRows.NATIVE_PB_FACTOR_BASE - nextId else -1
+                }
+            }
+            return
+        }
         val reasons = nativeFactors ?: return
         reasons.forEachStoredPage({ visit() }) { start, page ->
             for (offset in page.indices) {
@@ -70,22 +122,33 @@ internal class BooleanReasons private constructor(
 
     // Eager antecedent literals or a lazy-reason marker. Null denotes a decision, an assumption or a deduction with no
     // recorded reason, a leaf in conflict analysis.
-    fun antecedentsAt(variable: Int): IntArray? =
-        nativePremises?.get(variable) ?: premises?.get(variable)
+    fun antecedentsAt(variable: Int): IntArray? {
+        if (!hasPremises) return null
+        return premises?.get(variable) ?: nativePremises?.get(variable)
+    }
 
     fun record(variable: Int, level: Int, factor: Int, antecedents: IntArray?) {
-        nativeLevels?.set(variable, level) ?: levels?.set(variable, level)
-        nativeFactors?.set(variable, factor) ?: factors?.set(variable, factor)
+        levels?.set(variable, level) ?: nativeLevels?.set(variable, level)
+        factors?.set(variable, factor) ?: nativeFactors?.set(variable, factor)
         rootFactors?.set(variable, factor)
-        nativePremises?.set(variable, antecedents) ?: premises?.set(variable, antecedents)
+        if (antecedents != null) {
+            hasPremises = true
+            premises?.set(variable, antecedents) ?: nativePremises?.set(variable, antecedents)
+        } else if (hasPremises) {
+            premises?.set(variable, null) ?: nativePremises?.set(variable, null)
+        }
     }
 
     fun clear(variable: Int) {
-        nativeLevels?.set(variable, -1) ?: checkNotNull(levels).set(variable, -1)
-        nativeFactors?.set(variable, -1) ?: checkNotNull(factors).set(variable, -1)
+        levels?.set(variable, -1) ?: nativeLevels?.set(variable, -1)
+        factors?.set(variable, -1) ?: nativeFactors?.set(variable, -1)
         // Dense positions are read only for live pins. Reset paged entries to release empty pages.
-        nativePositions?.set(variable, 0)
-        nativePremises?.set(variable, null) ?: checkNotNull(premises).set(variable, null)
+        if (tracksPositions) {
+            positions?.set(variable, 0) ?: nativePositions?.set(variable, 0)
+        }
+        if (hasPremises) {
+            premises?.set(variable, null) ?: nativePremises?.set(variable, null)
+        }
     }
 
     companion object {
@@ -96,23 +159,42 @@ internal class BooleanReasons private constructor(
             assumptions: Assumptions,
             native: Boolean,
             promotion: ContiguousColumnPromotion?,
+            trackPositions: Boolean = true,
         ): BooleanReasons {
             val keepLevels = !compactRoot || !assumptions.isEmpty || !assumptions.deductions.isEmpty
-            val levels = if (keepLevels && !native) IntArray(size) { -1 } else null
-            val nativeLevels = if (keepLevels && native) PagedPropagationInts(size, -1, promotion) else null
+            val denseNative = native && !compactRoot && promotion != null && promotion.supports(size, Int.SIZE_BYTES)
+            val levels = if (keepLevels && (!native || denseNative)) IntArray(size) { -1 } else null
+            val nativeLevels = if (keepLevels && native && !denseNative) {
+                PagedPropagationInts(size, -1, promotion)
+            } else null
             return when {
                 compactRoot -> BooleanReasons(
-                    assignments, levels = levels, nativeLevels = nativeLevels, rootFactors = RootBoolReasons(size),
+                    assignments,
+                    size,
+                    levels = levels,
+                    nativeLevels = nativeLevels,
+                    rootFactors = RootBoolReasons(size),
+                )
+                denseNative -> BooleanReasons(
+                    assignments,
+                    size,
+                    levels = levels,
+                    factors = IntArray(size) { -1 },
+                    positions = if (trackPositions) IntArray(size) else null,
+                    nativePremises = NativeBoolAntecedents(size, promotion),
+                    positionPromotion = promotion,
                 )
                 native -> BooleanReasons(
                     assignments,
+                    size,
                     nativeLevels = nativeLevels,
                     nativeFactors = PagedPropagationInts(size, -1, promotion),
                     nativePremises = NativeBoolAntecedents(size, promotion),
-                    nativePositions = PagedPropagationInts(size, promotion = promotion),
+                    nativePositions = if (trackPositions) PagedPropagationInts(size, promotion = promotion) else null,
+                    positionPromotion = promotion,
                 )
                 else -> BooleanReasons(
-                    assignments, levels, IntArray(size) { -1 }, arrayOfNulls(size), IntArray(size),
+                    assignments, size, levels, IntArray(size) { -1 }, arrayOfNulls(size), IntArray(size),
                 )
             }
         }
@@ -123,7 +205,7 @@ internal class BooleanReasons private constructor(
             val premises = arrayOfNulls<IntArray>(size)
             yield(null)
             val positions = IntArray(size)
-            yield(BooleanReasons(assignments, levels, factors, premises, positions))
+            yield(BooleanReasons(assignments, size, levels, factors, premises, positions))
         }
     }
 }

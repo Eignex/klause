@@ -155,6 +155,27 @@ internal class NativeSatState(
         return true
     }
 
+    internal fun fillAntecedentSlice(h: Int, out: ReasonSlice): Boolean {
+        if (h < baseCount) {
+            val lits = (baseFactors[h] as Clause).literals
+            if (lits.size <= 1) return false
+            out.data = lits
+            out.start = 0
+            out.end = lits.size
+            return true
+        }
+        val index = h - baseCount
+        val page = learnedPayloads.pageOrNull(index) ?: return false
+        val slot = index and NativeLearnedPayloads.PAGE_MASK
+        val len = if (slot < page.lengths.size) page.lengths[slot] else 0
+        if (len <= 1) return false
+        val start = page.offsets[slot]
+        out.data = page.slab
+        out.start = start
+        out.end = start + len
+        return true
+    }
+
     internal fun antecedentsForVar(h: Int, variable: Int): IntArray? {
         if (h < baseCount) {
             val lits = (baseFactors[h] as Clause).literals
@@ -518,6 +539,7 @@ internal class NativeSatState(
     }
 
     private fun ensurePbRows(): NativePbRows = pbRows ?: NativePbRows(state).also {
+        state.enableBoolPositionTracking()
         if (bindingFloor >= 0) it.beginBindingScope()
         pbRows = it
     }
