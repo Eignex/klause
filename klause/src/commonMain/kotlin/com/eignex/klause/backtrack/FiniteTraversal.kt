@@ -39,6 +39,7 @@ internal class FiniteTraversal(
     // before any assumption was bound above the root, so it stands in every binding.
     var rootOutcome: SearchOutcome? = null
     var baseRootOutcome: SearchOutcome? = null
+    val binder = RepairAssumptionBinder(this)
 
     // Counts into [sink] from here on. Only the first query a session serves reports the propagation of its root.
     fun reportTo(sink: SolveStatsSink?, firstQuery: Boolean) {

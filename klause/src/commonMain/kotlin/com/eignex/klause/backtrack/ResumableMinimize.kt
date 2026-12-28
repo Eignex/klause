@@ -341,7 +341,6 @@ internal class ResumableMinimize(
     private lateinit var brancher: BacktrackBrancher
     private lateinit var run: SearchRun
     private var currentAssumptions = params.assumptions
-    private val assumptionBinder = RepairAssumptionBinder()
     private var rootStage = RootStage.Unopened
 
     // Whether a later slice resumes root work this run has begun.
@@ -370,13 +369,7 @@ internal class ResumableMinimize(
 
     override val work: Long get() = saturatedAdd(slice.spent(), repairBindingSteps)
 
-    private class RepairBinding(
-        val assumptions: Assumptions,
-        val decisions: List<SearchDecision>,
-        var nextIndex: Int,
-    )
-
-    private var repairBinding: RepairBinding? = null
+    private var repairBinding: AssumptionBinding? = null
     private var repairBindingSteps = 0L
 
     override var initialWork: Long = 0L
@@ -701,13 +694,9 @@ internal class ResumableMinimize(
         globalToken = baseCancellation.lifetimeCancellation()
         startRebind(assumptions)
         if (finite.rootOutcome == null) {
-            val desired = assumptionsToDecisions(assumptions)
-            val start = assumptionBinder.prepare(cp, searchSession, desired, lpEngine, withholdsExports = cutoffRow)
+            val binding = finite.binder.prepare(assumptions, lpEngine, withholdsExports = cutoffRow)
             var status: ComponentResult = ComponentResult.Consistent
-            for (index in start until desired.size) {
-                status = assumptionBinder.pushOne(searchSession, desired[index])
-                if (status !is ComponentResult.Consistent) break
-            }
+            while (status is ComponentResult.Consistent && binding.pending) status = finite.binder.pushNext(binding)
             if (status is ComponentResult.Consistent) status = searchSession.propagate()
             finite.settleRoot(status)
         }
@@ -727,37 +716,23 @@ internal class ResumableMinimize(
                 finishRebind(decisionBudget)
                 return true
             }
-            val decisions = assumptionsToDecisions(assumptions)
-            val start = assumptionBinder.prepare(cp, searchSession, decisions, lpEngine, withholdsExports = cutoffRow)
-            RepairBinding(assumptions, decisions, start).also { repairBinding = it }
+            finite.binder.prepare(assumptions, lpEngine, withholdsExports = cutoffRow).also { repairBinding = it }
         }
         fun spent() = allowance >= 0L && work - before >= allowance
-        while (binding.nextIndex < binding.decisions.size) {
-            if (live() || spent()) return false
+        while (true) {
             // A logical grant stops at pin boundaries; one pin's propagation finishes under the live stop policy.
-            val result = assumptionBinder.pushOne(searchSession, binding.decisions[binding.nextIndex])
+            if (live() || (binding.decisions.isNotEmpty() && spent())) return false
+            val last = !binding.pending
+            val result = if (last) searchSession.propagate() else finite.binder.pushNext(binding)
             repairBindingSteps++
-            if (result is ComponentResult.Indeterminate && (live() || session.fixpointCancelled)) {
-                return false
-            }
-            if (result !is ComponentResult.Consistent) {
+            if (result is ComponentResult.Indeterminate && (live() || session.fixpointCancelled)) return false
+            if (last || result !is ComponentResult.Consistent) {
                 finite.settleRoot(result)
                 repairBinding = null
                 finishRebind(decisionBudget)
                 return true
             }
-            binding.nextIndex++
         }
-        if (live() || (binding.decisions.isNotEmpty() && spent())) return false
-        val finalResult = searchSession.propagate()
-        repairBindingSteps++
-        if (finalResult is ComponentResult.Indeterminate && (live() || session.fixpointCancelled)) {
-            return false
-        }
-        finite.settleRoot(finalResult)
-        repairBinding = null
-        finishRebind(decisionBudget)
-        return true
     }
 
     private fun startRebind(assumptions: Assumptions) {
@@ -782,7 +757,7 @@ internal class ResumableMinimize(
     private fun finishRebind(decisionBudget: Long) {
         decisionLimit = decisionBudget
         run.resetAtCurrentLevel()
-        if (finite.rootOutcome == null) assumptionBinder.conditionLearning(cp, searchSession)
+        if (finite.rootOutcome == null) finite.binder.conditionLearning()
         traversal.resetMaintenance(sink.search)
         rootStage = RootStage.Unopened
         rootBoundHandoffBaseline = null
