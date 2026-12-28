@@ -6,11 +6,8 @@ import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.div
-import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.rem
 import com.eignex.util.numbers.shl
@@ -706,15 +703,12 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
         if (digits.isEmpty() || digits.any { it !in '0'..'9' }) smtUnsupported("invalid bitvector numeral")
         val width = index(expression.items[2])
         checkWidth(width.toLong())
-        var value = parseBigInt(digits)
-        if (value.magnitudeBitLength() > width) smtUnsupported("bitvector numeral exceeds its declared width")
-        val two = bigIntOf(2)
-        val bits = ArrayList<SExpr>()
-        repeat(width) {
+        val words = smtBitVectorMagnitudeWords(digits, width) { cancellation.polynomialSourceCheckpoint(1) }
+            ?: smtUnsupported("bitvector numeral exceeds its declared width")
+        val bits = ArrayList<SExpr>(width)
+        for (bit in 0 until width) {
             cancellation.polynomialSourceCheckpoint(1)
-            val bit = if (value % two == BIG_ZERO) zero else one
-            value /= two
-            bits.add(bit)
+            bits.add(if (smtBitVectorWordBit(words, bit)) one else zero)
         }
         return Value.Bits(bits)
     }
