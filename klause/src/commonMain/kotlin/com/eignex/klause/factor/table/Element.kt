@@ -143,10 +143,18 @@ class Element private constructor(
     /** Number of ordered entries. */
     val size: Int get() = entries.size
 
-    internal fun position(index: Long): Int? {
+    internal fun position(index: Long): Int? = positionOrNone(index).takeIf { it >= 0 }
+
+    // The position `index` selects, or -1 outside the array.
+    internal fun positionOrNone(index: Long): Int {
         val first = indexOffset.toLong()
-        if (index < first || index > first + size - 1) return null
-        return (index - first).toInt()
+        return if (index < first || index > first + size - 1) -1 else (index - first).toInt()
+    }
+
+    // The integer at `position`, read through `intOf` when the entries are variables.
+    internal inline fun entry(position: Int, intOf: (Int) -> Long): Long {
+        val entry = arr[position]
+        return if (arrIsVars) intOf(entry.toInt()) else entry
     }
 
     override fun remap(mapping: VarRemap): Factor = when (entries) {

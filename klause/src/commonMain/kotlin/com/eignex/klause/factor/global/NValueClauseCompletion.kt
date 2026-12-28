@@ -161,15 +161,14 @@ internal class NValueClauseCompletion(
     }
 
     private fun elementRepairs(element: Element): List<Move> {
-        val position = assignment.intValue(element.idx) - element.indexOffset
-        if (position < 0 || position >= element.arr.size) return emptyList()
-        val entry = element.arr[position.toInt()]
-        val value = if (element.arrIsVars) assignment.intValue(entry.toInt()) else entry
+        val position = element.positionOrNone(assignment.intValue(element.idx))
+        if (position < 0) return emptyList()
+        val value = element.entry(position) { assignment.intValue(it) }
         val result = assignment.intValue(element.result)
         if (value == result) return emptyList()
         val repairs = ArrayList<Move>()
         if (element.arrIsVars) {
-            val cell = entry.toInt()
+            val cell = element.arr[position].toInt()
             if (cell !in pinnedInts && sink.allowsInt(cell) && result in state.rootDomains[cell]) {
                 repairs += Move.IntSet(cell, result)
             }
@@ -211,10 +210,9 @@ internal class NValueClauseCompletion(
     }
 
     private fun admitsIndex(element: Element, index: Long): Boolean {
-        val position = index - element.indexOffset
-        if (position < 0 || position >= element.arr.size) return false
-        val entry = element.arr[position.toInt()]
-        val value = if (element.arrIsVars) assignment.intValue(entry.toInt()) else entry
+        val position = element.positionOrNone(index)
+        if (position < 0) return false
+        val value = element.entry(position) { assignment.intValue(it) }
         if (value !in state.rootDomains[element.result]) return false
         val maintained = network.elementResultDefinition(element.result)?.factor === element &&
             state.moveSink.allowsDefinedInt(element.result) && sink.allowsDefinedInt(element.result)

@@ -182,11 +182,8 @@ internal class LocalSearchResidualRecorder {
     private fun elementCoordinates(state: LocalSearchState, factor: Element): List<Int> {
         val coordinates = arrayListOf(factor.idx, factor.result)
         if (factor.arrIsVars) {
-            val index = state.assignment.intValue(factor.idx)
-            val offset = factor.indexOffset.toLong()
-            if (index >= offset && index < offset + factor.arr.size) {
-                coordinates.add(factor.arr[(index - offset).toInt()].toInt())
-            }
+            val position = factor.positionOrNone(state.assignment.intValue(factor.idx))
+            if (position >= 0) coordinates.add(factor.arr[position].toInt())
         }
         coordinates.addAll(factor.intVars.toList())
         return coordinates.distinct()
