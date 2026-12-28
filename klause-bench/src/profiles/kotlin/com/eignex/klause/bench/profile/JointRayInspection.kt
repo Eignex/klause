@@ -155,17 +155,21 @@ internal object JointRayInspection {
         Class.forName(ENGINE + name).declaredConstructors.single { it.parameterCount == args.size }
             .apply { isAccessible = true }.newInstance(*args)
 
+    internal fun createWithDefaults(type: String, vararg supplied: Any?): Any =
+        createWithDefaultsAt(type, supplied.indices.associateWith { supplied[it] })
+
     @Suppress("SpreadOperator")
-    internal fun createWithDefaults(type: String, vararg supplied: Any?): Any {
+    internal fun createWithDefaultsAt(type: String, supplied: Map<Int, Any?>): Any {
         val constructor = Class.forName(type).declaredConstructors.single {
             it.parameterTypes.lastOrNull()?.simpleName == "DefaultConstructorMarker"
         }.apply { isAccessible = true }
         val count = constructor.parameterCount - 2
-        require(supplied.size in 1..count && count <= 31)
+        require(supplied.isNotEmpty() && supplied.keys.all { it in 0 until count } && count <= 31)
         val values = arrayOfNulls<Any>(constructor.parameterCount)
-        for (index in supplied.indices) values[index] = supplied[index]
+        for ((index, value) in supplied) values[index] = value
         var mask = 0
-        for (index in supplied.size until count) {
+        for (index in 0 until count) {
+            if (index in supplied) continue
             mask = mask or (1 shl index)
             values[index] = when (constructor.parameterTypes[index]) {
                 Boolean::class.javaPrimitiveType -> false

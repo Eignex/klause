@@ -138,25 +138,12 @@ internal object NumericalResidualProfile {
     }
 
     private fun captureRoot(problem: Problem, objective: LinearObjective?, source: JsonElement, out: File) {
-        val prefix = "com.eignex.klause.lp.relaxation."
-        val type = Class.forName(prefix + "CpToLpRelaxation")
-        val constructor = type.constructors.single {
-            it.parameterTypes.last().simpleName == "DefaultConstructorMarker"
-        }
-        val count = constructor.parameterCount - 2
-        require(count in 3..31)
-        val arguments = arrayOfNulls<Any>(constructor.parameterCount)
-        arguments[0] = problem
-        arguments[1] = objective
-        for (index in 2 until count) {
-            if (constructor.parameterTypes[index] == Boolean::class.javaPrimitiveType) arguments[index] = false
-        }
-        arguments[count] = -4
-        @Suppress("SpreadOperator")
-        val builder = constructor.newInstance(*arguments)
+        val builder = JointRayInspection.createWithDefaults(
+            "com.eignex.klause.lp.relaxation.CpToLpRelaxation", problem, objective,
+        )
         val stop = ExecutionControl.after(2000.milliseconds)
         val domains = PropagationSession(problem, cancellation = stop)
-        val build = type.methods.single {
+        val build = builder.javaClass.methods.single {
             it.name == "build" && it.parameterCount == 3 && it.parameterTypes.first().isInstance(domains)
         }
         val relaxation = requireNotNull(build.invoke(builder, domains, emptyList<Any>(), stop))
@@ -186,15 +173,18 @@ internal object NumericalResidualProfile {
         captureModel(model, source, out, "self-authored exact LP model control; no MPS compilation or source verdict")
     }
 
-    private fun captureModel(model: Any, source: JsonElement, out: File, entry: String) {
-        val authority = Class.forName(ENGINE + "LpModelAuthorityKt").methods.single {
+    internal fun exactLpState(model: Any): Any {
+        val exact = requireNotNull(Class.forName(ENGINE + "LpModelAuthorityKt").methods.single {
             it.name == "authoritativeModel" && it.parameterCount == 1
-        }
-        val exact = requireNotNull(authority.invoke(null, model))
+        }.invoke(null, model))
         val trail = Class.forName(ENGINE + "LpBoundTrail").constructors.single {
             it.parameterCount == 1 && it.parameterTypes.single().isInstance(exact)
         }.newInstance(exact)
-        val state = requireNotNull(call(trail, "getState"))
+        return requireNotNull(call(trail, "getState"))
+    }
+
+    private fun captureModel(model: Any, source: JsonElement, out: File, entry: String) {
+        val state = exactLpState(model)
         val bytes = encode(state)
         out.resolve("residual-0.klexact").writeBytes(bytes)
         val report = buildJsonObject {
@@ -373,9 +363,38 @@ internal object NumericalResidualProfile {
     }
 
     internal fun shape(state: Any): JsonElement {
-        val inspector = ExactFeasibilityCapture.javaClass.getDeclaredMethod("shape", Any::class.java)
-            .apply { isAccessible = true }
-        return inspector.invoke(ExactFeasibilityCapture, state) as JsonElement
+        val model = requireNotNull(call(state, "getModel"))
+        val n = call(model, "getN") as Int
+        val m = call(model, "getM") as Int
+        val total = call(model, "getNumVars") as Int
+        val objective = requireNotNull(call(model, "getObjective"))
+        val rows = requireNotNull(call(state, "getRows"))
+        val rowEntries = call(rows, "entries") as List<*>
+        val active = rowEntries.count { call(requireNotNull(it), "getActive") == true }
+        val free = (0 until m).filter { row ->
+            val column = requireNotNull(call(model, "column", n + row))
+            val bounds = requireNotNull(call(column, "getBounds"))
+            val cost = requireNotNull(call(objective, "cost", n + row))
+            call(bounds, "getLower") == null && call(bounds, "getUpper") == null &&
+                call(column, "getIntegral") == false && call(cost, "getValue").toString() == "0" &&
+                call(requireNotNull(call(model, "row", row)), "getStrict") == false
+        }
+        val projected = m - free.size
+        return buildJsonObject {
+            put("structuralColumns", n)
+            put("retainedRows", m)
+            put("activeRows", active)
+            put("totalColumns", total)
+            put("denseCells", m.toLong() * (total.toLong() + m + 1))
+            put("sharedLogicalCertificateCells", m.toLong() * (total.toLong() + 1))
+            put("failsRows128", m > 128)
+            put("failsColumns4096", total > 4096)
+            put("failsCells65536", m.toLong() * (total.toLong() + m + 1) > 65536)
+            put("freeZeroCostNonintegralLogicalRows", JsonArray(free.map(::JsonPrimitive)))
+            put("candidateConstrainedRows", projected)
+            put("candidateDenseCells", projected.toLong() * (n.toLong() + 2L * projected + 1))
+            put("projectionApplied", false)
+        }
     }
 
     internal fun encode(state: Any): ByteArray {
