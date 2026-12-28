@@ -528,11 +528,9 @@ internal class LpPropagator(
         allowBoundReconstruction: Boolean = true,
     ): CertifiedLpResult? =
         solveOwned {
-            val profile = effort()
             it.solvePartialConflict(
                 token = if (token === cancellation) cancellation else cancellation or token,
                 strictMarginColumn = strictMarginColumn,
-                continuationLimits = profile.continuation,
                 observer = certificationObserver,
                 allowBoundReconstruction = allowBoundReconstruction,
             ).also { solved = true }

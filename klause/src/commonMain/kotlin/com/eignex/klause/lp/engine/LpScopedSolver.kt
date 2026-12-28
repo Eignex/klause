@@ -431,13 +431,12 @@ internal class LpScopedSolver(
         return certified
     }
 
-    // Partial search nodes only need exact certification on contradictions; a feasible float solution
-    // (with positive margin when strict rows are present) returns without exact primal recovery.
+    // Partial search nodes only certify cheap float contradictions or zero-margin bounds; feasible
+    // float solutions and uncertified conflicts defer refinement and exact continuation to full checks.
     @Suppress("TooGenericExceptionCaught")
     fun solvePartialConflict(
         token: ExecutionControl = cancellation,
         strictMarginColumn: Int = -1,
-        continuationLimits: ExactContinuationLimits = this.continuationLimits,
         observer: LpCertificationObserver? = null,
         allowBoundReconstruction: Boolean = true,
     ): CertifiedLpResult? {
@@ -461,20 +460,20 @@ internal class LpScopedSolver(
             return null
         }
         val floatRes = attempt.second
-        val claim = if (floatRes != null) {
-            if (!floatRes.optimal || strictMarginColumn < 0 ||
+        val deferWithoutCertification = if (floatRes != null) {
+            !floatRes.optimal || strictMarginColumn < 0 ||
                 (strictMarginColumn < floatRes.primal.size &&
                     floatRes.primal[strictMarginColumn] > lpIntegralityTolerance(context.feasibilityTolerance))
-            ) {
-                val quick = CertifiedLpResult(floatRes, null, null, null, null, false, { null })
-                rememberPartialResult(state.model, strictMarginColumn, quick, allowBoundReconstruction = true)
-                lastResult = quick
-                return quick
-            }
-            LpClaim.BOUND
         } else {
-            LpClaim.CONTRADICTION
+            attempt.first.infeasibleRay == null && attempt.first.infeasibleBasis == null
         }
+        if (deferWithoutCertification) {
+            val quick = CertifiedLpResult(floatRes, null, null, null, null, false, { null })
+            rememberPartialResult(state.model, strictMarginColumn, quick, allowBoundReconstruction = true)
+            lastResult = quick
+            return quick
+        }
+        val claim = if (floatRes != null) LpClaim.BOUND else LpClaim.CONTRADICTION
         if (claim == LpClaim.BOUND && floatRes != null &&
             (!allowBoundReconstruction || partialBoundDimensionDeclined())
         ) {
@@ -491,16 +490,16 @@ internal class LpScopedSolver(
             policy = context.certificationPolicy,
             counterResults = checkedResults,
             continuationCache = continuationCache,
-            continuationLimits = continuationLimits.fundedFor(certWork, cache = continuationCache),
             observer = observer,
             sparsePointRecovery = false,
             claim = claim,
-            refinement = refinementRequest(context.refinementLimits(certWork)),
+            refinement = null,
             reconstructionLimits = limits,
             basisLimits = context.basisLimits.fundedFor(certWork),
             boundTarget = BigFraction.ZERO,
             tuning = context.tuning,
             strictEndpointBasisBackoff = strictEndpointBasisBackoff,
+            allowContinuation = false,
         )
         if (token()) {
             clearPartialCache()
