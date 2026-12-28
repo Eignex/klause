@@ -70,21 +70,7 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
         for (entry in arrayOf(currentRootCount, previousRootCount)) {
             arithmetic.step()
             if (entry == null) continue
-            if (entry.polynomial === polynomial) return entry.count
-            if (entry.polynomial.degree != polynomial.degree) continue
-            if (entry.polynomial.sparse || polynomial.sparse) {
-                if (sameSparsePolynomial(entry.polynomial, polynomial)) return entry.count
-                continue
-            }
-            var same = true
-            for (index in 0..polynomial.degree) {
-                arithmetic.step()
-                if (entry.polynomial[index] != polynomial[index]) {
-                    same = false
-                    break
-                }
-            }
-            if (same) return entry.count
+            if (entry.polynomial === polynomial || samePolynomial(entry.polynomial, polynomial)) return entry.count
         }
         return null
     }
@@ -110,21 +96,7 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
         arithmetic.step()
         if (split <= value.interval.lower || value.interval.upper <= split) return@operation value
         val polynomial = value.definingPolynomial
-        val splitSign = univariate.evaluate(polynomial, split).signum()
-        val interval = if (splitSign == 0) {
-            RationalInterval(split, split)
-        } else {
-            val lowSign = univariate.evaluate(polynomial, value.interval.lower).signum()
-            val highSign = univariate.evaluate(polynomial, value.interval.upper).signum()
-            if (lowSign != 0 && highSign != 0 && lowSign != highSign) {
-                if (lowSign != splitSign) RationalInterval(value.interval.lower, split)
-                else RationalInterval(split, value.interval.upper)
-            } else {
-                val below = RationalInterval(value.interval.lower, split)
-                if (univariate.countOpen(narrowingSequence(polynomial), below) == 1) below
-                else RationalInterval(split, value.interval.upper)
-            }
-        }
+        val interval = univariate.split(polynomial, value.interval, split) { narrowingSequence(polynomial) }
         return@operation AlgebraicReal(polynomial, value.rootIndex, interval, value.image, value.lift)
     }
 
@@ -406,13 +378,15 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
         if (!a.definingPolynomial.sparse) arithmetic.denseSize(a.definingPolynomial.degree)
         if (!b.definingPolynomial.sparse) arithmetic.denseSize(b.definingPolynomial.degree)
         if (a === b) return true
-        if (a.definingPolynomial.degree != b.definingPolynomial.degree) return false
-        if (a.definingPolynomial.sparse || b.definingPolynomial.sparse) {
-            return sameSparsePolynomial(a.definingPolynomial, b.definingPolynomial)
-        }
-        for (index in 0..a.definingPolynomial.degree) {
+        return samePolynomial(a.definingPolynomial, b.definingPolynomial)
+    }
+
+    private fun samePolynomial(left: RationalPolynomial, right: RationalPolynomial): Boolean {
+        if (left.degree != right.degree) return false
+        if (left.sparse || right.sparse) return sameSparsePolynomial(left, right)
+        for (index in 0..left.degree) {
             arithmetic.step()
-            if (a.definingPolynomial[index] != b.definingPolynomial[index]) return false
+            if (left[index] != right[index]) return false
         }
         return true
     }
