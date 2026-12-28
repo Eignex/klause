@@ -10,6 +10,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
+import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.ExactBasisLimits
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpCertificationPolicy
@@ -555,8 +556,8 @@ class LeafRealSolverTest {
                 if (model.n <= 2) return delegate
                 return object : LpSolver by delegate {
                     override val lastMetrics: LpSolveMetrics get() = delegate.lastMetrics
-                    override fun solve(): FloatLpResult {
-                        val base = delegate.solve()
+                    override fun solve(warm: Basis?): FloatLpResult? {
+                        val base = delegate.solve(warm) ?: return null
                         val primal = base.primal.copyOf()
                         var realIdx = 0
                         for (j in 0 until model.n) {
@@ -564,7 +565,7 @@ class LeafRealSolverTest {
                                 primal[j] = if (realIdx++ == 0) 1.021410599634374e-7 else -9.946791112991349e-8
                             }
                         }
-                        return base.copy(primal = primal)
+                        return FloatLpResult(base.basis, base.objective, base.duals, primal, optimal = base.optimal)
                     }
                 }
             }
@@ -604,9 +605,9 @@ class LeafRealSolverTest {
                     feasibilityTolerance,
                 )
                 return object : PersistentLpSolver by base {
-                    override fun solve(): FloatLpResult {
+                    override fun solve(warm: Basis?): FloatLpResult? {
                         observedModels += model.n to feasibilityTolerance
-                        val solved = base.solve()
+                        val solved = base.solve(warm) ?: return null
                         val primal = solved.primal.copyOf()
                         var realIdx = 0
                         for (j in 0 until model.n) {
@@ -614,7 +615,9 @@ class LeafRealSolverTest {
                                 primal[j] = if (realIdx++ == 0) 1.021410599634374e-7 else -9.946791112991349e-8
                             }
                         }
-                        return solved.copy(primal = primal)
+                        return FloatLpResult(
+                            solved.basis, solved.objective, solved.duals, primal, optimal = solved.optimal,
+                        )
                     }
                 }
             }

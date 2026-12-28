@@ -515,7 +515,7 @@ private fun addReducedColumns(
         if ((lo != null && !lo.isFinite()) || (hi != null && !hi.isFinite()) || !cost.isFinite() ||
             (lo != null && hi != null && lo > hi)
         ) return false
-        val mapped = builder.addContinuousVar(lower = lo, upper = hi, cost = cost)
+        val mapped = builder.addRealVar(lower = lo, upper = hi, cost = cost)
         newCol[j] = mapped
         sourceColumns[mapped] = j
     }
@@ -692,7 +692,7 @@ internal fun retryRefusedFloatLeaf(
             observer?.observeSolve(solver.lastMetrics, solver is ComponentLpSolverCapability)
         }
     }
-    if (!result.optimal || cancellation()) return null
+    if (result == null || !result.optimal || cancellation()) return null
     val fullPrimal = reduced.fixedValues.copyOf()
     for (k in reduced.sourceColumns.indices) fullPrimal[reduced.sourceColumns[k]] = result.primal[k]
     val reals = relaxation.floatReals(fullPrimal, problem)
@@ -755,7 +755,7 @@ internal fun openRetryRefusedFloatLeaf(
             report(finished = true)
         }
     }
-    if (!result.optimal || cancellation()) return@LpSolveCursor null
+    if (result == null || !result.optimal || cancellation()) return@LpSolveCursor null
     val fullPrimal = reduced.fixedValues.copyOf()
     for (k in reduced.sourceColumns.indices) fullPrimal[reduced.sourceColumns[k]] = result.primal[k]
     val reals = relaxation.floatReals(fullPrimal, problem)
