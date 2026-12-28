@@ -161,6 +161,8 @@ internal class LpScopedRow(
 
     val coefficientCount: Int get() = terms.size
 
+    fun withId(id: Long): LpScopedRow = LpScopedRow(id, terms, rhs, logical, metadata, cost)
+
     fun validFor(model: ExactLpModel): Boolean = validFor(model.n)
 
     fun validFor(structuralColumns: Int): Boolean = id >= 0L && logical.origin.value.isZero &&
