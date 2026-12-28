@@ -126,7 +126,7 @@ class LocalSearchState private constructor(
     val intPayload: IntArray = buffers.intPayload
 
     /** Per-factor `Long` scratch: running sums of weighted-sum [Linear] rows that a 32-bit
-     *  accumulator could wrap, and the two watched-literal indices of a clause. */
+     *  accumulator could wrap, and the XOR of variable ids for a clause's true literals. */
     val longPayload: LongArray = buffers.longPayload
     val refPayload: Array<Any?> = buffers.refPayload
 
