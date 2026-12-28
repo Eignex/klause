@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.bool
 
+import com.eignex.klause.factor.Reified
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -45,10 +46,41 @@ class ClauseInvariantTest {
 
                         val after = if (naiveIsViolated(literals, state)) 1 else 0
                         assertEquals(after - before, predicted, "arity=$arity spacing=$spacing variable=$variable")
+                        assertEquals(after, state.factorDegree[0])
                     }
                 }
             }
         }
+    }
+
+    @Test
+    fun `a reified clause should stay satisfied until its last true literal is flipped`() {
+        val clause = Clause(intArrayOf(Lit.make(1, true), Lit.make(2, false)))
+        val state = stateFor(3, Reified(0, clause))
+        state.assignment.setBool(0, true)
+        state.assignment.setBool(1, true)
+        state.assignment.setBool(2, false)
+        state.recompute()
+
+        state.apply(Move.BoolFlip(1))
+        assertEquals(0L, state.cost)
+        state.apply(Move.BoolFlip(2))
+        assertTrue(state.cost > 0L)
+    }
+
+    @Test
+    fun `the remaining true variable should be the only flip that breaks the clause`() {
+        val clause = Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(2, false)))
+        val state = stateFor(3, clause)
+        for (v in 0..2) state.assignment.setBool(v, false)
+        state.recompute()
+        assertEquals(0, state.breakScore(Move.BoolFlip(0)))
+
+        state.apply(Move.BoolFlip(2))
+
+        assertEquals(1, state.breakScore(Move.BoolFlip(0)))
+        assertEquals(0, state.breakScore(Move.BoolFlip(1)))
+        assertEquals(0, state.breakScore(Move.BoolFlip(2)))
     }
 
     @Test

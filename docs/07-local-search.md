@@ -33,6 +33,12 @@ proposed change would do without recomputing everything. When several variables 
 together, the whole move is tried, measured and rolled back before it is compared with the
 others.
 
+For a clause, a single flip can break it only when exactly one literal is true. The walk
+counts true literals and keeps the XOR of their variable identifiers. If variables 3
+and 5 supply the two true literals, the XOR is 6. Flipping variable 3 removes it from
+the count and leaves 6 XOR 3, or 5. The walk knows which flip would break the clause
+without searching it again.
+
 ## Violation as a slope
 
 The simplest measure of progress is the number of violated constraints. It gives very
