@@ -15,7 +15,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.fitsLong
@@ -331,9 +330,7 @@ internal object BinaryColumnSubstitution {
 
     internal fun binaryChannelLiteral(row: MatrixRow): Int {
         if (row !is MatrixRow.LongRow || row.isUnconditional || !row.isIntOnly || row.size != 1) return Lit.NONE
-        if (row.lowerStrict || row.upperStrict || row.lowerDivisor != BIG_ONE || row.upperDivisor != BIG_ONE) {
-            return Lit.NONE
-        }
+        if (!row.hasPlainSides) return Lit.NONE
         val c = row.coeffs[0]
         val holdsZero: Boolean
         val holdsOne: Boolean
@@ -453,10 +450,9 @@ internal object BinaryColumnSubstitution {
     }
 
     private fun isRewritableMatrixRow(row: MatrixRow): Boolean {
-        if (row !is MatrixRow.LongRow || !row.isUnconditional || !row.isIntOnly || row.excluded || row.size == 0) {
-            return false
-        }
-        if (row.lowerStrict || row.upperStrict || row.lowerDivisor != BIG_ONE || row.upperDivisor != BIG_ONE) {
+        if (row !is MatrixRow.LongRow || !row.isUnconditional || !row.isIntOnly || row.excluded || row.size == 0 ||
+            !row.hasPlainSides
+        ) {
             return false
         }
         if (row.hasLower && normalizedSideBound(row.coeffs, row.lower, flip = false) == null) return false

@@ -96,6 +96,10 @@ internal sealed class MatrixRow(
     open val lowerDivisor: BigInt get() = BIG_ONE
     open val upperDivisor: BigInt get() = BIG_ONE
 
+    // Whether neither side is strict or carries a divisor.
+    val hasPlainSides: Boolean get() = !lowerStrict && !upperStrict &&
+        lowerDivisor == BIG_ONE && upperDivisor == BIG_ONE
+
     // Whether both sides are the same number.
     val isPoint: Boolean get() = hasLower && hasUpper && when (this) {
         is LongRow -> lower == upper

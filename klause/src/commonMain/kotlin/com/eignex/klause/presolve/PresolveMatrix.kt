@@ -750,9 +750,32 @@ internal class PresolveMatrix internal constructor(
     }
 
     // Whether a pass has nothing to do: its input is empty, or unchanged since `cursor`. An empty input counts as seen.
-    fun idleSince(cursor: MatrixChangeCursor, empty: Boolean, bools: Boolean = false, ints: Boolean = false): Boolean {
+    fun idleSince(
+        cursor: MatrixChangeCursor,
+        empty: Boolean,
+        bools: Boolean = false,
+        ints: Boolean = false,
+        reals: Boolean = false,
+    ): Boolean {
         if (empty) syncCursor(cursor)
-        return empty || changeLog.unchangedSince(cursor, bools, ints)
+        return empty || changeLog.unchangedSince(cursor, bools, ints, reals)
+    }
+
+    // The result of a pass that has nothing to do or no budget to do it with, null when the pass should run. A pass
+    // that is `resuming` an interrupted slice has work left even on an unchanged matrix.
+    fun resultWithoutPass(
+        cursor: MatrixChangeCursor,
+        control: ExecutionControl,
+        empty: Boolean = false,
+        bools: Boolean = false,
+        ints: Boolean = false,
+        reals: Boolean = false,
+        resuming: Boolean = false,
+    ): MatrixPassResult? = when {
+        infeasible -> MatrixPassResult(changed = false, infeasible = true)
+        !resuming && idleSince(cursor, empty, bools, ints, reals) -> MatrixPassResult.UNCHANGED
+        control() -> MatrixPassResult.INTERRUPTED
+        else -> null
     }
 
     fun drainChangedSlots(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never): IntArray =

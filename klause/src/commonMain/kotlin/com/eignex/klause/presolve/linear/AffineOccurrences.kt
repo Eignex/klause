@@ -30,12 +30,9 @@ internal fun isAffineDefinition(row: MatrixRow?, columns: MatrixColumns): Boolea
         DependentEqualities.isUnconditionalExactEquality(row) &&
         !columns.rowEquilibrationAdmitsIntegerSlack(row.coeffs)
 
-internal fun isAffineFoldableRow(row: MatrixRow?, columns: MatrixColumns): Boolean {
-    if (row !is MatrixRow.LongRow) return false
-    if (!row.isIntOnly || row.lowerStrict || row.upperStrict) return false
-    if (row.lowerDivisor != BIG_ONE || row.upperDivisor != BIG_ONE) return false
-    return row.isUnconditional && !columns.rowEquilibrationAdmitsIntegerSlack(row.coeffs)
-}
+internal fun isAffineFoldableRow(row: MatrixRow?, columns: MatrixColumns): Boolean =
+    row is MatrixRow.LongRow && row.isUnconditional && row.isIntOnly && row.hasPlainSides &&
+        !columns.rowEquilibrationAdmitsIntegerSlack(row.coeffs)
 
 private fun aliasFactorOverflowsLong(factor: Factor, x: Int, replacement: Int): Boolean {
     for (row in factor.linearRows) {
