@@ -215,7 +215,7 @@ internal abstract class BnbSearchHandle<A>(
             )
             if (remaining <= 0L) return if (nodeBudget?.exhausted() == true) budgetTerminal(tree) else null
             val reached = try {
-                group.advance(stop, expired = { true }, widthLimit = { remaining })
+                group.advance(stop, expired = { true }, widthLimit = remaining)
             } finally {
                 chargeNodes(tree)
                 slice.charge()

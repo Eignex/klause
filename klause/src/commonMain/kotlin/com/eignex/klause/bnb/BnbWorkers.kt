@@ -56,7 +56,7 @@ internal class BnbWorkers<A : BnbNodeAdapter>(
     fun advance(
         stop: ExecutionControl,
         expired: () -> Boolean = { false },
-        widthLimit: () -> Long = { Long.MAX_VALUE },
+        widthLimit: Long = Long.MAX_VALUE,
         prepare: (A, Int, Int) -> Unit = { _, _, _ -> },
     ): BnbTerminal? {
         val executor = checkNotNull(scope)
@@ -66,7 +66,7 @@ internal class BnbWorkers<A : BnbNodeAdapter>(
             if (stop()) return shared.finishStopped(TerminationReason.Cancelled)
             val paused = owned.filter { it.engine.hasPausedNode }
             val requested = minOf(
-                paused.size.toLong() + shared.pendingNodes, widthLimit(), executor.parallelism.toLong(),
+                paused.size.toLong() + shared.pendingNodes, widthLimit, executor.parallelism.toLong(),
             ).coerceAtLeast(maxOf(1, paused.size).toLong()).toInt()
             while (owned.size < requested) {
                 if (tryOpenLane() == null) break
@@ -75,8 +75,7 @@ internal class BnbWorkers<A : BnbNodeAdapter>(
             check(width >= paused.size && width > 0)
             val wave = paused + owned.filterNot { it.engine.hasPausedNode }.take(width - paused.size)
             wave.forEachIndexed { index, lane -> prepare(lane.adapter, index, width) }
-            if (width == 1) wave.single().engine.runSlice(stop, sliceNodes = 1)
-            else executor.forkJoin(width) { wave[it].engine.runSlice(stop, sliceNodes = 1) }
+            executor.forkJoin(width) { wave[it].engine.runSlice(stop, sliceNodes = 1) }
             shared.terminal?.let { return it }
             if (shared.isExhaustedIdle()) return shared.finishExhausted(owned.first().adapter)
         } while (!expired())
