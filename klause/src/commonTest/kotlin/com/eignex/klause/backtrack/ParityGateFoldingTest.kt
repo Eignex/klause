@@ -327,43 +327,67 @@ class ParityGateFoldingTest {
         return pairs
     }
 
+    private class PartialMaskCase(
+        val masks: ByteArray,
+        val polarity: Int,
+        val emittedIndex: Int,
+        val expected: List<Pair<Int, Int>>,
+    )
+
     @Test
-    fun `partial cover index should enumerate compatible pairs in exact ascending order`() {
+    fun `partial cover index should enumerate compatible pairs in ascending order`() {
         val index = PartialCoverIndex()
-        val mixedMasks = byteArrayOf(0, 7, 8, 15, 3, 1, 5, 4, 6, 3, 1, 2, 11, 13)
-        val emitted = BooleanArray(mixedMasks.size) { it == 12 }
-
-        assertEquals(
-            listOf(
-                4 to 6, 4 to 7, 4 to 8, 4 to 13,
-                5 to 8,
-                6 to 8, 6 to 9, 6 to 11,
-                7 to 9,
-                8 to 9, 8 to 10, 8 to 13,
-                9 to 13,
-                11 to 13,
+        val cases = listOf(
+            PartialMaskCase(
+                masks = byteArrayOf(0, 7, 8, 15, 3, 1, 5, 4, 6, 3, 1, 2, 11, 13),
+                polarity = 3,
+                emittedIndex = 12,
+                expected = listOf(
+                    4 to 6, 4 to 7, 4 to 8, 4 to 13,
+                    5 to 8,
+                    6 to 8, 6 to 9, 6 to 11,
+                    7 to 9,
+                    8 to 9, 8 to 10, 8 to 13,
+                    9 to 13,
+                    11 to 13,
+                ),
             ),
-            collectCompatiblePairs(index, mixedMasks, polarity = 3, posEmitted = emitted),
+            PartialMaskCase(
+                masks = byteArrayOf(0x2, 0xD, 0x5, 0xA, 0xC, 0x9, 0x1, 0x4),
+                polarity = 1,
+                emittedIndex = -1,
+                expected = listOf(2 to 3, 2 to 4, 2 to 5, 4 to 5, 4 to 6, 5 to 7),
+            ),
         )
-        assertEquals(
-            listOf(2 to 3, 2 to 4, 2 to 5, 4 to 5, 4 to 6, 5 to 7),
-            collectCompatiblePairs(index, byteArrayOf(0x2, 0xD, 0x5, 0xA, 0xC, 0x9, 0x1, 0x4), polarity = 1),
-        )
-        assertEquals(emptyList(), collectCompatiblePairs(index, byteArrayOf(3, 3, 3, 3), polarity = 3))
-        assertEquals(emptyList(), collectCompatiblePairs(index, byteArrayOf(1, 2, 4, 8, 1, 2, 4), polarity = 3))
+        for (case in cases) {
+            val emitted = BooleanArray(case.masks.size) { it == case.emittedIndex }
+            val actual = collectCompatiblePairs(index, case.masks, case.polarity, emitted)
+            assertEquals(case.expected, actual)
+        }
+    }
 
-        // Early abort on one call must not corrupt state on the subsequent call.
-        val reuseMasks = byteArrayOf(3, 4, 5, 2)
+    @Test
+    fun `partial cover index should emit no pairs when partial masks are incompatible`() {
+        val index = PartialCoverIndex()
+        for (masks in listOf(byteArrayOf(3, 3, 3, 3), byteArrayOf(1, 2, 4, 8, 1, 2, 4))) {
+            assertEquals(emptyList(), collectCompatiblePairs(index, masks, polarity = 3))
+        }
+    }
+
+    @Test
+    fun `partial cover index should recover cleanly after early abort`() {
+        val index = PartialCoverIndex()
+        val masks = byteArrayOf(3, 4, 5, 2)
         run {
             var count = 0
-            index.forEachCompatiblePair(reuseMasks, reuseMasks.size, 3, BooleanArray(reuseMasks.size)) { _, _ ->
+            index.forEachCompatiblePair(masks, masks.size, 3, BooleanArray(masks.size)) { _, _ ->
                 if (++count == 1) return@run
             }
         }
-        assertEquals(
-            listOf(0 to 1, 0 to 2, 2 to 3),
-            collectCompatiblePairs(index, reuseMasks, polarity = 3),
-        )
+
+        val actual = collectCompatiblePairs(index, masks, polarity = 3)
+
+        assertEquals(listOf(0 to 1, 0 to 2, 2 to 3), actual)
     }
 
     @Test
@@ -470,8 +494,8 @@ class ParityGateFoldingTest {
 
         val completed = folder.foldPriority(foldedTable, null, rowsBuilder, directPins, zeroGates, budget)
 
-        assertTrue(completed, "expected foldPriority to finish within budget (spent=${budget.spent})")
-        assertTrue(foldedTable.hasCompleteCube, "expected compatible union to complete folded XOR cube")
+        assertTrue(completed)
+        assertTrue(foldedTable.hasCompleteCube)
     }
 
     @Test
