@@ -555,13 +555,26 @@ internal class PolynomialBooleanPropagation(
         val identity = TRUE - decisive
         val children = node.children
         if (children.isEmpty()) return assign(index, identity)
-        val longClause = IntArray(children.size + 1)
-        longClause[0] = lit(index, identity)
+        val stamp = nextDedupStamp()
+        dedupScratch.clear()
         for (i in children.indices) {
             arithmetic.step()
             val child = children[i]
+            if (dedupSeen[child] == stamp) continue
+            dedupSeen[child] = stamp
+            dedupScratch.add(child)
+        }
+        val uniqueCount = dedupScratch.size
+        val longClause = IntArray(uniqueCount + 1)
+        longClause[0] = lit(index, identity)
+        for (i in 0 until uniqueCount) {
+            arithmetic.step()
+            longClause[i + 1] = lit(dedupScratch[i], decisive)
+        }
+        for (i in 0 until uniqueCount) {
+            arithmetic.step()
+            val child = longClause[i + 1] ushr 1
             if (!addBaseClause(intArrayOf(lit(index, decisive), lit(child, identity)))) return false
-            longClause[i + 1] = lit(child, decisive)
         }
         return addBaseClause(longClause)
     }

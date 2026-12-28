@@ -141,13 +141,14 @@ class PolynomialBooleanPropagationTest {
 
     @Test
     fun `standalone Boolean CDCL deduplicates large repeated junction children within bounded work`() {
-        val count = 2_000
+        val count = 10
+        val repeats = 200
         val nodes = ArrayList<FormulaNode>(count + 1)
         for (i in 0 until count) nodes.add(FormulaNode.BooleanVariable(i))
-        val children = IntArray(count * 2) { it / 2 }
+        val children = IntArray(count * repeats) { it % count }
         nodes.add(FormulaNode.Junction(children = children, conjunction = true))
         var spent = 0L
-        val control = ExecutionControl({ spent >= 200_000L }, WorkMeter { spent += it })
+        val control = ExecutionControl({ spent >= 6_000L }, WorkMeter { spent += it })
         val propagation = PolynomialBooleanPropagation(nodes, root = count, arithmetic = PolynomialArithmetic(control))
 
         assertTrue(propagation.solveBoolean())
@@ -156,13 +157,14 @@ class PolynomialBooleanPropagationTest {
 
     @Test
     fun `cooperative cancellation interrupts clause construction on repeated junction children`() {
-        val count = 2_000
+        val count = 10
+        val repeats = 500
         val nodes = ArrayList<FormulaNode>(count + 1)
         for (i in 0 until count) nodes.add(FormulaNode.BooleanVariable(i))
-        val children = IntArray(count * 2) { it / 2 }
+        val children = IntArray(count * repeats) { it % count }
         nodes.add(FormulaNode.Junction(children = children, conjunction = true))
         var spent = 0L
-        val control = ExecutionControl({ spent >= 1_000L }, WorkMeter { spent += it })
+        val control = ExecutionControl({ spent >= 500L }, WorkMeter { spent += it })
         val propagation = PolynomialBooleanPropagation(nodes, root = count, arithmetic = PolynomialArithmetic(control))
 
         assertFailsWith<PolynomialInterrupted> {
