@@ -18,7 +18,6 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SampleResult
 import com.eignex.klause.result.SatisfyResult
 import com.eignex.klause.result.SolveResult
-import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
@@ -76,12 +75,7 @@ interface Session<P : SolverParams> : AutoCloseable {
     fun resumable(objective: Objective, params: P): ResumableSearch? = null
 
     /** Draw one sample under the captured scope and close the draw's state. */
-    fun sample(params: P): SampleResult {
-        val sample = openSamples(params).use { it.firstOrNull() }
-        val result = if (sample != null) SampleResult.Found(sample)
-        else SampleResult.Unknown(TerminationReason.BudgetExhausted)
-        return result.withSourceSemantics(problem.semantics)
-    }
+    fun sample(params: P): SampleResult = openSamples(params).takeSample(problem)
 
     /** Sample sequence under a scope captured at invocation; consume sequentially. */
     fun samples(params: P): Sequence<Sample>
