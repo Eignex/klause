@@ -17,7 +17,6 @@ import com.eignex.klause.lowering.ProblemBuilder
 import com.eignex.klause.lowering.channelBoolTo01
 import com.eignex.klause.lowering.postContradiction
 import com.eignex.util.arrays.binarySearchInt
-import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableLongIntMap
@@ -269,7 +268,7 @@ internal class FlatZincCompiler(
                 if (value.elements.size != type.length) {
                     failHere("array `$name`: initializer length ${value.elements.size} != declared ${type.length}")
                 }
-                val allowsMember = setElementPredicate(type.element.element, name)
+                val allowed = allowedSetElements(type.element.element, name)
                 val sharedUniverse: IntArray? = run {
                     val acc = IntHashSet()
                     for (e in value.elements) {
@@ -281,14 +280,14 @@ internal class FlatZincCompiler(
                 for ((i, e) in value.elements.withIndex()) {
                     val existing = existingSetLayoutOrNull(e)
                     if (existing != null) {
-                        if (allowsMember != null) restrictSetLayout(existing, allowsMember)
+                        if (allowed != null) restrictSetLayout(existing, allowed)
                         layouts.add(existing)
                     } else if (e is FznExpr.Ident && e.name !in params) {
                         failHere("array `$name`: set-var `${e.name}` referenced before its declaration")
                     } else {
                         val elemName = "$name[${i + 1}]"
                         val members = resolveSetLiteral(e)
-                        if (allowsMember != null && members.any { !allowsMember(it) }) {
+                        if (allowed != null && members.any { it.toLong() !in allowed }) {
                             postFalseFactor()
                         }
                         val universeSet = IntHashSet()
@@ -427,7 +426,7 @@ internal class FlatZincCompiler(
     internal fun allocSetVar(name: String, type: FznType.SetOfInt, initializer: FznExpr? = null) {
         val existing = initializer?.let(::existingSetLayoutOrNull)
         if (existing != null) {
-            setElementPredicate(type.element, name)?.let { restrictSetLayout(existing, it) }
+            allowedSetElements(type.element, name)?.let { restrictSetLayout(existing, it) }
             setVarsByName[name] = existing
             return
         }
@@ -479,51 +478,31 @@ internal class FlatZincCompiler(
         else -> null
     }
 
-    private fun setElementPredicate(elementType: FznType, ownerName: String): ((Int) -> Boolean)? = when (elementType) {
+    // The values a set element type allows, or null when it allows every integer.
+    private fun allowedSetElements(elementType: FznType, ownerName: String): FlatZincIntSet? = when (elementType) {
         FznType.IntAny -> null
 
-        is FznType.IntRange -> { v: Int -> v.toLong() in elementType.lo..elementType.hi }
+        is FznType.IntRange -> FlatZincIntSet.range(elementType.lo, elementType.hi)
 
-        is FznType.IntSet -> {
-            val allowed = elementType.values.distinct().sorted().toLongArray()
-            val predicate: (Int) -> Boolean = { v -> allowed.binarySearchLong(v.toLong()) >= 0 }
-            predicate
-        }
+        is FznType.IntSet -> FlatZincIntSet.ofValues(elementType.values)
 
         else -> failHere(
             "set `$ownerName`: universe must be an int range or int set, got ${elementType::class.simpleName}",
         )
     }
 
-    private fun restrictSetLayout(layout: SetVarLayout, allowsMember: (Int) -> Boolean) {
+    private fun restrictSetLayout(layout: SetVarLayout, allowed: FlatZincIntSet) {
         for (k in layout.elements.indices) {
-            if (!allowsMember(layout.elements[k])) {
+            if (layout.elements[k].toLong() !in allowed) {
                 factors.add(Clause(intArrayOf(Lit.make(layout.indicatorBoolIds[k], false))))
             }
         }
     }
 
-    internal fun universeElements(elem: FznType, ownerName: String): IntArray = when (elem) {
-        is FznType.IntRange -> {
-            if (elem.lo > elem.hi) return IntArray(0)
-            if (elem.lo !in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong() ||
-                elem.hi !in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()
-            ) {
-                failHere("set `$ownerName` universe must fit in 32-bit integers")
-            }
-            val size = elem.hi - elem.lo + 1
-            if (size > Int.MAX_VALUE) failHere("set `$ownerName` universe is too large: $size elements")
-            IntArray((elem.hi - elem.lo + 1).toInt()) { (elem.lo + it).toInt() }
-        }
-
-        is FznType.IntSet -> {
-            if (elem.values.any { it !in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong() }) {
-                failHere("set `$ownerName` universe must fit in 32-bit integers")
-            }
-            elem.values.distinct().sorted().map { it.toInt() }.toIntArray()
-        }
-
-        else -> failHere("set `$ownerName`: universe must be an int range or int set, got ${elem::class.simpleName}")
+    internal fun universeElements(elem: FznType, ownerName: String): IntArray {
+        val allowed = allowedSetElements(elem, ownerName)
+            ?: failHere("set `$ownerName`: universe must be an int range or int set, got ${elem::class.simpleName}")
+        return materializeSetElements(allowed, ownerName)
     }
 
     internal fun allocOpenFloat(name: String): Int = allocFloat(name, sourceRealLower, sourceRealUpper)
