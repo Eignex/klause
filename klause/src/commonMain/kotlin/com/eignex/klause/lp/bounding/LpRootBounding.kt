@@ -134,9 +134,7 @@ private fun LpEngine.retainedRootLpRelaxationBound(
             else -> null
         }
         if (declined != null) {
-            if (rootPointObservationEnabled) {
-                observeRootPoint(LpRootPointStage.QUERY_CALL, declined, relaxation.model)
-            }
+            observeRootPoint(LpRootPointStage.QUERY_CALL, declined, relaxation.model)
             sink.lp.observePrimalPhase("ROOT_QUERY_STOP", rootQueryStopView(), 0L)
             observeStage("QUERY_LOOP_STOPPED")
             return Double.NaN
@@ -144,9 +142,7 @@ private fun LpEngine.retainedRootLpRelaxationBound(
         observeStage("AT_NUMERICAL_QUERY")
         beginRootPointQuery(relaxation.model)
         val attempt = solveNode(relaxation.model, null, cancellation)
-        if (rootPointObservationEnabled) {
-            endRootPointQuery(relaxation.model, attempt?.second, propagator.floatTermination)
-        }
+        endRootPointQuery(relaxation.model, attempt?.second, propagator.floatTermination)
         if (attempt == null) {
             observeRootWork(propagator.lastMetrics.copy(preparationOps = 0L))
             observeStage("QUERY_DECLINED_${propagator.floatTermination?.name ?: "NO_TERMINATION"}")

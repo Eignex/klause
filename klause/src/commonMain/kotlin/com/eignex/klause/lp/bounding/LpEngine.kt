@@ -241,7 +241,7 @@ internal class LpEngine(
         private set(value) {
             val previous = field
             field = value
-            if (rootPointObservationEnabled && previous !== value) {
+            if (previous !== value) {
                 observeRootPoint(LpRootPointStage.TARGETS,
                     if (value == null) LpRootPointDisposition.CLEARED else LpRootPointDisposition.RETAINED,
                     point = value?.coordinates, previousPoint = previous?.coordinates,
@@ -265,7 +265,7 @@ internal class LpEngine(
                 }
             }
             field = value
-            if (rootPointObservationEnabled && previous !== value) {
+            if (previous !== value) {
                 observeRootPoint(LpRootPointStage.GUIDANCE,
                     if (value == null) LpRootPointDisposition.CLEARED else LpRootPointDisposition.REPLACED,
                     model = value?.relaxation?.model, point = value?.primal, previousPoint = previous?.primal,
@@ -423,10 +423,8 @@ internal class LpEngine(
         if (closed) return
         closed = true
         try {
-            if (rootPointObservationEnabled) {
-                observeRootPoint(LpRootPointStage.CLOSE_BEGIN, LpRootPointDisposition.BEGIN,
-                    point = rootRoundingWarmStart?.primal, previousPoint = rootPrimalTargets?.coordinates)
-            }
+            observeRootPoint(LpRootPointStage.CLOSE_BEGIN, LpRootPointDisposition.BEGIN,
+                point = rootRoundingWarmStart?.primal, previousPoint = rootPrimalTargets?.coordinates)
         } finally {
             rootPointRetiring = true
             try {
@@ -435,9 +433,7 @@ internal class LpEngine(
                 rootPointRetiring = false
             }
         }
-        if (rootPointObservationEnabled) {
-            observeRootPoint(LpRootPointStage.CLOSE_END, LpRootPointDisposition.END)
-        }
+        observeRootPoint(LpRootPointStage.CLOSE_END, LpRootPointDisposition.END)
     }
 
     private fun releaseOnClose() {
@@ -518,13 +514,10 @@ internal class LpEngine(
             return
         }
         rootPointQuery++
-        if (rootPointObservationEnabled) {
-            observeRootPoint(LpRootPointStage.QUERY_CALL, LpRootPointDisposition.ENTERED, model)
-        }
+        observeRootPoint(LpRootPointStage.QUERY_CALL, LpRootPointDisposition.ENTERED, model)
     }
 
     internal fun endRootPointQuery(model: LpModel, result: FloatLpResult?, termination: LpFloatTermination? = null) {
-        if (!rootPointObservationEnabled) return
         observeRootPoint(LpRootPointStage.QUERY_CALL, when {
             result?.optimal == true -> LpRootPointDisposition.OPTIMAL
             result != null -> LpRootPointDisposition.NON_OPTIMAL
@@ -602,9 +595,7 @@ internal class LpEngine(
             else -> null
         }
         if (declined != null) {
-            if (rootPointObservationEnabled) {
-                observeRootPoint(LpRootPointStage.COPY, declined, relaxation.model, result?.primal)
-            }
+            observeRootPoint(LpRootPointStage.COPY, declined, relaxation.model, result?.primal)
             return
         }
         val completed = checkNotNull(result)
@@ -615,36 +606,28 @@ internal class LpEngine(
             else -> null
         }
         if (allowance != null) {
-            if (rootPointObservationEnabled) {
-                observeRootPoint(LpRootPointStage.COPY, allowance, relaxation.model, completed.primal)
-            }
+            observeRootPoint(LpRootPointStage.COPY, allowance, relaxation.model, completed.primal)
             return
         }
         val remaining = if (retainedRootEnabled) retainedRootRemainingWork() else rootPrimalWorkBudget()
         if ((retainedRootEnabled || remaining > 0L) && remaining <= work) {
-            if (rootPointObservationEnabled) {
-                observeRootPoint(LpRootPointStage.COPY, LpRootPointDisposition.ROOT_WORK,
-                    relaxation.model, completed.primal)
-            }
+            observeRootPoint(LpRootPointStage.COPY, LpRootPointDisposition.ROOT_WORK,
+                relaxation.model, completed.primal)
             return
         }
         val started = TimeSource.Monotonic.markNow()
         noteNodeOverhead(work)
         val primal = completed.primal.copyOf()
         if (cancellation()) {
-            if (rootPointObservationEnabled) {
-                observeRootPoint(LpRootPointStage.COPY, LpRootPointDisposition.CANCELLED,
-                    relaxation.model, primal, completed.primal)
-            }
+            observeRootPoint(LpRootPointStage.COPY, LpRootPointDisposition.CANCELLED,
+                relaxation.model, primal, completed.primal)
             return
         }
         rootRoundingWarmStart = RootRoundingWarmStart(objective, relaxation, completed.basis, primal,
             sourceProblem = problem)
         publishSharedRootLpPoint(relaxation, primal)
-        if (rootPointObservationEnabled) {
-            observeRootPoint(LpRootPointStage.COPY, LpRootPointDisposition.RETAINED,
-                relaxation.model, primal, completed.primal)
-        }
+        observeRootPoint(LpRootPointStage.COPY, LpRootPointDisposition.RETAINED,
+            relaxation.model, primal, completed.primal)
         sink.lp.observePrimalPhase("PRIMAL_LP_GUIDANCE", "RETAINED", started.elapsedNow().inWholeNanoseconds)
     }
 
@@ -779,15 +762,11 @@ internal class LpEngine(
 
     internal fun retainRootPrimalTargets(cancellation: ExecutionControl): Boolean {
         val guide = rootRoundingWarmStart ?: run {
-            if (rootPointObservationEnabled) {
-                observeRootPoint(LpRootPointStage.TARGETS, LpRootPointDisposition.NO_GUIDANCE)
-            }
+            observeRootPoint(LpRootPointStage.TARGETS, LpRootPointDisposition.NO_GUIDANCE)
             return false
         }
         val coordinates = guide.primal ?: run {
-            if (rootPointObservationEnabled) {
-                observeRootPoint(LpRootPointStage.TARGETS, LpRootPointDisposition.NO_POINT, guide.relaxation.model)
-            }
+            observeRootPoint(LpRootPointStage.TARGETS, LpRootPointDisposition.NO_POINT, guide.relaxation.model)
             return false
         }
         val mapBytes = (guide.relaxation.intColOf.size.toLong() + guide.relaxation.boolColOf.size) * Int.SIZE_BYTES
@@ -805,10 +784,8 @@ internal class LpEngine(
             else -> null
         }
         if (declined != null) {
-            if (rootPointObservationEnabled) {
-                observeRootPoint(LpRootPointStage.TARGETS, declined, guide.relaxation.model, coordinates,
-                    auxiliary = guide.auxiliaryPoint, partial = guide.knownColumns != null)
-            }
+            observeRootPoint(LpRootPointStage.TARGETS, declined, guide.relaxation.model, coordinates,
+                auxiliary = guide.auxiliaryPoint, partial = guide.knownColumns != null)
             return false
         }
         noteNodeOverhead(1L)
@@ -919,9 +896,7 @@ internal class LpEngine(
         noteNodeOverhead(1L)
         rootRoundingWarmStart = RootRoundingWarmStart(objective, relaxation, sourceProblem = problem)
         sink.lp.observePrimalPhase("PRIMAL_LP_GUIDANCE", "OWNER_RETAINED", 0L)
-        if (rootPointObservationEnabled) {
-            observeRootPoint(LpRootPointStage.OWNER, LpRootPointDisposition.RETAINED, relaxation.model)
-        }
+        observeRootPoint(LpRootPointStage.OWNER, LpRootPointDisposition.RETAINED, relaxation.model)
     }
 
     internal fun retainRootPartialPrimalGuidance(
@@ -2436,7 +2411,6 @@ internal class LpEngine(
     }
 
     private fun observeRootAdmission(admission: LpRootAdmissionObservation) {
-        if (!rootPointObservationEnabled) return
         val disposition = when (admission.disposition) {
             LpRootAdmissionDisposition.NOT_CONFIGURED -> LpRootPointDisposition.NOT_CONFIGURED
             LpRootAdmissionDisposition.NOT_CONSIDERED -> LpRootPointDisposition.NOT_CONSIDERED
@@ -2458,9 +2432,7 @@ internal class LpEngine(
             }
             params = params.copy(lpPlan = plan)
         } ?: run {
-            if (rootPointObservationEnabled) {
-                observeRootAdmission(LpRootAdmissionObservation(LpRootAdmissionDisposition.NOT_CONFIGURED))
-            }
+            observeRootAdmission(LpRootAdmissionObservation(LpRootAdmissionDisposition.NOT_CONFIGURED))
         }
         if (params.lpPlan.bounding && !componentReuseFunded &&
             !params.lpPlan.componentOwnership && !componentFundingDeclineObserved
