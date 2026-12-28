@@ -31,12 +31,8 @@ internal fun verboseListener(
     verbose: Boolean,
     emit: (String) -> Unit = ::printErrorLine,
     commentPrefix: String = "%",
-): ((SearchEvent) -> Unit)? {
-    if (!verbose) return null
-    val log = cliLogger(verbose = true, emit = emit, commentPrefix = commentPrefix)
-    val start = nowMillis()
-    return { e -> log.v { describeEvent(e, nowMillis() - start) } }
-}
+): ((SearchEvent) -> Unit)? = portfolioVerboseListener(verbose, emit, commentPrefix)
+    ?.let { log -> { e: SearchEvent -> log(null, e) } }
 
 // Printed whatever the verbosity: an arm claiming a result the model refutes is a configuration bug the
 // run survives but nobody should miss.
@@ -49,7 +45,7 @@ internal fun portfolioVerboseListener(
     verbose: Boolean,
     emit: (String) -> Unit = ::printErrorLine,
     commentPrefix: String = "%",
-): ((String, SearchEvent) -> Unit)? {
+): ((String?, SearchEvent) -> Unit)? {
     if (!verbose) return null
     val log = cliLogger(verbose = true, emit = emit, commentPrefix = commentPrefix)
     val start = nowMillis()
