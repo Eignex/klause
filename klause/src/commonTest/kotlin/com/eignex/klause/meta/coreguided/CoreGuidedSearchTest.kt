@@ -61,6 +61,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.microseconds
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 
@@ -1456,6 +1457,120 @@ class CoreGuidedSearchTest {
         )
 
         assertEquals(4L, objective.evaluateLong(optimal.sample))
+    }
+
+    @Test
+    fun `local slice timeout during assumption rebinding should pause and resume to optimum`() {
+        val clock = TestTimeSource()
+        val firstClause = Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)))
+        val source = Problem(7, 0, emptyArray(), arrayOf<Factor>(
+            firstClause,
+            Clause(intArrayOf(Lit.make(3, true), Lit.make(4, true))),
+            Clause(intArrayOf(Lit.make(5, true), Lit.make(6, true))),
+        ))
+        var jumped = false
+        val providers = observingHard(firstClause) { state ->
+            if (!jumped && state.decisionLevel > 0) {
+                jumped = true
+                clock += 200.milliseconds
+            }
+        }
+        val objective = LinearObjective(LongArray(7) { 1L })
+        val search = CoreGuidedSearch(
+            source.bake(providers.prepare(source)),
+            objective,
+            BacktrackParams(randomSeed = 0L),
+            LpSolveContext.Production,
+            stratify = false,
+            timeSource = clock,
+        )
+        val caller = ExecutionControl.until(clock.markNow() + 10.seconds)
+
+        val paused = search.runSlice(caller, 100L, -1L) { error("paused rebind") }
+
+        assertTrue(jumped)
+        assertNull(paused)
+        assertFalse(search.isDone)
+        val optimal = assertIs<MinimizeResult.Optimal>(
+            search.use { it.runSlice(caller, 100L, -1L) {} },
+        )
+        assertEquals(3L, objective.evaluateLong(optimal.sample))
+        assertEquals(BigFraction.ofLong(3L), search.lowerBound)
+        assertFalse(optimal.stats.run.timedOut)
+    }
+
+    @Test
+    fun `local slice timeout from sat query execution should pause and resume to optimum`() {
+        val clock = TestTimeSource()
+        var interrupted = false
+        val params = BacktrackParams(randomSeed = 0L, nativeSat = false, componentFactory = {
+            listOf(object : SearchComponent {
+                override fun check(context: SearchContext): ComponentCheck {
+                    if (!interrupted) {
+                        interrupted = true
+                        clock += 200.milliseconds
+                        return ComponentCheck.Indeterminate
+                    }
+                    return ComponentCheck.Feasible
+                }
+            })
+        })
+        val problem = Problem(1, 0, emptyArray(), emptyArray()).bake()
+        val objective = LinearObjective(longArrayOf(1))
+        val search = CoreGuidedSearch(
+            problem,
+            objective,
+            params,
+            LpSolveContext.Production,
+            timeSource = clock,
+        )
+        val caller = ExecutionControl.until(clock.markNow() + 10.seconds)
+
+        val paused = search.runSlice(caller, 100L, -1L) { error("paused query") }
+
+        assertTrue(interrupted)
+        assertNull(paused)
+        assertFalse(search.isDone)
+        val optimal = assertIs<MinimizeResult.Optimal>(
+            search.use { it.runSlice(caller, 100L, -1L) {} },
+        )
+        assertEquals(0L, objective.evaluateLong(optimal.sample))
+    }
+
+    @Test
+    fun `outer deadline expiry during assumption rebinding should terminate with timeout`() {
+        val clock = TestTimeSource()
+        val firstClause = Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)))
+        val source = Problem(7, 0, emptyArray(), arrayOf<Factor>(
+            firstClause,
+            Clause(intArrayOf(Lit.make(3, true), Lit.make(4, true))),
+            Clause(intArrayOf(Lit.make(5, true), Lit.make(6, true))),
+        ))
+        var jumped = false
+        val providers = observingHard(firstClause) { state ->
+            if (!jumped && state.decisionLevel > 0) {
+                jumped = true
+                clock += 200.milliseconds
+            }
+        }
+        val objective = LinearObjective(LongArray(7) { 1L })
+        val search = CoreGuidedSearch(
+            source.bake(providers.prepare(source)),
+            objective,
+            BacktrackParams(randomSeed = 0L),
+            LpSolveContext.Production,
+            stratify = false,
+            timeSource = clock,
+        )
+        val caller = ExecutionControl.until(clock.markNow() + 150.milliseconds)
+
+        val stopped = search.runSlice(caller, 100L, -1L) { error("expired outer deadline") }
+
+        assertTrue(jumped)
+        assertEquals(TerminationReason.Timeout, assertIs<MinimizeResult.Unknown>(stopped).reason)
+        assertTrue(search.isDone)
+        search.assertStaysStopped(stopped, caller)
+        search.close()
     }
 
     private class ClockJumpOnDecision(private val clock: TestTimeSource) : SearchComponent {
