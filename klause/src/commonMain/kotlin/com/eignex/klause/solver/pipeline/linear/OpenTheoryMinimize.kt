@@ -478,13 +478,8 @@ internal class OpenTheoryMinimizer(
     // stands and every feasible assignment is optimal. That is also the one case where a plan selected
     // here indexes the same factors as the model it came from, which is what decides whether the
     // appended owner has to come back off the plan for a round that drops the row.
-    private fun Problem.withObjectiveRow(row: () -> Factor): Problem = if (terms.isEmpty()) this else withRow(row())
-
-    // The declared metadata rides along, so the projection a round builds does not depend on whether that
-    // round carries the row: the mask is parallel to the factors, and the descent's own row is not one of
-    // the constraints the model declared implied.
-    private fun Problem.withRow(row: Factor): Problem =
-        withFactors(factors + row, impliedFactorMask?.let { it + false })
+    private fun Problem.withObjectiveRow(row: () -> Factor): Problem =
+        if (terms.isEmpty()) this else withRows(listOf(row()))
 
     private fun LinearObjective.valueOf(assignment: OpenTheoryAssignment): BigInt = when (assignment) {
         is SourceCoordinateWitness -> weighted { assignment.integer(it) }
@@ -529,6 +524,12 @@ internal class OpenTheoryMinimizer(
         val LONG_MAX: BigInt = bigIntOf(Long.MAX_VALUE)
     }
 }
+
+// The declared metadata rides along, so the projection a round builds does not depend on whether that
+// round carries the rows: the mask is parallel to the factors, and a descent's own rows are not among
+// the constraints the model declared implied.
+internal fun Problem.withRows(rows: List<Factor>): Problem =
+    withFactors(factors + rows, impliedFactorMask?.let { it + BooleanArray(rows.size) })
 
 // Rational ray certificates cannot use an approximate or symbolic base coordinate.
 internal fun OpenTheoryAssignment.exactWitness(realColumns: Int): ExactWitness? = when (this) {
