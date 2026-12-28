@@ -20,6 +20,12 @@ internal const val PROBE_IMPLICATION_ADMISSION_WORK: Int = 8
 // Initial cube-table capacity for parity inprocessing; grows dynamically.
 internal const val PARITY_INITIAL_TABLE_CAPACITY: Int = 256
 
+// Work steps charged during parity remainder subset weakening: 16 entry or bucket-scan steps earn one
+// inprocessing work unit, and each direct subset hash probe counts as 4 steps (matching the 1/4-unit
+// per-clause remainder-table recording charge).
+internal const val PARITY_SUBSET_SCAN_STEPS_PER_WORK: Int = 16
+internal const val PARITY_SUBSET_PROBE_WORK_STEPS: Int = 4
+
 // Structural upper bound on XOR cube width whose full truth table fits in one 64-bit Long word (2^6 = 64).
 internal const val PARITY_MAX_CUBE_WIDTH: Int = 6
 
