@@ -101,17 +101,10 @@ internal class DecisionHeap(
     }
 
     companion object {
-        // A tier that holds every variable at score zero. Uses eager dense storage up to DECISION_HEAP_DENSE_LIMIT
-        // so hot unassign/bump/pick calls avoid paged index indirection while preserving identical tie order.
-        fun full(state: BranchingState, firstBool: Int, boolCount: Int, intCount: Int): DecisionHeap {
-            val capacity = boolCount + intCount
-            val heap = if (capacity in 1..DECISION_HEAP_DENSE_LIMIT) {
-                IndexedMaxHeap.fullWithUniformKey(capacity, 0.0)
-            } else {
-                IndexedMaxHeap.fullWithZeroKeys(capacity)
-            }
-            return DecisionHeap(heap, firstBool, boolCount, intCount, state)
-        }
+        // A tier that holds every variable at score zero.
+        fun full(state: BranchingState, firstBool: Int, boolCount: Int, intCount: Int): DecisionHeap = DecisionHeap(
+            IndexedMaxHeap.fullWithZeroKeys(boolCount + intCount), firstBool, boolCount, intCount, state,
+        )
     }
 }
 

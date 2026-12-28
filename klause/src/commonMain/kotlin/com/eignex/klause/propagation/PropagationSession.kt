@@ -181,6 +181,12 @@ class PropagationSession private constructor(
             state.retractingListener = value
         }
 
+    internal var flatBoolPhaseSink: ByteArray?
+        get() = state.flatBoolPhaseSink
+        set(value) {
+            state.flatBoolPhaseSink = value
+        }
+
     // `levelStates[L]` is the mark after level `L`'s fixpoint; index 0 is post-bake.
     private var levelStates: Array<PropagationState.LevelMark?> = arrayOfNulls(8)
     private var levelStamp = LongArray(levelStates.size)

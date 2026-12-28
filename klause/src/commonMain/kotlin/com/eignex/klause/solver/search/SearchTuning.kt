@@ -78,8 +78,3 @@ internal const val EMA_RESTART_WARMUP_CONFLICTS: Int = 50
 // Minimum additive headroom when growing dynamic Boolean VSIDS heaps and phase-saving tables on atom registration,
 // avoiding repeated reallocation when the first few dynamic atoms are registered one at a time.
 internal const val DYNAMIC_BOOL_GROWTH_SLACK: Int = 16
-
-// Up to this variable count, DecisionHeap allocates eager dense arrays (IndexedMaxHeap.fullWithUniformKey) instead
-// of paged lazy tables, avoiding two-level page indirection on every VSIDS unassign, bump, and pick. Mirrors the
-// 1 MiB int-column promotion cap (262,144 ints).
-internal const val DECISION_HEAP_DENSE_LIMIT: Int = 262_144

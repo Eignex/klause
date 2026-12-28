@@ -87,7 +87,7 @@ internal class BacktrackBrancher(
         if (params.phaseSaving || params.targetPhasing) {
             val densePhase = phase.denseBoolPhase
             if (session.problem.numIntVars == 0 && densePhase != null) {
-                session.explanationState.flatBoolPhaseSink = densePhase
+                session.flatBoolPhaseSink = densePhase
             } else {
                 session.retractingListener = VariableUndoListener { phase.capture(it, session) }
             }
