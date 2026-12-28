@@ -5,6 +5,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.propagation.startedSession
+import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchComponent
@@ -240,6 +241,24 @@ class EqualitySharingComponentTest {
             val sat = assertIs<SearchResult.Satisfied>(session.solve(0))
             val values = vars.map { assertNotNull(sat.model.valueOf(SearchExactIntValue(SourceIntId(it)))) }
             assertEquals(4, values.toSet().size)
+        }
+    }
+
+    @Test
+    fun `arrangement check should allocate at most one split literal when multiple terms collide`() {
+        IncrementalLiraComponent().use { lira ->
+            val cc = CongruenceClosureComponent()
+            val sharer = EqualitySharingComponent(cc, lira)
+            val terms = IntArray(4) { cc.addConstant(sort = 1) }
+            val vars = IntArray(4) { lira.addIntVariable(lower = bigIntOf(0), upper = bigIntOf(3)) }
+            for (i in terms.indices) sharer.shareIntTerm(terms[i], vars[i])
+
+            val atoms = SearchAtomRegistry(0)
+            val session = SearchSession(listOf(cc, lira, sharer), atoms = atoms)
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            assertIs<ComponentCheck.Feasible>(sharer.check(session))
+            assertEquals(1, atoms.booleanCount)
+            assertNotNull(sharer.nextBranch(session))
         }
     }
 }

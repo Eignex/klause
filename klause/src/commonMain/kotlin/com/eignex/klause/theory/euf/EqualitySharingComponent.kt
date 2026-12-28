@@ -268,7 +268,8 @@ class EqualitySharingComponent(
         val values = ArrayList<V>(count)
         val byValue = HashMap<V, SharedTerm>(count * 2)
         var propagatedAny = false
-        var splitLit = -1
+        var splitTermA = -1
+        var splitTermB = -1
         var charged = 0L
         try {
             for (i in 0 until count) {
@@ -285,31 +286,21 @@ class EqualitySharingComponent(
                 val existingIdx = byRep.getOrDefault(rep, -1)
                 byRep.put(rep, i)
                 if (existingIdx >= 0 && values[existingIdx] != value) {
-                    val outcome = propagateRepMismatch(context, shared[existingIdx].term, entry.term, isInt)
-                    if (outcome != null) return outcome
+                    propagateRepMismatch(context, shared[existingIdx].term, entry.term, isInt)?.let { return it }
                     propagatedAny = true
                 }
                 val sameVal = byValue[value]
                 if (sameVal == null) {
                     byValue[value] = entry
                 } else if (!cc.areEqual(sameVal.term, entry.term)) {
-                    val eqLit = sharedEqualityLiteral(context, sameVal.term, entry.term, isInt)
-                        ?: return ComponentCheck.Indeterminate
-                    val boolVal = context.boolValue(eqLit ushr 1)
-                    val positive = (eqLit and 1) == 0
-                    if (boolVal == null) {
-                        if (cc.areDisequal(sameVal.term, entry.term)) {
-                            val proof = cc.explainDisequality(sameVal.term, entry.term)
-                                ?: return ComponentCheck.Indeterminate
-                            val diseqLit = eqLit xor 1
-                            val res = context.imply(diseqLit, SearchExplanation(proof + diseqLit))
-                            if (res !is ComponentResult.Consistent) return res.toCheck()
-                            propagatedAny = true
-                        } else if (splitLit < 0) {
-                            splitLit = eqLit
+                    when (val collision = handleValueCollision(context, sameVal.term, entry.term, isInt)) {
+                        CollisionOutcome.Propagated -> propagatedAny = true
+                        CollisionOutcome.NeedsSplit -> if (splitTermA < 0) {
+                            splitTermA = sameVal.term
+                            splitTermB = entry.term
                         }
-                    } else if (boolVal == positive) {
-                        propagatedAny = true
+                        CollisionOutcome.NoAction -> Unit
+                        is CollisionOutcome.Terminal -> return collision.check
                     }
                 }
             }
@@ -320,8 +311,57 @@ class EqualitySharingComponent(
             context.requestPropagation()
             return ComponentCheck.Feasible
         }
-        if (splitLit >= 0) {
-            pendingSplit = listOf(SearchDecision.Bool(splitLit), SearchDecision.Bool(splitLit xor 1))
+        if (splitTermA >= 0) return enqueueArrangementSplit(context, splitTermA, splitTermB, isInt)
+        return null
+    }
+
+    private fun handleValueCollision(
+        context: SearchContext,
+        termA: Int,
+        termB: Int,
+        isInt: Boolean,
+    ): CollisionOutcome {
+        val existingLit = sharedEqLiterals.getOrDefault(CongruenceClosure.unorderedPair(termA, termB), -1)
+        val disequal = cc.areDisequal(termA, termB)
+        if (existingLit < 0 && !disequal) return CollisionOutcome.NeedsSplit
+        val eqLit = if (existingLit >= 0) {
+            existingLit
+        } else {
+            sharedEqualityLiteral(context, termA, termB, isInt)
+                ?: return CollisionOutcome.Terminal(ComponentCheck.Indeterminate)
+        }
+        val boolVal = context.boolValue(eqLit ushr 1)
+        val positive = (eqLit and 1) == 0
+        if (boolVal != null) {
+            return if (boolVal == positive) CollisionOutcome.Propagated else CollisionOutcome.NoAction
+        }
+        if (!disequal) return CollisionOutcome.NeedsSplit
+        val proof = cc.explainDisequality(termA, termB)
+            ?: return CollisionOutcome.Terminal(ComponentCheck.Indeterminate)
+        val diseqLit = eqLit xor 1
+        val res = context.imply(diseqLit, SearchExplanation(proof + diseqLit))
+        return if (res is ComponentResult.Consistent) {
+            CollisionOutcome.Propagated
+        } else {
+            CollisionOutcome.Terminal(res.toCheck())
+        }
+    }
+
+    private fun enqueueArrangementSplit(
+        context: SearchContext,
+        termA: Int,
+        termB: Int,
+        isInt: Boolean,
+    ): ComponentCheck? {
+        val eqLit = sharedEqualityLiteral(context, termA, termB, isInt) ?: return ComponentCheck.Indeterminate
+        val boolVal = context.boolValue(eqLit ushr 1)
+        val positive = (eqLit and 1) == 0
+        if (boolVal == null) {
+            pendingSplit = listOf(SearchDecision.Bool(eqLit), SearchDecision.Bool(eqLit xor 1))
+            context.requestPropagation()
+            return ComponentCheck.Feasible
+        }
+        if (boolVal == positive) {
             context.requestPropagation()
             return ComponentCheck.Feasible
         }
@@ -366,6 +406,13 @@ class EqualitySharingComponent(
         if (!cc.addEqualityLiteral(literal, termA, termB, reified = true)) return null
         sharedEqLiterals.put(key, literal)
         return literal
+    }
+
+    private sealed interface CollisionOutcome {
+        data object Propagated : CollisionOutcome
+        data object NeedsSplit : CollisionOutcome
+        data object NoAction : CollisionOutcome
+        class Terminal(val check: ComponentCheck) : CollisionOutcome
     }
 
     private data class SharedTerm(val term: Int, val liraVar: Int)
