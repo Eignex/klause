@@ -44,4 +44,7 @@ data class TranscendentalTheoryParams(
         )
         require(strictRealLower.all { it in realLower } && strictRealUpper.all { it in realUpper })
     }
+
+    internal val polynomialLimits: PolynomialLimits
+        get() = PolynomialLimits(maximumDenseCoefficients, maximumMatrixCells)
 }

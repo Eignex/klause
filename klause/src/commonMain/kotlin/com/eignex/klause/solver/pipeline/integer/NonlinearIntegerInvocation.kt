@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline.integer
 
-import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.family
@@ -155,8 +154,7 @@ internal class NonlinearIntegerInvocation(
     private val source = request.problem
     private val plan = request.preparedPlan
     private val polynomial = params.polynomial
-    private val nodeBudget = params.nodeBudget ?: polynomial.strategy.backtrack.nodeBudget
-        ?: polynomial.strategy.localSearch.nodeBudget
+    private val nodeBudget = params.nodeBudget ?: polynomial.strategy.nodeBudget
     private val started = TimeSource.Monotonic.markNow()
     private var native = QfNraStats(0, 0, 0)
 
@@ -185,11 +183,7 @@ internal class NonlinearIntegerInvocation(
     }
 
     fun execute(): PolynomialTheoryExecution {
-        val moves = minOf(
-            params.maximumMoves,
-            polynomial.strategy.localSearch.maxFlips,
-            polynomial.strategy.localSearch.maxInstructions ?: Long.MAX_VALUE,
-        )
+        val moves = minOf(params.maximumMoves, polynomial.strategy.localSearch.moveLimit)
         val reason = { incompleteReason() }
         var result: OpenTheoryResult? = null
         var heuristicStats = SolveStats.EMPTY
@@ -305,11 +299,7 @@ internal class NonlinearIntegerInvocation(
         source = source,
         pins = pins,
         polynomial = polynomial,
-        maxNodes = minOf(
-            params.maximumCandidates,
-            polynomial.strategy.backtrack.maxDecisions,
-            polynomial.strategy.backtrack.maxInstructions ?: Long.MAX_VALUE,
-        ),
+        maxNodes = minOf(params.maximumCandidates, polynomial.strategy.backtrack.decisionLimit),
         external = external,
         nodeAllowance = nodeBudget?.allowance,
         scope = scope,
@@ -368,7 +358,7 @@ internal class NonlinearIntegerInvocation(
             NonlinearIntegerParams(
                 arithmetic = QfNraParams(
                     stop or cancellation, remaining,
-                    PolynomialLimits(polynomial.maximumDenseCoefficients, polynomial.maximumMatrixCells),
+                    polynomial.polynomialLimits,
                     bnbTuning = tuning.bnb,
                     lpEngineTuning = tuning.lpEngine,
                 ),

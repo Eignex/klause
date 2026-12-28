@@ -86,7 +86,7 @@ internal class TranscendentalPortfolioInvocation(
                 adapter.worker(strategy, slot)
             }
         }
-        val budget = params.nodeBudget ?: params.strategy.backtrack.nodeBudget ?: params.strategy.localSearch.nodeBudget
+        val budget = params.nodeBudget ?: params.strategy.nodeBudget
         val seed = if (engine == FiniteEngine.BACKTRACK) {
             params.strategy.backtrack.randomSeed
         } else {

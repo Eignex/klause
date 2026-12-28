@@ -115,8 +115,6 @@ internal class FiniteTranscendentalWorker(
     ): TranscendentalSearchComponent = TranscendentalSearchComponent(model.problem, service, condition, depth,
         finiteIntegers = finiteIntegers, capture = { finiteSample(capture(it)) }, precision = precision)
 
-    private fun BacktrackParams.decisionLimit(): Long = minOf(maxDecisions, maxInstructions ?: Long.MAX_VALUE)
-
     private inner class PassLimits(
         private val condition: TranscendentalCondition,
         private val capture: (TranscendentalWitness) -> Sample,
@@ -141,13 +139,13 @@ internal class FiniteTranscendentalWorker(
         open: (BacktrackParams) -> ResumableSolve,
     ): ResumableSolve {
         val limits = PassLimits(condition, capture)
-        return DeepeningSolve(controls.decisionLimit(), stopped = { controls.cancellation() },
+        return DeepeningSolve(controls.decisionLimit, stopped = { controls.cancellation() },
             deepen = limits::deepen) { open(limits.pass(controls, it)) }
     }
 
     private fun solvePasses(controls: BacktrackParams, solve: (BacktrackParams) -> SolveResult): SolveResult {
         val limits = PassLimits(root, capture)
-        return solveDeepening(controls.decisionLimit(), stopped = { controls.cancellation() },
+        return solveDeepening(controls.decisionLimit, stopped = { controls.cancellation() },
             deepen = limits::deepen) { solve(limits.pass(controls, it)) }.publishSource()
     }
 

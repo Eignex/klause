@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline.transcendental
 
-import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.engine.ResumableSolve
@@ -76,15 +75,14 @@ internal class TranscendentalWorkerAdapter(
 ) : AutoCloseable, ExactNeighborhoodCompletion {
     private val started = TimeSource.Monotonic.markNow()
     private val external = params.timeout.withAccounting(params.cancellation) or params.cancellation
-    private val nodeBudget = params.nodeBudget ?: params.strategy.backtrack.nodeBudget
-        ?: params.strategy.localSearch.nodeBudget
+    private val nodeBudget = params.nodeBudget ?: params.strategy.nodeBudget
     private var nativeService: TranscendentalTheoryService? = null
     private var closed = false
     private val service: TranscendentalTheoryService get() {
         check(!closed) { "transcendental worker is closed" }
         return nativeService ?: TranscendentalTheoryService(
             source, external, params.maximumWork, params.maximumBits,
-            PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells),
+            params.polynomialLimits,
             tuning.bnb, tuning.lpEngine,
         ).also {
             nativeService = it
@@ -194,7 +192,7 @@ internal class TranscendentalWorkerAdapter(
         val depth = TranscendentalSplitDepth(params.maximumDepth)
         val precision = TranscendentalComparisonPrecision()
         var recheckRoot = true
-        return DeepeningSolve(minOf(controls.maxDecisions, controls.maxInstructions ?: Long.MAX_VALUE),
+        return DeepeningSolve(controls.decisionLimit,
             stopped = { stop() || controls.cancellation() },
             deepen = {
                 val deepenedDepth = depth.deepen()
@@ -234,7 +232,7 @@ internal class TranscendentalWorkerAdapter(
                 )
                 run = TheoryTraversal(
                     requireNotNull(component), source.boolCount, lifetime,
-                    minOf(controls.maxDecisions, controls.maxInstructions ?: Long.MAX_VALUE), nodeBudget,
+                    controls.decisionLimit, nodeBudget,
                 ).openRun(
                     observer = object : SearchBranchAttemptObserver {
                         override fun onAttempt(decision: SearchDecision, context: SearchContext) {

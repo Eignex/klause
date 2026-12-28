@@ -2,7 +2,6 @@ package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
@@ -44,7 +43,7 @@ internal class QuadraticBranchCompletion(
     private val native: QuadraticNativeScope,
     private val tuning: EngineTuning = EngineTuning.DEFAULT,
 ) {
-    private val limits = PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells)
+    private val limits = params.polynomialLimits
     private val arithmetic = PolynomialArithmetic(native.polynomial, limits)
     val algebraic = AlgebraicArithmetic(arithmetic)
     val pointFixings = PolynomialPointFixings(model.service.formula)

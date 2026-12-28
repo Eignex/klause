@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
-import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.PolynomialTheoryResource
@@ -34,7 +33,7 @@ internal class PolynomialInvocationScope(
         val scope = native.worker(slot.index, limit)
         val invocation = service.invocation(QfNraParams(
             scope.polynomial or slot.cancellation, maximumWork = null,
-            polynomialLimits = PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells),
+            polynomialLimits = params.polynomialLimits,
             bnbTuning = tuning.bnb,
             lpEngineTuning = tuning.lpEngine,
         ))

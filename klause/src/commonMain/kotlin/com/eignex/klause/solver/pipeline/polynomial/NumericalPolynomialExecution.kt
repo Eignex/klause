@@ -135,7 +135,7 @@ internal fun executeNumericalPolynomial(
     val backtrack = params.strategy.backtrack.withAssumptions(params.strategy.assumptions)
     val budget = nodeBudget ?: when (engine) {
         FiniteEngine.LOCAL_SEARCH -> params.strategy.localSearch.nodeBudget ?: backtrack.nodeBudget
-        else -> backtrack.nodeBudget ?: params.strategy.localSearch.nodeBudget
+        else -> params.strategy.nodeBudget
     }
     val usesPortfolio = engine == FiniteEngine.MIXED || engine == FiniteEngine.LOCAL_SEARCH
     val effectiveCores = if (usesPortfolio) maxOf(1, cores) else 1
@@ -643,7 +643,7 @@ private class NumericalPolynomialExecution(
         fun addLsFactories() {
             val lsCount = if (bnbBuild == null) maxOf(1, cores) else if (cores <= 1) 1 else cores - 1
             val lsParams = params.strategy.localSearch
-            val configuredMaxMoves = minOf(lsParams.maxFlips, lsParams.maxInstructions ?: Long.MAX_VALUE)
+            val configuredMaxMoves = lsParams.moveLimit
             val profiles = arrayOf(
                 NumericalLsProfile.BALANCED,
                 NumericalLsProfile.FEASIBILITY_JUMP,

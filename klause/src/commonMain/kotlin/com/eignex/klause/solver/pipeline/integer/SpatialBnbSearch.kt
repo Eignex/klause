@@ -3,7 +3,6 @@ package com.eignex.klause.solver.pipeline.integer
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
-import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.bnb.BnbTerminal
 import com.eignex.klause.bnb.NumericalSpatialBnbSearch
@@ -171,12 +170,8 @@ private fun searchNumericalNonlinearInteger(
 ): NumericalIntegerSearch {
     val polynomial = params.polynomial
     val backtrack = polynomial.strategy.backtrack.withAssumptions(polynomial.strategy.assumptions)
-    val budget = params.nodeBudget ?: backtrack.nodeBudget ?: polynomial.strategy.localSearch.nodeBudget
-    val maxNodes = minOf(
-        params.maximumCandidates,
-        backtrack.maxDecisions,
-        backtrack.maxInstructions ?: Long.MAX_VALUE,
-    )
+    val budget = params.nodeBudget ?: polynomial.strategy.nodeBudget
+    val maxNodes = minOf(params.maximumCandidates, backtrack.decisionLimit)
     val scope = QuadraticNativeScope(polynomial, concurrent = false)
     val stop = scope.numerical or backtrack.cancellation
     fun unsearched(reason: TerminationReason) = NumericalIntegerSearch(
@@ -246,7 +241,7 @@ private fun searchNumericalNonlinearInteger(
                 if (discreteFormula != null) {
                     val arith = PolynomialArithmetic(
                         scope.polynomial or checkStop,
-                        PolynomialLimits(polynomial.maximumDenseCoefficients, polynomial.maximumMatrixCells),
+                        polynomial.polynomialLimits,
                     )
                     val alg = AlgebraicArithmetic(arith)
                     val intCount = projection.formula.integerCoordinates.size

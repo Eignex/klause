@@ -53,7 +53,7 @@ internal class QuadraticSourceRelaxation(
     private val native: QuadraticNativeScope,
     private val tuning: EngineTuning = EngineTuning.DEFAULT,
 ) {
-    private val limits = PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells)
+    private val limits = params.polynomialLimits
     private var operation: ExecutionControl = ExecutionControl.Never
     private val polynomial = JoinedStop(native.polynomial) { operation }
     private val numerical = JoinedStop(native.numerical) { operation }

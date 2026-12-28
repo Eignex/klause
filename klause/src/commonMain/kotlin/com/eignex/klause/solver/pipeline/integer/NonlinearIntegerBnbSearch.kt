@@ -143,7 +143,7 @@ internal class NonlinearIntegerBnbSearch(
     private val frontier: BnbWorkers<NonlinearIntegerBnbAdapter> = BnbWorkers(config, scope) { _, root ->
         NonlinearIntegerBnbAdapter(
             source, pins, lifetime, if (scope == null) polynomial.maximumWork else null,
-            PolynomialLimits(polynomial.maximumDenseCoefficients, polynomial.maximumMatrixCells),
+            polynomial.polynomialLimits,
             ::startNode, ::stopReason, tuning,
             CadBudget(initialCadWorkBudget, initialCadProjectionBudget),
             root?.rootForPeer(),

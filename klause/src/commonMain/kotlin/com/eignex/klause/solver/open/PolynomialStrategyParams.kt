@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.open
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.solution.Assumptions
 
@@ -18,4 +19,7 @@ data class PolynomialStrategyParams(
     init {
         require(alnsIterations >= 0)
     }
+
+    // The allowance shared by every arm when the invocation sets none of its own.
+    internal val nodeBudget: NodeBudget? get() = backtrack.nodeBudget ?: localSearch.nodeBudget
 }
