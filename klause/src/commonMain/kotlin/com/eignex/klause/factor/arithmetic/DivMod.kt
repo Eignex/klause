@@ -182,11 +182,6 @@ class DivMod private constructor(
         }
     }
 
-    internal fun wordOutputs(a: Long, b: Long): Pair<Long, Long>? {
-        withWordOutputs(a, b) { quotient, remainder -> return quotient to remainder }
-        return null
-    }
-
     internal inline fun withWordOutputs(a: Long, b: Long, consume: (Long, Long) -> Unit) {
         if (b == 0L || (a == Long.MIN_VALUE && b == -1L)) return
         var quotient = a / b
