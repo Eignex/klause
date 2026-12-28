@@ -685,7 +685,7 @@ internal fun mixedIntegerTableauCuts(
     val slotOrder = argsortBy(fracSlots.size) { a, b -> fracDist[a].compareTo(fracDist[b]) }
 
     // Build a row-major view once for O(nnz(row)) slack back-substitution and row integrality flags.
-    val csr = MixedRowIndex.build(model, exactModel, numericalMode) ?: return MixedTableauCuts.EMPTY
+    val csr = MixedRowIndex.build(model, exactModel)
     var extractionWork = 0L
     var extractionNanos = 0L
     var gomoryNanos = 0L
@@ -771,6 +771,19 @@ internal fun mixedIntegerTableauCuts(
     return MixedTableauCuts(out, metrics)
 }
 
+// A column with a finite side is shifted from the side the basis seats it on, else from the side nearer its value.
+private inline fun shiftsFromUpper(
+    status: VarStatus,
+    hasLower: Boolean,
+    hasUpper: Boolean,
+    upperIsNearer: () -> Boolean,
+): Boolean = when {
+    status == VarStatus.AT_UPPER && hasUpper -> true
+    status == VarStatus.AT_LOWER && hasLower -> false
+    hasLower && hasUpper -> upperIsNearer()
+    else -> hasUpper
+}
+
 private class MixedRowIndex(
     val rowPtr: IntArray,
     val colIdx: IntArray,
@@ -780,13 +793,20 @@ private class MixedRowIndex(
     val rowEligible: BooleanArray,
     val totalEntries: Int,
 ) {
+    fun activity(row: Int, point: DoubleArray): Double {
+        var activity = 0.0
+        for (k in rowPtr[row] until rowPtr[row + 1]) activity += values[k] * point[colIdx[k]]
+        return activity
+    }
+
     companion object {
-        fun build(model: LpModel, exactModel: ExactLpModel?, numericalMode: Boolean): MixedRowIndex? {
+        // The rows of `exactModel`, or of `model` when it is null.
+        fun build(model: LpModel, exactModel: ExactLpModel?): MixedRowIndex {
             val m = model.m
             val n = model.n
             val counts = IntArray(m)
             val rowIntegral = BooleanArray(m) { r ->
-                if (!numericalMode && exactModel != null) {
+                if (exactModel != null) {
                     exactModel.rhs(r).value.isInteger
                 } else {
                     val b = model.rhsD(r)
@@ -795,26 +815,11 @@ private class MixedRowIndex(
             }
             var total = 0
             for (j in 0 until n) {
-                val isInt = if (!numericalMode && exactModel != null) {
-                    exactModel.column(j).integral
-                } else {
-                    !model.colContinuous[j]
-                }
-                if (!numericalMode && exactModel != null) {
-                    for (e in exactModel.columnEntries(j)) {
-                        if (e.number.value.isZero) continue
-                        counts[e.row]++
-                        total++
-                        if (!isInt || !e.number.value.isInteger) rowIntegral[e.row] = false
-                    }
-                } else {
-                    model.forEachInColumnD(j) { r, v ->
-                        if (v != 0.0) {
-                            counts[r]++
-                            total++
-                            if (!isInt || v != floor(v)) rowIntegral[r] = false
-                        }
-                    }
+                val isInt = exactModel?.column(j)?.integral ?: !model.colContinuous[j]
+                model.forEachNonzero(exactModel, j) { r, v, exact ->
+                    counts[r]++
+                    total++
+                    if (!isInt || !(exact?.isInteger ?: (v == floor(v)))) rowIntegral[r] = false
                 }
             }
             val rowPtr = IntArray(m + 1)
@@ -822,24 +827,13 @@ private class MixedRowIndex(
             val cursor = rowPtr.copyOf(m)
             val colIdx = IntArray(total)
             val values = DoubleArray(total)
-            val exactValues = if (!numericalMode && exactModel != null) Array(total) { BigFraction.ZERO } else null
+            val exactValues = if (exactModel != null) Array(total) { BigFraction.ZERO } else null
             for (j in 0 until n) {
-                if (!numericalMode && exactModel != null) {
-                    for (e in exactModel.columnEntries(j)) {
-                        if (e.number.value.isZero) continue
-                        val pos = cursor[e.row]++
-                        colIdx[pos] = j
-                        values[pos] = e.number.approximation
-                        checkNotNull(exactValues)[pos] = e.number.value
-                    }
-                } else {
-                    model.forEachInColumnD(j) { r, v ->
-                        if (v != 0.0) {
-                            val pos = cursor[r]++
-                            colIdx[pos] = j
-                            values[pos] = v
-                        }
-                    }
+                model.forEachNonzero(exactModel, j) { r, v, exact ->
+                    val pos = cursor[r]++
+                    colIdx[pos] = j
+                    values[pos] = v
+                    if (exact != null) checkNotNull(exactValues)[pos] = exact
                 }
             }
             val rowEligible = BooleanArray(m) { r ->
@@ -852,6 +846,21 @@ private class MixedRowIndex(
                 active && !model.rowStrict[r] && !strictSlack && hasSide && model.rhsD(r).isFinite()
             }
             return MixedRowIndex(rowPtr, colIdx, values, exactValues, rowIntegral, rowEligible, total)
+        }
+    }
+}
+
+private inline fun LpModel.forEachNonzero(
+    exactModel: ExactLpModel?,
+    column: Int,
+    action: (row: Int, value: Double, exact: BigFraction?) -> Unit,
+) {
+    if (exactModel == null) {
+        forEachInColumnD(column) { row, value -> if (value != 0.0) action(row, value, null) }
+    } else {
+        for (entry in exactModel.columnEntries(column)) {
+            val number = entry.number
+            if (!number.value.isZero) action(entry.row, number.approximation, number.value)
         }
     }
 }
@@ -980,20 +989,10 @@ private fun prepareSlackShifts(
             continue
         }
         scratch.slackFixed[r] = false
-        val useUpper = when {
-            basis.status[sc] == VarStatus.AT_UPPER && hasHi -> true
-            basis.status[sc] == VarStatus.AT_LOWER && hasLo -> false
-            hasLo && hasHi -> {
-                var rowAct = 0.0
-                for (k in csr.rowPtr[r] until csr.rowPtr[r + 1]) {
-                    rowAct += csr.values[k] * primal[csr.colIdx[k]]
-                }
-                val sVal = model.rhsD(r) - rowAct
-                abs(hi - sVal) < abs(sVal - lo)
-            }
-            hasHi -> true
-            hasLo -> false
-            else -> return -1
+        if (!hasLo && !hasHi) return -1
+        val useUpper = shiftsFromUpper(basis.status[sc], hasLo, hasHi) {
+            val sVal = model.rhsD(r) - csr.activity(r, primal)
+            abs(hi - sVal) < abs(sVal - lo)
         }
         scratch.slackShiftUpper[r] = useUpper
         scratch.slackSeat[r] = if (useUpper) hi else lo
@@ -1295,20 +1294,14 @@ private fun shiftColumn(
         return true
     }
     scratch.colFixed[j] = false
-    val useUpper = when {
-        basis.status[j] == VarStatus.AT_UPPER && hasHi -> true
-        basis.status[j] == VarStatus.AT_LOWER && hasLo -> false
-        hasLo && hasHi -> abs(hi - primal[j]) < abs(primal[j] - lo)
-        hasHi -> true
-        hasLo -> false
-        else -> {
-            if (!isInt) return false
-            scratch.colFreeInt[j] = true
-            scratch.shiftUpper[j] = false
-            scratch.shiftSeat[j] = 0.0
-            return true
-        }
+    if (!hasLo && !hasHi) {
+        if (!isInt) return false
+        scratch.colFreeInt[j] = true
+        scratch.shiftUpper[j] = false
+        scratch.shiftSeat[j] = 0.0
+        return true
     }
+    val useUpper = shiftsFromUpper(basis.status[j], hasLo, hasHi) { abs(hi - primal[j]) < abs(primal[j] - lo) }
     scratch.colFreeInt[j] = false
     scratch.shiftUpper[j] = useUpper
     scratch.shiftSeat[j] = if (useUpper) hi else lo
@@ -1411,17 +1404,13 @@ private fun deriveExactGmiCut(
             shiftSeat[j] = lo
             return true
         }
-        val useUpper = when {
-            basis.status[j] == VarStatus.AT_UPPER && hi != null -> true
-            basis.status[j] == VarStatus.AT_LOWER && lo != null -> false
-            lo != null && hi != null -> abs(hi.toDouble() - primal[j]) < abs(primal[j] - lo.toDouble())
-            hi != null -> true
-            lo != null -> false
-            else -> {
-                if (!spec.integral) return false
-                colFreeInt[j] = true
-                return true
-            }
+        if (lo == null && hi == null) {
+            if (!spec.integral) return false
+            colFreeInt[j] = true
+            return true
+        }
+        val useUpper = shiftsFromUpper(basis.status[j], lo != null, hi != null) {
+            abs(checkNotNull(hi).toDouble() - primal[j]) < abs(primal[j] - checkNotNull(lo).toDouble())
         }
         val seat = if (useUpper) checkNotNull(hi) else checkNotNull(lo)
         if (seat.maxBitLength() > maxExactBits) return false
@@ -1466,18 +1455,10 @@ private fun deriveExactGmiCut(
             if (shiftedRhs.maxBitLength() > maxExactBits) return null
             continue
         }
-        val useUpper = when {
-            basis.status[sc] == VarStatus.AT_UPPER && hi != null -> true
-            basis.status[sc] == VarStatus.AT_LOWER && lo != null -> false
-            lo != null && hi != null -> {
-                var rowAct = 0.0
-                for (k in csr.rowPtr[r] until csr.rowPtr[r + 1]) rowAct += csr.values[k] * primal[csr.colIdx[k]]
-                val sVal = model.rhsD(r) - rowAct
-                abs(hi.toDouble() - sVal) < abs(sVal - lo.toDouble())
-            }
-            hi != null -> true
-            lo != null -> false
-            else -> return null
+        if (lo == null && hi == null) return null
+        val useUpper = shiftsFromUpper(basis.status[sc], lo != null, hi != null) {
+            val sVal = model.rhsD(r) - csr.activity(r, primal)
+            abs(checkNotNull(hi).toDouble() - sVal) < abs(sVal - checkNotNull(lo).toDouble())
         }
         val seat = if (useUpper) checkNotNull(hi) else checkNotNull(lo)
         if (seat.maxBitLength() > maxExactBits) return null
