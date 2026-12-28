@@ -64,7 +64,9 @@ class IncrementalLiraComponent : SearchComponent,
     private var context: SearchContext? = null
     private var operationStop = ExecutionControl.Never
     private var pollContextStop = true
-    private val lpStop = LinearOperationCancellation({ operationStop }) { pollContextStop && context?.cancelled() == true }
+    private val lpStop = LinearOperationCancellation({ operationStop }) {
+        pollContextStop && context?.cancelled() == true
+    }
 
     private val lpDelegate: Lazy<LpPropagator> = lazy {
         LpPropagator(

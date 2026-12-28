@@ -769,8 +769,16 @@ internal class SmtLibIncrementalBackend(
 
                         unshadowed && !negated && rawHead == "ite" && list.items.size == 4 -> {
                             val cond = lowerExpr(list.items[1], expectedSort = SmtTermSort.Bool, initialLocals = locals)
-                            val thenTerm = lowerExpr(list.items[2], expectedSort = SmtTermSort.Bool, initialLocals = locals)
-                            val elseTerm = lowerExpr(list.items[3], expectedSort = SmtTermSort.Bool, initialLocals = locals)
+                            val thenTerm = lowerExpr(
+                                list.items[2],
+                                expectedSort = SmtTermSort.Bool,
+                                initialLocals = locals,
+                            )
+                            val elseTerm = lowerExpr(
+                                list.items[3],
+                                expectedSort = SmtTermSort.Bool,
+                                initialLocals = locals,
+                            )
                             if (cond.sort != SmtTermSort.Bool || thenTerm.sort != SmtTermSort.Bool ||
                                 elseTerm.sort != SmtTermSort.Bool
                             ) {

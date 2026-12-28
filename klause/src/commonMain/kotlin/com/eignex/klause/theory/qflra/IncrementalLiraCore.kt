@@ -496,7 +496,7 @@ internal class IncrementalLiraCore(
     }
 
     // Empty scope pushes keep the exact same model, and pops below a checked state move to an ancestor whose active
-    // bounds are a subset of the previously certified state. Updating the cached state token preserves O(changed)
+    // bounds are a subset of the certified state. Updating the cached state token preserves O(changed)
     // incremental rechecks across scope pushes and backtracks.
     private fun syncCheckedStatesAfterLevelChange(updated: LpExactState) {
         val prevExact = checkedState

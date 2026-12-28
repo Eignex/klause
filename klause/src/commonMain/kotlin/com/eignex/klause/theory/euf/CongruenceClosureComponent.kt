@@ -521,7 +521,13 @@ class CongruenceClosureComponent : SearchComponent {
             cc.enqueueEquality(watch.lhs, watch.rhs, watch.literal)
             context.requestPropagation()
         } else if (watch.reified) {
-            val conflict = assertDisequality(watch.lhs, watch.rhs, watch.literal xor 1, context.decisionLevel, watchIndex)
+            val conflict = assertDisequality(
+                watch.lhs,
+                watch.rhs,
+                watch.literal xor 1,
+                context.decisionLevel,
+                watchIndex,
+            )
             if (conflict != null) pendingConflict = conflict
             context.requestPropagation()
         }

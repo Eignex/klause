@@ -749,7 +749,7 @@ class SmtTermSessionTest {
     }
 
     @Test
-    fun `root clauses and distinct over uninterpreted and datatype sorts should preserve soundness across push and pop`() {
+    fun `root clauses and distinct over uninterpreted and datatype sorts preserve soundness across push and pop`() {
         SmtTermSession().use { smt ->
             val u = SmtTermSort.Uninterpreted("U")
             val color = SmtTermSort.Datatype("Color")

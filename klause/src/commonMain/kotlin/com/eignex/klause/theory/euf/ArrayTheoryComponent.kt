@@ -122,7 +122,8 @@ class ArrayTheoryComponent(
 
     override fun check(context: SearchContext): ComponentCheck {
         if (arraySorts.size == 0 ||
-            (stores.isEmpty() && activeDiseqLhs.size == 0 && distinctArrayGroupIds.size == 0 && sharedArraySortIds.size == 0)
+            (stores.isEmpty() && activeDiseqLhs.size == 0 &&
+                distinctArrayGroupIds.size == 0 && sharedArraySortIds.size == 0)
         ) {
             return ComponentCheck.Feasible
         }
