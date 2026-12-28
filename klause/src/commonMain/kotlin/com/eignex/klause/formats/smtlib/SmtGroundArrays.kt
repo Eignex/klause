@@ -120,7 +120,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
     private val captures = HashMap<Int, Term>()
     private val guardCaptures = HashMap<SExpr, Term>()
     private val defaults = LinkedHashMap<SmtSort, Term>()
-    private val sourceBindings = input.bindings.associateByTo(LinkedHashMap()) { polynomialSymbol(it.key) }
+    private val sourceBindings = input.bindings.associateByTo(LinkedHashMap()) { smtSymbol(it.key) }
     private val privateBindings = input.privateBindings.toMutableMap()
     private val usedNames = HashSet<String>()
     private var nextTerm = 0
@@ -225,7 +225,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
             else -> SmtArrayOperationReconstruction(operation)
         }
         privateBindings[name] = recipe
-        val key = polynomialSymbol(name)
+        val key = smtSymbol(name)
         sourceBindings[key]?.let { sourceBindings[key] = it.copy(reconstruction = recipe) }
     }
 
@@ -412,7 +412,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
             val frame = work.removeLast()
             when (val expression = frame.expression) {
                 is SExpr.Atom -> values.addLast(if (arrayLexicalLiteral(expression.text)) literal(expression)
-                else symbols[polynomialSymbol(expression.text)] ?: literal(expression))
+                else symbols[smtSymbol(expression.text)] ?: literal(expression))
                 is SExpr.SList -> if (frame.combine) {
                     val args = List(expression.items.size - 1) { values.removeLast() }.reversed()
                     val result = combine(expression.items[0], args)
@@ -984,7 +984,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
     private fun captureGuard(guard: SExpr): Term {
         val atom = guard as? SExpr.Atom
         if (atom != null && !arrayLexicalLiteral(atom.text)) {
-            symbols[polynomialSymbol(atom.text)]?.let { return it }
+            symbols[smtSymbol(atom.text)]?.let { return it }
         }
         return guardCaptures.getOrPut(guard) {
             fresh(SmtSort.Bool).also { captured ->
@@ -1009,7 +1009,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
     private fun capture(term: Term): Term {
         if (term.sort is SmtSort.Array) return term
         val atom = term.expression as? SExpr.Atom
-        if (atom != null && !arrayLexicalLiteral(atom.text) && polynomialSymbol(atom.text) in symbols) return term
+        if (atom != null && !arrayLexicalLiteral(atom.text) && smtSymbol(atom.text) in symbols) return term
         return captures.getOrPut(term.id) {
             fresh(term.sort).also { captured ->
                 capturedOrigin.put(captured.id, canonicalId(term))
@@ -1032,7 +1032,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
             queryPosition = queryPosition?.plus(1)
             privateBindings[name] = SmtReconstruction.Scalar(name, sort)
         }
-        symbols[polynomialSymbol(name)] = term
+        symbols[smtSymbol(name)] = term
         return term
     }
 
@@ -1293,7 +1293,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
     private fun atom(name: String, sort: SmtSort): Term {
         sort.checkpointStructure(cancellation)
         return atoms.getOrPut(
-            (if (arrayLexicalLiteral(name)) "literal:$name" else "symbol:${polynomialSymbol(name)}") to sort,
+            (if (arrayLexicalLiteral(name)) "literal:$name" else "symbol:${smtSymbol(name)}") to sort,
         ) { raw(SExpr.Atom(name), sort) }
     }
     private fun raw(expression: SExpr, sort: SmtSort): Term = Term(nextTerm++, sort, expression)
@@ -1323,7 +1323,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         while (work.isNotEmpty()) {
             step()
             when (val node = work.removeLast()) {
-                is SExpr.Atom -> usedNames += polynomialSymbol(node.text)
+                is SExpr.Atom -> usedNames += smtSymbol(node.text)
                 is SExpr.SList -> if (seen.add(IdentityKey(node))) node.items.forEach(work::addLast)
             }
         }

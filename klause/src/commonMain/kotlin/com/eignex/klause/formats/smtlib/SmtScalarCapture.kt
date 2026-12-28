@@ -14,7 +14,7 @@ internal class SmtScalarCapture(
         cancellation.polynomialSourceCheckpoint(1)
         val command = scalarCommand(expression)
         if (command is SmtScalarCommand.Declaration) {
-            spellings[polynomialSymbol(command.spelling)] = command.spelling
+            spellings[smtSymbol(command.spelling)] = command.spelling
         }
         command
     }
@@ -27,7 +27,7 @@ internal class SmtScalarCapture(
     private fun declarations(sort: SmtSort): Set<String> = buildSet {
         for (declaration in reduction.declarations) {
             cancellation.polynomialSourceCheckpoint()
-            if (declaration.parameters.isEmpty() && declaration.result == sort) add(polynomialSymbol(declaration.name))
+            if (declaration.parameters.isEmpty() && declaration.result == sort) add(smtSymbol(declaration.name))
         }
     }
 
@@ -41,9 +41,9 @@ internal class SmtScalarCapture(
             privateBindings = defaultSmtArithmeticInterpretations() + reduction.privateBindings,
             originalSource = reduction.original?.let { SmtSourceSnapshot(it, reduction.polymorphicModel) },
             sourceChecks = reduction.checks,
-            intVarNames = integers.filterKeys { polynomialSymbol(it) in integerNames },
-            boolVarNames = booleans.filterKeys { polynomialSymbol(it) in booleanNames },
-            realVarNames = reals.filterKeys { polynomialSymbol(it) in realNames },
+            intVarNames = integers.filterKeys { smtSymbol(it) in integerNames },
+            boolVarNames = booleans.filterKeys { smtSymbol(it) in booleanNames },
+            realVarNames = reals.filterKeys { smtSymbol(it) in realNames },
             encodingIntVarNames = integers,
             encodingBoolVarNames = booleans,
             encodingRealVarNames = reals,
@@ -53,7 +53,7 @@ internal class SmtScalarCapture(
     private fun restoreSpellings(names: Map<String, Int>): Map<String, Int> = buildMap {
         for ((name, id) in names) {
             cancellation.polynomialSourceCheckpoint()
-            put(spellings.getValue(polynomialSymbol(name)), id)
+            put(spellings.getValue(smtSymbol(name)), id)
         }
     }
 }

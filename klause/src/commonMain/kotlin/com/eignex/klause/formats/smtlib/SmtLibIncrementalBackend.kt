@@ -201,7 +201,7 @@ internal class SmtLibIncrementalBackend(
     }
 
     fun onSetLogic(logicName: String) {
-        val symbol = smtSessionSymbol(logicName)
+        val symbol = smtSymbol(logicName)
         declaredLogic = symbol
         if (!isActive()) return
         if (symbol !in SUPPORTED_LOGICS) {
@@ -275,7 +275,7 @@ internal class SmtLibIncrementalBackend(
     fun onCommand(command: SExpr.SList, global: Boolean, assertionName: String?) {
         if (!isActive()) return
         try {
-            val head = (command.items.firstOrNull() as? SExpr.Atom)?.text?.let(::smtSessionSymbol) ?: bail()
+            val head = (command.items.firstOrNull() as? SExpr.Atom)?.text?.let(::smtSymbol) ?: bail()
             val targetFrame = if (global) frames.first() else frames.last()
             when (head) {
                 "declare-datatype", "declare-datatypes" -> {
@@ -287,7 +287,7 @@ internal class SmtLibIncrementalBackend(
                     val epoch = nextDatatypeEpoch++
                     val added = ArrayList<String>(headers.size)
                     for ((spelling, arity) in headers) {
-                        val key = smtSessionSymbol(spelling)
+                        val key = smtSymbol(spelling)
                         targetFrame.freeSorts[key] = spelling to arity
                         targetFrame.datatypeNames.add(key)
                         targetFrame.datatypeEpochs[key] = epoch
@@ -310,22 +310,22 @@ internal class SmtLibIncrementalBackend(
 
                 "declare-sort" -> {
                     val spelling = (command.items[1] as SExpr.Atom).text
-                    val key = smtSessionSymbol(spelling)
+                    val key = smtSymbol(spelling)
                     val arity = (command.items[2] as SExpr.Atom).text.toIntOrNull() ?: bail()
                     targetFrame.freeSorts[key] = spelling to arity
                 }
 
                 "define-sort" -> {
-                    val key = smtSessionSymbol((command.items[1] as SExpr.Atom).text)
+                    val key = smtSymbol((command.items[1] as SExpr.Atom).text)
                     val params = (command.items[2] as SExpr.SList).items.map {
-                        smtSessionSymbol((it as SExpr.Atom).text)
+                        smtSymbol((it as SExpr.Atom).text)
                     }
                     targetFrame.sortAliases[key] = SortAlias(params, command.items[3])
                 }
 
                 "declare-const" -> {
                     val spelling = (command.items[1] as SExpr.Atom).text
-                    val key = smtSessionSymbol(spelling)
+                    val key = smtSymbol(spelling)
                     val smtSort = resolveSmtSort(command.items[2], emptyMap())
                     val termSort = toTermSort(smtSort)
                     val term = termSession.declareConst(spelling, termSort)
@@ -335,7 +335,7 @@ internal class SmtLibIncrementalBackend(
 
                 "declare-fun" -> {
                     val spelling = (command.items[1] as SExpr.Atom).text
-                    val key = smtSessionSymbol(spelling)
+                    val key = smtSymbol(spelling)
                     val paramSmtSorts = (command.items[2] as SExpr.SList).items.map { resolveSmtSort(it, emptyMap()) }
                     val resultSmtSort = resolveSmtSort(command.items[3], emptyMap())
                     val resultTermSort = toTermSort(resultSmtSort)
@@ -351,7 +351,7 @@ internal class SmtLibIncrementalBackend(
                 }
 
                 "define-const" -> {
-                    val key = smtSessionSymbol((command.items[1] as SExpr.Atom).text)
+                    val key = smtSymbol((command.items[1] as SExpr.Atom).text)
                     val resultSmtSort = resolveSmtSort(command.items[2], emptyMap())
                     toTermSort(resultSmtSort)
                     targetFrame.definitions[key] = FunDefinition(
@@ -363,7 +363,7 @@ internal class SmtLibIncrementalBackend(
                 }
 
                 "define-fun" -> {
-                    val key = smtSessionSymbol((command.items[1] as SExpr.Atom).text)
+                    val key = smtSymbol((command.items[1] as SExpr.Atom).text)
                     targetFrame.definitions[key] = funDefinition(command)
                 }
 
@@ -386,7 +386,7 @@ internal class SmtLibIncrementalBackend(
 
     private fun funDefinition(command: SExpr.SList): FunDefinition {
         val params = (command.items[2] as SExpr.SList).items.map { it as SExpr.SList }
-        val names = params.map { smtSessionSymbol((it.items[0] as SExpr.Atom).text) }
+        val names = params.map { smtSymbol((it.items[0] as SExpr.Atom).text) }
         val sorts = params.map { resolveSmtSort(it.items[1], emptyMap()) }
         val result = resolveSmtSort(command.items[3], emptyMap())
         sorts.forEach(::toTermSort)
@@ -416,9 +416,9 @@ internal class SmtLibIncrementalBackend(
         val assumptionTerms = try {
             for (def in extraDefinitions) {
                 pollLowering(controls.cancellation)
-                val head = (def.items.firstOrNull() as? SExpr.Atom)?.text?.let(::smtSessionSymbol) ?: bail()
+                val head = (def.items.firstOrNull() as? SExpr.Atom)?.text?.let(::smtSymbol) ?: bail()
                 if (head != "define-fun") bail()
-                val key = smtSessionSymbol((def.items[1] as SExpr.Atom).text)
+                val key = smtSymbol((def.items[1] as SExpr.Atom).text)
                 val previous = targetFrame.definitions.put(key, funDefinition(def))
                 addedDefKeys.add(key to previous)
             }
@@ -526,7 +526,7 @@ internal class SmtLibIncrementalBackend(
 
     private fun resolveSmtSort(expr: SExpr, subst: Map<String, SmtSort>): SmtSort = when (expr) {
         is SExpr.Atom -> {
-            val key = smtSessionSymbol(expr.text)
+            val key = smtSymbol(expr.text)
             subst[key]?.let { return it }
             when (key) {
                 "Bool" -> SmtSort.Bool
@@ -548,10 +548,10 @@ internal class SmtLibIncrementalBackend(
 
         is SExpr.SList -> {
             val headAtom = expr.items.firstOrNull() as? SExpr.Atom ?: bail()
-            val head = smtSessionSymbol(headAtom.text)
+            val head = smtSymbol(headAtom.text)
             if (head == "_") {
                 if (expr.items.size != 3) bail()
-                val sortName = (expr.items[1] as? SExpr.Atom)?.text?.let(::smtSessionSymbol) ?: bail()
+                val sortName = (expr.items[1] as? SExpr.Atom)?.text?.let(::smtSymbol) ?: bail()
                 if (sortName != "BitVec") bail()
                 val widthText = (expr.items[2] as? SExpr.Atom)?.text ?: bail()
                 return SmtSort.BitVector(bitVectors.parseSortWidth(widthText))
@@ -600,7 +600,7 @@ internal class SmtLibIncrementalBackend(
                     dtSort
                 } else {
                     SmtTermSort.Uninterpreted(
-                        smtSessionSymbol(sort.name),
+                        smtSymbol(sort.name),
                         sort.arguments.map { toTermSort(it, pendingDatatypes) },
                     )
                 }
@@ -616,7 +616,7 @@ internal class SmtLibIncrementalBackend(
         sort: SmtSort.Uninterpreted,
         pendingDatatypes: Set<SmtTermSort.Datatype> = emptySet(),
     ): SmtTermSort.Datatype {
-        val key = smtSessionSymbol(sort.name)
+        val key = smtSymbol(sort.name)
         val epoch = findDatatypeEpoch(key) ?: bail()
         val args = sort.arguments.map { toTermSort(it, pendingDatatypes) }
         val dtSort = SmtTermSort.Datatype("$key#$epoch", args)
@@ -634,7 +634,7 @@ internal class SmtLibIncrementalBackend(
         val queue = ArrayDeque<SmtSort.Uninterpreted>()
         val rootTermSort = makeDatatypeTermSort(rootSort, outerPending)
         collected[rootTermSort] = rootSort
-        firstDepthForHead[smtSessionSymbol(rootSort.name)] = sortDepth(rootSort)
+        firstDepthForHead[smtSymbol(rootSort.name)] = sortDepth(rootSort)
         queue.addLast(rootSort)
 
         while (queue.isNotEmpty()) {
@@ -645,7 +645,7 @@ internal class SmtLibIncrementalBackend(
             for (ctor in instance.constructors) {
                 for (field in ctor.fields) {
                     val fieldNamed = field.sort as? SmtSort.Uninterpreted ?: continue
-                    val fieldHead = smtSessionSymbol(fieldNamed.name)
+                    val fieldHead = smtSymbol(fieldNamed.name)
                     if (fieldHead in groupNames) {
                         val fieldDtSort = makeDatatypeTermSort(fieldNamed, outerPending)
                         if (fieldDtSort !in collected) {
@@ -747,7 +747,7 @@ internal class SmtLibIncrementalBackend(
                                 pollLowering(ExecutionControl.Never)
                                 val pair = binding as? SExpr.SList ?: bail()
                                 if (pair.items.size != 2) bail()
-                                names.add(smtSessionSymbol((pair.items[0] as? SExpr.Atom)?.text ?: bail()))
+                                names.add(smtSymbol((pair.items[0] as? SExpr.Atom)?.text ?: bail()))
                                 values.add(lowerExpr(pair.items[1], initialLocals = locals))
                             }
                             work.addLast(RootAssertWork.PopLocals(names))
@@ -979,12 +979,12 @@ internal class SmtLibIncrementalBackend(
             qualified: Boolean,
         ) {
             if (identifier.items.size < 3) bail()
-            val name = (identifier.items[1] as? SExpr.Atom)?.text?.let(::smtSessionSymbol) ?: bail()
+            val name = (identifier.items[1] as? SExpr.Atom)?.text?.let(::smtSymbol) ?: bail()
             val indices = identifier.items.drop(2).map { (it as? SExpr.Atom)?.text ?: bail() }
             if (indices.size == 1 && (name == "is" || name == "divisible")) {
                 if (rawArgs.size != 1 || (qualified && target != SmtTermSort.Bool)) bail()
                 if (name == "is") {
-                    evalThen(LowerWork.FinishTester(smtSessionSymbol(indices[0])), rawArgs, null)
+                    evalThen(LowerWork.FinishTester(smtSymbol(indices[0])), rawArgs, null)
                 } else {
                     evalThen(LowerWork.FinishDivisible(indices[0]), rawArgs, SmtTermSort.Int)
                 }
@@ -1176,7 +1176,7 @@ internal class SmtLibIncrementalBackend(
                                 }
                                 isDecimal(raw) -> results.addLast(termSession.realConst(parseDecimalFraction(raw)))
                                 else -> {
-                                    val key = smtSessionSymbol(raw)
+                                    val key = smtSymbol(raw)
                                     val local = currentLocals[key]?.lastOrNull()
                                     if (local != null) {
                                         results.addLast(coerceIfNeeded(local, target))
@@ -1222,7 +1222,7 @@ internal class SmtLibIncrementalBackend(
                                         dispatchIndexedCall(inner, rawArgs, targetSort, qualified = true)
                                     } else {
                                         val innerName =
-                                            (inner as? SExpr.Atom)?.text?.let(::smtSessionSymbol) ?: bail()
+                                            (inner as? SExpr.Atom)?.text?.let(::smtSymbol) ?: bail()
                                         if (innerName == "const") bail()
                                         dispatchCall(innerName, rawArgs, targetSort)
                                     }
@@ -1233,7 +1233,7 @@ internal class SmtLibIncrementalBackend(
                                 val rawHead = (headExpr as? SExpr.Atom)?.text ?: bail()
                                 when {
                                     rawHead == "_" && items.size == 3 -> {
-                                        val numeral = (items[1] as? SExpr.Atom)?.text?.let(::smtSessionSymbol) ?: bail()
+                                        val numeral = (items[1] as? SExpr.Atom)?.text?.let(::smtSymbol) ?: bail()
                                         val widthText = (items[2] as? SExpr.Atom)?.text ?: bail()
                                         results.addLast(bitVectors.parseIndexedLiteral(numeral, widthText))
                                     }
@@ -1256,7 +1256,7 @@ internal class SmtLibIncrementalBackend(
                                         for (binding in bindings) {
                                             val pair = binding as? SExpr.SList ?: bail()
                                             if (pair.items.size != 2) bail()
-                                            val name = smtSessionSymbol((pair.items[0] as? SExpr.Atom)?.text ?: bail())
+                                            val name = smtSymbol((pair.items[0] as? SExpr.Atom)?.text ?: bail())
                                             names.add(name)
                                             rhses.add(pair.items[1])
                                         }
@@ -1266,7 +1266,7 @@ internal class SmtLibIncrementalBackend(
                                         }
                                     }
                                     else -> dispatchCall(
-                                        smtSessionSymbol(rawHead),
+                                        smtSymbol(rawHead),
                                         items.subList(1, items.size),
                                         target,
                                     )
@@ -1808,7 +1808,7 @@ internal class SmtLibIncrementalBackend(
         for (c in declaredConstants) {
             val value = valueOfTerm(c.term, c.declaration.result)
             declarations.add(c.declaration to value)
-            captured[smtSessionSymbol(c.declaration.name)] = value
+            captured[smtSymbol(c.declaration.name)] = value
         }
         fun termModelKey(term: SmtTerm): Any = when (term.sort) {
             SmtTermSort.Bool -> termModel.boolValue(term)
@@ -1832,7 +1832,7 @@ internal class SmtLibIncrementalBackend(
             val defaultVal = entries.lastOrNull()?.second ?: defaultValueFor(f.declaration.result)
             val fnVal = SmtValue.Function(f.declaration.parameters, entries, defaultVal)
             declarations.add(f.declaration to fnVal)
-            captured[smtSessionSymbol(f.declaration.name)] = fnVal
+            captured[smtSymbol(f.declaration.name)] = fnVal
         }
         // Populate observed wrong-constructor selector tables so SmtFixedModel evaluates them consistently.
         val selectorGroups = LinkedHashMap<String, Pair<SmtSort, ArrayList<Pair<List<SmtValue>, SmtValue>>>>()
@@ -1885,7 +1885,7 @@ internal class SmtLibIncrementalBackend(
             for (ctor in inst.constructors) {
                 for (field in ctor.fields) {
                     val named = field.sort as? SmtSort.Uninterpreted ?: continue
-                    if (smtSessionSymbol(named.name) in groupNames && named !in pending) {
+                    if (smtSymbol(named.name) in groupNames && named !in pending) {
                         val dep = modelDatatypes.instance(named) ?: continue
                         pending[named] = dep
                         queue.addLast(dep)
@@ -1945,7 +1945,7 @@ internal class SmtLibIncrementalBackend(
             isActiveDatatypeSort(sort.element, modelDatatypes)
         is SmtTermSort.Datatype -> {
             val smtSort = termSortToSmtSort[sort] ?: return false
-            val key = smtSessionSymbol(smtSort.name)
+            val key = smtSymbol(smtSort.name)
             val activeEpoch = findDatatypeEpoch(key) ?: return false
             sort.name == "$key#$activeEpoch" &&
                 modelDatatypes.instance(smtSort) != null &&

@@ -35,7 +35,7 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
             step()
             val list = command as? SExpr.SList ?: smtUnsupported("expected SMT command")
             val head = list.polynomialHead()
-            listOf(command).forEachAtom(::step) { names += polynomialSymbol(it.text) }
+            listOf(command).forEachAtom(::step) { names += smtSymbol(it.text) }
             if (head in setOf("declare-sort", "define-sort", "declare-datatype", "declare-datatypes",
                     "set-logic", "set-info", "set-option")) {
                 output += command
@@ -191,7 +191,7 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
         }
         fun supported(sort: SmtSort): Boolean = sort == SmtSort.Bool ||
             (sort is SmtSort.Uninterpreted && sort.arguments.isEmpty() &&
-                polynomialSymbol(sort.name) in source.sortParameters)
+                smtSymbol(sort.name) in source.sortParameters)
         val operators = setOf("literal:true", "literal:false", "and", "or", "not", "xor", "=>", "=", "distinct", "ite")
         while (work.isNotEmpty()) {
             step()
@@ -225,7 +225,7 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
             if (!rank.isBoolean || !constructive) continue
             val archetype = instance(rank)
             archetypes[symbol.identity] = archetype
-            transports[polynomialSymbol(name)] = archetype
+            transports[smtSymbol(name)] = archetype
         }
         val keys = instances.map { (key, value) ->
             symbols.getValue(key.symbol).declaration.copy(parameters = key.parameters, result = key.result) to value

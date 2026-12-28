@@ -20,6 +20,7 @@ import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.namedComparison
+import com.eignex.klause.lowering.postEquivalence
 import com.eignex.klause.lowering.postValuePrecedence
 import com.eignex.klause.lowering.reifyLinear
 import com.eignex.util.arrays.emptyLongArray
@@ -269,8 +270,7 @@ internal fun Compiler.Builder.channelValue(xs: IntArray, v: Int, start: Int) {
         restrict(xs[i], 0L, 1L)
         val selected = reifyLinear(longArrayOf(1L), intArrayOf(v), LinearOp.EQ, i.toLong() + start)
         val one = reifyLinear(intArrayOf(1), intArrayOf(xs[i]), LinearOp.EQ, 1)
-        factors.add(Clause(intArrayOf(Lit.negate(selected), one)))
-        factors.add(Clause(intArrayOf(selected, Lit.negate(one))))
+        postEquivalence(selected, one)
     }
     factors.add(Linear(IntArray(xs.size) { 1 }, xs, LinearOp.EQ, 1))
 }

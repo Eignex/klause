@@ -7,10 +7,10 @@ internal fun smtBuiltinIdentifier(root: SExpr): SExpr {
         identifier = identifier.items[1]
     }
     return when (identifier) {
-        is SExpr.Atom -> SExpr.Atom(polynomialSymbol(identifier.text))
+        is SExpr.Atom -> SExpr.Atom(smtSymbol(identifier.text))
         is SExpr.SList -> if (identifier.headText == "_") {
             SExpr.SList(identifier.items.mapIndexed { index, part ->
-                if (index == 1 && part is SExpr.Atom) SExpr.Atom(polynomialSymbol(part.text)) else part
+                if (index == 1 && part is SExpr.Atom) SExpr.Atom(smtSymbol(part.text)) else part
             })
         } else identifier
     }

@@ -108,7 +108,7 @@ internal class SmtLibPolynomialCompiler(
                 command.head !in setOf("get-model", "get-objectives", "exit", "set-info", "set-option"))
         ) smtUnsupported("multiple or incremental polynomial queries are unsupported")
         when (command) {
-            is SmtScalarCommand.Declaration -> declare(polynomialSymbol(command.spelling), command.sort)
+            is SmtScalarCommand.Declaration -> declare(smtSymbol(command.spelling), command.sort)
             is SmtScalarCommand.Definition -> {
                 observeFunctions(command.body)
                 define(command)
@@ -237,9 +237,9 @@ internal class SmtLibPolynomialCompiler(
     }
 
     private fun define(command: SmtScalarCommand.Definition) {
-        val name = polynomialSymbol(command.spelling)
+        val name = smtSymbol(command.spelling)
         unusedName(name)
-        val names = command.parameters.map(::polynomialSymbol)
+        val names = command.parameters.map(::smtSymbol)
         val sorts = command.sorts
         val macro = SmtMacro(names, sorts, command.result, command.body, bindings.size)
         val parametersForValidation = names.mapIndexed { index, parameter ->
@@ -279,7 +279,7 @@ internal fun polynomialSort(sort: String): Sort = when (sort) {
 }
 
 internal fun SExpr.SList.polynomialAtom(index: Int): String =
-    (items.getOrNull(index) as? SExpr.Atom)?.text?.let(::polynomialSymbol)
+    (items.getOrNull(index) as? SExpr.Atom)?.text?.let(::smtSymbol)
         ?: smtUnsupported("malformed polynomial atom")
 
 internal fun SExpr.SList.polynomialHead(): String = polynomialAtom(0)
@@ -307,12 +307,12 @@ internal fun SExpr.SList.polynomialSize(expected: Int) {
     if (items.size != expected) smtUnsupported("${polynomialHead()} expects ${expected - 1} arguments")
 }
 
-internal fun polynomialSymbol(text: String): String =
-    if (text.startsWith('|') && text.endsWith('|')) text.substring(1, text.length - 1) else text
+internal fun smtSymbol(text: String): String =
+    if (text.length > 1 && text.startsWith('|') && text.endsWith('|')) text.substring(1, text.length - 1) else text
 
 internal fun SExpr.SList.polynomialName(index: Int): String {
     val text = (items.getOrNull(index) as? SExpr.Atom)?.text ?: smtUnsupported("malformed polynomial symbol")
-    if (text.startsWith('|') && text.endsWith('|')) return polynomialSymbol(text)
+    if (text.startsWith('|') && text.endsWith('|')) return smtSymbol(text)
     val punctuation = "~!@$%^&*_+=<>.?/-"
     fun initial(character: Char): Boolean = character in 'a'..'z' || character in 'A'..'Z' || character in punctuation
     if (text.isEmpty() || !initial(text[0]) || !text.all { initial(it) || it in '0'..'9' }) {

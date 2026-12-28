@@ -38,7 +38,7 @@ internal fun scalarCommand(expression: SExpr): SmtScalarCommand {
                 val pair = parameter as? SExpr.SList ?: smtUnsupported("malformed define-fun parameter")
                 if (pair.items.size != 2) smtUnsupported("malformed define-fun parameter")
                 val name = pair.spelling(0)
-                if (!seen.add(polynomialSymbol(name))) smtUnsupported("duplicate parameter '$name'")
+                if (!seen.add(smtSymbol(name))) smtUnsupported("duplicate parameter '$name'")
                 names += name
                 sorts += polynomialSort(pair.polynomialAtom(1))
             }

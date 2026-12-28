@@ -12,7 +12,7 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.source.DeferredSource
 import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.runtime.identityHash
+import com.eignex.klause.util.IdentityKey
 
 internal class MpsSourceNumbers(
     variableBounds: List<Pair<MpsSourceNumber?, MpsSourceNumber?>>,
@@ -150,16 +150,11 @@ internal class MpsSourceSnapshot(
 // An entry retained by identity inherits its first source occurrence's provenance.
 private fun <T : Any> List<T>.sourceIndicesIn(source: List<T>?): IntArray {
     if (source.isNullOrEmpty()) return IntArray(size) { -1 }
-    val firstIndex = HashMap<MpsEntryIdentity, Int>(source.size)
-    source.forEachIndexed { index, entry -> firstIndex.getOrPut(MpsEntryIdentity(entry)) { index } }
+    val firstIndex = HashMap<IdentityKey, Int>(source.size)
+    source.forEachIndexed { index, entry -> firstIndex.getOrPut(IdentityKey(entry)) { index } }
     val indices = IntArray(size)
-    forEachIndexed { index, entry -> indices[index] = firstIndex[MpsEntryIdentity(entry)] ?: -1 }
+    forEachIndexed { index, entry -> indices[index] = firstIndex[IdentityKey(entry)] ?: -1 }
     return indices
-}
-
-private class MpsEntryIdentity(private val entry: Any) {
-    override fun equals(other: Any?): Boolean = other is MpsEntryIdentity && entry === other.entry
-    override fun hashCode(): Int = identityHash(entry)
 }
 
 private fun DoubleArray.rawBitsEqual(bits: LongArray): Boolean =

@@ -131,7 +131,7 @@ class SmtSourceModelTest {
 
         val definition = ((SExprReader(model).readAll().single() as SExpr.SList).items.single() as SExpr.SList)
         val formal = ((((definition.items[2] as SExpr.SList).items.single()) as SExpr.SList).items[0] as SExpr.Atom)
-        assertTrue(polynomialSymbol(formal.text) != "x0")
+        assertTrue(smtSymbol(formal.text) != "x0")
         assertTrue(model.contains("(x0 true)"))
     }
 }

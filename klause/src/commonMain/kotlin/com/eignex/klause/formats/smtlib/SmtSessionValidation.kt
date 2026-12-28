@@ -180,6 +180,6 @@ internal fun smtWithDefinitions(term: SExpr, definitions: List<SExpr.SList>): SE
 
 private fun sessionSymbols(expressions: List<SExpr>): MutableSet<String> {
     val names = HashSet<String>()
-    expressions.forEachAtom({}) { names += smtSessionSymbol(it.text) }
+    expressions.forEachAtom({}) { names += smtSymbol(it.text) }
     return names
 }
