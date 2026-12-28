@@ -32,6 +32,35 @@ import kotlin.time.TestTimeSource
 
 class CoreGuidedSearchInterruptTest {
     @Test
+    fun `a slice ending during a propagation probe preserves the stronger first bound`() {
+        val clock = TestTimeSource()
+        val hard = Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true)))
+        val source = Problem(4, 0, emptyArray(), arrayOf(hard))
+        var paused = false
+        val providers = observingHard(hard) { state ->
+            if (!paused && state.boolAssignedAt(2) && !state.boolAssignedAt(0)) {
+                paused = true
+                clock += 2.seconds
+            }
+        }
+        val bounds = mutableListOf<Double>()
+        val search = CoreGuidedSearch(
+            source.bake(providers.prepare(source)),
+            LinearObjective(longArrayOf(1, 1, 7, 7)),
+            BacktrackParams(randomSeed = 0L, objectiveLowerBoundSink = { bounds += it }),
+            LpSolveContext.Production, stratify = false, timeSource = clock,
+        )
+
+        search.use {
+            assertNull(it.runSlice(ExecutionControl.Never, 1_000L, -1L) {})
+            assertTrue(paused)
+            it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}
+        }
+
+        assertEquals(7.0, bounds.first())
+    }
+
+    @Test
     fun `cancelled bound publication should defer continuation funding until resume`() {
         val source = Problem(3, 0, emptyArray(), arrayOf(
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
