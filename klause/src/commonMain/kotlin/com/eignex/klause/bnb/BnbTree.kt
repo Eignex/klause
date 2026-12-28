@@ -50,8 +50,6 @@ internal class BnbTree(private val dfsTieBreak: Boolean = false) {
 
     fun allocateId(): Long = nextId++
 
-    fun peekBestBound(): BnbNode? = if (count == 0) null else heap[0]
-
     fun stealBestBound(): BnbNode? = popBestBound()
 
     fun push(node: BnbNode) {
@@ -129,24 +127,8 @@ internal class BnbTree(private val dfsTieBreak: Boolean = false) {
         return improved
     }
 
-    // Eagerly prune open nodes whose dual bound is already at or above `cutoff` (within `tolerance`).
-    // Returns the number of pruned nodes and invokes `onPruned` for each removed node.
-    fun pruneByCutoff(
-        cutoff: Double,
-        tolerance: Double,
-        exactCutoff: BigFraction? = null,
-        onPruned: (BnbNode) -> Unit = {},
-    ): Int {
-        if ((!cutoff.isFinite() && exactCutoff == null) || count == 0) return 0
-        return pruneWhere(
-            predicate = { node ->
-                isBoundPruned(node.dualBound, node.exactDualBound, cutoff, exactCutoff, tolerance)
-            },
-            onPruned = onPruned,
-        )
-    }
-
     // Eagerly prune every open node matching `predicate`, restoring the min-heap invariant in linear time.
+    // Returns the number of pruned nodes and invokes `onPruned` for each of them.
     fun pruneWhere(
         predicate: (BnbNode) -> Boolean,
         onPruned: (BnbNode) -> Unit = {},

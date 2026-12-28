@@ -443,8 +443,6 @@ class PropagationState private constructor(
 
     internal var affineMatchingScratch: AffineMatchingScratch? = null
 
-    internal var reginValueRows: Array<IntArray> = emptyArray()
-
     internal var tableBitsetScratch: TablePropagator.BitsetScratch? = null
     internal var tableReasonRows: IntArrayList? = null
     internal var sparseRegularScratch: SparseRegularPropagator.Scratch? = null

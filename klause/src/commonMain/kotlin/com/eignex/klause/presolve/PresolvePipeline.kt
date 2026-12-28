@@ -406,7 +406,7 @@ object PresolvePipeline {
                             result.problem.baked is PropagationResult.Unsat
                     },
                 ) {
-                    lpHarvestInternal(
+                    lpHarvestReporting(
                         pre.problem,
                         currentObjective ?: LinearObjective(),
                         it.copy(sourcePreparation = sourcePreparation),
