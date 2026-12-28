@@ -26,6 +26,7 @@ import com.eignex.klause.util.productTail
 import com.eignex.klause.util.roundedBinaryLog
 import com.eignex.klause.util.sumTail
 import com.eignex.util.arrays.argsortBy
+import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
@@ -691,7 +692,7 @@ internal object FloatDependentEqualities {
                 val pivot = selectMarkowitzPivot() ?: break
                 val p = pivot.first
                 val c = pivot.second
-                val pivIdx = findColumn(rowCols[p], c)
+                val pivIdx = rowCols[p].binarySearchInt(c)
                 val outcome = eliminatePivot(p, c, rowVals[p][pivIdx])
                 if (outcome != 0) return finishOutcome(outcome)
             }
@@ -739,7 +740,7 @@ internal object FloatDependentEqualities {
             val list = colRows[c]
             for (k in 0 until list.size) {
                 val r = list[k]
-                if (rowActive[r] && findColumn(rowCols[r], c) >= 0) return r
+                if (rowActive[r] && rowCols[r].binarySearchInt(c) >= 0) return r
             }
             return -1
         }
@@ -874,7 +875,7 @@ internal object FloatDependentEqualities {
                 if (!rowActive[q] || rowVisited[q] == stamp) continue
                 rowVisited[q] = stamp
                 val qCols = rowCols[q]
-                val posC = findColumn(qCols, c)
+                val posC = qCols.binarySearchInt(c)
                 if (posC < 0) continue
 
                 val qVals = rowVals[q]
@@ -1110,21 +1111,6 @@ internal object FloatDependentEqualities {
                 }
             }
             return 0
-        }
-
-        private fun findColumn(cols: IntArray, target: Int): Int {
-            var lo = 0
-            var hi = cols.size - 1
-            while (lo <= hi) {
-                val mid = (lo + hi) ushr 1
-                val v = cols[mid]
-                when {
-                    v < target -> lo = mid + 1
-                    v > target -> hi = mid - 1
-                    else -> return mid
-                }
-            }
-            return -1
         }
 
         private fun bucketInsert(r: Int, deg: Int) {

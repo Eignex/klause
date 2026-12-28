@@ -1,6 +1,7 @@
 package com.eignex.klause.arithmetic.polynomial
 
 import com.eignex.klause.util.DENSE_COEFFICIENT_SLOTS
+import com.eignex.klause.util.partitionPoint
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 
@@ -127,18 +128,8 @@ internal class Monomial private constructor(
     }
 
     private fun indexOfVariable(variable: Int): Int {
-        var lo = 0
-        var hi = coordinateIds.lastIndex
-        while (lo <= hi) {
-            val mid = (lo + hi) ushr 1
-            val current = coordinateIds[mid]
-            when {
-                current == variable -> return mid
-                current > variable -> lo = mid + 1
-                else -> hi = mid - 1
-            }
-        }
-        return -1
+        val index = partitionPoint(0, coordinateIds.size) { coordinateIds[it] > variable }
+        return if (index < coordinateIds.size && coordinateIds[index] == variable) index else -1
     }
 
     override fun compareTo(other: Monomial): Int {

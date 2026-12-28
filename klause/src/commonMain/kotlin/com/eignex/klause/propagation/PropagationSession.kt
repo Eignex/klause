@@ -18,6 +18,7 @@ import com.eignex.klause.util.PagedByteColumn
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.awaitResult
+import com.eignex.klause.util.partitionPoint
 import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
@@ -1940,28 +1941,12 @@ class PropagationSession private constructor(
     private fun firstLearnedIndexAtLeast(minAdmissionKey: Long, count: Int): Int {
         if (minAdmissionKey <= 0L || count == 0) return 0
         if (learnedClauseAdmission(count - 1) < minAdmissionKey) return count
-        var lo = 0
-        var hi = count
-        while (lo < hi) {
-            val mid = (lo + hi) ushr 1
-            if (learnedClauseAdmission(mid) < minAdmissionKey) lo = mid + 1 else hi = mid
-        }
-        return lo
+        return partitionPoint(0, count) { learnedClauseAdmission(it) < minAdmissionKey }
     }
 
     private fun findLearnedIndexByAdmission(admissionKey: Long, endExclusive: Int): Int {
-        var lo = 0
-        var hi = endExclusive - 1
-        while (lo <= hi) {
-            val mid = (lo + hi) ushr 1
-            val key = learnedClauseAdmission(mid)
-            when {
-                key < admissionKey -> lo = mid + 1
-                key > admissionKey -> hi = mid - 1
-                else -> return mid
-            }
-        }
-        return -1
+        val index = partitionPoint(0, endExclusive) { learnedClauseAdmission(it) < admissionKey }
+        return if (index < endExclusive && learnedClauseAdmission(index) == admissionKey) index else -1
     }
 
     private fun exportGlueClauseAt(
