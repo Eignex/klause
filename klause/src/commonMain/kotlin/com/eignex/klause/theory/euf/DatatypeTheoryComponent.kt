@@ -9,6 +9,7 @@ import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.toCheck
 import com.eignex.klause.theory.LateEntry
 import com.eignex.klause.theory.retractLate
+import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
@@ -451,7 +452,7 @@ class DatatypeTheoryComponent(
         this.context = context
         if (decision !is SearchDecision.Bool || testerWatchesByBoolVar.size == 0) return ComponentResult.Consistent
         val bucket = testerWatchesByBoolVar[decision.literal ushr 1] ?: return ComponentResult.Consistent
-        if (context.cancelled()) return ComponentResult.Indeterminate
+        if (context.executionControls.cancellation.pollStop()) return ComponentResult.Indeterminate
         val conflict = onTesterLiteralBucket(bucket, decision.literal, context.decisionLevel)
         if (conflict != null) return ComponentResult.Conflict(conflict)
         return ComponentResult.Consistent

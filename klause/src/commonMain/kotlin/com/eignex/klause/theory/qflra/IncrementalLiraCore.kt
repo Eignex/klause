@@ -221,8 +221,12 @@ internal class IncrementalLiraCore(
 
     private var checkedPoint: List<BigFraction>? = null
     private var checkedState: LpExactState? = null
+    private var exactPointFailedDepth: Int = -1
+    private var exactPointFailedColumn: Int = -1
     private var checkedFloatPoint: DoubleArray? = null
     private var checkedFloatState: LpExactState? = null
+    private var floatPointFailedDepth: Int = -1
+    private var floatPointFailedColumn: Int = -1
     private var pendingPointProof: PendingPointProof? = null
     private var definitionPoint = HashMap<Int, BigFraction>()
     private var sourcePoint = HashMap<ExactOrderedTerms, BigFraction>()
@@ -507,6 +511,8 @@ internal class IncrementalLiraCore(
         if (prevProof != null && (updated.model === prevProof.state.model || updated.depth < prevProof.state.depth)) {
             pendingPointProof = PendingPointProof(prevProof.point, updated)
         }
+        if (exactPointFailedDepth > updated.depth) exactPointFailedDepth = -1
+        if (floatPointFailedDepth > updated.depth) floatPointFailedDepth = -1
     }
 
     fun addUnconditionalRow(relation: NormalizedLinearRelation) {
@@ -599,8 +605,12 @@ internal class IncrementalLiraCore(
         floatCandidate = null
         checkedPoint = null
         checkedState = null
+        exactPointFailedDepth = -1
+        exactPointFailedColumn = -1
         checkedFloatPoint = null
         checkedFloatState = null
+        floatPointFailedDepth = -1
+        floatPointFailedColumn = -1
         pendingPointProof = null
         definitionPoint = HashMap()
         sourcePoint = HashMap()
@@ -1254,12 +1264,17 @@ internal class IncrementalLiraCore(
         if (hasPendingColumns && !flushPendingColumns(stop)) return false
         val state = lp.state ?: return false
         if (point.size != structuralCount || !hasPositiveMargin(point) || state.conflict != null || stop()) return false
+        // Bounds only tighten at equal or deeper scopes, so a point violated at exactPointFailedDepth cannot become
+        // feasible again until retraction pops below that depth.
+        if (point === checkedPoint && exactPointFailedDepth >= 0 && state.depth >= exactPointFailedDepth) return false
         val arithmetic = MixedPointArithmetic(stop)
         stop.charge(point.size.toLong())
         if (point !== checkedPoint) {
             if (!point.all(arithmetic::admitted)) return false
             checkedPoint = point
             checkedState = null
+            exactPointFailedDepth = -1
+            exactPointFailedColumn = -1
             definitionPoint.clear()
             sourcePoint.clear()
         }
@@ -1268,6 +1283,8 @@ internal class IncrementalLiraCore(
         fun accept(): Boolean {
             if (stop()) return false
             checkedState = state
+            exactPointFailedDepth = -1
+            exactPointFailedColumn = -1
             if (proof != null) pendingPointProof = null
             return true
         }
@@ -1290,37 +1307,53 @@ internal class IncrementalLiraCore(
             } != false
         }
 
+        var failedColumn = -1
         // Every auxiliary column is defined by its source affine term; retraction changes only its bounds.
         fun acceptsColumn(column: Int): Boolean {
-            if (column < baseStructural) return holds(column, point[column])
-            stop.charge(2L)
-            if (stop.pollStop()) return false
-            val metadata = state.model.column(column)
-            if (metadata.bounds.lower == null && metadata.bounds.upper == null) return true
-            if (previous != null && column < previous.numVars && metadata === previous.column(column)) return true
-            val rowIndex = column - baseStructural
-            val term = slackTermsByRowIndex.getOrNull(rowIndex) ?: return false
-            val value = definitionPoint[rowIndex] ?: run {
-                var negative = BigFraction.ZERO
-                for (index in 0 until term.size) {
-                    negative = arithmetic.subtractProduct(
-                        negative,
-                        term.coefficientAt(index),
-                        point[term.columnAt(index)],
-                    ) ?: return false
+            val ok = if (column < baseStructural) {
+                holds(column, point[column])
+            } else {
+                stop.charge(2L)
+                if (stop.pollStop()) return false
+                val metadata = state.model.column(column)
+                if (metadata.bounds.lower == null && metadata.bounds.upper == null) return true
+                if (previous != null && column < previous.numVars && metadata === previous.column(column)) return true
+                val rowIndex = column - baseStructural
+                val term = slackTermsByRowIndex.getOrNull(rowIndex) ?: return false
+                val value = definitionPoint[rowIndex] ?: run {
+                    var negative = BigFraction.ZERO
+                    for (index in 0 until term.size) {
+                        negative = arithmetic.subtractProduct(
+                            negative,
+                            term.coefficientAt(index),
+                            point[term.columnAt(index)],
+                        ) ?: return false
+                    }
+                    negative.negated().also { definitionPoint[rowIndex] = it }
                 }
-                negative.negated().also { definitionPoint[rowIndex] = it }
+                holds(column, value)
             }
-            return holds(column, value)
+            if (!ok) failedColumn = column
+            return ok
+        }
+        fun recordFailure(): Boolean {
+            if (!stop()) {
+                exactPointFailedDepth = state.depth
+                if (failedColumn >= 0) exactPointFailedColumn = failedColumn
+            }
+            return false
         }
         // A certified predecessor for this point covers unchanged sides, including reusable
         // affine definitions. Without an adjacent-state token every bounded column needs checking.
         val changed = previousState?.let { state.checkChangedBounds(it, ::acceptsColumn) }
-        if (changed == false) return false
+        if (changed == false) return recordFailure()
         if (changed == null) {
-            for (column in point.indices) if (!acceptsColumn(column)) return false
+            val totalColumns = baseStructural + slackTermsByRowIndex.size
+            val hint = exactPointFailedColumn
+            if (hint in 0 until totalColumns && !acceptsColumn(hint)) return recordFailure()
+            for (column in point.indices) if (!acceptsColumn(column)) return recordFailure()
             for (rowIndex in slackTermsByRowIndex.indices) {
-                if (!acceptsColumn(baseStructural + rowIndex)) return false
+                if (!acceptsColumn(baseStructural + rowIndex)) return recordFailure()
             }
         }
         return accept()
@@ -1335,16 +1368,23 @@ internal class IncrementalLiraCore(
             val margin = point[marginColumnIndex]
             if (!margin.isFinite() || margin <= FLOAT_HINT_MIN_STRICT_MARGIN) return false
         }
+        if (point === checkedFloatPoint && floatPointFailedDepth >= 0 && state.depth >= floatPointFailedDepth) {
+            return false
+        }
         stop.charge(point.size.toLong())
         if (point !== checkedFloatPoint) {
             for (v in point) if (!v.isFinite()) return false
             checkedFloatPoint = point
             checkedFloatState = null
+            floatPointFailedDepth = -1
+            floatPointFailedColumn = -1
         }
         val previousState = checkedFloatState
         if (state.model === previousState?.model) {
             if (stop()) return false
             checkedFloatState = state
+            floatPointFailedDepth = -1
+            floatPointFailedColumn = -1
             return true
         }
         val previous = previousState?.model
@@ -1379,36 +1419,54 @@ internal class IncrementalLiraCore(
             }
             return true
         }
+        var failedColumn = -1
         fun acceptsColumn(column: Int): Boolean {
-            if (column < baseStructural) return holds(column, point[column], abs(point[column]))
-            stop.charge(1L)
-            if (stop.pollStop()) return false
-            val metadata = state.model.column(column)
-            if (metadata.bounds.lower == null && metadata.bounds.upper == null) return true
-            if (previous != null && column < previous.numVars && metadata === previous.column(column)) return true
-            val rowIndex = column - baseStructural
-            val term = slackTermsByRowIndex.getOrNull(rowIndex) ?: return false
-            var sum = 0.0
-            var absSum = 0.0
-            for (i in 0 until term.size) {
-                val prod = term.coefficientAt(i).toDouble() * point[term.columnAt(i)]
-                if (!prod.isFinite()) return false
-                sum += prod
-                absSum += abs(prod)
+            val ok = if (column < baseStructural) {
+                holds(column, point[column], abs(point[column]))
+            } else {
+                stop.charge(1L)
+                if (stop.pollStop()) return false
+                val metadata = state.model.column(column)
+                if (metadata.bounds.lower == null && metadata.bounds.upper == null) return true
+                if (previous != null && column < previous.numVars && metadata === previous.column(column)) return true
+                val rowIndex = column - baseStructural
+                val term = slackTermsByRowIndex.getOrNull(rowIndex) ?: return false
+                var sum = 0.0
+                var absSum = 0.0
+                for (i in 0 until term.size) {
+                    val prod = term.coefficientAt(i).toDouble() * point[term.columnAt(i)]
+                    if (!prod.isFinite()) return false
+                    sum += prod
+                    absSum += abs(prod)
+                }
+                if (!sum.isFinite() || !absSum.isFinite()) return false
+                holds(column, sum, absSum)
             }
-            if (!sum.isFinite() || !absSum.isFinite()) return false
-            return holds(column, sum, absSum)
+            if (!ok) failedColumn = column
+            return ok
+        }
+        fun recordFailure(): Boolean {
+            if (!stop()) {
+                floatPointFailedDepth = state.depth
+                if (failedColumn >= 0) floatPointFailedColumn = failedColumn
+            }
+            return false
         }
         val changed = previousState?.let { state.checkChangedBounds(it, ::acceptsColumn) }
-        if (changed == false) return false
+        if (changed == false) return recordFailure()
         if (changed == null) {
-            for (column in point.indices) if (!acceptsColumn(column)) return false
+            val totalColumns = baseStructural + slackTermsByRowIndex.size
+            val hint = floatPointFailedColumn
+            if (hint in 0 until totalColumns && !acceptsColumn(hint)) return recordFailure()
+            for (column in point.indices) if (!acceptsColumn(column)) return recordFailure()
             for (rowIndex in slackTermsByRowIndex.indices) {
-                if (!acceptsColumn(baseStructural + rowIndex)) return false
+                if (!acceptsColumn(baseStructural + rowIndex)) return recordFailure()
             }
         }
         if (stop()) return false
         checkedFloatState = state
+        floatPointFailedDepth = -1
+        floatPointFailedColumn = -1
         return true
     }
 

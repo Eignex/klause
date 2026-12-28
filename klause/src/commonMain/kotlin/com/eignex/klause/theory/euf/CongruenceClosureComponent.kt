@@ -9,6 +9,7 @@ import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.toCheck
 import com.eignex.klause.theory.LateEntry
 import com.eignex.klause.theory.retractLate
+import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
@@ -322,7 +323,7 @@ class CongruenceClosureComponent : SearchComponent {
         this.context = context
         if (decision !is SearchDecision.Bool) return ComponentResult.Consistent
         val bucket = eqWatchesByBoolVar[decision.literal ushr 1] ?: return ComponentResult.Consistent
-        if (context.cancelled()) return ComponentResult.Indeterminate
+        if (context.executionControls.cancellation.pollStop()) return ComponentResult.Indeterminate
         syncLevel(context.decisionLevel)
         val conflict = applyBoolLiteralBucket(bucket, decision.literal, context.decisionLevel)
         return if (conflict != null) ComponentResult.Conflict(conflict) else ComponentResult.Consistent
@@ -644,13 +645,16 @@ class CongruenceClosureComponent : SearchComponent {
         // 3. Check watched equality literals attached to the absorbed class.
         val watchesA = eqWatchesByRep[repA]
         if (watchesA.size > 0) {
+            val ctx = context
             val watchesB = eqWatchesByRep[repB]
             val oldWatchSizeB = watchesB.size
             for (i in 0 until watchesA.size) {
                 val idx = watchesA[i]
                 val watch = eqWatches[idx]
                 if (cc.areEqual(watch.lhs, watch.rhs)) {
-                    queuePropagation(watch.literal, watch.lhs, watch.rhs)
+                    if (ctx == null || ctx.boolValue(watch.literal ushr 1) != ((watch.literal and 1) == 0)) {
+                        queuePropagation(watch.literal, watch.lhs, watch.rhs)
+                    }
                 } else {
                     watchesB.add(idx)
                 }

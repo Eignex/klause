@@ -8,7 +8,6 @@ import com.eignex.klause.lp.asFraction
 import com.eignex.klause.lp.bounding.LpEffortProfile
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
-import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactBasisMetrics
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpCertificationObserver
@@ -64,7 +63,8 @@ class IncrementalLiraComponent : SearchComponent,
     private var solveContext: LpSolveContext = LpSolveContext.Production
     private var context: SearchContext? = null
     private var operationStop = ExecutionControl.Never
-    private val lpStop = LinearOperationCancellation({ operationStop }) { context?.cancelled() == true }
+    private var pollContextStop = true
+    private val lpStop = LinearOperationCancellation({ operationStop }) { pollContextStop && context?.cancelled() == true }
 
     private val lpDelegate: Lazy<LpPropagator> = lazy {
         LpPropagator(
@@ -135,7 +135,6 @@ class IncrementalLiraComponent : SearchComponent,
     private val lateGuardedRows = ArrayList<GuardedRow>()
     private val pendingLateRecheckRows = ArrayList<GuardedRow>()
     private val equalityLiterals = HashMap<EqualityKey, Int>()
-    private val partialExactLpBackoff = PartialExactLpBackoff()
     private var pendingLeafConflict: SearchExplanation? = null
     private var hasPendingLeafConflict = false
     private var needsExactPoint = false
@@ -432,13 +431,6 @@ class IncrementalLiraComponent : SearchComponent,
                     needsExactPoint = true
                     return@withinOperation ComponentResult.Consistent
                 }
-                if (context.decisionLevel > 0 && !partialExactLpBackoff.shouldSolve()) {
-                    partialExactLpBackoff.recordSkipped()
-                    core.candidatePoint = null
-                    core.dirty = false
-                    needsExactPoint = true
-                    return@withinOperation ComponentResult.Consistent
-                }
             }
             solveCurrentRelaxation(context, partialConflictOnly = partial)
         }
@@ -671,9 +663,12 @@ class IncrementalLiraComponent : SearchComponent,
 
     private inline fun <T> withinOperation(context: SearchContext, action: () -> T): T {
         val previous = operationStop
+        val previousPoll = pollContextStop
         val parent = context.executionControls.cancellation
         val local = context.executionControls.operationAllowance(parent)
         operationStop = local
+        // operationAllowance always includes parent when active, so avoid polling context.cancelled() twice.
+        pollContextStop = local === ExecutionControl.Never
         lpStop.begin()
         return try {
             action()
@@ -681,6 +676,7 @@ class IncrementalLiraComponent : SearchComponent,
             val localStopped = local() && !parent()
             lpStop.end()
             operationStop = previous
+            pollContextStop = previousPoll
             if (localStopped) context.executionControls.reportStop(SearchStopCause.OperationAllowance)
         }
     }
@@ -762,14 +758,10 @@ class IncrementalLiraComponent : SearchComponent,
             fallbackPremises = { core.allActivePremise() },
         )
         return when (solved) {
-            is RelaxationSolveOutcome.Conflict -> {
-                if (partialConflictOnly) partialExactLpBackoff.recordConflict()
-                ComponentResult.Conflict(solved.explanation)
-            }
+            is RelaxationSolveOutcome.Conflict -> ComponentResult.Conflict(solved.explanation)
             is RelaxationSolveOutcome.Indeterminate -> {
                 if (partialConflictOnly) {
                     if (context.cancelled() || lpStop()) return ComponentResult.Indeterminate
-                    observePartialNonConflict(solved.certified)
                     retainPartialFloat(solved.certified?.float, hasStrict)
                     core.candidatePoint = null
                     core.dirty = false
@@ -786,7 +778,6 @@ class IncrementalLiraComponent : SearchComponent,
             }
 
             is RelaxationSolveOutcome.Feasible -> {
-                if (partialConflictOnly) observePartialNonConflict(solved.certified)
                 if (hasStrict && !solved.marginSatisfied && !core.satisfiesActiveStrict(solved.primal)) {
                     if (core.captureFloatCandidate(solved.certified.float, lpStop)) {
                         core.candidatePoint = null
@@ -804,61 +795,6 @@ class IncrementalLiraComponent : SearchComponent,
                     core.dirty = false
                     needsExactPoint = false
                     ComponentResult.Consistent
-                }
-            }
-        }
-    }
-
-    private fun observePartialNonConflict(certified: CertifiedLpResult?) {
-        if (certified == null) return
-        val escalatedToExact = certified.continuation != null ||
-            certified.reconstruction != null ||
-            certified.refinement != null ||
-            certified.exactPoint != null ||
-            certified.float == null
-        if (escalatedToExact) {
-            partialExactLpBackoff.recordExpensiveNonConflict()
-        } else {
-            partialExactLpBackoff.recordFastSolve()
-        }
-    }
-
-    private class PartialExactLpBackoff {
-        private var consecutiveExpensive: Int = 0
-        private var skipDelay: Int = 0
-        private var skipped: Int = 0
-
-        fun shouldSolve(): Boolean = skipDelay == 0 || skipped >= skipDelay
-
-        fun recordSkipped() {
-            if (skipDelay > 0 && skipped < Int.MAX_VALUE) skipped++
-        }
-
-        fun recordConflict() {
-            consecutiveExpensive = 0
-            skipDelay = 0
-            skipped = 0
-        }
-
-        fun recordFastSolve() {
-            consecutiveExpensive = 0
-            skipDelay = 0
-            skipped = 0
-        }
-
-        fun recordExpensiveNonConflict() {
-            if (skipDelay > 0) {
-                skipDelay = if (skipDelay >= PARTIAL_EXACT_LP_BACKOFF_MAX / 2) {
-                    PARTIAL_EXACT_LP_BACKOFF_MAX
-                } else {
-                    skipDelay * 2
-                }
-                skipped = 0
-            } else {
-                consecutiveExpensive++
-                if (consecutiveExpensive >= PARTIAL_EXACT_LP_BACKOFF_THRESHOLD) {
-                    skipDelay = PARTIAL_EXACT_LP_BACKOFF_INITIAL
-                    skipped = 0
                 }
             }
         }
