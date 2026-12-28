@@ -7,6 +7,7 @@ import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.ExactSearchRow
@@ -677,16 +678,7 @@ internal class OpenPortfolio(
         override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
             latch.advance { delegate.runSlice(global, sliceMillis, sliceNodes) }
 
-        override fun runInstructionSlice(
-            global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long,
-        ): SolveResult? = latch.advance { delegate.runInstructionSlice(global, sliceMillis, sliceInstructions) }
-
-        override fun runScheduledSlice(
-            global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long, sliceWork: Long,
-            instructionsPerWork: Double,
-        ): SolveResult? = latch.advance {
-            delegate.runScheduledSlice(global, sliceMillis, sliceInstructions, sliceWork, instructionsPerWork)
-        }
+        override fun runSlice(allowance: SliceAllowance): SolveResult? = latch.advance { delegate.runSlice(allowance) }
     }
 
     private class DeclineAwareSearch(
@@ -699,31 +691,14 @@ internal class OpenPortfolio(
         }
         override val isDone: Boolean get() = latch.verdict != null || delegate.isDone
 
-        // Delegation alone would send this overload past the latch.
-        override fun runSlice(
-            global: ExecutionControl, sliceMillis: Long, onIncumbent: (MinimizeResult.WithSample) -> Unit,
-        ): MinimizeResult? = runSlice(global, sliceMillis, sliceNodes = -1L, onIncumbent)
-
         override fun runSlice(
             global: ExecutionControl, sliceMillis: Long, sliceNodes: Long,
             onIncumbent: (MinimizeResult.WithSample) -> Unit,
         ): MinimizeResult? = latch.advance { delegate.runSlice(global, sliceMillis, sliceNodes, onIncumbent) }
 
-        override fun runInstructionSlice(
-            global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long,
-            onIncumbent: (MinimizeResult.WithSample) -> Unit,
-        ): MinimizeResult? = latch.advance {
-            delegate.runInstructionSlice(global, sliceMillis, sliceInstructions, onIncumbent)
-        }
-
-        override fun runScheduledSlice(
-            global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long, sliceWork: Long,
-            instructionsPerWork: Double, onIncumbent: (MinimizeResult.WithSample) -> Unit,
-        ): MinimizeResult? = latch.advance {
-            delegate.runScheduledSlice(
-                global, sliceMillis, sliceInstructions, sliceWork, instructionsPerWork, onIncumbent,
-            )
-        }
+        override fun runSlice(
+            allowance: SliceAllowance, onIncumbent: (MinimizeResult.WithSample) -> Unit,
+        ): MinimizeResult? = latch.advance { delegate.runSlice(allowance, onIncumbent) }
     }
 }
 

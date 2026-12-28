@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.SlicePausableSearch
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.intProblem
@@ -36,8 +37,11 @@ class ResumableMinimizeNodeSliceTest {
         )
 
         assertIs<SlicePausableSearch>(search).use {
-            val result = it.runSliceWithPause(ExecutionControl.Never, 60_000L, 1_000L,
-                Cancellation { budget.spent >= pauseAt }) { }
+            val result = it.runSlice(
+                SliceAllowance(
+                    ExecutionControl.Never, 60_000L, 1_000L, pause = Cancellation { budget.spent >= pauseAt },
+                ),
+            ) { }
 
             assertNull(result)
             assertEquals(pauseAt, budget.spent)

@@ -7,11 +7,13 @@ import com.eignex.klause.backtrack.stopReason
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.engine.ReseedGuard
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
+import com.eignex.klause.solver.resources.instructionAllowance
 import com.eignex.klause.solver.resources.instructionsFor
 import com.eignex.klause.solver.resources.pricedInstructions
 import com.eignex.klause.stats.LpRoute
@@ -504,57 +506,30 @@ internal class NumericalSpatialLocalSearch(
         }
     }
 
-    // --- InstructionSlicedSearch ---
-
-    override fun runScheduledSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceInstructions: Long,
-        sliceWork: Long,
-        instructionsPerWork: Double,
-        onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? = executeOptimizeSlice(global, sliceMillis, sliceInstructions, sliceWork, onIncumbent)
-
-    override fun runInstructionSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceInstructions: Long,
-        onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? = executeOptimizeSlice(global, sliceMillis, sliceInstructions, -1L, onIncumbent)
-
     override fun runSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceNodes: Long,
+        allowance: SliceAllowance,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? {
-        val instructions = if (sliceNodes < 0L) Long.MAX_VALUE else ceil(sliceNodes * LS_INSTRUCTIONS_PER_WORK).toLong()
-        return executeOptimizeSlice(global, sliceMillis, instructions, sliceNodes, onIncumbent)
+        terminalResult?.let { return it }
+        check(!closed) { "numerical spatial local search is closed" }
+        val stop = lifetimeStop.includingStop(allowance.global)
+        endReason(stop)?.let { return finishOptimize(it) }
+        runSteps(stop, allowance, onIncumbent)
+        return endReason(stop)?.let(::finishOptimize)
     }
 
-    // --- InstructionSlicedSolve ---
-
-    override fun runScheduledSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceInstructions: Long,
-        sliceWork: Long,
-        instructionsPerWork: Double,
-    ): SolveResult? = executeSolveSlice(global, sliceMillis, sliceInstructions, sliceWork)
-
-    override fun runInstructionSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceInstructions: Long,
-    ): SolveResult? = executeSolveSlice(global, sliceMillis, sliceInstructions, -1L)
-
-    override fun runSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceNodes: Long,
-    ): SolveResult? {
-        val instructions = if (sliceNodes < 0L) Long.MAX_VALUE else ceil(sliceNodes * LS_INSTRUCTIONS_PER_WORK).toLong()
-        return executeSolveSlice(global, sliceMillis, instructions, sliceNodes)
+    override fun runSlice(allowance: SliceAllowance): SolveResult? {
+        terminalSolveResult?.let { return it }
+        check(!closed) { "numerical spatial local search is closed" }
+        val stop = lifetimeStop.includingStop(allowance.global)
+        endReason(stop)?.let { return finishSolve(it) }
+        runSteps(stop, allowance, onIncumbent = null)
+        solvedSat?.let {
+            terminalSolveResult = it
+            sink.stop()
+            return it
+        }
+        return endReason(stop)?.let(::finishSolve)
     }
 
     private fun budgetExhausted(): Boolean {
@@ -568,50 +543,17 @@ internal class NumericalSpatialLocalSearch(
         return nodeBudget?.allowance?.movesLeft() == 0L || nodeBudget?.exhausted() == true
     }
 
-    private fun executeOptimizeSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceInstructions: Long,
-        sliceWork: Long,
-        onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? {
-        terminalResult?.let { return it }
-        check(!closed) { "numerical spatial local search is closed" }
-        val stop = lifetimeStop.includingStop(global)
-        endReason(stop)?.let { return finishOptimize(it) }
-        runSteps(stop, sliceMillis, sliceInstructions, sliceWork, onIncumbent)
-        return endReason(stop)?.let(::finishOptimize)
-    }
-
     private fun endReason(stop: ExecutionControl): TerminationReason? =
         if (stop()) nodeBudget.stopReason(stop) else if (budgetExhausted()) TerminationReason.BudgetExhausted else null
 
-    private fun executeSolveSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceInstructions: Long,
-        sliceWork: Long,
-    ): SolveResult? {
-        terminalSolveResult?.let { return it }
-        check(!closed) { "numerical spatial local search is closed" }
-        val stop = lifetimeStop.includingStop(global)
-        endReason(stop)?.let { return finishSolve(it) }
-        runSteps(stop, sliceMillis, sliceInstructions, sliceWork, onIncumbent = null)
-        solvedSat?.let {
-            terminalSolveResult = it
-            sink.stop()
-            return it
-        }
-        return endReason(stop)?.let(::finishSolve)
-    }
-
     private fun runSteps(
         stop: ExecutionControl,
-        sliceMillis: Long,
-        sliceInstructions: Long,
-        sliceWork: Long,
+        allowance: SliceAllowance,
         onIncumbent: ((MinimizeResult.WithSample) -> Unit)?,
     ) {
+        val sliceMillis = allowance.millis
+        val sliceWork = allowance.nodes
+        val sliceInstructions = allowance.instructions ?: instructionAllowance(sliceWork)
         val sliceDeadline = if (sliceMillis == Long.MAX_VALUE) null else clock.markNow() + sliceMillis.milliseconds
         val sliceStop = if (sliceDeadline == null) {
             stop

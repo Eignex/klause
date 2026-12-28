@@ -12,6 +12,7 @@ import com.eignex.klause.engine.RepairSearch
 import com.eignex.klause.engine.RepairSearchStep
 import com.eignex.klause.engine.ResumableOptimizer
 import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -144,10 +145,14 @@ class AlnsResumableTest {
             LocalSearchParams(randomSeed = 0L)))
 
         assertNull(
-            handle.runScheduledSlice(ExecutionControl.Never, Long.MAX_VALUE, 50, 40, 1.25) { callbacks += it.sample },
+            handle.runSlice(
+                SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, 40, 50, 1.25),
+            ) { callbacks += it.sample },
         )
         val result = assertNotNull(
-            handle.runScheduledSlice(ExecutionControl.Never, Long.MAX_VALUE, 50, 40, 1.25) { callbacks += it.sample },
+            handle.runSlice(
+                SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, 40, 50, 1.25),
+            ) { callbacks += it.sample },
         )
         handle.close()
 
@@ -203,9 +208,11 @@ class AlnsResumableTest {
             LocalSearchParams(randomSeed = 0L)))
         val bootstrap = assertIs<IncumbentBootstrapSearch>(handle)
 
-        assertNull(handle.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 50) {})
+        assertNull(handle.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 50)) {})
         assertTrue(bootstrap.bootstrapPending)
-        val result = assertNotNull(handle.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 50) {})
+        val result = assertNotNull(handle.runSlice(
+            SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 50),
+        ) {})
 
         assertFalse(bootstrap.bootstrapPending)
         assertSame(sample, result.assignment)
@@ -248,11 +255,14 @@ class AlnsResumableTest {
             LocalSearchParams(randomSeed = 0L)))
 
         repeat(2) {
-            assertNull(handle.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE,
-                50) { callbacks += it.sample })
+            assertNull(handle.runSlice(
+                SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 50),
+            ) { callbacks += it.sample })
         }
         val result = assertNotNull(
-            handle.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 50) { callbacks += it.sample },
+            handle.runSlice(
+                SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 50),
+            ) { callbacks += it.sample },
         )
 
         assertEquals(listOf(initial) + repairs.take(2), incumbents)
@@ -290,8 +300,8 @@ class AlnsResumableTest {
         val handle = assertIs<InstructionSlicedSearch>(alns.resumable(LinearObjective(),
             LocalSearchParams(randomSeed = 0L)))
 
-        assertNull(handle.runInstructionSlice(ExecutionControl { expired }, Long.MAX_VALUE, 50) {})
-        assertNotNull(handle.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 50) {})
+        assertNull(handle.runSlice(SliceAllowance(ExecutionControl { expired }, Long.MAX_VALUE, instructions = 50)) {})
+        assertNotNull(handle.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 50)) {})
 
         assertEquals(2, handles.size)
         assertSame(handles[0], handles[1])
@@ -428,8 +438,10 @@ class AlnsResumableTest {
             alns.resumable(selectObjective, LocalSearchParams(randomSeed = 0L, maxInstructions = 120)),
         )
 
-        repeat(2) { assertNull(handle.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 50) {}) }
-        assertNotNull(handle.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 50) {})
+        repeat(2) {
+            assertNull(handle.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 50)) {})
+        }
+        assertNotNull(handle.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 50)) {})
 
         assertEquals(listOf(50L, 50L, 20L), allowances)
     }
@@ -480,8 +492,8 @@ class AlnsResumableTest {
         )
 
         handle.use {
-            assertNull(it.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 50) {})
-            assertNotNull(it.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 50) {})
+            assertNull(it.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 50)) {})
+            assertNotNull(it.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 50)) {})
         }
 
         assertEquals(100L, budget.spent)
@@ -510,7 +522,7 @@ class AlnsResumableTest {
         )
 
         handle.use {
-            assertNull(it.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 65L) {})
+            assertNull(it.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 65L)) {})
             assertFalse(it.isDone)
         }
         assertTrue(repairs > 50)
@@ -544,12 +556,12 @@ class AlnsResumableTest {
         val incumbents = mutableListOf<Sample>()
 
         handle.use {
-            assertNull(it.runScheduledSlice(ExecutionControl.Never, 1_000L, 100L, 125L, 0.8) { found ->
+            assertNull(it.runSlice(SliceAllowance(ExecutionControl.Never, 1_000L, 125L, 100L, 0.8)) { found ->
                 incumbents += found.sample
             })
             assertTrue(incumbents.isEmpty())
             val terminal = assertNotNull(
-                it.runScheduledSlice(ExecutionControl.Never, 1_000L, 100L, 125L, 0.8) { found ->
+                it.runSlice(SliceAllowance(ExecutionControl.Never, 1_000L, 125L, 100L, 0.8)) { found ->
                     incumbents += found.sample
                 },
             )
@@ -622,7 +634,7 @@ class AlnsResumableTest {
         )
         val incumbents = mutableListOf<Sample>()
         handle.use {
-            assertNull(it.runScheduledSlice(ExecutionControl.Never, Long.MAX_VALUE, 800L, 1_000L, 0.8) { found ->
+            assertNull(it.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, 1_000L, 800L, 0.8)) { found ->
                 incumbents += found.sample
             })
             assertTrue(repairLimits.size >= 2)
@@ -660,7 +672,7 @@ class AlnsResumableTest {
             alns.resumable(selectObjective, LocalSearchParams(randomSeed = 0L, initialAssignment = suboptimal)),
         )
         handle.use {
-            assertNull(it.runScheduledSlice(ExecutionControl.Never, Long.MAX_VALUE, 800L, 1_000L, 0.8) {})
+            assertNull(it.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, 1_000L, 800L, 0.8)) {})
             assertTrue(cpCalls in 1..4, "expected propagation-heavy 0-node repairs to exhaust slice promptly: $cpCalls")
         }
     }
@@ -688,13 +700,7 @@ class AlnsResumableTest {
         )
         handle.use {
             assertNull(
-                it.runScheduledSlice(
-                    ExecutionControl { repairs >= 1 },
-                    sliceMillis = 60_000L,
-                    sliceInstructions = 120_000L,
-                    sliceWork = 150_000L,
-                    instructionsPerWork = 0.8,
-                ) {},
+                it.runSlice(SliceAllowance(ExecutionControl { repairs >= 1 }, 60_000L, 150_000L, 120_000L, 0.8)) {},
             )
             assertEquals(1, repairs)
             assertTrue(it.work < 150_000L, "early-cancelled wall-clock slice should not bill full offer: ${it.work}")
@@ -844,13 +850,13 @@ class AlnsResumableTest {
 
         handle.use {
             assertNull(
-                it.runScheduledSlice(ExecutionControl.workScheduled(), Long.MAX_VALUE, 40L, 50L, 0.8) {},
+                it.runSlice(SliceAllowance(ExecutionControl.workScheduled(), Long.MAX_VALUE, 50L, 40L, 0.8)) {},
             )
             assertFalse(budget.exhausted())
             assertTrue(budget.spent >= 70L, "expected atomic repair work charge to be preserved: ${budget.spent}")
 
             val done = assertNotNull(
-                it.runScheduledSlice(ExecutionControl.workScheduled(), Long.MAX_VALUE, 40L, 50L, 0.8) {},
+                it.runSlice(SliceAllowance(ExecutionControl.workScheduled(), Long.MAX_VALUE, 50L, 40L, 0.8)) {},
             )
             assertEquals(suboptimal, done.assignment)
             assertTrue(budget.exhausted())
@@ -894,7 +900,7 @@ class AlnsResumableTest {
 
         handle.use {
             val result = assertNotNull(
-                it.runScheduledSlice(ExecutionControl.workScheduled(), Long.MAX_VALUE, 24L, 30L, 0.8) {},
+                it.runSlice(SliceAllowance(ExecutionControl.workScheduled(), Long.MAX_VALUE, 30L, 24L, 0.8)) {},
             )
             assertEquals(2.0, objective.evaluate(assertNotNull(result.assignment)))
             assertTrue(queryLimits.isNotEmpty(), "expected LP query during reused MIP repair")

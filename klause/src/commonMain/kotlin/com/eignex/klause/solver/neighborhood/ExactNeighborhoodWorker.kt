@@ -3,6 +3,7 @@ package com.eignex.klause.solver.neighborhood
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.engine.ReseedGuard
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.result.MinimizeResult
@@ -44,15 +45,11 @@ internal fun exactNeighborhoodWorker(
                 override val stats get() = search.stats
                 override val work get() = search.work
                 override val chargedInstructions get() = search.work
-                override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
-                    runInstructionSlice(global, sliceMillis, sliceNodes)
-                override fun runInstructionSlice(
-                    global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long,
-                ): SolveResult? {
+                override fun runSlice(allowance: SliceAllowance): SolveResult? {
                     result?.let { return it }
                     check(!closed)
-                    val done = search.advance(slice(global, sliceMillis),
-                        if (sliceInstructions < 0) Long.MAX_VALUE else sliceInstructions)
+                    val global = allowance.global
+                    val done = search.advance(slice(global, allowance.millis), allowance.units)
                     if (done || stop(global)()) result = search.solveResult(reason(global))
                     return result
                 }
@@ -79,15 +76,12 @@ internal fun exactNeighborhoodWorker(
                 override val stats get() = search.stats
                 override val work get() = search.work
                 override val chargedInstructions get() = search.work
-                override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long,
-                    onIncumbent: (MinimizeResult.WithSample) -> Unit): MinimizeResult? =
-                    runInstructionSlice(global, sliceMillis, sliceNodes, onIncumbent)
-                override fun runInstructionSlice(global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long,
+                override fun runSlice(allowance: SliceAllowance,
                     onIncumbent: (MinimizeResult.WithSample) -> Unit): MinimizeResult? {
                     result?.let { return it }
                     check(!closed)
-                    val done = search.advance(slice(global, sliceMillis),
-                        if (sliceInstructions < 0) Long.MAX_VALUE else sliceInstructions) { sample, value ->
+                    val global = allowance.global
+                    val done = search.advance(slice(global, allowance.millis), allowance.units) { sample, value ->
                         onIncumbent(MinimizeResult.BestFound(sample, requireNotNull(value).toDouble(),
                             TerminationReason.BudgetExhausted, search.stats))
                     }

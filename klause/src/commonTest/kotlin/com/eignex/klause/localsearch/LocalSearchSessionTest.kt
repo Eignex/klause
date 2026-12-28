@@ -6,6 +6,7 @@ import com.eignex.klause.count.SampleQuality
 import com.eignex.klause.count.SamplingConfig
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.SearchStream
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -38,7 +39,7 @@ class LocalSearchSessionTest {
         val handle = assertIs<InstructionSlicedSearch>(session.resumable(LinearObjective(), params))
 
         assertFailsWith<IllegalArgumentException> {
-            handle.runScheduledSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L, 1L, 0.8) {
+            handle.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, 1L, 1L, 0.8)) {
                 throw IllegalArgumentException("consumer")
             }
         }
@@ -101,10 +102,14 @@ class LocalSearchSessionTest {
         sliced.resumable(objective, params).use { handle ->
             val counted = assertIs<InstructionSlicedSearch>(handle)
             repeat(3) {
-                assertNull(counted.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 3L) {})
+                assertNull(counted.runSlice(
+                    SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 3L),
+                ) {})
                 assertFalse(handle.isDone)
             }
-            val result = assertNotNull(counted.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 3L) {})
+            val result = assertNotNull(counted.runSlice(
+                SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 3L),
+            ) {})
 
             assertEquals(expected.stats.ls.moves, result.stats.ls.moves)
             assertEquals(expected.stats.ls.incumbentViolation, result.stats.ls.incumbentViolation)
@@ -170,10 +175,10 @@ class LocalSearchSessionTest {
 
         session.resumable(LinearObjective(boolWeights = LongArray(6) { 1L }), params).use { handle ->
             val counted = assertIs<InstructionSlicedSearch>(handle)
-            assertNull(counted.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 3L) {})
+            assertNull(counted.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 3L)) {})
             budget.spendMoves(5L)
             val spent = budget.spent
-            val result = counted.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 3L) {}
+            val result = counted.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 3L)) {}
 
             assertIs<MinimizeResult.Unknown>(result)
             assertEquals(spent, budget.spent)

@@ -2,7 +2,6 @@ package com.eignex.klause.engine
 
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
-import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.suppressing
 
@@ -36,7 +35,7 @@ private class HandleOwnership<T : Any>(private val source: AutoCloseable, privat
     }
 }
 
-private open class OwnedSearch(protected val source: ResumableSearch, release: () -> Unit) :
+private open class OwnedSearch(private val source: ResumableSearch, release: () -> Unit) :
     ResumableSearch by source, ReseedGuard, SliceWorkAccounting, GapBoundedSearch {
     override val repaidWork: Long? get() = (source as? SliceWorkAccounting)?.repaidWork
     override val appliedOptimalityGap: Boolean get() = (source as? GapBoundedSearch)?.appliedOptimalityGap == true
@@ -51,12 +50,6 @@ private open class OwnedSearch(protected val source: ResumableSearch, release: (
     override fun runSlice(
         global: ExecutionControl,
         sliceMillis: Long,
-        onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? = advance { source.runSlice(global, sliceMillis, onIncumbent) }
-
-    override fun runSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
         sliceNodes: Long,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? = advance { source.runSlice(global, sliceMillis, sliceNodes, onIncumbent) }
@@ -64,36 +57,8 @@ private open class OwnedSearch(protected val source: ResumableSearch, release: (
     override fun close() = ownership.close()
 }
 
-private class OwnedInstructionSearch(private val instructionSource: InstructionSlicedSearch, release: () -> Unit) :
-    OwnedSearch(instructionSource, release), InstructionSlicedSearch {
-    override val chargedInstructions: Long get() = instructionSource.chargedInstructions
-    override val auxiliaryWork: Long get() = instructionSource.auxiliaryWork
-
-    override fun runScheduledSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceInstructions: Long,
-        sliceWork: Long,
-        instructionsPerWork: Double,
-        onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? = advance {
-        instructionSource.runScheduledSlice(
-            global, sliceMillis, sliceInstructions, sliceWork, instructionsPerWork, onIncumbent,
-        )
-    }
-
-    override fun runInstructionSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceInstructions: Long,
-        onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? = advance {
-        instructionSource.runInstructionSlice(global, sliceMillis, sliceInstructions, onIncumbent)
-    }
-}
-
-private class OwnedPausableSearch(private val pausableSource: SlicePausableSearch, release: () -> Unit) :
-    OwnedSearch(pausableSource, release), SlicePausableSearch {
+private open class OwnedAllowanceSearch(private val source: AllowanceSearch, release: () -> Unit) :
+    OwnedSearch(source, release), AllowanceSearch {
     override fun runSlice(
         global: ExecutionControl,
         sliceMillis: Long,
@@ -101,16 +66,20 @@ private class OwnedPausableSearch(private val pausableSource: SlicePausableSearc
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? = super<OwnedSearch>.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
 
-    override fun runSliceWithPause(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceNodes: Long,
-        pause: Cancellation,
+    override fun runSlice(
+        allowance: SliceAllowance,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? = advance {
-        pausableSource.runSliceWithPause(global, sliceMillis, sliceNodes, pause, onIncumbent)
-    }
+    ): MinimizeResult? = advance { source.runSlice(allowance, onIncumbent) }
 }
+
+private class OwnedInstructionSearch(private val instructionSource: InstructionSlicedSearch, release: () -> Unit) :
+    OwnedAllowanceSearch(instructionSource, release), InstructionSlicedSearch {
+    override val chargedInstructions: Long get() = instructionSource.chargedInstructions
+    override val auxiliaryWork: Long get() = instructionSource.auxiliaryWork
+}
+
+private class OwnedPausableSearch(source: SlicePausableSearch, release: () -> Unit) :
+    OwnedAllowanceSearch(source, release), SlicePausableSearch
 
 internal fun ownSearch(source: ResumableSearch, release: () -> Unit): ResumableSearch = when (source) {
     is InstructionSlicedSearch -> OwnedInstructionSearch(source, release)
@@ -134,16 +103,11 @@ private class OwnedInstructionSolve(private val instructionSource: InstructionSl
     override val chargedInstructions: Long get() = instructionSource.chargedInstructions
     override val auxiliaryWork: Long get() = instructionSource.auxiliaryWork
 
-    override fun runScheduledSlice(
-        global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long, sliceWork: Long,
-        instructionsPerWork: Double,
-    ): SolveResult? = advance {
-        instructionSource.runScheduledSlice(global, sliceMillis, sliceInstructions, sliceWork, instructionsPerWork)
-    }
+    override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
+        super<OwnedSolve>.runSlice(global, sliceMillis, sliceNodes)
 
-    override fun runInstructionSlice(global: ExecutionControl, sliceMillis: Long,
-        sliceInstructions: Long): SolveResult? =
-        advance { instructionSource.runInstructionSlice(global, sliceMillis, sliceInstructions) }
+    override fun runSlice(allowance: SliceAllowance): SolveResult? =
+        advance { instructionSource.runSlice(allowance) }
 }
 
 internal fun ownSolve(source: ResumableSolve, release: () -> Unit): ResumableSolve =

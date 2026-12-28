@@ -3,6 +3,7 @@ package com.eignex.klause.bnb
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.ResumableMinimize
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.evidence.premise
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.formats.mps.Mps
@@ -61,7 +62,6 @@ import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
-import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
@@ -1247,9 +1247,7 @@ class BnbEngineTest {
 
         val expected = finiteSearch(problem, objective, LpConfig.AUTO, params).use { search ->
             assertIs<MinimizeResult.Optimal>(
-                search.runSliceWithPause(
-                    ExecutionControl.Never, Long.MAX_VALUE, -1L, Cancellation.Never,
-                ) {},
+                search.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, -1L)) {},
             )
         }
 
@@ -1267,9 +1265,7 @@ class BnbEngineTest {
             repeat(200) {
                 if (done == null) {
                     // Work-bounded slice of 1 node unit forces multiple mid-LP preemptions at the root.
-                    done = search.runSliceWithPause(
-                        ExecutionControl.Never, Long.MAX_VALUE, 1L, Cancellation.Never,
-                    ) {}
+                    done = search.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, 1L)) {}
                     if (done == null) pausedSlices++
                 }
             }

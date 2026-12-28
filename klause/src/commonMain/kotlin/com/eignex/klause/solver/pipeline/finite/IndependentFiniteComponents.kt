@@ -3,7 +3,8 @@ package com.eignex.klause.solver.pipeline.finite
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SearchInitializationCancelled
-import com.eignex.klause.engine.SlicePausableSearch
+import com.eignex.klause.engine.SliceAllowance
+import com.eignex.klause.engine.runWithin
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SearchGroup
@@ -636,14 +637,12 @@ internal fun FinitePipeline.executeIndependent(
                 }
                 if (decisionCap < 0L && sliceMillis == Long.MAX_VALUE && !yieldOnPoint) {
                     handle.runSlice(stop, Long.MAX_VALUE, -1L, onIncumbent)
-                } else if (handle is SlicePausableSearch) {
+                } else {
                     val pause = Cancellation {
                         yieldAfterPoint || (decisionCap >= 0L && !resumable.boundsDecisionsDirectly &&
                             request.nodeBudget != null && request.nodeBudget.spent - startSpent >= decisionCap)
                     }
-                    handle.runSliceWithPause(stop, sliceMillis, sliceNodes, pause, onIncumbent)
-                } else {
-                    handle.runSlice(stop, sliceMillis, sliceNodes, onIncumbent)
+                    handle.runWithin(SliceAllowance(stop, sliceMillis, sliceNodes, pause = pause), onIncumbent)
                 }
             } catch (_: SearchInitializationCancelled) {
                 reason = reason ?: interruptedReason()

@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.Session
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.SolverParams
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
@@ -201,15 +202,7 @@ internal class FiniteTranscendentalWorker(
             override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
                 run.runSlice(global, sliceMillis, sliceNodes)?.publishSource()
 
-            override fun runInstructionSlice(
-                global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long,
-            ): SolveResult? = run.runInstructionSlice(global, sliceMillis, sliceInstructions)?.publishSource()
-
-            override fun runScheduledSlice(
-                global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long, sliceWork: Long,
-                instructionsPerWork: Double,
-            ): SolveResult? = run.runScheduledSlice(global, sliceMillis, sliceInstructions, sliceWork,
-                instructionsPerWork)?.publishSource()
+            override fun runSlice(allowance: SliceAllowance): SolveResult? = run.runSlice(allowance)?.publishSource()
         }
     }
 

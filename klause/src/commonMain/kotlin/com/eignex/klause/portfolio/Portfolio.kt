@@ -15,6 +15,7 @@ import com.eignex.klause.engine.ResumableHandle
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SearchInitializationCancelled
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.SlicePausableSearch
 import com.eignex.klause.engine.SliceWorkAccounting
 import com.eignex.klause.ir.EffectiveSourceSemantics
@@ -273,9 +274,7 @@ class Portfolio(
 
             override fun resume(handle: ResumableSolve, millis: Long, opening: Boolean) {
                 result = if (worker.acceptsInstructionBudget && handle is InstructionSlicedSolve) {
-                    handle.runScheduledSlice(
-                        run.token, millis, instructionsOf(claim), claim.handleNodes, lsInstructionsPerWork,
-                    )
+                    handle.runSlice(countedAllowance(claim, run.token, millis))
                 } else {
                     handle.runSlice(run.token, millis, nodesFor(claim, run.activeTurn))
                 }
@@ -645,14 +644,12 @@ class Portfolio(
                 }
                 val nonPausableNodes = nodesFor(claim, turn)
                 result = when {
-                    pause != null -> pausable.runSliceWithPause(run.token, millis, claim.handleNodes, pause) {
-                        accept(claim, it)
+                    pause != null -> {
+                        val allowance = SliceAllowance(run.token, millis, claim.handleNodes, pause = pause)
+                        pausable.runSlice(allowance) { accept(claim, it) }
                     }
-                    worker.acceptsInstructionBudget && handle is InstructionSlicedSearch -> {
-                        handle.runScheduledSlice(
-                            run.token, millis, instructionsOf(claim), claim.handleNodes, lsInstructionsPerWork,
-                        ) { accept(claim, it) }
-                    }
+                    worker.acceptsInstructionBudget && handle is InstructionSlicedSearch ->
+                        handle.runSlice(countedAllowance(claim, run.token, millis)) { accept(claim, it) }
                     else -> handle.runSlice(run.token, millis, nonPausableNodes) { accept(claim, it) }
                 }
             }
@@ -856,21 +853,19 @@ class Portfolio(
             override val stats: SolveStats get() = finalStats ?: run.folded()
             override val work: Long get() = run.locked { run.scheduler.chargedWork }
 
-            override fun runSliceWithPause(
-                global: ExecutionControl,
-                sliceMillis: Long,
-                sliceNodes: Long,
-                pause: Cancellation,
+            override fun runSlice(
+                allowance: SliceAllowance,
                 onIncumbent: (MinimizeResult.WithSample) -> Unit,
             ): MinimizeResult? {
                 terminal?.let { return it }
                 check(!closed) { "portfolio minimize session is closed" }
-                if (pause.isCancelled() || sliceNodes == 0L) return null
-                val active = activeTurnFor(sliceMillis, sliceNodes, pause, run.workScheduled)
+                val pause = allowance.pause
+                if (pause.isCancelled() || allowance.nodes == 0L) return null
+                val active = activeTurnFor(allowance.millis, allowance.nodes, pause, run.workScheduled)
                 var failure: Throwable? = null
                 sliceIncumbent = onIncumbent
                 try {
-                    run.runTurn(global, active) { runSegment(run, it, MinimizeSegment(it)) }
+                    run.runTurn(allowance.global, active) { runSegment(run, it, MinimizeSegment(it)) }
                 } catch (caught: Throwable) {
                     failure = caught
                 } finally {
@@ -882,7 +877,7 @@ class Portfolio(
                     finalStats = run.folded()
                     throw failure
                 }
-                return if (run.stoppedBy(global)) finish() else null
+                return if (run.stoppedBy(allowance.global)) finish() else null
             }
 
             override fun finish(): MinimizeResult {
@@ -1532,6 +1527,9 @@ class Portfolio(
     // A whole segment runs until the run ends, so it has no allowance of its own.
     private fun instructionsOf(claim: PortfolioClaim): Long =
         if (claim.whole) Long.MAX_VALUE else instructionsFor(claim.sliceWork)
+
+    private fun countedAllowance(claim: PortfolioClaim, global: ExecutionControl, millis: Long) =
+        SliceAllowance(global, millis, claim.handleNodes, instructionsOf(claim), lsInstructionsPerWork)
 
     private fun countedWork(claim: PortfolioClaim, stats: SolveStats?): Long {
         val worker = workers[claim.arm]

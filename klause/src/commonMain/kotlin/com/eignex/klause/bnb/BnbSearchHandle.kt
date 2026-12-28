@@ -3,6 +3,7 @@ package com.eignex.klause.bnb
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.SliceBudget
 import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.SlicePausableSearch
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
@@ -85,10 +86,7 @@ internal abstract class BnbSearchHandle<A>(
     )
 
     protected open fun delegateSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceNodes: Long,
-        pause: Cancellation,
+        allowance: SliceAllowance,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? = error("the branch-and-bound tree did not open")
 
@@ -98,19 +96,15 @@ internal abstract class BnbSearchHandle<A>(
         sliceNodes: Long,
     ): SolveResult? = error("the branch-and-bound tree did not open")
 
-    override fun runSliceWithPause(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceNodes: Long,
-        pause: Cancellation,
+    override fun runSlice(
+        allowance: SliceAllowance,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? {
         result?.let { return it }
         pendingCallback = onIncumbent
         try {
-            return advance(
-                global, sliceMillis, sliceNodes, pause, ::minimizeVerdict,
-            ) { delegateSlice(global, sliceMillis, sliceNodes, pause, onIncumbent) }?.also { result = it }
+            return advance(allowance, ::minimizeVerdict) { delegateSlice(allowance, onIncumbent) }
+                ?.also { result = it }
         } finally {
             pendingCallback = null
         }
@@ -118,26 +112,24 @@ internal abstract class BnbSearchHandle<A>(
 
     open fun runSolveSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
         solveResult?.let { return it }
-        return advance(
-            global, sliceMillis, sliceNodes, Cancellation.Never, ::solveVerdict,
-        ) { delegateSolveSlice(global, sliceMillis, sliceNodes) }?.also { solveResult = it }
+        return advance(SliceAllowance(global, sliceMillis, sliceNodes), ::solveVerdict) {
+            delegateSolveSlice(global, sliceMillis, sliceNodes)
+        }?.also { solveResult = it }
     }
 
     private fun <R : Any> advance(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceNodes: Long,
-        pause: Cancellation,
+        allowance: SliceAllowance,
         answer: (BnbTerminal, ExecutionControl) -> R,
         delegate: () -> R?,
     ): R? {
         check(!closed) { "cannot advance a closed branch-and-bound search" }
-        if (pause.isCancelled() || (sliceNodes == 0L && !opensOnEmptySlice)) return null
-        val stop = lifetimeStop.includingStop(global)
+        val pause = allowance.pause
+        if (pause.isCancelled() || (allowance.nodes == 0L && !opensOnEmptySlice)) return null
+        val stop = lifetimeStop.includingStop(allowance.global)
         val reached = openOnce(stop) ?: run {
             val tree = engine ?: return delegate()
-            if (opensOnEmptySlice && (pause.isCancelled() || sliceNodes == 0L)) return null
-            advanceTree(tree, stop, sliceMillis, sliceNodes, pause) ?: return null
+            if (opensOnEmptySlice && (pause.isCancelled() || allowance.nodes == 0L)) return null
+            advanceTree(tree, stop, allowance) ?: return null
         }
         terminal = reached
         return answer(reached, stop)
@@ -153,10 +145,10 @@ internal abstract class BnbSearchHandle<A>(
     private fun advanceTree(
         tree: BnbEngine,
         stop: ExecutionControl,
-        sliceMillis: Long,
-        sliceNodes: Long,
-        pause: Cancellation,
+        allowance: SliceAllowance,
     ): BnbTerminal? {
+        val sliceNodes = allowance.nodes
+        val pause = allowance.pause
         syncPeers(tree)
         if (tree.stats.nodesProcessed > 0L && nodeBudget?.exhausted() == true) return budgetTerminal(tree)
         if (resumed) onSliceResume(stop)
@@ -170,8 +162,8 @@ internal abstract class BnbSearchHandle<A>(
             if (sliceNodes < 0L) remaining else minOf(sliceNodes, remaining)
         } ?: sliceNodes
 
-        slice.begin(sliceMillis, sliceNodes)
-        val reached = tree.runSlice(budgetedStop, sliceMillis, effectiveSliceNodes, lpPause(sliceNodes, pause)) {
+        slice.begin(allowance.millis, sliceNodes)
+        val reached = tree.runSlice(budgetedStop, allowance.millis, effectiveSliceNodes, lpPause(sliceNodes, pause)) {
             syncPeers(tree)
             chargeNodes(tree)
             slice.charge()
