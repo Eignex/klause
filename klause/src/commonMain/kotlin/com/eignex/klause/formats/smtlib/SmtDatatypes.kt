@@ -112,8 +112,7 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
             val parsed = constructors.items.map { expression ->
                 step()
                 val ctor = expression as? SExpr.SList ?: smtUnsupported("invalid datatype constructor")
-                val name = ctor.headText
-                    ?: smtUnsupported("missing datatype constructor name")
+                val name = ctor.headText ?: smtUnsupported("missing datatype constructor name")
                 if (!constructorNames.add(polynomialSymbol(name))) smtUnsupported("duplicate datatype constructor")
                 if (!operators.add(polynomialSymbol(name))) smtUnsupported("duplicate datatype function symbol")
                 val selectorNames = HashSet<String>()
@@ -125,7 +124,7 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
                     if (!selectorNames.add(polynomialSymbol(selector))) smtUnsupported("duplicate constructor selector")
                     if (!operators.add(polynomialSymbol(selector))) smtUnsupported("duplicate datatype function symbol")
                     val sort = parseSort(field.items[1], parameterSubstitutions)
-                    if (containsGroupBelowTop(sort, group)) {
+                    if (sort.children().asReversed().any { smtSortContainsAnyNamed(it, group, ::step) }) {
                         smtUnsupported("recursive datatype occurs below a field sort head")
                     }
                     SmtDatatypeField(selector, sort)
@@ -324,33 +323,6 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
             }
         }
         return true
-    }
-
-    private fun containsGroupBelowTop(root: SmtSort, group: Set<String>): Boolean {
-        val work = ArrayDeque<SmtSort>()
-        when (root) {
-            is SmtSort.Array -> {
-                work.addLast(root.index)
-                work.addLast(root.element)
-            }
-            is SmtSort.Uninterpreted -> for (argument in root.arguments) work.addLast(argument)
-            else -> Unit
-        }
-        while (work.isNotEmpty()) {
-            step()
-            when (val sort = work.removeLast()) {
-                is SmtSort.Uninterpreted -> {
-                    if (polynomialSymbol(sort.name) in group) return true
-                    for (argument in sort.arguments) work.addLast(argument)
-                }
-                is SmtSort.Array -> {
-                    work.addLast(sort.index)
-                    work.addLast(sort.element)
-                }
-                else -> Unit
-            }
-        }
-        return false
     }
 
     private fun step() {
