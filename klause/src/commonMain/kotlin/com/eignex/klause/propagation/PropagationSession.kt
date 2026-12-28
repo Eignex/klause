@@ -585,16 +585,7 @@ class PropagationSession private constructor(
             if (!state.seeded) state.conflictLevels ?: emptyIntArray()
             else {
                 state.installRetainedRootClauses(retainedRootClauses)
-                var root = state.runToFixpoint(allFactors = true, cancellation = cancellation)
-                if (root == null && !state.runCancelled) {
-                    val installed = state.installBakedRootBools()
-                    if (installed < 0) {
-                        root = state.conflictLevels ?: emptyIntArray()
-                    } else if (installed > 0) {
-                        root = state.runToFixpoint(allFactors = false, cancellation = cancellation)
-                    }
-                }
-                root
+                state.runRootFixpoint(cancellation)
             }
         } else {
             check(
@@ -607,12 +598,7 @@ class PropagationSession private constructor(
             bakedUnsat = if (!state.seeded && state.conflictLevels == null && state.bakedRootUnsat != null) {
                 state.bakedRootUnsat
             } else {
-                PropagationResult.Unsat(
-                    state.extractConflictBools(conflict),
-                    state.extractConflictInts(conflict),
-                    conflict,
-                    state.extractConflictFactors(),
-                )
+                state.unsatFrom(conflict)
             }
         }
         rootWork = state.work

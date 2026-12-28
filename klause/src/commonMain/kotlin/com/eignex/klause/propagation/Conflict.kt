@@ -109,6 +109,13 @@ internal fun PropagationState.extractConflictInts(levels: IntArray): IntArray =
         if (encoded >= numBoolVars) out.add(encoded - numBoolVars)
     }
 
+internal fun PropagationState.unsatFrom(conflict: IntArray): PropagationResult.Unsat = PropagationResult.Unsat(
+    extractConflictBools(conflict),
+    extractConflictInts(conflict),
+    conflict,
+    extractConflictFactors(),
+)
+
 private inline fun PropagationState.collectDecisions(levels: IntArray, collect: (Int, IntHashSet) -> Unit): IntArray {
     if (levels.isEmpty()) return emptyIntArray()
     val out = IntHashSet(levels.size)
