@@ -63,6 +63,11 @@ first take a turn, and each takes a short initial probe before the main schedule
 Callers can replace the team with a named preset or a single strategy, and an explicit
 choice is respected as given.
 
+In exact nonlinear integer satisfaction, one complete worker can use several cores even
+when it runs alone. In a mixed team it draws helpers from the same pool as local and
+neighborhood search. All branches spend the complete worker’s allowance. A helper that
+finishes a branch can take another without starting a second copy of the root.
+
 ## Dividing the effort
 
 When there is a core for every worker, everybody simply runs. Except for pure continuous

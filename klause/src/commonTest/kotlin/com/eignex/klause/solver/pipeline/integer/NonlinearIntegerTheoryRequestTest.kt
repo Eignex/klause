@@ -34,6 +34,9 @@ import com.eignex.klause.solver.source.pipelineRoute
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.util.concurrent.AtomicCells
+import com.eignex.util.concurrent.ExecutionScope
+import com.eignex.util.concurrent.executionScope
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.plus
@@ -244,8 +247,90 @@ class NonlinearIntegerTheoryRequestTest {
             val sat = assertIs<OpenTheoryResult.Sat>(execution.result)
             assertEquals("3", sat.assignment.intValue(0))
             assertEquals("7", sat.assignment.intValue(1))
-            assertEquals(4, sat.stats.portfolio.arms.size)
+            assertEquals(if (engine == FiniteEngine.MIXED) 3 else 4, sat.stats.portfolio.arms.size)
         }
+    }
+
+    @Test
+    fun `parallel complete search runs without portfolio arms and respects pins`() {
+        val request = integerModel(
+            "(declare-const x Int) (declare-const y Int) (assert (= (* x y) 21))",
+        ).pipelineRequest()
+        val params = assuming(Assumptions(ints = mapOf(0 to 3L)))
+        for (engine in listOf(FiniteEngine.FIXED, FiniteEngine.BACKTRACK)) {
+            val sat = assertIs<OpenTheoryResult.Sat>(OpenTheoryPipeline.execute(request, params, engine, 3).result)
+            assertEquals("7", sat.assignment.intValue(1))
+            assertTrue(sat.stats.portfolio.arms.isEmpty())
+            assertEquals(0.0, sat.stats.ls.moves.sum)
+        }
+    }
+
+    @Test
+    fun `paused parallel integer branches must all resume before a refutation`() {
+        val source = integerModel(
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (and (>= x 1) (<= x 8) (>= y 1) (<= y 8) (= (* x x) (* 2 (* y y)))))",
+        )
+        executionScope(3) { scope ->
+            branchAndBound(source, maxNodes = 64L, scope = scope).use { search ->
+                assertNull(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1))
+                assertIs<SolveResult.Unsat>(search.finishWithin(1_000))
+            }
+        }
+    }
+
+    @Test
+    fun `parallel integer search leaves unfunded branches unresolved`() {
+        val source = integerModel(
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (and (>= x 1) (>= y 1) (= (* x x) (* 2 (* y y)))))",
+        )
+        val budget = NodeBudget(1)
+        val result = OpenTheoryPipeline.execute(
+            source.pipelineRequest(), NonlinearIntegerTheoryParams(nodeBudget = budget), FiniteEngine.FIXED, 3,
+        ).result
+        assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(result).reason)
+        assertTrue(budget.exhausted() && budget.spent <= budget.limit)
+    }
+
+    @Test
+    fun `parallel complete search has one arithmetic allowance across branches`() {
+        val source = integerModel(
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (and (>= x 1) (>= y 1) (= (* x x) (* 2 (* y y)))))",
+        )
+        val charged = AtomicCells.newLong()
+        val limit = 50_000L
+        val params = NonlinearIntegerTheoryParams(
+            polynomial = PolynomialTheoryParams(
+                maximumWork = limit,
+                cancellation = ExecutionControl(accounting = WorkMeter { charged.add(it) }),
+            ),
+        )
+        val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params, FiniteEngine.BACKTRACK, 3)
+        assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(execution.result).reason)
+        assertTrue(charged.load() in 1..limit)
+        assertEquals(charged.load(), execution.stats.workSpent)
+    }
+
+    @Test
+    fun `mixed integer arms and branches charge the same containing work meter`() {
+        val source = integerModel(
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (and (>= x 1) (>= y 1) (= (* x x) (* 2 (* y y)))))",
+        )
+        val charged = AtomicCells.newLong()
+        val params = NonlinearIntegerTheoryParams(
+            polynomial = PolynomialTheoryParams(
+                maximumWork = 10_000,
+                cancellation = ExecutionControl(accounting = WorkMeter { charged.add(it) }),
+            ),
+        )
+        val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params, FiniteEngine.MIXED, 4)
+        assertIs<OpenTheoryResult.Unknown>(execution.result)
+        assertTrue(charged.load() in 1..10_000L)
+        assertEquals(charged.load(), execution.stats.workSpent)
+        assertTrue(execution.result.stats.portfolio.arms.all { it.failures == 0L })
     }
 
     @Test
@@ -525,6 +610,7 @@ class NonlinearIntegerTheoryRequestTest {
         maxNodes: Long,
         budget: NodeBudget? = null,
         initialCadWorkBudget: Long = NONLINEAR_NODE_CAD_INITIAL_WORK,
+        scope: ExecutionScope? = null,
     ) = NonlinearIntegerBnbSearch(
         source = source,
         pins = PolynomialCondition(),
@@ -532,6 +618,7 @@ class NonlinearIntegerTheoryRequestTest {
         maxNodes = maxNodes,
         external = ExecutionControl.Never,
         nodeAllowance = budget?.allowance,
+        scope = scope,
         buildSample = { assignment, ints ->
             Sample(
                 assignment.bools,

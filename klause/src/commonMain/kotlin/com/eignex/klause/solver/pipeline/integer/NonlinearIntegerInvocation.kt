@@ -63,6 +63,8 @@ import com.eignex.klause.theory.qfnra.QfNraStats
 import com.eignex.klause.theory.qfnra.followedBy
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.concurrent.ExecutionScope
+import com.eignex.util.concurrent.executionScope
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -114,16 +116,17 @@ internal fun OpenTheoryPipeline.execute(
         )
             .withSourceSemantics(request.preparedPlan.sourceSemantics)
     }
-    return (
-        if (engine == FiniteEngine.MIXED || (engine != FiniteEngine.FIXED && cores > 1)) {
-            NonlinearIntegerPortfolio(request, params, cores, engine, bnbTuning, lpTuning.engine).execute()
+    fun run(scope: ExecutionScope?): PolynomialTheoryExecution =
+        if (engine == FiniteEngine.MIXED || (engine.isWitnessOnly && cores > 1)) {
+            NonlinearIntegerPortfolio(request, params, cores, engine, bnbTuning, lpTuning.engine).execute(scope)
         } else {
             NonlinearIntegerInvocation(
-                request, params, engine, bnbTuning = bnbTuning, lpEngineTuning = lpTuning.engine,
+                request, params, engine, bnbTuning = bnbTuning, lpEngineTuning = lpTuning.engine, scope = scope,
             ).execute()
         }
-        )
-        .withSourceSemantics(request.preparedPlan.sourceSemantics)
+
+    val execution = if (cores > 1 && !engine.isWitnessOnly) executionScope(cores, ::run) else run(null)
+    return execution.withSourceSemantics(request.preparedPlan.sourceSemantics)
 }
 
 internal fun NonlinearIntegerTheoryRequest.optimizeNumerically(
@@ -156,6 +159,7 @@ internal class NonlinearIntegerInvocation(
     ),
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val scope: ExecutionScope? = null,
 ) : ExactNeighborhoodCompletion {
     private val source = request.problem
     private val plan = request.preparedPlan
@@ -332,6 +336,7 @@ internal class NonlinearIntegerInvocation(
         ),
         external = external,
         nodeAllowance = nodeBudget?.allowance,
+        scope = scope,
         buildSample = ::sample,
         onProgress = { stats, declined, progress ->
             native = stats
