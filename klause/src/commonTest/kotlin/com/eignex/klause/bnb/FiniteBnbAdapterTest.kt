@@ -2,6 +2,7 @@ package com.eignex.klause.bnb
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
@@ -21,6 +22,7 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.SolveStatsSink
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -30,6 +32,34 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class FiniteBnbAdapterTest {
+    @Test
+    fun `a slice ending during root preparation should resume before searching`() {
+        val problem = intProblem(
+            Array(2) { IntDomain(0, 1) },
+            Linear(intArrayOf(2, 2), intArrayOf(0, 1), LinearOp.GE, 1),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 2L))
+        val config = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
+        var boundsRead = false
+        val params = BacktrackParams(
+            lpConfig = config,
+            globalVarLowerSupplier = {
+                boundsRead = true
+                Long.MIN_VALUE
+            },
+            globalVarUpperSupplier = { Long.MAX_VALUE },
+        )
+        val slice = SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, pause = Cancellation { boundsRead })
+
+        FiniteBnbSearch(problem, objective, params, config, LpSolveContext.finite(true)).use { search ->
+            assertNull(search.runSlice(slice) {})
+            assertTrue(search.preparationPending)
+
+            val done = assertIs<MinimizeResult.Optimal>(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE) {})
+            assertEquals(1.0, done.objective)
+        }
+    }
+
     @Test
     fun `root bound conflicting with cutoff reduced cost fixing returns ExhaustedByCutoff`() {
         // Row 1: 3*x0 + 3*x1 >= 1 (cost 2*x0 + 100*x1); external cutoff 3.5 triggers root RC fixing x1 = 0.
