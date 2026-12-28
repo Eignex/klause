@@ -306,7 +306,7 @@ internal class SpatialPointPolish(
                 negGrad
             } else {
                 val rhs = DoubleArray(rows)
-                multiply(negGrad, rhs)
+                multiply(negGrad) { row, value -> rhs[row] = value }
                 val correction = leastChangeScaled(rhs, stop, frozen) ?: return null
                 DoubleArray(n) { c -> if (frozen[c]) 0.0 else negGrad[c] - correction[c] }
             }
@@ -341,8 +341,11 @@ internal class SpatialPointPolish(
                 if (energy <= settled) break
                 stop.charge(1L + entries / POLISH_ENTRIES_PER_CHARGE)
                 if (stop()) return null
-                multiply(direction, image)
-                val curvature = image.squared()
+                var curvature = 0.0
+                multiply(direction) { row, value ->
+                    image[row] = value
+                    curvature += value * value
+                }
                 if (curvature == 0.0) break
                 val length = energy / curvature
                 for (c in change.indices) change[c] += length * direction[c]
@@ -358,11 +361,11 @@ internal class SpatialPointPolish(
             return change
         }
 
-        private fun multiply(vector: DoubleArray, out: DoubleArray) {
-            for (row in out.indices) {
+        private inline fun multiply(vector: DoubleArray, emit: (Int, Double) -> Unit) {
+            for (row in 0 until starts.size - 1) {
                 var sum = 0.0
                 for (k in starts[row] until starts[row + 1]) sum += slopes[k] * vector[columns[k]]
-                out[row] = sum
+                emit(row, sum)
             }
         }
 
