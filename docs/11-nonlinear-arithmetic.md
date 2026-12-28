@@ -147,6 +147,9 @@ branching, rounding a real solution or running concurrent exact neighborhood arm
 mixed portfolio — fixing or tightening integer neighborhoods and asking the polynomial
 procedure to complete the reals — can find a solution early. A rounded solution is simply
 checked, and a failed neighborhood guess rules out nothing beyond that guess.
+With a finite node budget and parallel mixed search, the neighborhood arms together
+can spend a quarter of the remaining budget. The complete search can use any unspent
+share. A standalone local search still has the full allowance.
 
 In numerical mode, open nonlinear integer models — including quadratic objectives over
 factor models — use the box search of the previous section, where the final check still

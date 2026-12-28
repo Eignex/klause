@@ -52,6 +52,20 @@ import kotlin.test.assertTrue
 
 class NonlinearIntegerTheoryRequestTest {
     @Test
+    fun `parallel neighborhoods leave exact decisions funded and charge their parent once`() {
+        val budget = NodeBudget(132L)
+        repeat(4) { budget.spend() }
+        val neighborhoods = budget.neighborhoodShare()
+        assertEquals(32L, neighborhoods.limit)
+        neighborhoods.spendMoves(24)
+        repeat(2) { neighborhoods.spend() }
+        assertTrue(neighborhoods.exhausted())
+        assertEquals(96L, budget.decisionsLeft())
+        repeat(96) { budget.spend() }
+        assertEquals(132L, budget.spent)
+    }
+
+    @Test
     fun `a nonlinear request should keep the prepared source declaration mapping`() {
         val source = integerModel(
             "(declare-const x Real) (declare-const n Int) " +

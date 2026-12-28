@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.integer
 
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.portfolio.PortfolioArmFactory
@@ -21,6 +22,7 @@ import com.eignex.klause.solver.open.PolynomialTheoryExecution
 import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
 import com.eignex.klause.solver.pipeline.polynomial.polynomialWitnessVerifier
+import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.arm
@@ -49,35 +51,42 @@ internal class NonlinearIntegerPortfolio(
         val identity = ModelIdentity.of(request.problem)
         val binding = EngineInvocation(plan, identity, sourceAssumptions = polynomial.strategy.assumptions)
         val workers = ArrayList<NonlinearIntegerInvocation>()
+        val controls = polynomial.strategy
+        val budget = params.nodeBudget ?: when (engine) {
+            FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS -> controls.localSearch.nodeBudget
+            else -> controls.backtrack.nodeBudget ?: controls.localSearch.nodeBudget
+        }
+        val arms = plan.capabilities.admission(engine).arms
+        val neighborhoods = if (execution != null && ExecutionStrategy.COMPLETE in arms) {
+            budget?.neighborhoodShare()
+        } else budget
         // Integer neighborhoods find witnesses that branching over the real relaxation reaches late or never.
-        val factories = plan.capabilities.admission(engine).arms.map { strategy ->
+        val factories = arms.map { strategy ->
             PortfolioArmFactory(plan, strategy.arm, strategy.family, binding = {
                 SourceWorkerBinding(binding, provesResults = it.permitsSourceProofs)
             }) { slot ->
                 val native = scope.worker(slot.index, polynomial.maximumWork?.let(slot::nativeAllowance))
                 val strategyParams = polynomial.strategy
-                val controls = params.copy(
+                val allowance = if (strategy == ExecutionStrategy.COMPLETE) slot.nodeBudget else neighborhoods
+                val workerParams = params.copy(
                     polynomial = polynomial.copy(cancellation = native.polynomial, maximumWork = null,
-                        strategy = strategyParams.copy(backtrack = slot.backtrack(strategyParams.backtrack),
-                            localSearch = slot.localSearch(strategyParams.localSearch))),
+                        strategy = strategyParams.copy(
+                            backtrack = slot.backtrack(strategyParams.backtrack).copy(nodeBudget = allowance),
+                            localSearch = slot.localSearch(strategyParams.localSearch).copy(nodeBudget = allowance),
+                        )),
                     maximumCandidates = slot.nativeAllowance(params.maximumCandidates),
-                    maximumMoves = slot.heuristicAllowance(params.maximumMoves), nodeBudget = slot.nodeBudget,
+                    maximumMoves = slot.heuristicAllowance(params.maximumMoves), nodeBudget = allowance,
                 )
                 val worker = NonlinearIntegerInvocation(
-                    request, controls, strategy.engine, binding, bnbTuning, lpEngineTuning, execution,
+                    request, workerParams, strategy.engine, binding, bnbTuning, lpEngineTuning, execution,
                 )
                 workers += worker
                 slot.own(AutoCloseable { native.observe(worker.nativeStats) })
                 worker.worker(strategy, slot)
             }
         }
-        val strategy = polynomial.strategy
-        val seed = if (engine == FiniteEngine.BACKTRACK) strategy.backtrack.randomSeed
-        else strategy.localSearch.randomSeed
-        val budget = params.nodeBudget ?: when (engine) {
-            FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS -> strategy.localSearch.nodeBudget
-            else -> strategy.backtrack.nodeBudget ?: strategy.localSearch.nodeBudget
-        }
+        val seed = if (engine == FiniteEngine.BACKTRACK) controls.backtrack.randomSeed
+        else controls.localSearch.randomSeed
         val invocation = PortfolioInvocation(plan, factories,
             // The complete arm splits its own frontier. Extra seats would repeat its root.
             PortfolioInvocationControls(
@@ -99,3 +108,7 @@ internal class NonlinearIntegerPortfolio(
         return PolynomialTheoryExecution(published, scope.polynomialStats, workers.firstNotNullOfOrNull { it.resource })
     }
 }
+
+// Match the existing 3:1 scheduling shares. Both neighborhoods charge one child, so
+// adding a worker cannot multiply their allowance. Complete search can use any remainder.
+internal fun NodeBudget.neighborhoodShare(): NodeBudget = trackedChild(decisionsLeft() / 4L)
