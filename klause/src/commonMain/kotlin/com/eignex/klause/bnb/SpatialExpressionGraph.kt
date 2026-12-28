@@ -15,6 +15,8 @@ import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.toOutwardLowerDouble
+import com.eignex.klause.util.toOutwardUpperDouble
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -95,34 +97,6 @@ internal class SpatialBaseLpModel(
     val model: ExactLpModel,
     val rowSources: List<SpatialLinearRow?>,
 )
-
-internal fun BigFraction.toOutwardLowerDouble(): Double {
-    val d = toDouble()
-    if (!d.isFinite()) return Double.NEGATIVE_INFINITY
-    val exact = BigFraction.ofDouble(d)
-    return if (exact != null && exact > this) d.nextDown() else d
-}
-
-internal fun BigFraction.toOutwardUpperDouble(): Double {
-    val d = toDouble()
-    if (!d.isFinite()) return Double.POSITIVE_INFINITY
-    val exact = BigFraction.ofDouble(d)
-    return if (exact != null && exact < this) d.nextUp() else d
-}
-
-internal fun BigFraction.toInwardLowerDouble(): Double {
-    val d = toDouble()
-    if (!d.isFinite()) return d
-    val exact = BigFraction.ofDouble(d)
-    return if (exact != null && exact < this) d.nextUp() else d
-}
-
-internal fun BigFraction.toInwardUpperDouble(): Double {
-    val d = toDouble()
-    if (!d.isFinite()) return d
-    val exact = BigFraction.ofDouble(d)
-    return if (exact != null && exact > this) d.nextDown() else d
-}
 
 internal class SpatialOpNode(
     val id: Int,

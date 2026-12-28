@@ -5,6 +5,7 @@ import com.eignex.klause.arithmetic.transcendental.halfPiBounds
 import com.eignex.klause.arithmetic.transcendental.numericalExponential
 import com.eignex.klause.arithmetic.transcendental.numericalLogarithmEndpoint
 import com.eignex.klause.util.CircularFunction
+import com.eignex.klause.util.enclosedBy
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.acosh
@@ -19,15 +20,7 @@ import kotlin.math.pow
 internal val piBox = RealBox(halfPiBounds.lo * 2.0, halfPiBounds.hi * 2.0)
 internal val halfPiBox = RealBox(halfPiBounds.lo, halfPiBounds.hi)
 
-internal fun BigFraction.outwardRealBox(): RealBox {
-    val d = toDouble()
-    if (!d.isFinite()) return if (signum() >= 0) RealBox(Double.MAX_VALUE, Double.POSITIVE_INFINITY)
-    else RealBox(Double.NEGATIVE_INFINITY, -Double.MAX_VALUE)
-    val exact = BigFraction.ofDouble(d) ?: return RealBox(d.nextDown(), d.nextUp())
-    val lo = if (exact > this) d.nextDown() else d
-    val hi = if (exact < this) d.nextUp() else d
-    return RealBox(lo, hi)
-}
+internal fun BigFraction.outwardRealBox(): RealBox = enclosedBy { _, below, above -> RealBox(below, above) }
 
 internal fun numericalReciprocalBox(box: RealBox): RealBox {
     if (box.isEmpty) return RealBox.EMPTY

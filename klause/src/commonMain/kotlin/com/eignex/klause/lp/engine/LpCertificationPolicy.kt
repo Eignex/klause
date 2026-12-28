@@ -1,5 +1,7 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.util.lowerBoundDouble
+
 // Certifiers compute and report their own observations whatever the policy accepts.
 internal fun interface LpCertificationPolicy {
     fun accepts(certifier: LpCertifier, successful: Boolean): Boolean

@@ -15,7 +15,6 @@ import com.eignex.klause.bnb.SpatialWitnessChecker
 import com.eignex.klause.bnb.SpatialWitnessOutcome
 import com.eignex.klause.bnb.closedBound
 import com.eignex.klause.bnb.linear.NumericalSourceRays
-import com.eignex.klause.bnb.toOutwardUpperDouble
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.PolynomialRealFormula
@@ -52,6 +51,7 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.theory.qfnia.checkNonlinearSource
 import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.toOutwardUpperDouble
 import com.eignex.util.numbers.BigFraction
 
 internal fun executeNumericalNonlinearInteger(

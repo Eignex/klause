@@ -1,8 +1,6 @@
 package com.eignex.klause.lp.cut
 
 import com.eignex.klause.arithmetic.nonlinear.RealBox
-import com.eignex.klause.bnb.toOutwardLowerDouble
-import com.eignex.klause.bnb.toOutwardUpperDouble
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.intProblem
@@ -14,6 +12,8 @@ import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.toOutwardLowerDouble
+import com.eignex.klause.util.toOutwardUpperDouble
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test

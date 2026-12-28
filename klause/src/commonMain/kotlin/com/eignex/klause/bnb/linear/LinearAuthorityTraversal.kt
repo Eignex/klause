@@ -31,7 +31,6 @@ import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.CutFamily
-import com.eignex.klause.lp.engine.lowerBoundDouble
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.optimization.LinearApproach
 import com.eignex.klause.lp.optimization.LinearAuthority
@@ -45,6 +44,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.objective.closesDeclaredGap
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.lowerBoundDouble
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.floor
 
