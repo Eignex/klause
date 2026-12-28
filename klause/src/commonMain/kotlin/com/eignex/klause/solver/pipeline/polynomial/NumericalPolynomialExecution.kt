@@ -9,6 +9,7 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbTerminal
 import com.eignex.klause.bnb.BnbTuning
+import com.eignex.klause.bnb.ExternalBnbIncumbent
 import com.eignex.klause.bnb.NumericalLsBudgetGate
 import com.eignex.klause.bnb.NumericalLsProfile
 import com.eignex.klause.bnb.NumericalSpatialBnbSearch
@@ -525,6 +526,11 @@ private class NumericalPolynomialExecution(
 
     private fun currentExactCutoff(): BigFraction? = incumbentLock.withLock { exactValue }
 
+    private fun currentExternalIncumbent(): ExternalBnbIncumbent? = incumbentLock.withLock {
+        val sample = incumbent
+        if (sample != null && value.isFinite()) ExternalBnbIncumbent(value, exactValue, sample) else null
+    }
+
     private fun currentSharedPoint(): DoubleArray? = incumbentLock.withLock { sharedPresolvedPoint }
 
     private fun recordBnbTerminal(terminal: BnbTerminal?): Boolean {
@@ -607,6 +613,7 @@ private class NumericalPolynomialExecution(
                     lifetimeStop = stop,
                     externalCutoff = ::currentCutoff,
                     externalExactCutoff = ::currentExactCutoff,
+                    readExternalIncumbent = ::currentExternalIncumbent,
                 )
                 if (objective != null) {
                     PortfolioWorker.ofMinimize(

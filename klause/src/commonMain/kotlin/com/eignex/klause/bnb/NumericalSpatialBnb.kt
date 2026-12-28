@@ -117,6 +117,12 @@ internal fun runNumericalSpatialBnb(
     }
 }
 
+internal data class ExternalBnbIncumbent(
+    val objective: Double,
+    val exactObjective: BigFraction?,
+    val witness: Sample,
+)
+
 // Resumable portfolio handle wrapping the same numerical spatial branch-and-bound engine as
 // `runNumericalSpatialBnb`. Preserves open-node tree, live simplex basis, and dual bounds across
 // cooperative slices; never reseeds; exposes its native `BnbTerminal` for portfolio terminal checks.
@@ -133,6 +139,7 @@ internal class NumericalSpatialBnbSearch(
     private val lifetimeStop: ExecutionControl,
     private val externalCutoff: () -> Double = { Double.POSITIVE_INFINITY },
     private val externalExactCutoff: () -> BigFraction? = { null },
+    private val readExternalIncumbent: () -> ExternalBnbIncumbent? = { null },
 ) : SlicePausableSearch, ReseedGuard {
 
     private var session: PropagationSession? = null
@@ -146,6 +153,7 @@ internal class NumericalSpatialBnbSearch(
     private var bestSample: Sample? = null
     private var bestObjective = Double.POSITIVE_INFINITY
     private var pendingCallback: ((MinimizeResult.WithSample) -> Unit)? = null
+    private var syncingExternal = false
 
     var terminal: BnbTerminal? = null
         private set
@@ -266,7 +274,7 @@ internal class NumericalSpatialBnbSearch(
                 if (sample != null && obj < bestObjective) {
                     bestSample = sample
                     bestObjective = obj
-                    if (!config.satisfactionOnly) {
+                    if (!config.satisfactionOnly && !syncingExternal) {
                         pendingCallback?.invoke(
                             MinimizeResult.BestFound(sample, obj, TerminationReason.BudgetExhausted, sink.snapshot()),
                         )
@@ -296,8 +304,29 @@ internal class NumericalSpatialBnbSearch(
             preemptOnSliceDeadline = false,
             tuning = config.tuning,
         )
-        engine = BnbEngine(opened, bnbConfig)
+        val openedEngine = BnbEngine(opened, bnbConfig)
+        engine = openedEngine
+        syncExternalIncumbent(openedEngine)
         return null
+    }
+
+    // Adopts any tighter source-checked incumbent found by a peer arm onto B&B's own thread so
+    // frontier plunging, primal heuristic cadences, open-tree pruning, and gap closure see it immediately.
+    private fun syncExternalIncumbent(eng: BnbEngine) {
+        if (config.satisfactionOnly) return
+        val ext = readExternalIncumbent() ?: return
+        val cur = eng.incumbentObjective
+        val curExact = eng.exactIncumbentObjective
+        val better = !cur.isFinite() ||
+            (ext.exactObjective != null && curExact != null && ext.exactObjective < curExact) ||
+            ext.objective < cur
+        if (!better) return
+        syncingExternal = true
+        try {
+            eng.acceptIncumbent(ext.objective, ext.exactObjective, ext.witness)
+        } finally {
+            syncingExternal = false
+        }
     }
 
     private fun advanceSlice(
@@ -307,6 +336,7 @@ internal class NumericalSpatialBnbSearch(
         pause: Cancellation,
     ): BnbTerminal? {
         val eng = checkNotNull(engine)
+        syncExternalIncumbent(eng)
         val nodeBudget = backtrack.nodeBudget
         if (eng.stats.nodesProcessed > 0L && nodeBudget?.exhausted() == true) {
             return stoppedTerminal(eng, TerminationReason.BudgetExhausted)
@@ -335,6 +365,7 @@ internal class NumericalSpatialBnbSearch(
             effectiveSliceNodes,
             lpPause = null,
         ) {
+            syncExternalIncumbent(eng)
             flushNodes()
             slice.charge()
             slice.workExpired() || pause.isCancelled()
