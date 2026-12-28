@@ -5,7 +5,9 @@ import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
+import com.eignex.klause.util.RowActivityEnd
 import com.eignex.klause.util.UNIT_ROUNDOFF
+import com.eignex.klause.util.sumUp
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
@@ -157,7 +159,7 @@ internal fun propagateLinearFbbt(
     var nextWave = IntArrayList(rows.size)
     val inNext = BooleanArray(rows.size)
     val coeffs = DoubleArray(maxRowLen)
-    val termMin = DoubleArray(maxRowLen)
+    val least = RowActivityEnd(greatest = false, maxRowLen)
 
     fun markNextColumn(col: Int, skipRow: Int) {
         for (p in adj.colStart[col] until adj.colStart[col + 1]) {
@@ -222,9 +224,7 @@ internal fun propagateLinearFbbt(
                 val rhsUp = (rhsApprox.nextUp() + absSlack).nextUp()
                 if (!rhsUp.isFinite()) continue
 
-                var minAct = 0.0
-                var infCount = 0
-                var infPos = -1
+                least.reset(k)
                 var skipRow = false
                 for (i in 0 until k) {
                     val c = row.columns[i]
@@ -240,35 +240,19 @@ internal fun propagateLinearFbbt(
                     coeffs[i] = a
                     if (a == 0.0) continue
                     val bnd = if (a > 0.0) lo[c] else hi[c]
-                    if (!bnd.isFinite()) {
-                        infCount++
-                        infPos = i
-                        if (infCount > 1) break
-                    } else {
-                        val aSafe = if (bnd >= 0.0) a.nextDown() else a.nextUp()
-                        val prod = (aSafe * bnd).nextDown()
-                        if (!prod.isFinite()) {
-                            infCount++
-                            infPos = i
-                            if (infCount > 1) break
-                        } else {
-                            termMin[i] = prod
-                            minAct = (minAct + prod).nextDown()
-                        }
-                    }
+                    // The two steps also cover the rounding of the coefficient and of an integer bound past `2⁵³`.
+                    val aSafe = if (bnd >= 0.0) a.nextDown() else a.nextUp()
+                    least.add(i, (aSafe * bnd).nextDown())
+                    if (least.isOpen) break
                 }
-                if (skipRow || infCount > 1 || !minAct.isFinite()) continue
-                if (infCount == 0 && minAct > rhsUp) return NumericalFbbtResult.Infeasible
+                if (skipRow || least.isOpen) continue
+                if (least.value > rhsUp) return NumericalFbbtResult.Infeasible
 
-                val startIdx = if (infCount == 1) infPos else 0
-                val endIdx = if (infCount == 1) infPos + 1 else k
-                for (i in startIdx until endIdx) {
+                for (i in least.tightenable) {
                     val a = coeffs[i]
                     if (a == 0.0) continue
                     val c = row.columns[i]
-                    val restMin = if (infCount == 1) minAct else (minAct - termMin[i]).nextDown()
-                    if (!restMin.isFinite()) continue
-                    val residual = (rhsUp - restMin).nextUp()
+                    val residual = sumUp(rhsUp, -least.without(i))
                     if (!residual.isFinite()) continue
                     // The row bounds `x` from above under a positive coefficient and `-x` under a negative one.
                     val up = a > 0.0
