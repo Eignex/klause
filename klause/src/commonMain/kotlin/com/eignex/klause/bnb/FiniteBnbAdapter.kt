@@ -68,6 +68,7 @@ import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.engine.solveCertificationWork
 import com.eignex.klause.lp.hasCompleteLpCompletion
+import com.eignex.klause.lp.primal.LpHeuristicSchedule
 import com.eignex.klause.lp.primal.LpPrimalScope
 import com.eignex.klause.lp.primal.LpPrimalTuning
 import com.eignex.klause.lp.primal.LpRoundingMode
@@ -184,12 +185,7 @@ internal class FiniteBnbAdapter(
     private val roundingFullDepth: Int = tuning.roundingHeuristicFullDepth
     private val roundingCadence: Long = tuning.roundingHeuristicCadence
     private var roundingAttempts = 0L
-    private var divingAttempts = 0L
-    private var rensAttempts = 0L
-    private var rinsAttempts = 0L
-    private var localBranchingAttempts = 0L
-    private var pumpAttempts = 0L
-    private var rootPumpAttempted = false
+    private val heuristicSchedule = LpHeuristicSchedule(primalTuning)
     private var rootCutsApplied = false
     private var rootCutDeferredOnce = false
     private var rootLpSolved = false
@@ -1857,61 +1853,31 @@ internal class FiniteBnbAdapter(
         var best = tryDirectedRounding(result.primal, guide, stop)
         if (best != null && isSatisfactionComplete()) return best
 
-        fun adopt(candidate: BnbIncumbentCheck.Feasible?) {
-            if (candidate != null && (best == null || candidate.objective < checkNotNull(best).objective)) {
-                best = candidate
-            }
-        }
-
+        val better = { a: BnbIncumbentCheck.Feasible, b: BnbIncumbentCheck.Feasible -> a.objective < b.objective }
         if (guide != null && !stop()) {
-            adopt(tryGuidedCrossover(result.primal, guide, stop))
+            val crossed = tryGuidedCrossover(result.primal, guide, stop)
+            val rounded = best
+            if (crossed != null && (rounded == null || better(crossed, rounded))) best = crossed
             if (best != null && isSatisfactionComplete()) return best
         }
 
-        val needsDive = best == null || (standingCutoff.isFinite() && checkNotNull(best).objective >= standingCutoff)
-        val runRens = needsDive && !stop() &&
-            (node.depth == 0 || rensAttempts++ % primalTuning.rensCadence == 0L)
-        if (runRens) {
-            adopt(tryLpRens(result, guide, minOf(best?.objective ?: Double.POSITIVE_INFINITY, standingCutoff), stop))
-            if (best != null && isSatisfactionComplete()) return best
-        }
-
-        val stillNeedsDive = best == null ||
-            (standingCutoff.isFinite() && checkNotNull(best).objective >= standingCutoff)
-        val runDive = stillNeedsDive && !stop() &&
-            (node.depth == 0 || divingAttempts++ % primalTuning.divingCadence == 0L)
-        if (runDive) {
-            adopt(tryLpDiving(result, guide, stop))
-            if (best != null && isSatisfactionComplete()) return best
-        }
-
-        if (!isSatisfactionComplete()) {
-            val rinsGuide = best?.witness as? Sample ?: guide
-            val rinsCutoff = minOf(best?.objective ?: Double.POSITIVE_INFINITY, standingCutoff)
-            val runRins = rinsGuide != null && !stop() &&
-                (node.depth == 0 || rinsAttempts++ % primalTuning.rinsCadence == 0L)
-            val beforeRins = best
-            if (runRins) {
-                adopt(tryLpRins(result, checkNotNull(rinsGuide), rinsCutoff, stop))
-            }
-            val lbGuide = best?.witness as? Sample ?: guide
-            val lbCutoff = minOf(best?.objective ?: Double.POSITIVE_INFINITY, standingCutoff)
-            val runLb = lbGuide != null && best === beforeRins && !stop() &&
-                (localBranchingAttempts++ % primalTuning.localBranchingCadence == 0L)
-            if (runLb) {
-                adopt(tryLocalBranching(result, checkNotNull(lbGuide), lbCutoff, stop))
-            }
-        }
-
-        val runPump = best == null && guide == null && !stop() && (
-            (node.depth == 0 && !rootPumpAttempted) ||
-                (node.depth > 0 && ++pumpAttempts % primalTuning.pumpPeriodicCadence == 0L)
-            )
-        if (runPump) {
-            if (node.depth == 0) rootPumpAttempted = true
-            adopt(tryRootFeasibilityPump(result.primal, stop))
-        }
-        return best
+        fun guideNear(point: BnbIncumbentCheck.Feasible?): Sample = checkNotNull(point?.witness as? Sample ?: guide)
+        fun cutoff(point: BnbIncumbentCheck.Feasible?): Double =
+            minOf(point?.objective ?: Double.POSITIVE_INFINITY, standingCutoff)
+        return heuristicSchedule.run(
+            depth = node.depth,
+            found = best,
+            guided = guide != null,
+            anyPoint = isSatisfactionComplete(),
+            stop = stop,
+            better = better,
+            trails = { standingCutoff.isFinite() && it.objective >= standingCutoff },
+            rens = { tryLpRens(result, guide, cutoff(it), stop) },
+            dive = { tryLpDiving(result, guide, stop) },
+            rins = { tryLpRins(result, guideNear(it), cutoff(it), stop) },
+            localBranching = { tryLocalBranching(result, guideNear(it), cutoff(it), stop) },
+            pump = { tryRootFeasibilityPump(result.primal, stop) },
+        )
     }
 
     private fun tryDirectedRounding(
