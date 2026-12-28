@@ -8,17 +8,11 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
 internal fun LinearSourceVariable.numericalDeclarationBand(
-    absolute: BigFraction,
-    relative: BigFraction,
+    tolerance: LinearExtensionTolerance,
     binary: Boolean,
 ): LinearSourceVariable {
-    fun slack(bound: BigFraction): BigFraction {
-        val magnitude = if (bound.signum() < 0) bound.negated() else bound
-        val scaled = relative * magnitude
-        return if (absolute >= scaled) absolute else scaled
-    }
-    val lo = lower?.fraction()?.let { SemanticRational.fromFraction(it - slack(it)) }
-    val hi = upper?.fraction()?.let { SemanticRational.fromFraction(it + slack(it)) }
+    val lo = lower?.fraction()?.let { SemanticRational.fromFraction(tolerance.shift(it, upper = false)) }
+    val hi = upper?.fraction()?.let { SemanticRational.fromFraction(tolerance.shift(it, upper = true)) }
     return if (binary) {
         copy(lower = maxOf(lo ?: SemanticRational.ZERO, SemanticRational.ZERO),
             upper = minOf(hi ?: SemanticRational.ONE, SemanticRational.ONE))
@@ -26,9 +20,8 @@ internal fun LinearSourceVariable.numericalDeclarationBand(
 }
 
 internal class SingletonSourceDeclarations(private val source: LinearSourceProblem, stop: ExecutionControl) {
-    private val tolerance = checkNotNull(source.semantics.effective.feasibilityTolerance)
-    private val absolute = tolerance.absolute.fraction()
-    private val relative = tolerance.relative.fraction()
+    private val policy = checkNotNull(source.semantics.effective.feasibilityTolerance)
+    private val tolerance = LinearExtensionTolerance(policy)
     private val semiRanges by lazy(LazyThreadSafetyMode.NONE) {
         buildMap {
             for (extension in source.extensions) {
@@ -43,7 +36,8 @@ internal class SingletonSourceDeclarations(private val source: LinearSourceProbl
         val hull = band(declaration, column in source.binaryColumns)
         val semi = semiRanges[column] ?: return hull.coordinates(declaration.integer).singleton()
         val activeBand = band(declaration.copy(lower = semi.lower, upper = semi.upper), binary = false)
-        val inactive = hull.intersect(DeclarationRange(absolute.negated(), absolute)).coordinates(declaration.integer)
+        val zero = DeclarationRange(tolerance.absolute.negated(), tolerance.absolute)
+        val inactive = hull.intersect(zero).coordinates(declaration.integer)
         val active = hull.intersect(activeBand).coordinates(declaration.integer)
         return when {
             inactive.isEmpty() -> active.singleton()
@@ -53,8 +47,8 @@ internal class SingletonSourceDeclarations(private val source: LinearSourceProbl
     }
 
     private fun band(declaration: LinearSourceVariable, binary: Boolean): DeclarationRange {
-        val variable = if (tolerance.isExact) declaration
-        else declaration.numericalDeclarationBand(absolute, relative, binary)
+        val variable = if (policy.isExact) declaration
+        else declaration.numericalDeclarationBand(tolerance, binary)
         return DeclarationRange(variable.lower?.fraction(), variable.upper?.fraction())
     }
 }

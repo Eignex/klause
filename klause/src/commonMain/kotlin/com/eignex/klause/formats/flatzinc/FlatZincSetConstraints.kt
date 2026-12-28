@@ -10,13 +10,13 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.overlapsRange
 import com.eignex.klause.lowering.SetLayout
 import com.eignex.klause.lowering.addClause
-import com.eignex.klause.lowering.addEquivalence
 import com.eignex.klause.lowering.addKnownClause
 import com.eignex.klause.lowering.assertInInterval
 import com.eignex.klause.lowering.assertSetEquality
 import com.eignex.klause.lowering.assertSubset
 import com.eignex.klause.lowering.forEachMember
 import com.eignex.klause.lowering.literal
+import com.eignex.klause.lowering.postEquivalence
 import com.eignex.klause.lowering.reifyInInterval
 import com.eignex.klause.lowering.reifyLinear
 import com.eignex.klause.lowering.reifyOrOfLits
@@ -208,7 +208,7 @@ private fun FlatZincCompiler.emitSetInConst(xConst: Long, layout: SetLayout, rEx
         return
     }
     val r = resolveBoolLit(rExpr)
-    if (member == null) addClause(Lit.negate(r)) else addEquivalence(r, member)
+    if (member == null) addClause(Lit.negate(r)) else postEquivalence(r, member)
 }
 
 private fun FlatZincCompiler.emitSetInVarInt(xVar: Int, layout: SetLayout, rExpr: FznExpr?) {
