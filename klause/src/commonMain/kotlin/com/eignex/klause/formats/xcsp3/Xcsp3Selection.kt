@@ -1,16 +1,13 @@
 package com.eignex.klause.formats.xcsp3
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.newIntSelection
-import com.eignex.klause.lowering.trueLit
 import com.eignex.util.collections.LongArrayList
 
 // Covers 2D matrices up to 64x64 with STR2 GAC propagation (and up to 1024 tuples with exact LP hull by default)
@@ -36,19 +33,25 @@ internal fun matrixAxisOffsets(element: XmlElement, matrix: XmlElement): Pair<In
     return axisOffset(element, matrix, "startRowIndex") to axisOffset(element, matrix, "startColIndex")
 }
 
-private fun axisOffset(element: XmlElement, child: XmlElement?, attribute: String): Int {
-    val standard = parseAxisOffset(child?.attr(attribute), attribute)
-    val legacy = parseAxisOffset(element.attr(attribute), attribute)
-    if (standard != null && legacy != null && standard != legacy) {
-        throw UnsupportedXcsp3Exception("selection: conflicting $attribute attributes")
-    }
-    return standard ?: legacy ?: 0
-}
+private fun axisOffset(element: XmlElement, child: XmlElement?, attribute: String): Int =
+    statedAttribute(element, child, "selection", attribute) { text ->
+        text.toIntOrNull() ?: throw UnsupportedXcsp3Exception("selection: invalid $attribute")
+    } ?: 0
 
-private fun parseAxisOffset(raw: String?, attribute: String): Int? {
-    val text = raw.orEmpty().trim()
-    if (text.isEmpty()) return null
-    return text.toIntOrNull() ?: throw UnsupportedXcsp3Exception("selection: invalid $attribute")
+// The standard puts these attributes on [child]; older instances put them on [element].
+internal inline fun <T : Any> statedAttribute(
+    element: XmlElement,
+    child: XmlElement?,
+    constraint: String,
+    attribute: String,
+    parse: (String) -> T,
+): T? {
+    val standard = child?.attr(attribute).orEmpty().trim().ifEmpty { null }?.let(parse)
+    val legacy = element.attr(attribute).trim().ifEmpty { null }?.let(parse)
+    if (standard != null && legacy != null && standard != legacy) {
+        throw UnsupportedXcsp3Exception("$constraint: conflicting $attribute attributes")
+    }
+    return standard ?: legacy
 }
 
 internal fun requireAnySelectionRank(element: XmlElement) {
@@ -67,7 +70,7 @@ internal fun Compiler.Builder.elementConstantMatrix(
     val cells = rows.sumOf { it.size.toLong() }
     require(cells <= Int.MAX_VALUE) { "element: matrix is too large" }
     if (cells == 0L) {
-        factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+        postFalse()
         return
     }
     if (cells <= CONSTANT_MATRIX_TABLE_LIMIT && row != column && row != result && column != result) {
@@ -90,7 +93,7 @@ internal fun Compiler.Builder.elementConstantMatrix(
             }
         }
         if (tuples.isEmpty()) {
-            factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+            postFalse()
         } else {
             factors.add(Table(intArrayOf(row, column, result), tuples.toLongArray()))
         }
