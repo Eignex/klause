@@ -154,17 +154,10 @@ class IncrementalLiraComponent : SearchComponent,
     fun addRealVariable(lower: BigFraction? = null, upper: BigFraction? = null): Int {
         check(!core.closed) { "incremental linear component is closed" }
         hasLinearStructure = true
-        val activeContext = context
-        val realId = core.addRealVariable(
-            lower,
-            upper,
-            runAppend = activeContext?.takeIf { core.installed }?.let { ctx ->
-                { action -> withinOperation(ctx, action) }
-            },
-        )
+        val realId = core.addRealVariable(lower, upper)
         invalidateRetainedPoints()
         clearLeafConflict()
-        activeContext?.requestPropagation()
+        context?.requestPropagation()
         return realId
     }
 
@@ -177,17 +170,10 @@ class IncrementalLiraComponent : SearchComponent,
     fun addIntVariable(lower: BigInt? = null, upper: BigInt? = null): Int {
         check(!core.closed) { "incremental linear component is closed" }
         hasLinearStructure = true
-        val activeContext = context
-        val intId = core.addIntVariable(
-            lower,
-            upper,
-            runAppend = activeContext?.takeIf { core.installed }?.let { ctx ->
-                { action -> withinOperation(ctx, action) }
-            },
-        )
+        val intId = core.addIntVariable(lower, upper)
         invalidateRetainedPoints()
         clearLeafConflict()
-        activeContext?.requestPropagation()
+        context?.requestPropagation()
         return intId
     }
 
@@ -445,7 +431,9 @@ class IncrementalLiraComponent : SearchComponent,
         if (core.closed || core.declined || context.cancelled()) return null
         this.context = context
         if (core.latticeInfeasible || hasPendingLeafConflict) return null
-        if (core.candidatePoint == null && !core.hasFloatCandidate && (core.dirty || needsExactPoint)) {
+        if (core.hasPendingColumns ||
+            (core.candidatePoint == null && !core.hasFloatCandidate && (core.dirty || needsExactPoint))
+        ) {
             when (val ensured = ensureExactCandidate(context)) {
                 ComponentResult.Consistent -> Unit
                 is ComponentResult.Conflict -> {
@@ -536,7 +524,8 @@ class IncrementalLiraComponent : SearchComponent,
         }
         val cachedPoint = core.candidatePoint
         val cachedState = if (lpDelegate.isInitialized()) lp.state else null
-        if (!core.dirty && !needsExactPoint && cachedPoint != null && cachedPoint === verifiedPoint &&
+        if (!core.hasPendingColumns && !core.dirty && !needsExactPoint && cachedPoint != null &&
+            cachedPoint === verifiedPoint &&
             cachedState != null && cachedState === verifiedLpState &&
             core.unconditionalRowCount == verifiedUnconditionalCount &&
             core.assertedCount == verifiedAssertedCount &&

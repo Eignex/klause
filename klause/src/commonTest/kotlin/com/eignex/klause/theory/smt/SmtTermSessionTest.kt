@@ -718,4 +718,33 @@ class SmtTermSessionTest {
             assertFailsWith<CancellationException> { smt.add(vars) }
         }
     }
+
+    @Test
+    fun `incremental declarations between checkSat calls should batch columns across push and pop`() {
+        SmtTermSession().use { smt ->
+            val x = smt.declareConst("x", SmtTermSort.Real)
+            smt.assertFormula(smt.ge(x, smt.realConst(1)))
+            val first = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            assertTrue(first.model.realValue(x) >= BigFraction.ONE)
+
+            smt.push()
+            val reals = List(32) { i -> smt.declareConst("r$i", SmtTermSort.Real) }
+            val ints = List(32) { i -> smt.declareConst("k$i", SmtTermSort.Int) }
+            for (i in reals.indices) {
+                smt.assertFormula(smt.ge(reals[i], smt.realConst(i.toLong())))
+                smt.assertFormula(smt.le(reals[i], smt.realConst(i + 1L)))
+                smt.assertFormula(smt.eq(ints[i], smt.intConst(i.toLong())))
+            }
+            smt.assertFormula(smt.ge(smt.add(listOf(reals.first(), reals.last())), smt.realConst(31)))
+            val second = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            assertEquals(BIG_ZERO, second.model.intValue(ints.first()))
+            assertEquals(bigIntOf(31), second.model.intValue(ints.last()))
+            smt.pop()
+
+            val postPop = List(32) { i -> smt.declareConst("p$i", SmtTermSort.Real) }
+            smt.assertFormula(smt.ge(postPop.last(), smt.realConst(5)))
+            smt.assertFormula(smt.lt(postPop.last(), smt.realConst(5)))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+        }
+    }
 }

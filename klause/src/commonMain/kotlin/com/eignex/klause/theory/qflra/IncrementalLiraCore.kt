@@ -181,6 +181,8 @@ internal class IncrementalLiraCore(
 
     var installed: Boolean = false
         private set
+    private var installedStructuralCount: Int = 0
+    val hasPendingColumns: Boolean get() = installed && installedStructuralCount < declaredBounds.size
     var declined: Boolean = false
     var closed: Boolean = false
         private set
@@ -310,14 +312,13 @@ internal class IncrementalLiraCore(
     fun addRealVariable(
         lower: BigFraction? = null,
         upper: BigFraction? = null,
-        runAppend: ((() -> Unit) -> Unit)? = null,
     ): Int {
         check(!closed) { "incremental linear core is closed" }
         check(marginPosition != MarginPosition.Trailing || !installed) {
             "cannot append columns past a trailing margin after installation"
         }
-        val (varId, column) = registerColumn(lower, upper, integral = false)
-        appendStructuralColumn(lower, upper, integral = false, tag = column, runAppend = runAppend)
+        val (varId, _) = registerColumn(lower, upper, integral = false)
+        onColumnAppended()
         dirty = true
         return varId
     }
@@ -326,7 +327,6 @@ internal class IncrementalLiraCore(
     fun addIntVariable(
         lower: BigInt? = null,
         upper: BigInt? = null,
-        runAppend: ((() -> Unit) -> Unit)? = null,
     ): Int {
         check(!closed) { "incremental linear core is closed" }
         check(marginPosition != MarginPosition.Trailing || !installed) {
@@ -334,8 +334,8 @@ internal class IncrementalLiraCore(
         }
         val lo = lower?.asFraction()
         val hi = upper?.asFraction()
-        val (varId, column) = registerColumn(lo, hi, integral = true)
-        appendStructuralColumn(lo, hi, integral = true, tag = column, runAppend = runAppend)
+        val (varId, _) = registerColumn(lo, hi, integral = true)
+        onColumnAppended()
         dirty = true
         return varId
     }
@@ -355,31 +355,49 @@ internal class IncrementalLiraCore(
         return varId to column
     }
 
-    private fun appendStructuralColumn(
-        lower: BigFraction?,
-        upper: BigFraction?,
-        integral: Boolean,
-        tag: Int,
-        runAppend: ((() -> Unit) -> Unit)?,
-    ) {
+    private fun onColumnAppended() {
         if (!installed || declined) return
         releasePoint()
         retainedGmiBasis = null
         floatCandidate = null
-        val column = ExactLpColumn(
-            ExactLpBounds(
-                lower?.let { ExactLpSide(ExactLpNumber.of(it)) },
-                upper?.let { ExactLpSide(ExactLpNumber.of(it)) },
-            ),
-            integral = integral,
-            tag = tag,
-        )
-        val action = {
-            if (!lp.append(listOf(LpStructuralColumn(column)), emptyList(), scoped = false)) {
-                declined = true
-            }
+    }
+
+    // Flush all deferred structural column declarations to the installed LP in one batch.
+    fun flushPendingColumns(stop: ExecutionControl? = null): Boolean {
+        if (!installed || declined || closed) return false
+        val pendingCount = declaredBounds.size - installedStructuralCount
+        if (pendingCount <= 0) return true
+        val extraStop = stop ?: ExecutionControl.Never
+        if (lp.pollStopped(extraStop)) return false
+        val start = installedStructuralCount
+        val columns = ArrayList<LpStructuralColumn>(pendingCount)
+        for (col in start until declaredBounds.size) {
+            if (lp.pollStopped(extraStop)) return false
+            val bounds = declaredBounds[col]
+            columns.add(
+                LpStructuralColumn(
+                    ExactLpColumn(
+                        ExactLpBounds(
+                            bounds.lower?.let { ExactLpSide(ExactLpNumber.of(it)) },
+                            bounds.upper?.let { ExactLpSide(ExactLpNumber.of(it)) },
+                        ),
+                        integral = bounds.integral,
+                        tag = col,
+                    ),
+                ),
+            )
         }
-        if (runAppend != null) runAppend(action) else action()
+        val appended = if (stop == null || stop === ExecutionControl.Never) {
+            lp.append(columns, emptyList(), scoped = false)
+        } else {
+            lp.append(columns, emptyList(), scoped = false, token = stop)
+        }
+        if (!appended) {
+            if (lp.state == null || !lp.isStopped(extraStop)) declined = true
+            return false
+        }
+        installedStructuralCount = declaredBounds.size
+        return true
     }
 
     // Pre-intern and normalize a term against declared fixed columns for static initial rows.
@@ -456,12 +474,13 @@ internal class IncrementalLiraCore(
             slackRowIndexByTerm[term] = rowIndex
             slackTermsByRowIndex.add(term)
         }
+        installedStructuralCount = declaredBounds.size
         installed = true
         return true
     }
 
     fun atLevel(depth: Int, stop: ExecutionControl? = null): Boolean {
-        if (!installed) return false
+        if (!installed || declined) return false
         return if (stop == null) lp.atLevel(depth) else lp.atLevel(depth, stop)
     }
 
@@ -566,6 +585,7 @@ internal class IncrementalLiraCore(
 
     // Flush queued unconditional and trail-scoped relations into the LP.
     fun flushPending(context: SearchContext, gcdTightening: Boolean = true): ComponentResult {
+        if (hasPendingColumns && !flushPendingColumns()) return ComponentResult.Indeterminate
         val level = context.decisionLevel
         val hasPendingUnconditional = unconditionalRows.any { it.assertedDepth < 0 }
         if (!hasPendingUnconditional && flushedCount >= assertedStack.size) return ComponentResult.Consistent
@@ -804,7 +824,7 @@ internal class IncrementalLiraCore(
         stop: ExecutionControl,
         committed: (Int) -> Unit,
     ): Boolean {
-        if (stop() || lp.state == null) return false
+        if (stop() || (hasPendingColumns && !flushPendingColumns(stop)) || lp.state == null) return false
         val batch = CoreSourceBoundBatch(lp, { index, strict ->
             if (strict && usesStrictMargin) activeStrictLevels.add(lp.state?.depth ?: 0)
             committed(index)
@@ -1044,6 +1064,7 @@ internal class IncrementalLiraCore(
         onQueryComplete: (() -> Unit)? = null,
         fallbackPremises: (() -> SearchAtomPremise?)? = null,
     ): ComponentResult? {
+        if (hasPendingColumns && !flushPendingColumns()) return ComponentResult.Indeterminate
         val state = lp.state ?: return ComponentResult.Indeterminate
         if (state.conflict == null) return null
         val certified = lp.solve(
@@ -1070,6 +1091,7 @@ internal class IncrementalLiraCore(
         onZeroMarginCandidate: ((CertifiedLpResult) -> Boolean)? = null,
         fallbackPremises: (() -> SearchAtomPremise?)? = null,
     ): RelaxationSolveOutcome {
+        if (hasPendingColumns && !flushPendingColumns(stop)) return RelaxationSolveOutcome.Indeterminate()
         val enforceMargin = usesStrictMargin && requirePositiveMargin && activeStrictCount > 0
         val marginCol = if (enforceMargin) marginColumnIndex else -1
         val allowBoundReconstruction = enforceMargin && strictMarginBoundBackoff.shouldReconstruct()
@@ -1184,6 +1206,7 @@ internal class IncrementalLiraCore(
     }
 
     fun acceptsPoint(point: List<BigFraction>, stop: ExecutionControl): Boolean {
+        if (hasPendingColumns && !flushPendingColumns(stop)) return false
         val state = lp.state ?: return false
         if (point.size != structuralCount || !hasPositiveMargin(point) || state.conflict != null || stop()) return false
         val arithmetic = MixedPointArithmetic(stop)
@@ -1260,6 +1283,7 @@ internal class IncrementalLiraCore(
 
     // Partial-node fast path: checks whether a retained float LP primal still satisfies all active LP bounds.
     fun acceptsFloatPoint(point: DoubleArray, stop: ExecutionControl): Boolean {
+        if (hasPendingColumns && !flushPendingColumns(stop)) return false
         val state = lp.state ?: return false
         if (point.size != structuralCount || state.conflict != null || stop()) return false
         if (usesStrictMargin && activeStrictCount > 0) {
@@ -1363,6 +1387,7 @@ internal class IncrementalLiraCore(
     fun affineInputSides(comparison: ExactComparison, stop: ExecutionControl): List<PartialLinearSide?>? {
         stop.charge(comparison.ordered.size.toLong() + 1L)
         if (stop.pollStop()) return null
+        if (hasPendingColumns && !flushPendingColumns(stop)) return null
         val state = lp.state ?: return null
         val slot = preparedAffineSlot(comparison.ordered)
         val column = slot?.let { affineColumn(it, state) }
@@ -1385,6 +1410,7 @@ internal class IncrementalLiraCore(
 
     fun affineImplication(comparison: ExactComparison, stop: ExecutionControl): PartialLinearImplication? {
         if (stop.stoppedAfter(comparison.ordered.size.toLong() + 1L)) return null
+        if (hasPendingColumns && !flushPendingColumns(stop)) return null
         val state = lp.state ?: return null
         val slot = preparedAffineSlot(comparison.ordered) ?: return null
         val term = slot.term
@@ -1406,6 +1432,7 @@ internal class IncrementalLiraCore(
     }
 
     fun disequalitySide(comparison: ExactComparison): DerivedDisequalitySide? {
+        if (hasPendingColumns && !flushPendingColumns()) return null
         val state = lp.state ?: return null
         val ordered = comparison.ordered
         val fixed = rootFixedColumns(ordered.columns)
@@ -1437,6 +1464,7 @@ internal class IncrementalLiraCore(
 
     // The premise of a live bound at least as strong as row, or null when the asserted state does not hold one.
     fun entailingPremise(row: ExactRationalInequality): SearchAtomPremise? {
+        if (hasPendingColumns && !flushPendingColumns()) return null
         val state = lp.state ?: return null
         val ordered = ExactOrderedTerms(row.columns, row.coefficients)
         fun premise(term: NormalizedSmtTerm, column: Int?): SearchAtomPremise? {
@@ -2013,6 +2041,7 @@ internal class IncrementalLiraCore(
         strict: Boolean,
         premise: SearchAtomPremise,
     ): Boolean {
+        if (hasPendingColumns && !flushPendingColumns()) return false
         val bounds = prepareBounds(ordered, upper, threshold, strict, premise) ?: return false
         val result = lp.assertBounds(bounds)
         if (result is LpBoundBatchResult.Declined) return false
