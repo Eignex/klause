@@ -5,10 +5,12 @@
 # is passed only when the cache exists, the running JDK's release file matches, and every jar still carries
 # that recorded time.
 select_klause_cache() {
-    # The version preflight only reads the build identity. Linking solver classes would dominate it.
     # Gradle has prepended -classpath, the class path and the main class.
     shift 3
-    if [ "$#" -eq 1 ] && [ "$1" = "--version" ] ; then return 1; fi
+    # A plain version check only needs the build identity. Explicit JVM options can probe AOT or JFR.
+    if [ "$#" -eq 1 ] && [ "$1" = "--version" ] && [ -z "$JAVA_OPTS$KLAUSE_CLI_OPTS" ] ; then
+        return 1
+    fi
     aot_cache=$APP_HOME/lib/klause-cli.aot
     aot_release=$aot_cache.release
     # This is only a cache hint. The CLI handles format detection and overrides.
