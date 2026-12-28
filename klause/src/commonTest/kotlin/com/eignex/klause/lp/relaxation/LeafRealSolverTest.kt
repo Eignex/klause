@@ -11,13 +11,23 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.ExactBasisLimits
+import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpCertificationPolicy
+import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpModel
+import com.eignex.klause.lp.engine.LpNeighborhood
+import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpRefinementLimits
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolveStep
+import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpVerdict
+import com.eignex.klause.lp.engine.PersistentLpSolver
+import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.ReconstructionLimits
+import com.eignex.klause.lp.engine.RetainedComponentLpSolverCapability
+import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.lp.engine.solveAndCertify
 import com.eignex.klause.realProblem
@@ -522,5 +532,132 @@ class LeafRealSolverTest {
             assertEquals(1.0, second.reals.single(), 1e-6)
             assertEquals(LpVerdict.INFEASIBLE, third.verdict)
         }
+    }
+
+    @Test
+    fun `refused numerical leaf optima should retry without fixed big M columns at tighter tolerance`() {
+        val problem = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(-117.04), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0),
+            intDomains = arrayOf(IntDomain(0, 1)),
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(10.0, 10.0),
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0, 0.0))
+        val observedModels = mutableListOf<Pair<Int, Double>>()
+        val driftedFactory = object : LpEngineFactory by ProductionLpEngineFactory {
+            private fun drifted(model: LpModel, tolerance: Double): LpSolver {
+                observedModels += model.n to tolerance
+                val delegate = ProductionLpEngineFactory.newGeneralSolver(
+                    model, ExecutionControl.Never, 0L, LpPricingOptions(numericalMode = true), tolerance,
+                )
+                // Emulate a scaled leaf solve drifting to 1.02141e-7 on the inactive big-M row before retry.
+                if (model.n <= 2) return delegate
+                return object : LpSolver by delegate {
+                    override val lastMetrics: LpSolveMetrics get() = delegate.lastMetrics
+                    override fun solve(): FloatLpResult {
+                        val base = delegate.solve()
+                        val primal = base.primal.copyOf()
+                        var realIdx = 0
+                        for (j in 0 until model.n) {
+                            if (model.colContinuous[j]) {
+                                primal[j] = if (realIdx++ == 0) 1.021410599634374e-7 else -9.946791112991349e-8
+                            }
+                        }
+                        return base.copy(primal = primal)
+                    }
+                }
+            }
+
+            override fun newGeneralSolver(
+                model: LpModel,
+                cancellation: ExecutionControl,
+                workLimit: Long,
+                pricing: LpPricingOptions,
+                feasibilityTolerance: Double,
+            ): LpSolver = drifted(model, feasibilityTolerance)
+
+            override fun newTableauSolver(
+                model: LpModel,
+                cancellation: ExecutionControl,
+                iterationLimit: Int,
+                workLimit: Long,
+                trackDegeneracy: Boolean,
+                pricing: LpPricingOptions,
+                feasibilityTolerance: Double,
+            ): TableauCutSolver = ProductionLpEngineFactory.newTableauSolver(
+                model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing, feasibilityTolerance,
+            )
+
+            override fun newPersistentSolver(
+                model: LpModel,
+                cancellation: ExecutionControl,
+                refactorUpdateLimit: Int,
+                iterationLimit: Int,
+                workLimit: Long,
+                trackDegeneracy: Boolean,
+                pricing: LpPricingOptions,
+                feasibilityTolerance: Double,
+            ): PersistentLpSolver {
+                val base = ProductionLpEngineFactory.newPersistentSolver(
+                    model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing,
+                    feasibilityTolerance,
+                )
+                return object : PersistentLpSolver by base {
+                    override fun solve(): FloatLpResult {
+                        observedModels += model.n to feasibilityTolerance
+                        val solved = base.solve()
+                        val primal = solved.primal.copyOf()
+                        var realIdx = 0
+                        for (j in 0 until model.n) {
+                            if (model.colContinuous[j]) {
+                                primal[j] = if (realIdx++ == 0) 1.021410599634374e-7 else -9.946791112991349e-8
+                            }
+                        }
+                        return solved.copy(primal = primal)
+                    }
+                }
+            }
+
+            override fun newComponentSolver(
+                model: LpModel,
+                parts: List<LpNeighborhood>,
+                solvers: List<LpSolver>,
+                isolated: IntArray,
+                numericalDeductions: Boolean,
+                feasibilityTolerance: Double,
+            ): RetainedComponentLpSolverCapability = ProductionLpEngineFactory.newComponentSolver(
+                model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance,
+            )
+        }
+        val context = LpSolveContext(
+            engineFactory = driftedFactory,
+            numericalDeductions = true,
+            feasibilityTolerance = 1e-7,
+        )
+        val accept = FiniteSourceAcceptance(
+            accepts = { sample ->
+                sample.approximateRealValue(0) <= 1e-7 && sample.approximateRealValue(1) >= -1e-7
+            },
+            permitsToleranceOptimum = true,
+        )
+        val leaf = Sample(booleanArrayOf(), longArrayOf(0L))
+
+        val fresh = leafRealFeasibility(problem, objective, leaf, context = context, toleranceCheck = accept)
+        val retained = LeafRealSolver(problem, objective, context = context).use {
+            it.solve(leaf, toleranceCheck = accept)
+        }
+        val opened = LeafRealSolver(problem, objective, context = context).use { owner ->
+            owner.openSolve(leaf, toleranceCheck = accept).use {
+                assertIs<LpSolveStep.Completed<LeafRealResult>>(it.advance()).value
+            }
+        }
+
+        for (result in listOf(fresh, retained, opened)) {
+            assertEquals(LpVerdict.TOLERANCE_OPTIMUM, result.verdict)
+            assertEquals(0.0, result.reals[0], 1e-9)
+            assertEquals(0.0, result.reals[1], 1e-9)
+        }
+        assertTrue(observedModels.any { (cols, tol) -> cols == 2 && tol == 1e-9 })
     }
 }

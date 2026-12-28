@@ -94,6 +94,7 @@ internal class RationalSourcePoint(
 ) : ResidualPointCheck<BigFraction>(source, ArrayList(values), stop, quadratic) {
     private val tolerance = source.semantics.effective.feasibilityTolerance ?: SourceTolerance()
     override val zero: BigFraction get() = BigFraction.ZERO
+    override val one: BigFraction get() = BigFraction.ONE
     override val absolute = tolerance.absolute.fraction()
     override val relative = tolerance.relative.fraction()
     override val readsRelative = !relative.isZero
@@ -157,16 +158,22 @@ internal class RationalSourcePoint(
 
     override fun isDeclaredInteger(id: Int, binary: Boolean): Boolean = coordinates[id].isDeclaredInteger(binary)
 
-    override fun measure(row: LinearSourceRow): Pair<BigFraction, BigFraction> {
+    override fun measure(row: LinearSourceRow, needParts: Boolean): RowMeasurement<BigFraction> {
         var activity = BigFraction.ZERO
         var magnitude = BigFraction.ZERO
+        var positive = BigFraction.ZERO
+        var negative = BigFraction.ZERO
         for (term in row.termValues) {
             visit()
             val value = term.coefficient.fraction() * coordinates[term.column]
             activity += value
             magnitude += value.magnitude()
+            if (needParts) {
+                val sign = value.signum()
+                if (sign > 0) positive += value else if (sign < 0) negative += value.negated()
+            }
         }
-        return activity to magnitude
+        return RowMeasurement(activity, magnitude, if (needParts) larger(positive, negative) else null)
     }
 
     override fun rowSlack(exponent: Int): BigFraction = absoluteRowSlack(absolute, exponent)
@@ -177,8 +184,9 @@ internal class RationalSourcePoint(
         upper: SemanticRational?,
         magnitude: BigFraction,
         floor: BigFraction,
+        partScale: BigFraction?,
     ): Boolean {
-        val missed = bandMiss(value, lower?.fraction(), upper?.fraction(), magnitude, floor) ?: reject()
+        val missed = bandMiss(value, lower?.fraction(), upper?.fraction(), magnitude, floor, partScale) ?: reject()
         record(missed)
         return missed > absolute
     }

@@ -71,8 +71,16 @@ internal abstract class SourcePointCheck<V : Any>(
 
     protected abstract fun isDeclaredInteger(id: Int, binary: Boolean): Boolean
 
-    // The activity of a row and the sum of its term magnitudes.
-    protected abstract fun measure(row: LinearSourceRow): Pair<V, V>
+    protected class RowMeasurement<V>(
+        val activity: V,
+        val magnitude: V,
+        // Largest of the positive and negative evaluated term sums, supplied when an equilibrated row widens
+        // (`exponent < 0`) so its absolute slack stays bounded by the row's evaluated magnitude.
+        val partScale: V? = null,
+    )
+
+    // The activity of a row, the sum of its term magnitudes, and optionally `max(posact, negact)`.
+    protected abstract fun measure(row: LinearSourceRow, needParts: Boolean): RowMeasurement<V>
 
     // The absolute tolerance in source units on a row of equilibrated exponent `exponent`.
     protected abstract fun rowSlack(exponent: Int): V
@@ -84,6 +92,7 @@ internal abstract class SourcePointCheck<V : Any>(
         upper: SemanticRational?,
         magnitude: V,
         floor: V,
+        partScale: V? = null,
     ): Boolean
 
     protected abstract fun checkExtension(extension: LinearSourceExtension)
@@ -129,9 +138,13 @@ internal abstract class SourcePointCheck<V : Any>(
         for ((id, row) in source.rowValues.withIndex()) {
             visit()
             if (row.indicator?.let { matches(coordinates[it.column], it.whenOne) } == false) continue
-            val (activity, magnitude) = measure(row)
             val exponent = scale?.exponent(id) ?: 0
-            if (checkBand(activity, row.lower, row.upper, magnitude, rowSlack(exponent))) scaledRows[id] = exponent
+            val measured = measure(row, needParts = exponent < 0)
+            if (checkBand(measured.activity, row.lower, row.upper, measured.magnitude, rowSlack(exponent),
+                    measured.partScale)
+            ) {
+                scaledRows[id] = exponent
+            }
         }
         return scaledRows
     }
@@ -154,6 +167,7 @@ internal abstract class ResidualPointCheck<V : Any>(
     private val order = Comparator<V> { left, right -> compare(left, right) }
     private var visits = 0
 
+    protected abstract val one: V
     protected abstract val relative: V
     protected abstract val readsRelative: Boolean
 
@@ -187,10 +201,25 @@ internal abstract class ResidualPointCheck<V : Any>(
 
     protected fun larger(left: V, right: V): V = if (compare(left, right) >= 0) left else right
 
+    protected fun smaller(left: V, right: V): V = if (compare(left, right) <= 0) left else right
+
+    // A widened equilibrated row (`exponent < 0`, supplying `partScale`) caps its absolute slack at
+    // `absolute * max(1, |bound|, max(posact, negact))` so zeroed large-coefficient terms never widen the row beyond
+    // its evaluated magnitude.
+    protected open fun effectiveFloor(bound: V, floor: V, partScale: V?): V {
+        if (partScale == null) return floor
+        val evaluatedScale = larger(one, larger(magnitudeOf(bound), partScale))
+        return smaller(floor, multiply(absolute, evaluatedScale))
+    }
+
     // The amount `value` lies outside its band, or null when the slack does not cover it.
-    protected fun bandMiss(value: V, lower: V?, upper: V?, magnitude: V, floor: V): V? {
-        val low = lower?.let { covered(subtract(it, value), slack(it, magnitude, floor)) ?: return null }
-        val high = upper?.let { covered(subtract(value, it), slack(it, magnitude, floor)) ?: return null }
+    protected fun bandMiss(value: V, lower: V?, upper: V?, magnitude: V, floor: V, partScale: V? = null): V? {
+        val low = lower?.let {
+            covered(subtract(it, value), slack(it, magnitude, effectiveFloor(it, floor, partScale))) ?: return null
+        }
+        val high = upper?.let {
+            covered(subtract(value, it), slack(it, magnitude, effectiveFloor(it, floor, partScale))) ?: return null
+        }
         return larger(low ?: zero, high ?: zero)
     }
 

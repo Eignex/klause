@@ -111,6 +111,71 @@ class LinearSourceWitnessTest {
     }
 
     @Test
+    fun `a zeroed big M term should not widen a scaled row beyond declared tolerance`() {
+        val bigM = SemanticRational.of(bigIntOf(-11704), bigIntOf(100))
+        val source = LinearSourceProblem(
+            listOf(
+                LinearSourceVariable("I.001003", integer = true, SemanticRational.ZERO, SemanticRational.ONE),
+                LinearSourceVariable("F.001003", integer = false, SemanticRational.ZERO, null),
+            ),
+            listOf(
+                LinearSourceRow(
+                    listOf(LinearSourceTerm(0, bigM), LinearSourceTerm(1, SemanticRational.ONE)),
+                    upper = SemanticRational.ZERO,
+                ),
+            ),
+            semantics = largeRow().semantics,
+        )
+        val overTol = checkNotNull(BigFraction.ofDouble(1.021410599634374e-7))
+        val withinTol = checkNotNull(BigFraction.ofDouble(9.9e-8))
+        val activeOverTol = checkNotNull(BigFraction.ofDouble(117.04 + 1.021410599634374e-7))
+
+        for (checker in listOf(
+            { pts: List<BigFraction> -> checkLinearSourceWitness(source, pts, ExecutionControl.Never) },
+            { pts: List<BigFraction> -> checkNumericalSourceWitness(source, pts, ExecutionControl.Never) },
+        )) {
+            assertIs<LinearSourceCheck.Rejected>(checker(listOf(BigFraction.ZERO, overTol)))
+
+            val ok = assertIs<LinearSourceCheck.Accepted>(checker(listOf(BigFraction.ZERO, withinTol))).witness
+            assertEquals(emptyMap(), ok.scaledRowExponents)
+
+            val active = assertIs<LinearSourceCheck.Accepted>(checker(listOf(BigFraction.ONE, activeOverTol))).witness
+            assertEquals(mapOf(0 to -7), active.scaledRowExponents)
+        }
+    }
+
+    @Test
+    fun `a zeroed huge coefficient should not allow a large unscaled miss`() {
+        val source = LinearSourceProblem(
+            listOf(
+                LinearSourceVariable("I", integer = true, SemanticRational.ZERO, SemanticRational.ONE),
+                LinearSourceVariable("F", integer = false, SemanticRational.ZERO, null),
+            ),
+            listOf(
+                LinearSourceRow(
+                    listOf(
+                        LinearSourceTerm(0, SemanticRational.ofLong(-30_000_000_000L)),
+                        LinearSourceTerm(1, SemanticRational.ONE),
+                    ),
+                    upper = SemanticRational.ZERO,
+                ),
+            ),
+            semantics = largeRow().semantics,
+        )
+        val tinyMiss = checkNotNull(BigFraction.ofDouble(5e-7))
+        val hugeMiss = BigFraction.ofLong(3400L)
+
+        for (miss in listOf(tinyMiss, hugeMiss)) {
+            assertIs<LinearSourceCheck.Rejected>(
+                checkLinearSourceWitness(source, listOf(BigFraction.ZERO, miss), ExecutionControl.Never),
+            )
+            assertIs<LinearSourceCheck.Rejected>(
+                checkNumericalSourceWitness(source, listOf(BigFraction.ZERO, miss), ExecutionControl.Never),
+            )
+        }
+    }
+
+    @Test
     fun `relative tolerance should retain canceling original term magnitudes`() {
         val source = LinearSourceProblem(
             listOf(LinearSourceVariable("x", false)),

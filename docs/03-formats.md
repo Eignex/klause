@@ -207,10 +207,12 @@ mode keeps every coefficient.
 `x + y <= 3` and something far harsher for the same row multiplied by a million. The LP
 engine avoids this by rescaling rows with powers of two before it solves. The acceptance
 check uses the same kind of scaling, computed once from the file's own coefficients, so
-that engine and checker have the same idea of a small miss. Because the scale depends only
-on the file, the verdict on a point cannot depend on how the search found it. If a point
-misses a row by more than the written tolerance, but within its scaled one, the output
-says so.
+that engine and checker have the same idea of a small miss; on a row scaled down for large
+coefficients, the allowance is also bounded by the row's evaluated magnitude at the point,
+so an inactive large-coefficient term cannot relax a row beyond the written tolerance.
+Because the rule depends only on the file and the point, the verdict on a point cannot
+depend on how the search found it. If a point misses a row by more than the written
+tolerance, but within its scaled one, the output says so.
 
 **AMPL NL** is a solver interchange format in which each constraint is an expression tree.
 The trees are lowered into a shared graph, so a common subexpression that the file defines

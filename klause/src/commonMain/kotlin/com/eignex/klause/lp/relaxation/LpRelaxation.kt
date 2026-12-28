@@ -272,14 +272,19 @@ internal fun leafRealFeasibility(
     val relaxation = CpToLpRelaxation(problem, objective, projections = null).build(SampleDomains(sample))
     // A single leaf LP on a continuous-heavy model can outlast the budget, so the solve honors cancellation;
     // a solve cut short returns INDETERMINATE, never an unsound verdict.
+    val accept = toleranceCheck.floatingOptimumAcceptance()
+    var refused = false
     val certified = solveAndCertify(
         relaxation.model,
         cancellation = cancellation,
         observer = sink?.certificationObserver(LpRoute.STANDALONE),
         context = context,
         pricing = pricing,
-        floatAccept = toleranceCheck.floatingOptimumAcceptance()?.let { check ->
-            { result -> check(sample.copy(reals = relaxation.floatReals(result.primal, problem))) }
+        floatAccept = accept?.let { check ->
+            { result ->
+                check(sample.copy(reals = relaxation.floatReals(result.primal, problem)))
+                    .also { if (!it) refused = true }
+            }
         },
         floatOffset = relaxation.objectiveConstant.toDouble(),
         claim = if (objective == null) LpClaim.FEASIBLE_COMPLETION else LpClaim.ATTAINED_OPTIMUM,
@@ -290,6 +295,15 @@ internal fun leafRealFeasibility(
             { sample }, cancellation, context, pricing, sink,
         )
         retry?.use { return (it.advance() as LpSolveStep.Completed).value }
+    }
+    if (refused && accept != null && context.numericalDeductions && !cancellation() &&
+        (certified.verdict == LpVerdict.INDETERMINATE || certified.verdict == LpVerdict.CERTIFIED_BOUND)
+    ) {
+        retryRefusedFloatLeaf(
+            relaxation, problem, sample, accept, cancellation, context, pricing, sink,
+        )?.let { retried ->
+            return retried.checkedEncoding(encoded, sample, cancellation).also { it.observeConsumption(sink) }
+        }
     }
     return relaxation.leafResult(certified, problem, objective, sample, sink)
         .checkedEncoding(encoded, sample, cancellation)

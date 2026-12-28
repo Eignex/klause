@@ -85,6 +85,7 @@ import com.eignex.klause.lp.relaxation.gatedEnforcement
 import com.eignex.klause.lp.relaxation.observeConsumption
 import com.eignex.klause.lp.relaxation.openLeafInteriorPoint
 import com.eignex.klause.lp.relaxation.openLeafToleranceSolve
+import com.eignex.klause.lp.relaxation.openRetryRefusedFloatLeaf
 import com.eignex.klause.lp.relaxation.prepareSchedulingViews
 import com.eignex.klause.lp.relaxation.toleranceUnboundedLeaf
 import com.eignex.klause.lp.relaxation.withModel
@@ -2025,13 +2026,14 @@ internal class LpEngine(
         val model = relaxation.model
         val solver = leafSolver ?: LpSolveSession(solveContext, pricingOptions).also { leafSolver = it }
         val interior = (toleranceCheck as? FiniteSourceAcceptance)?.leafInteriorModel
+        val accept = toleranceCheck.floatingOptimumAcceptance()
         var refused = false
         val certified = await(solver.openSolve(
             model,
             cancellation = params.cancellation,
             observer = sink.lp.certificationObserver(LpRoute.STANDALONE),
             counterResults = lpCounterResults,
-            floatAccept = toleranceCheck.floatingOptimumAcceptance()?.let { check ->
+            floatAccept = accept?.let { check ->
                 { result ->
                     check(leafSample(session, relaxation.floatReals(result.primal, problem))).also { refused = !it }
                 }
@@ -2075,6 +2077,12 @@ internal class LpEngine(
             }
 
             LpVerdict.INDETERMINATE, LpVerdict.CERTIFIED_BOUND -> {
+                if (refused && accept != null && solveContext.numericalDeductions && !params.cancellation()) {
+                    await(openRetryRefusedFloatLeaf(
+                        relaxation, problem, leafSample(session, DoubleArray(problem.numRealVars)), accept,
+                        params.cancellation, solveContext, pricingOptions, sink.lp,
+                    ))?.let { return@LpSolveCursor it.also { res -> res.observeConsumption(sink.lp) } }
+                }
                 val point = if (refused && interior != null && solveContext.numericalDeductions &&
                     !params.cancellation()
                 ) {

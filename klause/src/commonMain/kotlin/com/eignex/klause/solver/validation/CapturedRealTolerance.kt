@@ -142,8 +142,9 @@ internal fun capturedRealAcceptance(source: Problem, cancellation: ExecutionCont
 
 // The tolerance reading of each relation over real coordinates, and which real coordinates hold exactly.
 //
-// Rows read the slack as MPS rows do: an active non-strict row holds within `max(absolute * 2^-p, relative *
-// max(abs(bound), sum(abs(a(i) * x(i)))))`, where `p` is the row's exponent in `Problem.toleranceRowScale`. An
+// Rows read the slack as MPS rows do: an active non-strict row holds within `max(min(absolute * 2^-p, absolute *
+// max(1, abs(bound), max(posact, negact))), relative * max(abs(bound), sum(abs(a(i) * x(i)))))`, where `p` is the
+// row's exponent in `Problem.toleranceRowScale`. An
 // unconditional strict row `a·x < b` over real coordinates holds in every component as the closed row
 // `a·x <= b - 1e-6 * 2^-p`, reading its feasibility slack capped at a tenth of that margin so binary64 rounding on
 // the margin boundary is admitted while `a·x = b` stays refused. A strict row under an activator, a disequality and

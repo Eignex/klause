@@ -143,15 +143,32 @@ private class NonlinearSourcePoint(
 
     override fun isDeclaredInteger(id: Int, binary: Boolean): Boolean = originals[id].isDeclaredInteger(binary)
 
-    override fun measure(row: LinearSourceRow): Pair<ExactRealValue, ExactRealValue> {
+    override fun measure(row: LinearSourceRow, needParts: Boolean): RowMeasurement<ExactRealValue> {
         var activity = zero
         var magnitude = zero
+        var positive = zero
+        var negative = zero
         for (term in row.termValues) {
             val part = termValue(term)
             activity = arithmetic.add(activity, part)
             magnitude = arithmetic.add(magnitude, magnitudeLower(part))
+            if (needParts) {
+                val sign = arithmetic.compareOrNull(part, zero)
+                if (sign != null) {
+                    if (sign > 0) positive = arithmetic.add(positive, part)
+                    else if (sign < 0) negative = arithmetic.add(negative, arithmetic.negate(part))
+                } else {
+                    val bounds = arithmetic.bounds(part)
+                    if (bounds.lower.signum() > 0) {
+                        positive = arithmetic.add(positive, arithmetic.rational(bounds.lower))
+                    }
+                    if (bounds.upper.signum() < 0) {
+                        negative = arithmetic.add(negative, arithmetic.rational(bounds.upper.negated()))
+                    }
+                }
+            }
         }
-        return activity to magnitude
+        return RowMeasurement(activity, magnitude, if (needParts) maximumLower(positive, negative) else null)
     }
 
     override fun rowSlack(exponent: Int): ExactRealValue =
@@ -237,18 +254,35 @@ private class NonlinearSourcePoint(
         upper: SemanticRational?,
         magnitude: ExactRealValue,
         floor: ExactRealValue,
+        partScale: ExactRealValue?,
     ): Boolean {
         val lowerBound = lower?.let { arithmetic.rational(it.fraction()) }
         val upperBound = upper?.let { arithmetic.rational(it.fraction()) }
         val lowMiss = lowerBound?.let {
-            checkedMiss(arithmetic.subtract(it, value), slack(it, magnitude, floor)) ?: reject()
+            checkedMiss(arithmetic.subtract(it, value), slack(it, magnitude, effectiveFloor(it, floor, partScale)))
+                ?: reject()
         } ?: BigFraction.ZERO
         val highMiss = upperBound?.let {
-            checkedMiss(arithmetic.subtract(value, it), slack(it, magnitude, floor)) ?: reject()
+            checkedMiss(arithmetic.subtract(value, it), slack(it, magnitude, effectiveFloor(it, floor, partScale)))
+                ?: reject()
         } ?: BigFraction.ZERO
         val missed = maximum(lowMiss, highMiss)
         violation = maximum(violation, missed)
         return missed > absoluteFraction
+    }
+
+    private fun effectiveFloor(
+        bound: ExactRealValue,
+        floor: ExactRealValue,
+        partScale: ExactRealValue?,
+    ): ExactRealValue {
+        if (partScale == null) return floor
+        return try {
+            val evaluatedScale = maximumLower(one, maximumLower(magnitudeLower(bound), partScale))
+            minimumLower(floor, arithmetic.multiply(absolute, evaluatedScale))
+        } catch (_: RealCertificationUnavailable) {
+            absolute
+        }
     }
 
     private fun checkedMiss(value: ExactRealValue, allowance: ExactRealValue): BigFraction? {
@@ -297,6 +331,14 @@ private class NonlinearSourcePoint(
         val order = arithmetic.compareOrNull(left, right)
         if (order != null) return if (order >= 0) left else right
         return arithmetic.rational(maximum(arithmetic.bounds(left).lower, arithmetic.bounds(right).lower))
+    }
+
+    private fun minimumLower(left: ExactRealValue, right: ExactRealValue): ExactRealValue {
+        val order = arithmetic.compareOrNull(left, right)
+        if (order != null) return if (order <= 0) left else right
+        val a = arithmetic.bounds(left).lower
+        val b = arithmetic.bounds(right).lower
+        return arithmetic.rational(if (a <= b) a else b)
     }
 
     private fun nonnegativeUpper(value: ExactRealValue, cap: BigFraction?): BigFraction {
