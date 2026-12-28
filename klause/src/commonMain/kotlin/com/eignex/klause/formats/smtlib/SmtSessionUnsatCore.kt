@@ -58,14 +58,10 @@ private fun smtStatisticKeyword(raw: String): String {
     val body = raw.removePrefix(":")
     val sanitized = buildString(body.length) {
         for (character in body) {
-            append(if (character in 'a'..'z' || character in 'A'..'Z' || character in '0'..'9' ||
-                character in "~!@$%^&*_-+=<>.?/") character else '-')
+            append(if (isSmtSymbolStart(character) || character in '0'..'9') character else '-')
         }
     }
-    val initial = sanitized.firstOrNull()
-    val validInitial = initial != null && (initial in 'a'..'z' || initial in 'A'..'Z' ||
-        initial in "~!@$%^&*_-+=<>.?/")
-    return if (validInitial) ":$sanitized" else ":stat-$sanitized"
+    return if (isSmtSimpleSymbol(sanitized)) ":$sanitized" else ":stat-$sanitized"
 }
 
 private fun smtStatisticValue(raw: String): String {

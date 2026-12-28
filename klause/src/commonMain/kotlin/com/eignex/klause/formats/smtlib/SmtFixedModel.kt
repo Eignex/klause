@@ -527,14 +527,8 @@ internal class SmtFixedModel(
         }
         if (name.startsWith("bv") && args.isEmpty()) {
             val width = (identifier.items[2] as SExpr.Atom).text.toInt()
-            val words = smtBitVectorMagnitudeWords(name.drop(2), width, ::checkpoint)
-                ?: unavailable("bitvector numeral exceeds its declared width")
-            val bits = CharArray(width)
-            for (index in 0 until width) {
-                checkpoint()
-                bits[width - index - 1] = if (smtBitVectorWordBit(words, index)) '1' else '0'
-            }
-            return SmtValue.BitVector(bits.concatToString())
+            return SmtValue.BitVector(smtBitVectorNumeralBits(name.drop(2), width, ::checkpoint)
+                ?: unavailable("bitvector numeral exceeds its declared width"))
         }
         if (name == "divisible") {
             val divisor = parseBigInt((identifier.items[2] as SExpr.Atom).text)
@@ -586,7 +580,9 @@ internal class SmtFixedModel(
         SmtSort.Bool -> SmtValue.Boolean(symbol(text) == "true")
         SmtSort.Int -> SmtValue.Integer(text)
         SmtSort.Real -> real(exactLiteral(text))
-        is SmtSort.BitVector -> if (text.startsWith("#b")) SmtValue.BitVector(text.drop(2)) else hex(text.drop(2))
+        is SmtSort.BitVector -> text.drop(2).let { digits ->
+            SmtValue.BitVector(if (text.startsWith("#b")) digits else smtHexadecimalBits(digits) {})
+        }
         else -> null
     }
     private fun real(value: ExactRealValue): SmtValue.Real = SmtValue.Real(smtSymbolicTerm(value, control)).also {
@@ -691,9 +687,6 @@ internal class SmtFixedModel(
         is SmtSort.Uninterpreted -> (value is SmtValue.Uninterpreted && value.sort == sort) ||
             (value is SmtValue.Application && valueSort(value) == sort)
     }
-    private fun hex(text: String): SmtValue.BitVector = SmtValue.BitVector(buildString {
-        for (digit in text) append(digit.digitToInt(16).toString(2).padStart(4, '0'))
-    })
     private fun boolean(value: SmtValue): Boolean = (value as? SmtValue.Boolean)?.value
         ?: unavailable("expected a Boolean model value")
     private fun integer(value: SmtValue) = parseBigInt((value as? SmtValue.Integer)?.value

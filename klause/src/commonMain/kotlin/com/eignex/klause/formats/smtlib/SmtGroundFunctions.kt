@@ -8,7 +8,7 @@ import com.eignex.klause.util.foldTree
 internal fun reduceSmtGroundFunctions(input: SmtReduction, cancellation: ExecutionControl): SmtReduction {
     input.commands.forEachNode({ cancellation.polynomialSourceCheckpoint(1) }) { expression ->
         if (expression !is SExpr.SList) return@forEachNode
-        val head = (expression.items.firstOrNull() as? SExpr.Atom)?.text
+        val head = expression.headText
         if (head in setOf("declare-sort", "define-sort", "as") ||
             (head == "define-fun" && expression.polynomialName(1) in setOf("let", "as", "_", "!")) ||
             (head == "declare-fun" && (expression.items.getOrNull(2) as? SExpr.SList)?.items?.isNotEmpty() == true)
@@ -169,11 +169,11 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
                     smtSortContainsAnyNamed(sort, datatypeNames, ::step)
                 }
                 if (!exposesDatatype) {
-                    output += groundCommand(
+                    output += smtForm(
                         "declare-fun",
                         SExpr.Atom(declaration.name),
-                        SExpr.SList(declaration.parameters.map(::sortExpression)),
-                        sortExpression(declaration.result),
+                        SExpr.SList(declaration.parameters.map(::smtSortSyntax)),
+                        smtSortSyntax(declaration.result),
                     )
                     bindings[name] = FunctionBinding(passthrough = declaration)
                     return
@@ -186,7 +186,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
         }
         val term = if (encodeUninterpreted && declaration.result is SmtSort.Uninterpreted) {
             val sort = declaration.result
-            output += groundCommand("declare-const", SExpr.Atom(declaration.name), SExpr.Atom("Int"))
+            output += smtForm("declare-const", SExpr.Atom(declaration.name), SExpr.Atom("Int"))
             sort.checkpointStructure(cancellation)
             identities.getOrPut(sort) { ArrayList() } += declaration.name
             val recipe = FreeSortReconstruction(sort, declaration.name)
@@ -194,14 +194,14 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
             sourceBindings[name]?.let { sourceBindings[name] = it.copy(reconstruction = recipe) }
             atom(declaration.name, SmtSort.Int)
         } else {
-            output += groundCommand("declare-const", SExpr.Atom(declaration.name), sortExpression(declaration.result))
+            output += smtForm("declare-const", SExpr.Atom(declaration.name), smtSortSyntax(declaration.result))
             atom(declaration.name, declaration.result)
         }
         coordinateSorts[term.id] = declaration.result
         bindings[name] = SmtBinding(term)
     }
 
-    override fun literal(node: SExpr.Atom): Term? = if (lexicalLiteral(node.text)) atom(node.text) else null
+    override fun literal(node: SExpr.Atom): Term? = if (isSmtLexicalLiteral(node.text)) atom(node.text) else null
 
     override fun unbound(node: SExpr.Atom): Term = atom(node.text)
 
@@ -238,7 +238,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
         val unqualified = unqualifiedIdentifier(head)
         val identifier = when {
             declared?.passthrough != null -> head
-            selected == SmtSort.Real -> expression("as", unqualified, SExpr.Atom("Real"))
+            selected == SmtSort.Real -> smtForm("as", unqualified, SExpr.Atom("Real"))
             else -> unqualified
         }
         withOperands(arguments) { push(intern(identifier, it, declared?.passthrough?.result)) }
@@ -269,7 +269,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
         val sort = value.sort ?: return value
         return capturedTerms.getOrPut(value.id to sort) {
             val captured = freshValue(sort)
-            output += groundCommand("assert", expression("=", captured.expression, value.expression))
+            output += smtForm("assert", smtForm("=", captured.expression, value.expression))
             if (!hasScopes) recordCaptureEquality((captured.expression as SExpr.Atom).text, value.expression)
             captured
         }
@@ -291,7 +291,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
             }
             val captured = capturedTerms.getOrPut(argument.id to parameter) {
                 val fresh = freshValue(parameter)
-                output += groundCommand("assert", expression("=", fresh.expression, argument.expression))
+                output += smtForm("assert", smtForm("=", fresh.expression, argument.expression))
                 if (!hasScopes) recordCaptureEquality((fresh.expression as SExpr.Atom).text, argument.expression)
                 fresh
             }
@@ -313,7 +313,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
             assignLiteral(freshKey, literal)
             return
         }
-        val rhsAtom = (rhs as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral) ?: return
+        val rhsAtom = (rhs as? SExpr.Atom)?.text?.takeUnless(::isSmtLexicalLiteral) ?: return
         unionSymbols(freshKey, smtSymbol(rhsAtom))
     }
 
@@ -402,7 +402,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
         while (pending.isNotEmpty()) {
             step()
             val list = pending.removeLast() as? SExpr.SList ?: continue
-            val head = (list.items.firstOrNull() as? SExpr.Atom)?.text ?: continue
+            val head = list.headText ?: continue
             when {
                 head == "and" -> {
                     for (index in list.items.lastIndex downTo 1) {
@@ -417,7 +417,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
                         step()
                         val item = list.items[index]
                         if (literal == null) literal = smtLiteralKey(item)
-                        val name = (item as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral) ?: continue
+                        val name = (item as? SExpr.Atom)?.text?.takeUnless(::isSmtLexicalLiteral) ?: continue
                         val key = smtSymbol(name)
                         if (firstSym == null) firstSym = key else unionSymbols(firstSym, key)
                     }
@@ -435,7 +435,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
                             literals.add(lit)
                             continue
                         }
-                        val name = (item as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral) ?: continue
+                        val name = (item as? SExpr.Atom)?.text?.takeUnless(::isSmtLexicalLiteral) ?: continue
                         symbols.add(smtSymbol(name))
                     }
                     if (symbols.size >= 2) {
@@ -457,7 +457,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
                 }
                 head == "not" && list.items.size == 2 -> {
                     val inner = list.items[1] as? SExpr.SList ?: continue
-                    if ((inner.items.firstOrNull() as? SExpr.Atom)?.text == "=" && inner.items.size == 3) {
+                    if (inner.headText == "=" && inner.items.size == 3) {
                         recordInequality(inner.items[1], inner.items[2])
                     }
                 }
@@ -474,8 +474,8 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
     private fun recordInequality(leftExpr: SExpr, rightExpr: SExpr) {
         val leftLit = smtLiteralKey(leftExpr)
         val rightLit = smtLiteralKey(rightExpr)
-        val leftSym = (leftExpr as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral)?.let(::smtSymbol)
-        val rightSym = (rightExpr as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral)?.let(::smtSymbol)
+        val leftSym = (leftExpr as? SExpr.Atom)?.text?.takeUnless(::isSmtLexicalLiteral)?.let(::smtSymbol)
+        val rightSym = (rightExpr as? SExpr.Atom)?.text?.takeUnless(::isSmtLexicalLiteral)?.let(::smtSymbol)
         when {
             leftSym != null && rightSym != null -> {
                 step()
@@ -547,7 +547,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
         val existing = function.canonicalApplications[canonicalKey]
         if (existing != null) {
             if (!provablyEqual(existing.result, application.result)) {
-                output += groundCommand("assert", expression("=", SExpr.Atom(existing.result), result))
+                output += smtForm("assert", smtForm("=", SExpr.Atom(existing.result), result))
                 if (!hasScopes) {
                     unionSymbols(smtSymbol(existing.result), smtSymbol(application.result))
                 }
@@ -579,17 +579,13 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
                 val right = argumentNames[index]
                 if (provablyDistinct(left, right)) return
                 if (!provablyEqual(left, right)) {
-                    equalArguments += expression("=", SExpr.Atom(left), SExpr.Atom(right))
+                    equalArguments += smtForm("=", SExpr.Atom(left), SExpr.Atom(right))
                 }
             }
-            val consequent = expression("=", SExpr.Atom(previous.result), result)
-            output += groundCommand(
+            val consequent = smtForm("=", SExpr.Atom(previous.result), result)
+            output += smtForm(
                 "assert",
-                when (equalArguments.size) {
-                    0 -> consequent
-                    1 -> expression("=>", equalArguments[0], consequent)
-                    else -> expression("=>", *(equalArguments + consequent).toTypedArray())
-                },
+                if (equalArguments.isEmpty()) consequent else smtForm("=>", equalArguments + consequent),
             )
         }
         if (bestPos < 0) {
@@ -636,10 +632,10 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
             val upper = (result as? SmtSort.Uninterpreted)?.let {
                 atom(identities.getValue(it).lastIndex.toString()).expression
             }
-            val sort = sortExpression(if (upper == null) result else SmtSort.Int)
+            val sort = smtSortSyntax(if (upper == null) result else SmtSort.Int)
             table.emit(lookups) {
                 val coordinate = SExpr.Atom(freshName())
-                lookups += groundCommand("declare-const", coordinate, sort)
+                lookups += smtForm("declare-const", coordinate, sort)
                 if (upper != null) lookups += freeSortBound(coordinate, upper)
                 coordinate
             }
@@ -685,7 +681,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
         step()
         val name = freshName()
         val encodedSort = if (encodeUninterpreted && sort is SmtSort.Uninterpreted) SmtSort.Int else sort
-        declarations += groundCommand("declare-const", SExpr.Atom(name), sortExpression(encodedSort))
+        declarations += smtForm("declare-const", SExpr.Atom(name), smtSortSyntax(encodedSort))
         privateBindings[name] = if (encodeUninterpreted && sort is SmtSort.Uninterpreted) {
             sort.checkpointStructure(cancellation)
             val names = identities.getOrPut(sort) { ArrayList() }
@@ -701,7 +697,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
     }.first(usedNames::add)
 
     private fun atom(text: String, sort: SmtSort? = null): Term {
-        val literal = lexicalLiteral(text)
+        val literal = isSmtLexicalLiteral(text)
         val key = if (literal) "literal:$text" else "symbol:${smtSymbol(text)}"
         return atoms.getOrPut(key) {
             Term(nextTerm++, SExpr.Atom(text), sort ?: sortScope.literalSort(text)
@@ -731,9 +727,6 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
 }
 
 private val STRICT_ORDER_OPS = setOf("<", ">", "bvult", "bvugt", "bvslt", "bvsgt")
-
-private fun lexicalLiteral(text: String): Boolean = text in setOf("true", "false") ||
-    (text.isNotEmpty() && text[0] in '0'..'9') || text.startsWith('#')
 
 private data class FreeSortReconstruction(val sort: SmtSort.Uninterpreted, val name: String) : SmtReconstruction {
     override fun reconstruct(values: SmtModelValues): SmtValue =
@@ -783,26 +776,19 @@ private class GroundFunctionCheck(private val applications: List<Pair<List<Strin
     }
 }
 
-private fun expression(head: String, vararg args: SExpr): SExpr.SList =
-    SExpr.SList(listOf(SExpr.Atom(head)) + args)
-
-private fun groundCommand(head: String, vararg args: SExpr): SExpr.SList = expression(head, *args)
-
-private fun freeSortBound(coordinate: SExpr.Atom, upper: SExpr): SExpr.SList = groundCommand("assert",
-    expression("and", expression("<=", SExpr.Atom("0"), coordinate), expression("<=", coordinate, upper)))
-
-private fun sortExpression(sort: SmtSort): SExpr = SExprReader(sort.toSmtLib()).readAll().single()
+private fun freeSortBound(coordinate: SExpr.Atom, upper: SExpr): SExpr.SList = smtForm("assert",
+    smtForm("and", smtForm("<=", SExpr.Atom("0"), coordinate), smtForm("<=", coordinate, upper)))
 
 private fun identifierName(identifier: SExpr): String? = when (identifier) {
     is SExpr.Atom -> smtSymbol(identifier.text)
-    is SExpr.SList -> if ((identifier.items.firstOrNull() as? SExpr.Atom)?.text == "as") {
+    is SExpr.SList -> if (identifier.headText == "as") {
         (identifier.items.getOrNull(1) as? SExpr.Atom)?.text?.let(::smtSymbol)
     } else null
 }
 
 private fun unqualifiedIdentifier(identifier: SExpr): SExpr = when (identifier) {
     is SExpr.Atom -> SExpr.Atom(smtSymbol(identifier.text))
-    is SExpr.SList -> if ((identifier.items.firstOrNull() as? SExpr.Atom)?.text == "as") {
+    is SExpr.SList -> if (identifier.headText == "as") {
         unqualifiedIdentifier(identifier.items[1])
     } else identifier
 }

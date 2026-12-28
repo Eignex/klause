@@ -1,6 +1,12 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.lowering.BitVectorCircuit
+import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 import com.eignex.klause.theory.smt.LazyBvOpKind
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.parseBigInt
+import com.eignex.util.numbers.rem
+import com.eignex.util.numbers.toLongExact
 
 // A bit-vector operator over words of one width, stated by the circuit it applies. Without a kind it only complements
 // its operand. An associative operator folds its operands, [swapped] exchanges them, and [negated] complements the
@@ -102,4 +108,41 @@ internal inline fun <T> canonicalWords(
         bit++
     }
     return if (order > 0) listOf(right, left) else operands
+}
+
+// Applies an indexed operator such as `(_ extract 3 0)` to one word. The indices are numerals as written, and a
+// rotation takes one of any size.
+internal inline fun <T> BitVectorCircuit<T>.applyIndexed(
+    operator: String,
+    indices: List<String>,
+    word: List<T>,
+    checkWidth: (Long) -> Unit,
+    fail: (String) -> Nothing,
+): List<T> {
+    val indexCount = if (operator == "extract") 2 else 1
+    if (indices.size != indexCount) fail("invalid indices of bitvector operator '$operator'")
+    if (indices.any { it.isEmpty() || it.any { digit -> digit !in '0'..'9' } }) fail("invalid bitvector index")
+    if (operator == "rotate_left" || operator == "rotate_right") {
+        val distance = parseBigInt(indices[0]) % bigIntOf(word.size.toLong())
+        return rotate(word, distance.toLongExact().toInt(), right = operator == "rotate_right")
+    }
+    val numbers = indices.map {
+        it.toIntOrNull() ?: throw PolynomialSourceRepresentationDeclined("bitvector index exceeds representable size")
+    }
+    return when (operator) {
+        "extract" -> {
+            if (numbers[0] >= word.size || numbers[1] > numbers[0]) fail("invalid extract indices")
+            extract(word, numbers[0], numbers[1])
+        }
+        "zero_extend", "sign_extend" -> {
+            checkWidth(word.size.toLong() + numbers[0])
+            extend(word, numbers[0], signed = operator == "sign_extend")
+        }
+        "repeat" -> {
+            if (numbers[0] == 0) fail("invalid repeat count")
+            checkWidth(word.size.toLong() * numbers[0])
+            repeat(word, numbers[0])
+        }
+        else -> fail("unknown indexed bitvector operator '$operator'")
+    }
 }

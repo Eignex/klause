@@ -313,11 +313,7 @@ internal fun smtSymbol(text: String): String =
 internal fun SExpr.SList.polynomialName(index: Int): String {
     val text = (items.getOrNull(index) as? SExpr.Atom)?.text ?: smtUnsupported("malformed polynomial symbol")
     if (text.startsWith('|') && text.endsWith('|')) return smtSymbol(text)
-    val punctuation = "~!@$%^&*_+=<>.?/-"
-    fun initial(character: Char): Boolean = character in 'a'..'z' || character in 'A'..'Z' || character in punctuation
-    if (text.isEmpty() || !initial(text[0]) || !text.all { initial(it) || it in '0'..'9' }) {
-        smtUnsupported("invalid polynomial symbol '$text'")
-    }
+    if (!isSmtSimpleSymbol(text)) smtUnsupported("invalid polynomial symbol '$text'")
     return text
 }
 

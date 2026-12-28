@@ -18,11 +18,8 @@ import com.eignex.klause.theory.smt.SmtTermValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.parseBigInt
-import com.eignex.util.numbers.unaryMinus
 import kotlin.coroutines.cancellation.CancellationException
 
 internal data class IncrementalCheckOutcome(
@@ -1414,7 +1411,7 @@ internal class SmtLibIncrementalBackend(
                         when (tv) {
                             is SmtTermValue.Bool -> results.addLast(SmtValue.Boolean(tv.value))
                             is SmtTermValue.Int -> results.addLast(SmtValue.Integer(tv.value.toString()))
-                            is SmtTermValue.Real -> results.addLast(SmtValue.Real(formatExactReal(tv.value)))
+                            is SmtTermValue.Real -> results.addLast(SmtValue.Real(smtRealTerm(tv.value.toString())))
                             is SmtTermValue.BitVector -> results.addLast(SmtValue.BitVector(tv.bits))
                             is SmtTermValue.Uninterpreted ->
                                 results.addLast(abstractValue(smtSort, tv.representative))
@@ -1442,7 +1439,7 @@ internal class SmtLibIncrementalBackend(
             when (smtSort) {
                 SmtSort.Bool -> SmtValue.Boolean(termModel.boolValue(term))
                 SmtSort.Int -> SmtValue.Integer(termModel.intValue(term).toString())
-                SmtSort.Real -> SmtValue.Real(formatExactReal(termModel.realValue(term)))
+                SmtSort.Real -> SmtValue.Real(smtRealTerm(termModel.realValue(term).toString()))
                 is SmtSort.Uninterpreted -> {
                     if (term.sort is SmtTermSort.Datatype) {
                         convertTermValue(termModel.datatypeValue(term), smtSort)
@@ -1513,13 +1510,6 @@ internal class SmtLibIncrementalBackend(
         arithmetic.recordOperationInterpretations(termModel, captured, valueOfTerm)
 
         return SessionModelParts(declarations, captured, freeSorts, modelDatatypes)
-    }
-
-    private fun formatExactReal(value: BigFraction): String {
-        val negative = value.num < BIG_ZERO
-        val absNum = if (negative) -value.num else value.num
-        val body = if (value.den == BIG_ONE) "$absNum.0" else "(/ $absNum.0 ${value.den}.0)"
-        return if (negative) "(- $body)" else body
     }
 
     private fun minimalDatatypeValue(

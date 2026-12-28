@@ -904,9 +904,7 @@ private val smtBitVectorIntTheoryFunctions = setOf(
 internal fun factorSourceSymbol(text: String): String {
     val name = smtSymbol(text)
     if (name == text) return text
-    val punctuation = "~!@$%^&*_+=<>.?/-"
-    fun initial(character: Char): Boolean = character in 'a'..'z' || character in 'A'..'Z' || character in punctuation
-    return if (name.isNotEmpty() && initial(name[0]) && name.all { initial(it) || it in '0'..'9' }) name else text
+    return if (isSmtSimpleSymbol(name)) name else text
 }
 
 internal fun SExpr.factorSourceSymbols(cancellation: ExecutionControl): SExpr {

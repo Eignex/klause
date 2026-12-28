@@ -706,9 +706,7 @@ class SmtLibSession private constructor(
         ?: fail("expected a keyword")
     private fun SExpr.SList.digits(index: Int): String {
         val text = atom(index)
-        if (text.isEmpty() || text.any { it !in '0'..'9' } || (text.length > 1 && text[0] == '0')) {
-            fail("expected a nonnegative numeral")
-        }
+        if (!isSmtNumeral(text)) fail("expected a nonnegative numeral")
         return text
     }
     private fun SExpr.SList.numeral(index: Int): Int =

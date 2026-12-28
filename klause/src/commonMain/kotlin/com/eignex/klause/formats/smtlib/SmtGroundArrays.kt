@@ -411,7 +411,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
             step()
             val frame = work.removeLast()
             when (val expression = frame.expression) {
-                is SExpr.Atom -> values.addLast(if (arrayLexicalLiteral(expression.text)) literal(expression)
+                is SExpr.Atom -> values.addLast(if (isSmtLexicalLiteral(expression.text)) literal(expression)
                 else symbols[smtSymbol(expression.text)] ?: literal(expression))
                 is SExpr.SList -> if (frame.combine) {
                     val args = List(expression.items.size - 1) { values.removeLast() }.reversed()
@@ -983,7 +983,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
 
     private fun captureGuard(guard: SExpr): Term {
         val atom = guard as? SExpr.Atom
-        if (atom != null && !arrayLexicalLiteral(atom.text)) {
+        if (atom != null && !isSmtLexicalLiteral(atom.text)) {
             symbols[smtSymbol(atom.text)]?.let { return it }
         }
         return guardCaptures.getOrPut(guard) {
@@ -1009,7 +1009,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
     private fun capture(term: Term): Term {
         if (term.sort is SmtSort.Array) return term
         val atom = term.expression as? SExpr.Atom
-        if (atom != null && !arrayLexicalLiteral(atom.text) && smtSymbol(atom.text) in symbols) return term
+        if (atom != null && !isSmtLexicalLiteral(atom.text) && smtSymbol(atom.text) in symbols) return term
         return captures.getOrPut(term.id) {
             fresh(term.sort).also { captured ->
                 capturedOrigin.put(captured.id, canonicalId(term))
@@ -1293,7 +1293,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
     private fun atom(name: String, sort: SmtSort): Term {
         sort.checkpointStructure(cancellation)
         return atoms.getOrPut(
-            (if (arrayLexicalLiteral(name)) "literal:$name" else "symbol:${smtSymbol(name)}") to sort,
+            (if (isSmtLexicalLiteral(name)) "literal:$name" else "symbol:${smtSymbol(name)}") to sort,
         ) { raw(SExpr.Atom(name), sort) }
     }
     private fun raw(expression: SExpr, sort: SmtSort): Term = Term(nextTerm++, sort, expression)
@@ -1456,12 +1456,6 @@ private fun wrapBitVec(value: BigInt, width: Int): BigInt {
     val modulus = BIG_ONE shl width
     val rem = value.remainderOf(modulus)
     return if (rem.signum() < 0) rem + modulus else rem
-}
-
-private fun arrayLexicalLiteral(text: String): Boolean {
-    if (text in setOf("true", "false")) return true
-    if (text.startsWith('#')) return true
-    return text.isNotEmpty() && text[0] in '0'..'9'
 }
 
 private val ATOM_ASSERT = SExpr.Atom("assert")
