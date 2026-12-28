@@ -317,9 +317,8 @@ private class RefinementRun(
             meter.metrics = meter.metrics.copy(
                 floatWork = saturatedAdd(meter.metrics.floatWork, work),
                 preparationWork = saturatedAdd(meter.metrics.preparationWork, preparation),
-                floatFactors = meter.metrics.floatFactors + floatFactorCount(
-                    after.solves,
-                ) - floatFactorCount(before.solves),
+                floatFactors = meter.metrics.floatFactors + after.solves.refactorizations -
+                    before.solves.refactorizations,
                 observedPivots = meter.metrics.observedPivots + pivots,
             )
         }
@@ -650,11 +649,6 @@ private class RefinementRun(
         return output
     }
 }
-
-private fun floatFactorCount(metrics: LpSolveMetrics): Int = metrics.initialRefactorizations +
-    metrics.warmStartRefactorizations + metrics.singularRecoveryRefactorizations + metrics.updateLimitRefactorizations +
-    metrics.backendRequestedRefactorizations + metrics.reconcileRecoveryRefactorizations +
-    metrics.numericalRecoveryRefactorizations + metrics.primalRefactorizations
 
 private fun auxiliaryModel(
     a: RefinementAuthority,

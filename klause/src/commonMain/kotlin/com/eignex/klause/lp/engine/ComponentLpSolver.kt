@@ -71,11 +71,7 @@ internal class ComponentLpSolver(
         }
     override val lastPivots: Int get() = lastMetrics.pivots
     override val lastWorkOps: Long get() = lastMetrics.workOps
-    override val lastRefactorizations: Int get() = lastMetrics.let {
-        it.initialRefactorizations + it.warmStartRefactorizations + it.singularRecoveryRefactorizations +
-            it.updateLimitRefactorizations + it.backendRequestedRefactorizations +
-            it.reconcileRecoveryRefactorizations + it.numericalRecoveryRefactorizations + it.primalRefactorizations
-    }
+    override val lastRefactorizations: Int get() = lastMetrics.refactorizations
     override val currentWork: Long get() = metrics.workOps + (activeStaging?.work ?: 0L) +
         when (val child = activeChild) {
             is ResumableLpSolver -> child.currentWork
