@@ -219,7 +219,16 @@ internal class LocalSearchProbe(
                 saveSlot(if (node.outIsBool) node.out else problem.numBoolVars + node.out)
             }
         }
+        val realOps = state.realOperators
         val realDefs = state.realDefinitions
+        if (realOps != null) {
+            realOps.forEachAffected(move, net, affected) { realVar ->
+                saveSlot(problem.numBoolVars + problem.numIntVars + realVar)
+                realDefs?.forEachAffectedByReal(state, move, realVar) { _, definedReal ->
+                    saveSlot(problem.numBoolVars + problem.numIntVars + definedReal)
+                }
+            }
+        }
         if (realDefs != null) {
             realDefs.forEachAffected(state, move, net, affected) { _, realVar ->
                 saveSlot(problem.numBoolVars + problem.numIntVars + realVar)

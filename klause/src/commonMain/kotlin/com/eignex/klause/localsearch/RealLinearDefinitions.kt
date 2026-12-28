@@ -22,6 +22,19 @@ internal class RealLinearDefinitions private constructor(
     // The factor whose row fixes `r`, or -1.
     fun definingFactor(r: Int): Int = factorForReal[r]
 
+    fun forEachAffectedByReal(
+        state: LocalSearchState,
+        move: Move,
+        realVar: Int,
+        action: (factorId: Int, realVar: Int) -> Unit,
+    ) {
+        if (!readsRealArr[realVar]) return
+        for (fid in state.projection.realOccurrences[realVar]) {
+            val r = definedRealForFactor[fid]
+            if (r >= 0 && !moveSetsReal(move, r)) action(fid, r)
+        }
+    }
+
     fun forEachAffected(
         state: LocalSearchState,
         move: Move,

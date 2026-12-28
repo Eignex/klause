@@ -8,8 +8,28 @@ internal fun LocalSearchState.applyWithDefinitions(move: Move, affected: IntArra
     applyCore(move)
     val net = invariants
     if (net != null) propagateInvariants(net, move, affected)
+    val realOps = realOperators
     val realDefs = realDefinitions
+    if (realOps != null) {
+        realOps.propagate(this, move, net, affected) { updatedReal ->
+            if (realDefs != null) propagateRealDefinitionForReal(realDefs, move, updatedReal)
+        }
+    }
     if (realDefs != null) propagateRealDefinitions(realDefs, move, net, affected)
+}
+
+private fun LocalSearchState.propagateRealDefinitionForReal(
+    realDefs: RealLinearDefinitions,
+    move: Move,
+    realVar: Int,
+) {
+    realDefs.forEachAffectedByReal(this, move, realVar) { fid, definedReal ->
+        val inv = factors[fid] as? FloatLinearInvariant ?: return@forEachAffectedByReal
+        val target = inv.solveForReal(this, fid, definedReal)
+        if (target.isFinite() && target.toRawBits() != assignment.realValue(definedReal).toRawBits()) {
+            applyRealSet(definedReal, target)
+        }
+    }
 }
 
 private fun LocalSearchState.propagateRealDefinitions(
@@ -43,7 +63,13 @@ internal fun LocalSearchState.applyStepsImpl(move: Move): Sequence<Unit> = seque
                 pause = { yield(Unit) },
             )
         }
+        val realOps = realOperators
         val realDefs = realDefinitions
+        if (realOps != null) {
+            realOps.propagate(this@applyStepsImpl, move, net, nodes) { updatedReal ->
+                if (realDefs != null) propagateRealDefinitionForReal(realDefs, move, updatedReal)
+            }
+        }
         if (realDefs != null) propagateRealDefinitions(realDefs, move, net, nodes)
     }
 }
@@ -166,12 +192,14 @@ private inline fun LocalSearchState.propagateDefinition(
 internal fun LocalSearchState.feedsDefinitions(key: Long, move: Move?): Boolean {
     val net = invariants
     val realDefs = realDefinitions
-    if (net == null && realDefs == null) return false
+    val realOps = realOperators
+    if (net == null && realDefs == null && realOps == null) return false
     if (move is Move.Compound) return move.parts.any { feedsDefinitions(MoveSink.keyOf(it), it) }
     val v = MoveSink.varOf(key)
     return when {
-        MoveSink.isIntSet(key) -> net?.readsInt(v) == true || realDefs?.readsInt(v) == true
-        MoveSink.isRealSet(key) -> realDefs?.readsReal(v) == true
+        MoveSink.isIntSet(key) -> net?.readsInt(v) == true || realDefs?.readsInt(v) == true ||
+            realOps?.readsInt(v) == true
+        MoveSink.isRealSet(key) -> realDefs?.readsReal(v) == true || realOps?.readsReal(v) == true
         else -> net?.readsBool(v) == true || realDefs?.readsBool(v) == true
     }
 }
