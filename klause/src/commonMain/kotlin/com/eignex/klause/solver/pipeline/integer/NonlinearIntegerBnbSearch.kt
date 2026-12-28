@@ -106,6 +106,7 @@ internal class NonlinearIntegerBnbSearch(
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     private val initialCadWorkBudget: Long = NONLINEAR_NODE_CAD_INITIAL_WORK,
+    private val initialCadProjectionBudget: Long = NONLINEAR_NODE_CAD_INITIAL_PROJECTIONS,
 ) : ResumableSolve {
     private var activeGlobal: ExecutionControl = ExecutionControl.Never
     private val lifetime: ExecutionControl = object : ExecutionControl() {
@@ -165,6 +166,7 @@ internal class NonlinearIntegerBnbSearch(
                 bnbTuning = bnbTuning,
                 lpEngineTuning = lpEngineTuning,
                 initialCadWorkBudget = initialCadWorkBudget,
+                initialCadProjectionBudget = initialCadProjectionBudget,
             ).also { adapter = it }
             val bnbEngine = engine ?: BnbEngine(
                 adapter = bnbAdapter,
@@ -285,6 +287,7 @@ internal class NonlinearIntegerBnbSearch(
 private class NonlinearBnbNode(
     var condition: PolynomialCondition,
     val cadWorkBudget: Long = NONLINEAR_NODE_CAD_INITIAL_WORK,
+    val cadProjectionBudget: Long = NONLINEAR_NODE_CAD_INITIAL_PROJECTIONS,
     val cadCutoffCount: Int = 0,
 ) {
     var started: Boolean = false
@@ -328,6 +331,7 @@ private class NonlinearIntegerBnbAdapter(
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     private val initialCadWorkBudget: Long = NONLINEAR_NODE_CAD_INITIAL_WORK,
+    private val initialCadProjectionBudget: Long = NONLINEAR_NODE_CAD_INITIAL_PROJECTIONS,
 ) : BnbTheoryAdapter, BnbBranchColumns, AutoCloseable {
     private val work = ArithmeticBudget(lifetime, maximumWork)
     private val arithmetic = PolynomialArithmetic(work, limits).also { work.execution = it.execution }
@@ -383,7 +387,11 @@ private class NonlinearIntegerBnbAdapter(
 
     private fun stateOf(node: BnbNode): NonlinearBnbNode {
         (node.adapterState as? NonlinearBnbNode)?.let { return it }
-        return rootState ?: NonlinearBnbNode(pins, cadWorkBudget = initialCadWorkBudget).also { rootState = it }
+        return rootState ?: NonlinearBnbNode(
+            pins,
+            cadWorkBudget = initialCadWorkBudget,
+            cadProjectionBudget = initialCadProjectionBudget,
+        ).also { rootState = it }
     }
 
     @Suppress("ReturnCount")
@@ -944,7 +952,9 @@ private class NonlinearIntegerBnbAdapter(
                     return algebraicPoint(fallback)
                 }
             }
-            if (!state.cadCutoffDisabled && state.cadWorkSpent >= state.cadWorkBudget) {
+            val cutoffExceeded = state.cadWorkSpent >= state.cadWorkBudget ||
+                query.stats.projectedPolynomials >= state.cadProjectionBudget
+            if (!state.cadCutoffDisabled && cutoffExceeded) {
                 query.fallbackWitness?.let { fallback ->
                     finishQuery(node, state, query)
                     return algebraicPoint(fallback)
@@ -1019,7 +1029,12 @@ private class NonlinearIntegerBnbAdapter(
                 state.cadWorkBudget,
                 (state.cadWorkBudget ushr NONLINEAR_NODE_CAD_FINITE_GROWTH_SHIFT).coerceAtLeast(1L),
             )
+            val nextFiniteProjections = saturatedAdd(
+                state.cadProjectionBudget,
+                (state.cadProjectionBudget ushr NONLINEAR_NODE_CAD_FINITE_GROWTH_SHIFT).coerceAtLeast(1L),
+            )
             val nextOpenBudget = saturatedMul(state.cadWorkBudget, NONLINEAR_NODE_CAD_WORK_GROWTH)
+            val nextOpenProjections = saturatedMul(state.cadProjectionBudget, NONLINEAR_NODE_CAD_WORK_GROWTH)
             val nextCutoffs = state.cadCutoffCount + 1
 
             // 1. Small-span nonlinear integers (`span <= 2`, e.g. `{0, 1}` or `{-1, 0, 1}`): fixing every value
@@ -1053,9 +1068,13 @@ private class NonlinearIntegerBnbAdapter(
                 val lo = requireNotNull(state.condition.lower[coord]).ceilInteger()
                 val hi = requireNotNull(state.condition.upper[coord]).floorInteger()
                 val branch = if (bestSmallSpan == 1L) {
-                    buildCutoffIntegerSplit(state, bestSmallCol, lo, nextFiniteBudget, nextCutoffs)
+                    buildCutoffIntegerSplit(
+                        state, bestSmallCol, lo, nextFiniteBudget, nextFiniteProjections, nextCutoffs,
+                    )
                 } else {
-                    buildSmallSpanEnumerationBranch(state, bestSmallCol, lo, hi, nextFiniteBudget, nextCutoffs)
+                    buildSmallSpanEnumerationBranch(
+                        state, bestSmallCol, lo, hi, nextFiniteBudget, nextFiniteProjections, nextCutoffs,
+                    )
                 }
                 return CutoffOutcome.Split(branch)
             }
@@ -1070,11 +1089,15 @@ private class NonlinearIntegerBnbAdapter(
                         val trueCond = state.condition.withBool(boolId, true)
                         val children = listOf(
                             BnbBranchChild(
-                                adapterState = NonlinearBnbNode(falseCond, nextFiniteBudget, nextCutoffs),
+                                adapterState = NonlinearBnbNode(
+                                    falseCond, nextFiniteBudget, nextFiniteProjections, nextCutoffs,
+                                ),
                                 preferred = true,
                             ),
                             BnbBranchChild(
-                                adapterState = NonlinearBnbNode(trueCond, nextFiniteBudget, nextCutoffs),
+                                adapterState = NonlinearBnbNode(
+                                    trueCond, nextFiniteBudget, nextFiniteProjections, nextCutoffs,
+                                ),
                                 preferred = false,
                             ),
                         )
@@ -1117,7 +1140,9 @@ private class NonlinearIntegerBnbAdapter(
                 val hi = requireNotNull(state.condition.upper[coord]).floorInteger()
                 val mid = lo + (hi - lo) / BIG_TWO
                 return CutoffOutcome.Split(
-                    buildCutoffIntegerSplit(state, bestFiniteCol, mid, nextFiniteBudget, nextCutoffs),
+                    buildCutoffIntegerSplit(
+                        state, bestFiniteCol, mid, nextFiniteBudget, nextFiniteProjections, nextCutoffs,
+                    ),
                 )
             }
 
@@ -1139,7 +1164,9 @@ private class NonlinearIntegerBnbAdapter(
                 }
             }
             if (bestSignCol >= 0) {
-                return CutoffOutcome.Split(buildSignPartitionBranch(state, bestSignCol, nextOpenBudget, nextCutoffs))
+                return CutoffOutcome.Split(
+                    buildSignPartitionBranch(state, bestSignCol, nextOpenBudget, nextOpenProjections, nextCutoffs),
+                )
             }
 
             // 5. Half-bounded strictly-signed integers: cycle across candidates so no single variable peels forever.
@@ -1164,7 +1191,8 @@ private class NonlinearIntegerBnbAdapter(
                 val splitPoint = if (lo != null) lo else requireNotNull(hi) - BIG_ONE
                 return CutoffOutcome.Split(
                     buildCutoffIntegerSplit(
-                        state, col, splitPoint, nextOpenBudget, nextCutoffs, preferUpper = lo == null,
+                        state, col, splitPoint, nextOpenBudget, nextOpenProjections, nextCutoffs,
+                        preferUpper = lo == null,
                     ),
                 )
             }
@@ -1183,6 +1211,7 @@ private class NonlinearIntegerBnbAdapter(
         column: Int,
         exactFloor: BigInt,
         nextBudget: Long,
+        nextProjections: Long,
         nextCutoffs: Int,
         preferUpper: Boolean = false,
     ): BnbBranch {
@@ -1198,8 +1227,8 @@ private class NonlinearIntegerBnbAdapter(
                 floorValue = if (fits) exactFloor.toLongExact() else null,
                 fraction = 0.5,
                 preferUpper = preferUpper,
-                downState = NonlinearBnbNode(downCondition, nextBudget, nextCutoffs),
-                upState = NonlinearBnbNode(upCondition, nextBudget, nextCutoffs),
+                downState = NonlinearBnbNode(downCondition, nextBudget, nextProjections, nextCutoffs),
+                upState = NonlinearBnbNode(upCondition, nextBudget, nextProjections, nextCutoffs),
             ),
             source = BnbBranchSource.ADAPTER,
             column = column,
@@ -1213,6 +1242,7 @@ private class NonlinearIntegerBnbAdapter(
         lo: BigInt,
         hi: BigInt,
         nextBudget: Long,
+        nextProjections: Long,
         nextCutoffs: Int,
     ): BnbBranch {
         val coord = source.integerCoordinates[column]
@@ -1230,7 +1260,7 @@ private class NonlinearIntegerBnbAdapter(
             val cond = state.condition.tightenLower(coord, frac).tightenUpper(coord, frac)
             children.add(
                 BnbBranchChild(
-                    adapterState = NonlinearBnbNode(cond, nextBudget, nextCutoffs),
+                    adapterState = NonlinearBnbNode(cond, nextBudget, nextProjections, nextCutoffs),
                     preferred = idx == 0,
                     branchColumn = column,
                 ),
@@ -1243,6 +1273,7 @@ private class NonlinearIntegerBnbAdapter(
         state: NonlinearBnbNode,
         column: Int,
         nextBudget: Long,
+        nextProjections: Long,
         nextCutoffs: Int,
     ): BnbBranch {
         val coord = source.integerCoordinates[column]
@@ -1253,7 +1284,7 @@ private class NonlinearIntegerBnbAdapter(
         val zeroCond = state.condition.tightenLower(coord, BigFraction.ZERO).tightenUpper(coord, BigFraction.ZERO)
         children.add(
             BnbBranchChild(
-                adapterState = NonlinearBnbNode(zeroCond, nextBudget, nextCutoffs),
+                adapterState = NonlinearBnbNode(zeroCond, nextBudget, nextProjections, nextCutoffs),
                 preferred = true,
                 branchColumn = column,
             ),
@@ -1262,7 +1293,7 @@ private class NonlinearIntegerBnbAdapter(
             val posCond = state.condition.tightenLower(coord, BigFraction.ONE)
             children.add(
                 BnbBranchChild(
-                    adapterState = NonlinearBnbNode(posCond, nextBudget, nextCutoffs),
+                    adapterState = NonlinearBnbNode(posCond, nextBudget, nextProjections, nextCutoffs),
                     preferred = false,
                     branchColumn = column,
                 ),
@@ -1272,7 +1303,7 @@ private class NonlinearIntegerBnbAdapter(
             val negCond = state.condition.tightenUpper(coord, BigFraction.MINUS_ONE)
             children.add(
                 BnbBranchChild(
-                    adapterState = NonlinearBnbNode(negCond, nextBudget, nextCutoffs),
+                    adapterState = NonlinearBnbNode(negCond, nextBudget, nextProjections, nextCutoffs),
                     preferred = false,
                     branchColumn = column,
                 ),
@@ -1481,8 +1512,16 @@ private class NonlinearIntegerBnbAdapter(
             floorValue = if (fits) exactFloor.toLongExact() else null,
             fraction = fraction,
             preferUpper = preferUpper,
-            downState = NonlinearBnbNode(downCondition, cadWorkBudget = initialCadWorkBudget),
-            upState = NonlinearBnbNode(upCondition, cadWorkBudget = initialCadWorkBudget),
+            downState = NonlinearBnbNode(
+                downCondition,
+                cadWorkBudget = initialCadWorkBudget,
+                cadProjectionBudget = initialCadProjectionBudget,
+            ),
+            upState = NonlinearBnbNode(
+                upCondition,
+                cadWorkBudget = initialCadWorkBudget,
+                cadProjectionBudget = initialCadProjectionBudget,
+            ),
         )
     }
 

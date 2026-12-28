@@ -537,7 +537,7 @@ class NonlinearIntegerTheoryRequestTest {
     }
 
     @Test
-    fun `cad work cutoff should enumerate small span ternary nonlinear integers cleanly`() {
+    fun `cad work and projection cutoffs should enumerate small span ternary nonlinear integers cleanly`() {
         val ternaryUnsat = integerModel(
             "(declare-const w Int) (declare-const c Int) (declare-const y Int) " +
                 "(declare-const l0 Int) (declare-const l3 Int) (declare-const l4 Int) " +
@@ -546,6 +546,9 @@ class NonlinearIntegerTheoryRequestTest {
                 "(> (+ l3 (* c l4) (- 1)) 0)))",
         )
         branchAndBound(ternaryUnsat, maxNodes = 64L, initialCadWorkBudget = 16L).use { bnb ->
+            assertIs<SolveResult.Unsat>(bnb.finishWithin(slices = 1_000))
+        }
+        branchAndBound(ternaryUnsat, maxNodes = 64L, initialCadProjectionBudget = 1L).use { bnb ->
             assertIs<SolveResult.Unsat>(bnb.finishWithin(slices = 1_000))
         }
     }
@@ -562,6 +565,7 @@ class NonlinearIntegerTheoryRequestTest {
         maxNodes: Long,
         budget: NodeBudget? = null,
         initialCadWorkBudget: Long = NONLINEAR_NODE_CAD_INITIAL_WORK,
+        initialCadProjectionBudget: Long = NONLINEAR_NODE_CAD_INITIAL_PROJECTIONS,
     ) = NonlinearIntegerBnbSearch(
         source = source,
         pins = PolynomialCondition(),
@@ -579,6 +583,7 @@ class NonlinearIntegerTheoryRequestTest {
         },
         onProgress = { _, _, _ -> },
         initialCadWorkBudget = initialCadWorkBudget,
+        initialCadProjectionBudget = initialCadProjectionBudget,
     )
 
     // Runs one-node slices until one of them returns a verdict.
