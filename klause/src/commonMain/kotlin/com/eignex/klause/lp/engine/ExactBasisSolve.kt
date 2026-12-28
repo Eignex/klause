@@ -32,6 +32,7 @@ internal class ExactBasisMeter(val limits: ExactBasisLimits, private val cancell
     var orderFallbacks = 0
     var orderDecline: ExactBasisOrderDecline? = null
     var singularRank: Int? = null
+    var pointRejection: LpPointRejection? = null
 
     private val unboundedTime = limits.factor.time.isInfinite() || cancellation.workScheduled()
 
@@ -152,7 +153,12 @@ internal class ExactBasisMeter(val limits: ExactBasisLimits, private val cancell
     )
 }
 
-internal class ExactBasisAuthority(val model: LpModel, basis: Basis, val meter: ExactBasisMeter) {
+internal class ExactBasisAuthority(
+    val model: LpModel,
+    basis: Basis,
+    val meter: ExactBasisMeter,
+    primalOnly: Boolean = false,
+) {
     val headings: IntArray
     val statuses: Array<VarStatus>
     val matrix: List<List<Pair<Int, BigFraction>>>
@@ -160,6 +166,7 @@ internal class ExactBasisAuthority(val model: LpModel, basis: Basis, val meter: 
     val rhs: List<BigFraction>
     val costs: List<BigFraction>
     val origins: List<BigFraction>
+    val hasStrictNonbasicSeat: Boolean
 
     init {
         meter.charge()
@@ -183,6 +190,38 @@ internal class ExactBasisAuthority(val model: LpModel, basis: Basis, val meter: 
         val sourceSize = model.exactState?.model?.keySize ?: model.csc.colVal.size.toLong() * 3L
         meter.charge(sourceSize)
         if (!model.finiteExactInput()) throw ExactBasisStop(ExactBasisDecline.INVALID_INPUT)
+        var firstStrictNonbasic = -1
+        seats = List(model.numVars) { j ->
+            meter.charge()
+            val bounds = model.exactBounds(j)
+            val seat = when (statuses[j]) {
+                VarStatus.BASIC -> if (seen[j]) BigFraction.ZERO else null
+                VarStatus.AT_LOWER -> {
+                    if (bounds.lower?.strict == true && firstStrictNonbasic < 0) firstStrictNonbasic = j
+                    bounds.lower?.number?.value
+                }
+                VarStatus.AT_UPPER -> {
+                    if (bounds.upper?.strict == true && firstStrictNonbasic < 0) firstStrictNonbasic = j
+                    bounds.upper?.number?.value
+                }
+                VarStatus.FIXED -> if (bounds.fixed) {
+                    if ((bounds.lower?.strict == true || bounds.upper?.strict == true) && firstStrictNonbasic < 0) {
+                        firstStrictNonbasic = j
+                    }
+                    bounds.lower?.number?.value
+                } else null
+                VarStatus.FREE -> if (bounds.lower == null && bounds.upper == null) BigFraction.ZERO else null
+            } ?: throw ExactBasisStop(ExactBasisDecline.INVALID_BASIS)
+            meter.fraction(seat)
+        }
+        hasStrictNonbasicSeat = firstStrictNonbasic >= 0
+        if (primalOnly && hasStrictNonbasicSeat) {
+            // A nonbasic column seated at a strict endpoint guarantees primal rejection before matrix assembly or LU.
+            meter.eligible = true
+            meter.phase = ExactBasisPhase.VERIFICATION
+            meter.pointRejection = classifyPointRejection(firstStrictNonbasic, model.n, strictEndpoint = true)
+            throw ExactBasisStop(ExactBasisDecline.CANDIDATE)
+        }
         var entries = 0
         matrix = List(model.numVars) { j ->
             val column = ArrayList<Pair<Int, BigFraction>>()
@@ -192,18 +231,6 @@ internal class ExactBasisAuthority(val model: LpModel, basis: Basis, val meter: 
                 column += row to meter.fraction(value)
             }
             column.toList()
-        }
-        seats = List(model.numVars) { j ->
-            meter.charge()
-            val bounds = model.exactBounds(j)
-            val seat = when (statuses[j]) {
-                VarStatus.BASIC -> if (seen[j]) BigFraction.ZERO else null
-                VarStatus.AT_LOWER -> bounds.lower?.number?.value
-                VarStatus.AT_UPPER -> bounds.upper?.number?.value
-                VarStatus.FIXED -> if (bounds.fixed) bounds.lower?.number?.value else null
-                VarStatus.FREE -> if (bounds.lower == null && bounds.upper == null) BigFraction.ZERO else null
-            } ?: throw ExactBasisStop(ExactBasisDecline.INVALID_BASIS)
-            meter.fraction(seat)
         }
         rhs = List(model.m) { meter.fraction(model.exactRhs(it)) }
         costs = List(model.m) { meter.fraction(model.exactCost(headings[it])) }

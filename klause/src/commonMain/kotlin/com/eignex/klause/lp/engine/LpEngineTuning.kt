@@ -150,6 +150,23 @@ internal data class LpEngineTuning(
     // blocks are packed into block-diagonal groups.
     val maxComponentDeductionCacheBytes: Long = 8L * 1024L * 1024L,
     val maxUnadmittedComponentOwners: Int = 128,
+    // Pre-float retained exact-continuation backoff on sustained decline streaks.
+    // Threshold (4) tolerates brief transient misses before backing off 100%-declining streaks observed on strict
+    // QF_LRA queries; the exponential skip window (4..256) keeps amortized overhead under 1% while periodically
+    // re-probing and resetting immediately on any accepted result or fresh continuation tableau. Exceeding skips only
+    // the pre-float shortcut and falls through to the ordinary float solve and exact certification ladder.
+    val retainedFeasibilityBackoffThreshold: Int = 4,
+    val retainedFeasibilityBackoffInitial: Int = 4,
+    val retainedFeasibilityBackoffMax: Int = 256,
+    // Primal-only exact rational-basis backoff on repeated strict-endpoint rejections (STRICT_COLUMN_ENDPOINT or
+    // STRICT_LOGICAL_ENDPOINT) when float reconstruction has already rejected at a strict endpoint.
+    // Threshold (4) lets borderline rounding cases try exact basis factorization first before backing off sustained
+    // strict-endpoint streaks with an exponential skip window (4..256) that resets on any accepted basis witness.
+    // Exceeding skips only primal-only exact basis factorization on strict-endpoint candidates and falls through to
+    // strict-margin refinement and exact continuation.
+    val strictEndpointBasisBackoffThreshold: Int = 4,
+    val strictEndpointBasisBackoffInitial: Int = 4,
+    val strictEndpointBasisBackoffMax: Int = 256,
 ) {
     init {
         validateSimplex()
@@ -257,6 +274,16 @@ internal data class LpEngineTuning(
         require(maxTableauExactBits >= 1) { "maxTableauExactBits must be positive" }
         require(maxComponentDeductionCacheBytes >= 0L) { "maxComponentDeductionCacheBytes must be non-negative" }
         require(maxUnadmittedComponentOwners >= 1) { "maxUnadmittedComponentOwners must be positive" }
+        require(retainedFeasibilityBackoffThreshold >= 1) { "retainedFeasibilityBackoffThreshold must be positive" }
+        require(retainedFeasibilityBackoffInitial >= 1) { "retainedFeasibilityBackoffInitial must be positive" }
+        require(retainedFeasibilityBackoffMax >= retainedFeasibilityBackoffInitial) {
+            "retainedFeasibilityBackoffMax must be at least retainedFeasibilityBackoffInitial"
+        }
+        require(strictEndpointBasisBackoffThreshold >= 1) { "strictEndpointBasisBackoffThreshold must be positive" }
+        require(strictEndpointBasisBackoffInitial >= 1) { "strictEndpointBasisBackoffInitial must be positive" }
+        require(strictEndpointBasisBackoffMax >= strictEndpointBasisBackoffInitial) {
+            "strictEndpointBasisBackoffMax must be at least strictEndpointBasisBackoffInitial"
+        }
     }
 
     companion object {

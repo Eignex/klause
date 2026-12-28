@@ -5,6 +5,7 @@ import com.eignex.klause.simplex.basis.BasisRepair
 import com.eignex.klause.simplex.basis.BasisRepairControl
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
+import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -1015,6 +1016,163 @@ class LpScopedSolverTest {
         }
         assertEquals(LpVerdict.CERTIFIED_BOUND, generous.verdict)
         assertEquals(BigFraction.ZERO, assertNotNull(generous.bound).value)
+    }
+
+    @Test
+    fun `feasibility solve with nonzero margin objective should refute strict contradiction via exact continuation`() {
+        val one = ExactLpNumber.of(1L)
+        // Multi-row strict contradiction with nonzero margin objective (-e): x < 1, y >= 1, x + e <= 1, -x + y <= 0.
+        // Float optimum sits at (x = 1, y = 1, e = 0) on the strict endpoint; exact continuation must refute it.
+        val coupled = exactModel(
+            listOf(
+                ExactLpColumn(ExactLpBounds(upper = ExactLpSide(one, strict = true)), integral = false),
+                exactColumn(1L, integral = false),
+                exactColumn(0L, 1L, integral = false),
+                exactColumn(0L, integral = false),
+                exactColumn(0L, integral = false),
+            ),
+            matrix = listOf(
+                exactEntries(1L, -1L),
+                exactEntries(0L, 1L),
+                exactEntries(1L, 0L),
+            ),
+            rhs = longArrayOf(1L, 0L),
+            costs = longArrayOf(0L, 0L, -1L, 0L, 0L),
+        )
+        LpScopedSolver(LpExactState(coupled)).use { owner ->
+            val result = assertNotNull(
+                owner.solve(
+                    claim = LpClaim.FEASIBLE_COMPLETION,
+                    refinementLimits = LpRefinementLimits(maxAuxiliaries = 0),
+                ),
+            )
+
+            assertEquals(LpVerdict.INFEASIBLE, result.verdict)
+            val support = assertNotNull(result.conflictSupport)
+            assertTrue(support.sides.any { it.side.strict })
+        }
+    }
+
+    @Test
+    fun `retained feasibility should back off sustained declines and resume after acceptance`() {
+        val tuning = LpEngineTuning(
+            retainedFeasibilityBackoffThreshold = 2,
+            retainedFeasibilityBackoffInitial = 2,
+            retainedFeasibilityBackoffMax = 4,
+        )
+        var forceUnsolvedFloat = true
+        val factory = persistentEngineFactory { request ->
+            val delegate = RevisedSimplex(request.model, request.cancellation)
+            object : PersistentLpSolver by delegate {
+                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? =
+                    if (forceUnsolvedFloat) null else delegate.resolveBounds(allowance)
+
+                override fun continuationBasis(model: LpModel): Basis =
+                    Basis(intArrayOf(1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC))
+            }
+        }
+        var retainedCalls = 0
+        val observer = object : SilentCertificationObserver() {
+            override fun observePhase(metrics: LpPhaseMetrics) {
+                if (metrics.phase == LpSolvePhase.EXACT_LADDER) retainedCalls++
+            }
+        }
+        LpScopedSolver(
+            LpExactState(scopedLowerBoundModel()),
+            context = LpSolveContext(engineFactory = factory, tuning = tuning),
+            componentSplit = false,
+        ).use { owner ->
+            // Seed the retained continuation tableau at x = 1.
+            assertNotNull(owner.solve(claim = LpClaim.FEASIBLE_COMPLETION)?.witness)
+            forceUnsolvedFloat = false
+            val zeroPivotLimits = ExactContinuationLimits(maxPivots = 0)
+
+            // Tightening x >= 2..5 needs a pivot from the retained tableau; maxPivots = 0 declines calls 1 and 2,
+            // activating skipDelay = 2 so calls 3 and 4 skip retained feasibility.
+            for (step in 1..4) {
+                assertTrue(owner.push())
+                assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(1L + step)), step.toLong()))
+                val res = assertNotNull(
+                    owner.solve(
+                        claim = LpClaim.FEASIBLE_COMPLETION,
+                        continuationLimits = zeroPivotLimits,
+                        observer = observer,
+                    ),
+                )
+                assertNotNull(res.witness)
+            }
+            assertEquals(2, retainedCalls)
+
+            // Call 5 re-probes after 2 skips and succeeds with default pivot limits, resetting backoff.
+            assertTrue(owner.push())
+            assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(6L)), 99L))
+            val accepted = assertNotNull(owner.solve(claim = LpClaim.FEASIBLE_COMPLETION, observer = observer))
+            assertNotNull(accepted.witness)
+            assertEquals(3, retainedCalls)
+
+            // Call 6 immediately runs retained feasibility again because acceptance reset backoff.
+            assertTrue(owner.push())
+            assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(7L)), 100L))
+            val afterReset = assertNotNull(owner.solve(claim = LpClaim.FEASIBLE_COMPLETION, observer = observer))
+            assertNotNull(afterReset.witness)
+            assertEquals(4, retainedCalls)
+        }
+    }
+
+    @Test
+    fun `strict endpoint primal basis checks should back off repeated strict rejections`() {
+        val one = ExactLpNumber.of(1L)
+        // Strict x < 1 with y >= 1, x + e <= 1, -x + y <= 0, and independent z in [0, 10] to vary state.
+        val source = exactModel(
+            listOf(
+                ExactLpColumn(ExactLpBounds(upper = ExactLpSide(one, strict = true)), integral = false),
+                exactColumn(1L, integral = false),
+                exactColumn(0L, 1L, integral = false),
+                exactColumn(0L, 10L, integral = false),
+                exactColumn(0L, integral = false),
+                exactColumn(0L, integral = false),
+            ),
+            matrix = listOf(
+                exactEntries(1L, -1L),
+                exactEntries(0L, 1L),
+                exactEntries(1L, 0L),
+                emptyList(),
+            ),
+            rhs = longArrayOf(1L, 0L),
+            costs = longArrayOf(0L, 0L, -1L, 0L, 0L, 0L),
+        )
+        val tuning = LpEngineTuning(
+            strictEndpointBasisBackoffThreshold = 2,
+            strictEndpointBasisBackoffInitial = 2,
+            strictEndpointBasisBackoffMax = 4,
+        )
+        var basisCalls = 0
+        val observer = object : SilentCertificationObserver() {
+            override fun observeBasisVerification(metrics: ExactBasisMetrics) {
+                basisCalls++
+            }
+        }
+        LpScopedSolver(
+            LpExactState(source),
+            context = LpSolveContext(tuning = tuning),
+            componentSplit = false,
+        ).use { owner ->
+            val noRefinement = LpRefinementLimits(maxRounds = 0, maxAuxiliaries = 0)
+            val noContinuation = ExactContinuationLimits(maxRows = 0)
+            for (step in 1..4) {
+                assertTrue(owner.push())
+                assertTrue(owner.assertBound(3, false, ExactLpSide(ExactLpNumber.of(step.toLong())), step.toLong()))
+                val res = owner.solve(
+                    claim = LpClaim.FEASIBLE_COMPLETION,
+                    refinementLimits = noRefinement,
+                    continuationLimits = noContinuation,
+                    observer = observer,
+                )
+                assertNull(res?.witness)
+            }
+            // Calls 1 and 2 hit STRICT_COLUMN_ENDPOINT in verifyExactBasis; calls 3 and 4 skip it under backoff.
+            assertEquals(2, basisCalls)
+        }
     }
 
     private fun zeroMarginSource(slope: ExactLpBounds = ExactLpBounds()): ExactLpModel {

@@ -406,4 +406,46 @@ class ExactBasisVerifyTest {
             assertEquals(BigFraction.ONE, verified.bound?.value)
         }
     }
+
+    @Test
+    fun `primal only verification should decline strict nonbasic seats without building factors`() {
+        val zero = ExactLpNumber.of(0L)
+        val one = ExactLpNumber.of(1L)
+        val strictColumn = exactModel(
+            listOf(
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero, strict = true), ExactLpSide(one))),
+                exactColumn(0L),
+            ),
+            matrix = listOf(exactEntries(1L)),
+            rhs = longArrayOf(1L),
+            costs = longArrayOf(1L, 0L),
+        )
+        val strictColumnModel = assertNotNull(LpExactState(strictColumn).toWorkingModel())
+        val strictColumnBasis = Basis(intArrayOf(1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC))
+
+        val primalOnlyColumn = verifyExactBasis(strictColumnModel, strictColumnBasis, primalOnly = true)
+        assertNull(primalOnlyColumn.witness)
+        assertEquals(ExactBasisDecline.CANDIDATE, primalOnlyColumn.metrics.decline)
+        assertEquals(0, primalOnlyColumn.metrics.builds)
+        assertEquals(LpPointRejection.STRICT_COLUMN_ENDPOINT, primalOnlyColumn.pointRejection)
+
+        val fullColumn = verifyExactBasis(strictColumnModel, strictColumnBasis, primalOnly = false)
+        assertNull(fullColumn.witness)
+        assertEquals(BigFraction.ZERO, assertNotNull(fullColumn.bound).value)
+
+        val strictLogical = exactModel(
+            listOf(exactColumn(0L, 1L), exactColumn(0L)),
+            matrix = listOf(exactEntries(1L)),
+            rhs = longArrayOf(1L),
+            rows = listOf(ExactLpRow(strict = true)),
+        )
+        val strictLogicalModel = assertNotNull(LpExactState(strictLogical).toWorkingModel())
+        val strictLogicalBasis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.AT_LOWER))
+
+        val primalOnlyLogical = verifyExactBasis(strictLogicalModel, strictLogicalBasis, primalOnly = true)
+        assertNull(primalOnlyLogical.witness)
+        assertEquals(ExactBasisDecline.CANDIDATE, primalOnlyLogical.metrics.decline)
+        assertEquals(0, primalOnlyLogical.metrics.builds)
+        assertEquals(LpPointRejection.STRICT_LOGICAL_ENDPOINT, primalOnlyLogical.pointRejection)
+    }
 }

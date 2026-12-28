@@ -73,6 +73,7 @@ private class RefinementRun(
     var unboundednessUsesBasis = false
     var sourceSingularBasis: Basis? = null
     var sourceBasisChecked = false
+    var sourceBasisPointRejection: LpPointRejection? = null
     private var initialBasis: Basis? = null
 
     fun run(
@@ -85,10 +86,13 @@ private class RefinementRun(
         reconstructInitial: Boolean,
         preferBasis: Boolean,
         feasibleOnly: Boolean,
+        skipStrictBasisCheck: Boolean = false,
     ) {
         initialBasis = basis
         candidate.basis = basis
-        if (preferBasis && basis != null && sourceModel.m <= meter.basisLimits().factor.dimension) {
+        if (preferBasis && basis != null && !(feasibleOnly && skipStrictBasisCheck) &&
+            sourceModel.m <= meter.basisLimits().factor.dimension
+        ) {
             meter.diagnostic?.stage = LpRefinementStage.SOURCE_BASIS
             checkBasis(sourceModel, basis, sourceFactors, candidate, primalOnly = feasibleOnly)
             meter.diagnostic?.stage = LpRefinementStage.RUN
@@ -405,8 +409,11 @@ private class RefinementRun(
             output.basis = null
             meter.stop(LpRefinementDecline.CANDIDATE)
         }
-        if (model.exactState === sourceModel.exactState && basis === initialBasis && checked.metrics.decline == null) {
+        if (model.exactState === sourceModel.exactState && basis === initialBasis &&
+            (checked.metrics.decline == null || checked.metrics.decline == ExactBasisDecline.CANDIDATE)
+        ) {
             sourceBasisChecked = true
+            sourceBasisPointRejection = checked.pointRejection
         }
         checked.witness?.let { output.acceptPoint(it, true) }
         checked.bound?.let { output.acceptBound(it, true) }
@@ -769,6 +776,7 @@ internal fun refineLp(
     claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
     grant: LpCertificationGrant? = null,
     tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    skipStrictBasisCheck: Boolean = false,
 ): LpRefinementResult {
     val state = model.exactState
     val cache = request.cache
@@ -810,8 +818,11 @@ internal fun refineLp(
         val factors = preferredBasisCache?.takeIf { preferBasis && basis != null } ?: ExactBasisCache()
         val current = RefinementRun(request, meter, model, factors, tuning)
         run = current
-        current.run(primal, duals, basis, witness, needPoint, direction, reconstructInitial, preferBasis,
-            claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION)
+        current.run(
+            primal, duals, basis, witness, needPoint, direction, reconstructInitial, preferBasis,
+            claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION,
+            skipStrictBasisCheck = skipStrictBasisCheck,
+        )
         diagnostic?.stage = LpRefinementStage.COMPLETION
         meter.poll()
         reason = if (current.candidate.attained || current.candidate.conflict != null ||
@@ -854,5 +865,6 @@ internal fun refineLp(
         run?.sourceSingularBasis,
         metrics,
         sourceBasisChecked = run?.sourceBasisChecked == true,
+        sourceBasisPointRejection = run?.sourceBasisPointRejection,
     )
 }

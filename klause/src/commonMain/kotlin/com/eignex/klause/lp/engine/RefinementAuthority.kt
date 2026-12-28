@@ -197,6 +197,7 @@ internal class LpRefinementResult(
     val sourceSingularBasis: Basis?,
     val metrics: LpRefinementMetrics,
     val sourceBasisChecked: Boolean = false,
+    val sourceBasisPointRejection: LpPointRejection? = null,
 )
 
 internal class RefinementStop(val reason: LpRefinementDecline) : RuntimeException()

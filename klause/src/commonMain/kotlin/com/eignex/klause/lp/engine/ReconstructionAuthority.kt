@@ -90,6 +90,9 @@ internal enum class LpPointRejection {
     LOGICAL_BOUND,
 }
 
+internal val LpPointRejection.isStrictEndpoint: Boolean
+    get() = this == LpPointRejection.STRICT_COLUMN_ENDPOINT || this == LpPointRejection.STRICT_LOGICAL_ENDPOINT
+
 internal enum class ReconstructionPhase { INPUT, POINT, DUAL, RAY, SUPPORT, VIOLATION, VECTOR, BASIS, SCHEDULE }
 
 internal data class ReconstructionDualRejection(

@@ -637,6 +637,42 @@ class LpExactContinuationTest {
         assertNull(cancelled.witness)
     }
 
+    @Test
+    fun `feasibility continuation with nonzero objective should recover strict witnesses and conflicts`() {
+        val zero = ExactLpNumber.of(0L)
+        val one = ExactLpNumber.of(1L)
+        val feasible = exactModel(
+            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero, strict = true), ExactLpSide(one)))),
+            costs = longArrayOf(1L),
+        )
+        val feasibleResult = continueExactLp(
+            assertNotNull(LpExactState(feasible).toWorkingModel()),
+            Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER)),
+            allowStrict = true,
+        )
+        val point = assertNotNull(feasibleResult.witness).primal.single()
+        assertTrue(point > BigFraction.ZERO && point <= BigFraction.ONE)
+        assertNull(feasibleResult.conflict)
+
+        val infeasible = exactModel(
+            listOf(
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero, strict = true))),
+                exactColumn(0L),
+            ),
+            matrix = listOf(exactEntries(1L)),
+            rhs = longArrayOf(0L),
+            costs = longArrayOf(-1L, 0L),
+        )
+        val conflictResult = continueExactLp(
+            assertNotNull(LpExactState(infeasible).toWorkingModel()),
+            Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.AT_LOWER)),
+            allowStrict = true,
+        )
+        assertNull(conflictResult.witness)
+        assertNotNull(conflictResult.conflict)
+        assertTrue(assertNotNull(conflictResult.support).sides.any { it.side.strict })
+    }
+
     private class ExportingLp(private val basis: () -> Basis) : UnsolvedLp() {
         var exports = 0
             private set
