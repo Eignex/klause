@@ -49,6 +49,12 @@ deduction for good — lowering, source LPs, exact certification, ray searches, 
 recovery and theory completion — draw directly from this containing work budget instead
 of hitting fixed solve-ending ceilings, so a larger budget lets them run further.
 
+One example is the search for parity equations hidden in clauses. In a model with
+integer variables, many clauses may simply connect Boolean choices to integer bounds.
+The first root checks for explicit parity patterns. At later scheduled roots the search
+also tries to uncover conjunctions. It allows enough work to repeat the largest scan
+and explore as much again, within the enclosing limits.
+
 Some operations cannot be interrupted halfway and may overshoot. The overshoot is recorded
 as a debt that later turns pay off. With several cores, all workers draw from the same
 work limit. What one worker does not use is left for the others, and a limit means the same
