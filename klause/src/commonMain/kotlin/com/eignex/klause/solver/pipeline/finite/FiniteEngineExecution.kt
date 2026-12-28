@@ -8,6 +8,8 @@ import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.backtrack.toBacktrackParams
 import com.eignex.klause.config.pipelineConfigError
+import com.eignex.klause.engine.ResumableHandle
+import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.engine.terminationReason
@@ -39,7 +41,7 @@ import com.eignex.klause.portfolio.PB_CSP_DEFAULT_ARMS
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.ProblemFacts
-import com.eignex.klause.portfolio.ResumableBlockSearch
+import com.eignex.klause.portfolio.ResumableBlock
 import com.eignex.klause.portfolio.capLp
 import com.eignex.klause.portfolio.editing
 import com.eignex.klause.portfolio.finiteObjectiveBound
@@ -80,7 +82,6 @@ import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
-import com.eignex.klause.util.runAll
 import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.TimeMark
@@ -135,96 +136,46 @@ internal class FiniteExecution(
     val evidence: FiniteRunEvidence = FiniteRunEvidence(),
 )
 
-internal class ResumableBlockSolve(
-    val handle: ResumableSolve,
-    val completeSearchAdmitted: Boolean,
-    private val statsProvider: () -> SolveStats,
-    private val closeOwner: () -> Unit,
-) : AutoCloseable {
-    private var closed = false
-    private var cachedStats: SolveStats? = null
-
-    val stats: SolveStats get() = cachedStats ?: statsProvider()
-
-    override fun close() {
-        if (closed) return
-        closed = true
-        runAll(handle::close, { cachedStats = statsProvider() }, closeOwner)
-    }
-}
-
-@Suppress("TooGenericExceptionCaught") // construction failure closes the allocated portfolio executor
-internal fun FinitePipeline.openResumableOptimize(request: FiniteExecutionRequest): ResumableBlockSearch? {
+internal fun FinitePipeline.openResumableOptimize(request: FiniteExecutionRequest): ResumableBlock<ResumableSearch>? {
     if (!request.optimize || request.objective == null || request.sourceControls != null ||
         request.preparedPlan.weightedClauses != null
     ) return null
-    return when (request.engine) {
-        FiniteEngine.FIXED -> {
-            val plan = planFixedBacktrack(request.fixedPlan())
-            if (plan.dryRun) return null
-            val params = plan.params.copy(
-                toleranceCheck = request.toleranceCheck,
-                optimalityGap = request.optimalityGap,
-            )
-            val handle = request.backtrackSolver().resumable(request.objective, params)
-            ResumableBlockSearch(
-                handle = handle,
-                workerLabel = "fixed",
-                completeSearchAdmitted = true,
-                statsProvider = { handle.stats },
-                nativeBoundProvider = { null },
-                closeOwner = {},
-            )
-        }
+    return openBlock(request, { solver, params -> solver.resumable(request.objective, params) }) {
+        it.openMinimize(request.cancellation)
+    }
+}
 
-        FiniteEngine.BACKTRACK, FiniteEngine.LOCAL_SEARCH, FiniteEngine.MIXED, FiniteEngine.ALNS -> {
-            val prepared = preparePortfolioExecution(request) as? PreparedPortfolioExecution.Ready ?: return null
-            val executor = prepared.executor
-            try {
-                executor.openResumableBlockSearch(request.cancellation)
-            } catch (failure: Throwable) {
-                failure.suppressing { executor.close() }
-                throw failure
-            }
-        }
+internal fun FinitePipeline.openResumableSolve(request: FiniteExecutionRequest): ResumableBlock<ResumableSolve>? {
+    if (request.optimize || request.sourceControls != null || request.preparedPlan.weightedClauses != null ||
+        request.allSolutions || (request.solutionCap ?: 1L) > 1L
+    ) return null
+    return openBlock(request, { solver, params -> solver.resumableSolve(params) }) {
+        it.openSolve(request.cancellation)
     }
 }
 
 @Suppress("TooGenericExceptionCaught") // construction failure closes the allocated portfolio executor
-internal fun FinitePipeline.openResumableSolve(request: FiniteExecutionRequest): ResumableBlockSolve? {
-    if (request.optimize || request.sourceControls != null || request.preparedPlan.weightedClauses != null ||
-        request.allSolutions || (request.solutionCap ?: 1L) > 1L
-    ) return null
-    return when (request.engine) {
-        FiniteEngine.FIXED -> {
-            val plan = planFixedBacktrack(request.fixedPlan())
-            if (plan.dryRun) return null
-            val params = plan.params.copy(toleranceCheck = request.toleranceCheck)
-            val handle = request.backtrackSolver().resumableSolve(params)
-            ResumableBlockSolve(
-                handle = handle,
-                completeSearchAdmitted = true,
-                statsProvider = { handle.stats },
-                closeOwner = {},
-            )
-        }
-
-        FiniteEngine.BACKTRACK, FiniteEngine.LOCAL_SEARCH, FiniteEngine.MIXED, FiniteEngine.ALNS -> {
-            val prepared = preparePortfolioExecution(request) as? PreparedPortfolioExecution.Ready ?: return null
-            val executor = prepared.executor
-            try {
-                val handle = executor.openSolve(request.cancellation)
-                ResumableBlockSolve(
-                    handle = handle,
-                    completeSearchAdmitted = executor.completeSearchAdmitted,
-                    statsProvider = { handle.stats },
-                    closeOwner = executor::close,
-                )
-            } catch (failure: Throwable) {
-                failure.suppressing { executor.close() }
-                throw failure
-            }
-        }
+private fun <H : ResumableHandle> FinitePipeline.openBlock(
+    request: FiniteExecutionRequest,
+    openFixed: (BacktrackSolver, BacktrackParams) -> H,
+    openPortfolio: (PortfolioInvocation) -> H,
+): ResumableBlock<H>? {
+    if (request.engine == FiniteEngine.FIXED) {
+        val plan = planFixedBacktrack(request.fixedPlan())
+        if (plan.dryRun) return null
+        val params = plan.params.copy(
+            toleranceCheck = request.toleranceCheck,
+            optimalityGap = request.optimalityGap,
+        )
+        return ResumableBlock(openFixed(request.backtrackSolver(), params), "fixed", completeSearchAdmitted = true)
+    }
+    val prepared = preparePortfolioExecution(request) as? PreparedPortfolioExecution.Ready ?: return null
+    val executor = prepared.executor
+    return try {
+        executor.owning(openPortfolio(executor))
+    } catch (failure: Throwable) {
+        failure.suppressing { executor.close() }
+        throw failure
     }
 }
 

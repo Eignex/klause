@@ -1,12 +1,14 @@
 package com.eignex.klause.solver.pipeline.finite
 
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SearchInitializationCancelled
 import com.eignex.klause.engine.SlicePausableSearch
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SearchGroup
 import com.eignex.klause.ir.SearchHints
-import com.eignex.klause.portfolio.ResumableBlockSearch
+import com.eignex.klause.portfolio.ResumableBlock
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
@@ -507,7 +509,7 @@ internal fun FinitePipeline.executeIndependent(
     fun applyMinimizeTerminal(
         state: ActiveBlockState,
         child: FiniteExecutionRequest,
-        resumable: ResumableBlockSearch,
+        resumable: ResumableBlock<ResumableSearch>,
         terminal: MinimizeResult,
     ): Boolean {
         state.finished = true
@@ -588,7 +590,7 @@ internal fun FinitePipeline.executeIndependent(
             return value == sum || request.optimalityGap?.closes(value, sum) == true
         }
 
-        fun ensureResumable(state: ActiveBlockState): ResumableBlockSearch? {
+        fun ensureResumable(state: ActiveBlockState): ResumableBlock<ResumableSearch>? {
             state.resumable?.let { return it }
             val fullChild = state.child
                 ?: request.child(state, root, companions, optimize = true)?.also { state.child = it }
@@ -894,8 +896,8 @@ private class ActiveBlockState(
     var outcome: String? = null
     var completeAdmitted: Boolean = true
     var child: FiniteExecutionRequest? = null
-    var resumable: ResumableBlockSearch? = null
-    var resumableSolve: ResumableBlockSolve? = null
+    var resumable: ResumableBlock<ResumableSearch>? = null
+    var resumableSolve: ResumableBlock<ResumableSolve>? = null
 }
 
 private fun FiniteExecutionRequest.separable(): Boolean {
