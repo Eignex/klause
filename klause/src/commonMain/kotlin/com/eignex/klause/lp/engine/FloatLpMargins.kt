@@ -128,6 +128,31 @@ internal const val TABLEAU_CUT_MAX_DYNAMISM: Double = 1e8
 internal const val TABLEAU_CUT_MIN_FRACTIONAL_PART: Double = 1e-4
 internal const val TABLEAU_BASIC_RESIDUAL_LIMIT: Double = 1e-4
 
+// Open-sided column stabilization in numerical GMI tableau cuts (`deriveNumericalGmiCut`): when an open-sided
+// basic column cancels to zero mathematically, its directed binary64 enclosure `[aLo, aHi]` straddles zero and
+// leaves a tiny negative shifted coefficient that cannot be relaxed over an infinite span. Nudging `Bᵀ·ρ` by
+// `max(OPEN_COLUMN_NUDGE_FACTOR * err, OPEN_COLUMN_MIN_NUDGE)` (capped at `OPEN_COLUMN_MAX_NUDGE`, well below
+// `TABLEAU_CUT_MIN_FRACTIONAL_PART`) moves the enclosure strictly positive so MIR rounding maps it to zero.
+internal const val OPEN_COLUMN_NUDGE_FACTOR: Double = 16.0
+internal const val OPEN_COLUMN_MIN_NUDGE: Double = 1e-12
+internal const val OPEN_COLUMN_MAX_NUDGE: Double = 1e-6
+
+// Largest negative magnitude to which a residual tiny negative coefficient (`(-TABLEAU_CUT_MIN_COEFF, 0)`) on an
+// open-sided column may be weakened (making `alpha·z <= rhs` strictly looser for `z >= 0`) so cut dynamism stays
+// within `TABLEAU_CUT_MAX_DYNAMISM`. The headroom ratio reserves half of `TABLEAU_CUT_MAX_DYNAMISM` so unshifting
+// and subsequent cut normalization never push the weakened entry across the dynamism limit; values needing larger
+// weakening are rejected instead of distorting the cut.
+internal const val TABLEAU_CUT_OPEN_NEG_WEAKEN_CAP: Double = 1e-5
+internal const val TABLEAU_CUT_OPEN_NEG_DYNAMISM_HEADROOM: Double = 0.5
+
+// Target reduced-cost floor and cap when nudging float duals onto the finite side of an open-sided structural column
+// in `FloatDeductionCertificate`: the floor sits well above binary64 summation rounding (`~1e-15`) and well below
+// simplex feasibility (`1e-7`), and the cap scales with `feasibilityTolerance` (with 2x `target` headroom when
+// large objective scaling makes `OPEN_COLUMN_NUDGE_FACTOR * error` dominate) to reject genuine dual infeasibility.
+internal const val OPEN_DUAL_MIN_TARGET: Double = 1e-13
+internal fun openDualNudgeCap(feasibilityTolerance: Double, target: Double): Double =
+    maxOf(2.0 * target, 10.0 * feasibilityTolerance)
+
 // Relative residual tolerance triggering adaptive basis refactorization in RefactorPolicyConfig, and the ceiling
 // reached by adaptive backoff when fresh factorizations of an ill-conditioned basis exceed the base threshold
 // (stays strictly below TABLEAU_BASIC_RESIDUAL_LIMIT = 1e-4 so gross corruption always triggers recovery).

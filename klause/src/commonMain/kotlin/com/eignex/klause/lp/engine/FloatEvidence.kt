@@ -588,7 +588,7 @@ private fun ExactLpNumber.roundTripsThroughFloat(): Boolean =
 // Shared by the certificates priced against one node model.
 internal class FloatNodeView(
     model: LpModel,
-    private val cancellation: ExecutionControl = ExecutionControl.Never,
+    internal val cancellation: ExecutionControl = ExecutionControl.Never,
 ) {
     val finite: Boolean by lazy { model.finiteExactInput() }
     val evidence = FloatEvidenceModel(model)
@@ -728,6 +728,7 @@ internal class FloatDeductionCertificate private constructor(
             return build(
                 view, rows, y, arrayOf("INPUT"), retainDeductions = retainDeductions,
                 feasibilityTolerance = feasibilityTolerance,
+                onWork = { work -> meter.reserve(work, 0L, matrix = false) },
             ) { _, _, _, _, _, _, lowerBound, _ -> lowerBound }
         }
     }
@@ -740,13 +741,25 @@ internal class FloatDeductionCertificate private constructor(
             observer: LpCertificationObserver? = null,
             node: FloatNodeView = FloatNodeView(model),
             feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+            cancellation: ExecutionControl = node.cancellation,
+            onWork: ((Long) -> Unit)? = null,
         ): FloatDeductionCertificate? {
             val timer = LpPhaseTimer(observer, LpSolvePhase.NODE_DEDUCTION)
             val declined = arrayOf("INPUT")
+            var repairWork = 0L
+            val chargeWork: (Long) -> Unit = { work ->
+                if (work > 0L) {
+                    repairWork += work
+                    cancellation.charge(work)
+                    onWork?.invoke(work)
+                }
+            }
             val certificate = if (node.finite) {
                 build(
                     node.evidence, node.rows, y, declined, retainDeductions = true,
                     feasibilityTolerance = feasibilityTolerance,
+                    cancellation = cancellation,
+                    onWork = chargeWork,
                 ) { checkedModel, duals, dualScale, reduced, sides, citedRows, lowerBound, continuousBound ->
                     FloatDeductionCertificate(
                         checkedModel, duals, dualScale, checkNotNull(reduced), checkNotNull(sides),
@@ -755,7 +768,7 @@ internal class FloatDeductionCertificate private constructor(
                 }
             } else null
             return certificate.also {
-                timer.finish(if (it != null) "FLOAT_COMPLETE" else "FLOAT_${declined[0]}")
+                timer.finish(if (it != null) "FLOAT_COMPLETE" else "FLOAT_${declined[0]}", work = repairWork)
             }
         }
 
@@ -764,6 +777,8 @@ internal class FloatDeductionCertificate private constructor(
             view: FloatEvidenceModel, rows: Lazy<RowView>, y: DoubleArray, declined: Array<String>,
             retainDeductions: Boolean,
             feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+            cancellation: ExecutionControl = ExecutionControl.Never,
+            onWork: ((Long) -> Unit)? = null,
             finish: (LpModel, DoubleArray, Double, DoubleArray?, ByteArray?, BooleanArray?, Double, Double) -> T,
         ): T? {
             val model = view.model
@@ -774,12 +789,268 @@ internal class FloatDeductionCertificate private constructor(
             buildWithScale(
                 view, rows, duals, 1.0, scale, declined, retainDeductions, feasibilityTolerance, finish,
             )?.let { return it }
-            if (declined[0] != "OPEN_SIDE_ROUNDING") return null
-            val (objectiveScale, wholeDuals) = scaledWholeDuals(duals) ?: return null
-            val repairedWhole = repairedDuals(view, wholeDuals, objectiveScale) ?: return null
+            if (declined[0] == "OPEN_SIDE_ROUNDING") {
+                scaledWholeDuals(duals)?.let { (objectiveScale, wholeDuals) ->
+                    repairedDuals(view, wholeDuals, objectiveScale)?.let { repairedWhole ->
+                        buildWithScale(
+                            view, rows, repairedWhole, objectiveScale, scale, declined, retainDeductions,
+                            feasibilityTolerance, finish,
+                        )?.let { return it }
+                    }
+                }
+            }
+            if (declined[0] != "OPEN_SIDE_ROUNDING" && declined[0] != "OPEN_COLUMN") return null
+            return buildWithNudgedOpenDuals(
+                view, rows, duals, scale, declined, retainDeductions, feasibilityTolerance,
+                cancellation, onWork, finish,
+            )
+        }
+
+        // Nudges dual multipliers within slack feasibility so one-sided open columns with near-zero or tiny
+        // wrong-sign reduced costs sit strictly on their finite side, then re-certifies from scratch via
+        // `buildWithScale` so soundness never depends on the nudge heuristic. A two-stage reverse-BFS (active rows
+        // first, then inactive rows) orders one-sided open columns by acyclic escape distance to bounded columns so
+        // a single reverse sweep settles arbitrary coupling depth in linear time while funded by the solve's work.
+        @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth")
+        private fun <T> buildWithNudgedOpenDuals(
+            view: FloatEvidenceModel,
+            rows: Lazy<RowView>,
+            initialDuals: DoubleArray,
+            scale: Double,
+            declined: Array<String>,
+            retainDeductions: Boolean,
+            feasibilityTolerance: Double,
+            cancellation: ExecutionControl,
+            onWork: ((Long) -> Unit)?,
+            finish: (LpModel, DoubleArray, Double, DoubleArray?, ByteArray?, BooleanArray?, Double, Double) -> T,
+        ): T? {
+            fun chargeAndStopped(work: Long): Boolean {
+                if (work > 0L) onWork?.invoke(work)
+                if (cancellation()) {
+                    declined[0] = "CANCELLED"
+                    return true
+                }
+                return false
+            }
+            if (chargeAndStopped(0L)) return null
+            val n = view.n
+            val m = view.m
+            val colPtr = view.model.doubleView?.colPtr ?: view.model.csc.colPtr
+            val openSide = ByteArray(n)
+            val blocking = BooleanArray(n)
+            val remPos = IntArray(m)
+            val remNeg = IntArray(m)
+            val rowDeg = IntArray(m)
+            var anyFailing = false
+            var totalOpenEntries = 0
+            var work = 0L
+            for (j in 0 until n) {
+                work++
+                val openBelow = !view.lower(j).isFinite()
+                val openAbove = !view.upper(j).isFinite()
+                if (openBelow || openAbove) {
+                    if (openBelow && openAbove) {
+                        openSide[j] = 2
+                        blocking[j] = true
+                    } else {
+                        openSide[j] = if (openAbove) 1 else -1
+                        work += (colPtr[j + 1] - colPtr[j]).toLong()
+                        val (d, error) = reducedCost(view, initialDuals, j, trackUnderflow = true, objectiveScale = 1.0)
+                        if (!d.isFinite() || !error.isFinite()) return null
+                        val target = maxOf(OPEN_COLUMN_NUDGE_FACTOR * error, OPEN_DUAL_MIN_TARGET)
+                        val cap = openDualNudgeCap(feasibilityTolerance, target)
+                        val safeMargin = if (openAbove) d - error else -d - error
+                        blocking[j] = safeMargin <= cap
+                        if (safeMargin <= 0.0) anyFailing = true
+                    }
+                    view.forEachInColumn(j) { row, a ->
+                        work++
+                        if (a == 0.0 || !a.isFinite()) return@forEachInColumn
+                        if (openSide[j] == 1.toByte() || openSide[j] == (-1).toByte()) {
+                            rowDeg[row]++
+                            totalOpenEntries++
+                        }
+                        if (blocking[j]) {
+                            if (openAbove) {
+                                if (a > 0.0) remPos[row]++ else remNeg[row]++
+                            }
+                            if (openBelow) {
+                                if (a < 0.0) remPos[row]++ else remNeg[row]++
+                            }
+                        }
+                    }
+                }
+                if (work >= FLOAT_DUAL_REPAIR_POLL_BATCH) {
+                    if (chargeAndStopped(work)) return null
+                    work = 0L
+                }
+            }
+            if (chargeAndStopped(work)) return null
+            if (!anyFailing || totalOpenEntries == 0) return null
+            val rowPtr = IntArray(m + 1)
+            for (r in 0 until m) rowPtr[r + 1] = rowPtr[r] + rowDeg[r]
+            val cursor = rowPtr.copyOf()
+            val rowCols = IntArray(totalOpenEntries)
+            val rowVals = DoubleArray(totalOpenEntries)
+            work = 0L
+            for (j in 0 until n) {
+                if (openSide[j] != 1.toByte() && openSide[j] != (-1).toByte()) continue
+                view.forEachInColumn(j) { row, a ->
+                    work++
+                    if (a == 0.0 || !a.isFinite()) return@forEachInColumn
+                    val pos = cursor[row]++
+                    rowCols[pos] = j
+                    rowVals[pos] = a
+                }
+                if (work >= FLOAT_DUAL_REPAIR_POLL_BATCH) {
+                    if (chargeAndStopped(work)) return null
+                    work = 0L
+                }
+            }
+            if (chargeAndStopped(work)) return null
+
+            fun rowAllowsDir(row: Int, posDir: Boolean): Boolean {
+                val slack = n + row
+                val slackCost = view.cost(slack)
+                val y0 = initialDuals[row]
+                return if (posDir) {
+                    view.upper(slack) != Double.POSITIVE_INFINITY || y0 < slackCost
+                } else {
+                    view.lower(slack) != Double.NEGATIVE_INFINITY || y0 > slackCost
+                }
+            }
+
+            val settled = BooleanArray(n) { !blocking[it] }
+            val escapeRow = IntArray(n) { -1 }
+            val escapeCoeff = DoubleArray(n)
+            val escapeOrder = IntArray(n)
+            var orderSize = 0
+            val enqueued = BooleanArray(2 * m)
+            val queue = IntArray(2 * m)
+            var qHead = 0
+            var qTail = 0
+
+            fun enqueueIfReady(row: Int, posDir: Boolean, activeOnly: Boolean) {
+                val slot = (row shl 1) or if (posDir) 1 else 0
+                if (enqueued[slot]) return
+                if ((if (posDir) remPos[row] else remNeg[row]) != 0) return
+                if (!rowAllowsDir(row, posDir)) return
+                if (activeOnly && initialDuals[row] == 0.0 && view.lower(n + row) != view.upper(n + row)) return
+                enqueued[slot] = true
+                queue[qTail++] = slot
+            }
+
+            fun drainQueue(activeOnly: Boolean): Boolean {
+                var bfsWork = 0L
+                while (qHead < qTail) {
+                    val slot = queue[qHead++]
+                    val row = slot ushr 1
+                    val posDir = (slot and 1) != 0
+                    for (p in rowPtr[row] until rowPtr[row + 1]) {
+                        bfsWork++
+                        val j = rowCols[p]
+                        if (settled[j]) continue
+                        val a = rowVals[p]
+                        val openAbove = openSide[j] > 0
+                        val helps = if (openAbove) posDir == (a < 0.0) else posDir == (a > 0.0)
+                        if (!helps) continue
+                        settled[j] = true
+                        escapeRow[j] = row
+                        escapeCoeff[j] = a
+                        escapeOrder[orderSize++] = j
+                        view.forEachInColumn(j) { r2, a2 ->
+                            bfsWork++
+                            if (a2 == 0.0 || !a2.isFinite()) return@forEachInColumn
+                            if (openAbove) {
+                                if (a2 > 0.0) {
+                                    if (--remPos[r2] == 0) enqueueIfReady(r2, true, activeOnly)
+                                } else {
+                                    if (--remNeg[r2] == 0) enqueueIfReady(r2, false, activeOnly)
+                                }
+                            } else {
+                                if (a2 < 0.0) {
+                                    if (--remPos[r2] == 0) enqueueIfReady(r2, true, activeOnly)
+                                } else {
+                                    if (--remNeg[r2] == 0) enqueueIfReady(r2, false, activeOnly)
+                                }
+                            }
+                        }
+                    }
+                    if (bfsWork >= FLOAT_DUAL_REPAIR_POLL_BATCH) {
+                        if (chargeAndStopped(bfsWork)) return false
+                        bfsWork = 0L
+                    }
+                }
+                return !chargeAndStopped(bfsWork)
+            }
+
+            for (activeOnly in booleanArrayOf(true, false)) {
+                var seedWork = 0L
+                for (row in 0 until m) {
+                    seedWork++
+                    enqueueIfReady(row, false, activeOnly)
+                    enqueueIfReady(row, true, activeOnly)
+                    if (seedWork >= FLOAT_DUAL_REPAIR_POLL_BATCH) {
+                        if (chargeAndStopped(seedWork)) return null
+                        seedWork = 0L
+                    }
+                }
+                if (chargeAndStopped(seedWork)) return null
+                if (!drainQueue(activeOnly)) return null
+            }
+
+            val nudged = initialDuals.copyOf()
+            var changed = false
+            var sweepWork = 0L
+            for (idx in orderSize - 1 downTo 0) {
+                val j = escapeOrder[idx]
+                sweepWork += (colPtr[j + 1] - colPtr[j]).toLong() + 1L
+                val openAbove = openSide[j] > 0
+                val (d, error) = reducedCost(view, nudged, j, trackUnderflow = true, objectiveScale = 1.0)
+                if (!d.isFinite() || !error.isFinite()) return null
+                if ((openAbove && d > error) || (!openAbove && d < -error) ||
+                    rows.value.impliedBy(j, lowSide = !openAbove) != null
+                ) {
+                    if (sweepWork >= FLOAT_DUAL_REPAIR_POLL_BATCH) {
+                        if (chargeAndStopped(sweepWork)) return null
+                        sweepWork = 0L
+                    }
+                    continue
+                }
+                val target = maxOf(OPEN_COLUMN_NUDGE_FACTOR * error, OPEN_DUAL_MIN_TARGET)
+                val need = if (openAbove) target - d else target + d
+                val maxNeed = openDualNudgeCap(feasibilityTolerance, target)
+                if (!(need > 0.0) || !need.isFinite() || need > maxNeed) return null
+                val wantYDotA = if (openAbove) -need else need
+                val row = escapeRow[j]
+                val a = escapeCoeff[j]
+                val delta = wantYDotA / a
+                val nextY = nudged[row] + delta
+                if (!delta.isFinite() || !nextY.isFinite()) return null
+                val slack = n + row
+                val slackCost = view.cost(slack)
+                val slackErr = 6.0 * UNIT_ROUNDOFF * (abs(slackCost) + abs(nextY)) + 6.0 * Double.MIN_VALUE
+                val feasible = (
+                    view.lower(slack) != Double.NEGATIVE_INFINITY ||
+                        nextY == slackCost ||
+                        nextY - slackCost > slackErr
+                    ) && (
+                    view.upper(slack) != Double.POSITIVE_INFINITY ||
+                        nextY == slackCost ||
+                        slackCost - nextY > slackErr
+                    )
+                if (!feasible) return null
+                nudged[row] = nextY
+                changed = true
+                if (sweepWork >= FLOAT_DUAL_REPAIR_POLL_BATCH) {
+                    if (chargeAndStopped(sweepWork)) return null
+                    sweepWork = 0L
+                }
+            }
+            if (chargeAndStopped(sweepWork)) return null
+            if (!changed) return null
             return buildWithScale(
-                view, rows, repairedWhole, objectiveScale, scale, declined, retainDeductions,
-                feasibilityTolerance, finish,
+                view, rows, nudged, 1.0, scale, declined, retainDeductions, feasibilityTolerance, finish,
             )
         }
 

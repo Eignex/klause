@@ -131,6 +131,20 @@ internal class LpScalingView private constructor(
         return true
     }
 
+    // Scales a source-unit RHS entry of `Bᵀ·ρ = d` into the scaled system `B_sᵀ·(2^-P ρ) = 2^Q_B d`.
+    fun scaleTransposeRhsEntry(basicColumn: Int, value: Double): Double =
+        if (applied) scalePowerOfTwo(value, columnExponents[basicColumn]) else value
+
+    // Maps `y = 2^-P ρ` back to source units `ρ(r) = 2^p(r) y(r)`.
+    fun unscaleTransposeRow(row: DoubleArray): Boolean {
+        require(row.size == m)
+        for (r in row.indices) {
+            if (applied) row[r] = scalePowerOfTwo(row[r], rowExponents[r])
+            if (!row[r].isFinite()) return false
+        }
+        return true
+    }
+
     fun refreshWorkBound(next: LpModel): Long {
         val changes = next.exactState?.projectedScalarChanges(source, next)
         if (changes != null) {

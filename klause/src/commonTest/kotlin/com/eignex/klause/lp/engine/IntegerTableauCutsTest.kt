@@ -285,6 +285,63 @@ class IntegerTableauCutsTest {
     }
 
     @Test
+    fun `mixed integer gmi should separate numerical models with open-sided basic continuous columns`() {
+        // Compact 3-player, 2-bin max-min ball distribution:
+        // min -z s.t. z - x_i <= 0, 2*x_i - sum_j y_{i,j} = 0, sum_i y_{i,j} = 2,
+        // with open-above continuous z, x_i in [0, +inf) and binary y_{i,j} in [0, 1].
+        // LP optimum is z = x_i = 2/3; integer optimum is z = 1/2.
+        val model = LpBuilder().apply {
+            val z = addRealVar(0.0, null, cost = -1.0)
+            val x = IntArray(3) { addRealVar(0.0, null, cost = 0.0) }
+            val y = Array(3) { IntArray(2) { addVar(0L, 1L, cost = 0L) } }
+            for (i in 0 until 3) {
+                addRealRow(intArrayOf(z, x[i]), doubleArrayOf(1.0, -1.0), Relation.LE, 0.0)
+                addRealRow(
+                    intArrayOf(x[i], y[i][0], y[i][1]),
+                    doubleArrayOf(2.0, -1.0, -1.0),
+                    Relation.EQ,
+                    0.0,
+                )
+            }
+            for (j in 0 until 2) {
+                addRow(intArrayOf(y[0][j], y[1][j], y[2][j]), longArrayOf(1L, 1L, 1L), Relation.EQ, 2L)
+            }
+        }.build(Sense.MINIMIZE).authorityWorkingModel()
+        val feasiblePoints = listOf(
+            // Optimal integer solutions (z = 0.5) and a non-optimal one (z = 0.0).
+            doubleArrayOf(0.5, 0.5, 0.5, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0),
+            doubleArrayOf(0.5, 0.5, 1.0, 0.5, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0),
+            doubleArrayOf(0.5, 1.0, 0.5, 0.5, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0),
+            doubleArrayOf(0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0),
+        )
+        RevisedSimplex(model).use { simplex ->
+            val sol = assertNotNull(simplex.solve())
+            assertTrue(sol.optimal)
+            for (live in listOf(simplex.liveTableauRowSource(sol.basis), null)) {
+                val res = mixedIntegerTableauCuts(
+                    model = model,
+                    basis = sol.basis,
+                    primal = sol.primal,
+                    maxCuts = 8,
+                    numericalMode = true,
+                    globalBoundsOnly = true,
+                    live = live,
+                )
+
+                assertTrue(res.cuts.isNotEmpty())
+                for (cut in res.cuts) {
+                    val lpLhs = cut.columns.indices.sumOf { cut.coefficients[it] * sol.primal[cut.columns[it]] }
+                    assertTrue(lpLhs > cut.rhs + 1e-6)
+                    for (pt in feasiblePoints) {
+                        val lhs = cut.columns.indices.sumOf { cut.coefficients[it] * pt[cut.columns[it]] }
+                        assertTrue(lhs <= cut.rhs + 1e-6)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun `tableau rounding should skip both families when extraction charge exhausts the budget`() {
         val n = 32
         val model = LpBuilder().apply {
