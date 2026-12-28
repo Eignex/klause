@@ -10,6 +10,8 @@ import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedStage
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.numbers.BIG_ZERO
+import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.minus
@@ -128,26 +130,16 @@ internal fun PropagationState.addLearnedPb(
 }
 
 internal fun PropagationState.addLearnedPb(
-    weights: Array<com.eignex.util.numbers.BigInt>,
+    weights: Array<BigInt>,
     literals: IntArray,
-    degree: com.eignex.util.numbers.BigInt,
+    degree: BigInt,
     lbd: Int,
     permanent: Boolean = false,
     origin: Int = OWN_ORIGIN,
 ): Int {
     nativeEngine?.let { return it.addLearnedPb(weights, literals, degree, lbd, permanent, origin) }
-    var total = com.eignex.util.numbers.BIG_ZERO
-    var largest = total
-    for (weight in weights) {
-        checkFiniteWork()
-        checkIntegerScalarWork(total, weight)
-        total += weight
-        if (weight > largest) largest = weight
-    }
-    checkIntegerScalarWork(degree, largest)
-    if (total.fitsLong() && (degree + largest).fitsLong()) {
-        return addLearnedPb(LongArray(weights.size) { weights[it].toLongExact() }, literals,
-            degree.toLongExact(), lbd, permanent, origin)
+    val total = pbWeightTotal(weights, degree) { words, wordDegree ->
+        return addLearnedPb(words, literals, wordDegree, lbd, permanent, origin)
     }
     learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Constructed)
     val n = literals.size
@@ -159,6 +151,27 @@ internal fun PropagationState.addLearnedPb(
     for (literal in prop.literals) installLitWatch(literal, factor, NO_BLOCKER)
     refPayload[factor] = prop.literals
     return factor
+}
+
+// The sum of [weights], unless the row's arithmetic fits words: then [narrow] takes the row over.
+internal inline fun PropagationState.pbWeightTotal(
+    weights: Array<BigInt>,
+    degree: BigInt,
+    narrow: (LongArray, Long) -> Nothing,
+): BigInt {
+    var total = BIG_ZERO
+    var largest = BIG_ZERO
+    for (weight in weights) {
+        checkFiniteWork()
+        checkIntegerScalarWork(total, weight)
+        total += weight
+        if (weight > largest) largest = weight
+    }
+    checkIntegerScalarWork(degree, largest)
+    if (total.fitsLong() && (degree + largest).fitsLong()) {
+        narrow(LongArray(weights.size) { weights[it].toLongExact() }, degree.toLongExact())
+    }
+    return total
 }
 
 private fun PropagationState.admitPbRow(
