@@ -96,7 +96,7 @@ internal class NonlinearIntegerPortfolio(
                 nodeBudget = budget, reseedStaleThreshold = 0),
             PortfolioEvidence(identity, polynomialWitnessVerifier(binding, scope.polynomial))
                 .bindInvocation(binding, scope.polynomial)) {
-            PortfolioInvocationPolicy(shares = completeShares(it, 0.75))
+            PortfolioInvocationPolicy(shares = completeShares(it, INTEGER_COMPLETE_SHARE))
         }
         val result = invocation.use { it.solve(scope.polynomial) }
         val published = when (result) {
@@ -111,4 +111,4 @@ internal class NonlinearIntegerPortfolio(
 
 // Match the existing 3:1 scheduling shares. Both neighborhoods charge one child, so
 // adding a worker cannot multiply their allowance. Complete search can use any remainder.
-internal fun NodeBudget.neighborhoodShare(): NodeBudget = trackedChild(decisionsLeft() / 4L)
+internal fun NodeBudget.neighborhoodShare(): NodeBudget = trackedChild(decisionsLeft() / NEIGHBORHOOD_BUDGET_DIVISOR)

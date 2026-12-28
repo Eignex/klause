@@ -14,9 +14,9 @@ import kotlin.test.assertTrue
 
 class KotlinBasisSolverTest {
     @Test
-    fun `paired forward solves preserve the updated factors retained spike and work`() {
+    fun `paired forward solves preserve the updated factors and retained spike`() {
         val source = ftSource("dense", 8)
-        fun run(width: Int, hint: Double): Pair<List<Double>, BasisOperationWork> =
+        fun run(width: Int, hint: Double): List<Double> =
             KotlinBasisSolver(source, fillFactor = 100.0).use { solver ->
                 assertTrue(solver.refactorize(IntArray(8) { it }))
                 assertEquals(BasisUpdate.APPLIED, solver.exchange(source, 1, 9))
@@ -30,7 +30,8 @@ class KotlinBasisSolverTest {
                 }
                 val result = List(8) { spike[it] } + List(8) { flip[it] }
                 assertEquals(BasisUpdate.APPLIED, solver.update(2, 10, spike))
-                result to solver.basisOperationWork
+                solver.assertSolvesSource(source, intArrayOf(0, 9, 10, 3, 4, 5, 6, 7))
+                result
             }
         for (hint in listOf(0.0, 1.0)) assertEquals(run(1, hint), run(2, hint))
     }

@@ -126,6 +126,7 @@ internal class NonlinearIntegerBnbSearch(
     }
 
     private val config = BnbConfig(
+        keepPlungeOnPause = scope != null,
         rootCutRounds = false,
         boundPruningTolerance = 0.0,
         preemptOnSliceDeadline = false,

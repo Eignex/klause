@@ -16,13 +16,13 @@ class BnbWorkersTest {
     fun `a narrow first descent can widen without losing or repeating queued siblings`() {
         val visits = AtomicCells.newLongArray(4)
         executionScope(3) { scope ->
-            BnbWorkers<BnbTheoryAdapter>(BnbConfig(), scope) { _, _ ->
+            BnbWorkers<BnbTheoryAdapter>(BnbConfig(keepPlungeOnPause = true), scope) { _, _ ->
                 object : BnbTheoryAdapter {
                     override val integralObjective = false
                     override fun syncToNode(node: BnbNode, stop: ExecutionControl) = BnbPropagationOutcome.Consistent()
                     override fun beforeEvaluation(node: BnbNode, stop: ExecutionControl): BnbBranch? =
                         if (node.depth > 0) null else BnbBranch(
-                            List(4) { BnbBranchChild(adapterState = it) }, BnbBranchSource.ADAPTER,
+                            List(4) { BnbBranchChild(adapterState = it, preferred = it == 3) }, BnbBranchSource.ADAPTER,
                         )
 
                     override fun evaluateNode(
@@ -36,6 +36,7 @@ class BnbWorkersTest {
                 var waves = 0
                 assertNull(frontier.advance(ExecutionControl.Never, expired = { ++waves == 2 }, widthLimit = { 1L }))
                 assertEquals(1, frontier.lanes.size)
+                assertEquals(1L, visits.load(3))
                 assertIs<BnbTerminal.Infeasible>(frontier.advance(ExecutionControl.Never))
                 assertEquals(3, frontier.lanes.size)
                 for (i in 0..3) assertEquals(1L, visits.load(i))

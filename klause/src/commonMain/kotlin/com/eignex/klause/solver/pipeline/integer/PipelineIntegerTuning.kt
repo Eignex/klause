@@ -2,6 +2,11 @@ package com.eignex.klause.solver.pipeline.integer
 
 // Every tuning constant of the nonlinear integer route, in one place so that each can be read against the others.
 
+// Match the complete arm's 3:1 scheduling advantage. The two neighborhoods retire
+// together at their shared limit, leaving unused decisions available to the exact tree.
+internal const val NEIGHBORHOOD_BUDGET_DIVISOR: Long = 4L
+internal const val INTEGER_COMPLETE_SHARE: Double = 1.0 - 1.0 / NEIGHBORHOOD_BUDGET_DIVISOR
+
 // Nonlinear completion of finite leaves: exceeding the pass limit truncates that leaf and deepens by multiplying
 // the limit by LEAF_CANDIDATE_GROWTH on the next complete pass.
 internal const val INITIAL_LEAF_CANDIDATES: Long = 64L

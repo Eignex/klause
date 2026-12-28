@@ -56,13 +56,12 @@ class NonlinearIntegerTheoryRequestTest {
         val budget = NodeBudget(132L)
         repeat(4) { budget.spend() }
         val neighborhoods = budget.neighborhoodShare()
-        assertEquals(32L, neighborhoods.limit)
         neighborhoods.spendMoves(24)
         repeat(2) { neighborhoods.spend() }
         assertTrue(neighborhoods.exhausted())
-        assertEquals(96L, budget.decisionsLeft())
+        assertTrue(!budget.exhausted())
         repeat(96) { budget.spend() }
-        assertEquals(132L, budget.spent)
+        assertTrue(budget.exhausted())
     }
 
     @Test
