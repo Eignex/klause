@@ -187,13 +187,7 @@ internal class MeasuredToleranceWitness(
             val value = termValue(row.ref(index))
             when (constants) {
                 is IntegralConstants -> add(measured(constants.exactCoeff(index)), value)
-                is RealConstants -> {
-                    val source = constants.coefficientsAt(index)
-                    val local = constants.localIndex(index)
-                    for (position in source.sourceStart(local) until source.sourceStart(local + 1)) {
-                        add(MeasuredReal.exact(source.sourceAt(position)), value)
-                    }
-                }
+                is RealConstants -> constants.forEachSource(index) { add(MeasuredReal.exact(it), value) }
             }
         }
         val bound = when (constants) {

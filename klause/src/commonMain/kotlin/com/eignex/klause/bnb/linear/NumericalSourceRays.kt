@@ -5,6 +5,7 @@ import com.eignex.klause.factor.arithmetic.AbsStorage
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.arithmetic.reference
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearForm
@@ -328,14 +329,9 @@ internal class NumericalSourceRays(
                 boundD = c.bound
                 if (!boundD.isFinite()) return null
                 for (k in 0 until size) {
-                    val rc = c.coefficientsAt(k)
-                    val local = c.localIndex(k)
-                    val start = rc.sourceStart(local)
-                    val end = if (local + 1 < rc.size) rc.sourceStart(local + 1) else rc.sourceSize
                     val r = ref(k)
                     val value = termValue(r)
-                    for (pos in start until end) {
-                        val coeff = rc.sourceAt(pos)
+                    c.forEachSource(k) { coeff ->
                         if (!coeff.isFinite() || !add(r, coeff, value)) return null
                     }
                 }
@@ -356,11 +352,6 @@ internal class NumericalSourceRays(
 
     private fun column(reference: Int): Int =
         if (Term.isReal(reference)) Term.realVar(reference) else reals + Term.intVar(reference)
-}
-
-private fun Power.Coordinate.reference(): Int = when (this) {
-    is Power.Coordinate.Integer -> Term.ofIntVar(id.index)
-    is Power.Coordinate.Real -> Term.ofRealVar(id.index)
 }
 
 internal class ScaledNumericalRay(val reals: DoubleArray, val integers: LongArray) {
