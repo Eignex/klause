@@ -185,6 +185,7 @@ internal class CoreGuidedSearch(
     private var queryPins: Assumptions? = null
     private var resumableOpening = false
     private var objectivePreparation: Iterator<Unit>? = null
+    private var costsPreparation: SeparableObjectiveView.Preparer? = null
     private var flushPreparation: Iterator<Unit>? = null
     private var queryPreparation: Iterator<Unit>? = null
     private var transitionPreparation: Iterator<Unit>? = null
@@ -363,8 +364,12 @@ internal class CoreGuidedSearch(
         while (!preparation()) {
             terminal?.let { return it }
             if (!costsPrepared) {
+                val preparer = costsPreparation ?: SeparableObjectiveView.prepare(base, objective)
+                    .also { costsPreparation = it }
+                if (!preparer.advance(preparation)) continue
                 costsPrepared = true
-                SeparableObjectiveView.create(base, objective, preparation)?.let {
+                costsPreparation = null
+                preparer.result?.let {
                     costs = it.objective
                     lower = cheapest(base, costs)
                 }
@@ -1099,6 +1104,7 @@ internal class CoreGuidedSearch(
         queryModel = null
         queryPins = null
         objectivePreparation = null
+        costsPreparation = null
         flushPreparation = null
         queryPreparation = null
         transitionPreparation = null
