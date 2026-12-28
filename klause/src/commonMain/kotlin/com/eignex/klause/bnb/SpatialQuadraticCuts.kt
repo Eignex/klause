@@ -7,6 +7,8 @@ import com.eignex.klause.lp.cut.BqpCut
 import com.eignex.klause.lp.cut.BqpEdge
 import com.eignex.klause.lp.cut.BqpProductGraph
 import com.eignex.klause.lp.cut.CutTuning
+import com.eignex.klause.lp.cut.ExactRltLane
+import com.eignex.klause.lp.cut.NumericalRltLane
 import com.eignex.klause.lp.cut.RltCut
 import com.eignex.klause.lp.cut.RltLinearRow
 import com.eignex.klause.lp.cut.RltProductRep
@@ -76,7 +78,7 @@ internal class SpatialQuadraticCuts private constructor(
         val remainingWork = workLimit - workSpent
         if (!rltSystem.isEmpty && remainingCuts > 0 && remainingWork > 0L && !stop()) {
             val n = canonical.size
-            val rltCuts = if (numericalMode) {
+            val lane = if (numericalMode) {
                 val lo = DoubleArray(n) { Double.NEGATIVE_INFINITY }
                 val hi = DoubleArray(n) { Double.POSITIVE_INFINITY }
                 for (c in 0 until n) {
@@ -85,18 +87,7 @@ internal class SpatialQuadraticCuts private constructor(
                     if (b.lower > lo[rep]) lo[rep] = b.lower
                     if (b.upper < hi[rep]) hi[rep] = b.upper
                 }
-                rltSystem.separateNumerical(
-                    primal = primal,
-                    lowerBounds = lo,
-                    upperBounds = hi,
-                    isBinary = isBinary,
-                    feasibilityTolerance = feasibilityTolerance,
-                    maxCuts = remainingCuts,
-                    workLimit = remainingWork,
-                    stop = stop,
-                    tuning = tuning,
-                    seenKeys = rltSeenKeys,
-                )
+                NumericalRltLane(primal, lo, hi, isBinary, feasibilityTolerance, tuning)
             } else {
                 val lo = arrayOfNulls<BigFraction>(n)
                 val hi = arrayOfNulls<BigFraction>(n)
@@ -108,19 +99,15 @@ internal class SpatialQuadraticCuts private constructor(
                     if (bLo != null && (lo[rep] == null || bLo > lo[rep]!!)) lo[rep] = bLo
                     if (bHi != null && (hi[rep] == null || bHi < hi[rep]!!)) hi[rep] = bHi
                 }
-                rltSystem.separateExact(
-                    primal = primal,
-                    lowerBounds = lo,
-                    upperBounds = hi,
-                    isBinary = isBinary,
-                    maxBits = maxLpBits,
-                    maxCuts = remainingCuts,
-                    workLimit = remainingWork,
-                    stop = stop,
-                    tuning = tuning,
-                    seenKeys = rltSeenKeys,
-                )
+                ExactRltLane(primal, lo, hi, isBinary, maxLpBits, tuning)
             }
+            val rltCuts = rltSystem.separate(
+                lane,
+                maxCuts = remainingCuts,
+                workLimit = remainingWork,
+                stop = stop,
+                seenKeys = rltSeenKeys,
+            )
             for (cut in rltCuts) {
                 onRltCut(cut)
                 emitted++
