@@ -32,9 +32,10 @@ workers, so a pause leaves the unfinished branch available for the next turn.
 
 More variety is not free. On a single core each extra worker takes time from the others,
 and a worker that suits no part of the problem only delays the first solution. The default
-team for one core has six members, four for a pseudo-Boolean satisfaction problem, two for
-a pure satisfiability problem, and one for a pure continuous problem. What matters most is
-that they cover different jobs.
+team for one core has six members, five for a linear mixed-integer or pseudo-Boolean
+optimization problem, four for a pseudo-Boolean satisfaction problem, three for a clausal
+optimization problem, two for a pure satisfiability problem, and one for a pure continuous
+problem. What matters most is that they cover different jobs.
 
 | Role | What it contributes |
 |---|---|
@@ -46,19 +47,25 @@ that they cover different jobs.
 | Neighborhood improvement | Turns a good solution into a better one |
 
 The model's structure decides which roles are needed. Bounding with an LP makes sense only
-when the relaxation says something. Core-based reasoning needs costs on Boolean choices.
-Pseudo-Boolean models pair a cutting-planes worker with a pure clause-learning worker, and
-pure continuous problems use a single dedicated LP arm even when multiple cores are
+when the relaxation says something. Core-based reasoning needs costs on Boolean choices and
+is omitted on linear mixed-integer and pseudo-Boolean models whose LP relaxation already covers
+the whole model. Pseudo-Boolean models pair a cutting-planes worker with a pure clause-learning
+worker, and pure continuous problems use a single dedicated LP arm even when multiple cores are
 available. A model that comes with its own search instructions gets a worker that follows
 them. Each needed role is filled by the best suited worker, a role can be needed twice,
 and any remaining places go to the highest ranked workers left.
 
 The order counts too. For a satisfaction problem, local search goes first because its
-first solution ends the run. For optimization, conflict-driven and LP-bounded complete
-workers go before local search so easy optima settle without waiting on heuristic walks
-and the relaxation can publish a root point and dual bound early; neighborhood search
-joins once an incumbent exists. On a single core, workers are built lazily when they
-first take a turn, and each takes a short initial probe before the main schedule begins.
+first solution ends the run. For clausal optimization, the core worker goes first and retains
+a minimum share of the single-core schedule alongside conflict-driven search and Boolean local
+search. For linear mixed-integer optimization, the LP-bounded complete worker goes first
+without selector-diversity or duplicate non-LP clause-learning peers and retains half the
+schedule both before and after an incumbent arrives. For other optimization models,
+conflict-driven and LP-bounded complete workers go before local search so easy optima settle
+without waiting on heuristic walks and the relaxation can publish a root point and dual bound
+early; neighborhood search joins once an incumbent exists. On a single core, workers are built
+lazily when they first take a turn, and each takes a short initial probe before the main
+schedule begins.
 
 Callers can replace the team with a named preset or a single strategy, and an explicit
 choice is respected as given.

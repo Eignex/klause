@@ -50,15 +50,18 @@ internal fun completeShares(workers: List<PortfolioWorker>, share: Double): Doub
 internal class PortfolioInvocationPolicy(
     val profile: ProblemProfile? = null,
     shares: DoubleArray = doubleArrayOf(),
+    preIncumbentShares: DoubleArray = doubleArrayOf(),
     val reserveBeforeIncumbentOnly: Boolean = false,
     probes: Set<Int> = emptySet(),
     probeWeights: IntArray = intArrayOf(),
     val onProgress: ((PortfolioEvent) -> Unit)? = null,
 ) {
     private val minimumShares = shares.copyOf()
+    private val initialShares = preIncumbentShares.copyOf()
     private val improvingProbes = probes.toSet()
     private val initialWeights = probeWeights.copyOf()
     val shares: DoubleArray get() = minimumShares.copyOf()
+    val preIncumbentShares: DoubleArray get() = initialShares.copyOf()
     val probes: Set<Int> get() = improvingProbes.toSet()
     val probeWeights: IntArray get() = initialWeights.copyOf()
 }
@@ -146,6 +149,7 @@ internal class PortfolioInvocation(
             it.exactLinearObjective = objective
             it.evidenceVerification = evidence
             it.reserveBeforeIncumbentOnly = selected.reserveBeforeIncumbentOnly
+            it.preIncumbentShares = selected.preIncumbentShares
             it.incumbentProbeArms = selected.probes
             it.initialProbeWeights = selected.probeWeights
             val automatic = controls.booleanProofTasks == null && objective == null &&

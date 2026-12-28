@@ -11,6 +11,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.portfolio.BacktrackCatalog
@@ -50,6 +51,7 @@ class WeightedCorePolicyTest(private val variant: String, private val automatic:
             "work-driven" -> ordinary.copy(diagnosticWorkLimit = 3_000L)
             "resolved-early" -> ordinary.copy(earlyCoreAdmission = true)
             "resolved-refinement" -> ordinary.copy(coreRefinement = CoreRefinementMode.REASONS)
+            "pseudo-boolean-no-lp" -> ordinary.copy(lpCeiling = LpConfig.OFF)
             else -> ordinary
         }
         val options = when (variant) {
@@ -77,7 +79,7 @@ class WeightedCorePolicyTest(private val variant: String, private val automatic:
             "unsupported-row" -> Xor(literals, targetParity = 1)
             "cardinality" -> Cardinality(literals, min = 1, max = 2)
             "reified-cardinality" -> ReifiedCardinality(0, literals, min = 1, max = 2)
-            "pseudo-boolean" -> PseudoBoolean(longArrayOf(1, 1), literals, PbOp.GE, 1L)
+            "pseudo-boolean", "pseudo-boolean-no-lp" -> PseudoBoolean(longArrayOf(1, 1), literals, PbOp.GE, 1L)
             "reified-pseudo-boolean" -> ReifiedPseudoBoolean(0, longArrayOf(1, 1), literals, PbOp.GE, 1L)
             "wide-row" -> PseudoBoolean(arrayOf(parseBigInt("18446744073709551616"), bigIntOf(1)),
                 literals, PbOp.GE, bigIntOf(1))
@@ -130,9 +132,10 @@ class WeightedCorePolicyTest(private val variant: String, private val automatic:
             "custom-backtrack", "custom-local", "annotation", "backtrack-edit", "work-driven", "resolved-early",
             "resolved-refinement", "early-opt-out", "explicit-refinement", "explicit-option-count", "stopped-scan",
             "no-objective", "entry-cap", "unsupported-row", "cardinality", "reified-cardinality", "pseudo-boolean",
-            "reified-pseudo-boolean", "wide-row", "wide-reified-row", "shifted", "wide-constant").map {
+            "pseudo-boolean-no-lp", "reified-pseudo-boolean", "wide-row", "wide-reified-row", "shifted",
+            "wide-constant").map {
             arrayOf<Any>(it, it in setOf("weighted", "signed", "boundary", "cardinality", "reified-cardinality",
-                "pseudo-boolean", "reified-pseudo-boolean", "shifted"))
+                "pseudo-boolean-no-lp", "reified-pseudo-boolean", "shifted"))
         }
     }
 }

@@ -81,6 +81,21 @@ class RewardLedgerTest {
     }
 
     @Test
+    fun `root fixings already reached by a peer should earn nothing for a later arm`() {
+        val ledger = RewardLedger(2)
+        val progress = ProgressCredit(2)
+        progress.observe(ledger, 0, stats(rootFixed = 26.0))
+        ledger.settle(0, 100)
+        ledger.resetPhase()
+
+        progress.observe(ledger, 1, stats(rootFixed = 26.0))
+        assertEquals(0.0, ledger.settle(1, 100))
+
+        progress.observe(ledger, 1, stats(rootFixed = 30.0))
+        assertEquals(1.0, ledger.settle(1, 100), 1e-9)
+    }
+
+    @Test
     fun `glue clauses should earn only their growth`() {
         val ledger = RewardLedger(1)
         val progress = ProgressCredit(1)

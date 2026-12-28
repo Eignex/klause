@@ -155,6 +155,17 @@ class Portfolio(
     internal var invocationStarted: TimeMark? = null
     internal var nodeBudget: NodeBudget? = null
     internal var reserveBeforeIncumbentOnly: Boolean = false
+    internal var preIncumbentShares: DoubleArray = DoubleArray(0)
+        set(value) {
+            require(value.isEmpty() || value.size == workers.size) {
+                "preIncumbentShares must give every arm a share"
+            }
+            require(value.all { it >= 0.0 }) { "preIncumbentShares must be nonnegative" }
+            val combined = if (minShares.isEmpty()) value.sum()
+            else workers.indices.sumOf { minShares[it] + value.getOrElse(it) { 0.0 } }
+            require(combined <= 1.0) { "combined shares must be shares of one run" }
+            field = value.copyOf()
+        }
     internal var disjointBooleanProof: Boolean = false
     internal var disjointBooleanProbe: Boolean = false
     internal var automaticBooleanProof: Boolean = false
@@ -1198,6 +1209,7 @@ class Portfolio(
                     probeWork = minOf(baseSliceWork, probeSliceWork),
                 ),
                 runTimeSource, lanes, workScheduled, diagnostics, profile, phaseRetention, minShares,
+                preIncumbentShares = preIncumbentShares,
                 reserveBeforeIncumbentOnly = reserveBeforeIncumbentOnly,
                 reserveByNodeBudget = reserveByNodeBudget,
                 initialProbeWeights = initialProbeWeights,

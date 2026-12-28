@@ -58,6 +58,7 @@ internal class SchedulerSettings(
     val profile: ProblemProfile? = null,
     val phaseRetention: Double = Portfolio.DEFAULT_PHASE_RETENTION,
     val minShares: DoubleArray = doubleArrayOf(),
+    val preIncumbentShares: DoubleArray = doubleArrayOf(),
     val reserveBeforeIncumbentOnly: Boolean = false,
     val reserveByNodeBudget: Boolean = false,
     val initialProbeWeights: IntArray = intArrayOf(),

@@ -617,7 +617,9 @@ object Presolver {
         capability: PresolvePass.Capability,
     ): List<PresolvePass> {
         val base = config.problemPasses(context, capability)
-        val passes = if (config.emphasis == PresolveEmphasis.DEFAULT && problem.isClausal()) {
+        val passes = if (config.emphasis == PresolveEmphasis.DEFAULT && problem.isClausal() &&
+            context.linearObjective == null
+        ) {
             val promoted = defaultClausalPasses.filter { pass ->
                 pass !in config.overrides &&
                     capability.supports(pass.capability) &&

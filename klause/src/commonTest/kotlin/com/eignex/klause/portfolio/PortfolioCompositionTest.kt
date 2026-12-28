@@ -307,6 +307,36 @@ class PortfolioCompositionTest {
     }
 
     @Test
+    fun `clausal optimization should seat core guided first and keep Boolean local search`() {
+        val scenario = PortfolioScenario.sequential(Kind.COP, arms = CLAUSAL_COP_DEFAULT_ARMS)
+        val facts = ProblemFacts(
+            ProblemFacts.assumed(Kind.COP, ProblemClass.Sat).profile,
+            booleanObjective = true,
+        ) { false }
+
+        val labels = PortfolioComposition.compose(scenario, facts).map { it.label }
+
+        assertEquals(listOf("core-guided", "satOptimized", "probsat/plain"), labels)
+    }
+
+    @Test
+    fun `linear integer optimization should lead with LP bounding and omit selector diversity`() {
+        val scenario = PortfolioScenario.sequential(Kind.COP, arms = LINEAR_MIP_COP_DEFAULT_ARMS)
+        val facts = ProblemFacts(
+            ProblemFacts.assumed(Kind.COP, ProblemClass.FiniteCp).profile,
+            integerLinear = true,
+            booleanObjective = true,
+        ) { true }
+
+        val plan = PortfolioComposition.plan(scenario, facts)
+
+        assertEquals("lp-default", plan.arms.first().label)
+        assertFalse(ArmRole.SelectorDiversity in plan.roles)
+        assertFalse(plan.arms.any { it.label == "core-guided" })
+        assertFalse(plan.arms.any { it.label == "conflictDriven" })
+    }
+
+    @Test
     fun `clausal optimization should seat Boolean local search arms in both heuristic slots`() {
         val scenario = PortfolioScenario.sequential(Kind.COP)
         val facts = ProblemFacts(
@@ -673,7 +703,7 @@ class PortfolioCompositionTest {
         ).map { it.label }
 
         assertTrue(linear.indexOf("lp-aggressive") < linear.indexOf("alns-balanced"), "$linear")
-        assertTrue(linear.indexOf("domwdeg") < linear.indexOf("alns-balanced"), "$linear")
+        assertFalse("domwdeg" in linear, "$linear")
         assertTrue(annotated.indexOf("annotation") < annotated.indexOf("alns-balanced"), "$annotated")
         assertTrue(annotated.indexOf("domwdeg") < annotated.indexOf("alns-balanced"), "$annotated")
     }

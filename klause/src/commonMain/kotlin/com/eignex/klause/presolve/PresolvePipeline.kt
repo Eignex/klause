@@ -361,8 +361,21 @@ object PresolvePipeline {
         var harvestStats = prebakeLpStats
         componentProofStats?.let { harvestStats = harvestStats.mergedWith(it.snapshot()) }
         var infeasible = current.baked is PropagationResult.Unsat
+        // On a pure clausal optimization model whose root bake derived no new Boolean deductions, every applicable
+        // pass already ran in `prepareSource`; skip re-running the same pass schedule over unchanged clauses.
+        val skipFiniteClausalOptimization = problem !is BakedProblem &&
+            prebaked === sourceProblem &&
+            seeded === baked &&
+            currentObjective != null &&
+            current.numIntVars == 0 &&
+            current.numRealVars == 0 &&
+            current.isClausal() &&
+            (current.rootDeductions as? PropagationResult.Implied)?.isEmpty != false &&
+            config.overrides[PresolvePass.LP_HARVEST] != true
         var round = 0
-        while (!infeasible && round++ < tuning.maxPresolveHarvestRounds && !cancellation()) {
+        while (!infeasible && !skipFiniteClausalOptimization && round++ < tuning.maxPresolveHarvestRounds &&
+            !cancellation()
+        ) {
             val pre = Presolver.runInternal(
                 current,
                 config,

@@ -463,6 +463,29 @@ class PresolverTest {
     }
 
     @Test
+    fun `default clausal optimization should skip automatic exhaustive SAT passes`() {
+        val problem = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
+        )
+        val satBudget = PresolveBudget(Long.MAX_VALUE)
+        val optBudget = PresolveBudget(Long.MAX_VALUE)
+
+        Presolver.runSource(problem, PresolveConfig.DEFAULT, PresolveContext(presolveBudget = satBudget))
+        Presolver.runSource(
+            problem,
+            PresolveConfig.DEFAULT,
+            PresolveContext.of(LinearObjective(boolWeights = longArrayOf(0, 1, 2)), false)
+                .withPresolveBudget(optBudget),
+        )
+
+        assertTrue((satBudget.passCalls["bve"] ?: 0) > 0)
+        assertEquals(0, optBudget.passCalls["bve"] ?: 0)
+        assertEquals(0, optBudget.passCalls["bce"] ?: 0)
+    }
+
+    @Test
     fun `default clausal optimization should retain native clause propagation`() {
         val problem = boolProblem(
             3,

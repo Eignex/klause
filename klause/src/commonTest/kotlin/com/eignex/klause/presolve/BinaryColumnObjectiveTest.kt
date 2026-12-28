@@ -196,9 +196,19 @@ class BinaryColumnObjectiveTest {
         val problem = outcome.problem.bake()
         val workers = PortfolioBuilder.build(problem, PortfolioScenario.sequential(Kind.COP), objective)
         try {
-            assertTrue(workers.any { it.label == "bt/core-guided" })
+            assertFalse(workers.any { it.label == "bt/core-guided" })
         } finally {
             workers.forEach { it.close() }
+        }
+        val noLpWorkers = PortfolioBuilder.build(
+            problem,
+            PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = LpConfig.OFF),
+            objective,
+        )
+        try {
+            assertTrue(noLpWorkers.any { it.label == "bt/core-guided" })
+        } finally {
+            noLpWorkers.forEach { it.close() }
         }
         val core = CoreGuidedSearch(problem, objective, BacktrackParams(randomSeed = 0L), LpSolveContext.Production)
         val result = try {

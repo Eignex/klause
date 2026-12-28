@@ -49,6 +49,7 @@ internal class ProblemFacts(
     val integerLinear: Boolean = false,
     val mixedIntegerLinear: Boolean = false,
     val booleanObjective: Boolean = false,
+    val weightedClauses: Boolean = false,
     val binaryEqualityObjective: Boolean = false,
     val extensionalSupports: Boolean = false,
     val linearObjective: Boolean = true,
@@ -58,12 +59,18 @@ internal class ProblemFacts(
 ) {
     private val relaxations = HashMap<LpEmphasis, Boolean>()
 
+    val isLinearMip: Boolean
+        get() = profile.problemClass != ProblemClass.Sat &&
+            (integerLinear || mixedIntegerLinear) &&
+            offers(ArmNeed.Relaxation(LpEmphasis.DEFAULT))
+
     fun offers(need: ArmNeed): Boolean = when (need) {
         ArmNeed.PureBoolean -> profile.problemClass == ProblemClass.Sat ||
             profile.problemClass == ProblemClass.PseudoBoolean
         ArmNeed.Objective -> profile.optimizing
         ArmNeed.LinearObjective -> linearObjective
-        ArmNeed.BooleanObjective -> booleanObjective
+        ArmNeed.BooleanObjective -> weightedClauses ||
+            (booleanObjective && !(integerLinear && offers(ArmNeed.Relaxation(LpEmphasis.DEFAULT))))
         ArmNeed.ExtensionalSupports -> extensionalSupports && !profile.optimizing &&
             profile.problemClass == ProblemClass.FiniteCp
         is ArmNeed.Relaxation -> relaxations.getOrPut(need.emphasis) { relaxation(need.emphasis) }
@@ -161,6 +168,7 @@ internal class ProblemFacts(
                     CoreGuidedSearch.eligible(problem, it) &&
                         it.boolWeightValues.any { weight -> weight != 0L }
                 } == true,
+                weightedClauses = weightedClauses,
                 extensionalSupports = profile.problemClass == ProblemClass.FiniteCp && !profile.optimizing &&
                     problem.factors.any { factor ->
                         factor is Table && factor.hi == null && factor.arity in 2..32 && factor.numTuples <= 65_536 &&

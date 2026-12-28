@@ -1,16 +1,26 @@
 package com.eignex.klause.solver.pipeline.finite
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.boolProblem
 import com.eignex.klause.config.PipelineConfigException
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.portfolio.BacktrackArm
 import com.eignex.klause.portfolio.BacktrackCatalog
+import com.eignex.klause.portfolio.CLAUSAL_COP_DEFAULT_ARMS
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
+import com.eignex.klause.portfolio.LINEAR_MIP_COP_DEFAULT_ARMS
+import com.eignex.klause.portfolio.LINEAR_MIP_LP_SHARE
 import com.eignex.klause.portfolio.LocalSearchCatalog
+import com.eignex.klause.portfolio.MAXSAT_CORE_SHARE
+import com.eignex.klause.portfolio.PortfolioBuilder
 import com.eignex.klause.portfolio.PortfolioScenario
+import com.eignex.klause.portfolio.ProblemFacts
+import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.source.BACKTRACK_OVERRIDE_KEYS
 import com.eignex.klause.solver.source.ExecutionOptions
@@ -84,6 +94,70 @@ class PortfolioPlanTest {
         val resolved = clausalDefaultScenario(satisfaction, pseudoBoolean, autoArms(1), explicitArms = false)
 
         assertEquals(4, resolved.arms)
+    }
+
+    @Test
+    fun `automatic sequential clausal and linear MIP optimization should tighten default pool sizes`() {
+        val clausalCop = clausal.copy(optimizing = true)
+        val clausalFacts = ProblemFacts(clausalCop, booleanObjective = true) { false }
+        val intMipProfile = ProblemProfile(ProblemClass.FiniteCp, optimizing = true, wide = false, scheduling = false)
+        val intMipFacts = ProblemFacts(intMipProfile, integerLinear = true) { true }
+        val nonLinearCpFacts = ProblemFacts(intMipProfile) { true }
+
+        assertEquals(
+            CLAUSAL_COP_DEFAULT_ARMS,
+            defaultOptimizationScenario(optimization, clausalCop, clausalFacts, autoArms(1), false).arms,
+        )
+        assertEquals(
+            LINEAR_MIP_COP_DEFAULT_ARMS,
+            defaultOptimizationScenario(optimization, intMipProfile, intMipFacts, autoArms(1), false).arms,
+        )
+        assertEquals(
+            PortfolioScenario.DEFAULT_ARMS,
+            defaultOptimizationScenario(optimization, intMipProfile, nonLinearCpFacts, autoArms(1), false).arms,
+        )
+        assertEquals(
+            PortfolioScenario.DEFAULT_ARMS,
+            defaultOptimizationScenario(optimization, clausalCop, clausalFacts, autoArms(1), true).arms,
+        )
+    }
+
+    @Test
+    fun `curated sequential MaxSAT optimization should reserve primary core guided share`() {
+        val model = boolProblem(2, Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false)))).bake()
+        val objective = LinearObjective(boolWeights = longArrayOf(1L, 2L))
+        val clausalCop = clausal.copy(optimizing = true)
+        val workers = PortfolioBuilder.build(
+            model,
+            optimization.copy(arms = CLAUSAL_COP_DEFAULT_ARMS),
+            objective,
+        )
+
+        try {
+            val shares = maxSatCoreShares(optimization.copy(arms = CLAUSAL_COP_DEFAULT_ARMS), clausalCop, workers)
+
+            assertEquals(listOf(MAXSAT_CORE_SHARE, 0.0, 0.0), shares.toList())
+        } finally {
+            workers.forEach { it.close() }
+        }
+    }
+
+    @Test
+    fun `curated linear MIP optimization should reserve half the schedule for LP bounding`() {
+        val intMipProfile = ProblemProfile(ProblemClass.FiniteCp, optimizing = true, wide = false, scheduling = false)
+        val intMipFacts = ProblemFacts(intMipProfile, integerLinear = true) { true }
+        val mixedFacts = ProblemFacts(mixedInteger, mixedIntegerLinear = true) { true }
+        val nonLinearFacts = ProblemFacts(intMipProfile) { true }
+
+        assertEquals(
+            listOf(0.0, LINEAR_MIP_LP_SHARE, 0.0),
+            linearMipLpShares(optimization, intMipProfile, intMipFacts, lpIdentities).toList(),
+        )
+        assertEquals(
+            listOf(0.0, LINEAR_MIP_LP_SHARE, 0.0),
+            linearMipLpShares(optimization, mixedInteger, mixedFacts, lpIdentities).toList(),
+        )
+        assertTrue(linearMipLpShares(optimization, intMipProfile, nonLinearFacts, lpIdentities).isEmpty())
     }
 
     @Test
