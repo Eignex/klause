@@ -182,7 +182,6 @@ internal data class BacktrackWorkerConfig(
             return core.materialize(site, objective, lsObjective).also { it.backtrackArm = recipe.arm }
         }
         // Shared entries name the worker's position as their origin, so replicas of one arm are credited apart.
-        val sharing = HashSet<Contribution>()
         val meter = SharingMeter()
         matchedPools?.clauses?.let {
             params = params.copy(
@@ -190,13 +189,11 @@ internal data class BacktrackWorkerConfig(
                     it, origin = index, tally = matchedPools.contributions, meter = meter,
                 ),
             )
-            sharing += Contribution.Clause
         }
         matchedPools?.cuts?.let {
             params = params.copy(
                 cutExchange = PoolCutExchange(it, origin = index, tally = matchedPools.contributions, meter = meter),
             )
-            if (params.separatesCuts()) sharing += Contribution.Cut
         }
         if (objective != null) {
             matchedPools?.bounds?.let { bounds ->
@@ -215,7 +212,6 @@ internal data class BacktrackWorkerConfig(
                     },
                     sharingTimer = meter::charge,
                 )
-                sharing += Contribution.Floor
             }
             matchedPools?.varBounds?.let { vb ->
                 params = params.copy(
@@ -233,7 +229,6 @@ internal data class BacktrackWorkerConfig(
                         if (from != index) matchedPools.contributions.note(Contribution.Bound, from)
                     },
                 )
-                sharing += Contribution.Bound
             }
             matchedPools?.solutions?.let {
                 params = params.copy(
@@ -343,7 +338,7 @@ internal data class BacktrackWorkerConfig(
                 it.sharedPools = matchedPools
                 it.nativeProjection = matchedPools?.nativeProjection
                 it.sharedPropagationIndexes = matchedPools?.propagationIndexes
-                it.sharing = sharing
+                it.sharing = sharingOf(matchedPools, objective, params)
                 it.sharingMeter = meter
                 it.optimalityGap = bnbParams.optimalityGap
             }
@@ -377,7 +372,7 @@ internal data class BacktrackWorkerConfig(
             solver.sharedPropagationIndexes = sharedIndexes
             solver.sharedRootLpPoint = matchedPools?.rootLpPoint
             it.sharedPropagationIndexes = sharedIndexes
-            it.sharing = sharing
+            it.sharing = sharingOf(matchedPools, objective, params)
             it.sharingMeter = meter
             it.optimalityGap = params.optimalityGap
         }
@@ -488,6 +483,19 @@ private fun BacktrackParams.separatesCuts(): Boolean {
     val config = lpConfig
     return lpPlan.cuts || lpPlan.circuit ||
         (config != null && (config.resolved(LpTechnique.CUTS) || config.resolved(LpTechnique.CIRCUIT)))
+}
+
+// What a complete arm contributes through `pools`. A core-guided arm passes no `params`: it exchanges neither cuts
+// nor variable bounds.
+internal fun sharingOf(
+    pools: SharedPools?,
+    objective: LinearObjective?,
+    params: BacktrackParams?,
+): Set<Contribution> = buildSet {
+    if (pools?.clauses != null) add(Contribution.Clause)
+    if (pools?.cuts != null && params?.separatesCuts() == true) add(Contribution.Cut)
+    if (pools?.bounds != null && objective != null) add(Contribution.Floor)
+    if (pools?.varBounds != null && objective != null && params != null) add(Contribution.Bound)
 }
 
 // Applied per worker so selector state stays unshared.

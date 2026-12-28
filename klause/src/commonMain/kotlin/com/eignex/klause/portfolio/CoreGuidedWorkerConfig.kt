@@ -63,7 +63,6 @@ internal data class CoreGuidedWorkerConfig(
         )
         var params = (edit?.invoke(base) ?: base).copy(nodeBudget = nodeBudget)
         lateinit var worker: PortfolioWorker
-        val sharing = HashSet<Contribution>()
         val meter = SharingMeter()
         matched?.clauses?.let { clauses ->
             params = params.copy(
@@ -77,7 +76,6 @@ internal data class CoreGuidedWorkerConfig(
                     maxExportBoolVars = problem.numBoolVars,
                 ),
             )
-            sharing += Contribution.Clause
         }
         matched?.bounds?.let { bounds ->
             params = params.copy(objectiveLowerBoundSink = { value ->
@@ -88,7 +86,6 @@ internal data class CoreGuidedWorkerConfig(
                     matched.contributions.note(Contribution.Floor, site.index, raise)
                 }
             })
-            sharing += Contribution.Floor
         }
         matched?.solutions?.let {
             params = params.copy(
@@ -110,7 +107,7 @@ internal data class CoreGuidedWorkerConfig(
             it.auxiliaryProof = maximumWork != null || maximumMillis != null
             it.sharedPools = matched
             it.sharingMeter = meter
-            it.sharing = sharing
+            it.sharing = sharingOf(matched, sourceObjective, params = null)
         }
         return worker
     }
