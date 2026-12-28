@@ -690,11 +690,11 @@ class DefinitionalSweep internal constructor(
             override val intInputs: IntArray,
             internal val inverseRepair: Boolean = false,
         ) : SweepNode {
-            override val out: Int get() = node.out
+            override val out: Int = node.out
             override val outIsBool: Boolean get() = false
             override val boolInputs: IntArray get() = emptyIntArray()
             override fun eval(assignment: Assignment, domains: Array<IntDomain>): Long =
-                domains[node.out].clamp(node.compute { id -> assignment.intValue(id) })
+                domains[out].clamp(node.compute { id -> assignment.intValue(id) })
         }
 
         /** `out ↔ ⋀ ins` or `out ↔ ⋁ ins` over polarity-encoded [Lit] literals. */
