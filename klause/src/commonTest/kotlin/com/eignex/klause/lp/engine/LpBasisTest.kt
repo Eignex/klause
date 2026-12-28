@@ -10,23 +10,23 @@ class LpBasisTest {
     @Test
     fun `headings should be ordered unique and owned`() {
         val headings = mutableListOf(2, 1)
-        val statuses = mutableListOf(ExactLpStatus.AT_LOWER, ExactLpStatus.BASIC, ExactLpStatus.BASIC)
+        val statuses = mutableListOf(VarStatus.AT_LOWER, VarStatus.BASIC, VarStatus.BASIC)
         val basis = ExactLpBasis(headings, statuses)
 
         headings.reverse()
-        statuses[1] = ExactLpStatus.FREE
+        statuses[1] = VarStatus.FREE
 
         assertEquals(2, basis.heading(0))
         assertEquals(1, basis.heading(1))
-        assertEquals(ExactLpStatus.BASIC, basis.status(1))
+        assertEquals(VarStatus.BASIC, basis.status(1))
         assertFailsWith<IllegalArgumentException> {
             ExactLpBasis(
                 listOf(1, 1),
-                listOf(ExactLpStatus.AT_LOWER, ExactLpStatus.BASIC),
+                listOf(VarStatus.AT_LOWER, VarStatus.BASIC),
             )
         }
-        assertFailsWith<IllegalArgumentException> { ExactLpBasis(listOf(2), listOf(ExactLpStatus.BASIC)) }
-        assertFailsWith<IllegalArgumentException> { ExactLpBasis(emptyList(), listOf(ExactLpStatus.BASIC)) }
+        assertFailsWith<IllegalArgumentException> { ExactLpBasis(listOf(2), listOf(VarStatus.BASIC)) }
+        assertFailsWith<IllegalArgumentException> { ExactLpBasis(emptyList(), listOf(VarStatus.BASIC)) }
     }
 
     @Test
@@ -34,16 +34,16 @@ class LpBasisTest {
         val zero = ExactLpSide(ExactLpNumber.of(0L))
         val one = ExactLpSide(ExactLpNumber.of(1L))
         val cases = listOf(
-            Triple(ExactLpBounds(lower = zero), ExactLpStatus.AT_LOWER, true),
-            Triple(ExactLpBounds(upper = one), ExactLpStatus.AT_UPPER, true),
-            Triple(ExactLpBounds(upper = one), ExactLpStatus.AT_LOWER, false),
-            Triple(ExactLpBounds(lower = zero), ExactLpStatus.AT_UPPER, false),
-            Triple(ExactLpBounds(), ExactLpStatus.FREE, true),
-            Triple(ExactLpBounds(lower = zero), ExactLpStatus.FREE, false),
-            Triple(ExactLpBounds(zero, zero), ExactLpStatus.FIXED, true),
-            Triple(ExactLpBounds(zero, one), ExactLpStatus.FIXED, false),
-            Triple(ExactLpBounds(zero.copy(strict = true), one), ExactLpStatus.AT_LOWER, true),
-            Triple(ExactLpBounds(zero, one.copy(strict = true)), ExactLpStatus.AT_UPPER, true),
+            Triple(ExactLpBounds(lower = zero), VarStatus.AT_LOWER, true),
+            Triple(ExactLpBounds(upper = one), VarStatus.AT_UPPER, true),
+            Triple(ExactLpBounds(upper = one), VarStatus.AT_LOWER, false),
+            Triple(ExactLpBounds(lower = zero), VarStatus.AT_UPPER, false),
+            Triple(ExactLpBounds(), VarStatus.FREE, true),
+            Triple(ExactLpBounds(lower = zero), VarStatus.FREE, false),
+            Triple(ExactLpBounds(zero, zero), VarStatus.FIXED, true),
+            Triple(ExactLpBounds(zero, one), VarStatus.FIXED, false),
+            Triple(ExactLpBounds(zero.copy(strict = true), one), VarStatus.AT_LOWER, true),
+            Triple(ExactLpBounds(zero, one.copy(strict = true)), VarStatus.AT_UPPER, true),
         )
         for ((bounds, status, valid) in cases) {
             val model = exactModel(listOf(ExactLpColumn(bounds)))
@@ -67,7 +67,7 @@ class LpBasisTest {
 
             assertFalse(bounds.consistent)
             assertFalse(bounds.fixed)
-            assertFalse(ExactLpBasis(emptyList(), listOf(ExactLpStatus.FIXED)).validFor(model))
+            assertFalse(ExactLpBasis(emptyList(), listOf(VarStatus.FIXED)).validFor(model))
         }
     }
 }

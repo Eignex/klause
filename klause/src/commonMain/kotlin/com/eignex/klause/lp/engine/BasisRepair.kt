@@ -260,23 +260,15 @@ internal fun normalizeBasisState(
 }
 
 private fun normalizeNonbasicStatus(status: VarStatus, bounds: BasisBoundState): VarStatus = when {
-    status == VarStatus.FIXED && bounds.fixed -> VarStatus.FIXED
-    status == VarStatus.AT_LOWER && bounds.hasLower -> VarStatus.AT_LOWER
-    status == VarStatus.AT_UPPER && bounds.hasUpper -> VarStatus.AT_UPPER
-    status == VarStatus.FREE && !bounds.hasLower && !bounds.hasUpper -> VarStatus.FREE
+    status != VarStatus.BASIC && statusValidForBounds(status, bounds) -> status
     bounds.fixed -> VarStatus.FIXED
     bounds.hasLower -> VarStatus.AT_LOWER
     bounds.hasUpper -> VarStatus.AT_UPPER
     else -> VarStatus.FREE
 }
 
-private fun statusValidForBounds(status: VarStatus, bounds: BasisBoundState): Boolean = when (status) {
-    VarStatus.BASIC -> true
-    VarStatus.AT_LOWER -> bounds.hasLower
-    VarStatus.AT_UPPER -> bounds.hasUpper
-    VarStatus.FIXED -> bounds.fixed
-    VarStatus.FREE -> !bounds.hasLower && !bounds.hasUpper
-}
+private fun statusValidForBounds(status: VarStatus, bounds: BasisBoundState): Boolean =
+    status.fits(bounds.hasLower, bounds.hasUpper) { bounds.fixed }
 
 internal fun LpModel.basisBoundStates(numericalMode: Boolean = false): Array<BasisBoundState> =
     Array(numVars) { column ->
