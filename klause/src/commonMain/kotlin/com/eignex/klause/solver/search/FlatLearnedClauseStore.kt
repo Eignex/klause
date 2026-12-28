@@ -457,6 +457,7 @@ internal class FlatLearnedClauseStore(
         val old0 = literalPool[start]
         val old1 = literalPool[start + 1]
         if (host.truth(old0) != false && host.truth(old1) != false) {
+            meter?.charge(1L)
             watchVisits++
             return ComponentResult.Consistent
         }

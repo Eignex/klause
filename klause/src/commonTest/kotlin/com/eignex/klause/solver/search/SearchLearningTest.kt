@@ -729,4 +729,133 @@ class SearchLearningTest {
         assertTrue(polls >= 2)
         assertTrue(charged > workBeforeWitnessScan)
     }
+
+    @Test
+    fun `shallow backtracks should skip level one deferred watch rechecks and charge work when due`() {
+        var charged = 0L
+        val control = ExecutionControl(
+            cancellationPredicate = { false },
+            accounting = WorkMeter { charged += it },
+        )
+        val session = SearchSession(emptyList(), cancellation = control)
+        val lemmaCount = 200
+        for (i in 1..lemmaCount) {
+            assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(i * 2 + 1))))
+        }
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(0)))
+        for (i in 1..lemmaCount) {
+            assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(0, i * 2))))
+        }
+
+        val unrelatedLit = (lemmaCount + 2) * 2
+        val workBeforeShallowPops = charged
+        repeat(50) {
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(unrelatedLit)))
+            session.popTo(1)
+        }
+        val shallowPopWork = charged - workBeforeShallowPops
+
+        val workBeforeDuePop = charged
+        session.popTo(0)
+        val duePopWork = charged - workBeforeDuePop
+        assertIs<ComponentResult.Consistent>(session.propagate())
+
+        assertTrue(shallowPopWork < lemmaCount.toLong())
+        assertTrue(duePopWork >= lemmaCount.toLong())
+        assertEquals(true, session.boolValue(0))
+    }
+
+    @Test
+    fun `multi level deferred watch rechecks should drain only due levels and keep lower levels pending`() {
+        val session = SearchSession(emptyList())
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(3))))
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(5))))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(0)))
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(0, 2))))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(6)))
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(6, 4))))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(8)))
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(0, 4))))
+
+        session.popTo(1)
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertEquals(true, session.boolValue(3))
+        assertEquals(null, session.boolValue(4))
+
+        session.popTo(0)
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertEquals(true, session.boolValue(0))
+        assertEquals(true, session.boolValue(3))
+    }
+
+    @Test
+    fun `due deferred watch rechecks should poll cancellation and resume without losing clauses`() {
+        var cancelEnabled = false
+        var polls = 0
+        var charged = 0L
+        val control = ExecutionControl(
+            cancellationPredicate = {
+                if (!cancelEnabled) return@ExecutionControl false
+                polls++
+                polls >= 2
+            },
+            accounting = WorkMeter { charged += it },
+        )
+        val session = SearchSession(emptyList(), cancellation = control)
+        val lemmaCount = CANCELLATION_POLL_MAX_INTERVAL * 2
+        for (i in 2 until lemmaCount + 2) {
+            assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(i * 2 + 1))))
+        }
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(0)))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(2)))
+        for (i in 2 until lemmaCount + 2) {
+            assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(0, i * 2))))
+        }
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(2, 4))))
+
+        session.popTo(0)
+        cancelEnabled = true
+        val workBeforePropagate = charged
+        assertIs<ComponentResult.Indeterminate>(session.propagate())
+        assertTrue(polls >= 2)
+        assertTrue(charged > workBeforePropagate)
+        assertEquals(null, session.boolValue(1))
+
+        cancelEnabled = false
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertEquals(true, session.boolValue(0))
+        assertEquals(true, session.boolValue(1))
+    }
+
+    @Test
+    fun `sweeping retired deferred watch clauses should keep recycled clause ids sound`() {
+        val session = SearchSession(emptyList())
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(3))))
+        session.learn(SearchExplanation(intArrayOf(20, 22)))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(0)))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(10)))
+
+        session.beginBindingScope()
+        session.learn(SearchExplanation(intArrayOf(0, 2)))
+        for (i in 0 until LEARNED_COMPACTION_MIN_RETIRED + 64) {
+            val base = (i + 20) * 4
+            session.learn(SearchExplanation(intArrayOf(base, base + 2)))
+        }
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        session.popTo(1)
+        session.endBindingScope()
+
+        session.learn(SearchExplanation(intArrayOf(24, 26)))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        session.popTo(0)
+        assertIs<ComponentResult.Consistent>(session.propagate())
+
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(25)))
+        assertEquals(true, session.boolValue(13))
+    }
 }

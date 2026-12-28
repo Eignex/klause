@@ -1338,7 +1338,7 @@ class SearchSession(
 
     private fun propagateLearnedClauses(): ComponentResult {
         conflictOwner = null
-        return learning.propagate(learnedHost, trail)
+        return learning.propagate(learnedHost, trail, ::cancelled)
     }
 
     override fun truth(literal: Int): Boolean? {
