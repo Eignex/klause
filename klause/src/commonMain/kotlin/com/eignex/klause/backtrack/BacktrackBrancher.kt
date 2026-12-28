@@ -85,17 +85,26 @@ internal class BacktrackBrancher(
         variables.onSessionCreated(session)
         session.collectConflictFactors = variables.needsConflictFactors()
         if (params.phaseSaving || params.targetPhasing) {
-            session.retractingListener = VariableUndoListener { phase.capture(it, session) }
+            val densePhase = phase.denseBoolPhase
+            if (session.problem.numIntVars == 0 && densePhase != null) {
+                session.flatBoolPhaseSink = densePhase
+            } else {
+                session.retractingListener = VariableUndoListener { phase.capture(it, session) }
+            }
         }
         if (variables.tracksUnassign) {
             val numBool = session.problem.numBoolVars
             val primitive = variables.primitiveUnassignOrNull()
             session.primitiveUnassignListener = if (primitive != null) {
-                VariableUndoListener { encoded ->
-                    if (encoded < numBool) {
-                        primitive.onUnassignBool(encoded)
-                    } else {
-                        primitive.onUnassignInt(encoded - numBool)
+                if (session.problem.numIntVars == 0) {
+                    VariableUndoListener { primitive.onUnassignBool(it) }
+                } else {
+                    VariableUndoListener { encoded ->
+                        if (encoded < numBool) {
+                            primitive.onUnassignBool(encoded)
+                        } else {
+                            primitive.onUnassignInt(encoded - numBool)
+                        }
                     }
                 }
             } else {

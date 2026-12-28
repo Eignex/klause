@@ -3,6 +3,7 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.search.VarRef
+import com.eignex.klause.util.COLUMN_PROMOTION_MAX_BYTES
 import com.eignex.klause.util.PagedByteColumn
 import kotlin.random.Random
 
@@ -15,10 +16,15 @@ import kotlin.random.Random
 //
 // Target phasing can fall back to saved polarities, so both modes keep Boolean saves.
 internal class PhaseSaving(private val numBoolVars: Int, numIntVars: Int, private val params: BacktrackParams) {
-    private val boolPhase = if (params.phaseSaving || params.targetPhasing) PagedByteColumn(numBoolVars) else null
+    private val useDenseBool = numBoolVars in 1..COLUMN_PROMOTION_MAX_BYTES
+    internal val denseBoolPhase =
+        if (useDenseBool && (params.phaseSaving || params.targetPhasing)) ByteArray(numBoolVars) else null
+    private val boolPhase =
+        if (!useDenseBool && (params.phaseSaving || params.targetPhasing)) PagedByteColumn(numBoolVars) else null
     private val intPhase: LongArray? = if (params.phaseSaving) LongArray(numIntVars) else null
     private val intPhaseSet: BooleanArray? = if (params.phaseSaving) BooleanArray(numIntVars) else null
-    private val boolTarget = if (params.targetPhasing) PagedByteColumn(numBoolVars) else null
+    private val denseBoolTarget = if (useDenseBool && params.targetPhasing) ByteArray(numBoolVars) else null
+    private val boolTarget = if (!useDenseBool && params.targetPhasing) PagedByteColumn(numBoolVars) else null
     private var solutionBools: BooleanArray? = null
     private val solutionInts: LongArray? = if (params.solutionPhasing) LongArray(numIntVars) else null
     private var hasSolution = false
@@ -29,7 +35,7 @@ internal class PhaseSaving(private val numBoolVars: Int, numIntVars: Int, privat
 
     // Returns the preferred Boolean polarity for `v` without allocating a Sequence, or null when no phase applies.
     fun preferredBool(v: Int, rng: Random? = null): Boolean? {
-        val savedFirst = boolPhase?.phaseAt(v)
+        val savedFirst = denseBoolPhase?.phaseAt(v) ?: boolPhase?.phaseAt(v)
         val solution = solutionBools
         val solutionFirst: Long? = if (solution != null && hasSolution && v < solution.size) {
             if (solution[v]) 1L else 0L
@@ -40,7 +46,7 @@ internal class PhaseSaving(private val numBoolVars: Int, numIntVars: Int, privat
         // no-op.
         val preferred: Long? = when (rephaseMode) {
             RephaseMode.SOLUTION -> solutionFirst ?: savedFirst
-            RephaseMode.TARGET -> boolTarget?.phaseAt(v) ?: savedFirst
+            RephaseMode.TARGET -> (denseBoolTarget?.phaseAt(v) ?: boolTarget?.phaseAt(v)) ?: savedFirst
             RephaseMode.SAVED -> savedFirst
             RephaseMode.TRUE -> 1L
             RephaseMode.FALSE -> 0L
@@ -90,6 +96,11 @@ internal class PhaseSaving(private val numBoolVars: Int, numIntVars: Int, privat
 
     fun capture(variable: Int, session: PropagationSession) {
         if (variable < session.problem.numBoolVars) {
+            val dense = denseBoolPhase
+            if (dense != null) {
+                if (session.boolAssignedAt(variable)) dense[variable] = encodePhase(session.boolValueAt(variable))
+                return
+            }
             if (boolPhase == null || !session.boolAssignedAt(variable)) return
             boolPhase[variable] = encodePhase(session.boolValueAt(variable))
         } else {
@@ -104,14 +115,39 @@ internal class PhaseSaving(private val numBoolVars: Int, numIntVars: Int, privat
 
     // Unpinned variables keep their previous target entry; a deeper later descent fills them in.
     fun captureTargetIfDeeper(session: PropagationSession, trailSize: Int) {
-        if (boolTarget == null || trailSize <= bestTrailSize) return
+        val denseTarget = denseBoolTarget
+        if (denseTarget == null && boolTarget == null) return
+        if (trailSize <= bestTrailSize) return
         bestTrailSize = trailSize
+        if (denseTarget != null) {
+            val state = session.explanationState
+            val truth = state.assignments.denseTruth
+            if (truth != null && state.keepsBoolPinOrder && state.problem.numIntVars == 0) {
+                val order = state.boolPinOrder
+                for (i in 0 until order.size) {
+                    val v = order[i]
+                    val code = truth[v]
+                    if (code != 0.toByte()) denseTarget[v] = code
+                }
+                return
+            }
+            session.forEachAssignedBool { v, value ->
+                denseTarget[v] = encodePhase(value)
+            }
+            return
+        }
+        val target = checkNotNull(boolTarget)
         session.forEachAssignedBool { v, value ->
-            boolTarget[v] = encodePhase(value)
+            target[v] = encodePhase(value)
         }
     }
 
     private fun encodePhase(value: Boolean): Byte = if (value) 2 else 1
+
+    private fun ByteArray.phaseAt(variable: Int): Long? {
+        val code = this[variable].toInt()
+        return if (code == 0) null else (code - 1).toLong()
+    }
 
     private fun PagedByteColumn.phaseAt(variable: Int): Long? {
         val code = this[variable].toInt()
@@ -121,7 +157,7 @@ internal class PhaseSaving(private val numBoolVars: Int, numIntVars: Int, privat
     // A mode change takes effect on the next fresh descent: rephasing only reorders which polarity a new
     // decision tries first, so no restart is needed.
     fun onConflictTick() {
-        if (boolTarget == null) return
+        if (denseBoolTarget == null && boolTarget == null) return
         conflictsSinceRephase++
         if (conflictsSinceRephase >= params.rephaseInterval) {
             conflictsSinceRephase = 0

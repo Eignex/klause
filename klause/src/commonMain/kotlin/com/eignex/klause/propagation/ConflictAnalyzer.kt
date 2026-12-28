@@ -538,6 +538,10 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     }
 
     private fun runClauseResolutionSlice(data: IntArray, start: Int, end: Int, currentLevel: Int): AnalysisResult {
+        val native = state.nativeEngine
+        if (native != null && state.problem.numIntVars == 0) {
+            return runNativeBoolClauseResolution(data, start, end, currentLevel, native)
+        }
         state.cutoffReasonDeclined = false
         clauseResolvent.reset(universe)
         clauseResolvent.resolveSlice(data, start, end, currentLevel)
@@ -560,6 +564,119 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         }
         clauseResolvent.drainFrontier()
         return clauseResolvent.finalizeResult(currentLevel)
+    }
+
+    // Dedicated pure-Boolean native-SAT 1UIP walk: resolves each pivot with one clause lookup instead of checking
+    // `hasAntecedent` before fetching the same slice again, and skips the antecedent lookup for the final 1UIP.
+    private fun runNativeBoolClauseResolution(
+        data: IntArray,
+        start: Int,
+        end: Int,
+        currentLevel: Int,
+        native: NativeSatState,
+    ): AnalysisResult {
+        state.cutoffReasonDeclined = false
+        clauseResolvent.reset(universe)
+        clauseResolvent.resolvePureBoolSlice(data, start, end, currentLevel)
+        val pinOrder = state.boolPinOrder
+        val varState = clauseResolvent.varState
+        val binAnts = booleanReasons.denseBinaryAntecedents
+        val denseFactors = booleanReasons.denseFactors
+        val baseCount = state.problem.numFactors
+        var cursor = pinOrder.size - 1
+        while (true) {
+            var pivotPos = -1
+            for (i in cursor downTo 0) {
+                if (varState[pinOrder[i]] == ClauseResolvent.STATE_FRONTIER) {
+                    pivotPos = i
+                    break
+                }
+            }
+            if (pivotPos < 0) break
+            val pivot = pinOrder[pivotPos]
+            if (clauseResolvent.liveAtCurrentLevel == 1) {
+                clauseResolvent.resolveOut(pivot)
+                clauseResolvent.addAsserting(pivot)
+                return clauseResolvent.finalizeResult(currentLevel)
+            }
+            val binAnt = binAnts?.get(pivot) ?: -1
+            if (binAnt >= 0) {
+                cursor = pivotPos - 1
+                clauseResolvent.resolveOut(pivot)
+                val fid = if (denseFactors != null) denseFactors[pivot] else booleanReasons.factorAt(pivot)
+                if (fid >= baseCount) {
+                    state.noteLearnedUse(fid)
+                    recomputeBinaryLearnedLbd(fid, pivot, Lit.variable(binAnt))
+                }
+                clauseResolvent.resolvePureBoolLiteral(binAnt, currentLevel)
+                continue
+            }
+            if (reasonSliceOfNativeBool(pivot, native, pivotSlice)) {
+                cursor = pivotPos - 1
+                clauseResolvent.resolveOut(pivot)
+                noteResolvedClauseUse(pivot, pivotSlice)
+                clauseResolvent.resolvePureBoolSlice(pivotSlice.data, pivotSlice.start, pivotSlice.end, currentLevel)
+                continue
+            }
+            if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
+            val alt = explainedNativeBoolPivot(pinOrder, varState, native)
+            if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
+            if (alt >= 0) {
+                cursor = pinOrder.size - 1
+                clauseResolvent.resolveOut(alt)
+                if (!reasonSliceOfNativeBool(alt, native, pivotSlice)) {
+                    if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
+                    return finishAtLeaf(clauseResolvent, alt, currentLevel)
+                }
+                noteResolvedClauseUse(alt, pivotSlice)
+                clauseResolvent.resolvePureBoolSlice(pivotSlice.data, pivotSlice.start, pivotSlice.end, currentLevel)
+                continue
+            }
+            clauseResolvent.resolveOut(pivot)
+            return finishAtLeaf(clauseResolvent, pivot, currentLevel)
+        }
+        clauseResolvent.drainFrontier()
+        return clauseResolvent.finalizeResult(currentLevel)
+    }
+
+    private fun reasonSliceOfNativeBool(v: Int, native: NativeSatState, out: ReasonSlice): Boolean {
+        val raw = booleanReasons.antecedentsAt(v)
+        if (raw != null) {
+            if (state.declineCutoffReasons && state.isObjectiveCutoffLazyReason(raw)) {
+                state.cutoffReasonDeclined = true
+                return false
+            }
+            val built = state.reasonOf(raw) ?: return false
+            out.data = built
+            out.start = 0
+            out.end = built.size
+            return true
+        }
+        val fid = booleanReasons.factorAt(v)
+        if (fid < 0) return false
+        return native.fillAntecedentSlice(fid, out)
+    }
+
+    private fun explainedNativeBoolPivot(
+        pinOrder: IntArrayList,
+        varState: ByteArray,
+        native: NativeSatState,
+    ): Int {
+        for (i in pinOrder.size - 1 downTo 0) {
+            val v = pinOrder[i]
+            if (varState[v] != ClauseResolvent.STATE_FRONTIER) continue
+            val raw = booleanReasons.antecedentsAt(v)
+            if (raw != null) {
+                if (state.declineCutoffReasons && state.isObjectiveCutoffLazyReason(raw)) {
+                    state.cutoffReasonDeclined = true
+                    return -1
+                }
+                return v
+            }
+            val fid = booleanReasons.factorAt(v)
+            if (fid >= 0 && native.hasClauseAntecedent(fid)) return v
+        }
+        return -1
     }
 
     // Runs `PbConflictResolvent`, loading native/general PB seeds and pivots directly without building lazy clauses.
@@ -744,8 +861,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             if (fid < 0) return false
             val native = state.nativeEngine
             if (native != null) {
-                if (!native.hasClauseAntecedent(fid)) return false
-                return native.fillClauseSlice(fid, out)
+                return native.fillAntecedentSlice(fid, out)
             }
             if (state.nativeBaseClauseAt(fid)) {
                 val lits = (state.problem.factors[fid] as Clause).literals
@@ -764,6 +880,12 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         return true
     }
 
+    override val denseLevels: IntArray?
+        get() = if (state.problem.numIntVars == 0) booleanReasons.denseLevels else null
+
+    override val denseBinaryAntecedents: IntArray?
+        get() = if (state.problem.numIntVars == 0) booleanReasons.denseBinaryAntecedents else null
+
     override fun levelOf(v: Int): Int {
         val numBoolVars = state.problem.numBoolVars
         return if (v < numBoolVars) {
@@ -780,6 +902,23 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         state.noteLearnedUse(fid)
         val extraLevel = if (booleanReasons.antecedentsAt(pivot) != null) booleanReasons.levelAt(pivot) else 0
         recomputeLearnedLbd(fid, slice.data, slice.start, slice.end, extraLevel)
+    }
+
+    private fun recomputeBinaryLearnedLbd(fid: Int, pivot: Int, antVar: Int) {
+        val learnedIndex = fid - state.problem.numFactors
+        val count = state.nativeEngine?.count ?: state.learned.size
+        if (learnedIndex !in 0 until count) return
+        val oldLbd = state.learnedClauseLbd(learnedIndex)
+        if (oldLbd <= LEARNED_LBD_RECOMPUTE_FLOOR) return
+        val levels = booleanReasons.denseLevels
+        val l0 = levels?.get(pivot) ?: levelOf(pivot)
+        val l1 = levels?.get(antVar) ?: levelOf(antVar)
+        val newLbd = when {
+            l0 > 0 && l1 > 0 -> if (l0 == l1) 1 else 2
+            l0 > 0 || l1 > 0 -> 1
+            else -> 0
+        }
+        if (newLbd < oldLbd) state.updateLearnedLbdIfBetter(fid, newLbd)
     }
 
     private fun recomputeLearnedLbd(fid: Int, data: IntArray, start: Int, end: Int, extraLevel: Int = 0) {
@@ -806,8 +945,10 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             lbdLevelStamp[extraLevel] = stamp
             count = 1
         }
+        val denseLevels = if (state.problem.numIntVars == 0) booleanReasons.denseLevels else null
         for (i in start until end) {
-            val level = levelOf(Lit.variable(data[i]))
+            val v = Lit.variable(data[i])
+            val level = if (denseLevels != null) denseLevels[v] else levelOf(v)
             if (level > 0) {
                 ensureLbdStamp(level)
                 if (lbdLevelStamp[level] != stamp) {

@@ -5,53 +5,126 @@ import com.eignex.klause.util.PagedByteColumn
 import com.eignex.util.collections.Bits
 
 internal class BooleanAssignments private constructor(
-    private val assigned: Bits,
-    private val values: Bits,
+    private val assigned: Bits?,
+    private val values: Bits?,
     val nativeTruth: PagedByteColumn?,
+    internal val denseTruth: ByteArray? = null,
 ) {
     constructor(size: Int, mirror: Boolean, promotion: ContiguousColumnPromotion?) : this(
-        Bits(size),
-        Bits(size),
-        if (mirror) PagedByteColumn(size, promotion) else null,
+        size,
+        mirror,
+        if (mirror && promotion != null && promotion.supports(size, Byte.SIZE_BYTES)) ByteArray(size) else null,
+        promotion,
+    )
+
+    private constructor(
+        size: Int,
+        mirror: Boolean,
+        dense: ByteArray?,
+        promotion: ContiguousColumnPromotion?,
+    ) : this(
+        assigned = if (dense != null) null else Bits(size),
+        values = if (dense != null) null else Bits(size),
+        nativeTruth = when {
+            dense != null -> PagedByteColumn.dense(dense)
+            mirror -> PagedByteColumn(size, promotion)
+            else -> null
+        },
+        denseTruth = dense,
     )
 
     var assignedCount: Int = 0
         private set
 
-    fun assignedAt(v: Int): Boolean = assigned.get(v)
+    internal fun decrementAssignedCount(delta: Int) {
+        assignedCount -= delta
+    }
 
-    fun valueAt(v: Int): Boolean = values.get(v)
+    fun assignedAt(v: Int): Boolean {
+        val dense = denseTruth
+        return if (dense != null) dense[v] != 0.toByte() else checkNotNull(assigned).get(v)
+    }
 
-    operator fun get(v: Int): Boolean? = if (assigned.get(v)) values.get(v) else null
+    fun valueAt(v: Int): Boolean {
+        val dense = denseTruth
+        return if (dense != null) dense[v] == 2.toByte() else checkNotNull(values).get(v)
+    }
+
+    operator fun get(v: Int): Boolean? {
+        val dense = denseTruth
+        if (dense != null) {
+            val code = dense[v].toInt()
+            return if (code == 0) null else code == 2
+        }
+        return if (checkNotNull(assigned).get(v)) checkNotNull(values).get(v) else null
+    }
 
     fun writeDirect(v: Int, value: Boolean?) {
         if (value == null) clear(v) else assign(v, value)
     }
 
     fun assign(v: Int, value: Boolean) {
-        if (value) values.set(v) else values.clear(v)
-        if (!assigned.get(v)) {
-            assigned.set(v)
+        val dense = denseTruth
+        if (dense != null) {
+            if (dense[v] == 0.toByte()) assignedCount++
+            dense[v] = if (value) 2 else 1
+            return
+        }
+        val a = checkNotNull(assigned)
+        val vals = checkNotNull(values)
+        if (value) vals.set(v) else vals.clear(v)
+        if (!a.get(v)) {
+            a.set(v)
             assignedCount++
         }
         nativeTruth?.set(v, (if (value) 2 else 1).toByte())
     }
 
     fun clear(v: Int) {
-        if (assigned.get(v)) {
-            assigned.clear(v)
+        val dense = denseTruth
+        if (dense != null) {
+            if (dense[v] != 0.toByte()) {
+                dense[v] = 0
+                assignedCount--
+            }
+            return
+        }
+        val a = checkNotNull(assigned)
+        if (a.get(v)) {
+            a.clear(v)
             assignedCount--
         }
         nativeTruth?.set(v, 0)
     }
 
     inline fun forEachAssigned(action: (Int, Boolean) -> Unit) {
-        val bits = values
-        assigned.forEachSet { v -> action(v, bits.get(v)) }
+        val dense = denseTruth
+        if (dense != null) {
+            for (v in dense.indices) {
+                val code = dense[v].toInt()
+                if (code != 0) action(v, code == 2)
+            }
+            return
+        }
+        val bits = checkNotNull(values)
+        checkNotNull(assigned).forEachSet { v -> action(v, bits.get(v)) }
     }
 
     // Export borrows just the packed bits after the root fixpoint, releasing the native mirror.
-    fun rootPins(): RootPins = RootPins(assigned, values)
+    fun rootPins(): RootPins {
+        val dense = denseTruth
+        if (dense == null) return RootPins(checkNotNull(assigned), checkNotNull(values))
+        val a = Bits(dense.size)
+        val vals = Bits(dense.size)
+        for (v in dense.indices) {
+            val code = dense[v].toInt()
+            if (code != 0) {
+                a.set(v)
+                if (code == 2) vals.set(v)
+            }
+        }
+        return RootPins(a, vals)
+    }
 
     class RootPins(private val assigned: Bits, private val values: Bits) {
         fun count(): Int = assigned.cardinality()

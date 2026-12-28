@@ -572,15 +572,29 @@ class CpSearchComponent(
         }
         state.finiteWork.begin()
         var impliedCount = 0
+        val denseTruth = state.assignments.denseTruth
         return try {
-            for (i in base until top) {
-                val variable = state.undoVarAt(i)
-                if (variable == skippedVariable || session.isDecisionBoolPinned(variable)) continue
-                if (!state.boolAssignedAt(variable)) continue
-                impliedCount++
-                checkPublication()
-                val res = publishBool(Lit.make(variable, state.boolValueAt(variable)))
-                if (res !is ComponentResult.Consistent) return res
+            if (denseTruth != null) {
+                for (i in base until top) {
+                    val variable = state.undoVarAt(i)
+                    if (variable == skippedVariable || session.isDecisionBoolPinned(variable)) continue
+                    val code = denseTruth[variable].toInt()
+                    if (code == 0) continue
+                    impliedCount++
+                    checkPublication()
+                    val res = publishBool(Lit.make(variable, code == 2))
+                    if (res !is ComponentResult.Consistent) return res
+                }
+            } else {
+                for (i in base until top) {
+                    val variable = state.undoVarAt(i)
+                    if (variable == skippedVariable || session.isDecisionBoolPinned(variable)) continue
+                    if (!state.boolAssignedAt(variable)) continue
+                    impliedCount++
+                    checkPublication()
+                    val res = publishBool(Lit.make(variable, state.boolValueAt(variable)))
+                    if (res !is ComponentResult.Consistent) return res
+                }
             }
             propagationCountObserver?.invoke(impliedCount)
             if (session.fixpointCancelled) ComponentResult.Indeterminate else ComponentResult.Consistent
@@ -717,7 +731,7 @@ class CpSearchComponent(
     }
 
     override fun nextBranch(context: com.eignex.klause.solver.search.SearchContext): List<SearchDecision>? =
-        branching.alternatives(session, ::sourceIntId)
+        if (branching === CpBranching.None) null else branching.alternatives(session, ::sourceIntId)
 
     /**
      * Refuses a leaf standing on a fixpoint the deadline cut short: the factors it never fired could be violated

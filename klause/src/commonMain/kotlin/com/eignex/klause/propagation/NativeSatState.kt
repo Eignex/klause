@@ -4,6 +4,7 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedStage
+import com.eignex.klause.util.COLUMN_PROMOTION_MAX_BYTES
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.OriginCounts
 import com.eignex.util.arrays.emptyIntArray
@@ -23,6 +24,10 @@ internal class NativeSatState(
 
     private val baseFactors = state.problem.factors
     private val baseCount = baseFactors.size
+    private val baseClauseLits: Array<IntArray>? =
+        if (state.assignments.denseTruth != null && baseCount in 1..(COLUMN_PROMOTION_MAX_BYTES / Int.SIZE_BYTES)) {
+            Array(baseCount) { (baseFactors[it] as? Clause)?.literals ?: emptyIntArray() }
+        } else null
     private val boolTruth = checkNotNull(state.assignments.nativeTruth)
     private val reasons = state.booleanReasons
     private val sourceOnly = (preparedSeed != null).also { check(it == (preparedPositions != null)) }
@@ -127,17 +132,19 @@ internal class NativeSatState(
         if (!sourceOnly) state.work += watchSeed.postingCount
     }
 
+    private fun baseLitsOf(h: Int): IntArray = baseClauseLits?.get(h) ?: (baseFactors[h] as Clause).literals
+
     private fun clauseLen(h: Int): Int =
-        if (h < baseCount) (baseFactors[h] as Clause).literals.size else learnedPayloads.length(h - baseCount)
+        if (h < baseCount) baseLitsOf(h).size else learnedPayloads.length(h - baseCount)
 
     private fun litOf(h: Int, k: Int): Int =
-        if (h < baseCount) (baseFactors[h] as Clause).literals[k] else learnedPayloads.literalAt(h - baseCount, k)
+        if (h < baseCount) baseLitsOf(h)[k] else learnedPayloads.literalAt(h - baseCount, k)
 
     internal fun hasClauseAntecedent(h: Int): Boolean = clauseLen(h) > 1
 
     internal fun fillClauseSlice(h: Int, out: ReasonSlice): Boolean {
         if (h < baseCount) {
-            val lits = (baseFactors[h] as Clause).literals
+            val lits = baseLitsOf(h)
             out.data = lits
             out.start = 0
             out.end = lits.size
@@ -148,6 +155,27 @@ internal class NativeSatState(
         val slot = index and NativeLearnedPayloads.PAGE_MASK
         val len = if (slot < page.lengths.size) page.lengths[slot] else 0
         if (len == 0) return false
+        val start = page.offsets[slot]
+        out.data = page.slab
+        out.start = start
+        out.end = start + len
+        return true
+    }
+
+    internal fun fillAntecedentSlice(h: Int, out: ReasonSlice): Boolean {
+        if (h < baseCount) {
+            val lits = baseLitsOf(h)
+            if (lits.size <= 1) return false
+            out.data = lits
+            out.start = 0
+            out.end = lits.size
+            return true
+        }
+        val index = h - baseCount
+        val page = learnedPayloads.pageOrNull(index) ?: return false
+        val slot = index and NativeLearnedPayloads.PAGE_MASK
+        val len = if (slot < page.lengths.size) page.lengths[slot] else 0
+        if (len <= 1) return false
         val start = page.offsets[slot]
         out.data = page.slab
         out.start = start
@@ -401,7 +429,7 @@ internal class NativeSatState(
         val start: Int
         val len: Int
         if (h < baseCount) {
-            lits = (baseFactors[h] as Clause).literals
+            lits = baseLitsOf(h)
             start = 0
             len = lits.size
         } else {
@@ -488,7 +516,12 @@ internal class NativeSatState(
         addWatch(lits[second], h, lits[w0], binary = binary)
         if (w1 < 0) {
             val secondLevel = reasons.levelAt(Lit.variable(lits[second]))
-            if (!pinUnit(h, lits[w0], secondLevel)) pendingConflict = true // exactly one open literal — assert it
+            val wasUnassigned = binary && !state.boolAssignedAt(Lit.variable(lits[w0]))
+            if (!pinUnit(h, lits[w0], secondLevel)) {
+                pendingConflict = true // exactly one open literal — assert it
+            } else if (wasUnassigned) {
+                reasons.recordBinaryAntecedent(Lit.variable(lits[w0]), lits[second])
+            }
         }
         return h
     }
@@ -518,6 +551,7 @@ internal class NativeSatState(
     }
 
     private fun ensurePbRows(): NativePbRows = pbRows ?: NativePbRows(state).also {
+        state.enableBoolPositionTracking()
         if (bindingFloor >= 0) it.beginBindingScope()
         pbRows = it
     }
@@ -1415,6 +1449,7 @@ internal class NativeSatState(
                     if (flat != null && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
                     return false
                 }
+                reasons.recordBinaryAntecedent(Lit.variable(blocker), falseLit)
                 wi++
                 continue
             }
@@ -1424,7 +1459,7 @@ internal class NativeSatState(
             val litStart: Int
             val len: Int
             if (baseClause) {
-                lits = (baseFactors[h] as Clause).literals
+                lits = baseLitsOf(h)
                 litStart = 0
                 len = lits.size
             } else {
