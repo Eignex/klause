@@ -9,7 +9,6 @@ import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.nextDown
 import kotlin.math.nextUp
@@ -122,39 +121,15 @@ internal fun propagateLinearFbbt(
     val adj = adjacency ?: LinearFbbtAdjacency.build(rows, totalCols, reserveAllocation)
         ?: return NumericalFbbtResult.Tightened(intLower, intUpper, 0)
 
-    val lo = DoubleArray(totalCols) { col ->
-        val exact = if (col < numRealVars) {
-            columns[col].bounds.lower?.number?.value
-        } else {
-            intLower[col - numRealVars]
-        }
-        val d = exact?.toDouble() ?: Double.NEGATIVE_INFINITY
-        val base = if (!d.isFinite()) {
-            Double.NEGATIVE_INFINITY
-        } else if (col < numRealVars) {
-            val widened = (d.nextDown() - absTolerance.nextUp()).nextDown()
-            if (widened.isFinite()) widened else Double.NEGATIVE_INFINITY
-        } else {
-            d.nextDown()
-        }
-        if (col < numRealVars && seed != null) maxOf(base, seed.realLo[col]) else base
-    }
-    val hi = DoubleArray(totalCols) { col ->
-        val exact = if (col < numRealVars) {
-            columns[col].bounds.upper?.number?.value
-        } else {
-            intUpper[col - numRealVars]
-        }
-        val d = exact?.toDouble() ?: Double.POSITIVE_INFINITY
-        val base = if (!d.isFinite()) {
-            Double.POSITIVE_INFINITY
-        } else if (col < numRealVars) {
-            val widened = (d.nextUp() + absTolerance.nextUp()).nextUp()
-            if (widened.isFinite()) widened else Double.POSITIVE_INFINITY
-        } else {
-            d.nextUp()
-        }
-        if (col < numRealVars && seed != null) minOf(base, seed.realHi[col]) else base
+    // Integer columns get theirs below.
+    val lo = DoubleArray(totalCols)
+    val hi = DoubleArray(totalCols)
+    for (col in 0 until numRealVars) {
+        val bounds = columns[col].bounds
+        val lower = -widenedUp(-(bounds.lower?.number?.value?.toDouble() ?: Double.NEGATIVE_INFINITY), absTolerance)
+        val upper = widenedUp(bounds.upper?.number?.value?.toDouble() ?: Double.POSITIVE_INFINITY, absTolerance)
+        lo[col] = if (seed != null) maxOf(lower, seed.realLo[col]) else lower
+        hi[col] = if (seed != null) minOf(upper, seed.realHi[col]) else upper
     }
     val intLoOrig = DoubleArray(numIntVars) { id ->
         intLower[id]?.toDouble() ?: Double.NEGATIVE_INFINITY
@@ -295,69 +270,40 @@ internal fun propagateLinearFbbt(
                     if (!restMin.isFinite()) continue
                     val residual = (rhsUp - restMin).nextUp()
                     if (!residual.isFinite()) continue
-                    if (a > 0.0) {
-                        val aDiv = if (residual >= 0.0) a.nextDown() else a.nextUp()
-                        if (aDiv <= 0.0) continue
-                        val newHi = (residual / aDiv).nextUp()
-                        if (!newHi.isFinite()) continue
-                        if (c >= numRealVars) {
-                            val id = c - numRealVars
-                            val intHi = floor(newHi)
-                            if (abs(intHi) <= MAX_EXACT_INTEGER.toDouble() && intHi < intHiCur[id]) {
-                                intHiCur[id] = intHi
-                                hi[c] = intHi
-                                anyIntTightened = true
-                                if (intLoCur[id].isFinite() && intLoCur[id] > intHiCur[id]) {
-                                    return NumericalFbbtResult.Infeasible
-                                }
-                                markNextColumn(c, rowIdx)
-                            }
-                        } else {
-                            if (lo[c].isFinite() && lo[c] > newHi + absTolerance) {
-                                return NumericalFbbtResult.Infeasible
-                            }
-                            val oldHi = hi[c]
-                            val minMeaningful = if (oldHi.isFinite()) {
-                                maxOf(absTolerance, 4.0 * UNIT_ROUNDOFF * abs(oldHi))
+                    // The row bounds `x` from above under a positive coefficient and `-x` under a negative one.
+                    val up = a > 0.0
+                    val divisor = if (residual >= 0.0) abs(a).nextDown() else abs(a).nextUp()
+                    if (divisor <= 0.0) continue
+                    val limit = (residual / divisor).nextUp()
+                    if (!limit.isFinite()) continue
+                    val standing = if (up) hi[c] else -lo[c]
+                    val opposite = if (up) lo[c] else -hi[c]
+                    if (c >= numRealVars) {
+                        val id = c - numRealVars
+                        val intLimit = floor(limit)
+                        if (abs(intLimit) <= MAX_EXACT_INTEGER.toDouble() && intLimit < standing) {
+                            if (up) {
+                                intHiCur[id] = intLimit
+                                hi[c] = intLimit
                             } else {
-                                0.0
+                                intLoCur[id] = -intLimit
+                                lo[c] = -intLimit
                             }
-                            if (!oldHi.isFinite() || newHi < oldHi - minMeaningful) {
-                                hi[c] = newHi
-                                markNextColumn(c, rowIdx)
-                            }
+                            anyIntTightened = true
+                            if (opposite.isFinite() && opposite > intLimit) return NumericalFbbtResult.Infeasible
+                            markNextColumn(c, rowIdx)
                         }
                     } else {
-                        val aDiv = if (residual >= 0.0) a.nextUp() else a.nextDown()
-                        if (aDiv >= 0.0) continue
-                        val newLo = (residual / aDiv).nextDown()
-                        if (!newLo.isFinite()) continue
-                        if (c >= numRealVars) {
-                            val id = c - numRealVars
-                            val intLo = ceil(newLo)
-                            if (abs(intLo) <= MAX_EXACT_INTEGER.toDouble() && intLo > intLoCur[id]) {
-                                intLoCur[id] = intLo
-                                lo[c] = intLo
-                                anyIntTightened = true
-                                if (intHiCur[id].isFinite() && intLoCur[id] > intHiCur[id]) {
-                                    return NumericalFbbtResult.Infeasible
-                                }
-                                markNextColumn(c, rowIdx)
-                            }
+                        val crossed = if (up) lo[c] > limit + absTolerance else -limit > hi[c] + absTolerance
+                        if (opposite.isFinite() && crossed) return NumericalFbbtResult.Infeasible
+                        val minMeaningful = if (standing.isFinite()) {
+                            maxOf(absTolerance, 4.0 * UNIT_ROUNDOFF * abs(standing))
                         } else {
-                            if (hi[c].isFinite() && newLo > hi[c] + absTolerance) {
-                                return NumericalFbbtResult.Infeasible
-                            }
-                            val oldLo = lo[c]
-                            val minMeaningful = if (oldLo.isFinite()) {
-                                maxOf(absTolerance, 4.0 * UNIT_ROUNDOFF * abs(oldLo))
-                            } else {
-                                0.0
-                            }
-                            if (!oldLo.isFinite() || newLo > oldLo + minMeaningful) {
-                                lo[c] = newLo
-                                markNextColumn(c, rowIdx)
-                            }
+                            0.0
+                        }
+                        if (!standing.isFinite() || limit < standing - minMeaningful) {
+                            if (up) hi[c] = limit else lo[c] = -limit
+                            markNextColumn(c, rowIdx)
                         }
                     }
                 }
@@ -444,4 +390,11 @@ internal fun propagateLinearFbbt(
         }
     }
     return NumericalFbbtResult.Tightened(outLower, outUpper, tightened, outSeed)
+}
+
+// A declared upper bound of a real column under its declaration slack, or infinity once that leaves binary64.
+private fun widenedUp(bound: Double, absTolerance: Double): Double {
+    if (!bound.isFinite()) return Double.POSITIVE_INFINITY
+    val widened = (bound.nextUp() + absTolerance.nextUp()).nextUp()
+    return if (widened.isFinite()) widened else Double.POSITIVE_INFINITY
 }
