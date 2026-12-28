@@ -396,8 +396,7 @@ private class PolynomialRetainedQuery(
                     return@sequence
                 }
             } catch (_: PolynomialInterrupted) {
-                val reason = if (work.limitReached) QfNraReason.WorkLimit else QfNraReason.Interrupted
-                yield(QfNraResult.Unknown(reason, work.snapshot()))
+                yield(work.interrupted())
                 return@sequence
             }
         }
@@ -439,8 +438,7 @@ private class PolynomialRetainedQuery(
                     }
                 }
             } catch (_: PolynomialInterrupted) {
-                val reason = if (work.limitReached) QfNraReason.WorkLimit else QfNraReason.Interrupted
-                yield(QfNraResult.Unknown(reason, work.snapshot()))
+                yield(work.interrupted())
                 return@sequence
             } catch (stop: PolynomialResourceLimit) {
                 if (hasFixed) {
@@ -463,21 +461,9 @@ private class PolynomialRetainedQuery(
         )
         query = native
         while (true) {
-            when (val result = native.next()) {
-                null -> yield(null)
-                is QfNraResult.Satisfiable -> {
-                    yield(result.copy(stats = stats))
-                    return@sequence
-                }
-                is QfNraResult.Unsatisfiable -> {
-                    yield(result.copy(stats = stats))
-                    return@sequence
-                }
-                is QfNraResult.Unknown -> {
-                    yield(result.copy(stats = stats))
-                    return@sequence
-                }
-            }
+            val result = native.next()
+            yield(result?.withStats(stats))
+            if (result != null) return@sequence
         }
     }.iterator()
 
