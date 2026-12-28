@@ -359,18 +359,7 @@ internal class CumulativeInvariant(
         if (profile is CumulativeEventProfile) return refreshEventOverage(state, factorId, profile)
         val ls = profile as CumulativeLsState
         val before = ls.overage
-        for (i in presents.indices) {
-            if (Lit.variable(presents[i]) != boolVar) continue
-            val d = curDur(state, i)
-            val r = curRes(state, i)
-            if (d <= 0 || r <= 0) continue
-            val s = state.assignment.intValue(starts[i])
-            if (OptionalPresence.isPresentInAssignment(presents, i, state)) {
-                applyCumulativeResDelta(ls, s, d, 0L, r)
-            } else {
-                applyCumulativeResDelta(ls, s, d, r, 0L)
-            }
-        }
+        togglePresenceFootprints(state, ls, boolVar, reverse = true)
         state.intPayload[factorId] = clampOverage(ls.overage)
         return overageDegree(state, ls.overage) - overageDegree(state, before)
     }
