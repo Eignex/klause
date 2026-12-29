@@ -157,7 +157,7 @@ predicate global_cardinality_low_up_closed(array[int] of var int: x,
                                            array[int] of int: up);
 
 % Distinct value count.
-predicate nvalue(var int: n, array[int] of var int: x);
+include "nvalue.mzn";
 predicate atleast_nvalues(var int: n, array[int] of var int: x);
 predicate atmost_nvalues(var int: n, array[int] of var int: x);
 
