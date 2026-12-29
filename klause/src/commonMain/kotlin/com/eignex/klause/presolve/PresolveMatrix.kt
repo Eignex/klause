@@ -291,6 +291,16 @@ internal class PresolveMatrix internal constructor(
         return true
     }
 
+    // Substitution must fund the retained columns copied by the state and occurrence arrays as well as the new tail.
+    fun tryAppendBoolColumns(count: Int, control: ExecutionControl): Boolean {
+        if (count == 0) return true
+        val work = numBoolVars.toLong() + count
+        if (!control.fitsPresolveWork(work) || control.presolveStoppedImmediately()) return false
+        control.charge(numBoolVars.toLong())
+        appendBoolColumns(count, control)
+        return true
+    }
+
     fun appendBoolColumns(count: Int, control: ExecutionControl = ExecutionControl.Never): Int {
         require(count >= 0) { "count must be non-negative: $count" }
         if (count == 0) return numBoolVars

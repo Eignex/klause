@@ -58,8 +58,9 @@ internal object BinaryColumnSubstitution {
         val sourceBoolVars = matrix.numBoolVars
         val outcome = matrix.runTransaction(control) {
             val currentObjective = matrix.objective
-            val objectiveChanged = currentObjective != null &&
-                moveObjectiveOntoLiterals(matrix, currentObjective, control)
+            val objectiveChanged = if (currentObjective == null) false else {
+                moveObjectiveOntoLiterals(matrix, currentObjective, control) ?: return@runTransaction null
+            }
             val protected = if (objectiveChanged) emptySet() else objectiveIntVars
             if (control() || (!objectiveChanged && matrix.numBoolVars > sourceBoolVars)) return@runTransaction null
 
@@ -89,19 +90,18 @@ internal object BinaryColumnSubstitution {
                 if (elig.substitutable[v] && valueLiterals[v] == Lit.NONE) valueLiterals[v] = ch
             }
             val columns = IntArrayList()
+            var fresh = 0
             for (v in 0 until numInts) {
                 control.charge(1L)
                 if ((v and 63) == 0 && control()) return@runTransaction null
                 if (!elig.substitutable[v] || matrix.occurrences.intDegree(v) == 0) continue
                 if (valueLiterals[v] == Lit.NONE) {
-                    val freshBool = matrix.addBoolColumn(control)
-                    valueLiterals[v] = Lit.make(freshBool, true)
+                    valueLiterals[v] = Lit.make(matrix.numBoolVars + fresh++, true)
                 }
                 columns.add(v)
             }
-            if (columns.isEmpty()) {
-                return@runTransaction objectiveOnly()
-            }
+            if (columns.isEmpty()) return@runTransaction objectiveOnly()
+            if (!matrix.tryAppendBoolColumns(fresh, control)) return@runTransaction null
 
             for (slot in 0 until slotCountBefore) {
                 control.charge(1L)
@@ -496,12 +496,12 @@ internal object BinaryColumnSubstitution {
     }
 
     // Moves every integer cost of the objective onto Boolean literals and the constant, or leaves the objective
-    // unchanged when some cost sits on a column that is not {0, 1}.
+    // unchanged when some cost sits on a column that is not {0, 1}. Null aborts an unfunded growth.
     private fun moveObjectiveOntoLiterals(
         matrix: PresolveMatrix,
         objective: LinearObjective,
         control: ExecutionControl,
-    ): Boolean {
+    ): Boolean? {
         val columns = matrix.columns
         if (matrix.numRealVars > 0 ||
             objective.realCoefficientValues.any { it != 0.0 } ||
@@ -524,6 +524,7 @@ internal object BinaryColumnSubstitution {
                 if (ch != Lit.NONE) literals[Term.intVar(row.refs[0])] = ch
             }
             val weights = MutableList(matrix.numBoolVars) { bigIntOf(objective.boolWeightValues.getOrElse(it) { 0L }) }
+            val channels = IntArrayList()
             var constant = bigIntOf(objective.constant)
             for (v in objective.intCoefficientValues.indices) {
                 if (!scan.visit(1L)) return false
@@ -548,22 +549,26 @@ internal object BinaryColumnSubstitution {
                     weights[id] = merged
                     if (!positive) constant = shifted
                 } else {
-                    val freshBool = matrix.addBoolColumn(control)
-                    val channelFactor = Linear.reified(
-                        Lit.make(freshBool, true), longArrayOf(1), intArrayOf(v), LinearOp.EQ, 1,
-                    )
-                    matrix.addRow(
-                        row = PresolveMatrixCodec.rowFromLinear(channelFactor),
-                        implied = false,
-                        origin = channelFactor,
-                        foldSingleVar = false,
-                        markAsModified = true,
-                        control = control,
-                    )
+                    channels.add(v)
                     weights.add(coefficient)
                 }
             }
-            if (!scan.check()) return false
+            if (!scan.check()) return null
+            val start = matrix.numBoolVars
+            if (!matrix.tryAppendBoolColumns(channels.size, control)) return null
+            for (i in 0 until channels.size) {
+                if (!scan.visit(1L)) return null
+                val channel = Linear.reified(
+                    Lit.make(start + i, true), longArrayOf(1), intArrayOf(channels[i]), LinearOp.EQ, 1,
+                )
+                matrix.addRow(
+                    row = PresolveMatrixCodec.rowFromLinear(channel),
+                    origin = channel,
+                    foldSingleVar = false,
+                    control = control,
+                )
+            }
+            if (!scan.check()) return null
             val projected = objective.copy(
                 boolWeights = LongArray(weights.size) { weights[it].toLongExact() },
                 intCoefficients = LongArray(objective.intCoefficientValues.size),
