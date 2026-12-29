@@ -290,16 +290,7 @@ class LocalSearchState private constructor(
     }
 
     internal fun randomizeAssignment() {
-        assignment.randomize(rng, rootDomains)
-        if (model.anchoredSampling) {
-            for (v in rootDomains.indices) assignment.setInt(v, anchoredValue(rootDomains[v], rootDomains[v].clamp(0L)))
-        }
-        // Overwrite the assumed slots so the assignment starts consistent with the caller's pins.
-        assumptions.forEachBool { id, value ->
-            if (assignment.boolValue(id) != value) assignment.flipBool(id)
-        }
-        assumptions.forEachInt { id, value -> assignment.setInt(id, value) }
-        for (r in 0 until problem.numRealVars) assignment.setReal(r, restartingReal(r))
+        initialAssignmentSteps(null).forEach { }
         resetStepCounters()
     }
 
@@ -319,6 +310,7 @@ class LocalSearchState private constructor(
                 if ((v + 1) % INITIALIZATION_BATCH == 0) yield(Unit)
             }
         } else {
+            // A word fill is much faster than a per-var coin flip.
             for (from in 0 until assignment.boolWordCount step INITIALIZATION_BATCH) {
                 val end = minOf(from + INITIALIZATION_BATCH, assignment.boolWordCount)
                 assignment.randomizeBoolWords(rng, from, end)

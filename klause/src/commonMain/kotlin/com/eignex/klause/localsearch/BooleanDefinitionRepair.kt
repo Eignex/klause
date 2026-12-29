@@ -310,7 +310,7 @@ internal class BooleanDefinitionRepair(
         ctx: CompoundContext,
     ): Boolean {
         val cur = currentInt(variable, ctx)
-        val inSet = containsSorted(values, cur)
+        val inSet = cur in values
         if (inSet == desired) return true
         val target = membershipTarget(variable, values, desired, cur) ?: return false
         return recordIntEdit(variable, target, 0, depth, ctx)
@@ -398,17 +398,17 @@ internal class BooleanDefinitionRepair(
         }
         if (cur < domain.max) {
             val hi = domain.higher(cur)
-            if (!containsSorted(values, hi)) return hi
+            if (hi !in values) return hi
         }
         if (cur > domain.min) {
             val lo = domain.lower(cur)
-            if (!containsSorted(values, lo)) return lo
+            if (lo !in values) return lo
         }
         val span = domain.spanOrNull(state.tuning.repairMaxChoiceValues) ?: return null
         val offset = state.rng.nextInt(span.size)
         for (i in 0 until span.size) {
             val candidate = span.valueAt((offset + i) % span.size)
-            if (candidate != cur && !containsSorted(values, candidate)) return candidate
+            if (candidate != cur && candidate !in values) return candidate
         }
         return null
     }
@@ -426,13 +426,7 @@ internal class BooleanDefinitionRepair(
                 when (val op = hint.inputs[i]) {
                     is DefinitionHint.Operand.Constant -> rhs = subExact(rhs, mulExact(c, op.value))
                     is DefinitionHint.Operand.Variable -> {
-                        var existing = -1
-                        for (j in 0 until vars.size) {
-                            if (vars[j] == op.id) {
-                                existing = j
-                                break
-                            }
-                        }
+                        val existing = vars.indexOf(op.id)
                         if (existing >= 0) {
                             coeffs[existing] = addExact(coeffs[existing], c)
                         } else {
@@ -521,10 +515,5 @@ internal class BooleanDefinitionRepair(
                 target?.takeIf { it != cur }
             }
         }
-    }
-
-    private fun containsSorted(values: LongArray, target: Long): Boolean {
-        for (v in values) if (v == target) return true
-        return false
     }
 }
