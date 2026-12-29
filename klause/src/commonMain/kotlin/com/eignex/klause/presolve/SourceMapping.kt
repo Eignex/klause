@@ -30,11 +30,10 @@ internal class SourceMapping(
     val rebuild: SourceRebuilds = SourceRebuilds.NONE,
     val objectiveAdjustment: ObjectiveAdjustment = ObjectiveAdjustment(),
     chain: List<SourceMapping> = emptyList(),
-    liftDescribedByRebuild: Boolean = false,
     lift: ((Sample) -> Sample)? = null,
 ) {
     private val reconstruct: (Sample) -> Sample = lift ?: rebuild.asSampleLift() ?: { it }
-    internal val opaqueReconstruction: Boolean = lift != null && !liftDescribedByRebuild
+    internal val opaqueReconstruction: Boolean = lift != null
     private val capturedChain = chain.toList()
     val stages: List<SourceMapping> get() = capturedChain.ifEmpty { listOf(this) }.toList()
 
