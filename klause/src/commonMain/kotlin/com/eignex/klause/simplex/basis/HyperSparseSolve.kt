@@ -251,14 +251,7 @@ internal class HyperSparseSolve(
     private fun eliminate(j: Int, work: BasisWorkspace): Long {
         val rhs = work.values[j]
         if (rhs == 0.0) return 0
-        val override = matrix.readOverride(j)
-        if (override != null && override !is BasisSlice) {
-            val value = if (unitDiagonal) rhs else rhs / override.entry(j)
-            val products = override.scatterInto(work, -value, j)
-            work.set(j, value)
-            return products.toLong()
-        }
-        return eliminateFlat(j, rhs, override as BasisSlice?, work)
+        return eliminateFlat(j, rhs, matrix.readOverride(j), work)
     }
 
     private fun eliminateFlat(j: Int, rhs: Double, slice: BasisSlice?, work: BasisWorkspace): Long {
@@ -297,7 +290,7 @@ internal class BasisSlice(
     count: Int = indices.size,
 ) : BasisColumn(count, 0, if (count == 0) -1 else indices[offset + count - 1])
 
-// Both children are nonempty. Subtree sizes let a suspended reach resume at its next entry.
+// Both children are nonempty and ordered by index.
 internal class JoinedBasisColumn(val left: BasisColumn, val right: BasisColumn) :
     BasisColumn(left.count + right.count, 1 + maxOf(left.height, right.height), right.lastIndex)
 
@@ -305,7 +298,7 @@ internal class BasisCoefficient(index: Int, val value: Double) : BasisColumn(1, 
     val index: Int get() = lastIndex
 }
 
-// Direct tests avoid a generated JVM type switch on every visited node during triangular solves.
+// Direct tests avoid a generated JVM type switch on every visited node.
 internal fun BasisColumn.entry(index: Int): Double {
     var part = this
     while (part is JoinedBasisColumn) part = if (index <= part.left.lastIndex) part.left else part.right
@@ -315,68 +308,82 @@ internal fun BasisColumn.entry(index: Int): Double {
     return if (found < 0) 0.0 else part.values[found]
 }
 
-internal fun BasisColumn.scatterInto(work: BasisWorkspace, scale: Double, skip: Int = -1): Int {
-    if (this is JoinedBasisColumn) return left.scatterInto(work, scale, skip) + right.scatterInto(work, scale, skip)
-    if (this is BasisSlice) return scatterSlice(work, scale, skip)
-    this as BasisCoefficient
-    if (index != skip) work.set(index, work.values[index] + scale * value)
-    return if (index == skip) 0 else 1
-}
+// Only the owner writes these arrays. A packed view is borrowed until the next fill and never
+// becomes an edit source, so forks can keep sharing the immutable tree without sharing scratch.
+internal class BasisReadBuffer(initialCapacity: Int) {
+    private var indices = IntArray(initialCapacity)
+    private var values = DoubleArray(initialCapacity)
+    val capacity: Int get() = indices.size
 
-private fun BasisSlice.scatterSlice(work: BasisWorkspace, scale: Double, skip: Int): Int {
-    val found = if (count > 0 && skip in indices[offset]..lastIndex) {
-        indices.binarySearchInt(skip, offset, offset + count)
-    } else {
-        -1
-    }
-    if (found < 0) {
-        work.scatterUnchecked(scale, indices, values, offset, count)
-        return count
-    }
-    work.scatterUnchecked(scale, indices, values, offset, found - offset)
-    work.scatterUnchecked(scale, indices, values, found + 1, offset + count - found - 1)
-    return count - 1
-}
-
-internal inline fun BasisColumn.forEachEntry(start: Int, read: (Int, Double) -> Unit) {
-    var position = start
-    while (position < count) {
-        var part = this
-        var skip = position
-        while (part is JoinedBasisColumn) {
-            if (skip < part.left.count) {
-                part = part.left
-            } else {
-                skip -= part.left.count
-                part = part.right
-            }
+    fun pack(column: BasisColumn): BasisSlice {
+        val count = column.count
+        if (indices.size < count) {
+            val doubled = (indices.size.toLong() * 2).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            indices = IntArray(maxOf(count, doubled))
+            values = DoubleArray(indices.size)
         }
-        if (part is BasisCoefficient) {
-            read(part.index, part.value)
+        copy(column, 0)
+        return BasisSlice(indices, values, count = count)
+    }
+
+    private fun copy(column: BasisColumn, out: Int) {
+        if (column is JoinedBasisColumn) {
+            copy(column.left, out)
+            copy(column.right, out + column.left.count)
+        } else if (column is BasisSlice) {
+            val end = column.offset + column.count
+            column.indices.copyInto(indices, out, column.offset, end)
+            column.values.copyInto(values, out, column.offset, end)
         } else {
-            part as BasisSlice
-            for (k in part.offset + skip until part.offset + part.count) read(part.indices[k], part.values[k])
+            column as BasisCoefficient
+            indices[out] = column.index
+            values[out] = column.value
         }
-        position += part.count - skip
     }
 }
 
 private const val PAGE_SIZE = 1 shl BASIS_OVERRIDE_PAGE_SHIFT
 private const val PAGE_MASK = PAGE_SIZE - 1
 
+private class BasisOverride(source: BasisColumn) {
+    var source = source
+        private set
+    var view: BasisSlice? = source as? BasisSlice
+        private set
+    private var buffer: BasisReadBuffer? = null
+
+    fun replace(column: BasisColumn) {
+        source = column
+        // Keep at most one spare entry per live entry across a shrinking sequence of edits.
+        val capacity = buffer?.capacity ?: 0
+        if (column is BasisSlice || capacity - column.count > column.count) buffer = null
+        view = column as? BasisSlice
+    }
+
+    fun pack(): BasisSlice {
+        val scratch = buffer ?: BasisReadBuffer(source.count).also { buffer = it }
+        return scratch.pack(source).also { view = it }
+    }
+}
+
 private class BasisOverrides(private val size: Int) {
     private val pages =
-        arrayOfNulls<Array<BasisColumn?>>(((size.toLong() + PAGE_MASK) ushr BASIS_OVERRIDE_PAGE_SHIFT).toInt())
+        arrayOfNulls<Array<BasisOverride?>>(((size.toLong() + PAGE_MASK) ushr BASIS_OVERRIDE_PAGE_SHIFT).toInt())
     private val edited = IntArrayList()
 
-    operator fun get(j: Int): BasisColumn? = pages[j ushr BASIS_OVERRIDE_PAGE_SHIFT]?.get(j and PAGE_MASK)
+    operator fun get(j: Int): BasisOverride? = pages[j ushr BASIS_OVERRIDE_PAGE_SHIFT]?.get(j and PAGE_MASK)
 
     operator fun set(j: Int, slice: BasisColumn) {
         val index = j ushr BASIS_OVERRIDE_PAGE_SHIFT
-        val page = pages[index] ?: arrayOfNulls<BasisColumn>(PAGE_SIZE).also { pages[index] = it }
+        val page = pages[index] ?: arrayOfNulls<BasisOverride>(PAGE_SIZE).also { pages[index] = it }
         val slot = j and PAGE_MASK
-        if (page[slot] == null) edited.add(j)
-        page[slot] = slice
+        val entry = page[slot]
+        if (entry == null) {
+            edited.add(j)
+            page[slot] = BasisOverride(slice)
+        } else {
+            entry.replace(slice)
+        }
     }
 
     fun fork(cancelled: () -> Boolean): BasisOverrides? {
@@ -384,7 +391,7 @@ private class BasisOverrides(private val size: Int) {
         for (i in 0 until edited.size) {
             if (i % 128 == 0 && cancelled()) return null
             val j = edited[i]
-            copy[j] = checkNotNull(get(j))
+            copy[j] = checkNotNull(get(j)).source
         }
         return copy
     }
@@ -410,14 +417,16 @@ internal class BasisTriangularMatrix private constructor(
         require(matrix.rows == matrix.cols)
     }
 
-    fun overrideOrNull(j: Int): BasisColumn? = overrides?.get(j)
     var segmentTraversals = 0L
         private set
 
-    fun readOverride(j: Int): BasisColumn? {
-        val column = overrideOrNull(j)
-        if (column is JoinedBasisColumn) segmentTraversals++
-        return column
+    fun overrideOrNull(j: Int): BasisColumn? = overrides?.get(j)?.source
+
+    fun readOverride(j: Int): BasisSlice? {
+        val edit = overrides?.get(j) ?: return null
+        edit.view?.let { return it }
+        if (edit.source is JoinedBasisColumn) segmentTraversals++
+        return edit.pack()
     }
 
     fun baseOffset(j: Int): Int = basePointers[j]
@@ -428,11 +437,12 @@ internal class BasisTriangularMatrix private constructor(
         if (column == null) {
             for (k in baseOffset(j) + start until baseOffset(j + 1)) read(baseIndices[k], baseValues[k])
         } else {
-            column.forEachEntry(start, read)
+            val end = column.offset + column.count
+            for (k in column.offset + start until end) read(column.indices[k], column.values[k])
         }
     }
 
-    fun columnCount(j: Int): Int = overrides?.get(j)?.count ?: baseCount(j)
+    fun columnCount(j: Int): Int = overrideOrNull(j)?.count ?: baseCount(j)
 
     fun entry(j: Int, row: Int): Double {
         overrideOrNull(j)?.let { return it.entry(row) }

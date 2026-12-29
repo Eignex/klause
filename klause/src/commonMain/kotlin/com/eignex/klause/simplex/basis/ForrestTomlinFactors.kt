@@ -207,13 +207,14 @@ internal class ForrestTomlinFactors private constructor(
             val j = spike.indices[k]
             val value = spike.values[j]
             if (value == 0.0) continue
-            val edited = upper.overrideOrNull(j)
+            val edited = upper.readOverride(j)
             if (edited == null) {
                 val count = upper.baseCount(j)
                 column.scatterUnchecked(value, upper.baseIndices, upper.baseValues, upper.baseOffset(j), count)
                 columnProducts += count
             } else {
-                columnProducts += edited.scatterInto(column, value)
+                column.scatterUnchecked(value, edited.indices, edited.values, edited.offset, edited.count)
+                columnProducts += edited.count
             }
         }
     }
@@ -242,8 +243,11 @@ internal class ForrestTomlinFactors private constructor(
     }
 
     private fun scatterRow(index: Int, scale: Double): Int {
-        val edited = rowEdits.overrideOrNull(index)
-        if (edited != null) return edited.scatterInto(row, scale)
+        val edited = rowEdits.readOverride(index)
+        if (edited != null) {
+            row.scatterUnchecked(scale, edited.indices, edited.values, edited.offset, edited.count)
+            return edited.count
+        }
         val count = transpose.baseCount(index)
         row.scatterUnchecked(scale, transpose.baseIndices, transpose.baseValues, transpose.baseOffset(index), count)
         return count
@@ -291,7 +295,8 @@ internal class ForrestTomlinFactors private constructor(
             columnEdits.add(columnIndex, slice, count)
         } else {
             val remaining = source.count - 1
-            val replacement = removeFromColumn(source, pivot, remaining) ?: compactWithout(source, pivot, remaining)
+            val replacement = removeFromColumn(source, pivot, remaining)
+                ?: compactWithout(columnIndex, pivot, remaining)
             columnEdits.add(columnIndex, replacement, source.count)
         }
     }
@@ -334,11 +339,11 @@ internal class ForrestTomlinFactors private constructor(
         }
     }
 
-    private fun compactWithout(source: BasisColumn, pivot: Int, remaining: Int): BasisSlice {
+    private fun compactWithout(columnIndex: Int, pivot: Int, remaining: Int): BasisSlice {
         val indices = IntArray(remaining)
         val values = DoubleArray(remaining)
         var out = 0
-        source.forEachEntry(0) { i, value ->
+        upper.forEachEntry(columnIndex) { i, value ->
             if (i != pivot) {
                 indices[out] = i
                 values[out++] = value
@@ -378,7 +383,13 @@ internal class ForrestTomlinFactors private constructor(
         private val replacements = arrayOfNulls<BasisColumn>(published.size)
         private val touched = IntArrayList()
 
-        fun overrideOrNull(index: Int): BasisColumn? = replacements[index] ?: published.overrideOrNull(index)
+        // A staged row is scattered at most once and must never displace a published read view on rejection.
+        private val scratch = BasisReadBuffer(0)
+
+        fun readOverride(index: Int): BasisSlice? {
+            val staged = replacements[index] ?: return published.readOverride(index)
+            return if (staged is BasisSlice) staged else scratch.pack(staged)
+        }
 
         operator fun set(index: Int, slice: BasisColumn) {
             touched.add(index)
