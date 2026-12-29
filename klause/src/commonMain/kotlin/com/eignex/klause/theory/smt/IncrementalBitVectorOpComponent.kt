@@ -146,20 +146,36 @@ internal class IncrementalBitVectorOpComponent(
         // Registration order is topological. Each result is fresh, so a free bit can be filled once
         // and read by all later operations, including through a complemented wire.
         completedValues = completeBooleans() ?: return ComponentCheck.Indeterminate
+        var violated = false
+        var conflict: IntArray? = null
+        // The lemmas wait in the queue, so every operation is judged on the same assignment. The assigned bits of a
+        // violated result stay facts for the operations that read them.
         for (entry in entries) {
             if (entry.blasted) continue
             context.executionControls.cancellation.charge(entry.lhs.size.toLong())
             if (context.cancelled()) return ComponentCheck.Indeterminate
             val clause = mismatch(context, entry, root = false) ?: continue
-            recordViolationAndMaybeBlast(context, entry)?.let { return it }
-            val explanation = SearchExplanation(clause)
-            if (clause.all { context.boolValue(it ushr 1) != null }) return ComponentCheck.Infeasible(explanation)
-            // A guessed input is a premise of the lemma, never a fact on the trail.
-            return context.addLemma(explanation).toCheck()
+            if (!violated && !context.consumeCheck()) return ComponentCheck.Indeterminate
+            violated = true
+            when (recordViolationAndMaybeBlast(context, entry)) {
+                BlastOutcome.BLASTED -> Unit
+                BlastOutcome.CANCELLED -> return ComponentCheck.Indeterminate
+                // A guessed input is a premise of the lemma, never a fact on the trail.
+                BlastOutcome.SKIPPED -> if (conflict == null && clause.all { context.litTruth(it) == false }) {
+                    conflict = clause
+                } else {
+                    pendingClauses.add(clause)
+                }
+            }
         }
-        return ComponentCheck.Feasible
+        // The next propagation flushes what the queue still holds after a conflict.
+        if (conflict != null) return ComponentCheck.Infeasible(SearchExplanation(conflict))
+        if (!violated) return ComponentCheck.Feasible
+        context.requestPropagation()
+        return flushPendingClauses(context).toCheck()
     }
 
+    // The clause that refutes the lowest wrong bit of a result, or null. The free bits take their computed values.
     private fun mismatch(context: SearchContext, entry: LazyOpEntry, root: Boolean): IntArray? {
         val lhs = entry.lhs
         val rhs = entry.rhs
@@ -170,6 +186,7 @@ internal class IncrementalBitVectorOpComponent(
         val a = if (word) unsigned(context, lhs, root) else BIG_ZERO
         val b = if (word && !kind.unary) unsigned(context, rhs, root) else BIG_ZERO
         val expected = if (word) evaluateExact(kind, a, b, lhs.size) else BIG_ZERO
+        var clause: IntArray? = null
         for (i in entry.result.indices) {
             val literal = entry.result[i]
             val assigned = context.boolValue(literal ushr 1)
@@ -183,11 +200,11 @@ internal class IncrementalBitVectorOpComponent(
             }
             if (assigned == null) {
                 completedValues[literal ushr 1] = bit
-            } else if (assigned != bit) {
-                return buildConflictClause(context, entry, a, b, i, bit, root)
+            } else if (assigned != bit && clause == null) {
+                clause = buildConflictClause(context, entry, a, b, i, bit, root)
             }
         }
-        return null
+        return clause
     }
 
     private fun shiftSourceBitIndex(kind: LazyBvOpKind, ub: BigInt, width: Int, targetBit: Int): Int {
@@ -203,23 +220,11 @@ internal class IncrementalBitVectorOpComponent(
         }
     }
 
-    private fun recordViolationAndMaybeBlast(context: SearchContext, entry: LazyOpEntry): ComponentCheck? {
-        if (!context.consumeCheck()) return ComponentCheck.Indeterminate
+    private fun recordViolationAndMaybeBlast(context: SearchContext, entry: LazyOpEntry): BlastOutcome {
         entry.violationCount++
         totalViolations++
-        if (entry.violationCount >= SmtTuning.LAZY_BV_BLAST_THRESHOLD) {
-            when (blastEntry(context, entry)) {
-                BlastOutcome.BLASTED -> {
-                    val flushed = flushPendingClauses(context)
-                    if (flushed !is ComponentResult.Consistent) return flushed.toCheck()
-                    context.requestPropagation()
-                    return ComponentCheck.Feasible
-                }
-                BlastOutcome.CANCELLED -> return ComponentCheck.Indeterminate
-                BlastOutcome.SKIPPED -> Unit
-            }
-        }
-        return null
+        if (entry.violationCount < SmtTuning.LAZY_BV_BLAST_THRESHOLD) return BlastOutcome.SKIPPED
+        return blastEntry(context, entry)
     }
 
     private fun buildSmallConflictClause(populate: ((Int) -> Unit) -> Unit): IntArray {
