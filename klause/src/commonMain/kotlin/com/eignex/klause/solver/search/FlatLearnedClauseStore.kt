@@ -813,7 +813,10 @@ internal class FlatLearnedClauseStore(
         }
     }
 
-    private fun sweepWatchesStep(budget: SharedReclamationBudget, sweepExternalQueues: (SharedReclamationBudget) -> Unit) {
+    private fun sweepWatchesStep(
+        budget: SharedReclamationBudget,
+        sweepExternalQueues: (SharedReclamationBudget) -> Unit,
+    ) {
         while (reclaimWatchIdx < reclaimDenseLimit) {
             val list = denseWatches[reclaimWatchIdx]
             if (list != null && list.size > 0) {
