@@ -49,7 +49,8 @@ internal class PropagationQueue private constructor(
                 val additional = factorCount - stamps.size
                 if (additional > appendedStamps.size) {
                     // This fixpoint starts a new generation, so the appended stamps need no copy.
-                    appendedStamps = IntArray(maxOf(8, additional, appendedStamps.size * 2))
+                    val grown = nextStampCapacity(appendedStamps.size, additional)
+                    appendedStamps = IntArray(maxOf(8, additional, grown))
                 }
             } else {
                 var n = stamps.size
@@ -134,7 +135,7 @@ internal class PropagationQueue private constructor(
 
     companion object {
         fun nextStampCapacity(current: Int, required: Int): Int =
-            if (current >= required) current else current * 2
+            if (current > Int.MAX_VALUE / 2) required else current * 2
 
         fun create(projection: PropagationProblem, native: Boolean, compactRoot: Boolean): PropagationQueue =
             build(projection, native, compactRoot, staged = false) {}
