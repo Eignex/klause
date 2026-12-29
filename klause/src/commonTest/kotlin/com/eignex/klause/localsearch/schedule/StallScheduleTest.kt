@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch.schedule
 
+import com.eignex.util.collections.IntSwapSet
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -13,15 +14,17 @@ class StallScheduleTest {
         val weights = WeightSchedule(bumpAfter = 2)
         val values = doubleArrayOf(0.0)
         val base = doubleArrayOf(0.0)
-        val violated = intArrayOf(0)
+        val violated = IntSwapSet(1).apply { add(0) }
         val rng = Random(0)
         for (step in 0L..2L) {
             stall.update(step, 10L)
-            weights.maintain(step, 10L, values, base, violated, rng)
+            weights.observeStep(step, 10L)
+            weights.applyTo(values, base, violated, rng)
         }
 
         stall.update(3L, 10L)
-        weights.maintain(3L, 10L, values, base, violated, rng)
+        weights.observeStep(3L, 10L)
+        weights.applyTo(values, base, violated, rng)
 
         assertTrue(stall.stalled)
         assertEquals(1.0, stall.level)

@@ -41,4 +41,26 @@ class LocalSearchCatalogTest {
 
         assertEquals(listOf("cbls/fixed", "cbls-plateau/ils-basin"), local.map { it.label })
     }
+
+    @Test
+    fun `continuous models should lead with continuous polish recipes`() {
+        for (kind in Kind.entries) {
+            val recipes = LocalSearchCatalog.diverse(kind, 3, ProblemClass.Continuous)
+
+            assertEquals(
+                listOf("cbls-polish/fixed", "cbls-polish/ils-basin", "fjump-polish/fixed"),
+                recipes.map { it.label },
+            )
+        }
+    }
+
+    @Test
+    fun `discrete models should exclude real column polish recipes from eligible labels`() {
+        val discreteFacts = ProblemFacts.assumed(Kind.COP, ProblemClass.FiniteCp)
+        val labels = LocalSearchCatalog.labels(Kind.COP, discreteFacts)
+
+        assertEquals(false, "cbls-polish/fixed" in labels)
+        assertEquals(false, "cbls-polish/ils-basin" in labels)
+        assertEquals(false, "fjump-polish/fixed" in labels)
+    }
 }

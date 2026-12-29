@@ -1,6 +1,5 @@
 package com.eignex.klause.meta.coreguided
 
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -69,6 +68,6 @@ internal class CoreGuidedContinuation(
     private fun gapClosed(lower: BigInt, incumbent: Double?): Boolean {
         if (incumbent == null || !incumbent.isFinite()) return false
         val upper = BigFraction.ofDouble(incumbent) ?: return true
-        return upper <= BigFraction.of(lower, BIG_ONE)
+        return upper <= BigFraction.ofInteger(lower)
     }
 }

@@ -107,7 +107,7 @@ internal fun applyFixedBacktrackParams(
     allowSelectors: Boolean,
     tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ): BacktrackParams {
-    var out = tuning.applyParamOverrides(base)
+    var out = tuning.applyParamEdits(base)
     p[ExecutionOption.seed]?.let { out = out.copy(randomSeed = it) }
     backtrackOverride(p, allowSelectors)?.let { out = it(out) }
     val accepted = if (allowSelectors) BACKTRACK_OVERRIDE_KEYS else BACKTRACK_OVERRIDE_KEYS - BACKTRACK_SELECTOR_KEYS
@@ -483,9 +483,9 @@ internal fun resolveBtRecipes(
     val btArm = p[ExecutionOption.backtrackArmsByLabel]
     val paramEdit = backtrackOverride(p, allowSelectors = true)
     val edit: ((BacktrackParams) -> BacktrackParams)? = when {
-        tuning.paramOverrides.isEmpty -> paramEdit
-        paramEdit == null -> tuning::applyParamOverrides
-        else -> { params -> paramEdit(tuning.applyParamOverrides(params)) }
+        tuning.paramEdits.isEmpty() -> paramEdit
+        paramEdit == null -> tuning::applyParamEdits
+        else -> { params -> paramEdit(tuning.applyParamEdits(params)) }
     }
     if (btArm == null) return BtResolution(null, edit)
     val labels = btArm

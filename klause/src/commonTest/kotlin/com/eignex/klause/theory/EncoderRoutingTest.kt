@@ -601,7 +601,7 @@ class EncoderRoutingTest {
 
     @Test
     fun `open heuristic entry points should control selected encoder construction`() {
-        for (entry in listOf("routed", "legacy", "neighborhood", "portfolio")) {
+        for (entry in listOf("routed", "neighborhood", "portfolio")) {
             val source = (
                 admitSmt(
                     "(declare-const x Real) (assert (= x 1))",
@@ -625,19 +625,10 @@ class EncoderRoutingTest {
             val result = when (entry) {
                 "routed" -> assertIs<OpenTheoryExecution.Satisfy>(
                     OpenTheoryPipeline.searchWithoutTheory(
-                        model,
+                        model.prepareExecutionPlan(cancellation = stop),
                         params,
                         null,
                         FiniteEngine.LOCAL_SEARCH,
-                        1,
-                    ),
-                ).result
-
-                "legacy" -> assertIs<OpenTheoryExecution.Satisfy>(
-                    OpenTheoryPipeline.searchWithoutTheory(
-                        model,
-                        params,
-                        searchesContinuousOnly = true,
                     ),
                 ).result
 
@@ -646,7 +637,6 @@ class EncoderRoutingTest {
                         model,
                         params,
                         null,
-                        adaptive = false,
                         cores = 1,
                     ),
                 ).result

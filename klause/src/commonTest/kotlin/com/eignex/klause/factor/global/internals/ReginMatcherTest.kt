@@ -28,6 +28,17 @@ class ReginMatcherTest {
     }
 
     @Test
+    fun `a partial seed should reach maximum cardinality even when some variables must stay free`() {
+        val rows = arrayOf(intArrayOf(0, 1), intArrayOf(0), intArrayOf(2), intArrayOf(2))
+        val matchVar = intArrayOf(0, -1, 2, -1)
+        val matchVal = intArrayOf(0, -1, 2)
+
+        val size = reginMaximumMatching(rows.size, rows, matchVar, matchVal, IntArray(rows.size), IntArray(rows.size))
+
+        assertEquals(3, size)
+    }
+
+    @Test
     fun `hopcroft karp should complete a long augmenting chain without overflowing the stack`() {
         val chainLength = 40_000
         val n = chainLength + 1

@@ -17,8 +17,8 @@ import kotlin.test.assertTrue
 class DecimalLiteralTest {
     @Test
     fun `unsigned decimal fraction accepts scales past one hundred thousand`() {
-        val tiny = assertNotNull(unsignedDecimalFraction("1e-100001"))
-        val large = assertNotNull(unsignedDecimalFraction("1e100001"))
+        val tiny = assertNotNull(parseUnsignedDecimal("1e-100001")?.toBigFraction())
+        val large = assertNotNull(parseUnsignedDecimal("1e100001")?.toBigFraction())
 
         assertEquals(BIG_ONE, tiny.num)
         assertEquals(BIG_ONE, large.den)

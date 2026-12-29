@@ -44,7 +44,6 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -54,6 +53,7 @@ import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.random.Random
 
 /**
  * Persistent incremental CDCL(T) SMT term session over ground uninterpreted functions, exact linear
@@ -119,6 +119,8 @@ class SmtTermSession(
     private lateinit var nonlinear: IncrementalNonlinearComponent
     private lateinit var lazyBv: IncrementalBitVectorOpComponent
     private lateinit var atoms: SearchAtomRegistry
+    private lateinit var relevant: SmtBranching
+    private val arithmeticLiterals = IntArrayList()
     private lateinit var branching: HeuristicBooleanBranching
     private lateinit var search: SearchSession
 
@@ -200,10 +202,10 @@ class SmtTermSession(
         cc = CongruenceClosureComponent()
         lira = IncrementalLiraComponent()
         sharer = EqualitySharingComponent(cc, lira)
-        bvDomain = BitVectorDomainComponent(cc, ::syncAllocatedBools)
         boolDomain = BoolDomainComponent(cc)
         nonlinear = IncrementalNonlinearComponent(lira, ::syncAllocatedBools)
-        lazyBv = IncrementalBitVectorOpComponent(::syncAllocatedBools)
+        lazyBv = IncrementalBitVectorOpComponent(::syncAllocatedBools, ::completeBooleans)
+        bvDomain = BitVectorDomainComponent(cc, ::syncAllocatedBools) { lazyBv.completedValues }
 
         sortIds.clear()
         idToSort.clear()
@@ -230,16 +232,15 @@ class SmtTermSession(
         ).also { it.attachArrays(arrays) }
 
         atoms = SearchAtomRegistry(0)
-        branching = HeuristicBooleanBranching(atoms = atoms, prioritizeSourceBools = false)
+        relevant = SmtBranching()
+        arithmeticLiterals.clear()
+        branching = HeuristicBooleanBranching(relevant, 0, Random(0), ByteArray(0), atoms)
         search = SearchComponentSet(
-            listOf(cc, lira, sharer, bvDomain, arrays, datatypes, boolDomain, nonlinear, lazyBv),
+            listOf(cc, lira, sharer, lazyBv, bvDomain, arrays, datatypes, boolDomain, nonlinear),
         ).session(cancellation = combinedControl, atoms = atoms)
         when (search.initialize()) {
             ComponentResult.Consistent -> Unit
-            ComponentResult.Indeterminate -> {
-                throwIfInterrupted()
-                error("failed to initialize SMT search session")
-            }
+            ComponentResult.Indeterminate -> failed("failed to initialize SMT search session")
             is ComponentResult.Conflict -> error("failed to initialize SMT search session")
         }
 
@@ -384,7 +385,7 @@ class SmtTermSession(
     /** Return a constant `Int` term for [value]. */
     fun intConst(value: BigInt): SmtTerm {
         checkOpen()
-        return linearTerm(SmtTermSort.Int, AffineForm.constant(BigFraction.of(value, BIG_ONE), isReal = false))
+        return linearTerm(SmtTermSort.Int, AffineForm.constant(BigFraction.ofInteger(value), isReal = false))
     }
 
     /** Return a constant `Int` term for [value]. */
@@ -828,12 +829,12 @@ class SmtTermSession(
                 val ccB = termCcNode[rhs.id]
                 if (ccA >= 0 && ccB >= 0) {
                     sharer.equalityLiteral(search, ccA, ccB)
-                        ?: error("failed to allocate shared arithmetic equality literal")
+                        ?: failed("failed to allocate shared arithmetic equality literal")
                 } else {
                     val diff = requireNotNull(termAffine[lhs.id]) - requireNotNull(termAffine[rhs.id])
                     if (diff.terms.isEmpty()) return boolConst(diff.constant == BigFraction.ZERO)
                     lira.equalityLiteral(search, diff.toBoundTerms(), diff.constant.negated())
-                        ?: error("failed to allocate linear equality literal")
+                        ?: failed("failed to allocate linear equality literal")
                 }
             }
 
@@ -841,10 +842,8 @@ class SmtTermSession(
                 val ccA = termCcNode[lhs.id]
                 val ccB = termCcNode[rhs.id]
                 if (ccA >= 0 && ccB >= 0) {
-                    bvDomain.equalityLiteral(search, ccA, ccB) ?: run {
-                        throwIfInterrupted()
-                        error("failed to allocate shared bitvector equality literal")
-                    }
+                    bvDomain.equalityLiteral(search, ccA, ccB)
+                        ?: failed("failed to allocate shared bitvector equality literal")
                 } else {
                     return bvBitsEqualTerm(requireNotNull(termBits[lhs.id]), requireNotNull(termBits[rhs.id]))
                 }
@@ -853,10 +852,15 @@ class SmtTermSession(
             is SmtTermSort.Uninterpreted, is SmtTermSort.Array, is SmtTermSort.Datatype -> {
                 val ccA = ensureCcNode(lhs)
                 val ccB = ensureCcNode(rhs)
-                cc.equalityLiteral(search, ccA, ccB) ?: error("failed to allocate EUF equality literal")
+                cc.equalityLiteral(search, ccA, ccB) ?: failed("failed to allocate EUF equality literal")
             }
         }
         syncAllocatedBools(lit)
+        when (lhs.sort) {
+            SmtTermSort.Int, SmtTermSort.Real -> arithmeticLiterals.add(lit)
+            is SmtTermSort.BitVector -> Unit
+            else -> relevant.requireLiteral(lit)
+        }
         return boolTerm(lit)
     }
 
@@ -937,7 +941,7 @@ class SmtTermSession(
     fun mul(coefficient: BigInt, term: SmtTerm): SmtTerm {
         checkOpen()
         require(term.sort == SmtTermSort.Int) { "integer mul expects Int term, got ${term.sort}" }
-        val scaled = requireNotNull(termAffine[term.id]).scale(BigFraction.of(coefficient, BIG_ONE))
+        val scaled = requireNotNull(termAffine[term.id]).scale(BigFraction.ofInteger(coefficient))
         return linearTerm(SmtTermSort.Int, scaled)
     }
 
@@ -1118,15 +1122,14 @@ class SmtTermSession(
         val nullary = datatypes.nullaryNodeOf(sortId, constructorIndex)
         val lit = datatypes.getOrRegisterTesterLiteral(sortId, constructorIndex, argNode) {
             if (nullary >= 0) {
-                cc.equalityLiteral(search, argNode, nullary) ?: run {
-                    throwIfInterrupted()
-                    error("failed to allocate nullary tester equality literal")
-                }
+                cc.equalityLiteral(search, argNode, nullary)
+                    ?: failed("failed to allocate nullary tester equality literal")
             } else {
                 allocateBoolLit()
             }
         }
         syncAllocatedBools(lit)
+        relevant.requireLiteral(lit)
         return boolTerm(lit)
     }
 
@@ -1223,6 +1226,7 @@ class SmtTermSession(
         }
         queryWorkUsed = 0L
         nonlinear.beginQuery(probe.maxRefinements)
+        lazyBv.beginQuery()
         try {
             if (!flushPendingPermanentClauses()) {
                 return unknownWithProbeStatus(controls, probe)
@@ -1241,6 +1245,7 @@ class SmtTermSession(
             if (!flushPendingBoolCcNodes() || !flushPendingBvCcNodes()) {
                 return unknownWithProbeStatus(controls, probe)
             }
+            if (!lira.beginQuery(search, combinedControl)) return unknownWithProbeStatus(controls, probe)
             val activeLits = IntArrayList()
             val namedLitToName = HashMap<Int, String>()
             val assumptionLitToIndex = MutableIntIntMap()
@@ -1295,6 +1300,7 @@ class SmtTermSession(
             val callerMaxDecisions = minOf(maxDecisions, nodeBudget?.decisionsLeft() ?: Long.MAX_VALUE)
             val effectiveMaxDecisions = minOf(callerMaxDecisions, probe.maxDecisions)
 
+            relevant.beginQuery()
             val result = search.solveWithAssumptions(
                 assumptions = activeLits.toIntArray(),
                 numBoolVars = 0,
@@ -1517,6 +1523,7 @@ class SmtTermSession(
             for (i in current.indices) {
                 if (i != index) probe[write++] = current[i]
             }
+            relevant.beginQuery()
             val verdict = search.solveWithAssumptions(
                 assumptions = probe,
                 numBoolVars = 0,
@@ -1542,11 +1549,14 @@ class SmtTermSession(
         if (combinedControl()) throw CancellationException("SMT session interrupted")
     }
 
+    // A component that stops early gives the same null or false as one that cannot take the term.
+    private fun failed(message: String): Nothing {
+        throwIfInterrupted()
+        error(message)
+    }
+
     private fun allocateBoolLit(): Int {
-        val variable = search.allocateBoolean() ?: run {
-            throwIfInterrupted()
-            error("failed to allocate dynamic Boolean variable")
-        }
+        val variable = search.allocateBoolean() ?: failed("failed to allocate dynamic Boolean variable")
         if (variable + 1 > allocatedBoolCount) allocatedBoolCount = variable + 1
         return variable shl 1
     }
@@ -1809,6 +1819,7 @@ class SmtTermSession(
     private fun linkBoolCcNode(ccNode: Int, lit: Int) {
         cc.addEqualityLiteral(lit, ccNode, ccTrue, reified = true)
         cc.addEqualityLiteral(lit xor 1, ccNode, ccFalse, reified = true)
+        relevant.requireLiteral(lit)
         boolDomain.register(ccNode, lit)
     }
 
@@ -1844,7 +1855,22 @@ class SmtTermSession(
             reified = true,
         )
         check(added) { "failed to register guarded linear inequality" }
+        arithmeticLiterals.add(lit)
         return boolTerm(lit)
+    }
+
+    private fun completeBooleans(): BooleanArray? {
+        combinedControl.charge(allocatedBoolCount.toLong())
+        if (combinedControl()) return null
+        val values = BooleanArray(allocatedBoolCount) { v -> search.boolValue(v) ?: false }
+        for (i in 0 until arithmeticLiterals.size) {
+            val literal = arithmeticLiterals[i]
+            val variable = literal ushr 1
+            if (search.boolValue(variable) != null) continue
+            if (combinedControl()) return null
+            values[variable] = lira.comparisonValue(literal)
+        }
+        return values
     }
 
     private fun captureModelSnapshot(): SmtTermModel {
@@ -1886,8 +1912,7 @@ class SmtTermSession(
                 )
             }
         }
-        val totalBools = allocatedBoolCount
-        val boolVals = BooleanArray(totalBools) { v -> search.boolValue(v) ?: false }
+        val boolVals = lazyBv.completedValues
         val intVals = Array<BigInt?>(lira.intVarCount) { v -> lira.currentIntValue(v) ?: BIG_ZERO }
         val realVals = Array<BigFraction?>(lira.realVarCount) { v -> lira.currentRealValue(v) ?: BigFraction.ZERO }
         val ccSnap: CongruenceModel = cc.snapshotModel()
@@ -2409,7 +2434,7 @@ class SmtTermSession(
                 } else {
                     when (fieldSort) {
                         SmtTermSort.Int -> SmtTermValue.Int(maxInt + offset)
-                        SmtTermSort.Real -> SmtTermValue.Real(maxReal + BigFraction.of(offset, BIG_ONE))
+                        SmtTermSort.Real -> SmtTermValue.Real(maxReal + BigFraction.ofInteger(offset))
                         is SmtTermSort.Uninterpreted -> SmtTermValue.Uninterpreted(fieldSort, -(freshIndex + 2))
                         is SmtTermSort.Array -> SmtTermValue.Array(fieldSort, -(freshIndex + 2))
                         else -> defaultFieldValue(fieldSort) ?: return fallback
@@ -2469,7 +2494,7 @@ class SmtTermSession(
                 val value = if (key.isReal) {
                     realValues.getOrNull(key.varId) ?: BigFraction.ZERO
                 } else {
-                    BigFraction.of(intValues.getOrNull(key.varId) ?: BIG_ZERO, BIG_ONE)
+                    BigFraction.ofInteger(intValues.getOrNull(key.varId) ?: BIG_ZERO)
                 }
                 acc += coeff * value
             }

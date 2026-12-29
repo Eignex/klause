@@ -49,8 +49,6 @@ class Chb(
     private var conflicts: Long = 0
 
     private var tier: DecisionHeap? = null
-    private var numBoolCached: Int = 0
-    private var numIntCached: Int = 0
     private var lastConflict: LongArray = emptyLongArray()
 
     override val tracksUnassign: Boolean get() = true
@@ -58,10 +56,8 @@ class Chb(
     private fun tierFor(session: PropagationSession): DecisionHeap {
         val numBool = session.numBoolVars
         val numInt = session.problem.numIntVars
-        tier?.let { if (numBoolCached == numBool && numIntCached == numInt) return it }
+        tier?.let { if (it.holds(numBool, numInt)) return it }
         lastConflict = LongArray(numBool + numInt)
-        numBoolCached = numBool
-        numIntCached = numInt
         return DecisionHeap.full(session.branchingState, 0, numBool, numInt).also { tier = it }
     }
 

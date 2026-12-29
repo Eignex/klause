@@ -157,7 +157,7 @@ internal fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
                 listOf(BigFraction.ONE, ratio(1, 2)),
                 ratio(-1, 3),
             ),
-            AllDifferent.Operand(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.of(wide, BIG_ONE))),
+            AllDifferent.Operand(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ofInteger(wide))),
         ),
         activator = 2,
     ),

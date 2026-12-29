@@ -37,7 +37,6 @@ internal class QuadraticNeighborhoodAllowance(
 
 internal class QuadraticNeighborhoodCursor(
     private val coordinates: Int,
-    private val adaptive: Boolean,
     seed: Long,
     private val allowance: QuadraticNeighborhoodAllowance,
     private val lifetime: ExecutionControl,
@@ -46,7 +45,6 @@ internal class QuadraticNeighborhoodCursor(
     private val completion: ExactNeighborhoodCompletion,
     private val accept: (Sample) -> Boolean,
     private val releaseFirst: Boolean = false,
-    private val rotateSingle: Boolean = false,
 ) : AutoCloseable {
     private val random = Random(seed)
     private var radius = BigFraction.ONE
@@ -58,7 +56,7 @@ internal class QuadraticNeighborhoodCursor(
     private val initialMoves = allowance.moves
     private val initialInstructions = allowance.instructions
     private var stalls = 0L
-    private val sink = SolveStatsSink(if (adaptive) "quadratic-alns" else "quadratic-ls").also { it.start() }
+    private val sink = SolveStatsSink("quadratic-alns").also { it.start() }
     private var closed = false
     private var finished = false
     val isDone: Boolean get() = finished || allowance.exhausted
@@ -78,7 +76,7 @@ internal class QuadraticNeighborhoodCursor(
         val start = allowance.instructions
         val stop = lifetime or invocation
         while (!segment() && !stop() && !isDone && allowance.instructions - start < instructions) {
-            val operator = if (!adaptive) 0 else random.nextInt(weights.size).let { draw ->
+            val operator = random.nextInt(weights.size).let { draw ->
                 if (random.nextDouble() < weights[draw] / requireNotNull(weights.maxOrNull())) draw else 2
             }
             val amount = when (operator) {
@@ -88,7 +86,6 @@ internal class QuadraticNeighborhoodCursor(
             }
             val released = when {
                 coordinates == 0 -> emptySet()
-                rotateSingle && !adaptive -> setOf((allowance.moves % coordinates).toInt())
                 allowance.moves == initialMoves && !releaseFirst -> emptySet()
                 else -> (0 until coordinates).shuffled(random).take(amount).toSet()
             }
@@ -108,7 +105,7 @@ internal class QuadraticNeighborhoodCursor(
                 radius += radius
                 stalls++
             }
-            if (adaptive) weights[operator] = weights[operator] * 0.8 + if (improved) 1.0 else 0.2
+            weights[operator] = weights[operator] * 0.8 + if (improved) 1.0 else 0.2
             sink.ls.recordWork(allowance.moves - initialMoves, 0, stalls)
             if (coordinates == 0) finished = true
         }

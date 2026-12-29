@@ -111,6 +111,8 @@ class CongruenceClosureComponent : SearchComponent {
     fun addApplication(symbol: Int, args: IntArray, sort: Int = 0): Int {
         require(symbol in 0 until cc.nodeCount) { "function symbol $symbol out of range" }
         if (args.isEmpty()) return symbol
+        // The closure may still be at an older level, where a merge found here would not be redone after a retraction.
+        context?.let { syncLevel(it.decisionLevel) }
         var current = symbol
         for (i in args.indices) {
             val arg = args[i]
@@ -415,6 +417,7 @@ class CongruenceClosureComponent : SearchComponent {
         }
         lateDistinctConstants.retractLate(decisionLevel) { indexDistinctAtLevel(it.term, it.group, decisionLevel) }
         for (listener in retractListeners) listener(decisionLevel)
+        if (cc.hasPendingMerges() || pendingRecheckWatches.size > 0) context?.requestPropagation()
     }
 
     override fun propagate(context: SearchContext): ComponentResult {

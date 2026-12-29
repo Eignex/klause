@@ -69,17 +69,16 @@ data class LocalSearchParams(
     /** Record active preparation, seeding, selection and application time. */
     val reportPhaseTimes: Boolean = false,
 ) : SolverParams {
+    // The moves a walk may take when it charges one instruction per move.
+    internal val moveLimit: Long get() = minOf(maxFlips, maxInstructions ?: Long.MAX_VALUE)
+
     override fun withAssumptions(assumptions: Assumptions): LocalSearchParams =
         if (assumptions.isEmpty && assumptions.deductions.isEmpty) this
-        else copy(assumptions = merge(this.assumptions, assumptions))
+        else copy(assumptions = this.assumptions.mergedWith(assumptions))
 
     override fun withCancellation(cancellation: ExecutionControl): LocalSearchParams =
         copy(cancellation = this.cancellation.forInvocation(cancellation))
 
     override fun withLifetimeCancellation(cancellation: ExecutionControl): LocalSearchParams =
         copy(cancellation = this.cancellation.withLifetime(cancellation))
-
-    private companion object {
-        fun merge(a: Assumptions, b: Assumptions): Assumptions = a.mergedWith(b)
-    }
 }

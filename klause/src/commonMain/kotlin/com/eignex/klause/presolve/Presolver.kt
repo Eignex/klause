@@ -7,7 +7,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
-import com.eignex.klause.solution.Sample
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage
@@ -120,12 +119,6 @@ private class MatrixRoundHost(
     private var reportedPinnedBool = DynamicBits(0)
     private var reportedFixedInt = Bits(0)
     private var reportedFixedReal = Bits(0)
-
-    // Ordered reconstruction stages combining matrix rebuild steps and finite duplicate-column lifts.
-    private val reconstructStages = ArrayList<(Sample) -> Sample>()
-    private var flushedRebuildCount = 0
-    var liftDescribedByRebuild: Boolean = true
-        private set
 
     // Change-log watch cursors driving inputRevision() for skipAfterEmpty passes without private indexes.
     private val strengthenWatchCursor = MatrixChangeCursor()
@@ -406,7 +399,6 @@ private class MatrixRoundHost(
                 invocation.recordEntries(m.liveSlotCount.toLong() + m.liveTermCount)
             }
             val passCursor = m.syncedCursor()
-            val finiteReconstructsBefore = state.finiteReconstructs.size
 
             val result = pass.applyMatrix(m, state, ctx, token)
             if (result.infeasible || m.infeasible) return@observeRoundPass PassOutcome.INFEASIBLE
@@ -456,35 +448,13 @@ private class MatrixRoundHost(
                 }
             }
 
-            if (state.finiteReconstructs.size > finiteReconstructsBefore) {
-                flushRebuildsToStages(m)
-                for (i in finiteReconstructsBefore until state.finiteReconstructs.size) {
-                    reconstructStages.add(state.finiteReconstructs[i])
-                }
-                liftDescribedByRebuild = false
-            }
-
             ctx = ctx.withObjective(m.objective)
             changed += deltaUnits
             PassOutcome.CHANGED
         }
     }
 
-    private fun flushRebuildsToStages(m: PresolveMatrix) {
-        if (m.rebuildCount <= flushedRebuildCount) return
-        val slice = m.rebuildsSince(flushedRebuildCount)
-        flushedRebuildCount = m.rebuildCount
-        slice.asSampleLift()?.let(reconstructStages::add)
-    }
-
     fun composedRebuilds(): SourceRebuilds = matrix?.composedRebuilds() ?: SourceRebuilds.NONE
-
-    fun composedLift(): (Sample) -> Sample {
-        val m = matrix ?: return { it }
-        if (liftDescribedByRebuild) return m.composedRebuilds().asSampleLift() ?: { it }
-        flushRebuildsToStages(m)
-        return PresolveRoundEngine.compose(reconstructStages)
-    }
 
     override fun complexity(): Long {
         val m = matrix
@@ -749,8 +719,6 @@ object Presolver {
             firedList.transformationGuarantees(context),
             host.composedRebuilds(),
             objectiveAdjustment = m.objectiveAdjustment(),
-            liftDescribedByRebuild = host.liftDescribedByRebuild,
-            lift = host.composedLift(),
         )
         return Presolved(
             transformed,

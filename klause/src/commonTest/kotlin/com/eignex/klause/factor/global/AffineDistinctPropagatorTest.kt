@@ -16,7 +16,6 @@ import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.undoTo
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
@@ -66,7 +65,7 @@ class AffineDistinctPropagatorTest {
     @Test
     fun `matching should distinguish values beyond both signed word endpoints`() {
         for (offset in listOf("9223372036854775808", "-9223372036854775809")) {
-            val factor = translatedDistinct(List(3) { BigFraction.of(parseBigInt(offset), BIG_ONE) })
+            val factor = translatedDistinct(List(3) { BigFraction.ofInteger(parseBigInt(offset)) })
             val problem = Problem(0, 3, arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 2)), arrayOf(factor))
 
             val session = PropagationSession(problem)

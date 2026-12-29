@@ -19,6 +19,7 @@ import com.eignex.util.collections.IntLongMap
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.numbers.subExactOrNull
+import kotlin.math.abs
 
 internal fun linearDegree(sum: Long, op: LinearOp, bound: Long, softCap: Int): Int {
     val d = sum - bound
@@ -50,31 +51,24 @@ internal inline fun reifiedDegree(aux: Boolean, holds: Boolean, violatedDegree: 
 
 internal fun snapLinearTarget(op: LinearOp, bound: Long, coeff: Long, sumWithout: Long, wantHolds: Boolean): Long? {
     if (coeff == 0L) return null
-    val c = coeff
     val numerator = bound - sumWithout
-    val targetEq = numerator / c
+    val targetEq = numerator / coeff
     return when (op) {
         LinearOp.EQ -> when {
-            wantHolds && numerator % c != 0L -> null
+            wantHolds && numerator % coeff != 0L -> null
             wantHolds -> targetEq
             else -> targetEq + 1
         }
 
-        LinearOp.LE -> if (wantHolds) {
-            if (coeff > 0) numerator.floorDiv(c) else ceilDivLong(numerator, c)
+        LinearOp.LE, LinearOp.GE -> if ((op == LinearOp.LE) == (coeff > 0L)) {
+            numerator.floorDiv(coeff) + if (wantHolds) 0L else 1L
         } else {
-            if (coeff > 0) numerator.floorDiv(c) + 1 else ceilDivLong(numerator, c) - 1
-        }
-
-        LinearOp.GE -> if (wantHolds) {
-            if (coeff > 0) ceilDivLong(numerator, c) else numerator.floorDiv(c)
-        } else {
-            if (coeff > 0) ceilDivLong(numerator, c) - 1 else numerator.floorDiv(c) + 1
+            ceilDivLong(numerator, coeff) - if (wantHolds) 0L else 1L
         }
 
         LinearOp.NE -> when {
-            wantHolds -> if (numerator % c == 0L) targetEq + 1 else null
-            numerator % c == 0L -> targetEq
+            wantHolds -> if (numerator % coeff == 0L) targetEq + 1 else null
+            numerator % coeff == 0L -> targetEq
             else -> null
         }
     }
@@ -117,6 +111,14 @@ internal fun buildSignedWeightByVar(weights: LongConstList, literals: IntArray, 
         values.add(value)
     }
     return IntLongMap.build(keys = keys.toIntArray(), values = values.toLongArray(), absent = 0)
+}
+
+internal fun weightedTrueSum(state: LocalSearchState, weights: LongConstList, literals: IntArray): Long {
+    var sum = 0L
+    for (i in literals.indices) {
+        if (Lit.evaluate(literals[i], state.assignment.boolValue(Lit.variable(literals[i])))) sum += weights.at(i)
+    }
+    return sum
 }
 
 internal fun signedFlipDelta(state: LocalSearchState, signedByVar: IntLongMap, boolVar: Int, current: Boolean): Long {
@@ -246,18 +248,10 @@ internal fun pbDirectionalAntecedents(
 
 private fun pbTighteningDelta(w: Long, lit: Int, assigned: Boolean, useLo: Boolean): Long {
     val evalTrue = Lit.evaluate(lit, assigned)
-    return if (useLo) {
-        when {
-            w > 0L -> if (evalTrue) w else 0L
-            w < 0L -> if (!evalTrue) (if (w == Long.MIN_VALUE) Long.MAX_VALUE else -w) else 0L
-            else -> 0L
-        }
-    } else {
-        when {
-            w > 0L -> if (!evalTrue) w else 0L
-            w < 0L -> if (evalTrue) (if (w == Long.MIN_VALUE) Long.MAX_VALUE else -w) else 0L
-            else -> 0L
-        }
+    return when {
+        (evalTrue == useLo) != (w > 0L) -> 0L
+        w == Long.MIN_VALUE -> Long.MAX_VALUE
+        else -> abs(w)
     }
 }
 
@@ -280,17 +274,32 @@ internal fun pbConflictAntecedents(
     extraLit: Int = Lit.NONE,
 ): IntArray? {
     val range = pbSumRange(state, coefficients, literals)
-    return when {
-        (op == PbOp.LE || op == PbOp.EQ) && range.lo > bound ->
-            pbDirectionalAntecedents(state, coefficients, literals, useLo = true,
-                slack = pbStrictSlack(range.lo, bound), excludeVar = -1, extraLit = extraLit) ?: emptyIntArray()
+    return pbRefutingAntecedents(
+        state, coefficients, literals, op, bound, range.lo, range.hi, excludeVar = -1, extraLit,
+    ) ?: emptyIntArray()
+}
 
-        (op == PbOp.GE || op == PbOp.EQ) && range.hi < bound ->
-            pbDirectionalAntecedents(state, coefficients, literals, useLo = false,
-                slack = pbStrictSlack(bound, range.hi), excludeVar = -1, extraLit = extraLit) ?: emptyIntArray()
-
-        else -> pbFalseFormAntecedents(state, literals, excludeVar = -1, extraLit = extraLit) ?: emptyIntArray()
-    }
+// Why a row whose sum lies in [lo, hi] misses `bound`; an undecided range cites every assigned literal.
+@Suppress("LongParameterList")
+private fun pbRefutingAntecedents(
+    state: PropagationState,
+    coefficients: LongConstList,
+    literals: IntArray,
+    op: PbOp,
+    bound: Long,
+    lo: Long,
+    hi: Long,
+    excludeVar: Int,
+    extraLit: Int,
+    assignedSnapshot: ByteArray? = null,
+    snapshotHasDuplicates: Boolean = false,
+): IntArray? {
+    val useLo = op != PbOp.GE && lo > bound
+    if (!useLo && (op == PbOp.LE || hi >= bound)) return pbFalseFormAntecedents(state, literals, excludeVar, extraLit)
+    val slack = if (useLo) pbStrictSlack(lo, bound) else pbStrictSlack(bound, hi)
+    return pbDirectionalAntecedents(
+        state, coefficients, literals, useLo, slack, excludeVar, extraLit, assignedSnapshot, snapshotHasDuplicates,
+    )
 }
 
 @Suppress("LongParameterList")
@@ -317,17 +326,7 @@ internal fun pbReifiedPinAntecedents(
             PbOp.EQ -> pbFalseFormAntecedents(state, literals, excludeVar = excludeVar, extraLit = Lit.NONE)
         }
     } else {
-        when {
-            (op == PbOp.LE || op == PbOp.EQ) && sumLo > bound ->
-                pbDirectionalAntecedents(state, coefficients, literals, useLo = true,
-                    slack = pbStrictSlack(sumLo, bound), excludeVar = excludeVar, extraLit = Lit.NONE)
-
-            (op == PbOp.GE || op == PbOp.EQ) && sumHi < bound ->
-                pbDirectionalAntecedents(state, coefficients, literals, useLo = false,
-                    slack = pbStrictSlack(bound, sumHi), excludeVar = excludeVar, extraLit = Lit.NONE)
-
-            else -> pbFalseFormAntecedents(state, literals, excludeVar = excludeVar, extraLit = Lit.NONE)
-        }
+        pbRefutingAntecedents(state, coefficients, literals, op, bound, sumLo, sumHi, excludeVar, extraLit = Lit.NONE)
     }
 }
 
@@ -344,11 +343,7 @@ internal fun propagatePbBounds(
     val range = pbSumRange(state, coefficients, literals)
     val sumLo = range.lo
     val sumHi = range.hi
-    when (op) {
-        PbOp.LE -> if (sumLo > bound) return false
-        PbOp.GE -> if (sumHi < bound) return false
-        PbOp.EQ -> if (sumLo > bound || sumHi < bound) return false
-    }
+    if (!pbFeasible(op, sumLo, sumHi, bound)) return false
     // Snapshot the pre-fire assignment lazily on the first forced literal so later pins in the same
     // fire cite only the pre-fire state that produced `sumLo`/`sumHi`.
     var assignedSnapshot: ByteArray? = null
@@ -381,29 +376,10 @@ internal fun propagatePbBounds(
                     }
                     assignedSnapshot = snap
                 }
-                val useLo: Boolean
-                val slack: Long
-                if (!trueOk) {
-                    if (op == PbOp.LE || (op == PbOp.EQ && otherLo + w > bound)) {
-                        useLo = true
-                        slack = pbStrictSlack(otherLo + w, bound)
-                    } else {
-                        useLo = false
-                        slack = pbStrictSlack(bound, otherHi + w)
-                    }
-                } else {
-                    if (op == PbOp.GE || (op == PbOp.EQ && otherHi < bound)) {
-                        useLo = false
-                        slack = pbStrictSlack(bound, otherHi)
-                    } else {
-                        useLo = true
-                        slack = pbStrictSlack(otherLo, bound)
-                    }
-                }
-                pbDirectionalAntecedents(
-                    state, coefficients, literals, useLo, slack,
-                    excludeVar = v, extraLit = extraLit,
-                    assignedSnapshot = assignedSnapshot, snapshotHasDuplicates = snapshotHasDuplicates,
+                val refuted = if (trueOk) 0L else w
+                pbRefutingAntecedents(
+                    state, coefficients, literals, op, bound, otherLo + refuted, otherHi + refuted,
+                    excludeVar = v, extraLit, assignedSnapshot, snapshotHasDuplicates,
                 )
             } else {
                 null
@@ -415,7 +391,7 @@ internal fun propagatePbBounds(
     return true
 }
 
-private fun pbFeasible(op: PbOp, lo: Long, hi: Long, bound: Long): Boolean = when (op) {
+internal fun pbFeasible(op: PbOp, lo: Long, hi: Long, bound: Long): Boolean = when (op) {
     PbOp.LE -> lo <= bound
     PbOp.GE -> hi >= bound
     PbOp.EQ -> lo <= bound && hi >= bound

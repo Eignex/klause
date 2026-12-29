@@ -10,6 +10,7 @@ import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLong
+import com.eignex.util.numbers.toLongSaturated
 
 internal class CumulativeEventProfile {
     private class Event(val time: BigInt, val loadChange: BigInt)
@@ -62,7 +63,7 @@ internal class CumulativeEventProfile {
             if (nextTime == event.time || usage <= cap) continue
             if (commitPeak && event.time <= MAX_LONG_BIG) {
                 overloadStarts.add(event.time.toLong())
-                overloadEnds.add(if (nextTime > MAX_LONG_BIG) Long.MAX_VALUE else nextTime.toLong())
+                overloadEnds.add(nextTime.toLongSaturated())
             }
             if (usage > highest) {
                 // A new peak starts at a task start, so its time is representable as a Long.

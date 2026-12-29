@@ -9,6 +9,7 @@ import com.eignex.klause.propagation.ExtensionalSupportProvider
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.longAt
 
 @Suppress("LongParameterList")
 internal class MddPropagator(
@@ -64,13 +65,13 @@ internal class MddPropagator(
     override fun explain(state: PropagationState, factorId: Int, payload: IntArray, atTrail: Int, atLevel: Int) =
         when (payload[0]) {
             MddIncrementalState.PRUNE -> {
-                val value = if (payload.size < 4) null else unpackLong(payload[2], payload[3])
+                val value = if (payload.size < 4) null else longAt(payload, 2)
                 explainer.prune(state, payload[1], atTrail, value)
             }
             MddIncrementalState.PRUNE_LOWER ->
-                explainer.pruneBound(state, payload[1], lower = true, unpackLong(payload[2], payload[3]), atTrail)
+                explainer.pruneBound(state, payload[1], lower = true, longAt(payload, 2), atTrail)
             MddIncrementalState.PRUNE_UPPER ->
-                explainer.pruneBound(state, payload[1], lower = false, unpackLong(payload[2], payload[3]), atTrail)
+                explainer.pruneBound(state, payload[1], lower = false, longAt(payload, 2), atTrail)
             else -> explainer.costBound(state, lower = payload[1] == 1, atTrail)
         }
 
@@ -86,6 +87,4 @@ internal class MddPropagator(
         }
         return inc.propagate(state, factorId)
     }
-
-    private fun unpackLong(hi: Int, lo: Int): Long = (hi.toLong() shl 32) or (lo.toLong() and 0xFFFFFFFFL)
 }

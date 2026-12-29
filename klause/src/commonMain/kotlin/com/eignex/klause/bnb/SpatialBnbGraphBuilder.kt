@@ -180,9 +180,9 @@ internal object SpatialBnbGraphBuilder {
             }
             return cachedProblemRowScale
         }
-        val policyAbs = tolerancePolicy?.let { BigFraction.of(it.absolute.numerator, it.absolute.denominator) }
+        val policyAbs = tolerancePolicy?.absolute?.fraction()
             ?: BigFraction.ZERO
-        val policyRel = tolerancePolicy?.let { BigFraction.of(it.relative.numerator, it.relative.denominator) }
+        val policyRel = tolerancePolicy?.relative?.fraction()
             ?: BigFraction.ZERO
 
         val columns = ArrayList<SpatialColumnSpec>(boolCount + intCount + realCount)
@@ -411,7 +411,7 @@ internal object SpatialBnbGraphBuilder {
                             if (denomScale == BIG_ONE || sourceAbs.isZero) {
                                 sourceAbs
                             } else {
-                                sourceAbs * BigFraction.of(denomScale, BIG_ONE)
+                                sourceAbs * BigFraction.ofInteger(denomScale)
                             }
                         } else {
                             val pScale = problemRowScale()
@@ -511,7 +511,7 @@ internal object SpatialBnbGraphBuilder {
                     val colB = termColumn(factor.bRef) ?: return SpatialBnbGraphResult.Unsupported
                     val colR = termColumn(factor.resultRef) ?: return SpatialBnbGraphResult.Unsupported
                     val opReadsSlack = origIdx in 0 until sourceFactorCount
-                    if (colA == colB && !opReadsSlack && isBinaryColumnSpec(columns[colA])) {
+                    if (colA == colB && !opReadsSlack && columns[colA].isBinary) {
                         linearRows += SpatialLinearRow(
                             columns = intArrayOf(colR, colA),
                             coefficients = doubleArrayOf(1.0, -1.0),
@@ -698,16 +698,10 @@ internal object SpatialBnbGraphBuilder {
 
     private enum class BoundFoldOutcome { FOLDED, INFEASIBLE, RETAIN }
 
-    private fun isBinaryColumnSpec(spec: SpatialColumnSpec): Boolean =
-        spec.kind == BnbColumnKind.BOOLEAN ||
-            (spec.kind == BnbColumnKind.INTEGER &&
-                spec.exactLower != null && spec.exactUpper != null &&
-                spec.exactLower >= BigFraction.ZERO && spec.exactUpper <= BigFraction.ONE)
-
     // Null for a binary64 value without an exact reading.
     private fun Linear.exactCoefficientAt(index: Int): BigFraction? = when (val storage = storage) {
         is LinearStorage.Int64 -> BigFraction.ofLong(storage.coefficients.at(index))
-        is LinearStorage.Wide -> BigFraction.of(storage.coefficients.at(index), BIG_ONE)
+        is LinearStorage.Wide -> BigFraction.ofInteger(storage.coefficients.at(index))
         is LinearStorage.Float64 -> {
             val discrete = boolLits.size + vars.size
             if (index < discrete) storage.discreteCoefficients.exactAt(index)
@@ -717,7 +711,7 @@ internal object SpatialBnbGraphBuilder {
 
     private fun Linear.exactAccepted(shift: BigFraction): LinearRowSet<BigFraction>? = when (val storage = storage) {
         is LinearStorage.Int64 -> storage.accepted.mapBounds { BigFraction.ofLong(it) - shift }
-        is LinearStorage.Wide -> storage.accepted.mapBounds { BigFraction.of(it, BIG_ONE) - shift }
+        is LinearStorage.Wide -> storage.accepted.mapBounds { BigFraction.ofInteger(it) - shift }
         is LinearStorage.Float64 ->
             storage.accepted.mapBounds { (BigFraction.ofDouble(it) ?: return null) - shift }
     }
@@ -770,13 +764,13 @@ internal object SpatialBnbGraphBuilder {
             if (derivedLo != null) {
                 val ceilInt = derivedLo.ceilInteger()
                 val bumped = if (derivedLoStrict && derivedLo.isInteger) ceilInt + BIG_ONE else ceilInt
-                derivedLo = BigFraction.of(bumped, BIG_ONE)
+                derivedLo = BigFraction.ofInteger(bumped)
                 derivedLoStrict = false
             }
             if (derivedHi != null) {
                 val floorInt = derivedHi.floorInteger()
                 val bumped = if (derivedHiStrict && derivedHi.isInteger) floorInt - BIG_ONE else floorInt
-                derivedHi = BigFraction.of(bumped, BIG_ONE)
+                derivedHi = BigFraction.ofInteger(bumped)
                 derivedHiStrict = false
             }
         }
@@ -869,7 +863,7 @@ internal object SpatialBnbGraphBuilder {
         val accepted = factor.exactAccepted(rhsShiftExact) ?: return false
 
         val effectiveAbsTol = if (readsSlack && !rhsShiftExact.isZero && !rowRelTol.isZero) {
-            val shiftMag = if (rhsShiftExact.signum() < 0) rhsShiftExact.negated() else rhsShiftExact
+            val shiftMag = rhsShiftExact.abs()
             rowAbsTol + rowRelTol * shiftMag
         } else {
             rowAbsTol

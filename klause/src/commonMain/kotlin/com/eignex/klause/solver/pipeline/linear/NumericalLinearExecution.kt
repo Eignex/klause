@@ -28,7 +28,6 @@ import com.eignex.klause.solver.open.SourcePublicationObserver
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.incompleteOpenExecution
 import com.eignex.klause.solver.open.withSourceSemantics
-import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.IndependentSourceProjection
 import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.plan.objective
@@ -46,6 +45,7 @@ import com.eignex.klause.solver.validation.verifyCapturedRealTolerance
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
+import com.eignex.klause.util.latched
 import com.eignex.util.numbers.BigFraction
 
 internal fun executeNumericalOpenLinear(
@@ -57,12 +57,10 @@ internal fun executeNumericalOpenLinear(
 ): OpenTheoryExecution {
     val linear = invocation.linearSource
     val model = linear?.view?.model ?: request.preparedPlan.sourceModel ?: request.model
-    val retained = params.copy(cancellation = params.cancellation.retainStop(), timeout = params.timeout.retainStop())
+    val retained = params.copy(cancellation = params.cancellation.latched(), timeout = params.timeout.latched())
     val stop = retained.cancellation.includingStop(retained.timeout)
     val presolveStop = request.presolveCancellation.includingStop(stop)
-    val prepared = if (invocation.request.engine != FiniteEngine.LOCAL_SEARCH &&
-        invocation.request.engine != FiniteEngine.ALNS
-    ) {
+    val prepared = if (!invocation.request.engine.isWitnessOnly) {
         PresolvePipeline.prepareSource(
             problem = model,
             config = request.presolveConfig,
@@ -96,7 +94,7 @@ internal fun executeNumericalOpenLinear(
         linear?.quadratic == null &&
         linear?.hasNumericalAuxiliaries != true &&
         linear?.view?.source?.extensions.isNullOrEmpty() &&
-        invocation.request.engine != FiniteEngine.LOCAL_SEARCH && invocation.request.engine != FiniteEngine.ALNS
+        !invocation.request.engine.isWitnessOnly
     ) {
         val blocks = selection.projectBlocks(layout.groups, stop)
         val hasPositiveTolerance = invocation.source.semantics.effective.feasibilityTolerance?.isExact == false
@@ -176,7 +174,7 @@ private fun numericalLinearSearch(
     }
     fun incomplete(reason: TerminationReason) =
         incompleteOpenExecution(request.objective, reason).withSourceSemantics(semantics)
-    if (invocation.request.engine == FiniteEngine.LOCAL_SEARCH || invocation.request.engine == FiniteEngine.ALNS) {
+    if (invocation.request.engine.isWitnessOnly) {
         return incomplete(TerminationReason.Unsupported)
     }
     val rangedIndicators = linear?.view?.source?.extensions?.isNotEmpty() == true
@@ -340,15 +338,3 @@ private fun LinearSourceView.sourceDirection(direction: List<BigFraction>, reals
             else -> direction[reals + Term.intVar(reference)]
         }
     }
-
-private fun ExecutionControl.retainStop(): ExecutionControl {
-    val owner = this
-    return object : ExecutionControl(owner) {
-        private var stopped = false
-
-        override fun isCancelled(): Boolean {
-            if (!stopped) stopped = owner()
-            return stopped
-        }
-    }
-}

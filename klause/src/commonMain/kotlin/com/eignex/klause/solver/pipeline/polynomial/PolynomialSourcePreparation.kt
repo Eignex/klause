@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
-import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.presolve.PresolveBudget
@@ -146,7 +145,7 @@ internal fun PolynomialTheoryRequest.prepareSourceReconstruction(
         }
         val point = preparation.mapping.reconstructFrom(preparation.problem, sample)
         yield(null)
-        val limits = PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells)
+        val limits = params.polynomialLimits
         val checking = prepareQuadraticSourceWitness(
             originalPlan, point, verification, limits, tuning,
         )

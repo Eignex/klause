@@ -606,7 +606,7 @@ internal object ModelCutSeparator {
                 val pf = pv - floor(pv)
                 if (pf <= integralityTol || pf >= 1.0 - integralityTol) continue
                 val rawD = shiftedCoeff[pivot]
-                val d = if (rawD.signum() < 0) rawD.negated() else rawD
+                val d = rawD.abs()
                 if (d.isZero || !withinBitBudget(d, maxExactBits)) continue
                 divisorsTried++
                 if (!charge(k.toLong())) break

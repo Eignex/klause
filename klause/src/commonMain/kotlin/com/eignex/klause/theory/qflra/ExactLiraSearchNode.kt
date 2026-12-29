@@ -24,6 +24,7 @@ import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundPredicate
 import com.eignex.klause.solver.search.litTruth
 import com.eignex.util.collections.MutableIntIntMap
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.bigIntOf
@@ -139,7 +140,7 @@ internal data class SearchNode(
         indexGuarded: Map<Int, IndexGuardedDisjunction> = emptyMap(),
         intLowerBound: (Int) -> Long? = { null },
         intUpperBound: (Int) -> Long? = { null },
-        boolGuarded: Map<Int, BoolGuardedDisjunction> = emptyMap(),
+        boolGuarded: MutableIntObjectMap<BoolGuardedDisjunction>? = null,
         bools: IntArray? = null,
     ): Boolean = forEachSelectedRow(
         model, disjunctionAtoms, indexGuarded, intLowerBound, intUpperBound, boolGuarded, bools,
@@ -152,7 +153,7 @@ internal data class SearchNode(
         indexGuarded: Map<Int, IndexGuardedDisjunction> = emptyMap(),
         intLowerBound: (Int) -> Long? = { null },
         intUpperBound: (Int) -> Long? = { null },
-        boolGuarded: Map<Int, BoolGuardedDisjunction> = emptyMap(),
+        boolGuarded: MutableIntObjectMap<BoolGuardedDisjunction>? = null,
         bools: IntArray? = null,
         action: (Int, Int, LinearRow) -> Unit,
     ): Boolean {
@@ -170,7 +171,7 @@ internal data class SearchNode(
                     }
                 }
             }
-            val boolGuard = boolGuarded[index]
+            val boolGuard = boolGuarded?.get(index)
             if (boolGuard != null && bools != null) {
                 if (boolGuard.isSatisfied(bools)) continue
                 if (boolGuard.isActive(bools)) {
@@ -214,7 +215,7 @@ internal data class SearchNode(
         indexGuarded: Map<Int, IndexGuardedDisjunction> = emptyMap(),
         intLowerBound: (Int) -> Long? = { null },
         intUpperBound: (Int) -> Long? = { null },
-        boolGuarded: Map<Int, BoolGuardedDisjunction> = emptyMap(),
+        boolGuarded: MutableIntObjectMap<BoolGuardedDisjunction>? = null,
     ): RowAddress? {
         forEachSelectedRow(
             model, disjunctionAtoms, indexGuarded, intLowerBound, intUpperBound, boolGuarded, bools,

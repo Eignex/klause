@@ -28,6 +28,7 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedDistance
 import com.eignex.util.numbers.toLongExact
+import com.eignex.util.numbers.toLongSaturated
 
 @Suppress("LongParameterList", "TooManyFunctions")
 internal class MddInvariant(
@@ -464,13 +465,10 @@ internal class MddInvariant(
                 if (d < best) best = d
             }
         }
-        return if (best.fitsLong()) best.toLongExact() else Long.MAX_VALUE
+        return best.toLongSaturated()
     }
 
-    private fun bigDistanceSaturated(a: BigInt, b: BigInt): Long {
-        val diff = (a - b).abs()
-        return if (diff.fitsLong()) diff.toLongExact() else Long.MAX_VALUE
-    }
+    private fun bigDistanceSaturated(a: BigInt, b: BigInt): Long = (a - b).abs().toLongSaturated()
 
     private fun unreachedDistances(): Array<IntArray> =
         Array(seq.size + 1) { layer -> IntArray(numStatesPerLayer[layer]) { seq.size + 1 } }
@@ -539,23 +537,9 @@ internal class MddInvariant(
             val range = acceptedCostRange(state::checkScoringWork) { state.assignment.intValue(seq[it]) }
             if (range != null) {
                 val costDomain = state.rootDomains[cost]
-                when (range) {
-                    is PathWeightRange.Narrow -> {
-                        if (range.min in costDomain) sink.addChannelingIntSet(state, cost, range.min)
-                        if (range.max != range.min && range.max in costDomain) {
-                            sink.addChannelingIntSet(state, cost, range.max)
-                        }
-                    }
-                    is PathWeightRange.Wide -> {
-                        if (range.min.fitsLong()) {
-                            val lo = range.min.toLongExact()
-                            if (lo in costDomain) sink.addChannelingIntSet(state, cost, lo)
-                        }
-                        if (range.max != range.min && range.max.fitsLong()) {
-                            val hi = range.max.toLongExact()
-                            if (hi in costDomain) sink.addChannelingIntSet(state, cost, hi)
-                        }
-                    }
+                for (bound in setOf(range.wideMin, range.wideMax)) {
+                    val value = if (bound.fitsLong()) bound.toLongExact() else continue
+                    if (value in costDomain) sink.addChannelingIntSet(state, cost, value)
                 }
                 return
             }
@@ -705,10 +689,8 @@ internal class MddInvariant(
                 if (totalWeight !in state.rootDomains[cost]) return false
             }
         }
-        for (i in 0 until n) {
-            if (!state.assumptions.isFrozenInt(seq[i])) state.assignment.setInt(seq[i], chosen[i])
-        }
-        if (cost >= 0 && !state.assumptions.isFrozenInt(cost)) state.assignment.setInt(cost, totalWeight)
+        for (i in 0 until n) state.seedInt(seq[i], chosen[i])
+        if (cost >= 0) state.seedInt(cost, totalWeight)
         return true
     }
 }

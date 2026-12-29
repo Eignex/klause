@@ -10,10 +10,7 @@ import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbSolve
 import com.eignex.klause.bnb.BnbTerminal
 import com.eignex.klause.bnb.ExternalBnbIncumbent
-import com.eignex.klause.bnb.NumericalLsBudgetGate
-import com.eignex.klause.bnb.NumericalLsProfile
 import com.eignex.klause.bnb.NumericalSpatialBnbSearch
-import com.eignex.klause.bnb.NumericalSpatialLocalSearch
 import com.eignex.klause.bnb.SpatialBnbConfig
 import com.eignex.klause.bnb.SpatialBnbGraphBuild
 import com.eignex.klause.bnb.SpatialBnbGraphBuilder
@@ -25,19 +22,36 @@ import com.eignex.klause.bnb.SpatialWitnessOutcome
 import com.eignex.klause.bnb.closedBound
 import com.eignex.klause.bnb.linear.NumericalSourceRays
 import com.eignex.klause.bnb.trySolveDirectNumericalConvexQp
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearStorage
+import com.eignex.klause.factor.arithmetic.RealFunction
+import com.eignex.klause.factor.objective.objectiveBoundOverlay
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceCircularFunction
+import com.eignex.klause.ir.SourceElementaryFunction
 import com.eignex.klause.ir.SourceExponentialFunction
 import com.eignex.klause.ir.SourceLogarithmFunction
 import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.Term
+import com.eignex.klause.localsearch.CandidateCompletion
+import com.eignex.klause.localsearch.Completion
+import com.eignex.klause.localsearch.FixedCadenceRestart
+import com.eignex.klause.localsearch.LocalSearchEngine
+import com.eignex.klause.localsearch.LocalSearchModel
+import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.localsearch.localSearchSupports
+import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.portfolio.ArmFamily
+import com.eignex.klause.portfolio.Kind
+import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioIncumbents
@@ -48,6 +62,7 @@ import com.eignex.klause.portfolio.PortfolioTerminalCheck
 import com.eignex.klause.portfolio.PortfolioTerminalPublication
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerDescriptor
+import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.completeShares
 import com.eignex.klause.presolve.PreparedSource
@@ -97,10 +112,12 @@ import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.klause.solver.validation.NumericalLogisticRecession
 import com.eignex.klause.solver.validation.RealToleranceScope
+import com.eignex.klause.solver.validation.checkPointRestrictions
 import com.eignex.klause.solver.validation.compareSourceWitnessObjectives
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
+import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.klause.util.stoppedAfter
@@ -114,7 +131,6 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.ln1p
-import kotlin.math.nextUp
 
 internal fun executeNumericalPolynomial(
     invocation: PreparedSourceInvocation,
@@ -137,7 +153,7 @@ internal fun executeNumericalPolynomial(
     val backtrack = params.strategy.backtrack.withAssumptions(params.strategy.assumptions)
     val budget = nodeBudget ?: when (engine) {
         FiniteEngine.LOCAL_SEARCH -> params.strategy.localSearch.nodeBudget ?: backtrack.nodeBudget
-        else -> backtrack.nodeBudget ?: params.strategy.localSearch.nodeBudget
+        else -> params.strategy.nodeBudget
     }
     val effectiveCores = if (engine == FiniteEngine.FIXED) 1 else maxOf(1, cores)
     val concurrent = effectiveCores > 1
@@ -214,7 +230,6 @@ private class NumericalPolynomialExecution(
     private var exactValue: BigFraction? = null
     private var checkedSourcePoint: LinearSourceWitness? = null
     private var closedBound = Double.POSITIVE_INFINITY
-    private var sharedPresolvedPoint: DoubleArray? = null
     private var portfolioStats: SolveStats? = null
     private var spatialHelperStats = SolveStats.EMPTY
 
@@ -310,7 +325,6 @@ private class NumericalPolynomialExecution(
                 )
                 fun makeChecker(
                     targetBuild: SpatialBnbGraphBuild,
-                    presolvedCols: Int,
                     checkAssumptions: Assumptions = backtrack.assumptions,
                 ) = SpatialWitnessChecker { point, _, checkStop ->
                     val rawSample = targetBuild.toSample(point, config.integralityTolerance)
@@ -332,10 +346,7 @@ private class NumericalPolynomialExecution(
                         return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
                     }
                     val reals = DoubleArray(model.source.numRealVars) { sample.approximateRealValue(it) }
-                    val presolvedHint = if (presolvedCols > 0 && point.size >= presolvedCols) {
-                        point.copyOf(presolvedCols)
-                    } else null
-                    val outcome = consider(sample, reals, discreteSource, presolvedHint, checkStop)
+                    val outcome = consider(sample, reals, discreteSource, verifyNonImproving = false, checkStop)
                     if (outcome.accepted) {
                         SpatialWitnessOutcome.Accepted(
                             objective = if (objective == null) 0.0 else outcome.objective,
@@ -349,6 +360,26 @@ private class NumericalPolynomialExecution(
                     }
                 }
 
+                fun makeLsCompletion(): CandidateCompletion = CandidateCompletion { rawSample, checkStop ->
+                    val sample = reconstruct(rawSample) ?: return@CandidateCompletion Completion.Refuted()
+                    if (discrete != null) {
+                        when (discrete.check(Candidate(sample, Unit), checkStop, lsAssumptions)) {
+                            is Verification.Accepted -> Unit
+                            is Verification.Rejected -> return@CandidateCompletion Completion.Refuted()
+                            is Verification.Indeterminate -> return@CandidateCompletion Completion.Undecided()
+                        }
+                    } else if (!assumptionsAdmit(lsAssumptions, sample)) {
+                        return@CandidateCompletion Completion.Refuted()
+                    }
+                    val reals = DoubleArray(model.source.numRealVars) { sample.approximateRealValue(it) }
+                    val outcome = consider(sample, reals, discreteSource, verifyNonImproving = true, checkStop)
+                    if (outcome.accepted || outcome.feasible) {
+                        Completion.Witness(rawSample)
+                    } else {
+                        Completion.Refuted()
+                    }
+                }
+
                 val hasOpSlack = config.operatorResidualAbsTol > 0.0 || config.operatorResidualRelTol > 0.0
 
                 fun tryDirectConvexQp(targetBuild: SpatialBnbGraphBuild): Boolean {
@@ -356,7 +387,7 @@ private class NumericalPolynomialExecution(
                     val directQp = trySolveDirectNumericalConvexQp(
                         targetBuild.graph, absoluteFeasibility, stop, hasOperatorSlack = hasOpSlack,
                     ) ?: return false
-                    val directOutcome = makeChecker(targetBuild, 0).check(directQp.fullPoint, null, stop)
+                    val directOutcome = makeChecker(targetBuild).check(directQp.fullPoint, null, stop)
                     val dual = directQp.certifiedDualBound
                     if (directOutcome is SpatialWitnessOutcome.Accepted && dual != null && dual.isFinite()) {
                         if (closesDirectQpGap(directOutcome.objective, directOutcome.exactObjective, dual)) {
@@ -394,17 +425,16 @@ private class NumericalPolynomialExecution(
                     return true
                 }
 
-                val presolvedCols = presolvedBuild.graph.numColumns
                 if (engine == FiniteEngine.LOCAL_SEARCH) {
-                    val lsChecker = makeChecker(presolvedBuild, presolvedCols, lsAssumptions)
                     return runPortfolio(
                         scope = scope,
                         presolvedBuild = presolvedBuild,
+                        reducedObjective = reducedObjective,
                         bnbBuild = null,
                         bakedFinite = null,
                         backtrack = backtrack,
                         config = config,
-                        lsChecker = lsChecker,
+                        lsCompletion = makeLsCompletion(),
                         bnbChecker = null,
                         rayChecker = null,
                     )
@@ -413,7 +443,7 @@ private class NumericalPolynomialExecution(
                 val build = presolvedBuild.withNumericalQuadraticReformulation(
                     stop, tuning.bnb.spatialQuadraticReformulationMaxEigenDim, hasOperatorSlack = hasOpSlack,
                 )
-                val checker = makeChecker(build, presolvedCols)
+                val checker = makeChecker(build)
                 val quadraticRays = if (quadraticSource != null && objective != null) {
                     val quad = checkNotNull(quadraticSource.quadratic)
                     NumericalQuadraticRays(
@@ -491,15 +521,15 @@ private class NumericalPolynomialExecution(
                     it.kind != BnbColumnKind.REAL && it.lower < it.upper
                 }
                 if (engine == FiniteEngine.MIXED && hasDiscreteDecisions) {
-                    val lsChecker = makeChecker(presolvedBuild, presolvedCols, lsAssumptions)
                     return runPortfolio(
                         scope = scope,
                         presolvedBuild = presolvedBuild,
+                        reducedObjective = reducedObjective,
                         bnbBuild = build,
                         bakedFinite = baked,
                         backtrack = backtrack,
                         config = config,
-                        lsChecker = lsChecker,
+                        lsCompletion = makeLsCompletion(),
                         bnbChecker = checker,
                         rayChecker = rayChecker,
                     )
@@ -535,8 +565,6 @@ private class NumericalPolynomialExecution(
         if (sample != null && value.isFinite()) ExternalBnbIncumbent(value, exactValue, sample) else null
     }
 
-    private fun currentSharedPoint(): DoubleArray? = incumbentLock.withLock { sharedPresolvedPoint }
-
     private fun recordBnbTerminal(terminal: BnbTerminal?): Boolean {
         val bound = terminal?.closedBound ?: return false
         if (bound.isFinite()) incumbentLock.withLock { closedBound = minOf(closedBound, bound) }
@@ -547,11 +575,12 @@ private class NumericalPolynomialExecution(
     private fun runPortfolio(
         scope: ExecutionScope?,
         presolvedBuild: SpatialBnbGraphBuild,
+        reducedObjective: LinearObjective?,
         bnbBuild: SpatialBnbGraphBuild?,
         bakedFinite: BakedProblem?,
         backtrack: BacktrackParams,
         config: SpatialBnbConfig,
-        lsChecker: SpatialWitnessChecker,
+        lsCompletion: CandidateCompletion,
         bnbChecker: SpatialWitnessChecker?,
         rayChecker: ((DoubleArray, DoubleArray, ExecutionControl) -> Any?)?,
     ): Boolean {
@@ -585,134 +614,141 @@ private class NumericalPolynomialExecution(
         val factories = ArrayList<PortfolioArmFactory>()
         var armId = 0
 
-        fun addBnbFactory() {
-            if (bnbBuild == null || bnbChecker == null) return
-            val bnbArmId = armId++
-            val bnbLabel = "bt/spatial-bnb"
-            val bnbDescriptor = PortfolioWorkerDescriptor(
-                label = bnbLabel,
-                armId = bnbArmId,
-                family = ArmFamily.Backtrack,
-                withInstructions = false,
-                permitsSourceProofs = true,
-                evidenceModel = identity,
-                executionAssumptions = backtrack.assumptions,
+        // Adds an arm whose retained search runs only by slice. A tree search proves its result; local search does not.
+        fun <S : ResumableSearch> addFactory(
+            label: String,
+            family: ArmFamily,
+            assumptions: Assumptions,
+            binding: SourceWorkerBinding,
+            solve: (S) -> ResumableSolve,
+            create: (PortfolioWorkerSlot) -> () -> S,
+        ) {
+            val arm = armId++
+            val proves = family == ArmFamily.Backtrack
+            val descriptor = PortfolioWorkerDescriptor(
+                label, arm, family, withInstructions = !proves, permitsSourceProofs = proves,
+                evidenceModel = identity, executionAssumptions = assumptions,
             )
-            factories += PortfolioArmFactory(
-                preparedPlan, bnbArmId, ArmFamily.Backtrack, binding = { bnbBinding }, descriptor = bnbDescriptor,
-            ) { _ ->
-                val workerSink = SolveStatsSink(bnbLabel, LpRoute.STANDALONE)
-                fun openHandle(): NumericalSpatialBnbSearch = NumericalSpatialBnbSearch(
-                    scope = scope,
-                    build = bnbBuild,
-                    bakedFinite = bakedFinite,
-                    backtrack = backtrack.copy(cancellation = stop),
-                    sink = workerSink,
-                    config = config,
-                    witnessChecker = bnbChecker,
-                    checkUnboundedRay = rayChecker,
-                    extraPrimalProposals = null,
-                    lifetimeStop = stop,
-                    externalCutoff = ::currentCutoff,
-                    externalExactCutoff = ::currentExactCutoff,
-                    readExternalIncumbent = ::currentExternalIncumbent,
-                )
+            factories += PortfolioArmFactory(preparedPlan, arm, family, { binding }, descriptor) { slot ->
+                val open = create(slot)
                 if (objective != null) {
-                    PortfolioWorker.ofMinimize(
-                        bnbLabel,
-                        bnbArmId,
-                        countsInstructions = false,
-                        resumable = { _ -> openHandle() },
-                    ) { _, _, _, _ -> error("spatial bnb runs by slice") }
+                    PortfolioWorker.ofMinimize(label, arm, countsInstructions = !proves, resumable = { _ -> open() },
+                    ) { _, _, _, _ -> error("$label runs by slice") }
                 } else {
-                    PortfolioWorker.ofSolve(
-                        bnbLabel,
-                        bnbArmId,
-                        countsInstructions = false,
-                        resumable = { BnbSolve(openHandle()) },
-                    ) { _, _ -> error("spatial bnb runs by slice") }
-                }.bindSource(bnbBinding)
+                    PortfolioWorker.ofSolve(label, arm, countsInstructions = !proves, resumable = { solve(open()) },
+                    ) { _, _ -> error("$label runs by slice") }
+                }.bindSource(binding)
             }
         }
 
-        val lsGate = if (bnbBuild != null && budget != null) {
-            val maxCap = budget.limit / tuning.bnb.spatialLsMaxBudgetDivisor
-            val initialCap = minOf(
-                tuning.bnb.spatialLsInitialProbeWork,
-                maxOf(tuning.bnb.spatialLsMinProbeWork, budget.limit / tuning.bnb.spatialLsInitialProbeDivisor),
-            ).coerceAtMost(maxCap)
-            NumericalLsBudgetGate(
-                parent = budget,
-                initialCap = initialCap,
-                maxCap = maxCap,
-                improvementGrant = tuning.bnb.spatialLsImprovementGrantWork,
-                concurrent = cores > 1,
-            )
-        } else {
-            null
+        fun addBnbFactory() {
+            if (bnbBuild == null || bnbChecker == null) return
+            val label = "bt/spatial-bnb"
+            addFactory<NumericalSpatialBnbSearch>(
+                label, ArmFamily.Backtrack, backtrack.assumptions, bnbBinding, solve = ::BnbSolve,
+            ) { _ ->
+                val workerSink = SolveStatsSink(label, LpRoute.STANDALONE)
+                return@addFactory {
+                    NumericalSpatialBnbSearch(
+                        scope = scope,
+                        build = bnbBuild,
+                        bakedFinite = bakedFinite,
+                        backtrack = backtrack.copy(cancellation = stop),
+                        sink = workerSink,
+                        config = config,
+                        witnessChecker = bnbChecker,
+                        checkUnboundedRay = rayChecker,
+                        extraPrimalProposals = null,
+                        lifetimeStop = stop,
+                        externalCutoff = ::currentCutoff,
+                        externalExactCutoff = ::currentExactCutoff,
+                        readExternalIncumbent = ::currentExternalIncumbent,
+                    )
+                }
+            }
         }
 
+        val lsProblem = buildLocalSearchProblem(reducedSource, presolvedBuild, quadraticSource)
+        val lsObjective = reducedObjective?.let { if (invocation.maximizeSourceObjective) it.negated() else it }
+        val lsProviders = preparedPlan.factorProjections?.providers ?: FactorProjectionProviders.Default
+        val lsSelection = lsProviders.prepare(lsProblem)
+        val lsSupported = localSearchSupports(
+            LocalSearchModel.open(lsProblem, lsSelection),
+            completes = lsProblem.numRealVars > 0,
+        )
+
         fun addLsFactories() {
-            val lsCount = if (bnbBuild == null) maxOf(1, cores) else if (cores <= 1) 1 else cores - 1
-            val lsParams = params.strategy.localSearch
-            val configuredMaxMoves = minOf(lsParams.maxFlips, lsParams.maxInstructions ?: Long.MAX_VALUE)
-            val profiles = arrayOf(
-                NumericalLsProfile.BALANCED,
-                NumericalLsProfile.FEASIBILITY_JUMP,
-                NumericalLsProfile.INTENSIFY_POLISH,
-            )
+            if (!lsSupported) return
+            val kind = if (lsObjective != null) Kind.COP else Kind.CSP
+            val ranked = LocalSearchCatalog.nonlinearArms(kind)
+            val lsCount = if (bnbBuild == null) {
+                maxOf(LocalSearchCatalog.nonlinearLeadArms(kind).size, cores)
+            } else if (cores <= 1) {
+                1
+            } else {
+                cores - 1
+            }
+            val lsConfig = params.strategy.localSearch
+            val configuredMaxMoves = lsConfig.moveLimit
             for (i in 0 until lsCount) {
-                val lsArmId = armId++
-                val lsProfile = profiles[i % profiles.size]
-                val lsLabel = when (lsProfile) {
-                    NumericalLsProfile.BALANCED -> "ls/spatial-balanced"
-                    NumericalLsProfile.FEASIBILITY_JUMP -> "ls/spatial-fjump"
-                    NumericalLsProfile.INTENSIFY_POLISH -> "ls/spatial-polish"
-                } + if (i >= profiles.size) "-${i + 1}" else ""
-                val lsDescriptor = PortfolioWorkerDescriptor(
-                    label = lsLabel,
-                    armId = lsArmId,
-                    family = ArmFamily.LocalSearch,
-                    withInstructions = true,
-                    permitsSourceProofs = false,
-                    evidenceModel = identity,
-                    executionAssumptions = lsAssumptions,
+                val arm = ranked[i % ranked.size]
+                val lsLabel = "ls/${arm.label}" + if (i >= ranked.size) "-${i + 1}" else ""
+                val armIndex = armId++
+                val descriptor = PortfolioWorkerDescriptor(
+                    lsLabel, armIndex, ArmFamily.LocalSearch, withInstructions = true, permitsSourceProofs = false,
+                    evidenceModel = identity, executionAssumptions = lsAssumptions,
                 )
                 factories += PortfolioArmFactory(
-                    preparedPlan, lsArmId, ArmFamily.LocalSearch, binding = { lsBinding }, descriptor = lsDescriptor,
+                    preparedPlan, armIndex, ArmFamily.LocalSearch, { lsBinding }, descriptor,
                 ) { slot ->
+                    val recipe = LocalSearchCatalog.recipe(arm)
+                    val (armProblem, boundHandle) = if (lsObjective != null &&
+                        recipe.feasibleDescent == FeasibleDescent.RatchetAsConstraint
+                    ) {
+                        objectiveBoundOverlay(lsProblem, lsObjective) ?: (lsProblem to null)
+                    } else {
+                        lsProblem to null
+                    }
+                    val armSelection = if (armProblem === lsProblem) lsSelection else lsProviders.prepare(armProblem)
+                    val lsEngine = LocalSearchEngine(
+                        LocalSearchModel.open(armProblem, armSelection),
+                        strategy = recipe.strategy,
+                        optimizeStrategy = recipe.optimizeStrategy,
+                        restartPolicy = recipe.strategy.schedule.restart ?: FixedCadenceRestart(),
+                        completion = lsCompletion,
+                        tuning = tuning.localSearch,
+                    ).also { it.objectiveBound = boundHandle }
                     val slotMaxMoves = if (configuredMaxMoves == Long.MAX_VALUE) {
                         Long.MAX_VALUE
                     } else {
                         slot.heuristicAllowance(configuredMaxMoves)
                     }
-                    fun openHandle(): NumericalSpatialLocalSearch = NumericalSpatialLocalSearch(
-                        build = presolvedBuild,
-                        config = config,
-                        witnessChecker = lsChecker,
-                        nodeBudget = if (lsGate != null) null else budget,
-                        seed = baseSeed + slot.index.toLong() * 131_071L,
-                        profile = lsProfile,
-                        budgetGate = lsGate,
-                        maxMoves = slotMaxMoves,
-                        externalCutoff = ::currentCutoff,
-                        readSharedPoint = ::currentSharedPoint,
-                        lifetimeStop = stop,
+                    val lsBudget = if (bnbBuild != null && budget != null) {
+                        budget.trackedChild(slot.nativeAllowance(budget.limit))
+                    } else {
+                        budget
+                    }
+                    val runParams = LocalSearchParams(
+                        maxFlips = slotMaxMoves,
+                        nodeBudget = lsBudget,
+                        randomSeed = slot.seed,
+                        assumptions = lsAssumptions,
+                        cancellation = stop,
                     )
-                    if (objective != null) {
+                    if (lsObjective != null) {
                         PortfolioWorker.ofMinimize(
                             lsLabel,
-                            lsArmId,
+                            armIndex,
                             countsInstructions = true,
-                            resumable = { _ -> openHandle() },
-                        ) { _, _, _, _ -> error("numerical spatial ls runs by slice") }
+                            resumable = { _ -> lsEngine.resumable(lsObjective, runParams) },
+                        ) { _, _, _, _ -> error("$lsLabel runs by slice") }
                     } else {
                         PortfolioWorker.ofSolve(
                             lsLabel,
-                            lsArmId,
+                            armIndex,
                             countsInstructions = true,
-                            resumable = { openHandle() },
-                        ) { _, _ -> error("numerical spatial ls runs by slice") }
+                            resumable = { lsEngine.resumableSolve(runParams) },
+                        ) { _, _ -> error("$lsLabel runs by slice") }
                     }.bindSource(lsBinding)
                 }
             }
@@ -728,6 +764,7 @@ private class NumericalPolynomialExecution(
             addBnbFactory()
             addLsFactories()
         }
+        if (factories.isEmpty()) return false
 
         val controls = PortfolioInvocationControls(
             parallelism = cores,
@@ -735,9 +772,6 @@ private class NumericalPolynomialExecution(
             seed = baseSeed,
             cancellation = stop,
             nodeBudget = budget,
-            baseSliceWork = tuning.bnb.spatialPortfolioBaseSliceWork,
-            maxSliceWork = tuning.bnb.spatialPortfolioMaxSliceWork,
-            probeSliceWork = tuning.bnb.spatialPortfolioBaseSliceWork,
             probeSliceMillis = tuning.bnb.spatialPortfolioProbeSliceMillis,
             reseedStaleThreshold = 0,
         )
@@ -850,7 +884,7 @@ private class NumericalPolynomialExecution(
         val upper = minimized.toOutwardUpperDouble()
         if (!upper.isFinite()) return false
         incumbentLock.withLock {
-            acceptLocked(projected, minimized, upper, null)
+            acceptLocked(projected, minimized, upper)
             unboundedFactor = projected to sourceValue
         }
         return true
@@ -864,59 +898,50 @@ private class NumericalPolynomialExecution(
         val objective: Double = Double.POSITIVE_INFINITY,
         val exactObjective: BigFraction? = null,
         val witness: Sample? = null,
+        val feasible: Boolean = accepted,
     )
 
     private fun consider(
         leaf: Sample,
         point: DoubleArray,
         discreteSource: Boolean,
-        presolvedHint: DoubleArray?,
+        verifyNonImproving: Boolean,
         checkStop: ExecutionControl,
     ): ConsiderResult {
         val activeStop = stop or checkStop
         val sample = leaf.copy(reals = point.copyOf(model.source.numRealVars), exactReals = null)
         val source = quadraticSource
         if (source != null) {
-            val checked = source.check(sample, activeStop) as? LinearSourceCheck.Accepted
-            if (checked != null) {
-                return acceptSource(sample, checked, source, presolvedHint, activeStop)
+            fun settle(candidate: Sample?): ConsiderResult? {
+                if (candidate == null) return null
+                val checked = source.check(candidate, activeStop) as? LinearSourceCheck.Accepted ?: return null
+                return acceptSource(candidate, checked, source, activeStop)
             }
-            val guided = analyticCandidate(sample, source, inverse = true)
-                ?: nominalAnalyticCandidate(sample, source)
-            if (guided != null) {
-                val candidate = source.check(guided, activeStop) as? LinearSourceCheck.Accepted
-                if (candidate != null) {
-                    return acceptSource(guided, candidate, source, presolvedHint, activeStop)
-                }
-            }
-            val forward = analyticCandidate(sample, source, inverse = false)
-            if (forward != null) {
-                val candidate = source.check(forward, activeStop) as? LinearSourceCheck.Accepted
-                if (candidate != null) {
-                    return acceptSource(forward, candidate, source, presolvedHint, activeStop)
-                }
-            }
-            val centered = centerFunctionResults(leaf, point, source)
-                ?: return ConsiderResult(ConsiderOutcome.REJECTED, false)
-            val centeredCheck = source.check(centered, activeStop) as? LinearSourceCheck.Accepted
-                ?: return ConsiderResult(ConsiderOutcome.REJECTED, false)
-            return acceptSource(centered, centeredCheck, source, presolvedHint, activeStop)
+            return settle(sample)
+                ?: settle(analyticCandidate(sample, source, inverse = true)
+                    ?: nominalAnalyticCandidate(sample, source))
+                ?: settle(analyticCandidate(sample, source, inverse = false))
+                ?: settle(centerFunctionResults(leaf, point, source))
+                ?: ConsiderResult(ConsiderOutcome.REJECTED, false)
         }
         val factor = factorQuadratic
-        if (factor != null) return considerFactorQuadratic(sample, factor, discreteSource, presolvedHint, activeStop)
+        if (factor !=
+            null) return considerFactorQuadratic(sample, factor, discreteSource, verifyNonImproving, activeStop)
         val goal = (objective?.evaluate(sample) ?: 0.0) * sign
-        if (!goal.isFinite() || goal >= currentCutoff()) return ConsiderResult(ConsiderOutcome.REJECTED, false)
+        if (!goal.isFinite()) return ConsiderResult(ConsiderOutcome.REJECTED, false)
+        if (!verifyNonImproving && goal >= currentCutoff()) return ConsiderResult(ConsiderOutcome.REJECTED, false)
         if (requireNotNull(acceptance).verify(model.source, sample, feasibility, activeStop, integerRows = false)
                 !is Verification.Accepted
         ) {
             return ConsiderResult(ConsiderOutcome.REJECTED, false)
         }
-        val exact = BigFraction.ofDouble(goal) ?: return ConsiderResult(ConsiderOutcome.REJECTED, false)
+        val exact =
+            BigFraction.ofDouble(goal) ?: return ConsiderResult(ConsiderOutcome.REJECTED, false, feasible = true)
         return incumbentLock.withLock {
             if (goal >= value) {
-                ConsiderResult(ConsiderOutcome.REJECTED, false)
+                ConsiderResult(ConsiderOutcome.REJECTED, false, feasible = true)
             } else {
-                acceptLocked(sample, exact, goal, presolvedHint)
+                acceptLocked(sample, exact, goal)
                 ConsiderResult(ConsiderOutcome.ACCEPTED, true, value, exactValue, incumbent)
             }
         }
@@ -926,7 +951,7 @@ private class NumericalPolynomialExecution(
         sample: Sample,
         factor: PreparedFactorQuadratic,
         discreteSource: Boolean,
-        presolvedHint: DoubleArray?,
+        verifyNonImproving: Boolean,
         checkStop: ExecutionControl,
     ): ConsiderResult {
         val projected = factor.projectSample(sample)
@@ -937,7 +962,7 @@ private class NumericalPolynomialExecution(
         if (!upper.isFinite()) return ConsiderResult(ConsiderOutcome.REJECTED, false)
         val standing = currentExactCutoff()
         val worse = standing != null && minimized >= standing
-        if (worse && !discreteSource) return ConsiderResult(ConsiderOutcome.REJECTED, false)
+        if (worse && !discreteSource && !verifyNonImproving) return ConsiderResult(ConsiderOutcome.REJECTED, false)
         val checked = requireNotNull(acceptance).verify(
             factor.original, projected, feasibility, checkStop, integerRows = false,
         )
@@ -949,9 +974,13 @@ private class NumericalPolynomialExecution(
         return incumbentLock.withLock {
             val latest = exactValue
             if (latest != null && minimized >= latest) {
-                ConsiderResult(if (discreteSource) ConsiderOutcome.REFUTED else ConsiderOutcome.REJECTED, false)
+                ConsiderResult(
+                    if (discreteSource) ConsiderOutcome.REFUTED else ConsiderOutcome.REJECTED,
+                    false,
+                    feasible = true,
+                )
             } else {
-                acceptLocked(projected, minimized, upper, presolvedHint)
+                acceptLocked(projected, minimized, upper)
                 ConsiderResult(ConsiderOutcome.ACCEPTED, true, value, exactValue, incumbent)
             }
         }
@@ -1040,7 +1069,6 @@ private class NumericalPolynomialExecution(
         sample: Sample,
         checked: LinearSourceCheck.Accepted,
         source: PreparedLinearSource,
-        presolvedHint: DoubleArray?,
         checkStop: ExecutionControl,
     ): ConsiderResult {
         val witness = checked.witness
@@ -1050,30 +1078,27 @@ private class NumericalPolynomialExecution(
             (interval?.lower ?: rational).negated()
         } else interval?.upper ?: rational
         val actual = sourceValue * source.view.objectiveScale
-        val rounded = actual.toDouble()
-        val dyadic = BigFraction.ofDouble(rounded) ?: return ConsiderResult(ConsiderOutcome.REJECTED, false)
-        val upper = if (dyadic < actual) rounded.nextUp() else rounded
-        if (!upper.isFinite()) return ConsiderResult(ConsiderOutcome.REJECTED, false)
+        val upper = actual.toOutwardUpperDouble()
+        if (!upper.isFinite()) return ConsiderResult(ConsiderOutcome.REJECTED, false, feasible = true)
         val originalSample = source.originalNumericalSample(sample)
         return incumbentLock.withLock {
             checkedSourcePoint?.let { previous ->
                 val comparison = compareSourceWitnessObjectives(witness, previous, checkStop)
-                    ?: return@withLock ConsiderResult(ConsiderOutcome.REJECTED, false)
+                    ?: return@withLock ConsiderResult(ConsiderOutcome.REJECTED, false, feasible = true)
                 if (if (invocation.maximizeSourceObjective) comparison <= 0 else comparison >= 0) {
-                    return@withLock ConsiderResult(ConsiderOutcome.REJECTED, false)
+                    return@withLock ConsiderResult(ConsiderOutcome.REJECTED, false, feasible = true)
                 }
             }
             checkedSourcePoint = witness
-            acceptLocked(originalSample, actual, upper, presolvedHint)
+            acceptLocked(originalSample, actual, upper)
             ConsiderResult(ConsiderOutcome.ACCEPTED, true, value, exactValue, incumbent)
         }
     }
 
-    private fun acceptLocked(sample: Sample, actual: BigFraction, upper: Double, presolvedHint: DoubleArray?) {
+    private fun acceptLocked(sample: Sample, actual: BigFraction, upper: Double) {
         incumbent = sample
         exactValue = actual
         value = upper
-        if (presolvedHint != null) sharedPresolvedPoint = presolvedHint
         if (objective != null) {
             val original = if (invocation.maximizeSourceObjective) actual.negated() else actual
             val sourceUnits = quadraticSource?.let { original * it.view.objectiveScale.reciprocal() } ?: original
@@ -1112,18 +1137,12 @@ private class NumericalPolynomialExecution(
         val recession = unbounded?.takeUnless { stop() }
         val sourceRay = unboundedSource?.takeUnless { stop() }
         val factorRay = unboundedFactor?.takeUnless { stop() }
+        val descent = recession?.let { (sample, ray) -> sample to checkNotNull(ray.base.objective) }
+            ?: sourceRay?.let { it.sample to it.objective } ?: factorRay
         val result = when {
-            recession != null -> OpenTheoryOptimum.Unbounded(
-                OpenTheoryAssignment.Sampled(recession.first.withSourceSemantics(semantics)),
-                checkNotNull(recession.second.base.objective), stats, semantics = semantics,
-            )
-            sourceRay != null -> OpenTheoryOptimum.Unbounded(
-                OpenTheoryAssignment.Sampled(sourceRay.sample.withSourceSemantics(semantics)),
-                sourceRay.objective, stats, semantics = semantics,
-            )
-            factorRay != null -> OpenTheoryOptimum.Unbounded(
-                OpenTheoryAssignment.Sampled(factorRay.first.withSourceSemantics(semantics)),
-                factorRay.second, stats, semantics = semantics,
+            descent != null -> OpenTheoryOptimum.Unbounded(
+                OpenTheoryAssignment.Sampled(descent.first.withSourceSemantics(semantics)),
+                descent.second, stats, semantics = semantics,
             )
             complete && point != null && goal != null && !nonrational ->
                 OpenTheoryOptimum.Optimal(point, goal, stats, semantics = semantics, gapBound = gapBound)
@@ -1153,20 +1172,8 @@ private fun linearAdmitsIntegerSlack(factor: Linear, absTol: Double, relTol: Dou
     return absTol * (2.0 * maxAbs) >= 0.5
 }
 
-private fun assumptionsAdmit(assumptions: Assumptions, sample: Sample): Boolean {
-    for (i in assumptions.boolKeys.indices) {
-        if (sample.boolValue(assumptions.boolKeys[i]) != assumptions.boolValues[i]) return false
-    }
-    for (i in assumptions.intKeys.indices) {
-        if (sample.intValue(assumptions.intKeys[i]) != assumptions.intValues[i]) return false
-    }
-    if (!assumptions.deductions.isEmpty) {
-        for (i in 0 until sample.numIntVars) {
-            if (!assumptions.deductions.admitsInt(i, sample.intValue(i))) return false
-        }
-    }
-    return true
-}
+private fun assumptionsAdmit(assumptions: Assumptions, sample: Sample): Boolean =
+    checkPointRestrictions(sample, assumptions, ExecutionControl.Never) == null
 
 private fun SourceRationalPower.approximateCoordinate(value: Double, inverse: Boolean): Double {
     val power = exponent.toDouble()
@@ -1174,4 +1181,88 @@ private fun SourceRationalPower.approximateCoordinate(value: Double, inverse: Bo
     if (value <= 0.0) return Double.NaN
     val logarithm = ln(value)
     return exp(if (inverse) logarithm / power else logarithm * power)
+}
+
+private fun buildLocalSearchProblem(
+    reducedSource: Problem,
+    presolvedBuild: SpatialBnbGraphBuild,
+    quadraticSource: PreparedLinearSource?,
+): Problem {
+    val cols = presolvedBuild.graph.columns
+    // Spatial presolve pins eliminated alias/product placeholder columns to [0, 0] after substituting them out;
+    // never copy those placeholder pins back onto the uneliminated local-search problem.
+    val eliminated = BooleanArray(cols.size)
+    for (def in presolvedBuild.graph.eliminatedLinearDefs) {
+        if (def.targetColumn in eliminated.indices) eliminated[def.targetColumn] = true
+    }
+    for ((_, _, colW) in presolvedBuild.graph.eliminatedProducts) {
+        if (colW in eliminated.indices) eliminated[colW] = true
+    }
+    var tightenedReals = false
+    val realLo = reducedSource.realLower.copyOf()
+    val realHi = reducedSource.realUpper.copyOf()
+    val realOffset = presolvedBuild.realOffset
+    for (r in 0 until reducedSource.numRealVars) {
+        val colIdx = realOffset + r
+        if (colIdx !in cols.indices || eliminated[colIdx]) continue
+        val col = cols[colIdx]
+        val nextLo = maxOf(realLo[r], col.lower)
+        val nextHi = minOf(realHi[r], col.upper)
+        if (nextLo <= nextHi && (nextLo != realLo[r] || nextHi != realHi[r])) {
+            realLo[r] = nextLo
+            realHi[r] = nextHi
+            tightenedReals = true
+        }
+    }
+    var problem = if (tightenedReals) reducedSource.withRealBounds(realLo, realHi) else reducedSource
+    val view = quadraticSource?.view ?: return problem
+    val extra = ArrayList<Factor>()
+    val nReals = problem.numRealVars
+    for (expDef in view.exponentialCoordinates) {
+        if (expDef.argument in 0 until nReals && expDef.result in 0 until nReals) {
+            extra += RealFunction(RealFunction.Kind.EXP, expDef.argument, expDef.result)
+        }
+    }
+    for (circDef in view.circularCoordinates) {
+        if (circDef.argument in 0 until nReals && circDef.result in 0 until nReals) {
+            val kind = when (circDef.function) {
+                CircularFunction.SIN -> RealFunction.Kind.SIN
+                CircularFunction.COS -> RealFunction.Kind.COS
+                CircularFunction.TAN -> RealFunction.Kind.TAN
+                CircularFunction.ASIN -> RealFunction.Kind.ASIN
+                CircularFunction.ACOS -> RealFunction.Kind.ACOS
+                CircularFunction.ATAN -> RealFunction.Kind.ATAN
+            }
+            extra += RealFunction(kind, circDef.argument, circDef.result)
+        }
+    }
+    for (elemDef in view.elementaryCoordinates) {
+        if (elemDef.argument in 0 until nReals && elemDef.result in 0 until nReals) {
+            val kind = when (elemDef.function) {
+                SourceElementaryFunction.LOGISTIC -> RealFunction.Kind.LOGISTIC
+                SourceElementaryFunction.SINH -> RealFunction.Kind.SINH
+                SourceElementaryFunction.COSH -> RealFunction.Kind.COSH
+                SourceElementaryFunction.TANH -> RealFunction.Kind.TANH
+                SourceElementaryFunction.ASINH -> RealFunction.Kind.ASINH
+                SourceElementaryFunction.ACOSH -> RealFunction.Kind.ACOSH
+                SourceElementaryFunction.ATANH -> RealFunction.Kind.ATANH
+            }
+            extra += RealFunction(kind, elemDef.argument, elemDef.result)
+        }
+    }
+    val terms = view.columns
+    for (fn in quadraticSource.quadratic?.functions.orEmpty()) {
+        if (fn is SourceLogisticFunction && fn.input in terms.indices && fn.result in terms.indices) {
+            val inTerm = terms[fn.input]
+            val outTerm = terms[fn.result]
+            if (Term.isReal(inTerm) && Term.isReal(outTerm)) {
+                val inR = Term.realVar(inTerm)
+                val outR = Term.realVar(outTerm)
+                if (inR in 0 until nReals && outR in 0 until nReals) {
+                    extra += RealFunction(RealFunction.Kind.LOGISTIC, inR, outR)
+                }
+            }
+        }
+    }
+    return if (extra.isEmpty()) problem else problem.withAppendedFactors(extra)
 }

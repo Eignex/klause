@@ -1,13 +1,19 @@
 package com.eignex.klause.solver.pipeline.transcendental
 
-import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.localsearch.CandidateCompletion
+import com.eignex.klause.localsearch.Completion
+import com.eignex.klause.localsearch.LocalSearchEngine
+import com.eignex.klause.portfolio.ArmFamily
+import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.family
@@ -34,6 +40,9 @@ import com.eignex.klause.solver.open.TranscendentalAssignment
 import com.eignex.klause.solver.open.TranscendentalTheoryExecution
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.pipeline.polynomial.DeepeningSolve
+import com.eignex.klause.solver.pipeline.polynomial.UnwrapSymbolicSolve
+import com.eignex.klause.solver.pipeline.polynomial.buildTranscendentalLocalSearchModel
+import com.eignex.klause.solver.pipeline.polynomial.unwrapSymbolicWitness
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.SharedTranscendentalModel
@@ -59,7 +68,6 @@ import com.eignex.klause.theory.transcendental.TranscendentalTheoryService
 import com.eignex.klause.theory.transcendental.TranscendentalWitness
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.stat.summary.SumResult
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
@@ -76,15 +84,14 @@ internal class TranscendentalWorkerAdapter(
 ) : AutoCloseable, ExactNeighborhoodCompletion {
     private val started = TimeSource.Monotonic.markNow()
     private val external = params.timeout.withAccounting(params.cancellation) or params.cancellation
-    private val nodeBudget = params.nodeBudget ?: params.strategy.backtrack.nodeBudget
-        ?: params.strategy.localSearch.nodeBudget
+    private val nodeBudget = params.nodeBudget ?: params.strategy.nodeBudget
     private var nativeService: TranscendentalTheoryService? = null
     private var closed = false
     private val service: TranscendentalTheoryService get() {
         check(!closed) { "transcendental worker is closed" }
         return nativeService ?: TranscendentalTheoryService(
             source, external, params.maximumWork, params.maximumBits,
-            PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells),
+            params.polynomialLimits,
             tuning.bnb, tuning.lpEngine,
         ).also {
             nativeService = it
@@ -105,12 +112,7 @@ internal class TranscendentalWorkerAdapter(
     }
 
     private fun assumptions(): TranscendentalCondition {
-        val backend = when (engine) {
-            FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> params.strategy.backtrack.assumptions
-            FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS -> params.strategy.localSearch.assumptions
-            FiniteEngine.MIXED -> Assumptions.None
-        }
-        val pins = backend.mergedWith(params.strategy.assumptions)
+        val pins = params.strategy.assumptions(engine)
         val integers = pins.ints.map { (id, value) ->
             require(id in source.integerCoordinates.indices) { "integer assumption id out of range" }
             source.integerCoordinates[id] to BigFraction.ofLong(value)
@@ -135,8 +137,8 @@ internal class TranscendentalWorkerAdapter(
             it.openResult(::TranscendentalAssignment)
         } ?: when (engine) {
             FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> search()
-            FiniteEngine.LOCAL_SEARCH -> walk(false)
-            FiniteEngine.ALNS -> walk(true)
+            FiniteEngine.LOCAL_SEARCH -> localSearch()
+            FiniteEngine.ALNS -> walk()
             FiniteEngine.MIXED -> error("mixed execution requires the shared invocation")
         }
         val elapsed = started.elapsedNow().inWholeMilliseconds
@@ -166,20 +168,38 @@ internal class TranscendentalWorkerAdapter(
 
     fun worker(strategy: ExecutionStrategy, slot: PortfolioWorkerSlot): PortfolioWorker {
         finiteCompletion?.let { return it.worker(strategy, slot, requireNotNull(binding).model) }
-        val worker = if (strategy == ExecutionStrategy.COMPLETE) {
-            PortfolioWorker.ofSolve("${strategy.labelPrefix}+exact-transcendental", strategy.arm,
-                resumable = { completeHandle() }) { global, _ ->
+        val worker = when (strategy) {
+            ExecutionStrategy.COMPLETE -> PortfolioWorker.ofSolve(
+                "${strategy.labelPrefix}+exact-transcendental",
+                strategy.arm,
+                resumable = { completeHandle() },
+            ) { global, _ ->
                 completeHandle().use { requireNotNull(it.runSlice(global, Long.MAX_VALUE, -1)) }
             }
-        } else exactNeighborhoodWorker(
-            "${strategy.labelPrefix}+exact-transcendental", strategy.arm,
-            strategy.family,
-            objective = null, lifetime = external or params.strategy.localSearch.cancellation,
-            timeout = params.timeout, exhausted = {
-                service.exhausted || nodeBudget?.allowance?.exhausted() == true
-            },
-            open = { neighborhood(strategy == ExecutionStrategy.ALNS) },
-        )
+            ExecutionStrategy.LOCAL_SEARCH -> PortfolioWorker.ofSolve(
+                "${strategy.labelPrefix}+exact-transcendental",
+                strategy.arm,
+                countsInstructions = true,
+                resumable = { openLocalSearch(slot.seed) },
+            ) { global, budget ->
+                openLocalSearch(slot.seed, budget).use { handle ->
+                    var solved: SolveResult? = null
+                    while (solved == null && !handle.isDone && !global() && !stop()) {
+                        solved = handle.runSlice(SliceAllowance(global, Long.MAX_VALUE, -1L, Long.MAX_VALUE))
+                    }
+                    solved ?: SolveResult.Unknown(reason(), handle.stats)
+                }
+            }.also { it.family = ArmFamily.LocalSearch }
+            else -> exactNeighborhoodWorker(
+                "${strategy.labelPrefix}+exact-transcendental", strategy.arm,
+                strategy.family,
+                objective = null, lifetime = external or params.strategy.localSearch.cancellation,
+                timeout = params.timeout, exhausted = {
+                    service.exhausted || nodeBudget?.allowance?.exhausted() == true
+                },
+                open = ::neighborhood,
+            )
+        }
         return worker.bindEvidence(requireNotNull(binding).model,
             provesResults = strategy == ExecutionStrategy.COMPLETE)
     }
@@ -194,7 +214,7 @@ internal class TranscendentalWorkerAdapter(
         val depth = TranscendentalSplitDepth(params.maximumDepth)
         val precision = TranscendentalComparisonPrecision()
         var recheckRoot = true
-        return DeepeningSolve(minOf(controls.maxDecisions, controls.maxInstructions ?: Long.MAX_VALUE),
+        return DeepeningSolve(controls.decisionLimit,
             stopped = { stop() || controls.cancellation() },
             deepen = {
                 val deepenedDepth = depth.deepen()
@@ -234,7 +254,7 @@ internal class TranscendentalWorkerAdapter(
                 )
                 run = TheoryTraversal(
                     requireNotNull(component), source.boolCount, lifetime,
-                    minOf(controls.maxDecisions, controls.maxInstructions ?: Long.MAX_VALUE), nodeBudget,
+                    controls.decisionLimit, nodeBudget,
                 ).openRun(
                     observer = object : SearchBranchAttemptObserver {
                         override fun onAttempt(decision: SearchDecision, context: SearchContext) {
@@ -323,16 +343,87 @@ internal class TranscendentalWorkerAdapter(
             .openResult(::TranscendentalAssignment)
     }
 
-    private fun neighborhood(adaptive: Boolean): ExactNeighborhood {
+    private fun openLocalSearch(
+        seed: Long = params.strategy.localSearch.randomSeed ?: 0L,
+        instructionBudget: Long? = null,
+    ): InstructionSlicedSolve {
+        val (lsEngine, lsParams) = buildLocalSearch(seed, instructionBudget)
+        return UnwrapSymbolicSolve(lsEngine.resumableSolve(lsParams))
+    }
+
+    private fun buildLocalSearch(
+        seed: Long = params.strategy.localSearch.randomSeed ?: 0L,
+        instructionBudget: Long? = null,
+    ): Pair<LocalSearchEngine, com.eignex.klause.localsearch.LocalSearchParams> {
         val local = params.strategy.localSearch
-        val moves = if (adaptive) minOf(local.maxFlips, params.strategy.alnsIterations.toLong()) else local.maxFlips
+        val built = buildTranscendentalLocalSearchModel(source, root.rational, initialCenters())
+        val recipe = LocalSearchCatalog.leadRecipe(built.model.problem, optimizing = false, preferNonlinear = true)
+        val completion = CandidateCompletion { candidate, cancellation ->
+            val bools = (0 until source.boolCount).associateWith(candidate::boolValue)
+            val lower = mutableMapOf<Int, BigFraction>()
+            val upper = mutableMapOf<Int, BigFraction>()
+            for (id in 0 until built.sourceIntCount) {
+                val coord = source.integerCoordinates[id]
+                val value = built.wideIntPins[id] ?: BigFraction.ofLong(candidate.intValue(id))
+                lower[coord] = value
+                upper[coord] = value
+            }
+            val before = service.work
+            val checked = check(ExactNeighborhoodCondition(bools, lower, upper), cancellation)
+            val work = (service.work - before).coerceAtLeast(1L)
+            when (checked) {
+                is ExactNeighborhoodResult.Witness -> {
+                    val witness = checked.sample
+                    val reals = DoubleArray(built.sourceRealCount) { witness.approximateRealValue(it) }
+                    val projected = candidate.copy(reals = reals).also { it.completedSourceWitness = witness }
+                    Completion.Witness(projected, work)
+                }
+                ExactNeighborhoodResult.Refuted -> Completion.Refuted(work = work)
+                ExactNeighborhoodResult.Undecided, ExactNeighborhoodResult.Paused -> Completion.Undecided(work = work)
+            }
+        }
+        val lsEngine = LocalSearchEngine(
+            built.model,
+            strategy = recipe.strategy,
+            optimizeStrategy = recipe.optimizeStrategy,
+            seedImplicitOnRestart = recipe.seedImplicitOnRestart,
+            completion = completion,
+            tuning = tuning.localSearch,
+        )
+        val pins = params.strategy.assumptions(FiniteEngine.LOCAL_SEARCH)
+        val finiteAssumptions = Assumptions(pins.bools, pins.ints.filterKeys { it !in built.wideIntPins })
+        val maxInstructions = instructionBudget?.let { minOf(it, local.maxInstructions ?: it) } ?: local.maxInstructions
+        val effectiveStop = stop or local.cancellation
+        val lsParams = local.copy(
+            randomSeed = seed,
+            maxInstructions = maxInstructions,
+            assumptions = finiteAssumptions,
+            initialAssignment = built.initialAssignment,
+            cancellation = effectiveStop,
+            nodeBudget = nodeBudget,
+        ).withLifetimeCancellation(effectiveStop)
+        return lsEngine to lsParams
+    }
+
+    private fun localSearch(): OpenTheoryResult {
+        val (lsEngine, lsParams) = buildLocalSearch()
+        val result = lsEngine.solve(lsParams, warm = null).unwrapSymbolicWitness()
+        strategyStats = strategyStats.mergedWith(result.stats)
+        return if (result is SolveResult.Sat) {
+            OpenTheoryResult.Sat(TranscendentalAssignment(result.assignment), result.stats)
+        } else OpenTheoryResult.Unknown(reason(), SolveStats.EMPTY)
+    }
+
+    private fun neighborhood(): ExactNeighborhood {
+        val local = params.strategy.localSearch
+        val moves = minOf(local.maxFlips, params.strategy.alnsIterations.toLong())
         return ExactNeighborhood(source.boolCount, initialCenters(), this,
-            coordinateValues = { sample -> centers(sample) }, adaptive = adaptive, seed = local.randomSeed ?: 0,
+            coordinateValues = { sample -> centers(sample) }, seed = local.randomSeed ?: 0,
             nodeBudget = nodeBudget?.allowance, maximumMoves = moves,
             maximumInstructions = local.maxInstructions ?: Long.MAX_VALUE, nativeWork = { service.work })
     }
 
-    private fun walk(adaptive: Boolean): OpenTheoryResult = neighborhood(adaptive).use { neighborhood ->
+    private fun walk(): OpenTheoryResult = neighborhood().use { neighborhood ->
         neighborhood.advance(stop or params.strategy.localSearch.cancellation, Long.MAX_VALUE)
         val result = neighborhood.solveResult(reason())
         strategyStats = strategyStats.mergedWith(result.stats)
@@ -382,7 +473,7 @@ internal class TranscendentalWorkerAdapter(
     private fun centers(sample: Sample): List<BigFraction> {
         val values = MutableList(source.numericCount) { BigFraction.ZERO }
         source.integerCoordinates.forEachIndexed { id, coordinate ->
-            values[coordinate] = BigFraction.of(sample.exactIntValue(id), BIG_ONE)
+            values[coordinate] = BigFraction.ofInteger(sample.exactIntValue(id))
         }
         source.realCoordinates.forEachIndexed { id, coordinate ->
             values[coordinate] = sample.symbolicReals?.get(id)?.rational
@@ -402,7 +493,7 @@ internal class TranscendentalWorkerAdapter(
                     for ((target, value) in listOf(node.left to node.right, node.right to node.left)) {
                         if (target is TranscendentalExpression.Variable &&
                             value is TranscendentalExpression.Constant) {
-                            values[target.id.index] = BigFraction.of(value.value.numerator, value.value.denominator)
+                            values[target.id.index] = value.value.fraction()
                         }
                     }
                 }
@@ -422,10 +513,8 @@ internal class TranscendentalWorkerAdapter(
     internal fun reason(): TerminationReason = when {
         params.timeout() -> TerminationReason.Timeout
         params.cancellation() -> TerminationReason.Cancelled
-        (engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS) &&
-            params.strategy.localSearch.cancellation() -> TerminationReason.Cancelled
-        (engine == FiniteEngine.BACKTRACK || engine == FiniteEngine.FIXED || engine == FiniteEngine.MIXED) &&
-            params.strategy.backtrack.cancellation() -> TerminationReason.Cancelled
+        (if (engine.isWitnessOnly) params.strategy.localSearch.cancellation
+        else params.strategy.backtrack.cancellation)() -> TerminationReason.Cancelled
         else -> TerminationReason.BudgetExhausted
     }
 }

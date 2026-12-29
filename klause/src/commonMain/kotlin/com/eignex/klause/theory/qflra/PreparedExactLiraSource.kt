@@ -16,6 +16,7 @@ import com.eignex.klause.solver.search.SearchModel
 import com.eignex.klause.theory.rebindEncoding
 import com.eignex.klause.util.ArithmeticExecution
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.PollStride
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.compareTo
@@ -54,35 +55,11 @@ internal class PreparedExactLiraSource(
     val preparedRows: List<PreparedSourceRow>,
     val arithmeticRows: List<LinearRow>,
     val arithmeticVariables: BooleanArray,
-    val validated: Boolean,
 )
 
-internal fun legacyExactLiraSource(model: Problem): PreparedExactLiraSource {
-    val terms = ExactRowTermPool()
-    val exactForms = model.factors.map { factor -> factor.linearRows.map { it.exactForm(model.numRealVars, terms) } }
-    val preparedRows = model.factors.flatMapIndexed { factorIndex, factor ->
-        factor.linearRows.mapIndexed { index, row ->
-            PreparedSourceRow(
-                RowAddress(factorIndex, index),
-                row,
-                exactForms[factorIndex][index],
-                row.booleanVariables().toIntArray(),
-                factor.linearForm is LinearForm.Disjunction,
-            )
-        }
-    }
-    val arithmeticRows = model.factors.flatMap { it.linearRows }.filter { row ->
-        (0 until row.size).any { !Term.isBool(row.ref(it)) }
-    }
-    val arithmeticVariables = BooleanArray(model.numBoolVars)
-    for (row in arithmeticRows) {
-        for (variable in row.booleanVariables()) {
-            if (variable in arithmeticVariables.indices) arithmeticVariables[variable] = true
-        }
-    }
-    return PreparedExactLiraSource(
-        model, exactForms, preparedRows, arithmeticRows, arithmeticVariables, validated = false,
-    )
+internal fun exactLiraSource(model: Problem): PreparedExactLiraSource {
+    require(model.supportsExactLira() || model.supportsExactLra()) { "unsupported exact linear component" }
+    return checkNotNull(sharedExactLiraSource(model, ExecutionControl.Never))
 }
 
 private fun sharedExactLiraSource(
@@ -130,6 +107,7 @@ private fun sharedExactLiraSourceWithin(
         prefix.arithmeticVariables.copyOf(model.numBoolVars)
     }
     val rowBooleans = IntArrayList()
+    val seen = GenerationMarks(model.numBoolVars)
     val rows = PollStride(calls = 64)
     for (factorIndex in firstFactor until model.factors.size) {
         charge(1)
@@ -156,14 +134,18 @@ private fun sharedExactLiraSourceWithin(
                 }
             }
             rowBooleans.clear()
-            if (row.activator != LinearRow.ALWAYS) rowBooleans.add(row.activator)
+            seen.clear()
+            if (row.activator != LinearRow.ALWAYS) {
+                seen.add(row.activator)
+                rowBooleans.add(row.activator)
+            }
             var arithmetic = false
             for (index in 0 until row.size) {
                 charge(1)
                 val reference = row.ref(index)
                 if (Term.isBool(reference)) {
                     val variable = Lit.variable(Term.lit(reference))
-                    if (!containsInt(rowBooleans, variable)) rowBooleans.add(variable)
+                    if (seen.add(variable)) rowBooleans.add(variable)
                 } else {
                     arithmetic = true
                 }
@@ -204,12 +186,7 @@ private fun sharedExactLiraSourceWithin(
         prefix?.let { it.exactForms + exactForms } ?: exactForms,
         prefix?.let { it.preparedRows + preparedRows } ?: preparedRows,
         prefix?.let { it.arithmeticRows + arithmeticRows } ?: arithmeticRows,
-        arithmeticVariables, validated = true,
+        arithmeticVariables,
     )
     return source.takeUnless { stop() }
-}
-
-private fun containsInt(list: IntArrayList, value: Int): Boolean {
-    for (index in 0 until list.size) if (list[index] == value) return true
-    return false
 }

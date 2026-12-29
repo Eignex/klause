@@ -46,8 +46,10 @@ internal fun weightedCoreDefaultScenario(
     var entriesLeft = WEIGHTED_CORE_ENTRIES
     var hasPseudoBoolean = false
     var allUnconditional = true
+    var clausal = problem.factors.isNotEmpty()
     for (factor in problem.factors) {
         if (cancellation.stoppedAfter()) return scenario
+        if (factor !is Clause) clausal = false
         val entries = when (factor) {
             is Clause -> factor.literals.size.toLong()
             is Cardinality -> factor.literals.size.toLong()
@@ -88,6 +90,8 @@ internal fun weightedCoreDefaultScenario(
         if (weight == 0L) continue
         if (first == 0L) first = weight else if (weight != first) varied = true
     }
-    return if (varied) scenario.copy(earlyCoreAdmission = true, coreRefinement = CoreRefinementMode.REASONS)
-    else scenario
+    if (!varied) return scenario
+    // Clausal queries can probe on the persistent handle without rebuilding the propagation session.
+    val refinement = if (clausal) CoreRefinementMode.AUTO else CoreRefinementMode.REASONS
+    return scenario.copy(earlyCoreAdmission = true, coreRefinement = refinement)
 }

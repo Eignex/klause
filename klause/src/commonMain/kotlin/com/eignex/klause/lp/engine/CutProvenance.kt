@@ -243,9 +243,6 @@ internal class CutInputRow private constructor(
     )
 }
 
-private fun LpRowPremises.snapshot(): LpRowPremises =
-    LpRowPremises(vars.copyOf(), isUpper.copyOf(), thresholds.copyOf(), boolLits.copyOf())
-
 internal class TableauCutProvenance(
     val model: LpModel,
     columns: List<CutColumnPremise>,

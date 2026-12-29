@@ -9,8 +9,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
-import com.eignex.util.numbers.CheckedLongOverflowException
-import com.eignex.util.numbers.addExact
+import com.eignex.util.numbers.addExactOrNull
 
 // Dual fixing on PresolveMatrix: pins dominated integer and Boolean columns directly into matrix.columns
 // (including Boolean cover column dominance via CoverColumnDominance), with zero private occurrence index.
@@ -188,9 +187,9 @@ internal object DominatedVariables {
             longRow.hasPlainSides && !longRow.hasReals && (longRow.hasLower || longRow.hasUpper)
         if (monotoneDiscrete) {
             val lowerVacuous = !longRow.hasLower ||
-                (longRow.isBoolOnly && (isVacuousBoolSide(longRow, upper = false, scan, visitWork) ?: return false))
+                (longRow.isBoolOnly && (isVacuousSide(longRow, upper = false, scan, visitWork) ?: return false))
             val upperVacuous = !longRow.hasUpper ||
-                (longRow.isBoolOnly && (isVacuousBoolSide(longRow, upper = true, scan, visitWork) ?: return false))
+                (longRow.isBoolOnly && (isVacuousSide(longRow, upper = true, scan, visitWork) ?: return false))
             for (k in 0 until longRow.size) {
                 if (!scan.visit(visitWork)) return false
                 val ref = longRow.refs[k]
@@ -233,25 +232,25 @@ internal object DominatedVariables {
         return true
     }
 
-    private fun isVacuousBoolSide(
-        row: MatrixRow.LongRow,
+    private fun isVacuousSide(row: MatrixRow.LongRow, upper: Boolean, scan: ScanMeter, visitWork: Long): Boolean? =
+        isVacuousSide(row.size, upper, if (upper) row.upper else row.lower, scan, visitWork) { row.coeffs[it] }
+
+    // Whether no 0/1 point violates the side, or null when the scan stopped.
+    private inline fun isVacuousSide(
+        size: Int,
         upper: Boolean,
+        bound: Long,
         scan: ScanMeter,
         visitWork: Long,
+        coefficient: (Int) -> Long,
     ): Boolean? {
         var extreme = 0L
-        try {
-            for (k in 0 until row.size) {
-                if (!scan.visit(visitWork)) return null
-                val c = row.coeffs[k]
-                if ((upper && c > 0L) || (!upper && c < 0L)) {
-                    extreme = addExact(extreme, c)
-                }
-            }
-        } catch (_: CheckedLongOverflowException) {
-            return false
+        for (k in 0 until size) {
+            if (!scan.visit(visitWork)) return null
+            val c = coefficient(k)
+            if (c != 0L && (c > 0L) == upper) extreme = addExactOrNull(extreme, c) ?: return false
         }
-        return if (upper) extreme <= row.upper else extreme >= row.lower
+        return if (upper) extreme <= bound else extreme >= bound
     }
 
     private fun scanNonLinearFactor(
@@ -307,19 +306,6 @@ internal object DominatedVariables {
             if (!scan.visit(visitWork)) return null
             if (!Term.isBool(row.ref(k))) return false
         }
-        val upper = row.relation == LinearOp.LE
-        var extreme = 0L
-        try {
-            for (i in 0 until row.size) {
-                if (!scan.visit(visitWork)) return null
-                val c = row.coeff(i)
-                if ((upper && c > 0L) || (!upper && c < 0L)) {
-                    extreme = addExact(extreme, c)
-                }
-            }
-        } catch (_: CheckedLongOverflowException) {
-            return false
-        }
-        return if (upper) extreme <= row.bound else extreme >= row.bound
+        return isVacuousSide(row.size, row.relation == LinearOp.LE, row.bound, scan, visitWork) { row.coeff(it) }
     }
 }

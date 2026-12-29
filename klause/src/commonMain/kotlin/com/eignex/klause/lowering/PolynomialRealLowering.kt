@@ -39,10 +39,10 @@ internal class PolynomialRealLowering(
 
     companion object {
         fun constant(value: BigFraction): PolynomialExpression.Constant =
-            PolynomialExpression.Constant.of(value.num, value.den)
+            PolynomialExpression.Constant.of(value)
 
         fun rational(value: PolynomialExpression): BigFraction? =
-            (value as? PolynomialExpression.Constant)?.let { BigFraction.of(it.numerator, it.denominator) }
+            (value as? PolynomialExpression.Constant)?.fraction()
 
         fun sum(
             operands: List<PolynomialExpression>,

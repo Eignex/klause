@@ -33,6 +33,12 @@ proposed change would do without recomputing everything. When several variables 
 together, the whole move is tried, measured and rolled back before it is compared with the
 others.
 
+For a clause, a single flip can break it only when exactly one literal is true. The walk
+counts true literals and keeps the XOR of their variable identifiers. If variables 3
+and 5 supply the two true literals, the XOR is 6. Flipping variable 3 removes it from
+the count and leaves 6 XOR 3, or 5. The walk knows which flip would break the clause
+without searching it again.
+
 ## Violation as a slope
 
 The simplest measure of progress is the number of violated constraints. It gives very
@@ -73,6 +79,8 @@ from *sources*, each with an idea about what might help.
   repairing them each time.
 - **Objective moves.** Once everything is satisfied, push cost variables in the direction
   that pays.
+- **Continuous moves.** Project coupled real equations together with damped Newton steps,
+  and slide along feasible ridges to lower a continuous objective.
 - **Escapes.** When progress stops, look also at variables next to the violated
   constraints, and at exchanges between pairs of variables that no single change can
   imitate.
@@ -158,17 +166,15 @@ descent is available then, comparing feasible candidates by their score.
 
 ## Real variables
 
-A walk can carry floating-point guesses for real variables and use them for scoring, but
-changing one digit at a time is a poor way to satisfy equations. The division of labor is
-the one used at a [leaf of complete search](05-search.md): the walk settles the discrete
-choices, and an LP completes the real ones. With both pumps on, the walk has nothing more
-to decide, and the LP finds `x = 10` and `y = 2` in one go.
+A walk carries floating-point values for real variables, scoring linear rows and nonlinear
+relations directly and maintaining acyclic real definitions like discrete ones. Changing
+one coordinate at a time stalls on coupled equations, so coordinated moves project active
+constraints together with Newton steps and slide along feasible ridges to lower the cost.
 
-The LP follows the arithmetic mode of the model, floating point under a tolerance or
-[exact](08-numbers.md). If it finds no completion, that candidate is dropped and the walk
-continues. This says nothing about other discrete choices. When the objective is a
-caller's own scoring function, the walk keeps its real coordinates as graded instead of
-replacing them via an LP completion.
+Every real move is only a proposal. Linear mixed models complete the reals with an LP in
+the model's arithmetic mode (floating point under a tolerance or [exact](08-numbers.md));
+nonlinear and caller-scored models check the walk's real coordinates directly against the
+source. A rejected candidate is dropped and rules out nothing about other assignments.
 
 ## Large neighborhoods
 

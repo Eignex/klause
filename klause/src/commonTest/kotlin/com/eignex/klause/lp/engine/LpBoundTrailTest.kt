@@ -204,7 +204,7 @@ class LpBoundTrailTest {
     @Test
     fun `unprojectable donors should retain exact assertions in either order`() {
         val zero = ExactLpNumber.of(0L)
-        val huge = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 2048, BIG_ONE))
+        val huge = ExactLpNumber.of(BigFraction.ofInteger(BIG_ONE shl 2048))
         val source = exactModel(listOf(exactColumn(), ExactLpColumn(ExactLpBounds(upper = ExactLpSide(huge)))))
         for (repairFirst in listOf(false, true)) {
             val trail = LpBoundTrail(source)

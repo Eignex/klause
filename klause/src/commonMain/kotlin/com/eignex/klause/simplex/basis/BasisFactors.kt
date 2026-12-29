@@ -1,5 +1,6 @@
 package com.eignex.klause.simplex.basis
 
+import com.eignex.klause.util.CountBuckets
 import com.eignex.util.linalg.SparseMatrix
 import kotlin.math.abs
 
@@ -197,8 +198,8 @@ private class LuBuffers(size: Int) {
     val seenEpoch = IntArray(size)
     val compactScratch = IntArray(size)
     val columnMax = DoubleArray(size)
-    val rowBuckets = LuCountBuckets(size)
-    val columnBuckets = LuCountBuckets(size)
+    val rowBuckets = CountBuckets(size)
+    val columnBuckets = CountBuckets(size)
     val lowerTranspose = LuEntries()
     val upper = LuEntries()
     val scatterCounts = IntArray(size + 1)
@@ -979,12 +980,7 @@ private class LuConstruction(
             }
         }
         for (p in write until end) colRows[p] = -1
-        if (write == start) {
-            storage.colStart[column] = 0
-            storage.colEnd[column] = 0
-        } else {
-            storage.colEnd[column] = write
-        }
+        storage.truncateLine(storage.colStart, storage.colEnd, column, write)
         return matched
     }
 
@@ -1017,12 +1013,7 @@ private class LuConstruction(
             fillCreated++
         }
         if (pos > storage.colTail) storage.colTail = pos
-        if (storage.colStart[column] == pos) {
-            storage.colStart[column] = 0
-            storage.colEnd[column] = 0
-        } else {
-            storage.colEnd[column] = pos
-        }
+        storage.truncateLine(storage.colStart, storage.colEnd, column, pos)
         return true
     }
 

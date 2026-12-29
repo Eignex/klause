@@ -27,6 +27,7 @@ import com.eignex.klause.stats.SmtStatsSink
 import com.eignex.klause.stats.SourceLpWorkStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.sortedRowColumns
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
@@ -111,7 +112,7 @@ internal class ExactLiraReductionCache(
     private val indexGuardedByFactor: Map<Int, IndexGuardedDisjunction> = emptyMap(),
     solveContext: () -> LpSolveContext,
     lpTuning: LpTuning = LpTuning.DEFAULT,
-    private val boolGuardedByFactor: Map<Int, BoolGuardedDisjunction> = emptyMap(),
+    private val boolGuardedByFactor: MutableIntObjectMap<BoolGuardedDisjunction>? = null,
     onWork: (SourceLpWorkStats) -> Unit,
 ) : AutoCloseable {
     private val funding = LatticeReductionFunding(solveContext, lpTuning.sourceLpWorkQuantum, onWork)
@@ -373,7 +374,7 @@ private fun ExactLiraReduction.Bounded.extend(
                 if (token()) return@run null
                 if (row.columns[i] >= realFree.size) {
                     val value = row.coefficients[i]
-                    norm += if (value < BigFraction.ZERO) value.negated() else value
+                    norm += value.abs()
                 }
             }
             ExactRationalInequality(row.columns, row.coefficients, row.rhs - half * norm, row.strict)

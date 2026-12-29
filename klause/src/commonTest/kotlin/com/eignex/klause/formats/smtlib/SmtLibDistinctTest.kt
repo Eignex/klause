@@ -8,9 +8,9 @@ import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.exactRational
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
-import com.eignex.klause.solver.pipeline.linear.TheoryCompletion
 import com.eignex.klause.solver.pipeline.polynomial.execute
 import com.eignex.klause.solver.pipeline.transcendental.execute
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -83,7 +83,7 @@ class SmtLibDistinctTest {
 
         val point = source.satisfyingAssignment()
         assertEquals(BigFraction.of(BIG_ONE, bigIntOf(3)),
-            TheoryCompletion.parseRational(point.realValue(source.realVarNames.getValue("x"))))
+            exactRational(point.realValue(source.realVarNames.getValue("x"))))
     }
 
     @Test
@@ -93,7 +93,7 @@ class SmtLibDistinctTest {
         val point = source.satisfyingAssignment()
         assertEquals("0", point.intValue(source.intVarNames.getValue("i")))
         assertEquals(BigFraction.ONE,
-            TheoryCompletion.parseRational(point.realValue(source.realVarNames.getValue("x"))))
+            exactRational(point.realValue(source.realVarNames.getValue("x"))))
     }
 
     @Test
@@ -104,7 +104,7 @@ class SmtLibDistinctTest {
         val relation = source.model.factors.filterIsInstance<AllDifferent>().single { it.isAffine }
 
         assertEquals(2, source.model.numIntVars)
-        assertEquals(List(2) { listOf(BigFraction.of(parseBigInt(coefficient), BIG_ONE)) },
+        assertEquals(List(2) { listOf(BigFraction.ofInteger(parseBigInt(coefficient))) },
             relation.operands.map { it.coefficients })
     }
 

@@ -77,7 +77,7 @@ internal fun capturedSourceSlack(
     if (policy == null || policy.isExact) return BigFraction.ZERO
     val absolute = absoluteRowSlack(policy.absolute.fraction(), rowExponent)
     val relative = policy.relative.fraction()
-    val boundMagnitude = bound.magnitude()
+    val boundMagnitude = bound.abs()
     val scale = if (boundMagnitude > magnitude) boundMagnitude else magnitude
     val scaled = relative * scale
     return if (absolute > scaled) absolute else scaled
@@ -92,12 +92,12 @@ internal fun withinOptimalityGap(
     optimum: BigFraction,
     scale: BigFraction,
 ): Boolean {
-    val difference = (value - optimum).magnitude()
+    val difference = (value - optimum).abs()
     if (difference.isZero) return true
     if (policy == null || policy.isExact) return false
     val absolute = policy.absolute.fraction()
     val relative = policy.relative.fraction()
-    return difference <= absolute || difference <= relative * scale.magnitude()
+    return difference <= absolute || difference <= relative * scale.abs()
 }
 
 // The tolerance verdict of a projected source point: every real declaration and every relation over a real
@@ -284,5 +284,3 @@ internal fun Factor.hasToleranceReading(): Boolean = toleranceReading() != null
 
 // Whether an active row reads the slack: a strict row and a disequality hold exactly.
 internal val LinearRow.readsSlack: Boolean get() = !strict && relation != LinearOp.NE
-
-internal fun BigFraction.magnitude(): BigFraction = if (this < BigFraction.ZERO) negated() else this

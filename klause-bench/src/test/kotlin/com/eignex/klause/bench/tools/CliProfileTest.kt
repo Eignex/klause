@@ -263,7 +263,7 @@ class CliProfileTest {
             "SearchSession.check" to "shared model check",
             "PreparedSearchRegistrations.open" to "shared session opening",
             "SearchRun.next" to "shared search",
-            "SearchRun.advanceFrame" to "shared search",
+            "SearchRun.advanceFrontier" to "shared search",
             "SearchRun.backtrack" to "shared search",
         )) {
             val phase = CliProfile.cliPhase(listOf("java.util.HashMap.getNode", frame))

@@ -157,10 +157,14 @@ class LocalSearchProblem private constructor(
             return null
         }
 
+        private fun interface OccurrenceFilter {
+            operator fun invoke(factorId: Int, build: Boolean): Boolean
+        }
+
         private suspend fun <T> SequenceScope<T?>.collectOccurrences(
             problem: Problem,
             cancellation: ExecutionControl,
-            include: (Int, Boolean) -> Boolean,
+            include: OccurrenceFilter,
         ): LocalSearchOccurrences? {
             val boolCounts = paused(IntArray(problem.numBoolVars))
             val intCounts = paused(IntArray(problem.numIntVars))

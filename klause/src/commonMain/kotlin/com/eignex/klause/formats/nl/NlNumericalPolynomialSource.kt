@@ -13,6 +13,7 @@ import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceElementaryFunction
 import com.eignex.klause.ir.SourceSemanticsOwner
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.lowering.PolynomialQuadraticLifting
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.and
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.constant
@@ -485,4 +486,4 @@ private fun LinearSourceExtension.Logical.withNonzeroTest(
 }
 
 private fun SemanticRational.subtract(value: BigFraction): SemanticRational =
-    (BigFraction.of(numerator, denominator) - value).semantic()
+    (fraction() - value).semantic()

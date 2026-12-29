@@ -1,8 +1,7 @@
 package com.eignex.klause.theory.transcendental
 
 import com.eignex.klause.arithmetic.real.ExactRealArithmetic
-import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
-import com.eignex.klause.arithmetic.real.RealDomainInvalid
+import com.eignex.klause.arithmetic.real.definedOrNull
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRelation
@@ -61,13 +60,13 @@ internal class TranscendentalObjectiveQuery(
             }
         }
         return TranscendentalFormula.Atom(expression, relation,
-            TranscendentalExpression.Constant(PolynomialExpression.Constant.of(rational.num, rational.den)))
+            TranscendentalExpression.Constant(PolynomialExpression.Constant.of(rational)))
     }
 
     // Keep an ordered function comparison in the proof even when the incumbent publishes rational zero.
     private fun TranscendentalExpression.Function.zeroCutoff(): TranscendentalExpression.Function? {
         val input = function.exactFunction.inverseCircularZeroArgument ?: return null
-        val constant = PolynomialExpression.Constant.of(input.num, input.den)
+        val constant = PolynomialExpression.Constant.of(input)
         return copy(argument = TranscendentalExpression.Constant(constant))
     }
 
@@ -101,13 +100,8 @@ internal class TranscendentalObjectiveQuery(
         return value.takeIf { if (sense == ObjectiveSense.MINIMIZE) comparison < 0 else comparison > 0 }
     }
 
-    private fun evaluate(check: TranscendentalSourceCheck, value: TranscendentalExpression): ExactRealValue? = try {
-        check.evaluate(value)
-    } catch (_: RealDomainInvalid) {
-        null
-    } catch (_: RealCertificationUnavailable) {
-        null
-    }
+    private fun evaluate(check: TranscendentalSourceCheck, value: TranscendentalExpression): ExactRealValue? =
+        definedOrNull { check.evaluate(value) }
 }
 
 // Keep the checked value's structure so the relaxation can share applications and reduce monotone comparisons.
@@ -115,7 +109,7 @@ private fun ExactRealExpression.closedExpression(step: () -> Unit): Transcendent
     evaluate(step) { node, operands ->
         when (node) {
             is ExactRealExpression.Algebraic -> node.value.rational?.let {
-                TranscendentalExpression.Constant(PolynomialExpression.Constant.of(it.num, it.den))
+                TranscendentalExpression.Constant(PolynomialExpression.Constant.of(it))
             } ?: TranscendentalExpression.ExactValue(ExactRealValue(node))
             is ExactRealExpression.Root -> TranscendentalExpression.ExactValue(ExactRealValue(node, certified = false))
             ExactRealExpression.Pi -> TranscendentalExpression.Pi

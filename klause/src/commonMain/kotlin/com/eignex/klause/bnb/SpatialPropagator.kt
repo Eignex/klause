@@ -1,14 +1,17 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.arithmetic.nonlinear.ExactBox
+import com.eignex.klause.arithmetic.nonlinear.ExactRowActivity
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
+import com.eignex.klause.arithmetic.nonlinear.OperandBox
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.arithmetic.nonlinear.isTranscendental
 import com.eignex.klause.arithmetic.nonlinear.numericalQuotientBox
 import com.eignex.klause.arithmetic.nonlinear.outwardAddLower
 import com.eignex.klause.arithmetic.nonlinear.outwardAddUpper
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
+import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.toOutwardLowerDouble
@@ -33,7 +36,11 @@ internal sealed interface SpatialPropagationResult {
  */
 internal object SpatialPropagator {
 
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
+    // Stands for a row in place of an operator index, and for no conflict in place of a column.
+    private const val NONE = -1
+
+    private val BOOLEAN_BOX = ExactBox(BigFraction.ZERO, BigFraction.ONE)
+
     fun propagateNumerical(
         graph: SpatialExpressionGraph,
         boxes: Array<RealBox>,
@@ -45,45 +52,240 @@ internal object SpatialPropagator {
         cutoffMargin: Double = 0.0,
         stop: ExecutionControl = ExecutionControl.Never,
         tuning: BnbTuning = BnbTuning.DEFAULT,
-    ): SpatialPropagationResult {
-        val maxSteps = tuning.spatialMaxPropagationSteps
-        val minImprovement = tuning.spatialMinImprovement
-        val n = graph.numColumns
-        val inQueue = BooleanArray(n)
-        val queue = IntArrayDeque(initialCapacity = n.coerceAtLeast(8))
-        val touched = BooleanArray(n)
-        val strictLower = BooleanArray(n) { graph.columns[it].strictLower }
-        val strictUpper = BooleanArray(n) { graph.columns[it].strictUpper }
-        val liveGuarded = ArrayList<SpatialLinearRow>(activeGuardedRows)
-        val guardedActivated = BooleanArray(graph.guardedRows.size)
-        val cutoffRow = buildObjectiveCutoffRow(graph, objectiveCutoff, cutoffMargin)
-        val inCutoffRow = if (cutoffRow != null) {
-            BooleanArray(n).also { mask ->
-                for (c in cutoffRow.columns) mask[c] = true
-            }
-        } else {
-            null
-        }
-        var usedCutoff = false
-        var cutoffSteps = 0
-        val cutoffStepLimit = minOf(maxSteps, maxOf(tuning.spatialCutoffFbbtMaxSteps, 2 * n))
-        val cutoffMinImprovement = maxOf(minImprovement, SPATIAL_CUTOFF_FBBT_MIN_IMPROVEMENT)
+    ): SpatialPropagationResult = NumericalPropagation(
+        graph,
+        boxes,
+        integralityTol,
+        activeGuardedRows,
+        operatorAbsTol,
+        operatorRelTol,
+        buildObjectiveCutoffRow(graph, objectiveCutoff, cutoffMargin),
+        stop,
+        tuning,
+    ).run()
 
-        fun enqueue(col: Int) {
+    @Suppress("LongParameterList")
+    fun propagateExact(
+        graph: SpatialExpressionGraph,
+        boxes: Array<ExactBox>,
+        arithmetic: TranscendentalArithmetic,
+        terms: Int = 8,
+        pointOnlyTranscendentalOps: Boolean = false,
+        stop: ExecutionControl = ExecutionControl.Never,
+        tuning: BnbTuning = BnbTuning.DEFAULT,
+    ): SpatialPropagationResult =
+        ExactPropagation(graph, boxes, arithmetic, terms, pointOnlyTranscendentalOps, stop, tuning).run()
+
+    // The worklist over the columns of a graph, and the order in which it visits the rows and operators of each.
+    // A subclass holds the arithmetic of one box type.
+    private abstract class Propagation<B : OperandBox<B>>(
+        protected val graph: SpatialExpressionGraph,
+        protected val boxes: Array<B>,
+        private val maxSteps: Int,
+        protected val stop: ExecutionControl,
+    ) {
+        private val inQueue = BooleanArray(graph.numColumns)
+        private val queue = IntArrayDeque(initialCapacity = graph.numColumns.coerceAtLeast(8))
+        private val touched = BooleanArray(graph.numColumns)
+
+        protected open val usedCutoff: Boolean get() = false
+        protected open val isExhausted: Boolean get() = false
+
+        // The part of a box that the kind of its column admits.
+        protected abstract fun admit(col: Int, box: B): B
+
+        // Whether a column moves when a step takes it from [old] to [next].
+        protected abstract fun isTightening(old: B, next: B): Boolean
+
+        // Sums a row over the current boxes, and returns false when nothing in them satisfies it.
+        protected abstract fun loadRow(row: SpatialLinearRow): Boolean
+
+        // Narrows the column of term [k] by the loaded row, and returns false when that leaves it no value.
+        protected abstract fun tightenTerm(row: SpatialLinearRow, k: Int): Boolean
+
+        // Null when the arithmetic reached its limit.
+        protected abstract fun forward(op: SpatialOpNode, function: NonlinearOperator, args: List<B>): B?
+
+        // Null when no argument reaches the result, and [args] itself when nothing follows for them.
+        protected abstract fun backward(op: SpatialOpNode, function: NonlinearOperator, args: List<B>): List<B>?
+
+        // An image of [backward] with ends that stay cheap to compute with.
+        protected open fun coarsen(function: NonlinearOperator, image: B): B = image
+        protected open fun functionOf(op: SpatialOpNode): NonlinearOperator = op.operator
+        protected open fun takesOperator(opIdx: Int): Boolean = true
+        protected open fun propagateConditionalRows(col: Int): Int = NONE
+        protected open fun onVisit(col: Int) = Unit
+        protected open fun onMove(col: Int, opIdx: Int) = Unit
+        protected open fun holdsValue(col: Int, next: B): Boolean = !next.isEmpty
+
+        protected open fun place(col: Int, next: B) {
+            boxes[col] = next
+            touched[col] = true
+        }
+
+        protected fun enqueue(col: Int) {
             if (!inQueue[col]) {
                 inQueue[col] = true
                 queue.addLast(col)
             }
         }
 
-        fun activateGuardedFor(col: Int) {
-            if (graph.guardedRows.isEmpty()) return
+        fun run(): SpatialPropagationResult {
+            for (col in 0 until graph.numColumns) {
+                val next = admit(col, boxes[col])
+                if (!holdsValue(col, next)) return SpatialPropagationResult.Conflict(col)
+                if (next != boxes[col]) place(col, next)
+                onVisit(col)
+                enqueue(col)
+            }
+            var steps = 0
+            while (queue.isNotEmpty() && steps < maxSteps && !stop() && !isExhausted) {
+                val col = queue.removeFirst()
+                inQueue[col] = false
+                steps++
+                onVisit(col)
+                val conflict = propagateColumn(col)
+                if (conflict != NONE) return SpatialPropagationResult.Conflict(conflict, usedCutoff)
+            }
+            val changed = IntArrayList()
+            for (column in touched.indices) if (touched[column]) changed.add(column)
+            return SpatialPropagationResult.Tightened(changed.toIntArray(), usedCutoff)
+        }
+
+        // The conflict column, or [NONE].
+        @Suppress("ReturnCount")
+        private fun propagateColumn(col: Int): Int {
+            for (rowIdx in graph.rowsByColumn[col]) {
+                if (stop()) break
+                val conflict = propagateRow(graph.linearRows[rowIdx])
+                if (conflict != NONE) return conflict
+            }
+            val conditional = propagateConditionalRows(col)
+            if (conditional != NONE) return conditional
+            for (opIdx in graph.opsByColumn[col]) {
+                if (stop()) break
+                if (!takesOperator(opIdx)) continue
+                val conflict = propagateOperator(opIdx)
+                if (conflict != NONE) return conflict
+            }
+            return NONE
+        }
+
+        protected fun propagateRow(row: SpatialLinearRow): Int {
+            if (row.columns.isEmpty()) return NONE
+            if (!loadRow(row)) return row.columns[0]
+            for (k in row.columns.indices) if (!tightenTerm(row, k)) return row.columns[k]
+            return NONE
+        }
+
+        @Suppress("ReturnCount")
+        private fun propagateOperator(opIdx: Int): Int {
+            val op = graph.ops[opIdx]
+            val function = functionOf(op)
+            val args = List(op.arguments.size) { boxes[op.arguments[it]] }
+            val image = forward(op, function, args) ?: return NONE
+            if (!narrow(op.result, image, opIdx)) return op.result
+            val images = backward(op, function, args)
+            if (images == null) return op.arguments.firstOrNull() ?: op.result
+            if (images === args) return NONE
+            for (k in op.arguments.indices) {
+                if (!narrow(op.arguments[k], coarsen(function, images[k]), opIdx)) return op.arguments[k]
+            }
+            return NONE
+        }
+
+        // Narrows a column to its values in [image], and returns false when there are none.
+        private fun narrow(col: Int, image: B, opIdx: Int): Boolean =
+            moveTo(col, admit(col, boxes[col].intersect(image)), opIdx)
+
+        protected fun moveTo(col: Int, next: B, opIdx: Int): Boolean {
+            if (!holdsValue(col, next)) return false
+            if (isTightening(boxes[col], next)) {
+                place(col, next)
+                onMove(col, opIdx)
+                enqueue(col)
+            }
+            return true
+        }
+    }
+
+    // Outward binary64 propagation under the source tolerances, with the rows that only some nodes have.
+    @Suppress("LongParameterList")
+    private class NumericalPropagation(
+        graph: SpatialExpressionGraph,
+        boxes: Array<RealBox>,
+        private val integralityTol: Double,
+        activeGuardedRows: List<SpatialLinearRow>,
+        private val operatorAbsTol: Double,
+        private val operatorRelTol: Double,
+        private val cutoffRow: SpatialLinearRow?,
+        stop: ExecutionControl,
+        tuning: BnbTuning,
+    ) : Propagation<RealBox>(graph, boxes, tuning.spatialMaxPropagationSteps, stop) {
+        private val strictLower = BooleanArray(graph.numColumns) { graph.columns[it].strictLower }
+        private val strictUpper = BooleanArray(graph.numColumns) { graph.columns[it].strictUpper }
+        private val liveGuarded = ArrayList<SpatialLinearRow>(activeGuardedRows)
+        private val guardedActivated = BooleanArray(graph.guardedRows.size)
+        private val inCutoffRow = cutoffRow?.let { row ->
+            BooleanArray(graph.numColumns).also { mask -> for (c in row.columns) mask[c] = true }
+        }
+        private var onCutoffRow = false
+        private var cutoffSteps = 0
+        private val cutoffStepLimit =
+            minOf(tuning.spatialMaxPropagationSteps, maxOf(tuning.spatialCutoffFbbtMaxSteps, 2 * graph.numColumns))
+        private val minImprovement = tuning.spatialMinImprovement
+        private val cutoffMinImprovement = maxOf(minImprovement, SPATIAL_CUTOFF_FBBT_MIN_IMPROVEMENT)
+        override var usedCutoff = false
+            private set
+        override val isExhausted: Boolean get() = usedCutoff && cutoffSteps >= cutoffStepLimit
+
+        // The loaded row.
+        private var totalLo = 0.0
+        private var totalHi = 0.0
+        private var infLoCount = 0
+        private var infHiCount = 0
+        private var termLo = DoubleArray(0)
+        private var termHi = DoubleArray(0)
+        private var effLower = 0.0
+        private var effUpper = 0.0
+
+        override fun admit(col: Int, box: RealBox): RealBox =
+            tightenDiscreteNumerical(graph.columns[col].kind, box, integralityTol)
+
+        override fun isTightening(old: RealBox, next: RealBox): Boolean =
+            isMeaningfulTightening(old, next, if (usedCutoff || onCutoffRow) cutoffMinImprovement else minImprovement)
+
+        // A side is strict until it moves.
+        private fun keepsStrictLower(col: Int, next: RealBox): Boolean =
+            strictLower[col] && next.lower <= boxes[col].lower
+
+        private fun keepsStrictUpper(col: Int, next: RealBox): Boolean =
+            strictUpper[col] && next.upper >= boxes[col].upper
+
+        override fun holdsValue(col: Int, next: RealBox): Boolean =
+            !next.isEmpty && !(next.isPoint && (keepsStrictLower(col, next) || keepsStrictUpper(col, next)))
+
+        override fun place(col: Int, next: RealBox) {
+            strictLower[col] = keepsStrictLower(col, next)
+            strictUpper[col] = keepsStrictUpper(col, next)
+            super.place(col, next)
+        }
+
+        override fun onVisit(col: Int) {
+            if (usedCutoff) cutoffSteps++
+            activateGuardedFor(col)
+        }
+
+        override fun onMove(col: Int, opIdx: Int) {
+            if (opIdx != NONE) activateGuardedFor(col) else if (onCutoffRow) usedCutoff = true
+        }
+
+        private fun activateGuardedFor(col: Int) {
             for (gIdx in graph.guardedRows.indices) {
                 if (guardedActivated[gIdx]) continue
                 val g = graph.guardedRows[gIdx]
                 if (g.activatorColumn != col) continue
-                val active = if (g.activeWhenTrue) boxes[col].lower >= 0.5 else boxes[col].upper <= 0.5
-                if (active) {
+                if (g.activeIn(boxes[col])) {
                     guardedActivated[gIdx] = true
                     liveGuarded.add(g.row)
                     for (rc in g.row.columns) enqueue(rc)
@@ -91,147 +293,188 @@ internal object SpatialPropagator {
             }
         }
 
-        // Moves a column of an operator, and returns false when the new box holds no value.
-        fun narrow(col: Int, next: RealBox): Boolean {
-            val old = boxes[col]
-            val nextStrictLo = if (next.lower > old.lower) false else strictLower[col]
-            val nextStrictHi = if (next.upper < old.upper) false else strictUpper[col]
-            if (next.isEmpty || (next.isPoint && (nextStrictLo || nextStrictHi))) return false
-            val threshold = if (usedCutoff) cutoffMinImprovement else minImprovement
-            if (isMeaningfulTightening(old, next, threshold)) {
-                strictLower[col] = nextStrictLo
-                strictUpper[col] = nextStrictHi
-                boxes[col] = next
-                touched[col] = true
-                activateGuardedFor(col)
-                enqueue(col)
+        @Suppress("ReturnCount")
+        override fun propagateConditionalRows(col: Int): Int {
+            for (row in liveGuarded) {
+                if (stop()) break
+                if (col !in row.columns) continue
+                val conflict = propagateRow(row)
+                if (conflict != NONE) return conflict
             }
+            if (cutoffRow == null || inCutoffRow?.get(col) != true || cutoffSteps >= cutoffStepLimit || stop()) {
+                return NONE
+            }
+            onCutoffRow = true
+            val conflict = propagateRow(cutoffRow)
+            onCutoffRow = false
+            if (conflict != NONE) usedCutoff = true
+            return conflict
+        }
+
+        @Suppress("CyclomaticComplexMethod")
+        override fun loadRow(row: SpatialLinearRow): Boolean {
+            val m = row.columns.size
+            if (termLo.size < m) {
+                termLo = DoubleArray(m)
+                termHi = DoubleArray(m)
+            }
+            totalLo = 0.0
+            totalHi = 0.0
+            infLoCount = 0
+            infHiCount = 0
+            var maxMag = 0.0
+            var magFinite = true
+            for (k in 0 until m) {
+                val coeffBox = row.coeffBox(k)
+                if (coeffBox.isZero) continue
+                val term = coeffBox.timesOutward(boxes[row.columns[k]])
+                termLo[k] = term.lower
+                termHi[k] = term.upper
+                if (term.lower.isFinite()) totalLo = outwardAddLower(totalLo, term.lower) else infLoCount++
+                if (term.upper.isFinite()) totalHi = outwardAddUpper(totalHi, term.upper) else infHiCount++
+                if (row.readsSlack && row.rowRelTol > 0.0 && magFinite) {
+                    if (term.lower.isFinite() && term.upper.isFinite()) {
+                        maxMag = outwardAddUpper(maxMag, maxOf(abs(term.lower), abs(term.upper)))
+                    } else {
+                        magFinite = false
+                    }
+                }
+            }
+            effLower = row.relaxedLower(maxMag, magFinite)
+            effUpper = row.relaxedUpper(maxMag, magFinite)
+            val belowLower = infHiCount == 0 && effLower.isFinite() &&
+                (totalHi < effLower || (row.strictLower && totalHi == effLower))
+            val aboveUpper = infLoCount == 0 && effUpper.isFinite() &&
+                (totalLo > effUpper || (row.strictUpper && totalLo == effUpper))
+            return !belowLower && !aboveUpper
+        }
+
+        @Suppress("CyclomaticComplexMethod", "ReturnCount")
+        override fun tightenTerm(row: SpatialLinearRow, k: Int): Boolean {
+            val coeffBox = row.coeffBox(k)
+            if (coeffBox.isZero) return true
+            val restLo = when {
+                infLoCount == 0 -> outwardAddLower(totalLo, -termLo[k])
+                infLoCount == 1 && !termLo[k].isFinite() -> totalLo
+                else -> Double.NEGATIVE_INFINITY
+            }
+            val restHi = when {
+                infHiCount == 0 -> outwardAddUpper(totalHi, -termHi[k])
+                infHiCount == 1 && !termHi[k].isFinite() -> totalHi
+                else -> Double.POSITIVE_INFINITY
+            }
+            val rhsLo = outwardAddLower(effLower, -restHi)
+            val rhsHi = outwardAddUpper(effUpper, -restLo)
+            if (!rhsLo.isFinite() && !rhsHi.isFinite()) return true
+            val col = row.columns[k]
+            val implied = numericalQuotientBox(RealBox(rhsLo, rhsHi), coeffBox)
+            val next = admit(col, boxes[col].intersect(implied))
+            // A strict row over one column makes the side it moves strict.
+            val single = row.columns.size == 1
+            val rising = coeffBox.lower > 0.0
+            val falling = coeffBox.upper < 0.0
+            val strictLo = single && ((rising && row.strictLower) || (falling && row.strictUpper)) &&
+                implied.lower.isFinite() && next.lower == implied.lower
+            val strictHi = single && ((rising && row.strictUpper) || (falling && row.strictLower)) &&
+                implied.upper.isFinite() && next.upper == implied.upper
+            if ((next.isPoint && (strictLo || strictHi)) || !moveTo(col, next, NONE)) return false
+            if (strictLo && next.lower <= boxes[col].lower) sharpen(strictLower, col)
+            if (strictHi && next.upper >= boxes[col].upper) sharpen(strictUpper, col)
             return true
         }
 
-        // First enforce discrete integrality on initial boxes and seed the worklist.
-        for (col in 0 until n) {
-            val tightened = tightenDiscreteNumerical(graph.columns[col].kind, boxes[col], integralityTol)
-            val nextStrictLo = if (tightened.lower > boxes[col].lower) false else strictLower[col]
-            val nextStrictHi = if (tightened.upper < boxes[col].upper) false else strictUpper[col]
-            if (tightened.isEmpty || (tightened.isPoint && (nextStrictLo || nextStrictHi))) {
-                return SpatialPropagationResult.Conflict(col)
-            }
-            if (tightened != boxes[col]) {
-                strictLower[col] = nextStrictLo
-                strictUpper[col] = nextStrictHi
-                boxes[col] = tightened
-                touched[col] = true
-            }
-            activateGuardedFor(col)
+        private fun sharpen(strict: BooleanArray, col: Int) {
+            if (strict[col]) return
+            strict[col] = true
             enqueue(col)
         }
 
-        var steps = 0
-        while (queue.isNotEmpty() && steps < maxSteps && !stop()) {
-            if (usedCutoff && cutoffSteps >= cutoffStepLimit) break
-            val col = queue.removeFirst()
-            inQueue[col] = false
-            steps++
-            if (usedCutoff) cutoffSteps++
-            activateGuardedFor(col)
-            val rowMinImprovement = if (usedCutoff) cutoffMinImprovement else minImprovement
+        override fun functionOf(op: SpatialOpNode): NonlinearOperator =
+            refineStrictOperator(op, boxes, strictLower, strictUpper)
 
-            // 1. Propagate incident linear rows.
-            for (rowIdx in graph.rowsByColumn[col]) {
-                if (stop()) break
-                val conflictCol = propagateLinearRowNumerical(
-                    graph, graph.linearRows[rowIdx], boxes, strictLower, strictUpper,
-                    integralityTol, ::enqueue, touched, rowMinImprovement,
-                )
-                if (conflictCol >= 0) {
-                    return SpatialPropagationResult.Conflict(conflictCol, usedCutoff)
-                }
-            }
-            if (liveGuarded.isNotEmpty()) {
-                var gIdx = 0
-                while (gIdx < liveGuarded.size) {
-                    if (stop()) break
-                    val gRow = liveGuarded[gIdx++]
-                    if (col !in gRow.columns) continue
-                    val conflictCol = propagateLinearRowNumerical(
-                        graph, gRow, boxes, strictLower, strictUpper,
-                        integralityTol, ::enqueue, touched, rowMinImprovement,
-                    )
-                    if (conflictCol >= 0) {
-                        return SpatialPropagationResult.Conflict(conflictCol, usedCutoff)
-                    }
-                }
-            }
-            if (cutoffRow != null && inCutoffRow != null && inCutoffRow[col] &&
-                cutoffSteps < cutoffStepLimit && !stop()
-            ) {
-                var cutoffTightened = false
-                val conflictCol = propagateLinearRowNumerical(
-                    graph,
-                    cutoffRow,
-                    boxes,
-                    strictLower,
-                    strictUpper,
-                    integralityTol,
-                    { c ->
-                        cutoffTightened = true
-                        enqueue(c)
-                    },
-                    touched,
-                    cutoffMinImprovement,
-                )
-                if (cutoffTightened) usedCutoff = true
-                if (conflictCol >= 0) {
-                    return SpatialPropagationResult.Conflict(conflictCol, usedCutoff = true)
-                }
-            }
+        private fun relaxed(op: SpatialOpNode, image: RealBox): RealBox =
+            if (op.readsSlack) relaxImageBox(image, operatorAbsTol, operatorRelTol) else image
 
-            // 2. Propagate incident nonlinear operators (forward + backward via unified table).
-            for (opIdx in graph.opsByColumn[col]) {
-                if (stop()) break
-                val op = graph.ops[opIdx]
-                val effectiveOp = refineStrictOperator(op, boxes, strictLower, strictUpper)
-                val argBoxes = List(op.arguments.size) { boxes[op.arguments[it]] }
-                val fwd = NonlinearFunctionTable.forwardNumerical(effectiveOp, argBoxes) { stop.charge(1L) }
-                if (fwd.isEmpty) {
-                    return SpatialPropagationResult.Conflict(op.result, usedCutoff)
-                }
-                val opAbsTol = if (op.readsSlack) operatorAbsTol else 0.0
-                val opRelTol = if (op.readsSlack) operatorRelTol else 0.0
-                val relaxedFwd = relaxImageBox(fwd, opAbsTol, opRelTol)
-                val nextRes = tightenDiscreteNumerical(
-                    graph.columns[op.result].kind,
-                    boxes[op.result].intersect(relaxedFwd),
-                    integralityTol,
-                )
-                if (!narrow(op.result, nextRes)) {
-                    return SpatialPropagationResult.Conflict(op.result, usedCutoff)
-                }
+        override fun forward(op: SpatialOpNode, function: NonlinearOperator, args: List<RealBox>): RealBox =
+            relaxed(op, NonlinearFunctionTable.forwardNumerical(function, args) { stop.charge(1L) })
 
-                val targetImg = relaxImageBox(boxes[op.result], opAbsTol, opRelTol)
-                val bwd = NonlinearFunctionTable.backwardNumerical(effectiveOp, argBoxes, targetImg) {
-                    stop.charge(1L)
-                }
-                if (bwd == null) {
-                    return SpatialPropagationResult.Conflict(op.arguments.firstOrNull() ?: op.result, usedCutoff)
-                }
-                for (k in op.arguments.indices) {
-                    val argCol = op.arguments[k]
-                    val nextArg = tightenDiscreteNumerical(
-                        graph.columns[argCol].kind,
-                        boxes[argCol].intersect(bwd[k]),
-                        integralityTol,
-                    )
-                    if (!narrow(argCol, nextArg)) {
-                        return SpatialPropagationResult.Conflict(argCol, usedCutoff)
-                    }
-                }
-            }
+        override fun backward(op: SpatialOpNode, function: NonlinearOperator, args: List<RealBox>): List<RealBox>? =
+            NonlinearFunctionTable.backwardNumerical(function, args, relaxed(op, boxes[op.result])) { stop.charge(1L) }
+    }
+
+    // Certified rational propagation. An operator is dirty once another row or operator moved one of its columns.
+    private class ExactPropagation(
+        graph: SpatialExpressionGraph,
+        boxes: Array<ExactBox>,
+        private val arithmetic: TranscendentalArithmetic,
+        private val terms: Int,
+        private val pointOnlyTranscendentalOps: Boolean,
+        stop: ExecutionControl,
+        private val tuning: BnbTuning,
+    ) : Propagation<ExactBox>(graph, boxes, tuning.spatialMaxExactPropagationSteps, stop) {
+        private val opDirty = BooleanArray(graph.ops.size) { true }
+
+        // The loaded row.
+        private var coeffs = emptyArray<BigFraction>()
+        private var activity = ExactRowActivity(0)
+
+        override fun admit(col: Int, box: ExactBox): ExactBox = tightenDiscreteExact(graph.columns[col].kind, box)
+
+        override fun isTightening(old: ExactBox, next: ExactBox): Boolean =
+            isExactTightening(old, next, SPATIAL_MIN_EXACT_IMPROVEMENT)
+
+        override fun takesOperator(opIdx: Int): Boolean = opDirty[opIdx].also { opDirty[opIdx] = false }
+
+        override fun onMove(col: Int, opIdx: Int) {
+            for (o in graph.opsByColumn[col]) if (o != opIdx) opDirty[o] = true
         }
 
-        val base = tightenedColumns(touched) as SpatialPropagationResult.Tightened
-        return if (usedCutoff) SpatialPropagationResult.Tightened(base.changedColumns, usedCutoff = true) else base
+        override fun loadRow(row: SpatialLinearRow): Boolean {
+            val m = row.columns.size
+            coeffs = Array(m) { row.exactCoeff(it) }
+            activity = ExactRowActivity(m)
+            for (k in 0 until m) {
+                if (!coeffs[k].isZero) activity.add(k, boxes[row.columns[k]].scaledBy(coeffs[k]))
+            }
+            return activity.reaches(row.exactLower, row.exactUpper, row.strictLower, row.strictUpper)
+        }
+
+        override fun tightenTerm(row: SpatialLinearRow, k: Int): Boolean {
+            val a = coeffs[k]
+            if (a.isZero) return true
+            val image = activity.remainder(k, row.exactLower, row.exactUpper)
+            if (image.lower == null && image.upper == null) return true
+            val col = row.columns[k]
+            return moveTo(col, admit(col, boxes[col].intersect(image.scaledBy(a.reciprocal()))), NONE)
+        }
+
+        private fun skipsSeries(function: NonlinearOperator): Boolean =
+            pointOnlyTranscendentalOps && function.isTranscendental()
+
+        private fun roundOutward(box: ExactBox): ExactBox =
+            roundExactBoxOutward(box, arithmetic, tuning.spatialExactBoundMaxBits, tuning.spatialExactRoundingBits)
+
+        override fun coarsen(function: NonlinearOperator, image: ExactBox): ExactBox =
+            if (skipsSeries(function)) image else roundOutward(image)
+
+        override fun forward(op: SpatialOpNode, function: NonlinearOperator, args: List<ExactBox>): ExactBox? {
+            if (skipsSeries(function) && !args.all { it.isPoint }) return exactStaticRange(function)
+            val image = try {
+                NonlinearFunctionTable.forwardExact(function, args, arithmetic, terms)
+            } catch (_: TranscendentalResourceLimit) {
+                return null
+            }
+            return roundOutward(image)
+        }
+
+        override fun backward(op: SpatialOpNode, function: NonlinearOperator, args: List<ExactBox>): List<ExactBox>? {
+            if (skipsSeries(function)) return exactStaticArgDomain(function, args, boxes[op.result])
+            return try {
+                NonlinearFunctionTable.backwardExact(function, args, boxes[op.result], arithmetic, terms)
+            } catch (_: TranscendentalResourceLimit) {
+                args
+            }
+        }
     }
 
     private fun buildObjectiveCutoffRow(
@@ -288,335 +531,6 @@ internal object SpatialPropagator {
             ordinateIncludesZero = atan2.ordinateIncludesZero && !ordExcludesZero,
             abscissaIncludesZero = atan2.abscissaIncludesZero && !absExcludesZero,
         )
-    }
-
-    @Suppress("LongParameterList", "CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
-    private fun propagateLinearRowNumerical(
-        graph: SpatialExpressionGraph,
-        row: SpatialLinearRow,
-        boxes: Array<RealBox>,
-        strictLower: BooleanArray,
-        strictUpper: BooleanArray,
-        integralityTol: Double,
-        enqueue: (Int) -> Unit,
-        touched: BooleanArray,
-        minImprovement: Double,
-    ): Int {
-        val m = row.columns.size
-        if (m == 0) return -1
-        var totalLo = 0.0
-        var totalHi = 0.0
-        var infLoCount = 0
-        var infHiCount = 0
-        val termLo = DoubleArray(m)
-        val termHi = DoubleArray(m)
-        var maxMag = 0.0
-        var magFinite = true
-        for (k in 0 until m) {
-            val coeffBox = row.coeffBox(k)
-            if (coeffBox.isPoint && coeffBox.lower == 0.0) continue
-            val term = coeffBox.timesOutward(boxes[row.columns[k]])
-            termLo[k] = term.lower
-            termHi[k] = term.upper
-            if (term.lower.isFinite()) totalLo = outwardAddLower(totalLo, term.lower)
-            else infLoCount++
-            if (term.upper.isFinite()) totalHi = outwardAddUpper(totalHi, term.upper)
-            else infHiCount++
-            if (row.readsSlack && row.rowRelTol > 0.0 && magFinite) {
-                if (term.lower.isFinite() && term.upper.isFinite()) {
-                    maxMag = outwardAddUpper(maxMag, maxOf(abs(term.lower), abs(term.upper)))
-                } else {
-                    magFinite = false
-                }
-            }
-        }
-        val effLower = row.relaxedLower(maxMag, magFinite)
-        val effUpper = row.relaxedUpper(maxMag, magFinite)
-        // Check row activity feasibility (including strict boundary violations).
-        if (infHiCount == 0 && effLower.isFinite() &&
-            (totalHi < effLower || (row.strictLower && totalHi == effLower))
-        ) {
-            return row.columns[0]
-        }
-        if (infLoCount == 0 && effUpper.isFinite() &&
-            (totalLo > effUpper || (row.strictUpper && totalLo == effUpper))
-        ) {
-            return row.columns[0]
-        }
-
-        for (k in 0 until m) {
-            val coeffBox = row.coeffBox(k)
-            if (coeffBox.isPoint && coeffBox.lower == 0.0) continue
-            val col = row.columns[k]
-            val rhsLo: Double
-            val rhsHi: Double
-            if (m == 1) {
-                rhsLo = effLower
-                rhsHi = effUpper
-            } else {
-                val restLo = when {
-                    infLoCount == 0 -> outwardAddLower(totalLo, -termLo[k])
-                    infLoCount == 1 && !termLo[k].isFinite() -> totalLo
-                    else -> Double.NEGATIVE_INFINITY
-                }
-                val restHi = when {
-                    infHiCount == 0 -> outwardAddUpper(totalHi, -termHi[k])
-                    infHiCount == 1 && !termHi[k].isFinite() -> totalHi
-                    else -> Double.POSITIVE_INFINITY
-                }
-                rhsLo = if (effLower.isFinite() && restHi.isFinite()) {
-                    outwardAddLower(effLower, -restHi)
-                } else {
-                    Double.NEGATIVE_INFINITY
-                }
-                rhsHi = if (effUpper.isFinite() && restLo.isFinite()) {
-                    outwardAddUpper(effUpper, -restLo)
-                } else {
-                    Double.POSITIVE_INFINITY
-                }
-            }
-            if (!rhsLo.isFinite() && !rhsHi.isFinite()) continue
-            val implied = numericalQuotientBox(RealBox(rhsLo, rhsHi), coeffBox)
-            val next = tightenDiscreteNumerical(
-                graph.columns[col].kind,
-                boxes[col].intersect(implied),
-                integralityTol,
-            )
-            if (next.isEmpty) return col
-            val loMoved = next.lower > boxes[col].lower
-            val hiMoved = next.upper < boxes[col].upper
-            val impStrictLo = m == 1 &&
-                ((coeffBox.lower > 0.0 && row.strictLower) || (coeffBox.upper < 0.0 && row.strictUpper)) &&
-                implied.lower.isFinite() && next.lower == implied.lower
-            val impStrictHi = m == 1 &&
-                ((coeffBox.lower > 0.0 && row.strictUpper) || (coeffBox.upper < 0.0 && row.strictLower)) &&
-                implied.upper.isFinite() && next.upper == implied.upper
-            val nextStrictLo = if (loMoved) impStrictLo else (strictLower[col] || impStrictLo)
-            val nextStrictHi = if (hiMoved) impStrictHi else (strictUpper[col] || impStrictHi)
-            if (next.isPoint && (nextStrictLo || nextStrictHi)) return col
-            if (isMeaningfulTightening(boxes[col], next, minImprovement)) {
-                strictLower[col] = nextStrictLo
-                strictUpper[col] = nextStrictHi
-                boxes[col] = next
-                touched[col] = true
-                enqueue(col)
-            } else {
-                var strictChanged = false
-                if (!loMoved && nextStrictLo && !strictLower[col]) {
-                    strictLower[col] = true
-                    strictChanged = true
-                }
-                if (!hiMoved && nextStrictHi && !strictUpper[col]) {
-                    strictUpper[col] = true
-                    strictChanged = true
-                }
-                if (strictChanged) enqueue(col)
-            }
-        }
-        return -1
-    }
-
-    @Suppress("LongParameterList")
-    fun propagateExact(
-        graph: SpatialExpressionGraph,
-        boxes: Array<ExactBox>,
-        arithmetic: TranscendentalArithmetic,
-        terms: Int = 8,
-        pointOnlyTranscendentalOps: Boolean = false,
-        stop: ExecutionControl = ExecutionControl.Never,
-        tuning: BnbTuning = BnbTuning.DEFAULT,
-    ): SpatialPropagationResult {
-        val maxSteps = tuning.spatialMaxExactPropagationSteps
-        val maxExactBoundBits = tuning.spatialExactBoundMaxBits
-        val exactRoundingBits = tuning.spatialExactRoundingBits
-        val n = graph.numColumns
-        val inQueue = BooleanArray(n)
-        val queue = IntArrayDeque(initialCapacity = n.coerceAtLeast(8))
-        val touched = BooleanArray(n)
-        val opDirty = BooleanArray(graph.ops.size) { true }
-
-        fun markOpsDirty(col: Int, excludeOp: Int = -1) {
-            for (o in graph.opsByColumn[col]) {
-                if (o != excludeOp) opDirty[o] = true
-            }
-        }
-
-        fun enqueue(col: Int) {
-            if (!inQueue[col]) {
-                inQueue[col] = true
-                queue.addLast(col)
-            }
-        }
-
-        // Moves a column of an operator, and returns false when the new box holds no value.
-        fun narrow(col: Int, next: ExactBox, opIdx: Int): Boolean {
-            if (next.isEmpty) return false
-            val old = boxes[col]
-            if (isExactTightening(old, next, SPATIAL_MIN_EXACT_IMPROVEMENT)) {
-                boxes[col] = next
-                touched[col] = true
-                markOpsDirty(col, excludeOp = opIdx)
-                enqueue(col)
-            }
-            return true
-        }
-
-        for (col in 0 until n) {
-            val tightened = tightenDiscreteExact(graph.columns[col].kind, boxes[col])
-            if (tightened.isEmpty) {
-                return SpatialPropagationResult.Conflict(col)
-            }
-            if (tightened != boxes[col]) {
-                boxes[col] = tightened
-                touched[col] = true
-            }
-            enqueue(col)
-        }
-
-        var steps = 0
-        while (queue.isNotEmpty() && steps < maxSteps && !stop()) {
-            val col = queue.removeFirst()
-            inQueue[col] = false
-            steps++
-
-            for (rowIdx in graph.rowsByColumn[col]) {
-                if (stop()) break
-                val conflictCol = propagateLinearRowExact(
-                    graph,
-                    rowIdx,
-                    boxes,
-                    { changedCol ->
-                        markOpsDirty(changedCol)
-                        enqueue(changedCol)
-                    },
-                    touched,
-                    SPATIAL_MIN_EXACT_IMPROVEMENT,
-                )
-                if (conflictCol >= 0) {
-                    return SpatialPropagationResult.Conflict(conflictCol)
-                }
-            }
-
-            for (opIdx in graph.opsByColumn[col]) {
-                if (stop()) break
-                if (!opDirty[opIdx]) continue
-                opDirty[opIdx] = false
-                val op = graph.ops[opIdx]
-                val argBoxes = List(op.arguments.size) { boxes[op.arguments[it]] }
-                val skipSeries = pointOnlyTranscendentalOps && op.operator.isTranscendental()
-                val rawFwd = if (skipSeries && !argBoxes.all { it.isPoint }) {
-                    exactStaticRange(op.operator)
-                } else {
-                    try {
-                        NonlinearFunctionTable.forwardExact(op.operator, argBoxes, arithmetic, terms)
-                    } catch (_: com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit) {
-                        continue
-                    }
-                }
-                val fwd = roundExactBoxOutward(rawFwd, arithmetic, maxExactBoundBits, exactRoundingBits)
-                val nextRes = tightenDiscreteExact(graph.columns[op.result].kind, boxes[op.result].intersect(fwd))
-                if (!narrow(op.result, nextRes, opIdx)) {
-                    return SpatialPropagationResult.Conflict(op.result)
-                }
-
-                val images = if (skipSeries) {
-                    exactStaticArgDomain(op.operator, argBoxes, boxes[op.result])
-                } else {
-                    try {
-                        NonlinearFunctionTable.backwardExact(
-                            op.operator, argBoxes, boxes[op.result], arithmetic, terms,
-                        )
-                    } catch (_: com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit) {
-                        continue
-                    }
-                }
-                if (images == null) {
-                    return SpatialPropagationResult.Conflict(op.arguments.firstOrNull() ?: op.result)
-                }
-                for (k in op.arguments.indices) {
-                    val argCol = op.arguments[k]
-                    val image = if (skipSeries) images[k] else boxes[argCol].intersect(
-                        roundExactBoxOutward(images[k], arithmetic, maxExactBoundBits, exactRoundingBits),
-                    )
-                    if (!narrow(argCol, tightenDiscreteExact(graph.columns[argCol].kind, image), opIdx)) {
-                        return SpatialPropagationResult.Conflict(argCol)
-                    }
-                }
-            }
-        }
-
-        return tightenedColumns(touched)
-    }
-
-    private fun propagateLinearRowExact(
-        graph: SpatialExpressionGraph,
-        rowIdx: Int,
-        boxes: Array<ExactBox>,
-        enqueue: (Int) -> Unit,
-        touched: BooleanArray,
-        minExactImprovement: Double,
-    ): Int {
-        val row = graph.linearRows[rowIdx]
-        val m = row.columns.size
-        if (m == 0) return -1
-        var totalLo = BigFraction.ZERO
-        var totalHi = BigFraction.ZERO
-        var infLoCount = 0
-        var infHiCount = 0
-        val coeffs = Array(m) { row.exactCoeff(it) }
-        val termLo = arrayOfNulls<BigFraction>(m)
-        val termHi = arrayOfNulls<BigFraction>(m)
-        for (k in 0 until m) {
-            val a = coeffs[k]
-            if (a.isZero) continue
-            val b = boxes[row.columns[k]]
-            val lo = if (a.signum() > 0) b.lower?.times(a) else b.upper?.times(a)
-            val hi = if (a.signum() > 0) b.upper?.times(a) else b.lower?.times(a)
-            termLo[k] = lo
-            termHi[k] = hi
-            if (lo != null) totalLo += lo else infLoCount++
-            if (hi != null) totalHi += hi else infHiCount++
-        }
-        val rowLo = row.exactLower
-        val rowHi = row.exactUpper
-        if (infHiCount == 0 && rowLo != null && (totalHi < rowLo || (row.strictLower && totalHi == rowLo))) {
-            return row.columns[0]
-        }
-        if (infLoCount == 0 && rowHi != null && (totalLo > rowHi || (row.strictUpper && totalLo == rowHi))) {
-            return row.columns[0]
-        }
-        for (k in 0 until m) {
-            val a = coeffs[k]
-            if (a.isZero) continue
-            val col = row.columns[k]
-            val restLo = when {
-                infLoCount == 0 -> totalLo - requireNotNull(termLo[k])
-                infLoCount == 1 && termLo[k] == null -> totalLo
-                else -> null
-            }
-            val restHi = when {
-                infHiCount == 0 -> totalHi - requireNotNull(termHi[k])
-                infHiCount == 1 && termHi[k] == null -> totalHi
-                else -> null
-            }
-            val rhsLo = if (rowLo != null && restHi != null) rowLo - restHi else null
-            val rhsHi = if (rowHi != null && restLo != null) rowHi - restLo else null
-            if (rhsLo == null && rhsHi == null) continue
-            val invA = a.reciprocal()
-            val implied = if (a.signum() > 0) {
-                ExactBox(rhsLo?.times(invA), rhsHi?.times(invA))
-            } else {
-                ExactBox(rhsHi?.times(invA), rhsLo?.times(invA))
-            }
-            val next = tightenDiscreteExact(graph.columns[col].kind, boxes[col].intersect(implied))
-            if (next.isEmpty) return col
-            if (isExactTightening(boxes[col], next, minExactImprovement)) {
-                boxes[col] = next
-                touched[col] = true
-                enqueue(col)
-            }
-        }
-        return -1
     }
 
     private val SpatialLinearRow.isRelaxed: Boolean
@@ -699,13 +613,8 @@ internal object SpatialPropagator {
 
     private fun tightenDiscreteExact(kind: BnbColumnKind, box: ExactBox): ExactBox {
         if (box.isEmpty || kind == BnbColumnKind.REAL) return box
-        var lo = box.lower?.ceil()
-        var hi = box.upper?.floor()
-        if (kind == BnbColumnKind.BOOLEAN) {
-            lo = if (lo == null || lo < BigFraction.ZERO) BigFraction.ZERO else lo
-            hi = if (hi == null || hi > BigFraction.ONE) BigFraction.ONE else hi
-        }
-        return ExactBox(lo, hi)
+        val integers = box.integers()
+        return if (kind == BnbColumnKind.BOOLEAN) integers.intersect(BOOLEAN_BOX) else integers
     }
 
     // A bound that leaves zero counts at any size: an operand kept off zero bounds what it divides, and a large operand
@@ -794,10 +703,4 @@ internal object SpatialPropagator {
             ) null else args
         else -> args
     }
-}
-
-private fun tightenedColumns(touched: BooleanArray): SpatialPropagationResult {
-    val changed = IntArrayList()
-    for (column in touched.indices) if (touched[column]) changed.add(column)
-    return SpatialPropagationResult.Tightened(changed.toIntArray())
 }

@@ -10,14 +10,12 @@ import com.eignex.klause.lowering.FloatRepresentation
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.affineObjectiveOrNull
+import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.validation.verifyOpenWitness
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.toLongExact
 
 internal class CompiledSourceBinding(
     val originalProblem: Problem,
@@ -77,32 +75,7 @@ internal class CompiledSourceBinding(
     fun openObjective(objective: LinearObjective): LinearObjective? {
         val original = originalObjective(objective)
         if (objective.sourcePairing == null) return objective
-        val booleans = Array(originalProblem.numBoolVars) { BigFraction.ZERO }
-        val integers = Array(originalProblem.numIntVars) { BigFraction.ZERO }
-        val reals = Array(originalProblem.numRealVars) { BigFraction.ZERO }
-        for (term in original.terms) {
-            if (term.second != null) return null
-            val coefficient = term.coefficient.fraction()
-            when (val variable = term.first) {
-                is QuadraticVariable.Bool -> booleans[variable.id.index] += coefficient
-                is QuadraticVariable.Int -> integers[variable.id.index] += coefficient
-                is QuadraticVariable.Real -> reals[variable.id.index] += coefficient
-            }
-        }
-        fun words(values: Array<BigFraction>): LongArray? {
-            val out = LongArray(values.size)
-            for (i in values.indices) out[i] = values[i].toLongExactOrNull() ?: return null
-            return out
-        }
-        val boolWeights = words(booleans) ?: return null
-        val intWeights = words(integers) ?: return null
-        val realWeights = DoubleArray(reals.size) {
-            val approximate = reals[it].toDouble()
-            if (BigFraction.ofDouble(approximate) != reals[it]) return null
-            approximate
-        }
-        val constant = original.constant
-        if (constant.denominator != BIG_ONE || !constant.numerator.fitsLong()) return null
-        return LinearObjective(boolWeights, intWeights, constant.numerator.toLongExact(), realWeights)
+        return with(originalProblem) { original.affineObjectiveOrNull(numBoolVars, numIntVars, numRealVars) }
+            ?.toLinearObjective()
     }
 }

@@ -1,5 +1,7 @@
 package com.eignex.klause.lp.cut
 
+import com.eignex.klause.lp.engine.Cut
+
 // Meters one separator call against its work limit; exhaustion and cancellation both unwind as [SeparationStopped].
 internal class SeparationWork(private val ctx: CutContext) {
     private var remaining = ctx.workLimit
@@ -29,3 +31,20 @@ internal class SeparationWork(private val ctx: CutContext) {
 }
 
 internal class SeparationStopped : RuntimeException()
+
+// The cuts one separator call finds before its work limit or a cancellation stops it. `find` adds only complete cuts.
+internal inline fun separateMetered(
+    ctx: CutContext,
+    find: (work: SeparationWork, cuts: MutableList<Cut>) -> Unit,
+): List<Cut> {
+    val work = SeparationWork(ctx)
+    val cuts = ArrayList<Cut>()
+    try {
+        find(work, cuts)
+    } catch (_: SeparationStopped) {
+        // The unfinished cut is dropped.
+    } finally {
+        work.flush()
+    }
+    return cuts
+}

@@ -91,7 +91,7 @@ class MpsCompilerExactTest {
         )
         val compiled = source.toProblem()
         val linear = assertNotNull(source.toLinearSourceProblem())
-        val value = BigFraction.of(parseBigInt("9223372036854775809"), BIG_ONE)
+        val value = BigFraction.ofInteger(parseBigInt("9223372036854775809"))
 
         assertNotNull(linear.checkMpsWitness(listOf(value)))
 
@@ -117,10 +117,10 @@ class MpsCompilerExactTest {
         val constants = row.constants as IntegralConstants
         val coordinates = values + objective
         val activity = (0 until row.size).fold(BigFraction.ZERO) { sum, index ->
-            sum + BigFraction.of(constants.exactCoeff(index), BIG_ONE) * coordinates[Term.realVar(row.ref(index))]
+            sum + BigFraction.ofInteger(constants.exactCoeff(index)) * coordinates[Term.realVar(row.ref(index))]
         }
         assertEquals(LinearOp.EQ, row.relation)
-        assertEquals(BigFraction.of(constants.exactBound, BIG_ONE), activity)
+        assertEquals(BigFraction.ofInteger(constants.exactBound), activity)
     }
 
     @Test

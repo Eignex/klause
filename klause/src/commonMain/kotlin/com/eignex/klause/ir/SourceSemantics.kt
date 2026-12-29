@@ -105,6 +105,9 @@ data class SourceTolerance(
 
     /** Whether no source feasibility slack is permitted: both components are zero. */
     val isExact: Boolean get() = absolute.numerator.isZero() && relative.numerator.isZero()
+
+    // The absolute component, or the relative one when there is no absolute slack.
+    internal fun leadingSlack(): Double = absolute.toDouble().takeIf { it > 0.0 } ?: relative.toDouble()
 }
 
 /**
@@ -328,6 +331,14 @@ class EffectiveSourceSemantics internal constructor(
     internal fun relaxesRows(realCoordinates: Int): Boolean =
         effective.feasibilityTolerance?.isExact == false && (effective.floats == null || realCoordinates > 0)
 }
+
+internal fun requireMatchingSemantics(
+    subject: String,
+    previous: EffectiveSourceSemantics?,
+    semantics: EffectiveSourceSemantics,
+) = require(previous == null ||
+    (previous.declared == semantics.declared && previous.effective == semantics.effective)
+) { "$subject belongs to a different source interpretation" }
 
 /** Immutable source declaration policy, independent of a strategy or execution projection. */
 interface SourceSemanticsOwner {

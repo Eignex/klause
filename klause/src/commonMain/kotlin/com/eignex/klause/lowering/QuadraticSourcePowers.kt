@@ -5,8 +5,10 @@ import com.eignex.klause.ir.LinearSourcePredicate
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
+import com.eignex.klause.util.toDoubleExactOrNull
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -55,12 +57,12 @@ internal fun QuadraticSourceBuilder.logarithmicDeclarationPower(base: Int, expon
     val roots = exponent.denominatorBitLength() - 1
     // The full logarithmic graph needs at most seven links, including the zero case.
     if (roots <= 7 || exponent.den != (BIG_ONE shl roots) ||
-        BigFraction.ofDouble(exponent.toDouble()) != exponent
+        exponent.toDoubleExactOrNull() == null
     ) return null
     val declaration = numericalDeclaration(base)
     val lower = declaration.lower ?: return null
     val upper = declaration.upper ?: return null
-    val coefficient = SemanticRational.fromFraction(exponent)
+    val coefficient = exponent.semantic()
     fun positivePower(argument: Int): Int {
         val scaled = affine(listOf(LinearSourceTerm(logarithm(argument), coefficient)), SemanticRational.ZERO)
         return exponential(scaled)

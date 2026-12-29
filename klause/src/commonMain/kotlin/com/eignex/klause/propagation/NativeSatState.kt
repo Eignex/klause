@@ -136,6 +136,8 @@ internal class NativeSatState(
 
     internal fun hasClauseAntecedent(h: Int): Boolean = clauseLen(h) > 1
 
+    private val clauseSlice = ReasonSlice()
+
     internal fun fillClauseSlice(h: Int, out: ReasonSlice): Boolean {
         if (h < baseCount) return out.cover(baseLitsOf(h))
         val index = h - baseCount
@@ -151,16 +153,9 @@ internal class NativeSatState(
         fillClauseSlice(h, out) && out.end - out.start > 1
 
     internal fun antecedentsForVar(h: Int, variable: Int): IntArray? {
-        if (h < baseCount) {
-            val lits = (baseFactors[h] as Clause).literals
-            return antecedentsExceptVar(lits, 0, lits.size, variable)
-        }
-        val index = h - baseCount
-        val page = learnedPayloads.pageOrNull(index) ?: return null
-        val slot = index and NativeLearnedPayloads.PAGE_MASK
-        val len = if (slot < page.lengths.size) page.lengths[slot] else 0
-        if (len <= 1) return null
-        return antecedentsExceptVar(page.slab, page.offsets[slot], len, variable)
+        val slice = clauseSlice
+        if (!fillClauseSlice(h, slice)) return null
+        return antecedentsExceptVar(slice.data, slice.start, slice.end - slice.start, variable)
     }
 
     internal fun clauseLitsCopy(h: Int): IntArray = clauseLits(h)
@@ -185,8 +180,7 @@ internal class NativeSatState(
 
     internal fun sweepRetiredMetadata(budget: ReclamationPreparation): Boolean {
         if (metadata.hasEmptyReservation) {
-            budget.visit(12L, 16L)
-            budget.visit(0L)
+            budget.fund(12L, 16L)
             metadata.releaseEmptyReservation()
             budget.advanced()
         }
@@ -277,13 +271,11 @@ internal class NativeSatState(
         if (retiredCount == 0) return
         if (watchCleanupEpoch < 0) {
             if (watchCleanupEpoch.inv() == retiredCount) return
-            budget.visit(4L)
-            budget.visit(0L)
+            budget.fund(4L)
             watchCleanupEpoch = retiredCount
         }
         while (watchCleanupLiteral < watches.literalCount) {
-            budget.visit(4L)
-            budget.visit(0L)
+            budget.fund(4L)
             val lit = watchCleanupLiteral
             val holdsRetired = watches.holdsLearnedRetired(lit)
             if (watchCleanupIndex == 0 && watchCleanupScan == 0) watchCleanupListEpoch = retiredCount
@@ -291,8 +283,7 @@ internal class NativeSatState(
                 // A row retired since the scan began may own a posting before the cursor, so the flag stays for the
                 // sweep that row starts.
                 val clear = holdsRetired && watchCleanupListEpoch == retiredCount
-                budget.visit((if (watchCleanupScan == 0) 0L else 1L) + (if (clear) 1L else 0L))
-                budget.visit(0L)
+                budget.fund((if (watchCleanupScan == 0) 0L else 1L) + (if (clear) 1L else 0L))
                 if (clear) watches.clearLearnedRetired(lit)
                 watchCleanupLiteral++
                 watchCleanupIndex = 0
@@ -300,14 +291,12 @@ internal class NativeSatState(
             } else if (watchCleanupReadIndex > watchCleanupIndex) {
                 advanceWatchCleanup(lit, budget)
             } else if (watchPostingRetired(watches[lit, watchCleanupIndex])) {
-                budget.visit(1L)
-                budget.visit(0L)
+                budget.fund(1L)
                 watchCleanupScan = watchCleanupIndex + 1
             } else watchCleanupIndex++
             budget.advanced()
         }
-        budget.visit(4L)
-        budget.visit(0L)
+        budget.fund(4L)
         watchCleanupEpoch = watchCleanupEpoch.inv()
         watchCleanupLiteral = 0
         watchCleanupIndex = 0
@@ -334,15 +323,13 @@ internal class NativeSatState(
         budget.visit(1L)
         val entry = watches[lit, read]
         if (watchPostingRetired(entry)) {
-            budget.visit(1L)
-            budget.visit(0L)
+            budget.fund(1L)
             watchCleanupScan = if (read + 1 == size) read + 1 else (read + 1).inv()
         } else {
-            budget.visit(
+            budget.fund(
                 4L + watches.prefixWriteWork(lit, watchCleanupIndex) + watches.prefixWriteWork(lit, read),
                 watches.prefixWriteScratchBytes(lit, watchCleanupIndex) + watches.prefixWriteScratchBytes(lit, read),
             )
-            budget.visit(0L)
             val retired = watches[lit, watchCleanupIndex]
             watches[lit, watchCleanupIndex] = entry
             watches[lit, read] = retired
@@ -357,8 +344,7 @@ internal class NativeSatState(
         if (watchPostingRetired(watches[lit, last])) {
             removeWatchCleanupTail(last, budget)
         } else {
-            budget.visit(1L)
-            budget.visit(0L)
+            budget.fund(1L)
             // A complemented scan retains the checked live tail while filling this hole.
             watchCleanupScan = watchCleanupScan.inv()
         }
@@ -367,8 +353,7 @@ internal class NativeSatState(
     private fun removeWatchCleanupTail(last: Int, budget: ReclamationPreparation) {
         val lit = watchCleanupLiteral
         val scratch = watches.removalScratchBytes(lit)
-        budget.visit(watchRemovalWork(lit, last) + if (scratch == 0L) 0L else 1L, scratch)
-        budget.visit(0L)
+        budget.fund(watchRemovalWork(lit, last) + if (scratch == 0L) 0L else 1L, scratch)
         removeWatchAt(lit, last)
     }
 
@@ -388,28 +373,14 @@ internal class NativeSatState(
         } else {
             state.nativeConflictClause = h
         }
-        val levels = state.levelScratch
-        levels.clear()
-        val lits: IntArray
-        val start: Int
-        val len: Int
-        if (h < baseCount) {
-            lits = baseLitsOf(h)
-            start = 0
-            len = lits.size
+        val slice = clauseSlice
+        state.conflictLevels = if (fillClauseSlice(h, slice)) {
+            state.distinctLevels(slice.end - slice.start) {
+                reasons.levelAt(Lit.variable(slice.data[slice.start + it]))
+            }
         } else {
-            val index = h - baseCount
-            val page = learnedPayloads.pageFor(index)
-            val slot = index and NativeLearnedPayloads.PAGE_MASK
-            lits = page.slab
-            start = page.offsets[slot]
-            len = page.lengths[slot]
+            emptyIntArray()
         }
-        for (k in 0 until len) {
-            val lvl = reasons.levelAt(Lit.variable(lits[start + k]))
-            if (lvl > 0) levels.add(lvl)
-        }
-        state.conflictLevels = if (levels.isEmpty()) emptyIntArray() else levels.toIntArray()
     }
 
     internal fun growBoolVars(newBoolVars: Int) {
@@ -694,13 +665,11 @@ internal class NativeSatState(
             if (!mayDrop(index)) return false
             val pinned = if (index == prepared) protected else {
                 val length = literalCountOf(index)
-                budget.visit(8L)
-                budget.visit(0L)
+                budget.fund(8L)
                 capProtected(index, length)
             }
             if (pinned) return false
-            budget.visit(24L)
-            budget.visit(0L)
+            budget.fund(24L)
             retireStoredRow(index)
             return true
         }
@@ -757,8 +726,7 @@ internal class NativeSatState(
     }
 
     private fun retireRow(index: Int, budget: ReclamationPreparation) {
-        budget.visit(40L)
-        budget.visit(0L)
+        budget.fund(40L)
         retireStoredRow(index)
         capRanking.invalidateRetiredHandles()
     }
@@ -1201,7 +1169,8 @@ internal class NativeSatState(
                 }
                 val v = trail[bcpHead]
                 bcpHead++
-                val falseLit = Lit.make(v, !state.boolValueAt(v))
+                val value = if (truthPage != null) truthPage[v] == 2.toByte() else state.boolValueAt(v)
+                val falseLit = Lit.make(v, !value)
                 if (!propagateFalse(falseLit, truthPage)) return state.conflictLevels
                 val pbs = pbRows
                 if (pbs != null && !pbs.propagateFalse(falseLit, truthPage, cancellation)) {

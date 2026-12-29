@@ -230,9 +230,7 @@ internal object BinaryColumnSubstitution {
             var anySubstitutable = false
             for (v in 0 until numInts) {
                 if (!scan.visit(1L)) return null
-                if (columns.isIntClosed(v) && columns.intLower(v) == 0L && columns.intUpper(v) == 1L &&
-                    v !in objectiveIntVars
-                ) {
+                if (columns.isIntBinary(v) && v !in objectiveIntVars) {
                     substitutable[v] = true
                     anySubstitutable = true
                 }
@@ -331,29 +329,9 @@ internal object BinaryColumnSubstitution {
     internal fun binaryChannelLiteral(row: MatrixRow): Int {
         if (row !is MatrixRow.LongRow || row.isUnconditional || !row.isIntOnly || row.size != 1) return Lit.NONE
         if (!row.hasPlainSides) return Lit.NONE
-        val c = row.coeffs[0]
-        val holdsZero: Boolean
-        val holdsOne: Boolean
-        when {
-            row.excluded -> {
-                holdsZero = 0L != row.lower
-                holdsOne = c != row.lower
-            }
-            row.hasLower && row.hasUpper && row.lower == row.upper -> {
-                holdsZero = 0L == row.lower
-                holdsOne = c == row.lower
-            }
-            row.hasUpper && !row.hasLower -> {
-                holdsZero = 0L <= row.upper
-                holdsOne = c <= row.upper
-            }
-            row.hasLower && !row.hasUpper -> {
-                holdsZero = 0L >= row.lower
-                holdsOne = c >= row.lower
-            }
-            else -> return Lit.NONE
-        }
-        return if (holdsZero == holdsOne) Lit.NONE else Lit.make(row.activator, holdsOne)
+        val relation = row.relation ?: return Lit.NONE
+        val bound = if (relation == LinearOp.LE) row.upper else row.lower
+        return channelLiteral(row.activator, relation, row.coeffs[0], bound)
     }
 
     private fun isRewritableImpliedLinear(factor: Linear): Boolean {
@@ -609,7 +587,12 @@ internal fun Factor.binaryChannelLiteral(): Int {
     val channel = (this as? Linear)?.takeIf { it.isReifiedIntegerRow } ?: return Lit.NONE
     val row = channel.integerConstants ?: return Lit.NONE
     if (channel.vars.size != 1) return Lit.NONE
-    val atZero = channel.op.holds(0L, row.bound)
-    val atOne = channel.op.holds(row.coeff(0), row.bound)
-    return if (atZero == atOne) Lit.NONE else Lit.make(channel.activatorBoolVar, atOne)
+    return channelLiteral(channel.activatorBoolVar, channel.op, row.coeff(0), row.bound)
+}
+
+// The literal of [activator] that states a 0/1 column is one, when `coeff * column op bound` separates its two values.
+private fun channelLiteral(activator: Int, op: LinearOp, coeff: Long, bound: Long): Int {
+    val atZero = op.holds(0L, bound)
+    val atOne = op.holds(coeff, bound)
+    return if (atZero == atOne) Lit.NONE else Lit.make(activator, atOne)
 }

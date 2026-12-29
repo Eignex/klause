@@ -1,6 +1,8 @@
 package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
+import com.eignex.klause.util.emphasisOf
+import com.eignex.klause.util.parseEmphasisSpec
 
 /**
  * Cost tier of an LP-relaxation technique, the LP analogue of [com.eignex.klause.presolve.PresolveTiming].
@@ -151,15 +153,10 @@ enum class LpEmphasis(
 
     /** Token lookup and the id listing for spec parsing / help. */
     companion object {
-        private val byToken: Map<String, LpEmphasis> =
-            entries.flatMap { e -> (listOf(e.id) + e.aliases).map { it to e } }.toMap()
-
         /** `null`/blank/`default`/`auto` → [DEFAULT]; `off`/`none` → [OFF]; `conservative`/`fast` →
          *  [CONSERVATIVE]; `aggressive` → [AGGRESSIVE]; otherwise `null`. */
-        fun fromId(id: String?): LpEmphasis? {
-            val token = id?.trim()?.lowercase()
-            return if (token.isNullOrEmpty()) DEFAULT else byToken[token]
-        }
+        fun fromId(id: String?): LpEmphasis? =
+            emphasisOf(id, entries, DEFAULT) { level, token -> token == level.id || token in level.aliases }
 
         /** Canonical ids joined for `--help` / error messages: `off | conservative | default | aggressive`. */
         fun ids(): String = entries.joinToString(" | ") { it.id }
@@ -226,28 +223,10 @@ class LpConfig(
             return if (mode == null) config else LpConfig(config.emphasis, config.overrides, mode)
         }
 
-        private fun parseTechniques(spec: String?): LpConfig {
-            val s = spec?.trim()?.lowercase().orEmpty()
-            if (s.isEmpty()) return AUTO
-            if (s == "all") return LpConfig(LpEmphasis.AGGRESSIVE, LpTechnique.entries.associateWith { true })
-            val tokens = s.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-            LpEmphasis.fromId(tokens.first())?.let { base ->
-                val overrides = HashMap<LpTechnique, Boolean>()
-                for (tok in tokens.drop(1)) {
-                    val on = when (tok.firstOrNull()) {
-                        '+' -> true
-                        '-' -> false
-                        else -> error("after an emphasis, `$tok` must be +<technique> or -<technique>")
-                    }
-                    overrides[techniqueOf(tok.substring(1))] = on
-                }
-                return LpConfig(base, overrides)
-            }
-            val on = tokens.map { techniqueOf(it) }.toSet()
-            return LpConfig(LpEmphasis.AGGRESSIVE, LpTechnique.entries.associateWith { it in on })
-        }
-
-        private fun techniqueOf(id: String): LpTechnique =
+        private fun parseTechniques(spec: String): LpConfig = parseEmphasisSpec(
+            spec, { LpEmphasis.fromId(it) }, LpEmphasis.AGGRESSIVE, LpTechnique.entries, "technique",
+        ) { id ->
             LpTechnique.fromId(id) ?: error("unknown LP technique `$id`; expected ${LpTechnique.ids()}")
+        }?.let { (emphasis, overrides) -> LpConfig(emphasis, overrides) } ?: AUTO
     }
 }

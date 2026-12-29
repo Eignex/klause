@@ -20,6 +20,7 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableLongObjectMap
+import com.eignex.util.collections.sortedKeys
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
@@ -321,10 +322,7 @@ internal class RltCutSeparator : CutSeparator {
 
         fun emitRow(flip: Boolean) {
             if (merged.size < 2) return
-            val cols = IntArray(merged.size)
-            var out = 0
-            merged.forEach { c, _ -> cols[out++] = c }
-            cols.sort()
+            val cols = merged.sortedKeys()
             val rhs = if (flip) mulExact(-1L, bound) else bound
             val coeffs = LongArray(cols.size) {
                 val raw = merged.getOrDefault(cols[it], 0L)

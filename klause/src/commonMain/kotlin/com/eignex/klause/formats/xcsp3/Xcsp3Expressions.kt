@@ -10,6 +10,7 @@ import com.eignex.klause.formats.xcsp3.Compiler.Builder.Companion.REL
 import com.eignex.klause.formats.xcsp3.Compiler.Builder.RelParts
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.complemented
 import com.eignex.klause.ir.mirrored
 import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinComb
@@ -284,11 +285,9 @@ private fun Compiler.Builder.postDistanceDisequality(distance: FExpr, constant: 
     val arguments = operands.map { linear(it) }
     if (constant.value < 0) return true
     val difference = sumIntCombs(arguments, negateTail = true)
-    val bound = IntComb.Narrow(LinComb(emptyMap(), constant.value.toLong()))
-    postRel(RelParts(intCombDiff(difference, bound, 0L), LinearOp.NE))
-    if (constant.value > 0) {
-        postRel(RelParts(intCombDiff(scaleIntComb(difference, -1L), bound, 0L), LinearOp.NE))
-    }
+    val bound = constant.value.toLong()
+    postTermBound(difference, LinearOp.NE, bound)
+    if (bound > 0L) postTermBound(scaleIntComb(difference, -1L), LinearOp.NE, bound)
     return true
 }
 
@@ -447,29 +446,14 @@ private class ClauseComparisons {
             return
         }
         vars.add(variable)
-        if (!negated) {
-            ops.add(op)
-            bounds.add(bound)
-            return
-        }
-        when (op) {
-            LinearOp.LE -> {
-                ops.add(LinearOp.GE)
-                bounds.add(bound + 1L)
-            }
-            LinearOp.GE -> {
-                ops.add(LinearOp.LE)
-                bounds.add(bound - 1L)
-            }
-            LinearOp.EQ -> {
-                ops.add(LinearOp.NE)
-                bounds.add(bound)
-            }
-            LinearOp.NE -> {
-                ops.add(LinearOp.EQ)
-                bounds.add(bound)
-            }
-        }
+        ops.add(if (negated) op.complemented() else op)
+        bounds.add(
+            when {
+                !negated || op == LinearOp.EQ || op == LinearOp.NE -> bound
+                op == LinearOp.LE -> bound + 1L
+                else -> bound - 1L
+            },
+        )
     }
 
     private fun addOutsideRange(op: LinearOp, above: Boolean, negated: Boolean) {

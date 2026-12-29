@@ -1,6 +1,8 @@
 package com.eignex.klause.formats.xcsp3
 
+import com.eignex.klause.util.mergeIntervals
 import com.eignex.util.arrays.binarySearchLong
+import com.eignex.util.collections.LongArrayList
 
 internal fun parseSetIntervals(body: String): List<IntRange> =
     body.split(',').mapNotNull { raw ->
@@ -23,22 +25,16 @@ internal fun parseSetInterval(token: String): IntRange {
 
 internal fun normalizeSetIntervals(intervals: List<IntRange>): List<IntRange> {
     if (intervals.size < 2) return buildList(intervals.size) { addAll(intervals) }
-    val sorted = intervals.sortedBy { it.first }
-    val merged = ArrayList<IntRange>()
-    var run = sorted.first()
-    for (i in 1 until sorted.size) {
-        val next = sorted[i]
-        if (next.first.toLong() <= run.last.toLong() + 1L) {
-            run = run.first..maxOf(run.last, next.last)
-        } else {
-            merged.add(run)
-            run = next
-        }
+    val lo = LongArrayList(intervals.size)
+    val hi = LongArrayList(intervals.size)
+    for (interval in intervals) {
+        lo.add(interval.first.toLong())
+        hi.add(interval.last.toLong())
     }
-    merged.add(run)
+    val union = mergeIntervals(lo, hi)
     return object : AbstractList<IntRange>() {
-        override val size: Int get() = merged.size
-        override fun get(index: Int): IntRange = merged[index]
+        override val size: Int get() = union.lo.size
+        override fun get(index: Int): IntRange = union.lo[index].toInt()..union.hi[index].toInt()
     }
 }
 

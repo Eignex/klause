@@ -171,25 +171,10 @@ internal class PolynomialWitnessSupports(
         val coefficients = LinkedHashMap<Int, BigFraction>()
         for (term in row.terms) {
             arithmetic.step()
-            var degree = 0
-            var coefficient = term.coefficient
-            for ((id, exponent) in term.powers) {
-                arithmetic.step()
-                if (id == variable) degree = exponent
-                else {
-                    val coordinate = point.getValue(id)
-                    if (coordinate.isZero) {
-                        coefficient = BigFraction.ZERO
-                        break
-                    }
-                    val factor = rationals.power(coordinate, exponent) ?: return false
-                    arithmetic.step()
-                    coefficient *= factor
-                    if (!rationals.admitted(coefficient)) return false
-                }
-            }
+            val coefficient = productAt(term, point, skipped = variable) ?: return false
             if (coefficient.isZero) continue
             arithmetic.step()
+            val degree = term.powers.firstOrNull { it.first == variable }?.second ?: 0
             val sum = (coefficients[degree] ?: BigFraction.ZERO) + coefficient
             if (!rationals.admitted(sum)) return false
             coefficients[degree] = sum
@@ -201,24 +186,28 @@ internal class PolynomialWitnessSupports(
         var sum = BigFraction.ZERO
         for (term in terms) {
             arithmetic.step()
-            var product = term.coefficient
-            for ((variable, exponent) in term.powers) {
-                arithmetic.step()
-                val coordinate = point.getValue(variable)
-                if (coordinate.isZero) {
-                    product = BigFraction.ZERO
-                    break
-                }
-                val factor = rationals.power(coordinate, exponent) ?: return null
-                arithmetic.step()
-                product *= factor
-                if (!rationals.admitted(product)) return null
-            }
+            val product = productAt(term, point) ?: return null
             if (product.isZero) continue
             arithmetic.step()
             sum += product
             if (!rationals.admitted(sum)) return null
         }
         return sum
+    }
+
+    // The value of [term] at [point] without its power of [skipped], or null when a step is not admitted.
+    private fun productAt(term: Term, point: Map<Int, BigFraction>, skipped: Int = -1): BigFraction? {
+        var product = term.coefficient
+        for ((variable, exponent) in term.powers) {
+            arithmetic.step()
+            if (variable == skipped) continue
+            val coordinate = point.getValue(variable)
+            if (coordinate.isZero) return BigFraction.ZERO
+            val factor = rationals.power(coordinate, exponent) ?: return null
+            arithmetic.step()
+            product *= factor
+            if (!rationals.admitted(product)) return null
+        }
+        return product
     }
 }

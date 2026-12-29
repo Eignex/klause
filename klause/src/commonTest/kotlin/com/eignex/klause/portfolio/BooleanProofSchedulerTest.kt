@@ -11,11 +11,9 @@ import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.search.BooleanProofContext
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
@@ -173,78 +171,23 @@ class BooleanProofSchedulerTest {
     }
 
     @Test
-    fun `changed assumptions should revoke accepted coverage and retire private state`() {
-        BooleanProofScheduler(contradiction, context, listOf(0),
-            listOf(BacktrackParams(randomSeed = 0L))).use { scheduler ->
-            scheduler.runSlice(0, ExecutionControl.Never, Long.MAX_VALUE, 5000L)
-            assertEquals(1, scheduler.completed)
-            val work = scheduler.work
-
-            scheduler.replaceContext(context.copy(scope = context.scope.copy(
-                condition = SourceCondition(bools = mapOf(1 to true)),
-            )))
-
-            assertEquals(0, scheduler.completed)
-            assertEquals(2, scheduler.pending)
-            assertTrue(scheduler.work >= work)
-        }
-    }
-
-    @Test
-    fun `idle workers should leave the allowance for an unfinished sibling`() {
-        val factors = arrayOf<Factor>(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-        ) + Array(8) { mask ->
-            Clause(IntArray(3) { bit -> Lit.make(bit + 2, mask and (1 shl bit) != 0) })
-        }
-        val problem = Problem(5, 0, emptyArray(), factors).bake()
-        BooleanProofScheduler(problem, context, listOf(0),
-            List(2) { BacktrackParams(randomSeed = 0L) }).use { scheduler ->
-            val result = scheduler.run(ExecutionControl.Never, 100L, 1L, 1L)
-
-            assertTrue(result is SolveResult.Unsat)
-            assertTrue(scheduler.nativeCoverageComplete)
-        }
-    }
-
-    @Test
-    fun `repeated runs should retain the containing charged work cap`() {
-        val budget = NodeBudget(0L)
-        BooleanProofScheduler(contradiction, context, listOf(0), listOf(BacktrackParams(
-            randomSeed = 0L,
-            nodeBudget = budget,
-        )))
-            .use { scheduler ->
-                scheduler.run(ExecutionControl.Never, 5000L)
-                val charged = scheduler.chargedWork
-
-                scheduler.run(ExecutionControl.Never, 5000L)
-
-                assertEquals(charged, scheduler.chargedWork)
-                assertFalse(scheduler.nativeCoverageComplete)
-            }
-    }
-
-    @Test
-    fun `failed worker attempts should consume the containing work allowance`() {
+    fun `a failed worker attempt should return its task for a retry`() {
         var attempts = 0
         val observer = object : SearchBranchAttemptObserver {
             override fun onAttempt(decision: SearchDecision, context: SearchContext) {
-                attempts++
-                error("interrupted branch observation")
+                if (attempts++ == 0) error("interrupted branch observation")
             }
         }
         val params = BacktrackParams(randomSeed = 0L, nativeSat = false, branchObserver = observer)
         BooleanProofScheduler(contradiction, context, listOf(0), listOf(params)).use { scheduler ->
-            assertFailsWith<IllegalStateException> { scheduler.run(ExecutionControl.Never, 5000L) }
-            assertTrue(scheduler.chargedWork > 0L)
-            val previous = attempts
+            assertFailsWith<IllegalStateException> {
+                scheduler.runSlice(0, ExecutionControl.Never, Long.MAX_VALUE, 5000L)
+            }
+            assertEquals(2, scheduler.pending)
 
-            scheduler.run(ExecutionControl.Never, scheduler.chargedWork)
+            val retry = scheduler.runSlice(0, ExecutionControl.Never, Long.MAX_VALUE, 5000L)
 
-            assertEquals(previous, attempts)
-            assertFalse(scheduler.nativeCoverageComplete)
+            assertEquals(0, retry.task)
         }
     }
 }

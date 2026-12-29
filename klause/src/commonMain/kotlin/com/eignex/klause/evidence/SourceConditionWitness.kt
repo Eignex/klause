@@ -7,7 +7,6 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 internal fun SourceCondition.checkWitness(
@@ -65,7 +64,7 @@ internal fun Sample.at(coordinate: SourceCoordinate, arithmetic: AlgebraicArithm
         SourceCoordinate.Kind.Boolean -> arithmetic.rational(
             if (boolValue(coordinate.id)) BigFraction.ONE
             else BigFraction.ZERO)
-        SourceCoordinate.Kind.Integer -> arithmetic.rational(BigFraction.of(exactIntValue(coordinate.id), BIG_ONE))
+        SourceCoordinate.Kind.Integer -> arithmetic.rational(BigFraction.ofInteger(exactIntValue(coordinate.id)))
         SourceCoordinate.Kind.Real -> algebraicReals?.get(coordinate.id)
             ?: exactReals?.get(coordinate.id)?.let(arithmetic::rational)
     }

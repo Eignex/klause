@@ -7,7 +7,7 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.absenceLiteral
-import com.eignex.klause.propagation.lazyReason
+import com.eignex.klause.propagation.deductionReason
 import com.eignex.util.collections.IntArrayList
 
 internal class ValuePrecedePropagator(
@@ -51,11 +51,8 @@ internal class ValuePrecedePropagator(
         state.propagatorFailures.remove(this)
         val dirty = state.drainIntEventDirtyVars(factorId)
         if (st.started && dirty.isEmpty()) return true
-        fun noT(j: Int): IntArray? = when {
-            state.currentLevel == 0 -> null
-            state.undoLogging -> state.lazyReason(intArrayOf(j))
-            else -> sBefore(state, j, -1, state.undo.size).toIntArray()
-        }
+        fun noT(j: Int): IntArray? =
+            state.deductionReason({ intArrayOf(j) }) { sBefore(state, j, -1, state.undo.size).toIntArray() }
         var alpha = st.alpha.value
         while (alpha < n && s !in state.intDomains[xs[alpha]]) alpha++
         if (alpha != st.alpha.value) st.alpha.set(alpha)

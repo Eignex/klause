@@ -39,7 +39,15 @@ class XorHashFamily(
         return hashes
     }
 
-    internal fun drawNext(cancellation: ExecutionControl): Xor? {
+    private val drawn = ArrayList<Xor>()
+
+    // The first [m] hashes of one nested sequence, or null when cancellation interrupts the draws it still needs.
+    internal fun prefix(m: Int, cancellation: ExecutionControl): List<Xor>? {
+        while (drawn.size < m) drawn.add(drawNext(cancellation) ?: return null)
+        return drawn.subList(0, m)
+    }
+
+    private fun drawNext(cancellation: ExecutionControl): Xor? {
         if (samplingSet.isEmpty()) return null
         return ScanMeter(cancellation).use { scan ->
             if (!scan.check()) return@use null

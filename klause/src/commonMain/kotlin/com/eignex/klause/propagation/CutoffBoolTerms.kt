@@ -13,6 +13,7 @@ import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.toLongExact
+import com.eignex.util.numbers.toLongSaturated
 import com.eignex.util.numbers.unaryMinus
 
 // The Boolean terms `weights(k)·bool(vars(k))` of an objective cutoff. A term off its minimizing value raises the least
@@ -107,6 +108,24 @@ internal class CutoffBoolTerms private constructor(val vars: IntArray, val weigh
         return loadPbWide(state, limit, target, budget, conflictLevel, pivotVar, pivotPos)
     }
 
+    // What a term is to the row loaded for a conflict, or for the reason of a pivot pinned at `pivotPos`. A reason
+    // skips what its conflict level falsified from the pivot's pin on.
+    private enum class Role { SKIPPED, FOLDED_OFF, PIVOT, OFF, OFF_BELOW, FREE }
+
+    private fun roleOf(state: PropagationState, k: Int, conflictLevel: Int, pivotVar: Int, pivotPos: Int): Role {
+        val v = vars[k]
+        val off = off(state, k)
+        val level = state.booleanReasons.levelAt(v)
+        return when {
+            state.boolAssignedAt(v) && level <= state.bindingTop -> if (off) Role.FOLDED_OFF else Role.SKIPPED
+            v == pivotVar -> Role.PIVOT
+            !off -> Role.FREE
+            level < conflictLevel -> Role.OFF_BELOW
+            pivotVar < 0 || pivotPos <= 0 || level > conflictLevel -> Role.OFF
+            else -> if (state.booleanReasons.positionAt(v) >= pivotPos) Role.SKIPPED else Role.OFF
+        }
+    }
+
     private fun loadPbCompact(
         state: PropagationState,
         limit: Long,
@@ -115,29 +134,15 @@ internal class CutoffBoolTerms private constructor(val vars: IntArray, val weigh
         pivotVar: Int,
         pivotPos: Int,
     ): Boolean {
-        val top = state.bindingTop
-        val reasons = state.booleanReasons
-        val checkPostPin = pivotVar >= 0 && pivotPos > 0
         var effectiveLimit = limit
         var penalty = 0L
         var pivotWeight = 0L
         for (k in vars.indices) {
-            val v = vars[k]
-            val w = weights[k]
-            val mag = if (w < 0L) -w else w
-            if (state.boolAssignedAt(v) && reasons.levelAt(v) <= top) {
-                if (off(state, k)) effectiveLimit -= mag
-                continue
-            }
-            if (pivotVar >= 0 && v == pivotVar) {
-                pivotWeight += mag
-                continue
-            }
-            if (off(state, k)) {
-                if (checkPostPin && reasons.levelAt(v) == conflictLevel && reasons.positionAt(v) >= pivotPos) {
-                    continue
-                }
-                penalty += mag
+            when (roleOf(state, k, conflictLevel, pivotVar, pivotPos)) {
+                Role.FOLDED_OFF -> effectiveLimit -= magnitude(k)
+                Role.PIVOT -> pivotWeight += magnitude(k)
+                Role.OFF, Role.OFF_BELOW -> penalty += magnitude(k)
+                Role.SKIPPED, Role.FREE -> Unit
             }
         }
         val excess = if (pivotVar < 0) {
@@ -152,18 +157,15 @@ internal class CutoffBoolTerms private constructor(val vars: IntArray, val weigh
         var keptNegFloor = 0L
         for (i in byWeight.size - 1 downTo 0) {
             val k = byWeight[i]
-            val v = vars[k]
+            val role = roleOf(state, k, conflictLevel, pivotVar, pivotPos)
+            if (role == Role.SKIPPED || role == Role.FOLDED_OFF) continue
             val w = weights[k]
             val mag = if (w < 0L) -w else w
-            if (state.boolAssignedAt(v) && reasons.levelAt(v) <= top) continue
-            if (checkPostPin && v != pivotVar && off(state, k) &&
-                reasons.levelAt(v) == conflictLevel && reasons.positionAt(v) >= pivotPos
-            ) continue
-            if (v != pivotVar && off(state, k) && reasons.levelAt(v) < conflictLevel && mag <= remaining) {
+            if (role == Role.OFF_BELOW && mag <= remaining) {
                 remaining -= mag
                 continue
             }
-            if (!target.addCompactCutoffTerm(v, -w)) {
+            if (!target.addCompactCutoffTerm(vars[k], -w)) {
                 return loadPbWide(state, bigIntOf(limit), target, target.budget, conflictLevel, pivotVar, pivotPos)
             }
             if (w < 0L) keptNegFloor += w
@@ -182,29 +184,15 @@ internal class CutoffBoolTerms private constructor(val vars: IntArray, val weigh
         pivotPos: Int,
     ): Boolean {
         budget?.spend(bytes = vars.size.toLong() * 40L)
-        val top = state.bindingTop
-        val reasons = state.booleanReasons
-        val checkPostPin = pivotVar >= 0 && pivotPos > 0
         var effectiveLimit = limit
         var penalty = BIG_ZERO
         var pivotWeight = BIG_ZERO
         for (k in vars.indices) {
-            val v = vars[k]
-            val w = bigIntOf(weights[k])
-            val mag = w.abs()
-            if (state.boolAssignedAt(v) && reasons.levelAt(v) <= top) {
-                if (off(state, k)) effectiveLimit -= mag
-                continue
-            }
-            if (pivotVar >= 0 && v == pivotVar) {
-                pivotWeight += mag
-                continue
-            }
-            if (off(state, k)) {
-                if (checkPostPin && reasons.levelAt(v) == conflictLevel && reasons.positionAt(v) >= pivotPos) {
-                    continue
-                }
-                penalty += mag
+            when (roleOf(state, k, conflictLevel, pivotVar, pivotPos)) {
+                Role.FOLDED_OFF -> effectiveLimit -= bigIntOf(weights[k]).abs()
+                Role.PIVOT -> pivotWeight += bigIntOf(weights[k]).abs()
+                Role.OFF, Role.OFF_BELOW -> penalty += bigIntOf(weights[k]).abs()
+                Role.SKIPPED, Role.FREE -> Unit
             }
         }
         val excess = if (pivotVar < 0) {
@@ -219,18 +207,15 @@ internal class CutoffBoolTerms private constructor(val vars: IntArray, val weigh
         var keptNegFloor = BIG_ZERO
         for (i in byWeight.size - 1 downTo 0) {
             val k = byWeight[i]
-            val v = vars[k]
+            val role = roleOf(state, k, conflictLevel, pivotVar, pivotPos)
+            if (role == Role.SKIPPED || role == Role.FOLDED_OFF) continue
             val w = bigIntOf(weights[k])
             val mag = w.abs()
-            if (state.boolAssignedAt(v) && reasons.levelAt(v) <= top) continue
-            if (checkPostPin && v != pivotVar && off(state, k) &&
-                reasons.levelAt(v) == conflictLevel && reasons.positionAt(v) >= pivotPos
-            ) continue
-            if (v != pivotVar && off(state, k) && reasons.levelAt(v) < conflictLevel && mag <= remaining) {
+            if (role == Role.OFF_BELOW && mag <= remaining) {
                 remaining -= mag
                 continue
             }
-            target.addWideCutoffTerm(v, -w)
+            target.addWideCutoffTerm(vars[k], -w)
             if (weights[k] < 0L) keptNegFloor += w
         }
         target.finishWideCutoff(-(effectiveLimit + keptNegFloor))
@@ -239,16 +224,4 @@ internal class CutoffBoolTerms private constructor(val vars: IntArray, val weigh
 }
 
 // The overshoot a reason may leave uncited, which an exact bound can put past 64 bits; citing more stays sound.
-internal fun cutoffExcess(overshoot: BigInt): Long = when {
-    overshoot <= BIG_ZERO -> 0L
-    overshoot.fitsLong() -> overshoot.toLongExact()
-    else -> Long.MAX_VALUE
-}
-
-internal fun writeCutoffExcess(out: IntArray, at: Int, excess: Long) {
-    out[at] = (excess ushr Int.SIZE_BITS).toInt()
-    out[at + 1] = excess.toInt()
-}
-
-internal fun readCutoffExcess(payload: IntArray, at: Int): Long =
-    (payload[at].toLong() shl Int.SIZE_BITS) or (payload[at + 1].toLong() and 0xFFFFFFFFL)
+internal fun cutoffExcess(overshoot: BigInt): Long = overshoot.toLongSaturated().coerceAtLeast(0L)

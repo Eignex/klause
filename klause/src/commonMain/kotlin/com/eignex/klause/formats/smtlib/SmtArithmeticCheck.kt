@@ -60,7 +60,7 @@ internal class SmtArithmeticCheck(private val operation: SmtArithmeticOperation,
     private fun integerPower(base: BigInt, exponent: BigInt, values: SmtModelValues): BigInt {
         val arithmetic = TranscendentalArithmetic(cancellation = values.cancellation)
         var remaining = exponent
-        var factor = BigFraction.of(base, BIG_ONE)
+        var factor = BigFraction.ofInteger(base)
         var result = BigFraction.ONE
         while (remaining > BIG_ZERO) {
             values.arithmeticCheckpoint()
@@ -80,7 +80,7 @@ internal class SmtArithmeticCheck(private val operation: SmtArithmeticOperation,
             if (compare(arithmetic, b, zero) == 0) true
             else compare(arithmetic, a, arithmetic.multiply(listOf(b, real(values, coordinates[2])))) == 0
         } else {
-            val q = arithmetic.rational(BigFraction.of(parseBigInt(values.integer(coordinates[1])), BIG_ONE))
+            val q = arithmetic.rational(BigFraction.ofInteger(parseBigInt(values.integer(coordinates[1]))))
             val next = arithmetic.add(listOf(q, arithmetic.rational(BigFraction.ONE)))
             compare(arithmetic, q, a) <= 0 && compare(arithmetic, a, next) < 0
         }

@@ -6,14 +6,14 @@ import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.lp.add
+import com.eignex.klause.lp.commonRowDenominator
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.div
-import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.times
@@ -48,7 +48,7 @@ private class RelativeIntegerRows(
         for ((id, variable) in source.variableValues.withIndex()) {
             if (stop.stoppedAfter()) return false
             fun widened(side: SemanticRational?, upper: Boolean): BigFraction? = side?.fraction()?.let {
-                val slack = larger(absolute, relative * it.magnitude())
+                val slack = maxOf(absolute, relative * it.abs())
                 val value = if (upper) it + slack else it - slack
                 if (!variable.integer) value else if (upper) value.floor() else value.ceil()
             }
@@ -89,7 +89,7 @@ private class RelativeIntegerRows(
             if (value.isZero) continue
             val column = term.column
             activity.add(column, value)
-            weights.add(column, value.magnitude())
+            weights.add(column, value.abs())
         }
         if (activity.keys.any { !columns[it].integer }) {
             rows += row
@@ -120,7 +120,7 @@ private class RelativeIntegerRows(
 
     // Whether the largest attainable slack still rounds `activity <= bound` to its nominal threshold.
     private fun keepsThreshold(bound: BigFraction, absolute: BigFraction, limits: Range, grid: BigInt): Boolean {
-        val largest = limits.upper?.let { larger(larger(absolute, relative * bound.magnitude()), it) } ?: return false
+        val largest = limits.upper?.let { maxOf(maxOf(absolute, relative * bound.abs()), it) } ?: return false
         return (bound + largest).floorOnGrid(grid) == bound.floorOnGrid(grid)
     }
 
@@ -133,11 +133,11 @@ private class RelativeIntegerRows(
         guard: LinearSourceIndicator?,
         weighted: Lazy<Magnitude?>,
     ): Boolean {
-        val fixedSlack = larger(absolute, relative * bound.magnitude())
+        val fixedSlack = maxOf(absolute, relative * bound.abs())
         val fixed = (bound + fixedSlack).floorOnGrid(grid)
         if (activity.isEmpty() && fixed.signum() >= 0) return true
-        val lowest = (bound + larger(fixedSlack, requireNotNull(limits.lower))).floorOnGrid(grid)
-        val highest = limits.upper?.let { (bound + larger(fixedSlack, it)).floorOnGrid(grid) }
+        val lowest = (bound + maxOf(fixedSlack, requireNotNull(limits.lower))).floorOnGrid(grid)
+        val highest = limits.upper?.let { (bound + maxOf(fixedSlack, it)).floorOnGrid(grid) }
         // One lattice side suffices when every attainable slack rounds to the same threshold.
         if (lowest == highest) {
             addUpper(activity, BigFraction.of(lowest, grid), guard)
@@ -208,7 +208,7 @@ private class RelativeIntegerRows(
             val scaledWeight = weight * relative
             val fixed = range.lower?.takeIf { it == range.upper }
             if (fixed != null) {
-                constant += scaledWeight * fixed.magnitude()
+                constant += scaledWeight * fixed.abs()
                 continue
             }
             val coefficient = when {
@@ -274,19 +274,14 @@ private class RelativeIntegerRows(
         }
 
         fun maximumMagnitude(): BigFraction? =
-            if (lower == null || upper == null) null else larger(lower.magnitude(), upper.magnitude())
+            if (lower == null || upper == null) null else maxOf(lower.abs(), upper.abs())
     }
 
     private class Magnitude(val terms: List<LinearSourceTerm>, val constant: BigFraction)
 }
 
 internal fun Collection<BigFraction>.commonDenominator(stop: ExecutionControl): BigInt? {
-    var denominator = BIG_ONE
-    for (value in this) {
-        if (stop.stoppedAfter()) return null
-        denominator = denominator / denominator.gcd(value.den) * value.den
-    }
-    return denominator
+    return commonRowDenominator(this, before = { _, _ -> if (stop.stoppedAfter()) return null })
 }
 
 private fun Map<Int, BigFraction>.terms(): List<LinearSourceTerm> =
@@ -297,10 +292,4 @@ private fun unit(column: Int) = listOf(LinearSourceTerm(column, SemanticRational
 private fun List<LinearSourceTerm>.negated(): List<LinearSourceTerm> =
     map { it.copy(coefficient = it.coefficient.fraction().negated().semantic()) }
 
-private fun BigFraction.floorOnGrid(grid: BigInt): BigInt = (this * BigFraction.of(grid, BIG_ONE)).floorInteger()
-
-private fun BigFraction.magnitude(): BigFraction = if (signum() < 0) negated() else this
-
-private fun larger(left: BigFraction, right: BigFraction): BigFraction = if (left >= right) left else right
-
-private fun BigFraction.semantic(): SemanticRational = SemanticRational.fromFraction(this)
+private fun BigFraction.floorOnGrid(grid: BigInt): BigInt = (this * BigFraction.ofInteger(grid)).floorInteger()

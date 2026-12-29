@@ -35,7 +35,7 @@ class FunctionalObjectiveTest {
     fun `deltaIfApplied should keep wide endpoint differences`() {
         val half = 1L shl 62
         for (minimize in listOf(true, false)) {
-            val objective = FunctionalObjective(0, minimize, emptyList(), intArrayOf(0))
+            val objective = FunctionalObjective(0, minimize, intArrayOf(0))
             val assignment = Assignment(0, 1)
             assignment.setInt(0, -half)
 
@@ -54,7 +54,6 @@ class FunctionalObjectiveTest {
                 longArrayOf(Long.MAX_VALUE),
                 0,
                 minimize,
-                emptyList(),
                 intArrayOf(0),
             )
             val assignment = Assignment(0, 1)
@@ -72,8 +71,8 @@ class FunctionalObjectiveTest {
     fun `deltaIfApplied should honor repeated compound targets and Boolean parity`() {
         val fold = DefinitionalSweep.SweepNode.BoolFold(3, intArrayOf(Lit.make(1, true), Lit.make(2, false)), true)
         val objective = FunctionalObjective(
-            intArrayOf(2, 0), longArrayOf(5, 1), 0, true, emptyList(), intArrayOf(0),
-            intArrayOf(1), longArrayOf(7), emptyList(), intArrayOf(2),
+            intArrayOf(2, 0), longArrayOf(5, 1), 0, true, intArrayOf(0),
+            intArrayOf(1), longArrayOf(7), intArrayOf(2),
             listOf(
                 EqualityPredicateDefinition(0, 0, 1),
                 LiteralIntDefinition(1, Lit.make(0, true)),

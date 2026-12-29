@@ -84,7 +84,7 @@ internal fun recoverLinearPrimal(
                 val exactFloating = BigFraction.ofDouble(floating)?.let(meter::number)
                 if (exactFloating != value) value else {
                     val part = reconstructRational(floating, onStep = { meter.reserve(1L) })
-                    part?.let { meter.number(BigFraction.of(it.numerator, it.denominator)) } ?: value
+                    part?.let { meter.number(it.fraction()) } ?: value
                 }
             }
         }

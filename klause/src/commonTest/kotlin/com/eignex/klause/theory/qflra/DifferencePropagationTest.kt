@@ -193,8 +193,8 @@ class DifferencePropagationTest {
     @Test
     fun `wide rational difference model should solve sat and unsat without overflow`() {
         val big = parseBigInt("1000000000000000000000000000000000000000")
-        val bound = BigFraction.of(big, BIG_ONE)
-        val next = BigFraction.of(big + BIG_ONE, BIG_ONE)
+        val bound = BigFraction.ofInteger(big)
+        val next = BigFraction.ofInteger(big + BIG_ONE)
         val satModel = Problem(
             numBoolVars = 1,
             intBounds = openBounds(0),

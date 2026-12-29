@@ -93,11 +93,8 @@ sealed interface PropagationResult {
                 deductions: DeducedRestrictions = DeducedRestrictions.None,
             ): Implied {
                 if (bools.isEmpty() && ints.isEmpty() && deductions.isEmpty) return EMPTY
-                val bKeys = bools.keys.toIntArray().also { it.sort() }
-                val bVals = BooleanArray(bKeys.size) { bools.getValue(bKeys[it]) }
-                val iKeys = ints.keys.toIntArray().also { it.sort() }
-                val iVals = LongArray(iKeys.size) { ints.getValue(iKeys[it]) }
-                return Implied(bKeys, bVals, iKeys, iVals, deductions)
+                val pins = Assumptions(bools, ints)
+                return Implied(pins.boolKeys, pins.boolValues, pins.intKeys, pins.intValues, deductions)
             }
         }
     }

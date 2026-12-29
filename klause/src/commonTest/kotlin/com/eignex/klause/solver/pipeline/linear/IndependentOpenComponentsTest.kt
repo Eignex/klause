@@ -80,7 +80,7 @@ class IndependentOpenComponentsTest {
         params: TheoryParams = TheoryParams(),
         engine: FiniteEngine = FiniteEngine.BACKTRACK,
     ): OpenTheoryResult = assertIs<OpenTheoryExecution.Satisfy>(
-        OpenTheoryPipeline.searchWithoutTheory(source, params, objective = null, engine = engine),
+        OpenTheoryPipeline.searchWithoutTheory(OpenTheoryRequest(source).preparedPlan, params, null, engine),
     ).result
 
     // Composes the independent blocks of a request, each answered by [solve].
@@ -131,7 +131,7 @@ class IndependentOpenComponentsTest {
         )
         val request = OpenTheoryRequest(source, LinearObjective(intCoefficients = longArrayOf(-1, 1)))
 
-        val execution = OpenTheoryPipeline.execute(request, TheoryParams()) { error("partial result") }
+        val execution = OpenTheoryPipeline.execute(request, onAccepted = { error("partial result") })
 
         assertIs<OpenTheoryOptimum.Infeasible>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
     }
@@ -248,9 +248,10 @@ class IndependentOpenComponentsTest {
     @Test
     fun `an independent contradiction should prove infeasibility without an objective cutoff`() {
         val source = independentContradiction()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 0, 1))
+        val plan = OpenTheoryRequest(source, objective).preparedPlan
 
-        val result = OpenTheoryPipeline.searchWithoutTheory(source, TheoryParams(),
-            objective = LinearObjective(intCoefficients = longArrayOf(1, 0, 1)), engine = FiniteEngine.BACKTRACK)
+        val result = OpenTheoryPipeline.searchWithoutTheory(plan, TheoryParams(), objective, FiniteEngine.BACKTRACK)
 
         assertIs<OpenTheoryOptimum.Infeasible>(assertIs<OpenTheoryExecution.Optimize>(result).result)
     }

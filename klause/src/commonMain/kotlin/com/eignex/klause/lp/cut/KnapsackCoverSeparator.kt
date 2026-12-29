@@ -31,10 +31,8 @@ internal class KnapsackCoverSeparator : CutSeparator {
     @Suppress("CyclomaticComplexMethod")
     override fun separate(ctx: CutContext): List<Cut> {
         if (ctx.workLimit <= 0L || ctx.cancellation()) return emptyList()
-        val work = SeparationWork(ctx)
-        val cuts = ArrayList<Cut>()
-        val conflict by lazy(LazyThreadSafetyMode.NONE) { ConflictGraph(ctx.problem, work) }
-        try {
+        return separateMetered(ctx) { work, cuts ->
+            val conflict by lazy(LazyThreadSafetyMode.NONE) { ConflictGraph(ctx.problem, work) }
             for (factor in ctx.problem.factors) {
                 work.visit()
                 if (factor is Linear && factor.isPlainIntegerRow && factor.vars.size >= 2) {
@@ -57,12 +55,7 @@ internal class KnapsackCoverSeparator : CutSeparator {
                     separatePbKnapsack(ctx, conflict, work, factor, flip = true)?.let(cuts::add)
                 }
             }
-        } catch (_: SeparationStopped) {
-            // Only complete cuts reach the output.
-        } finally {
-            work.flush()
         }
-        return cuts
     }
 
     private fun separatePbKnapsack(

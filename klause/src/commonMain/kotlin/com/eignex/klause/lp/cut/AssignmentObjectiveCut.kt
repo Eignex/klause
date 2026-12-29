@@ -21,9 +21,7 @@ internal class AssignmentObjectiveCut(private val intCoef: LongArray) : CutSepar
 
     override fun separate(ctx: CutContext): List<Cut> {
         if (ctx.workLimit <= 0L || ctx.cancellation()) return emptyList()
-        val work = SeparationWork(ctx)
-        val cuts = ArrayList<Cut>()
-        try {
+        return separateMetered(ctx) { work, cuts ->
             for (vars in allDifferentGroups(ctx.problem)) {
                 work.checkpoint()
                 if (vars.size < 2) continue
@@ -57,12 +55,7 @@ internal class AssignmentObjectiveCut(private val intCoef: LongArray) : CutSepar
                     )
                 }
             }
-        } catch (_: SeparationStopped) {
-            // Only cuts from finished assignments are kept.
-        } finally {
-            work.flush()
         }
-        return cuts
     }
 
     private fun assignmentMin(

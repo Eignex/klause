@@ -9,11 +9,8 @@ import com.eignex.klause.theory.smt.bitsOf
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
-import com.eignex.util.numbers.rem
 import com.eignex.util.numbers.shl
-import com.eignex.util.numbers.toLongExact
 
 internal data class SmtBitVectorReduction(
     val commands: List<SExpr>,
@@ -532,50 +529,23 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
             requireType(arguments[0], intType)
             return Value.Scalar(SExpr.SList(listOf(indexed, scalar(arguments[0]))), boolType)
         }
-        val rotation = operator == "rotate_left" || operator == "rotate_right"
-        val indices = if (rotation) {
-            if (rawIndices.size != 1) smtUnsupported("invalid rotation index")
-            val text = symbol(rawIndices[0])
-            if (text.isEmpty() || text.any { it !in '0'..'9' }) smtUnsupported("invalid rotation index")
-            listOf((parseBigInt(text) % bigIntOf(bits(arguments[0]).size)).toLongExact().toInt())
-        } else rawIndices.map(::index)
         if (operator == "int_to_bv" || operator == "int2bv") {
-            if (indices.size != 1 || indices[0] == 0) smtUnsupported("invalid int_to_bv width")
+            val width = rawIndices.map(::index).singleOrNull()?.takeIf { it > 0 }
+                ?: smtUnsupported("invalid int_to_bv width")
             requireType(arguments[0], intType)
-            checkWidth(indices[0].toLong())
+            checkWidth(width.toLong())
             val argument = observeScalar(arguments[0], guard)
             val bits = ArrayList<SExpr>()
-            repeat(indices[0]) { bits.add(fresh("Bool")) }
-            val modulus = atom((BIG_ONE shl indices[0]).toString())
+            repeat(width) { bits.add(fresh("Bool")) }
+            val modulus = atom((BIG_ONE shl width).toString())
             val quotient = fresh("Int")
             output.add(smtForm("assert", smtForm("=", scalar(argument),
                 smtForm("+", integerValue(bits, false), smtForm("*", modulus, quotient)))))
-            return Value.Bits(bits).also { record(operator, indices, listOf(argument), it) }
+            return Value.Bits(bits).also { record(operator, listOf(width), listOf(argument), it) }
         }
-        val value = bits(arguments[0])
-        return Value.Bits(when (operator) {
-            "extract" -> {
-                if (indices.size != 2 || indices[0] >= value.size || indices[1] > indices[0]) {
-                    smtUnsupported("invalid extract indices")
-                }
-                circuit.extract(value, indices[0], indices[1])
-            }
-            "zero_extend", "sign_extend" -> {
-                if (indices.size != 1) smtUnsupported("invalid extension indices")
-                checkWidth(value.size.toLong() + indices[0])
-                circuit.extend(value, indices[0], operator == "sign_extend")
-            }
-            "repeat" -> {
-                if (indices.size != 1 || indices[0] == 0) smtUnsupported("invalid repeat count")
-                checkWidth(value.size.toLong() * indices[0])
-                circuit.repeat(value, indices[0])
-            }
-            "rotate_left", "rotate_right" -> {
-                if (indices.size != 1) smtUnsupported("invalid rotation index")
-                circuit.rotate(value, indices[0], operator == "rotate_right")
-            }
-            else -> smtUnsupported("unknown indexed bitvector operator '$operator'")
-        })
+        return Value.Bits(circuit.applyIndexed(
+            operator, rawIndices.map(::symbol), bits(arguments[0]), ::checkWidth, ::smtUnsupported,
+        ))
     }
 
     private fun integerValue(bits: List<SExpr>, signed: Boolean): SExpr {

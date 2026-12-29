@@ -14,7 +14,6 @@ enum class BooleanTaskCheck {
 /** Opaque ownership of one Boolean task attempt. Instances belong to exactly one task board. */
 class BooleanTaskLease internal constructor(
     internal val board: Any,
-    internal val epoch: Long,
     internal val attempt: Long,
     /** Stable task index in the partition. */
     val task: Int,
@@ -29,25 +28,21 @@ class BooleanTaskLease internal constructor(
 /**
  * Serialized bounded task/lease protocol over an exhaustive Boolean partition. This board grants no
  * solver verdict authority and runs no workers. Its caller owns execution, result checking and loss
- * detection. Lost or cancelled attempts return their whole region; a context change invalidates all
- * attempts and closures, even for a tighter incumbent. At most 4096 tasks are retained.
+ * detection. Lost or cancelled attempts return their whole region. Closures hold for one [context]; a changed
+ * source, condition or cutoff needs a new board. At most 4096 tasks are retained.
  * [splitVariables] are unpinned original source Boolean IDs; the executor owns validated translation
  * into its private mapping before asserting the cube together with the complete caller condition.
  */
 class BooleanProofTasks(
-    context: BooleanProofContext,
+    /** Authority every task of this board carries. */
+    val context: BooleanProofContext,
     splitVariables: List<Int>,
 ) {
     private val identity = Any()
     private val variables = splitVariables.also { require(it.size <= 12) }.toList()
-    private var epoch = 0L
     private var nextAttempt = 0L
     private val owners: Array<BooleanTaskLease?>
     private val closures: Array<BooleanTaskCheck>
-
-    /** Current authority; changed only through [replaceContext]. */
-    var context: BooleanProofContext = context
-        private set
 
     /** Number of disjoint regions in this board. */
     val size: Int get() = owners.size
@@ -89,7 +84,7 @@ class BooleanProofTasks(
     private fun grant(worker: Int, index: Int): BooleanTaskLease {
         check(nextAttempt < Long.MAX_VALUE)
         val cube = BooleanCube(variables.mapIndexed { bit, variable -> Lit.make(variable, index and (1 shl bit) != 0) })
-        return BooleanTaskLease(identity, epoch, ++nextAttempt, index, worker, context, cube).also {
+        return BooleanTaskLease(identity, ++nextAttempt, index, worker, context, cube).also {
             owners[index] = it
         }
     }
@@ -125,16 +120,5 @@ class BooleanProofTasks(
         return checked != BooleanTaskCheck.Unresolved
     }
 
-    /** Invalidate all leases and closures for any source, assumptions, mapping or objective change. */
-    fun replaceContext(replacement: BooleanProofContext) {
-        require(variables.none { it in replacement.scope.condition.bools })
-        check(epoch < Long.MAX_VALUE)
-        epoch++
-        context = replacement
-        owners.fill(null)
-        closures.fill(BooleanTaskCheck.Unresolved)
-    }
-
-    private fun owns(lease: BooleanTaskLease): Boolean = lease.board === identity && lease.epoch == epoch &&
-        lease.context == context && lease.task in owners.indices && owners[lease.task] === lease
+    private fun owns(lease: BooleanTaskLease): Boolean = lease.board === identity && owners[lease.task] === lease
 }

@@ -5,7 +5,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.linear.TheoryCompletion
+import com.eignex.klause.solver.open.exactRational
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -110,7 +110,7 @@ class SmtLibRealTest {
         val point = source.satisfyingAssignment()
         assertEquals(
             BigFraction.of(BIG_ONE, parseBigInt(coefficient)),
-            TheoryCompletion.parseRational(point.realValue(0)),
+            exactRational(point.realValue(0)),
         )
         assertEquals(1, source.model.numRealVars)
         assertEquals(1, source.model.factors.filterIsInstance<Linear>().size)
@@ -122,8 +122,8 @@ class SmtLibRealTest {
         val source = admitAssertions("(= n 1)", "(let ((wide (* $coefficient n))) (= wide x))", ints = "n", reals = "x")
 
         val point = source.satisfyingAssignment()
-        assertEquals(BigFraction.of(parseBigInt(coefficient), BIG_ONE),
-            TheoryCompletion.parseRational(point.realValue(source.realVarNames.getValue("x"))))
+        assertEquals(BigFraction.ofInteger(parseBigInt(coefficient)),
+            exactRational(point.realValue(source.realVarNames.getValue("x"))))
         assertEquals(1, source.model.numRealVars)
     }
 
@@ -196,7 +196,7 @@ class SmtLibRealTest {
         assertEquals(0, source.model.numIntVars)
         assertEquals(
             BigFraction.MINUS_ONE,
-            TheoryCompletion.parseRational(point.realValue(source.realVarNames.getValue("x"))),
+            exactRational(point.realValue(source.realVarNames.getValue("x"))),
         )
         assertEquals(true, point.boolValue(source.boolVarNames.getValue("c")))
     }

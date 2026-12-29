@@ -342,7 +342,7 @@ internal class AffineRealTables(
         work.spend(8L * coefficients.size + 1L)
         return Linear.exact(
             intArrayOf(Term.ofRealVar(table.variable)) + channels.map { Term.ofRealVar(it.variable) }.toIntArray(),
-            coefficients.map { BigFraction.of(it, BIG_ONE) }, LinearOp.EQ, BigFraction.of(rhs, BIG_ONE),
+            coefficients.map { BigFraction.ofInteger(it) }, LinearOp.EQ, BigFraction.ofInteger(rhs),
         )
     }
 

@@ -5,7 +5,6 @@ import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
-import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -46,9 +45,9 @@ internal sealed interface MipFunctionalConstraint {
     }
 
     class Univariate(
-        private val kind: MipFunctionKind,
-        private val input: String?,
-        private val result: String,
+        val kind: MipFunctionKind,
+        val input: String?,
+        val result: String,
         private val parameter: SourceNumber? = null,
         private val polynomial: List<Pair<SourceNumber, SourceNumber>> = emptyList(),
         private val projectPolynomial: ((BigFraction) -> BigFraction)? = null,
@@ -56,52 +55,9 @@ internal sealed interface MipFunctionalConstraint {
         private fun SourceNumber.materialize(stop: ExecutionControl): BigFraction =
             toFraction { stop.polynomialSourceCheckpoint(it) }
 
-        fun exponential(stop: ExecutionControl): MipAnalyticFunction? = when (kind) {
-            MipFunctionKind.EXP -> MipAnalyticFunction(requireNotNull(input), result)
-            MipFunctionKind.EXPA ->
-                MipAnalyticFunction(requireNotNull(input), result, requireNotNull(parameter).materialize(stop))
-            else -> null
-        }
+        fun materializeParameter(stop: ExecutionControl): BigFraction = requireNotNull(parameter).materialize(stop)
 
-        fun logarithm(stop: ExecutionControl): MipAnalyticFunction? = when (kind) {
-            MipFunctionKind.LOG -> MipAnalyticFunction(requireNotNull(input), result)
-            MipFunctionKind.LOGA ->
-                MipAnalyticFunction(requireNotNull(input), result, requireNotNull(parameter).materialize(stop))
-            else -> null
-        }
-
-        fun logistic(): MipAnalyticFunction? =
-            if (kind == MipFunctionKind.LOGISTIC) MipAnalyticFunction(requireNotNull(input), result) else null
-
-        fun circular(): MipCircularFunction? {
-            val function = when (kind) {
-                MipFunctionKind.SIN -> CircularFunction.SIN
-                MipFunctionKind.COS -> CircularFunction.COS
-                MipFunctionKind.TAN -> CircularFunction.TAN
-                else -> return null
-            }
-            return MipCircularFunction(requireNotNull(input), result, function)
-        }
-
-        fun rationalPower(stop: ExecutionControl): MipRationalPower? {
-            if (kind != MipFunctionKind.POW) return null
-            return MipRationalPower(requireNotNull(input), result, requireNotNull(parameter).materialize(stop))
-        }
-
-        fun polynomial(stop: ExecutionControl): MipPolynomialFunction? {
-            val coefficients = when (kind) {
-                MipFunctionKind.POLY -> materializePolynomial(stop)
-                MipFunctionKind.POW -> {
-                    val exponent = requireNotNull(parameter).materialize(stop)
-                    if (!exponent.isInteger || exponent.signum() < 0) return null
-                    mapOf(exponent.num to BigFraction.ONE)
-                }
-                else -> return null
-            }
-            return MipPolynomialFunction(input, result, coefficients)
-        }
-
-        private fun materializePolynomial(stop: ExecutionControl): Map<BigInt, BigFraction> {
+        fun materializePolynomial(stop: ExecutionControl): Map<BigInt, BigFraction> {
             val sums = LinkedHashMap<BigInt, BigFraction>()
             for ((rawDegree, rawCoeff) in polynomial) {
                 stop.polynomialSourceCheckpoint(1L)
@@ -123,7 +79,7 @@ internal sealed interface MipFunctionalConstraint {
             fun apply(function: TranscendentalFunction) = functionEquality(y, fn(function))
             fun logBase() = fn(
                 TranscendentalFunction.LOG,
-                functionConstant(requireNotNull(parameter).materialize(stop)),
+                functionConstant(materializeParameter(stop)),
             )
             return when (kind) {
                 MipFunctionKind.EXP -> apply(TranscendentalFunction.EXP)
@@ -151,23 +107,11 @@ internal sealed interface MipFunctionalConstraint {
                         product(functionConstant(c), widePower(x, degree))
                     }),
                 )
-                MipFunctionKind.POW -> rationalPower(y, x, requireNotNull(parameter).materialize(stop))
+                MipFunctionKind.POW -> rationalPower(y, x, materializeParameter(stop))
             }
         }
     }
 }
-
-internal data class MipPolynomialFunction(
-    val input: String?,
-    val result: String,
-    val coefficients: Map<BigInt, BigFraction>,
-)
-
-internal data class MipRationalPower(val input: String, val result: String, val exponent: BigFraction)
-
-internal data class MipAnalyticFunction(val input: String, val result: String, val base: BigFraction? = null)
-
-internal data class MipCircularFunction(val input: String, val result: String, val function: CircularFunction)
 
 internal fun mipFunctionKind(name: String): MipFunctionKind? = MipFunctionKind.entries.firstOrNull { it.name == name }
 internal fun validateMipFunctionBase(base: SourceNumber, logarithm: Boolean, error: (String) -> Nothing) {

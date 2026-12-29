@@ -18,10 +18,10 @@ internal fun QuadraticObjectiveSpec.polynomialFor(finite: Sample): PolynomialExp
         is QuadraticVariable.Int -> PolynomialExpression.Constant.of(finite.exactIntValue(variable.id.index))
         is QuadraticVariable.Real -> PolynomialExpression.Variable(variable.id)
     }
-    return PolynomialExpression.Sum(listOf(PolynomialExpression.Constant.of(constant.numerator, constant.denominator)) +
+    return PolynomialExpression.Sum(listOf(PolynomialExpression.Constant.of(constant.fraction())) +
         terms.map { term ->
             PolynomialExpression.Product(buildList {
-                add(PolynomialExpression.Constant.of(term.coefficient.numerator, term.coefficient.denominator))
+                add(PolynomialExpression.Constant.of(term.coefficient.fraction()))
                 add(coordinate(term.first))
                 term.second?.let { add(coordinate(it)) }
             })
@@ -35,7 +35,7 @@ internal fun QuadraticObjectiveSpec.evaluateExact(sample: Sample, arithmetic: Al
                 if (sample.boolValue(variable.id.index)) BigFraction.ONE else BigFraction.ZERO,
             )
             is QuadraticVariable.Int -> arithmetic.rational(
-                BigFraction.of(sample.exactIntValue(variable.id.index), BIG_ONE),
+                BigFraction.ofInteger(sample.exactIntValue(variable.id.index)),
             )
             is QuadraticVariable.Real -> sample.algebraicReals?.get(variable.id.index)
                 ?: arithmetic.rational(requireNotNull(sample.exactReals?.get(variable.id.index)) {

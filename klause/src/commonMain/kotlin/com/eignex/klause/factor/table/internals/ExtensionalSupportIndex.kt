@@ -246,3 +246,41 @@ internal fun setBitRange(state: PropagationState, bits: LongArray, first: Int, l
         bits[lastWord] = bits[lastWord] or lastMask
     }
 }
+
+// The lowest set bit of the first `words` words, or -1 when they are empty.
+internal fun firstSetBit(state: PropagationState, bits: LongArray, words: Int): Int {
+    for (w in 0 until words) {
+        state.checkFiniteWork()
+        if (bits[w] != 0L) return (w shl 6) + bits[w].countTrailingZeroBits()
+    }
+    return -1
+}
+
+// The highest set bit of the first `words` words, or -1 when they are empty.
+internal fun lastSetBit(state: PropagationState, bits: LongArray, words: Int): Int {
+    for (w in words - 1 downTo 0) {
+        state.checkFiniteWork()
+        if (bits[w] != 0L) return (w shl 6) + (63 - bits[w].countLeadingZeroBits())
+    }
+    return -1
+}
+
+// Visits the positions of `seq` whose variable is in `dirty`; a variable may occupy several.
+internal inline fun forEachDirtyPosition(
+    state: PropagationState,
+    seq: IntArray,
+    dirty: IntArray,
+    visit: (Int) -> Unit,
+) {
+    for (i in seq.indices) {
+        state.checkFiniteWork()
+        val v = seq[i]
+        for (d in dirty) {
+            state.checkFiniteWork()
+            if (d == v) {
+                visit(i)
+                break
+            }
+        }
+    }
+}

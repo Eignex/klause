@@ -145,14 +145,7 @@ internal fun Problem.withNumericalRealSemantics(
             }
         }
         val relations = rewritten.toTypedArray()
-        val model = if (numBoolVars == numBools) {
-            withFactors(relations, mask)
-        } else {
-            Problem(
-                numBools, numIntVars, declaredIntDomains,
-                relations, mask, hasSymmetryBreaking, numRealVars, realLower, realUpper, settings, semantics,
-            )
-        }
+        val model = copy(numBoolVars = numBools, factors = relations, impliedFactorMask = mask)
         return if (scan.check()) NumericalRealView(model, loweredChoices) else null
     }
 }
@@ -161,12 +154,12 @@ private fun canonicalProductValue(value: Double): Double = if (value == 0.0) 0.0
 
 private fun separatedProductMembers(members: Set<Double>, tolerance: SourceTolerance): Boolean {
     if (members.size <= 1) return true
-    val absolute = BigFraction.of(tolerance.absolute.numerator, tolerance.absolute.denominator)
-    val relative = BigFraction.of(tolerance.relative.numerator, tolerance.relative.denominator)
+    val absolute = tolerance.absolute.fraction()
+    val relative = tolerance.relative.fraction()
     if (relative >= BigFraction.ONE) return false
     val relativeRadius = relative * (BigFraction.ONE - relative).reciprocal()
     fun radius(value: BigFraction): BigFraction {
-        val magnitude = if (value.signum() < 0) value.negated() else value
+        val magnitude = value.abs()
         val relativeSlack = relativeRadius * magnitude
         return if (absolute > relativeSlack) absolute else relativeSlack
     }

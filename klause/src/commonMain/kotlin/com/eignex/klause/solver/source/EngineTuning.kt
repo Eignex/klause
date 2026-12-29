@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.source
 
-import com.eignex.klause.backtrack.BacktrackParamOverrides
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.config.pipelineConfigError
@@ -18,9 +18,16 @@ import com.eignex.klause.presolve.PresolveTuning
 // Parses once at plan construction via `.copy(...)` and stays hidden from the public `ExecutionOption` surface.
 internal class TuningField<T>(
     val key: String,
-    private val applyValue: (T, String, String) -> T,
+    private val readEdit: (engine: String, rawValue: String) -> (T) -> T,
 ) {
-    fun apply(current: T, engine: String, rawValue: String): T = applyValue(current, engine, rawValue)
+    // The edit `rawValue` asks for; a value the key does not accept is rejected here.
+    fun edit(engine: String, rawValue: String): (T) -> T = readEdit(engine, rawValue)
+}
+
+// Sets one field to a parsed value. Edits of the same field to the same value are equal, so a tuning struct that
+// carries edits still compares by content.
+private data class TuningEdit<T, V>(val value: V, val update: (T, V) -> T) : (T) -> T {
+    override fun invoke(current: T): T = update(current, value)
 }
 
 internal class TuningSchema<T>(
@@ -39,13 +46,18 @@ internal class TuningSchema<T>(
         val field = byKey[key] ?: pipelineConfigError(
             "unknown tuning key `$engine.$key`; valid keys for `$engine`: ${byKey.keys.sorted().joinToString()}",
         )
-        return field.apply(current, engine, rawValue)
+        return field.edit(engine, rawValue)(current)
     }
 }
 
 // The fields of a tuning struct that `T` holds, as fields of `T`.
 private fun <T, P> List<TuningField<P>>.within(read: (T) -> P, write: (T, P) -> T): List<TuningField<T>> =
-    map { field -> TuningField<T>(field.key) { t, engine, raw -> write(t, field.apply(read(t), engine, raw)) } }
+    map { field ->
+        TuningField<T>(field.key) { engine, raw ->
+            val edit = field.edit(engine, raw)
+            return@TuningField { t -> write(t, edit(read(t))) }
+        }
+    }
 
 internal fun <T> intTuningField(
     key: String,
@@ -67,13 +79,13 @@ private fun <T, N : Comparable<N>> integerTuningField(
     max: N,
     parse: (String) -> N?,
     update: (T, N) -> T,
-): TuningField<T> = TuningField(key) { current, engine, raw ->
+): TuningField<T> = TuningField(key) { engine, raw ->
     val parsed = parse(raw)
         ?: pipelineConfigError("tuning `$engine.$key` expects an integer, got `$raw`")
     if (parsed < min || parsed > max) {
         pipelineConfigError("tuning `$engine.$key` expects an integer in [$min, $max], got `$parsed`")
     }
-    update(current, parsed)
+    TuningEdit(parsed, update)
 }
 
 internal fun <T> doubleTuningField(
@@ -83,7 +95,7 @@ internal fun <T> doubleTuningField(
     minInclusive: Boolean = true,
     maxInclusive: Boolean = true,
     update: (T, Double) -> T,
-): TuningField<T> = TuningField(key) { current, engine, raw ->
+): TuningField<T> = TuningField(key) { engine, raw ->
     val parsed = raw.toDoubleOrNull()?.takeIf(Double::isFinite)
         ?: pipelineConfigError("tuning `$engine.$key` expects a finite number, got `$raw`")
     val normalized = if (parsed == 0.0) 0.0 else parsed
@@ -94,19 +106,19 @@ internal fun <T> doubleTuningField(
         val hi = if (maxInclusive) "]" else ")"
         pipelineConfigError("tuning `$engine.$key` expects a finite number in $lo$min, $max$hi, got `$raw`")
     }
-    update(current, normalized)
+    TuningEdit(normalized, update)
 }
 
 internal fun <T> booleanTuningField(
     key: String,
     update: (T, Boolean) -> T,
-): TuningField<T> = TuningField(key) { current, engine, raw ->
+): TuningField<T> = TuningField(key) { engine, raw ->
     val parsed = when (raw) {
         "true" -> true
         "false" -> false
         else -> pipelineConfigError("tuning `$engine.$key` expects true|false, got `$raw`")
     }
-    update(current, parsed)
+    TuningEdit(parsed, update)
 }
 
 internal val BNB_TUNING_SCHEMA: TuningSchema<BnbTuning> = TuningSchema(
@@ -230,7 +242,7 @@ internal val LOCALSEARCH_TUNING_SCHEMA: TuningSchema<LocalSearchTuning> = Tuning
     ),
 )
 
-private val BACKTRACK_PARAM_FIELDS = listOf<TuningField<BacktrackParamOverrides>>(
+internal val BACKTRACK_PARAM_FIELDS = listOf<TuningField<BacktrackParams>>(
     longTuningField("learned-memory-work", min = 0L) { t, v -> t.copy(learnedMemoryWork = v) },
     longTuningField("learned-memory-scratch-bytes", min = 0L) { t, v -> t.copy(learnedMemoryScratchBytes = v) },
     intTuningField("vivify-batch", min = 1) { t, v -> t.copy(vivifyBatch = v) },
@@ -297,7 +309,12 @@ internal val BACKTRACK_TUNING_SCHEMA: TuningSchema<BacktrackTuning> = TuningSche
         doubleTuningField("regression-activity-decay", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
             t.copy(regressionActivityDecay = v)
         },
-    ) + BACKTRACK_PARAM_FIELDS.within(BacktrackTuning::paramOverrides) { t, v -> t.copy(paramOverrides = v) },
+    ) + BACKTRACK_PARAM_FIELDS.map { field ->
+        TuningField<BacktrackTuning>(field.key) { engine, raw ->
+            val edit = field.edit(engine, raw)
+            return@TuningField { t -> t.copy(paramEdits = t.paramEdits + (field.key to edit)) }
+        }
+    },
 )
 
 internal val PORTFOLIO_TUNING_SCHEMA: TuningSchema<PortfolioTuning> = TuningSchema(

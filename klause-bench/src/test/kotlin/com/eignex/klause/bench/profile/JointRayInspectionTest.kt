@@ -2,6 +2,11 @@ package com.eignex.klause.bench.profile
 
 import com.eignex.klause.bench.metric.sha256
 import com.eignex.klause.bench.report.Reports
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -86,4 +91,18 @@ class JointRayInspectionTest {
             out.deleteRecursively()
         }
     }
+}
+
+// The engine state of a one-variable model whose row requires at least one.
+internal fun rowBoundedLpState(stop: ExecutionControl): Any {
+    val problem = Problem.of(
+        0,
+        1,
+        arrayOf(IntDomain(0, 2)),
+        listOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1)),
+    )
+    val objective = LinearObjective(intCoefficients = longArrayOf(1))
+    val relaxation = MpsLpAdmission.rootRelaxation(problem, objective, stop)
+    val model = requireNotNull(NumericalResidualProfile.call(relaxation, "getModel"))
+    return NumericalResidualProfile.exactLpState(model)
 }

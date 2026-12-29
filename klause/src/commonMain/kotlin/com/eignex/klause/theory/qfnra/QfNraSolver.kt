@@ -21,6 +21,7 @@ import com.eignex.klause.util.awaitResult
 import com.eignex.klause.util.complete
 import com.eignex.klause.util.suppressing
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 
@@ -113,6 +114,12 @@ internal sealed interface QfNraResult {
         override val stats: QfNraStats,
         val resource: PolynomialResource? = null,
     ) : QfNraResult
+
+    fun withStats(stats: QfNraStats): QfNraResult = when (this) {
+        is Satisfiable -> copy(stats = stats)
+        is Unsatisfiable -> copy(stats = stats)
+        is Unknown -> copy(stats = stats)
+    }
 }
 
 @Suppress("LongParameterList")
@@ -171,39 +178,19 @@ internal class QfNraQuery(
             return QueryBase(normalized, null, normalized, fixed, recordRootStages = false)
         }
         val delta = condition.deltaFrom(preparedRoot.rootCondition, arithmetic::step)
-        val normalized = if (delta.isEmpty) {
-            preparedRoot.normalized
-        } else {
-            preparedRoot.normalized.conjoinCondition(delta, boolCount, realCount, arithmetic)
-        }
+        val normalized = preparedRoot.normalized.under(delta, boolCount, realCount, arithmetic)
         val savedReduction = preparedRoot.reduction
-        if (savedReduction == null) {
-            val searchBase = if (delta.isEmpty) {
-                preparedRoot.normalized
-            } else {
-                preparedRoot.normalized.conjoinCondition(delta, boolCount, realCount, arithmetic, fixed)
-            }
-            return QueryBase(normalized, null, searchBase, fixed, recordRootStages = delta.isEmpty)
-        }
-        val eliminated = savedReduction.eliminatedVariables
-        val filteredFixed = if (eliminated.isEmpty()) fixed else fixed.filterKeys { it !in eliminated }
-        val reduced = if (delta.isEmpty) {
-            savedReduction.formula
-        } else {
-            try {
-                savedReduction.formula.conjoinCondition(
-                    delta, boolCount, realCount, arithmetic, filteredFixed, savedReduction.booleanDefinitions,
-                ) { savedReduction.substituteForward(it, arithmetic) }
-            } catch (_: PolynomialResourceLimit) {
-                null
+        if (savedReduction != null) {
+            val eliminated = savedReduction.eliminatedVariables
+            val filteredFixed = if (eliminated.isEmpty()) fixed else fixed.filterKeys { it !in eliminated }
+            val reduced = savedReduction.under(delta, boolCount, realCount, arithmetic, filteredFixed)
+            if (reduced != null) {
+                return QueryBase(normalized, savedReduction, reduced, filteredFixed, recordRootStages = false)
             }
         }
-        return if (reduced != null) {
-            QueryBase(normalized, savedReduction, reduced, filteredFixed, recordRootStages = false)
-        } else {
-            val fallback = preparedRoot.normalized.conjoinCondition(delta, boolCount, realCount, arithmetic, fixed)
-            QueryBase(normalized, null, fallback, fixed, recordRootStages = false)
-        }
+        val searchBase = preparedRoot.normalized.under(delta, boolCount, realCount, arithmetic, fixed)
+        val recordRootStages = savedReduction == null && delta.isEmpty
+        return QueryBase(normalized, null, searchBase, fixed, recordRootStages)
     }
 
     private var preparation: Iterator<QfNraResult?>? = sequence<QfNraResult?> {
@@ -329,8 +316,7 @@ internal class QfNraQuery(
                 yield(null)
             }
         } catch (_: PolynomialInterrupted) {
-            val reason = if (work.limitReached) QfNraReason.WorkLimit else QfNraReason.Interrupted
-            yield(QfNraResult.Unknown(reason, work.snapshot()))
+            yield(work.interrupted())
         } catch (stop: PolynomialResourceLimit) {
             yield(QfNraResult.Unknown(QfNraReason.ResourceLimit, work.snapshot(), stop.resource))
         }
@@ -429,7 +415,9 @@ internal class QfNraQuery(
         val reducedFormula = formulaReduction.formula
         var refuted = false
         val witness = work.probe {
-            refuted = refutePolynomialSigns(reducedFormula, arithmetic, MAX_WITNESS_ATOMS, MAX_WITNESS_TERMS) ||
+            val conjuncts = reducedFormula.conjunctiveAtoms(arithmetic, MAX_WITNESS_ATOMS)
+            refuted = (conjuncts != null &&
+                preparePolynomialSignRefutation(conjuncts, realCount, arithmetic).complete()) ||
                 refutePolynomialConsequences(reducedFormula, arithmetic, MAX_WITNESS_ATOMS, MAX_WITNESS_TERMS,
                     MAX_WITNESS_BITS) ||
                 reducedFormula.refuteBooleans(arithmetic, MAX_WITNESS_ATOMS, MAX_WITNESS_TERMS, MAX_WITNESS_BITS)
@@ -614,12 +602,11 @@ internal class QfNraQuery(
                 for ((id, truth) in region.atoms) {
                     arithmetic.step()
                     regionAtomIds[pos++] = id
-                    val signedAtom = reducedFormula.atoms[id].let { if (truth) it else it.complemented() }
+                    val signedAtom = reducedFormula.atoms[id].asserted(truth)
                     regionalAtoms.add(signedAtom)
-                    if (failedConstant < 0 && signedAtom.polynomial.variables.isEmpty()) {
-                        val sign = signedAtom.polynomial.terms.firstOrNull()?.coefficient?.signum() ?: 0
-                        if (!signedAtom.holds(sign)) failedConstant = id
-                    }
+                    if (failedConstant < 0 && signedAtom.polynomial.variables.isEmpty() &&
+                        !signedAtom.constantTruth()
+                    ) failedConstant = id
                 }
                 if (failedConstant >= 0) {
                     work.booleanTheoryConstantRefutations = countOne(work.booleanTheoryConstantRefutations)
@@ -844,35 +831,21 @@ internal class QfNraQuery(
     private fun splitRegionComponents(atoms: List<PolynomialAtom>): List<IntArray> {
         val m = atoms.size
         if (m <= 1 || realCount <= 1) return listOf(IntArray(m) { it })
-        val parent = IntArray(m) { it }
-        fun find(x: Int): Int {
-            var cur = x
-            while (parent[cur] != cur) {
-                parent[cur] = parent[parent[cur]]
-                cur = parent[cur]
-            }
-            return cur
-        }
-        fun union(a: Int, b: Int) {
-            val ra = find(a)
-            val rb = find(b)
-            if (ra != rb) parent[rb] = ra
-        }
+        val sets = IntDisjointSet(m)
         val varOwner = IntArray(realCount) { -1 }
         for (i in 0 until m) {
             arithmetic.step()
             for (v in atoms[i].polynomial.variables) {
                 arithmetic.step()
                 val owner = varOwner[v]
-                if (owner < 0) varOwner[v] = i else union(owner, i)
+                if (owner < 0) varOwner[v] = i else sets.union(owner, i)
             }
         }
         val groups = LinkedHashMap<Int, IntArrayList>()
         for (i in 0 until m) {
             arithmetic.step()
             if (atoms[i].polynomial.variables.isEmpty()) continue
-            val root = find(i)
-            groups.getOrPut(root) { IntArrayList() }.add(i)
+            groups.getOrPut(sets.find(i)) { IntArrayList() }.add(i)
         }
         if (groups.size <= 1) return listOf(IntArray(m) { it })
         val list = ArrayList<IntArray>(groups.size)
@@ -948,22 +921,17 @@ internal class QfNraQuery(
                 next
             }
         } catch (_: PolynomialInterrupted) {
-            QfNraResult.Unknown(
-                if (work.limitReached) QfNraReason.WorkLimit else QfNraReason.Interrupted,
-                work.snapshot(),
-            )
+            work.interrupted()
         }
-        return when (next) {
-            is QfNraResult.Satisfiable -> next.copy(stats = work.snapshot())
-            is QfNraResult.Unsatisfiable -> next.copy(stats = work.snapshot())
-            is QfNraResult.Unknown -> next.copy(stats = work.snapshot())
-            null -> null
-        }.also {
+        return next?.withStats(work.snapshot()).also {
             result = it
             if (it != null) close()
         }
     }
 }
+
+internal val ArithmeticBudget.interruptionReason: QfNraReason
+    get() = if (limitReached) QfNraReason.WorkLimit else QfNraReason.Interrupted
 
 @Suppress("TooGenericExceptionCaught") // cleanup must retain the primary arithmetic or observer failure
 internal class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancellation, params.maximumWork) {
@@ -1013,47 +981,23 @@ internal class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancella
         (minOf(probeEnd ?: Long.MAX_VALUE, coupledEnd ?: Long.MAX_VALUE,
             envelopeEnd ?: Long.MAX_VALUE) - spent).coerceAtLeast(0L)
 
-    @Suppress("ThrowingExceptionFromFinally", "ThrowsCount") // cleanup preserves primary failures
     fun <T> envelope(allowance: Long, block: () -> T): T? {
         execution?.flush()
         check(envelopeEnd == null)
         if (allowance == 0L) return null
         envelopeEnd = spent + minOf(allowance, Long.MAX_VALUE - spent)
         envelopeParentStopped = false
-        var failure: Throwable? = null
-        return try {
-            block()
-        } catch (stop: PolynomialInterrupted) {
-            if (envelopeParentStopped) {
-                failure = stop
-                throw stop
-            }
-            null
-        } catch (_: TranscendentalInterrupted) {
-            if (envelopeParentStopped) {
-                val stop = PolynomialInterrupted()
-                failure = stop
-                throw stop
-            }
-            null
-        } catch (_: ArithmeticResourceLimit) {
-            null
-        } catch (caught: Throwable) {
-            failure = caught
-            throw caught
-        } finally {
-            failure.suppressing {
-                try {
-                    execution?.flush()
-                } finally {
-                    envelopeEnd = null
-                }
-                if (failure == null) {
-                    if (envelopeParentStopped) throw PolynomialInterrupted()
-                    execution?.resume()
-                }
+        val result = bounded({ envelopeParentStopped }, release = { envelopeEnd = null }) {
+            try {
+                block()
+            } catch (_: TranscendentalInterrupted) {
+                throw PolynomialInterrupted()
+            } catch (_: ArithmeticResourceLimit) {
+                null
             }
         }
+        if (envelopeParentStopped) throw PolynomialInterrupted()
+        return result
     }
     fun probe(block: () -> QfNraAssignment?): QfNraAssignment? {
         execution?.flush()
@@ -1063,30 +1007,14 @@ internal class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancella
         probeStart = spent
         probeEnd = spent + minOf(remaining, Long.MAX_VALUE - spent)
         probeParentStopped = false
-        var failure: Throwable? = null
-        return try {
-            block()
-        } catch (stop: PolynomialInterrupted) {
-            // An enclosing stop remains terminal even if its predicate later clears.
-            if (probeParentStopped) {
-                failure = stop
-                throw stop
-            }
-            null
-        } catch (_: PolynomialResourceLimit) {
-            null
-        } catch (caught: Throwable) {
-            failure = caught
-            throw caught
-        } finally {
-            failure.suppressing {
-                try {
-                    execution?.flush()
-                } finally {
-                    probeSpent += minOf(spent - probeStart, Long.MAX_VALUE - probeSpent)
-                    probeEnd = null
-                }
-                if (failure == null && !probeParentStopped) execution?.resume()
+        return bounded({ probeParentStopped }, release = {
+            probeSpent += minOf(spent - probeStart, Long.MAX_VALUE - probeSpent)
+            probeEnd = null
+        }) {
+            try {
+                block()
+            } catch (_: PolynomialResourceLimit) {
+                null
             }
         }
     }
@@ -1094,19 +1022,34 @@ internal class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancella
         execution?.flush()
         check(probeEnd != null && coupledEnd == null)
         coupledEnd = probeStart + minOf(witnessWork / 2, Long.MAX_VALUE - probeStart)
+        return bounded({ probeParentStopped }, release = {
+            coupledEnd = null
+            dyadicPreExtraction = false
+        }) {
+            try {
+                block()
+            } catch (stop: PolynomialInterrupted) {
+                if (!probeParentStopped && coupledEnd?.let { spent >= it } == true) {
+                    coupledWorkDeclines += minOf(1L, Long.MAX_VALUE - coupledWorkDeclines)
+                    if (dyadicPreExtraction) {
+                        dyadicPreExtractionDeclines += minOf(1L, Long.MAX_VALUE - dyadicPreExtractionDeclines)
+                    }
+                }
+                throw stop
+            }
+        }
+    }
+
+    // Runs one bounded phase. Its own end declines with null, while an enclosing stop stays terminal even if its
+    // predicate later clears.
+    private inline fun <T> bounded(parentStopped: () -> Boolean, release: () -> Unit, block: () -> T?): T? {
         var failure: Throwable? = null
         return try {
             block()
         } catch (stop: PolynomialInterrupted) {
-            if (probeParentStopped) {
+            if (parentStopped()) {
                 failure = stop
                 throw stop
-            }
-            if (coupledEnd?.let { spent >= it } == true) {
-                coupledWorkDeclines += minOf(1L, Long.MAX_VALUE - coupledWorkDeclines)
-                if (dyadicPreExtraction) {
-                    dyadicPreExtractionDeclines += minOf(1L, Long.MAX_VALUE - dyadicPreExtractionDeclines)
-                }
             }
             null
         } catch (caught: Throwable) {
@@ -1117,13 +1060,13 @@ internal class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancella
                 try {
                     execution?.flush()
                 } finally {
-                    coupledEnd = null
-                    dyadicPreExtraction = false
+                    release()
                 }
-                if (failure == null && !probeParentStopped) execution?.resume()
+                if (failure == null && !parentStopped()) execution?.resume()
             }
         }
     }
+    fun interrupted(): QfNraResult.Unknown = QfNraResult.Unknown(interruptionReason, snapshot())
     fun snapshot(): QfNraStats = QfNraStats(projectedPolynomials, liftedCells, spent,
         dyadicAttempts, dyadicBases, coupledWorkDeclines, dyadicPreExtractionDeclines,
         booleanTheoryRegions, booleanTheoryAtoms, booleanTheoryConstantRefutations,

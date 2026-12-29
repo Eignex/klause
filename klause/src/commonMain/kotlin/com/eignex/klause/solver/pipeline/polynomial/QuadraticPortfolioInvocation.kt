@@ -3,7 +3,6 @@ package com.eignex.klause.solver.pipeline.polynomial
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
-import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.ir.ObjectiveSense
@@ -80,7 +79,7 @@ internal class QuadraticPortfolioInvocation(
         override fun deadline() = external.deadline()
         override val accounting: WorkMeter? get() = native.polynomial.accounting
     }
-    private val limits = PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells)
+    private val limits = params.polynomialLimits
     private val evaluation = AlgebraicArithmetic(PolynomialArithmetic(verification, limits))
     private val terminalArithmetic = AlgebraicArithmetic(PolynomialArithmetic(verification, limits))
     private val terminalLock = Mutex()
@@ -115,7 +114,7 @@ internal class QuadraticPortfolioInvocation(
             PortfolioInvocationControls(parallelism = if (engine == FiniteEngine.FIXED) 1 else cores,
                 seed = params.strategy.localSearch.randomSeed ?: 1L,
                 cancellation = native.polynomial,
-                nodeBudget = params.strategy.backtrack.nodeBudget ?: params.strategy.localSearch.nodeBudget,
+                nodeBudget = params.strategy.nodeBudget,
                 reseedStaleThreshold = 0), PortfolioEvidence(identity, CandidateVerifier { candidate ->
                 val sample = candidate.assignment
                 val publication = sample.witnessCertificate?.quadraticPublication

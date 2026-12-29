@@ -44,54 +44,51 @@ class XmlElement(
     fun explicitParamIndices(): Set<Int> = buildSet { collectExplicitParams(textContent, this) }
 }
 
-// A lone `%` and an out-of-range `%i` are left verbatim. Hand-scanned to avoid a regex per instantiation.
+// Reports each placeholder of [text] with its extent and indices: `%i` has no `hi` and `%...` neither index, both given
+// as -1. A lone `%` is text. Hand-scanned to avoid a regex per instantiation.
+private inline fun scanParams(text: String, reference: (from: Int, to: Int, lo: Int, hi: Int) -> Unit) {
+    var from = text.indexOf('%')
+    while (from >= 0) {
+        val end = digitsEnd(text, from + 1)
+        var to = from + 1
+        if (text.startsWith("...", from + 1)) {
+            to = from + 4
+            reference(from, to, -1, -1)
+        } else if (end > from + 1) {
+            val lo = text.substring(from + 1, end).toInt()
+            val rangeEnd = if (text.startsWith("..%", end)) digitsEnd(text, end + 3) else -1
+            val isRange = rangeEnd > end + 3
+            to = if (isRange) rangeEnd else end
+            reference(from, to, lo, if (isRange) text.substring(end + 3, rangeEnd).toInt() else -1)
+        }
+        from = text.indexOf('%', to)
+    }
+}
+
+private fun digitsEnd(text: String, from: Int): Int {
+    var end = from
+    while (end < text.length && text[end].isDigit()) end++
+    return end
+}
+
+// An out-of-range `%i` is left verbatim.
 private fun expandParams(text: String, tokens: List<String>, usedIndices: Set<Int>): String {
     val sb = StringBuilder(text.length)
-    var i = 0
-    val n = text.length
-    while (i < n) {
-        val c = text[i]
-        if (c != '%') {
-            sb.append(c)
-            i++
-            continue
+    var copied = 0
+    scanParams(text) { from, to, lo, hi ->
+        sb.append(text, copied, from)
+        when {
+            lo < 0 -> appendJoined(sb, tokens.indices.filter { it !in usedIndices }, tokens)
+            hi >= 0 -> appendJoined(sb, lo..hi, tokens)
+            lo < tokens.size -> sb.append(tokens[lo])
+            else -> sb.append(text, from, to)
         }
-        if (text.startsWith("...", i + 1)) {
-            appendJoined(sb, tokens.indices.filter { it !in usedIndices }, tokens)
-            i += 4
-            continue
-        }
-        var j = i + 1
-        while (j < n && text[j].isDigit()) j++
-        if (j == i + 1) { // a bare '%'
-            sb.append('%')
-            i++
-            continue
-        }
-        val lo = text.substring(i + 1, j).toInt()
-        val rangeEnd = rangeUpperEnd(text, j)
-        if (rangeEnd > 0) {
-            val hi = text.substring(j + 3, rangeEnd).toInt()
-            appendJoined(sb, (lo..hi).toList(), tokens)
-            i = rangeEnd
-            continue
-        }
-        val tok = tokens.getOrNull(lo)
-        if (tok != null) sb.append(tok) else sb.append(text, i, j)
-        i = j
+        copied = to
     }
-    return sb.toString()
+    return sb.append(text, copied, text.length).toString()
 }
 
-// If a `..%<digits>` range tail begins at `at` in `text`, the index just past its last digit; else -1.
-private fun rangeUpperEnd(text: String, at: Int): Int {
-    if (!text.startsWith("..%", at)) return -1
-    var k = at + 3
-    while (k < text.length && text[k].isDigit()) k++
-    return if (k > at + 3) k else -1
-}
-
-private fun appendJoined(sb: StringBuilder, indices: List<Int>, tokens: List<String>) {
+private fun appendJoined(sb: StringBuilder, indices: Iterable<Int>, tokens: List<String>) {
     var first = true
     for (idx in indices) {
         val t = tokens.getOrNull(idx) ?: continue
@@ -101,30 +98,12 @@ private fun appendJoined(sb: StringBuilder, indices: List<Int>, tokens: List<Str
     }
 }
 
-// A `%...` and a lone `%` reference nothing.
 private fun collectExplicitParams(text: String, into: MutableSet<Int>) {
-    var i = 0
-    val n = text.length
-    while (i < n) {
-        if (text[i] != '%') {
-            i++
-            continue
-        }
-        var j = i + 1
-        while (j < n && text[j].isDigit()) j++
-        if (j == i + 1) {
-            i++
-            continue
-        }
-        val lo = text.substring(i + 1, j).toInt()
-        val rangeEnd = rangeUpperEnd(text, j)
-        if (rangeEnd > 0) {
-            val hi = text.substring(j + 3, rangeEnd).toInt()
-            for (x in lo..hi) into.add(x)
-            i = rangeEnd
-        } else {
+    scanParams(text) { _, _, lo, hi ->
+        if (hi >= 0) {
+            into.addAll(lo..hi)
+        } else if (lo >= 0) {
             into.add(lo)
-            i = j
         }
     }
 }

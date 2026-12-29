@@ -1,10 +1,9 @@
 package com.eignex.klause.factor.arithmetic
 
-import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 
-internal class RealArrayMinMaxInvariant(private val factor: ArrayMinMax) : Invariant {
+internal class RealArrayMinMaxInvariant(private val factor: ArrayMinMax) : RealScoreInvariant() {
     private fun extreme(state: LocalSearchState, changed: Int = -1, value: Double = 0.0): Double {
         var selected = factor.realConstant ?: if (factor.max) Double.NEGATIVE_INFINITY else Double.POSITIVE_INFINITY
         for (operand in factor.xs) {
@@ -15,18 +14,14 @@ internal class RealArrayMinMaxInvariant(private val factor: ArrayMinMax) : Invar
         return selected
     }
 
-    private fun degree(state: LocalSearchState, changed: Int = -1, value: Double = 0.0): Int {
+    override fun score(state: LocalSearchState, changed: Int, value: Double): Int {
         val selected = extreme(state, changed, value)
         val result = if (factor.result == changed) value else state.assignment.realValue(factor.result)
         return if (selected.isFinite() && result.isFinite() && selected == result) 0 else 1
     }
 
-    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean = degree(state) != 0
-
-    override fun violationDegree(state: LocalSearchState, factorId: Int): Int = degree(state)
-
     override fun deltaIfRealSet(state: LocalSearchState, factorId: Int, realVar: Int, newValue: Double): Int =
-        degree(state, realVar, newValue) - state.factorDegree[factorId]
+        score(state, realVar, newValue) - state.factorDegree[factorId]
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         val selected = extreme(state)

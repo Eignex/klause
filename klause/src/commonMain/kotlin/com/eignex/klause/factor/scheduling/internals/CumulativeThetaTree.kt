@@ -151,26 +151,20 @@ class CumulativeThetaTree(private val n: Int, capacity: Long) {
         var k = leafOf[id]
         var e = taskEnergy
         var ev = addExact(mulExact(capacityL, est), taskEnergy)
-        var lo = est
-        var hi = est
+        // Existing leaves are already ordered. Only the proposed start can cross a sibling's boundary.
         while (k > 1) {
-            val parent = k ushr 1
-            val left = parent shl 1
-            val right = left or 1
-            if (k == left) {
-                if (active[right]) {
-                    if (hi > minEst[right]) return envIfActivatedOrdered(id, est, taskEnergy)
-                    hi = maxEst[right]
-                    ev = maxOf(addExact(ev, energy[right]), env[right])
-                    e = addExact(e, energy[right])
+            val sibling = k xor 1
+            if (active[sibling]) {
+                if (k < sibling) {
+                    if (est > minEst[sibling]) return envIfActivatedOrdered(id, est, taskEnergy)
+                    ev = maxOf(addExact(ev, energy[sibling]), env[sibling])
+                } else {
+                    if (maxEst[sibling] > est) return envIfActivatedOrdered(id, est, taskEnergy)
+                    ev = maxOf(addExact(env[sibling], e), ev)
                 }
-            } else if (active[left]) {
-                if (maxEst[left] > lo) return envIfActivatedOrdered(id, est, taskEnergy)
-                lo = minEst[left]
-                ev = maxOf(addExact(env[left], e), ev)
-                e = addExact(e, energy[left])
+                e = addExact(e, energy[sibling])
             }
-            k = parent
+            k = k ushr 1
         }
         return ev
     }

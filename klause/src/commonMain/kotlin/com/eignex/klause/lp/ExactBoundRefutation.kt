@@ -3,6 +3,7 @@ package com.eignex.klause.lp
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lp.lattice.SparseIntRow
+import com.eignex.klause.lp.lattice.boundTerm
 import com.eignex.klause.lp.lattice.sparseIntRow
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.equalityIsIndivisible
@@ -11,10 +12,8 @@ import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.ceilDiv
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
-import com.eignex.util.numbers.floorDiv
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.negate
@@ -183,35 +182,17 @@ private inline fun tightenRow(
         if (cancellation()) return false
         cancellation.charge(EXACT_REFUTATION_WORK_WEIGHT * row.index.size)
         val j = row.index[term]
-        val c = row.value[term]
-        var restMin: BigInt? = BIG_ZERO
-        var restMax: BigInt? = BIG_ZERO
-        for (other in row.index.indices) {
-            if (other == term) continue
-            val i = row.index[other]
-            val ci = row.value[other]
-            val positive = ci > BIG_ZERO
-            val low = if (positive) lo[i] else hi[i]
-            val high = if (positive) hi[i] else lo[i]
-            restMin = if (restMin == null || low == null) null else restMin + ci * low
-            restMax = if (restMax == null || high == null) null else restMax + ci * high
-        }
-        // Σ c·x ⟨op⟩ bound isolates term j as c·xⱼ ≤ bound − restMin, and an equality also gives
-        // c·xⱼ ≥ bound − restMax.
-        val upper = restMin?.let { rest -> row.upper?.minus(rest) }
-        val lower = restMax?.let { rest -> row.lower?.minus(rest) }
-        val positive = c > BIG_ZERO
-        val newHi = if (positive) upper?.let { s -> floorDiv(s, c) } else lower?.let { s -> floorDiv(s, c) }
-        val newLo = if (positive) lower?.let { s -> ceilDiv(s, c) } else upper?.let { s -> ceilDiv(s, c) }
-        val curHi = hi[j]
-        val curLo = lo[j]
-        if (newHi != null && (curHi == null || newHi < curHi)) {
-            hi[j] = newHi
-            onChange()
-        }
-        if (newLo != null && (curLo == null || newLo > curLo)) {
-            lo[j] = newLo
-            onChange()
+        row.boundTerm(term, row.lower, row.upper, lo, hi) { newLo, newHi ->
+            val curHi = hi[j]
+            val curLo = lo[j]
+            if (newHi != null && (curHi == null || newHi < curHi)) {
+                hi[j] = newHi
+                onChange()
+            }
+            if (newLo != null && (curLo == null || newLo > curLo)) {
+                lo[j] = newLo
+                onChange()
+            }
         }
         val l = lo[j]
         val h = hi[j]

@@ -1,9 +1,8 @@
 package com.eignex.klause.solution
 
 import com.eignex.klause.ir.EffectiveSourceSemantics
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.indices
-import com.eignex.klause.ir.randomValue
+import com.eignex.klause.ir.requireMatchingSemantics
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.paused
@@ -77,16 +76,6 @@ class Assignment private constructor(
     /** Set real variable [varId] to [value]. */
     fun setReal(varId: Int, value: Double) {
         reals[varId] = value
-    }
-
-    /** Randomize every Boolean and integer variable within its domain; real values are left unchanged. */
-    fun randomize(rng: Random, intDomains: Array<IntDomain>) {
-        // A word fill is much faster than a per-var coin flip.
-        randomizeBoolWords(rng, 0, boolWordCount)
-        for (i in 0 until numIntVars) {
-            val d = intDomains[i]
-            ints[i] = d.randomValue(rng)
-        }
     }
 
     internal val boolWordCount: Int get() = bits.wordCount
@@ -200,12 +189,7 @@ class Sample private constructor(
     val semantics: EffectiveSourceSemantics? get() = capturedSemantics ?: certificateSlot?.semantics
 
     internal fun withSourceSemantics(semantics: EffectiveSourceSemantics): Sample {
-        val previous = this.semantics
-        require(previous == null ||
-            (previous.declared == semantics.declared && previous.effective == semantics.effective)
-        ) {
-            "sample belongs to a different source interpretation"
-        }
+        requireMatchingSemantics("sample", this.semantics, semantics)
         if (capturedSemantics === semantics) return this
         return copy().also { it.capturedSemantics = semantics }
     }

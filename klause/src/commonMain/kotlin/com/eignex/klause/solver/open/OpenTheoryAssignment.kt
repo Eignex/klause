@@ -5,6 +5,8 @@ import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.theory.qfnra.ExactNraAssignment
 import com.eignex.klause.util.AlgebraicReal
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.parseBigInt
 
@@ -90,6 +92,12 @@ fun OpenTheoryAssignment.algebraicRealValue(id: Int): AlgebraicReal? = when (thi
     is TranscendentalAssignment -> exactRealValue(id).algebraic
     is SourceCoordinateWitness -> real(id).algebraic
     is OpenTheoryAssignment.Rebuilt -> base.algebraicRealValue(id)
+}
+
+// An exact witness value as a theory prints it: an integer or `numerator/denominator`.
+internal fun exactRational(text: String): BigFraction {
+    val parts = text.split('/')
+    return BigFraction.of(parseBigInt(parts[0]), if (parts.size > 1) parseBigInt(parts[1]) else BIG_ONE)
 }
 
 internal fun SourceMapping.lift(assignment: OpenTheoryAssignment): OpenTheoryAssignment =

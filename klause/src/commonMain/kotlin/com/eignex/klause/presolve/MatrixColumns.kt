@@ -97,24 +97,24 @@ internal class MatrixColumns private constructor(
     internal fun rowAdmitsIntegerSlack(coeffs: LongArray): Boolean {
         if (!semantics.relaxesRows(0)) return false
         if (absTolerance >= 0.5 || relTolerance > 0.0) return true
-        var maxAbs = 0.0
-        for (c in coeffs) {
-            val a = abs(c.toDouble())
-            if (a > maxAbs) maxAbs = a
-        }
-        return absTolerance * maxOf(1.0, 2.0 * maxAbs) >= 0.5
+        return absTolerance * maxOf(1.0, 2.0 * maxMagnitude(coeffs)) >= 0.5
     }
 
     // Whether power-of-two row equilibration on a large-coefficient integral row (max |c_k| > NO_SCALING_MAX_MAGNITUDE)
     // scales the source tolerance to at least 0.5, admitting non-exact integer solutions.
     internal fun rowEquilibrationAdmitsIntegerSlack(coeffs: LongArray): Boolean {
         if (!semantics.relaxesRows(0) || absTolerance <= 0.0) return false
+        val maxAbs = maxMagnitude(coeffs)
+        return maxAbs > NO_SCALING_MAX_MAGNITUDE && absTolerance * (2.0 * maxAbs) >= 0.5
+    }
+
+    private fun maxMagnitude(coeffs: LongArray): Double {
         var maxAbs = 0.0
         for (c in coeffs) {
             val a = abs(c.toDouble())
             if (a > maxAbs) maxAbs = a
         }
-        return maxAbs > NO_SCALING_MAX_MAGNITUDE && absTolerance * (2.0 * maxAbs) >= 0.5
+        return maxAbs
     }
 
     fun isBoolPinned(v: Int): Boolean = boolState[v] != BOOL_UNPINNED
@@ -139,20 +139,28 @@ internal class MatrixColumns private constructor(
 
     fun markInitialBoolPinConsumed(v: Int, journal: MatrixUndoJournal? = null) {
         if (v !in 0 until numBoolVars || !initialBoolPins[v] || consumedInitialBoolPins[v]) return
-        journal?.recordBoolPinFlags(v, consumedInitialBoolPins[v], eliminatedBools[v])
+        recordPinFlags(v, journal)
         consumedInitialBoolPins.set(v)
     }
 
     fun markBoolEliminated(v: Int, journal: MatrixUndoJournal? = null) {
         if (v !in 0 until numBoolVars || eliminatedBools[v]) return
-        journal?.recordBoolPinFlags(v, consumedInitialBoolPins[v], eliminatedBools[v])
+        recordPinFlags(v, journal)
         eliminatedBools.set(v)
     }
 
-    internal fun restoreBoolPinFlags(v: Int, consumed: Boolean, eliminated: Boolean) {
-        if (consumed) consumedInitialBoolPins.set(v) else consumedInitialBoolPins.clear(v)
-        if (eliminated) eliminatedBools.set(v) else eliminatedBools.clear(v)
+    private fun recordPinFlags(v: Int, journal: MatrixUndoJournal?) {
+        journal?.entries?.add(
+            MatrixUndoJournal.Entry.BoolPinFlags(v, consumedInitialBoolPins[v], eliminatedBools[v]),
+        )
     }
+
+    internal fun restore(entry: MatrixUndoJournal.Entry.BoolPinFlags) {
+        consumedInitialBoolPins.assign(entry.v, entry.consumed)
+        eliminatedBools.assign(entry.v, entry.eliminated)
+    }
+
+    private fun Bits.assign(index: Int, value: Boolean) = if (value) set(index) else clear(index)
 
     // Seeds an already-declared pin on load (such as a unit Clause); conflicting seeds latch infeasibility.
     internal fun seedInitialBoolPin(v: Int, value: Boolean) {
@@ -171,7 +179,11 @@ internal class MatrixColumns private constructor(
         val target = if (value) BOOL_TRUE else BOOL_FALSE
         val existing = boolState[v]
         if (existing == target) return false
-        journal?.recordBool(v, existing, initialBoolPins[v], newBoolPinCount, boolColumnsModified, infeasible)
+        journal?.entries?.add(
+            MatrixUndoJournal.Entry.BoolCol(
+                v, existing, initialBoolPins[v], newBoolPinCount, boolColumnsModified, infeasible,
+            ),
+        )
         if (existing != BOOL_UNPINNED) {
             infeasible = true
             boolColumnsModified = true
@@ -188,6 +200,8 @@ internal class MatrixColumns private constructor(
     fun hasIntUpper(v: Int): Boolean = !openIntUpper[v]
 
     fun isIntClosed(v: Int): Boolean = !openIntLower[v] && !openIntUpper[v]
+
+    fun isIntBinary(v: Int): Boolean = isIntClosed(v) && intLower[v] == 0L && intUpper[v] == 1L
 
     fun intLower(v: Int): Long {
         check(!openIntLower[v]) { "integer column $v has open lower bound" }
@@ -222,10 +236,33 @@ internal class MatrixColumns private constructor(
     }
 
     private fun recordInt(v: Int, journal: MatrixUndoJournal?) {
-        journal?.recordInt(
-            v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
-            intDomains[v], intColumnsModified, intColumnsWidened, infeasible,
+        journal?.entries?.add(
+            MatrixUndoJournal.Entry.IntCol(
+                v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
+                intDomains[v], intColumnsModified, intColumnsWidened, infeasible,
+            ),
         )
+    }
+
+    private fun recordReal(r: Int, journal: MatrixUndoJournal?) {
+        journal?.entries?.add(
+            MatrixUndoJournal.Entry.RealCol(r, realLower[r], realUpper[r], realColumnsModified, infeasible),
+        )
+    }
+
+    // Latches the infeasibility of an integer column that has no value left.
+    private fun refuteInt(v: Int, journal: MatrixUndoJournal?) {
+        recordInt(v, journal)
+        intDomains[v] = null
+        infeasible = true
+        intColumnsModified = true
+    }
+
+    private fun storeInt(v: Int, domain: IntDomain) {
+        intLower[v] = domain.min
+        intUpper[v] = domain.max
+        intDomains[v] = if (domain.holeCount > 0L) domain else null
+        intColumnsModified = true
     }
 
     fun tightenIntLower(v: Int, newLower: Long, journal: MatrixUndoJournal? = null): Boolean {
@@ -282,18 +319,12 @@ internal class MatrixColumns private constructor(
         if (openIntLower[v] || openIntUpper[v]) return IntExcludeResult.RETAIN_OPEN_INTERIOR
         val domain = intDomains[v] ?: IntDomain(intLower[v], intUpper[v], storageSettings)
         if (value !in domain) return IntExcludeResult.ALREADY_EXCLUDED
-        recordInt(v, journal)
         if (domain.isFixed) {
-            intDomains[v] = null
-            infeasible = true
-            intColumnsModified = true
+            refuteInt(v, journal)
             return IntExcludeResult.INFEASIBLE
         }
-        val narrowed = domain.excludeValue(value)
-        intLower[v] = narrowed.min
-        intUpper[v] = narrowed.max
-        intDomains[v] = if (narrowed.holeCount > 0L) narrowed else null
-        intColumnsModified = true
+        recordInt(v, journal)
+        storeInt(v, domain.excludeValue(value))
         return IntExcludeResult.EXCLUDED
     }
 
@@ -303,10 +334,7 @@ internal class MatrixColumns private constructor(
         val domain = intDomains[v] ?: IntDomain(intLower[v], intUpper[v], storageSettings)
         val narrowed = domain.excludeValues(values)
         if (narrowed == null) {
-            recordInt(v, journal)
-            intDomains[v] = null
-            infeasible = true
-            intColumnsModified = true
+            refuteInt(v, journal)
             return IntExcludeResult.INFEASIBLE
         }
         if (narrowed === domain || (narrowed.min == domain.min && narrowed.max == domain.max &&
@@ -315,10 +343,7 @@ internal class MatrixColumns private constructor(
             return IntExcludeResult.ALREADY_EXCLUDED
         }
         recordInt(v, journal)
-        intLower[v] = narrowed.min
-        intUpper[v] = narrowed.max
-        intDomains[v] = if (narrowed.holeCount > 0L) narrowed else null
-        intColumnsModified = true
+        storeInt(v, narrowed)
         return IntExcludeResult.EXCLUDED
     }
 
@@ -332,10 +357,7 @@ internal class MatrixColumns private constructor(
             else -> clipDomain(domain, lo, hi)
         }
         if (intersected == null) {
-            recordInt(v, journal)
-            intDomains[v] = null
-            infeasible = true
-            intColumnsModified = true
+            refuteInt(v, journal)
             return true
         }
         if (!openIntLower[v] && !openIntUpper[v] && intLower[v] == intersected.min && intUpper[v] == intersected.max) {
@@ -345,10 +367,7 @@ internal class MatrixColumns private constructor(
         recordInt(v, journal)
         openIntLower.clear(v)
         openIntUpper.clear(v)
-        intLower[v] = intersected.min
-        intUpper[v] = intersected.max
-        intDomains[v] = if (intersected.holeCount > 0L) intersected else null
-        intColumnsModified = true
+        storeInt(v, intersected)
         return true
     }
 
@@ -440,7 +459,7 @@ internal class MatrixColumns private constructor(
         val currentLower = realLower[r]
         if (normalized <= currentLower) return false
         val currentUpper = realUpper[r]
-        journal?.recordReal(r, currentLower, currentUpper, realColumnsModified, infeasible)
+        recordReal(r, journal)
         if (normalized == Double.POSITIVE_INFINITY) {
             infeasible = true
             realColumnsModified = true
@@ -458,7 +477,7 @@ internal class MatrixColumns private constructor(
         val currentUpper = realUpper[r]
         if (normalized >= currentUpper) return false
         val currentLower = realLower[r]
-        journal?.recordReal(r, currentLower, currentUpper, realColumnsModified, infeasible)
+        recordReal(r, journal)
         if (normalized == Double.NEGATIVE_INFINITY) {
             infeasible = true
             realColumnsModified = true
@@ -493,53 +512,30 @@ internal class MatrixColumns private constructor(
         return true
     }
 
-    internal fun restoreBool(
-        v: Int,
-        state: Byte,
-        wasInitial: Boolean,
-        pinCount: Int,
-        modified: Boolean,
-        wasInfeasible: Boolean,
-    ) {
-        boolState[v] = state
-        if (wasInitial) initialBoolPins.set(v) else initialBoolPins.clear(v)
-        newBoolPinCount = pinCount
-        boolColumnsModified = modified
-        infeasible = wasInfeasible
+    internal fun restore(entry: MatrixUndoJournal.Entry.BoolCol) {
+        boolState[entry.v] = entry.state
+        initialBoolPins.assign(entry.v, entry.wasInitial)
+        newBoolPinCount = entry.newBoolPinCount
+        boolColumnsModified = entry.modified
+        infeasible = entry.infeasible
     }
 
-    internal fun restoreInt(
-        v: Int,
-        lo: Long,
-        hi: Long,
-        wasOpenLo: Boolean,
-        wasOpenHi: Boolean,
-        domain: IntDomain?,
-        modified: Boolean,
-        widened: Boolean,
-        wasInfeasible: Boolean,
-    ) {
-        intLower[v] = lo
-        intUpper[v] = hi
-        if (wasOpenLo) openIntLower.set(v) else openIntLower.clear(v)
-        if (wasOpenHi) openIntUpper.set(v) else openIntUpper.clear(v)
-        intDomains[v] = domain
-        intColumnsModified = modified
-        intColumnsWidened = widened
-        infeasible = wasInfeasible
+    internal fun restore(entry: MatrixUndoJournal.Entry.IntCol) {
+        intLower[entry.v] = entry.lo
+        intUpper[entry.v] = entry.hi
+        openIntLower.assign(entry.v, entry.openLo)
+        openIntUpper.assign(entry.v, entry.openHi)
+        intDomains[entry.v] = entry.domain
+        intColumnsModified = entry.modified
+        intColumnsWidened = entry.widened
+        infeasible = entry.infeasible
     }
 
-    internal fun restoreReal(
-        r: Int,
-        lo: Double,
-        hi: Double,
-        modified: Boolean,
-        wasInfeasible: Boolean,
-    ) {
-        realLower[r] = lo
-        realUpper[r] = hi
-        realColumnsModified = modified
-        infeasible = wasInfeasible
+    internal fun restore(entry: MatrixUndoJournal.Entry.RealCol) {
+        realLower[entry.r] = entry.lo
+        realUpper[entry.r] = entry.hi
+        realColumnsModified = entry.modified
+        infeasible = entry.infeasible
     }
 
     internal fun copyRealLower(): DoubleArray = realLower.copyOf()
@@ -577,7 +573,7 @@ internal class MatrixColumns private constructor(
         intColumnsModified = true
     }
 
-    internal fun restoreInfeasibleFlag(value: Boolean) {
+    internal fun restoreInfeasible(value: Boolean) {
         infeasible = value
     }
 

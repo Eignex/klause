@@ -45,6 +45,9 @@ enum class FiniteEngine(
     // Whether the route searches for witnesses without a complete arm that could justify a refutation or bound.
     internal val isWitnessOnly: Boolean get() = this == LOCAL_SEARCH || this == ALNS
 
+    // Whether the route runs a local-search or neighborhood arm, alone or beside a complete one.
+    internal val usesLocalSearch: Boolean get() = isWitnessOnly || this == MIXED
+
     /** Defaults and name lookup shared by finite-engine route consumers. */
     companion object {
         /** The route used when a frontend provides no explicit choice. */

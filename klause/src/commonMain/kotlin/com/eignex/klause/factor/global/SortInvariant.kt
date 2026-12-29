@@ -48,14 +48,8 @@ internal class SortInvariant(private val xs: IntArray, private val ys: IntArray)
 
     override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean {
         val sortedXs = LongArray(xs.size) { state.assignment.intValue(xs[it]) }.also { it.sort() }
-        for (i in ys.indices) {
-            val target = sortedXs[i]
-            if (target !in state.rootDomains[ys[i]]) return false
-            if (state.assumptions.isFrozenInt(ys[i]) && state.assignment.intValue(ys[i]) != target) return false
-        }
-        for (i in ys.indices) {
-            if (!state.assumptions.isFrozenInt(ys[i])) state.assignment.setInt(ys[i], sortedXs[i])
-        }
+        for (i in ys.indices) if (!state.admitsSeed(ys[i], sortedXs[i])) return false
+        for (i in ys.indices) state.seedInt(ys[i], sortedXs[i])
         return true
     }
 

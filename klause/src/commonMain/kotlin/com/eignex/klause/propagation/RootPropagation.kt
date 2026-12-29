@@ -73,35 +73,26 @@ private fun collectRootPropagation(
             PropagationResult.Unsat(state.extractConflictBools(levels), state.extractConflictInts(levels), levels),
         )
     }
-    var conflict = state.runToFixpoint(
-        allFactors = true,
-        cancellation = cancellation,
-        skipExpensiveBake = skipExpensiveBake,
-    )
-    if (conflict == null && !state.runCancelled) {
-        val installed = state.installBakedRootBools()
-        if (installed < 0) {
-            conflict = state.conflictLevels ?: emptyIntArray()
-        } else if (installed > 0) {
-            conflict = state.runToFixpoint(
-                allFactors = false,
-                cancellation = cancellation,
-                skipExpensiveBake = skipExpensiveBake,
-            )
-        }
-    }
-    if (conflict != null) {
-        return RootPropagationCapture.Conflict(
-            PropagationResult.Unsat(
-                state.extractConflictBools(conflict),
-                state.extractConflictInts(conflict),
-                conflict,
-                state.extractConflictFactors(),
-            ),
-        )
-    }
+    val conflict = state.runRootFixpoint(cancellation, skipExpensiveBake)
+    if (conflict != null) return RootPropagationCapture.Conflict(state.unsatFrom(conflict))
 
     return state.captureRootDeductions(exportFilter, cancellation)
+}
+
+// Runs every factor, then again from the baked Boolean pins that propagation alone did not derive. Returns the
+// conflicting levels, or null without a conflict.
+internal fun PropagationState.runRootFixpoint(
+    cancellation: ExecutionControl,
+    skipExpensiveBake: Boolean = false,
+): IntArray? {
+    val conflict = runToFixpoint(true, cancellation = cancellation, skipExpensiveBake = skipExpensiveBake)
+    if (conflict != null || runCancelled) return conflict
+    val installed = installBakedRootBools()
+    return when {
+        installed < 0 -> conflictLevels ?: emptyIntArray()
+        installed == 0 -> null
+        else -> runToFixpoint(false, cancellation = cancellation, skipExpensiveBake = skipExpensiveBake)
+    }
 }
 
 private sealed interface RootPropagationCapture {

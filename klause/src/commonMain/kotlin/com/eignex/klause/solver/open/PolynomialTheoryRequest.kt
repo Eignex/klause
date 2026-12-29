@@ -78,6 +78,9 @@ data class PolynomialTheoryParams(
                 maximumMatrixCells == PolynomialLimits.AUTOMATIC_MATRIX_CELLS,
         )
     }
+
+    internal val polynomialLimits: PolynomialLimits
+        get() = PolynomialLimits(maximumDenseCoefficients, maximumMatrixCells)
 }
 
 /** Native arithmetic counters; these units are separate from open-theory work. */

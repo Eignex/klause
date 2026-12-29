@@ -15,7 +15,6 @@ import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.uuid.Uuid
 
@@ -46,7 +45,7 @@ internal fun Problem.checkAbsSourceWitness(sample: Sample, cancellation: Executi
         override fun truth(boolVar: Int): Boolean = sample.boolValue(boolVar)
         override fun at(column: Int): BigFraction = if (column < numRealVars) {
             checkNotNull(sample.exactReals)[column]
-        } else BigFraction.of(sample.exactIntValue(column - numRealVars), BIG_ONE)
+        } else BigFraction.ofInteger(sample.exactIntValue(column - numRealVars))
     }
     var interrupted = false
     fun holds(row: LinearRow): Boolean {

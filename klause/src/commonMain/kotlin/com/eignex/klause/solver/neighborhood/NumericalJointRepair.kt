@@ -24,7 +24,6 @@ import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.fitsLong
 import kotlin.math.abs
@@ -125,18 +124,17 @@ internal class NumericalJointRepair(
         params.sourceLpOperations == 0
     private val work: Long get() = funding.spent / LP_WORK_PER_NODE + (selection?.visitedEntries ?: 0L)
 
-    fun neighborhood(adaptive: Boolean): ExactNeighborhood = ExactNeighborhood(
+    fun neighborhood(): ExactNeighborhood = ExactNeighborhood(
         boolCount = 0,
         centers = List(integerCount) { BigFraction.ZERO },
         completion = ExactNeighborhoodCompletion { _, _ -> error("joint repair requires a live work grant") },
         objective = objective,
         coordinateValues = ::integers,
-        adaptive = adaptive,
         seed = params.randomSeed,
         nodeBudget = params.nodeBudget?.allowance,
         maximumMoves = params.maxFlips,
         maximumInstructions = params.maxInstructions ?: Long.MAX_VALUE,
-        maximumImprovementMoves = if (adaptive) params.alnsIterations.toLong() else null,
+        maximumImprovementMoves = null,
         nativeWork = { work },
         completionStats = ::stats,
         onClose = {
@@ -168,7 +166,7 @@ internal class NumericalJointRepair(
 
     // Booleans follow the integers as 0/1 values.
     private fun integers(sample: Sample): List<BigFraction> = List(integerCount) {
-        if (it < model.numIntVars) BigFraction.of(sample.exactIntValue(it), BIG_ONE)
+        if (it < model.numIntVars) BigFraction.ofInteger(sample.exactIntValue(it))
         else if (sample.boolValue(it - model.numIntVars)) BigFraction.ONE else BigFraction.ZERO
     }
 

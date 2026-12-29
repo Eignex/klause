@@ -18,7 +18,7 @@ import com.eignex.klause.util.forEachStored
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.div
-import com.eignex.util.numbers.gcd
+import com.eignex.util.numbers.lcm
 import com.eignex.util.numbers.times
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -65,7 +65,7 @@ fun smtRootTerm(
     var denominator = BIG_ONE
     coefficients.forEachStored { _, coefficient ->
         cancellation.smtValueCheckpoint()
-        denominator = denominator / denominator.gcd(coefficient.den) * coefficient.den
+        denominator = denominator.lcm(coefficient.den)
     }
     val terms = buildList {
         coefficients.forEachStored { exponent, coefficient ->

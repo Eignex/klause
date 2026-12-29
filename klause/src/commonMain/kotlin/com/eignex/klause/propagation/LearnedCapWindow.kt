@@ -119,8 +119,7 @@ private fun PropagationState.generalCapPolicy(
         ) {
             return false
         }
-        budget.visit(if (prop is LearnedIntegerPropagator) 40L else 32L)
-        budget.visit(0L)
+        budget.fund(if (prop is LearnedIntegerPropagator) 40L else 32L)
         retireLearnedRow(index)
         return true
     }

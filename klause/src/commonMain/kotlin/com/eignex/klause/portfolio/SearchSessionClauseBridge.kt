@@ -44,7 +44,7 @@ internal class SearchSessionClauseBridge(
         }
     }
 
-    override fun onExchangeAtRoot(importClause: (IntArray) -> Unit) = metered {
+    override fun onExchangeAtRoot(importClause: (IntArray) -> Unit) = meter.metered(SharingChannel.Clauses) {
         if (closed) return@metered
         flushExports()
         val drained = pool.drainSince(cursor)
@@ -72,11 +72,11 @@ internal class SearchSessionClauseBridge(
         meter?.duplicates(SharingChannel.Clauses, duplicates)
     }
 
-    override fun onPause() = metered {
+    override fun onPause() = meter.metered(SharingChannel.Clauses) {
         if (!closed) flushExports()
     }
 
-    override fun onClose() = metered {
+    override fun onClose() = meter.metered(SharingChannel.Clauses) {
         if (closed) return@metered
         closed = true
         flushExports()
@@ -105,10 +105,5 @@ internal class SearchSessionClauseBridge(
             if (variable < 0 || variable >= maxImportBoolVars) return false
         }
         return true
-    }
-
-    private inline fun metered(crossinline block: () -> Unit) {
-        val m = meter
-        if (m == null) block() else m.timed(SharingChannel.Clauses) { block() }
     }
 }

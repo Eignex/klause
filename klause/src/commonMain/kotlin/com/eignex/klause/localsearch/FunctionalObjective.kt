@@ -2,7 +2,6 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.saturatedIntegerPower
 import com.eignex.klause.ir.BoolFoldDefinition
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
@@ -26,28 +25,30 @@ import kotlin.math.abs
 
 // Integer and Boolean definitions share a topological order and retain separate coordinate spaces.
 internal class FunctionalObjective internal constructor(
-    // Each term is a cone var evaluated through nodes, or a bare int leaf.
+    // Each term is a cone var evaluated through definitions, or a bare int leaf.
     private val terms: IntArray,
     termCoeffs: LongArray,
     constant: Long,
     private val minimize: Boolean,
-    // Topological: every node's inputs are leaves or earlier nodes.
-    nodes: List<Node>,
     // The decision vars local search should seed candidate moves on to descend this objective.
     val leafVars: IntArray,
     // Bool cone vars or bare bool leaves, e.g. OPB product terms over AND/OR indicators.
     private val boolTerms: IntArray = emptyIntArray(),
     private val boolTermCoeffs: LongArray = emptyLongArray(),
-    boolNodes: List<BoolFold> = emptyList(),
     val boolLeafVars: IntArray = emptyIntArray(),
+    // Topological: every definition's inputs are leaves or earlier outputs.
     definitions: List<DefinitionalSweep.SweepNode> = emptyList(),
     internal val booleanCostSweep: DefinitionalSweep? = null,
     private val compactFolds: List<BoolFoldDefinition> = emptyList(),
     private val booleanTerms: LinearObjective? = null,
 ) : IncrementalObjective {
 
-    internal constructor(objectiveVar: Int, minimize: Boolean, nodes: List<Node>, leafVars: IntArray) :
-        this(intArrayOf(objectiveVar), longArrayOf(1L), 0L, minimize, nodes, leafVars)
+    internal constructor(
+        objectiveVar: Int,
+        minimize: Boolean,
+        leafVars: IntArray,
+        definitions: List<DefinitionalSweep.SweepNode> = emptyList(),
+    ) : this(intArrayOf(objectiveVar), longArrayOf(1L), 0L, minimize, leafVars, definitions = definitions)
 
     // A negative varId marks a literal constant.
     class Operand internal constructor(val varId: Int, val const: Long) {
@@ -97,32 +98,13 @@ internal class FunctionalObjective internal constructor(
         }
     }
 
-    // `out ↔ ⋀ ins` (or `⋁` when not isAnd) over Lit-encoded literals, so a negated member is legal.
-    class BoolFold(val out: Int, private val ins: IntArray, private val isAnd: Boolean) {
-        fun compute(boolOf: (Int) -> Boolean): Boolean {
-            var acc = isAnd
-            for (lit in ins) {
-                val v = if (Lit.isPositive(lit)) boolOf(Lit.variable(lit)) else !boolOf(Lit.variable(lit))
-                acc = if (isAnd) acc && v else acc || v
-                if (acc != isAnd) break
-            }
-            return acc
-        }
-    }
-
-    private class Definition(
-        val out: Int,
-        val outIsBool: Boolean,
-        val compute: ((Int) -> Long, (Int) -> Boolean) -> Long,
-    )
-
     private val coneMemo = ConeMemo(
-        nodes, terms, termCoeffs, constant, boolNodes, boolTerms, boolTermCoeffs, definitions, compactFolds,
+        terms, termCoeffs, constant, boolTerms, boolTermCoeffs, definitions, compactFolds,
         booleanTerms?.boolWeightValues,
     )
 
     internal fun prepareBooleanDelta(numBooleans: Int): Sequence<PreparedBooleanObjectiveDelta?> = when {
-        terms.isNotEmpty() || !coneMemo.hasSourceDefinitions -> sequenceOf(PreparedBooleanObjectiveDelta(null))
+        terms.isNotEmpty() -> sequenceOf(PreparedBooleanObjectiveDelta(null))
         compactFolds.isNotEmpty() && boolTerms.isEmpty() -> sequenceOf(PreparedBooleanObjectiveDelta(null))
         compactFolds.isNotEmpty() -> BooleanObjectiveDelta.preparationFromFolds(
             compactFolds, boolTerms, boolTermCoeffs, minimize, numBooleans,
@@ -138,12 +120,12 @@ internal class FunctionalObjective internal constructor(
         booleanTerms ?: termForm(terms, termCoeffs, constant, boolTerms, boolTermCoeffs)
 
     internal fun conesMaintained(maintains: (DefinitionalSweep.SweepNode) -> Boolean): Boolean =
-        compactFolds.isEmpty() && coneMemo.hasSourceDefinitions && coneMemo.sourceDefinitions.all(maintains)
+        compactFolds.isEmpty() && coneMemo.sourceDefinitions.all(maintains)
 
     internal fun coneMaintenanceSteps(
         maintains: (DefinitionalSweep.SweepNode) -> Boolean,
     ): Sequence<Boolean?> = sequence {
-        if (compactFolds.isNotEmpty() || !coneMemo.hasSourceDefinitions) {
+        if (compactFolds.isNotEmpty()) {
             yield(false)
             return@sequence
         }
@@ -186,45 +168,23 @@ internal class FunctionalObjective internal constructor(
     // Flat slots in topological order avoid a boxed map on the per-move path. The value array is allocated
     // per evaluate, so one instance is safe to share across concurrent local-search workers.
     private class ConeMemo(
-        nodes: List<Node>,
         private val terms: IntArray,
         private val termCoeffs: LongArray,
         private val constant: Long,
-        boolNodes: List<BoolFold>,
         private val boolTerms: IntArray,
         private val boolTermCoeffs: LongArray,
         val sourceDefinitions: List<DefinitionalSweep.SweepNode>,
         private val compactFolds: List<BoolFoldDefinition>,
         private val weights: LongArray?,
     ) {
-        private val nativeDefinitions = if (sourceDefinitions.isNotEmpty() || compactFolds.isNotEmpty()) {
-            emptyList()
-        } else {
-            nodes.map { node -> Definition(node.out, false) { intOf, _ -> node.compute(intOf) } } +
-                boolNodes.map { node ->
-                    Definition(node.out, true) { _, boolOf -> if (node.compute(boolOf)) 1L else 0L }
-                }
-        }
-        val hasSourceDefinitions: Boolean get() = nativeDefinitions.isEmpty()
-        private val definitionCount = sourceDefinitions.size + compactFolds.size + nativeDefinitions.size
+        private val definitionCount = sourceDefinitions.size + compactFolds.size
         private val intSlots = slots(false)
         private val boolSlots = slots(true)
 
-        private fun slots(isBool: Boolean) = when {
-            compactFolds.isNotEmpty() -> definitionOutputSlots(compactFolds) { if (isBool) it.out else null }
-                .also { slots ->
-                    if (isBool) for ((i, fold) in compactFolds.withIndex()) slots[fold.out] = i
-                }
-            hasSourceDefinitions -> definitionOutputSlots(sourceDefinitions) {
-                if (it.outIsBool == isBool) it.out else null
-            }
-                .also { slots ->
-                    for ((i, node) in sourceDefinitions.withIndex()) if (node.outIsBool == isBool) slots[node.out] = i
-                }
-            else -> definitionOutputSlots(nativeDefinitions) { if (it.outIsBool == isBool) it.out else null }
-                .also { slots ->
-                    for ((i, node) in nativeDefinitions.withIndex()) if (node.outIsBool == isBool) slots[node.out] = i
-                }
+        private fun slots(isBool: Boolean): DefinitionOutputSlots = if (compactFolds.isEmpty()) {
+            definitionOutputSlots(sourceDefinitions) { if (it.outIsBool == isBool) it.out else null }
+        } else {
+            definitionOutputSlots(compactFolds) { if (isBool) it.out else null }
         }
 
         private inline fun forEachBooleanTerm(visit: (Int, Long) -> Unit) {
@@ -254,9 +214,6 @@ internal class FunctionalObjective internal constructor(
                 }
             } else {
                 for (i in compactFolds.indices) values[i] = compactFolds[i].objectiveValue(boolOf)
-            }
-            for (i in nativeDefinitions.indices) {
-                values[i] = nativeDefinitions[i].compute(intOf, boolOf)
             }
             try {
                 var total = constant

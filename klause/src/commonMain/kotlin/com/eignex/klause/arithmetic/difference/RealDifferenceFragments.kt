@@ -12,7 +12,6 @@ import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntHashSet
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 @Suppress("ReturnCount", "LongParameterList")
@@ -141,8 +140,8 @@ private fun extractRealDifferenceRow(row: LinearRow): ExtractedRealRow? {
 
         is WideConstants -> ExtractedRealRow(
             vars,
-            Array(size) { BigFraction.of(c.exactCoeff(it), BIG_ONE) },
-            BigFraction.of(c.exactBound, BIG_ONE),
+            Array(size) { BigFraction.ofInteger(c.exactCoeff(it)) },
+            BigFraction.ofInteger(c.exactBound),
         )
 
         is RealConstants -> {

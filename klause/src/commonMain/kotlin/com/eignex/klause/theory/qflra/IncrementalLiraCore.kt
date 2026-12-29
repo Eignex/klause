@@ -7,6 +7,7 @@ import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.ExactMixedEchelonHermite
 import com.eignex.klause.lp.ExactOrderedTerms
 import com.eignex.klause.lp.ExactRowTermPool
+import com.eignex.klause.lp.IntegerRowRounding
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.asFraction
@@ -62,14 +63,8 @@ import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.abs
-import com.eignex.util.numbers.div
-import com.eignex.util.numbers.gcd
-import com.eignex.util.numbers.isZero
-import com.eignex.util.numbers.times
 import kotlin.math.abs
 
 internal enum class MarginPosition {
@@ -219,6 +214,10 @@ internal class IncrementalLiraCore(
     private val slackRowIndexByTerm = HashMap<ExactOrderedTerms, Int>()
     private val slackTermsByRowIndex = ArrayList<ExactOrderedTerms>()
 
+    // Definitions that the term maps already hold and the LP does not. Every append rebuilds the numerical owner, so
+    // they go in together before the bounds that use them.
+    private val undefinedRows = ArrayList<LpScopedRow>()
+
     private val unconditionalRows = ArrayList<UnconditionalRow>()
     private var pendingUnconditionalCount = 0
     private val assertedStack = ArrayList<AssertedRelation>()
@@ -228,13 +227,9 @@ internal class IncrementalLiraCore(
     private val intBranchLevels = IntArrayList()
 
     private var checkedPoint: List<BigFraction>? = null
-    private var checkedState: LpExactState? = null
-    private var exactPointFailedDepth: Int = -1
-    private var exactPointFailedColumn: Int = -1
+    private val pointChecks = PointChecks()
     private var checkedFloatPoint: DoubleArray? = null
-    private var checkedFloatState: LpExactState? = null
-    private var floatPointFailedDepth: Int = -1
-    private var floatPointFailedColumn: Int = -1
+    private val floatPointChecks = PointChecks()
     private var pendingPointProof: PendingPointProof? = null
     private var definitionPoint = HashMap<Int, BigFraction>()
     private var sourcePoint = HashMap<ExactOrderedTerms, BigFraction>()
@@ -475,20 +470,12 @@ internal class IncrementalLiraCore(
     // bounds are a subset of the certified state. Updating the cached state token preserves O(changed)
     // incremental rechecks across scope pushes and backtracks.
     private fun syncCheckedStatesAfterLevelChange(updated: LpExactState) {
-        val prevExact = checkedState
-        if (prevExact != null && (updated.model === prevExact.model || updated.depth < prevExact.depth)) {
-            checkedState = updated
-        }
-        val prevFloat = checkedFloatState
-        if (prevFloat != null && (updated.model === prevFloat.model || updated.depth < prevFloat.depth)) {
-            checkedFloatState = updated
-        }
+        pointChecks.changeLevel(updated)
+        floatPointChecks.changeLevel(updated)
         val prevProof = pendingPointProof
         if (prevProof != null && (updated.model === prevProof.state.model || updated.depth < prevProof.state.depth)) {
             pendingPointProof = PendingPointProof(prevProof.point, updated)
         }
-        if (exactPointFailedDepth > updated.depth) exactPointFailedDepth = -1
-        if (floatPointFailedDepth > updated.depth) floatPointFailedDepth = -1
     }
 
     fun addUnconditionalRow(relation: NormalizedLinearRelation) {
@@ -549,8 +536,8 @@ internal class IncrementalLiraCore(
         } else if (installed) {
             lp.state?.let(::syncCheckedStatesAfterLevelChange)
         }
-        if (exactPointFailedDepth > decisionLevel) exactPointFailedDepth = -1
-        if (floatPointFailedDepth > decisionLevel) floatPointFailedDepth = -1
+        pointChecks.retract(decisionLevel)
+        floatPointChecks.retract(decisionLevel)
         latticeInfeasible = false
         if (!changed) return false
         onRestart()
@@ -571,13 +558,9 @@ internal class IncrementalLiraCore(
         retainedGmiBasis = null
         floatCandidate = null
         checkedPoint = null
-        checkedState = null
-        exactPointFailedDepth = -1
-        exactPointFailedColumn = -1
+        pointChecks.accept(null)
         checkedFloatPoint = null
-        checkedFloatState = null
-        floatPointFailedDepth = -1
-        floatPointFailedColumn = -1
+        floatPointChecks.accept(null)
         pendingPointProof = null
         definitionPoint = HashMap()
         sourcePoint = HashMap()
@@ -602,13 +585,19 @@ internal class IncrementalLiraCore(
     }
 
     // Flush queued unconditional and trail-scoped relations into the LP.
-    fun flushPending(context: SearchContext, gcdTightening: Boolean = true): ComponentResult {
+    fun flushPending(context: SearchContext, gcdTightening: Boolean = true): ComponentResult = try {
+        flushRelations(context, gcdTightening)
+    } finally {
+        forgetUndefinedRows()
+    }
+
+    private fun flushRelations(context: SearchContext, gcdTightening: Boolean): ComponentResult {
         if (hasPendingColumns && !flushPendingColumns()) return ComponentResult.Indeterminate
         val level = context.decisionLevel
         val hasPendingUnconditional = pendingUnconditionalCount > 0
         if (!hasPendingUnconditional && flushedCount >= assertedStack.size) return ComponentResult.Consistent
         if (!atLevel(level)) return ComponentResult.Indeterminate
-        val batch = ArrayList<LpPremisedBound>()
+        val batch = PremisedBoundBatch()
         val pendingUnconditionals = ArrayList<UnconditionalRow>()
         val pendingStrictLevels = IntArrayList()
         var pendingFlushed = flushedCount
@@ -619,8 +608,12 @@ internal class IncrementalLiraCore(
             }
         }
         fun flushBatch(): Boolean {
-            if (batch.isNotEmpty()) {
-                val result = lp.assertBounds(batch)
+            if (!defineRows()) {
+                rollbackPending()
+                return false
+            }
+            if (batch.bounds.isNotEmpty()) {
+                val result = lp.assertBounds(batch.bounds)
                 batch.clear()
                 if (result is LpBoundBatchResult.Declined) {
                     rollbackPending()
@@ -663,9 +656,9 @@ internal class IncrementalLiraCore(
         level: Int,
         context: SearchContext,
         gcdTightening: Boolean,
-        out: ArrayList<LpPremisedBound>,
+        out: PremisedBoundBatch,
         strictLevels: IntArrayList,
-        beforeDefinition: () -> Boolean,
+        flush: () -> Boolean,
     ): ComponentResult? {
         if (relation.ordered.isEmpty()) {
             val holds = relation.op.holds(-relation.rhs.signum(), relation.strict)
@@ -681,7 +674,7 @@ internal class IncrementalLiraCore(
             relation
         }
         // At root depth 0, direct structural bounds can expose fixings to later multi-term relations.
-        if (lp.state?.depth == 0 && out.isNotEmpty() && effective.ordered.size > 1 && !beforeDefinition()) {
+        if (lp.state?.depth == 0 && effective.ordered.size > 1 && out.hasBoundsBelow(structuralCount) && !flush()) {
             return ComponentResult.Indeterminate
         }
         if (effective.op == LinearOp.NE) {
@@ -691,14 +684,14 @@ internal class IncrementalLiraCore(
         val strict = effective.strict && effective.op != LinearOp.EQ
         val bounds = ArrayList<LpPremisedBound>(2)
         if (effective.op != LinearOp.GE) {
-            bounds += prepareBounds(effective.ordered, upper = true, effective.rhs, strict, premise, beforeDefinition)
+            bounds += prepareBounds(effective.ordered, upper = true, effective.rhs, strict, premise)
                 ?: return ComponentResult.Indeterminate
         }
         if (effective.op != LinearOp.LE) {
-            bounds += prepareBounds(effective.ordered, upper = false, effective.rhs, strict, premise, beforeDefinition)
+            bounds += prepareBounds(effective.ordered, upper = false, effective.rhs, strict, premise)
                 ?: return ComponentResult.Indeterminate
         }
-        out.addAll(bounds)
+        bounds.forEach(out::add)
         if (strict && usesStrictMargin) strictLevels.add(level)
         return null
     }
@@ -707,26 +700,9 @@ internal class IncrementalLiraCore(
         if (!relation.allInteger || relation.ordered.isEmpty() || relation.integerReduced) {
             return ReducedIntegerRelation.Relation(relation)
         }
-        val ordered = relation.ordered
-        var lcmDen = BIG_ONE
-        for (i in 0 until ordered.size) {
-            val den = ordered.coefficientAt(i).den
-            if (den != BIG_ONE) {
-                val g = lcmDen.gcd(den)
-                lcmDen = (lcmDen / g) * den
-            }
-        }
-        val intCoeffs = Array<BigInt>(ordered.size) { i ->
-            val coeff = ordered.coefficientAt(i)
-            coeff.num * (lcmDen / coeff.den)
-        }
-        var content = intCoeffs[0].abs()
-        for (i in 1 until intCoeffs.size) {
-            content = content.gcd(intCoeffs[i].abs())
-        }
-        val reducedCoeffs = List(intCoeffs.size) { (intCoeffs[it] / content).asFraction() }
-        val reducedOrdered = canonicalTerms.intern(ExactOrderedTerms(ordered.columns, reducedCoeffs))
-        val scaledRhs = relation.rhs * BigFraction.of(lcmDen, content)
+        val rounding = IntegerRowRounding(relation.ordered)
+        val reducedOrdered = canonicalTerms.intern(rounding.terms)
+        val scaledRhs = relation.rhs * rounding.scale
         val tight = when (relation.op) {
             LinearOp.EQ -> if (scaledRhs.isInteger) scaledRhs else return ReducedIntegerRelation.Contradiction
             LinearOp.NE -> if (scaledRhs.isInteger) scaledRhs else return ReducedIntegerRelation.Tautology
@@ -765,12 +741,22 @@ internal class IncrementalLiraCore(
         comparisons: List<PremisedSmtComparison>,
         stop: ExecutionControl,
         committed: (Int) -> Unit,
+    ): Boolean = try {
+        assertEach(comparisons, stop, committed)
+    } finally {
+        forgetUndefinedRows()
+    }
+
+    private fun assertEach(
+        comparisons: List<PremisedSmtComparison>,
+        stop: ExecutionControl,
+        committed: (Int) -> Unit,
     ): Boolean {
         if (stop() || (hasPendingColumns && !flushPendingColumns(stop)) || lp.state == null) return false
-        val batch = CoreSourceBoundBatch(lp, { index, strict ->
+        val batch = CoreSourceBoundBatch(lp, { defineRows(stop) }) { index, strict ->
             if (strict && usesStrictMargin) activeStrictLevels.add(lp.state?.depth ?: 0)
             committed(index)
-        })
+        }
         for ((index, input) in comparisons.withIndex()) {
             if (stop.pollStop()) return false
             if (lp.state?.conflict != null) return true
@@ -786,9 +772,7 @@ internal class IncrementalLiraCore(
                 if (row.strict) hasStrictRow = true
                 val negated = comparison.op == LinearOp.GE || (comparison.op == LinearOp.EQ && side == 1)
                 val ordered = if (negated) comparison.ordered.negated() else comparison.ordered
-                val bounds = prepareBounds(ordered, upper = true, row.rhs, row.strict, input.premise) {
-                    !stop() && batch.flush()
-                } ?: return batch.conflict
+                val bounds = prepareBounds(ordered, upper = true, row.rhs, row.strict, input.premise) ?: return false
                 val consistent = bounds.all(batch::add)
                 if (!consistent) {
                     if (side == rows.lastIndex) batch.complete(index, hasStrictRow)
@@ -1106,27 +1090,21 @@ internal class IncrementalLiraCore(
         val state = lp.state ?: return false
         if (point.size != structuralCount || !hasPositiveMargin(point) || state.conflict != null || stop()) return false
         val samePoint = if (immutable) point === checkedPoint else point == checkedPoint
-        // Bounds only tighten at equal or deeper scopes, so a point violated at exactPointFailedDepth cannot become
-        // feasible again until retraction pops below that depth.
-        if (samePoint && exactPointFailedDepth >= 0 && state.depth >= exactPointFailedDepth) return false
+        if (samePoint && pointChecks.stillRejectedIn(state)) return false
         val arithmetic = MixedPointArithmetic(stop)
         stop.charge(point.size.toLong())
         if (!samePoint) {
             if (!point.all(arithmetic::admitted)) return false
             checkedPoint = if (immutable) point else point.toList()
-            checkedState = null
-            exactPointFailedDepth = -1
-            exactPointFailedColumn = -1
+            pointChecks.accept(null)
             definitionPoint.clear()
             sourcePoint.clear()
         }
         val proof = pendingPointProof?.takeIf { it.point === point }
-        val previousState = proof?.state ?: checkedState
+        val previousState = proof?.state ?: pointChecks.state
         fun accept(): Boolean {
             if (stop()) return false
-            checkedState = state
-            exactPointFailedDepth = -1
-            exactPointFailedColumn = -1
+            pointChecks.accept(state)
             if (proof != null) pendingPointProof = null
             return true
         }
@@ -1170,15 +1148,9 @@ internal class IncrementalLiraCore(
             if (!ok) failedColumn = column
             return ok
         }
-        fun recordFailure(): Boolean {
-            if (!stop()) {
-                exactPointFailedDepth = state.depth
-                if (failedColumn >= 0) exactPointFailedColumn = failedColumn
-            }
-            return false
-        }
-        if (!holdsAtColumns(state, previousState, exactPointFailedColumn, ::acceptsColumn)) return recordFailure()
-        return accept()
+        if (holdsAtColumns(state, previousState, pointChecks.failedColumn, ::acceptsColumn)) return accept()
+        if (!stop()) pointChecks.reject(state, failedColumn)
+        return false
     }
 
     // An accepted predecessor for the same point covers unchanged sides, including reusable affine definitions.
@@ -1206,23 +1178,17 @@ internal class IncrementalLiraCore(
             val margin = point[marginColumnIndex]
             if (!margin.isFinite() || margin <= FLOAT_HINT_MIN_STRICT_MARGIN) return false
         }
-        if (point === checkedFloatPoint && floatPointFailedDepth >= 0 && state.depth >= floatPointFailedDepth) {
-            return false
-        }
+        if (point === checkedFloatPoint && floatPointChecks.stillRejectedIn(state)) return false
         stop.charge(point.size.toLong())
         if (point !== checkedFloatPoint) {
             for (v in point) if (!v.isFinite()) return false
             checkedFloatPoint = point
-            checkedFloatState = null
-            floatPointFailedDepth = -1
-            floatPointFailedColumn = -1
+            floatPointChecks.accept(null)
         }
-        val previousState = checkedFloatState
+        val previousState = floatPointChecks.state
         if (state.model === previousState?.model) {
             if (stop()) return false
-            checkedFloatState = state
-            floatPointFailedDepth = -1
-            floatPointFailedColumn = -1
+            floatPointChecks.accept(state)
             return true
         }
         val previous = previousState?.model
@@ -1283,19 +1249,10 @@ internal class IncrementalLiraCore(
             if (!ok) failedColumn = column
             return ok
         }
-        fun recordFailure(): Boolean {
-            if (!stop()) {
-                floatPointFailedDepth = state.depth
-                if (failedColumn >= 0) floatPointFailedColumn = failedColumn
-            }
-            return false
-        }
-        if (!holdsAtColumns(state, previousState, floatPointFailedColumn, ::acceptsColumn)) return recordFailure()
+        val satisfied = holdsAtColumns(state, previousState, floatPointChecks.failedColumn, ::acceptsColumn)
         if (stop()) return false
-        checkedFloatState = state
-        floatPointFailedDepth = -1
-        floatPointFailedColumn = -1
-        return true
+        if (satisfied) floatPointChecks.accept(state) else floatPointChecks.reject(state, failedColumn)
+        return satisfied
     }
 
     fun checkedPointSatisfies(
@@ -1778,8 +1735,9 @@ internal class IncrementalLiraCore(
         return structural
     }
 
-    // Run double-bounded lattice reduction over all active inequalities in this core.
-    fun tryLatticeReduction(context: SearchContext, stop: ExecutionControl): LatticeReductionOutcome {
+    // Run double-bounded lattice reduction over all active inequalities in this core. Without [splits], a reduction
+    // that neither refutes them nor finds a point registers no split.
+    fun tryLatticeReduction(context: SearchContext, splits: Boolean, stop: ExecutionControl): LatticeReductionOutcome {
         if (intVarCount == 0) return LatticeReductionOutcome.Unavailable
         val rows = collectActiveCompactInequalities()
         if (rows.isEmpty()) return LatticeReductionOutcome.Unavailable
@@ -1787,8 +1745,11 @@ internal class IncrementalLiraCore(
             ExactLiraReduction.Infeasible -> LatticeReductionOutcome.Infeasible(explainAllActivePremises(context))
             ExactLiraReduction.Interrupted -> LatticeReductionOutcome.Unavailable
             is ExactLiraReduction.Bounded -> try {
-                val outcome = latticeOutcome(reduction.solver.solve(SearchNode(), stop), reduction.system, context) {
-                    explainAllActivePremises(context)
+                val solved = reduction.solver.solve(SearchNode(), stop)
+                val outcome = if (solved is ExactReducedSearchResult.Split && !splits) {
+                    LatticeReductionOutcome.Unavailable
+                } else {
+                    latticeOutcome(solved, reduction.system, context) { explainAllActivePremises(context) }
                 }
                 if (outcome is LatticeReductionOutcome.FoundPoint) {
                     val structural = compactToStructural(outcome.point)
@@ -1900,9 +1861,12 @@ internal class IncrementalLiraCore(
         premise: SearchAtomPremise,
     ): Boolean {
         if (hasPendingColumns && !flushPendingColumns()) return false
-        val bounds = prepareBounds(ordered, upper, threshold, strict, premise) ?: return false
-        val result = lp.assertBounds(bounds)
-        if (result is LpBoundBatchResult.Declined) return false
+        val bounds = prepareBounds(ordered, upper, threshold, strict, premise)
+        if (bounds == null || !defineRows()) {
+            forgetUndefinedRows()
+            return false
+        }
+        if (lp.assertBounds(bounds) is LpBoundBatchResult.Declined) return false
         if (strict && usesStrictMargin) activeStrictLevels.add(lp.state?.depth ?: 0)
         return true
     }
@@ -1913,7 +1877,6 @@ internal class IncrementalLiraCore(
         threshold: BigFraction,
         strict: Boolean,
         premise: SearchAtomPremise,
-        beforeDefinition: () -> Boolean = { true },
     ): LpPremisedBound? {
         val fixed = rootFixedColumns(ordered.columns)
         val slot = if (fixed.isEmpty()) {
@@ -1922,7 +1885,7 @@ internal class IncrementalLiraCore(
             SmtTermSlot(intern(ordered, declaredFixed + fixed))
         }
         val term = slot.term
-        val column = resolveOrAppendColumn(slot, beforeDefinition) ?: return null
+        val column = resolveOrDefineColumn(slot) ?: return null
         return LpPremisedBound(
             column,
             if (term.scale.signum() < 0) !upper else upper,
@@ -1937,13 +1900,11 @@ internal class IncrementalLiraCore(
         threshold: BigFraction,
         strict: Boolean,
         premise: SearchAtomPremise,
-        beforeDefinition: () -> Boolean = { true },
     ): List<LpPremisedBound>? {
-        val original = prepareBound(ordered, upper, threshold, strict, premise, beforeDefinition) ?: return null
+        val original = prepareBound(ordered, upper, threshold, strict, premise) ?: return null
         if (!usesStrictMargin || !strict) return listOf(original)
         val interior = withMarginTerm(ordered, if (upper) BigFraction.ONE else BigFraction.MINUS_ONE)
-        val interiorBound = prepareBound(interior, upper, threshold, strict = false, premise, beforeDefinition)
-            ?: return null
+        val interiorBound = prepareBound(interior, upper, threshold, strict = false, premise) ?: return null
         return listOf(original, interiorBound)
     }
 
@@ -1957,7 +1918,8 @@ internal class IncrementalLiraCore(
         return state.model.n + row
     }
 
-    private fun resolveOrAppendColumn(slot: SmtTermSlot, beforeAppend: () -> Boolean): Int? {
+    // The column of a term, which [defineRows] still has to add when the term is new.
+    private fun resolveOrDefineColumn(slot: SmtTermSlot): Int? {
         val ordered = slot.term.ordered
         if (ordered.size == 1) return ordered.columnAt(0)
         val state = lp.state ?: return null
@@ -1965,32 +1927,38 @@ internal class IncrementalLiraCore(
         if (cachedRow >= 0) return state.model.n + cachedRow
         val existing = slackRowIndexByTerm[ordered]
         if (existing != null) {
-            slot.slackRowIndex = existing
+            if (existing < state.model.m) slot.slackRowIndex = existing
             return state.model.n + existing
         }
-        if (!beforeAppend()) return null
-        val live = lp.state ?: return null
-        val id = live.rows.lastId + 1L
-        val rowIndex = live.model.m
+        val rowIndex = state.model.m + undefinedRows.size
         val rowTerms = ExactLpRowTerms.Builder()
         ordered.forEach { column, coefficient ->
             rowTerms.add(column, ExactLpNumber.of(coefficient.negated()))
         }
-        val appended = lp.append(
-            LpScopedRow(
-                id,
-                rowTerms.build(),
-                ExactLpNumber.of(0L),
-                ExactLpColumn(ExactLpBounds(), integral = false),
-            ),
-            scoped = false,
+        undefinedRows += LpScopedRow(
+            state.rows.lastId + 1L + undefinedRows.size,
+            rowTerms.build(),
+            ExactLpNumber.of(0L),
+            ExactLpColumn(ExactLpBounds(), integral = false),
         )
-        if (!appended) return null
         slackRowIndexByTerm[ordered] = rowIndex
         slackTermsByRowIndex.add(ordered)
-        slot.slackRowIndex = rowIndex
-        val updated = lp.state ?: return null
-        return updated.model.n + rowIndex
+        return state.model.n + rowIndex
+    }
+
+    private fun defineRows(stop: ExecutionControl? = null): Boolean {
+        if (undefinedRows.isEmpty()) return true
+        val rows = undefinedRows.toList()
+        val appended = if (stop == null) lp.append(emptyList(), rows) else lp.append(emptyList(), rows, token = stop)
+        if (appended) undefinedRows.clear()
+        return appended
+    }
+
+    private fun forgetUndefinedRows() {
+        repeat(undefinedRows.size) {
+            slackRowIndexByTerm.remove(slackTermsByRowIndex.removeAt(slackTermsByRowIndex.lastIndex))
+        }
+        undefinedRows.clear()
     }
 
     private fun preparedAffineSlot(ordered: ExactOrderedTerms): SmtTermSlot? {
@@ -2043,6 +2011,42 @@ internal class IncrementalLiraCore(
 
     private class PendingPointProof(val point: List<BigFraction>, val state: LpExactState)
 
+    // The state one candidate point was last accepted in, and the depth and column that last rejected it.
+    private class PointChecks {
+        var state: LpExactState? = null
+            private set
+        var failedColumn: Int = -1
+            private set
+        private var failedDepth: Int = -1
+
+        // Bounds only tighten at equal or deeper scopes, so a rejected point cannot become feasible again until
+        // retraction pops below the depth that rejected it.
+        fun stillRejectedIn(state: LpExactState): Boolean = failedDepth >= 0 && state.depth >= failedDepth
+
+        fun accept(state: LpExactState?) {
+            this.state = state
+            failedDepth = -1
+            failedColumn = -1
+        }
+
+        fun reject(state: LpExactState, column: Int) {
+            failedDepth = state.depth
+            if (column >= 0) failedColumn = column
+        }
+
+        fun changeLevel(updated: LpExactState) {
+            val previous = state
+            if (previous != null && (updated.model === previous.model || updated.depth < previous.depth)) {
+                state = updated
+            }
+            retract(updated.depth)
+        }
+
+        fun retract(decisionLevel: Int) {
+            if (failedDepth > decisionLevel) failedDepth = -1
+        }
+    }
+
     private class UnconditionalRow(val relation: NormalizedLinearRelation, var assertedDepth: Int)
 
     private data class AssertedRelation(
@@ -2059,43 +2063,65 @@ internal class IncrementalLiraCore(
     }
 }
 
+private class PremisedBoundBatch {
+    val bounds = ArrayList<LpPremisedBound>()
+    private var leastColumn = Int.MAX_VALUE
+
+    fun hasBoundsBelow(columns: Int): Boolean = leastColumn < columns
+
+    fun add(bound: LpPremisedBound) {
+        bounds += bound
+        leastColumn = minOf(leastColumn, bound.column)
+    }
+
+    fun clear() {
+        bounds.clear()
+        leastColumn = Int.MAX_VALUE
+    }
+}
+
 private class CoreSourceBoundBatch(
     private val lp: LpPropagator,
+    private val defineRows: () -> Boolean,
     private val committed: (Int, Boolean) -> Unit,
 ) {
-    private val bounds = ArrayList<LpPremisedBound>()
+    private val pending = PremisedBoundBatch()
     private val completedComparisons = IntArrayList()
     private val completedBoundEnds = IntArrayList()
     private val completedStrict = IntArrayList()
     private val lower = MutableIntObjectMap<ExactLpSide>(initialCapacity = 2)
     private val upper = MutableIntObjectMap<ExactLpSide>(initialCapacity = 2)
-    private var leastColumn = Int.MAX_VALUE
     var conflict = false
         private set
 
-    fun hasBoundsBelow(columns: Int): Boolean = leastColumn < columns
+    fun hasBoundsBelow(columns: Int): Boolean = pending.hasBoundsBelow(columns)
 
     private fun activeSide(column: Int, upperSide: Boolean): ExactLpSide? =
-        (if (upperSide) upper[column] else lower[column]) ?: lp.state?.activeSide(column, upperSide)?.side
+        (if (upperSide) upper[column] else lower[column])
+            ?: if (hasColumn(column)) lp.state?.activeSide(column, upperSide)?.side else null
+
+    private fun hasColumn(column: Int): Boolean = lp.state.let { it != null && column < it.model.numVars }
 
     fun add(bound: LpPremisedBound): Boolean {
         val column = bound.column
         val previous = activeSide(column, bound.upper)
         if (previous != null && !bound.side.strongerThan(previous, bound.upper)) return true
-        bounds += bound
+        pending.add(bound)
         val sides = if (bound.upper) upper else lower
         sides.put(column, bound.side)
-        leastColumn = minOf(leastColumn, column)
         return ExactLpBounds(activeSide(column, false), activeSide(column, true)).consistent
     }
 
     fun complete(index: Int, strict: Boolean) {
         completedComparisons.add(index)
-        completedBoundEnds.add(bounds.size)
+        completedBoundEnds.add(pending.bounds.size)
         completedStrict.add(if (strict) 1 else 0)
     }
 
     fun flush(): Boolean {
+        // Refused definitions leave the bounds that come before the first of them in force.
+        val defined = defineRows()
+        val bounds = if (defined) pending.bounds else pending.bounds.takeWhile { hasColumn(it.column) }
         val result = lp.assertBounds(bounds)
         if (result is LpBoundBatchResult.Declined) return false
         // Counts address strengthened sides, including both sides of an equality, rather than source rows.
@@ -2103,15 +2129,14 @@ private class CoreSourceBoundBatch(
             if (completedBoundEnds[index] > result.count) break
             committed(completedComparisons[index], completedStrict[index] != 0)
         }
-        bounds.clear()
+        pending.clear()
         completedComparisons.clear()
         completedBoundEnds.clear()
         completedStrict.clear()
         lower.clear()
         upper.clear()
-        leastColumn = Int.MAX_VALUE
         conflict = result is LpBoundBatchResult.Conflict
-        return !conflict
+        return defined && !conflict
     }
 }
 

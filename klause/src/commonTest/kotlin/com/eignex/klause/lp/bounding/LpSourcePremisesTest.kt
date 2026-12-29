@@ -70,16 +70,16 @@ class LpSourcePremisesTest {
     fun `source integer splits should preserve arbitrary precision and finite adapters should decline overflow`() {
         val session = SearchSession(emptyList(), atoms = SearchAtomRegistry(4))
         val threshold = bigIntOf(Long.MAX_VALUE) + BIG_ONE
-        val value = BigFraction.of(threshold, BIG_ONE) + BigFraction.ofLong(2).reciprocal()
+        val value = BigFraction.ofInteger(threshold) + BigFraction.ofLong(2).reciprocal()
 
         val alternatives = assertNotNull(lpIntegerBranch(9, value, session, registered = true))
 
         val left = assertIs<RegisteredTheoryDecision>(assertIs<SearchDecision.Theory>(alternatives[0]).decision)
         val right = assertIs<RegisteredTheoryDecision>(assertIs<SearchDecision.Theory>(alternatives[1]).decision)
         assertEquals(8, left.literal)
-        assertEquals(BigFraction.of(threshold, BIG_ONE), assertIs<SourceBoundAtom>(left.payload).threshold)
+        assertEquals(BigFraction.ofInteger(threshold), assertIs<SourceBoundAtom>(left.payload).threshold)
         assertEquals(
-            BigFraction.of(threshold + BIG_ONE, BIG_ONE),
+            BigFraction.ofInteger(threshold + BIG_ONE),
             assertIs<SourceBoundAtom>(right.payload).threshold,
         )
         assertNull(lpIntegerBranch(9, value, session, registered = false))

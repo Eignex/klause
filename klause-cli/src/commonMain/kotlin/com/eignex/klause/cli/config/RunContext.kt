@@ -92,6 +92,9 @@ internal class RunContext(
     // Asks the deadline itself, which the stop of a reproducible run does not expose.
     val timeLimitPassed: Boolean get() = options.timeLimitMs != null && invocationDeadline.isCancelled()
 
+    // Some backends leave backendTimedOut false, so the shared deadline also identifies timeouts.
+    fun budgetSpent(backendTimedOut: Boolean): Boolean = backendTimedOut || timeLimitPassed
+
     val invocationStop: ExecutionControl = run {
         val raw = object : ExecutionControl() {
             override fun isCancelled(): Boolean = invocationDeadline.isCancelled()

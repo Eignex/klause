@@ -62,7 +62,7 @@ internal class TableInvariant(
                     sink.addChannelingIntSet(state, xs[col], target)
                 }
             }
-            val parts = tableBuildTupleMove(state, xs, tuples, arity, hi, row) ?: continue
+            val parts = buildTupleMove(state, row) ?: continue
             if (parts.size > 1) queueTupleMove(state, parts, sink)
         }
     }
@@ -73,11 +73,54 @@ internal class TableInvariant(
         if (numTuples < 2 && hi == null) return
         attemptMoves(TABLE_STRUCTURED_JUMP_CAP, TABLE_JUMP_ATTEMPT_STRIDE) {
             val row = state.rng.nextInt(numTuples)
-            val parts = tableBuildTupleMove(state, xs, tuples, arity, hi, row, randomize = true)
+            val parts = buildTupleMove(state, row, randomize = true)
                 ?: return@attemptMoves false
             if (parts.isEmpty()) return@attemptMoves false
             queueTupleMove(state, parts, sink)
         }
+    }
+
+    // Repeated occurrences must choose one value from the intersection of all their cells.
+    private fun buildTupleMove(
+        state: LocalSearchState,
+        row: Int,
+        randomize: Boolean = false,
+    ): List<Move.IntSet>? {
+        val parts = ArrayList<Move.IntSet>(arity)
+        for (col in 0 until arity) {
+            state.checkScoringWork()
+            val v = xs[col]
+            val repeated = if (singleColumnByVar[v] >= 0) null else multiColumnsByVar.getValue(v)
+            if (repeated != null && repeated[0] != col) continue
+            // An input move can rewrite a defined coordinate through its cone, outside the chosen row.
+            if (state.invariants?.isDefinedInt(v) == true) return null
+            val domain = state.rootDomains[v]
+            var lo = maxOf(domain.min, tableCellLo(tuples, arity, row, col))
+            var upper = minOf(domain.max, tableCellHi(tuples, hi, arity, row, col))
+            if (repeated != null) for (i in 1 until repeated.size) {
+                state.checkScoringWork()
+                val other = repeated[i]
+                lo = maxOf(lo, tableCellLo(tuples, arity, row, other))
+                upper = minOf(upper, tableCellHi(tuples, hi, arity, row, other))
+            }
+            if (lo > upper) return null
+            val first = domain.ceilingOrNull(lo)?.takeIf { it <= upper } ?: return null
+            val current = state.assignment.intValue(v)
+            val target = when {
+                state.assumptions.isFrozenInt(v) -> {
+                    if (current !in lo..upper || current !in domain) return null
+                    current
+                }
+                randomize && first < upper -> {
+                    val last = domain.floorOrNull(upper) ?: return null
+                    domain.withMinAtLeast(first).withMaxAtMost(last).randomValue(state.rng)
+                }
+                current in lo..upper && current in domain -> current
+                else -> first
+            }
+            if (current != target) parts.add(Move.IntSet(v, target))
+        }
+        return parts
     }
 
     private fun queueTupleMove(state: LocalSearchState, parts: List<Move.IntSet>, sink: MoveSink): Boolean {
@@ -90,7 +133,7 @@ internal class TableInvariant(
 
     override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean {
         for (row in 0 until numTuples) {
-            val parts = tableBuildTupleMove(state, xs, tuples, arity, hi, row) ?: continue
+            val parts = buildTupleMove(state, row) ?: continue
             for (part in parts) state.assignment.setInt(part.varId, part.newValue)
             return true
         }
@@ -114,7 +157,7 @@ internal class TableInvariant(
         val columns = if (single >= 0) intArrayOf(single) else multiColumnsByVar.getValue(intVar)
         // Only rows matching an old or new value can change distance. An aliased coordinate may
         // visit the same row through several postings and must score its combined change once.
-        s.beginProbe(columns.size > 1)
+        s.beginProbe(columns.size, state::checkScoringWork)
         fun row(row: Int) {
             state.checkScoringWork()
             if (columns.size > 1 && !s.visitProbeRow(row)) return
@@ -131,7 +174,7 @@ internal class TableInvariant(
             posting.forEachRow(old, old, ::row, state::checkScoringWork)
             posting.forEachRow(newValue, newValue, ::row, state::checkScoringWork)
         }
-        return s.probeMinimum() - before
+        return s.probeMinimum(state::checkScoringWork) - before
     }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
@@ -239,60 +282,6 @@ internal fun tableRescanForChange(
             d
         }
     }
-}
-
-// Repeated occurrences must choose one value from the intersection of all their cells.
-internal fun tableBuildTupleMove(
-    state: LocalSearchState,
-    xs: IntArray,
-    tuples: LongArray,
-    arity: Int,
-    hi: LongArray?,
-    row: Int,
-    randomize: Boolean = false,
-): List<Move.IntSet>? {
-    val parts = ArrayList<Move.IntSet>(arity)
-    for (col in 0 until arity) {
-        state.checkScoringWork()
-        val v = xs[col]
-        var dup = false
-        for (prev in 0 until col) {
-            state.checkScoringWork()
-            if (xs[prev] == v) {
-                dup = true
-                break
-            }
-        }
-        if (dup) continue
-        // An input move can rewrite a defined coordinate through its cone, outside the chosen row.
-        if (state.invariants?.isDefinedInt(v) == true) return null
-        val domain = state.rootDomains[v]
-        var lo = domain.min
-        var upper = domain.max
-        for (other in col until arity) {
-            state.checkScoringWork()
-            if (xs[other] != v) continue
-            lo = maxOf(lo, tableCellLo(tuples, arity, row, other))
-            upper = minOf(upper, tableCellHi(tuples, hi, arity, row, other))
-        }
-        if (lo > upper) return null
-        val first = domain.ceilingOrNull(lo)?.takeIf { it <= upper } ?: return null
-        val current = state.assignment.intValue(v)
-        val target = when {
-            state.assumptions.isFrozenInt(v) -> {
-                if (current !in lo..upper || current !in domain) return null
-                current
-            }
-            randomize && first < upper -> {
-                val last = domain.floorOrNull(upper) ?: return null
-                domain.withMinAtLeast(first).withMaxAtMost(last).randomValue(state.rng)
-            }
-            current in lo..upper && current in domain -> current
-            else -> first
-        }
-        if (current != target) parts.add(Move.IntSet(v, target))
-    }
-    return parts
 }
 
 internal fun tableCellLo(tuples: LongArray, arity: Int, row: Int, col: Int): Long = tuples[row * arity + col]

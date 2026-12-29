@@ -95,8 +95,8 @@ internal fun exactMixedTriangularBounds(system: ExactMixedEchelonHermite): Exact
                 realLower[column] to realUpper[column]
             } else {
                 val integer = column - system.realColumns
-                integerLower[integer]?.let { BigFraction.of(it, BIG_ONE) } to
-                    integerUpper[integer]?.let { BigFraction.of(it, BIG_ONE) }
+                integerLower[integer]?.let { BigFraction.ofInteger(it) } to
+                    integerUpper[integer]?.let { BigFraction.ofInteger(it) }
             }
             val termLower = if (coefficient > BigFraction.ZERO) lower?.times(coefficient) else upper?.times(coefficient)
             val termUpper = if (coefficient > BigFraction.ZERO) upper?.times(coefficient) else lower?.times(coefficient)
@@ -216,7 +216,7 @@ private class MutableMixedRow(
         val tail = coefficients.filterKeys { it in realColumns until realColumns + integerColumns }
         val denominator = checkNotNull(commonRowDenominator(tail.values))
         if (denominator == BIG_ONE) return
-        val factor = BigFraction.of(denominator, BIG_ONE)
+        val factor = BigFraction.ofInteger(denominator)
         for ((column, value) in coefficients.toMap()) this[column] = value * factor
         lower *= factor
         upper *= factor
@@ -235,7 +235,7 @@ private class MutableMixedRow(
     fun replaceIntegerTail(row: SparseIntRow, realColumns: Int) {
         coefficients.keys.filter { it >= realColumns }.forEach(coefficients::remove)
         for (index in row.index.indices) {
-            coefficients[realColumns + row.index[index]] = BigFraction.of(row.value[index], BIG_ONE)
+            coefficients[realColumns + row.index[index]] = BigFraction.ofInteger(row.value[index])
         }
     }
 }
@@ -341,7 +341,7 @@ private fun composeIntegerTransform(
     val old = List(integerColumns) { column -> transform.column(realColumns + column) }
     val combined = List(integerColumns) { HashMap<Int, BigFraction>() }
     integer.forEachEntry { source, column, factor ->
-        val rational = BigFraction.of(factor, BIG_ONE)
+        val rational = BigFraction.ofInteger(factor)
         for ((row, value) in old[source]) combined[column].add(row, value * rational)
     }
     for (column in 0 until integerColumns) transform.replaceColumn(realColumns + column, combined[column])

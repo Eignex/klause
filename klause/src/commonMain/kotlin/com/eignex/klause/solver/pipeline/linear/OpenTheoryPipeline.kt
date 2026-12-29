@@ -20,16 +20,15 @@ import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.incompleteOpenExecution
 import com.eignex.klause.solver.open.linearAuthorityContext
 import com.eignex.klause.solver.open.preparationStopReason
+import com.eignex.klause.solver.open.startRefusal
 import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.plan.independentLayout
-import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.plan.preparedWithComponents
 import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.solver.source.EngineTuning
@@ -92,25 +91,6 @@ internal object OpenTheoryPipeline {
         }
     }
 
-    // Execute request on the open portfolio: its theory route as one arm — the descent when it optimizes — and
-    // local-search arms over the source columns beside it, every local-search witness checked against the source
-    // model. The arms run on up to cores lanes at once.
-    fun executePortfolio(
-        request: OpenTheoryRequest,
-        params: TheoryParams = TheoryParams(),
-        cores: Int = 1,
-    ): OpenTheoryExecution = executePortfolio(request, params, cores, null)
-
-    // Run the open portfolio and observe each verified exact source improvement after installation.
-    fun executePortfolio(
-        request: OpenTheoryRequest,
-        params: TheoryParams,
-        cores: Int,
-        onAccepted: ((SourceIncumbentPublication) -> Unit)?,
-    ): OpenTheoryExecution = observed(request.preparedPlan.sourceSemantics, onAccepted) { publication ->
-        executeObserved(request, params, FiniteEngine.MIXED, cores, sourceObjective(request, params), publication)
-    }
-
     private fun portfolioExecution(
         request: OpenTheoryRequest,
         params: TheoryParams,
@@ -129,21 +109,6 @@ internal object OpenTheoryPipeline {
         return OpenTheoryExecution.Optimize(optimum, evidence)
     }
 
-    // Search model, an open model no theory decides as a whole. Independent complete fragments can refute it;
-    // local search supplies whole-source witnesses and incumbents for objective, minimized, without optimality.
-    // A model of continuous columns alone is searched only when searchesContinuousOnly.
-    fun searchWithoutTheory(
-        model: Problem,
-        params: TheoryParams = TheoryParams(),
-        objective: LinearObjective? = null,
-        cores: Int = 1,
-        searchesContinuousOnly: Boolean = false,
-    ): OpenTheoryExecution = observed(model.semantics, null) { publication ->
-        val values = objective?.let { OpenSourceObjective(it) }
-        if (searchesContinuousOnly) heuristicExecution(model, params, objective, cores, true, values, publication)
-        else heuristicObserved(model, params, objective, FiniteEngine.MIXED, cores, values, publication)
-    }
-
     private fun heuristicExecution(
         model: Problem,
         params: TheoryParams,
@@ -152,14 +117,11 @@ internal object OpenTheoryPipeline {
         searchesContinuousOnly: Boolean,
         values: OpenSourceObjective?,
         publication: SourcePublicationObserver,
-        preparedSource: PreparedSourcePlan? = null,
-        tuning: EngineTuning = EngineTuning.DEFAULT,
+        prepared: PreparedSourcePlan,
+        tuning: EngineTuning,
     ): OpenTheoryExecution {
         val stop = params.cancellation.includingStop( params.timeout)
-        val prepared = preparedSource ?: model.prepareExecutionPlan(values?.original, values?.maximize ?: false,
-            cancellation = stop)
-        if (stop() || prepared.decline == PreparedPlanDecline.RESOURCE) return incompleteOpenExecution(objective,
-            if (stop()) params.preparationStopReason(stop) else TerminationReason.BudgetExhausted)
+        params.startRefusal(prepared, stop)?.let { return incompleteOpenExecution(objective, it) }
         val portfolio = OpenPortfolio(model, request = null, params, lanes = cores,
             searchesContinuousOnly = searchesContinuousOnly, sourceObjective = values, publication = publication,
             preparedSource = prepared, tuning = tuning)
@@ -184,23 +146,20 @@ internal object OpenTheoryPipeline {
 
     // Execute request the way engine asks: FiniteEngine.MIXED on the open portfolio, the theory beside local
     // search; FiniteEngine.BACKTRACK and FiniteEngine.FIXED through the theory alone; FiniteEngine.LOCAL_SEARCH
-    // with exact-coordinate repair alone, which never refutes the model or proves an optimum. FiniteEngine.ALNS
-    // adaptively selects repair block sizes. A portfolio runs on up to cores lanes.
+    // through the local-search engine alone, which never refutes the model or proves an optimum; FiniteEngine.ALNS
+    // with exact-coordinate adaptive large neighborhood search. A portfolio runs on up to cores lanes, its theory
+    // route as one arm — the descent when it optimizes — and local-search arms over the source columns beside it,
+    // every local-search witness checked against the source model.
+    //
+    // onAccepted observes each verified exact original-source improvement after its installation. Callback
+    // failures propagate after worker cleanup; the returned optimization retains its latest accepted publication
+    // for final rendering.
     fun execute(
         request: OpenTheoryRequest,
-        params: TheoryParams,
-        engine: FiniteEngine,
+        params: TheoryParams = TheoryParams(),
+        engine: FiniteEngine = FiniteEngine.FIXED,
         cores: Int = 1,
-    ): OpenTheoryExecution = execute(request, params, engine, cores, null)
-
-    // Observe verified exact original-source improvements. Callback failures propagate after worker cleanup;
-    // the returned optimization retains its latest accepted publication for final rendering.
-    fun execute(
-        request: OpenTheoryRequest,
-        params: TheoryParams,
-        engine: FiniteEngine,
-        cores: Int,
-        onAccepted: ((SourceIncumbentPublication) -> Unit)?,
+        onAccepted: ((SourceIncumbentPublication) -> Unit)? = null,
         tuning: EngineTuning = EngineTuning.DEFAULT,
     ): OpenTheoryExecution = observed(request.preparedPlan.sourceSemantics, onAccepted) { publication ->
         executeObserved(
@@ -238,8 +197,12 @@ internal object OpenTheoryPipeline {
                     tuning = tuning)
             } else executeDirect(request, params, values, publication, tuning)
             FiniteEngine.FIXED -> executeDirect(request, params, values, publication, tuning)
-            FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS -> linearNeighborhoodInvocation(
-                request.model, params, request.minimizedObjective, engine == FiniteEngine.ALNS, cores,
+            FiniteEngine.LOCAL_SEARCH -> heuristicExecution(
+                request.model, params, request.minimizedObjective, cores, searchesContinuousOnly = true,
+                values, publication, request.preparedPlan, tuning,
+            )
+            FiniteEngine.ALNS -> linearNeighborhoodInvocation(
+                request.model, params, request.minimizedObjective, cores,
                 request.preparedPlan, values, publication, tuning.lp,
             )
         }
@@ -249,70 +212,31 @@ internal object OpenTheoryPipeline {
     private fun unsupportedExecution(objective: LinearObjective?): OpenTheoryExecution =
         incompleteOpenExecution(objective, TerminationReason.Unsupported)
 
-    // Search model, an open model no theory decides as a whole, using engine. Complete and mixed execution
-    // retain independent arithmetic refutations. Local search supplies checked source witnesses; a complete
-    // engine leaves the source undecided when none of its admitted components refutes it.
-    fun searchWithoutTheory(
-        model: Problem,
-        params: TheoryParams,
-        objective: LinearObjective?,
-        engine: FiniteEngine,
-        cores: Int = 1,
-    ): OpenTheoryExecution = searchWithoutTheory(model, params, objective, engine, cores, null)
-
-    fun searchWithoutTheory(
-        model: Problem,
-        params: TheoryParams,
-        objective: LinearObjective?,
-        engine: FiniteEngine,
-        cores: Int,
-        onAccepted: ((SourceIncumbentPublication) -> Unit)?,
-    ): OpenTheoryExecution = searchWithoutTheory(model, params, objective, engine, cores, false, onAccepted)
-
-    // Search a minimized execution objective while publishing its original direction. When maximize is true,
-    // objective is the negated source objective; accepted values restore that source direction.
-    fun searchWithoutTheory(
-        model: Problem,
-        params: TheoryParams,
-        objective: LinearObjective?,
-        engine: FiniteEngine,
-        cores: Int,
-        maximize: Boolean,
-        onAccepted: ((SourceIncumbentPublication) -> Unit)?,
-    ): OpenTheoryExecution = observed(model.semantics, onAccepted) { publication ->
-        val values = objective?.let { OpenSourceObjective(it, if (maximize) it.negated() else it, maximize) }
-        heuristicObserved(model, params, objective, engine, cores, values, publication)
-    }
-
+    // Search preparedSource, an open model no theory decides as a whole, using engine. Complete and mixed
+    // execution retain independent arithmetic refutations. Local search supplies checked source witnesses; a
+    // complete engine leaves the source undecided when none of its admitted components refutes it.
+    //
+    // objective is minimized while its original direction is published: when maximize is true, objective is the
+    // negated source objective, and accepted values restore that source direction.
     fun searchWithoutTheory(
         preparedSource: PreparedSourcePlan,
         params: TheoryParams,
         objective: LinearObjective?,
         engine: FiniteEngine,
         maximize: Boolean = false,
-    ): OpenTheoryExecution = searchWithoutTheory(preparedSource, params, objective, engine, maximize, 1, null)
-
-    fun searchWithoutTheory(
-        preparedSource: PreparedSourcePlan,
-        params: TheoryParams,
-        objective: LinearObjective?,
-        engine: FiniteEngine,
-        maximize: Boolean,
-        cores: Int,
-        onAccepted: ((SourceIncumbentPublication) -> Unit)?,
+        cores: Int = 1,
+        onAccepted: ((SourceIncumbentPublication) -> Unit)? = null,
         tuning: EngineTuning = EngineTuning.DEFAULT,
     ): OpenTheoryExecution = observed(preparedSource.sourceSemantics, onAccepted) { publication ->
         val stop = params.cancellation.includingStop( params.timeout)
-        if (stop() || preparedSource.decline == PreparedPlanDecline.RESOURCE) {
-            incompleteOpenExecution(
-                objective,
-                if (stop()) params.preparationStopReason(stop) else TerminationReason.BudgetExhausted,
-            )
+        val refusal = params.startRefusal(preparedSource, stop)
+        if (refusal != null) {
+            incompleteOpenExecution(objective, refusal)
         } else {
-            val model = requireNotNull(preparedSource.model)
             val values = objective?.let { OpenSourceObjective(it, if (maximize) it.negated() else it, maximize) }
             heuristicObserved(
-                model, params, objective, engine, cores, values, publication, preparedSource, tuning,
+                requireNotNull(preparedSource.model), params, objective, engine, cores, values, publication,
+                preparedSource, tuning,
             )
         }
     }
@@ -325,19 +249,13 @@ internal object OpenTheoryPipeline {
         cores: Int,
         values: OpenSourceObjective?,
         publication: SourcePublicationObserver,
-        preparedSource: PreparedSourcePlan? = null,
-        tuning: EngineTuning = EngineTuning.DEFAULT,
+        prepared: PreparedSourcePlan,
+        tuning: EngineTuning,
     ): OpenTheoryExecution {
         val stop = params.cancellation.includingStop( params.timeout)
         if (stop()) return incompleteOpenExecution(objective, params.preparationStopReason(stop))
-        val selected = if (preparedSource == null) model.componentPlan(cancellation = stop) else null
-        if (stop() || selected?.encodingDecline == EncoderDecline.RESOURCE ||
-            preparedSource?.decline == PreparedPlanDecline.RESOURCE
-        ) return incompleteOpenExecution(objective,
-            if (stop()) params.preparationStopReason(stop) else TerminationReason.BudgetExhausted)
-        val prepared = preparedSource ?: model.preparedWithComponents(checkNotNull(selected),
-            objective = values?.original, maximize = values?.maximize ?: false)
-        if (engine != FiniteEngine.LOCAL_SEARCH && engine != FiniteEngine.ALNS &&
+        params.startRefusal(prepared, stop)?.let { return incompleteOpenExecution(objective, it) }
+        if (!engine.isWitnessOnly &&
             prepared.componentPlan?.theoryPipeline == ProblemPipeline.UNSUPPORTED_OPEN
         ) {
             val independent = requireNotNull(prepared.factorProjections).independentOpenComponents(stop)
@@ -398,22 +316,10 @@ internal object OpenTheoryPipeline {
             FiniteEngine.LOCAL_SEARCH -> heuristicExecution(model, params, objective, cores, true,
                 values, publication, prepared, tuning)
             FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> unsupportedExecution(objective)
-            FiniteEngine.ALNS -> linearNeighborhoodInvocation(model, params, objective, adaptive = true, cores,
+            FiniteEngine.ALNS -> linearNeighborhoodInvocation(model, params, objective, cores,
                 preparedSource = prepared, sourceObjective = values, publication = publication,
                 lpTuning = tuning.lp)
         }
-    }
-
-    fun execute(request: OpenTheoryRequest, params: TheoryParams = TheoryParams()): OpenTheoryExecution =
-        execute(request, params, null)
-
-    // Execute the complete theory and observe its verified exact original-source improvements.
-    fun execute(
-        request: OpenTheoryRequest,
-        params: TheoryParams,
-        onAccepted: ((SourceIncumbentPublication) -> Unit)?,
-    ): OpenTheoryExecution = observed(request.preparedPlan.sourceSemantics, onAccepted) { publication ->
-        executeObserved(request, params, FiniteEngine.FIXED, 1, sourceObjective(request, params), publication)
     }
 
     private fun executeDirect(

@@ -69,13 +69,8 @@ internal object CoreRefinement {
             return res
         }
 
-        fun probePrefix(confirmed: IntArrayList, prefix: IntArray, prefixLen: Int): SolveResult.Unsat? {
-            val total = confirmed.size + prefixLen
-            val subset = IntArray(total)
-            for (i in 0 until confirmed.size) subset[i] = confirmed[i]
-            for (i in 0 until prefixLen) subset[confirmed.size + i] = prefix[i]
-            return probe(subset)
-        }
+        fun probePrefix(confirmed: IntArrayList, prefix: IntArray, prefixLen: Int): SolveResult.Unsat? =
+            probe(combineCertified(confirmed, prefix, prefixLen))
     }
 
     // Shrinks an UNSAT core using zero-decision assumption-based propagation probes on the active persistent
@@ -97,6 +92,7 @@ internal object CoreRefinement {
         context.spendOverhead(remaining.size.toLong())
 
         if (!zeroDecisionCore) {
+            yield(Unit)
             val check = context.probe(remaining) ?: return original
             remaining = projectToCore(remaining, check.assumptionCore)
             yield(Unit)
@@ -156,8 +152,7 @@ internal object CoreRefinement {
         if (core == null) return mid
         var narrowed = mid
         while (narrowed > lo) {
-            val lit = remaining[narrowed]
-            if (core.boolValueOrNull(Lit.variable(lit)) == !Lit.isPositive(lit)) break
+            if (core.cites(remaining[narrowed])) break
             narrowed--
         }
         return narrowed
@@ -249,25 +244,16 @@ internal object CoreRefinement {
 
     private fun projectToCore(subset: IntArray, core: Assumptions?): IntArray {
         if (core == null) return subset
-        var kept = 0
-        for (lit in subset) {
-            if (core.boolValueOrNull(Lit.variable(lit)) == !Lit.isPositive(lit)) kept++
-        }
-        if (kept == subset.size) return subset
-        val out = IntArray(kept)
-        var w = 0
-        for (lit in subset) {
-            if (core.boolValueOrNull(Lit.variable(lit)) == !Lit.isPositive(lit)) out[w++] = lit
-        }
-        return out
+        val kept = IntArrayList(subset.size)
+        for (lit in subset) if (core.cites(lit)) kept.add(lit)
+        return kept.toIntArray()
     }
 
-    private fun combineCertified(confirmed: IntArrayList, remaining: IntArray, remLen: Int): IntArray {
-        val out = IntArray(confirmed.size + remLen)
-        for (i in 0 until confirmed.size) out[i] = confirmed[i]
-        for (i in 0 until remLen) out[confirmed.size + i] = remaining[i]
-        return out
-    }
+    private fun Assumptions.cites(lit: Int): Boolean =
+        boolValueOrNull(Lit.variable(lit)) == !Lit.isPositive(lit)
+
+    private fun combineCertified(confirmed: IntArrayList, remaining: IntArray, remLen: Int): IntArray =
+        confirmed.toIntArray() + remaining.copyOf(remLen)
 }
 
 // Pins every soft literal to false.

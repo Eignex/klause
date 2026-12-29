@@ -12,6 +12,8 @@ import com.eignex.klause.propagation.boundAt
 import com.eignex.klause.propagation.boundEstablishment
 import com.eignex.klause.propagation.boundEstablishmentLevel
 import com.eignex.klause.propagation.lazyReasonSlots
+import com.eignex.klause.propagation.longAt
+import com.eignex.klause.propagation.putLong
 import com.eignex.klause.propagation.withLinearBoundReasonScratch
 import com.eignex.klause.util.ceilDivLong
 import com.eignex.klause.util.linearRowExtrema
@@ -253,7 +255,7 @@ internal fun explainLinearBound(
         coeffs,
         vars,
         useLo,
-        slack = (payload[2].toLong() shl 32) or (payload[3].toLong() and 0xFFFFFFFFL),
+        slack = longAt(payload, 2),
         excludeIdx = excludeIdx,
         extraLit = payload[4],
         includeExtraLit = payload[5] != 0,
@@ -274,8 +276,7 @@ internal fun linearLazyReason(
     val out = state.lazyReasonSlots(LINEAR_PAYLOAD_SIZE, factorId)
     out[LAZY_PAYLOAD] = excludeIdx
     out[LAZY_PAYLOAD + 1] = if (useLo) 1 else 0
-    out[LAZY_PAYLOAD + 2] = (slack ushr 32).toInt()
-    out[LAZY_PAYLOAD + 3] = slack.toInt()
+    putLong(out, LAZY_PAYLOAD + 2, slack)
     out[LAZY_PAYLOAD + 4] = extraLit
     out[LAZY_PAYLOAD + 5] = if (includeExtraLit) 1 else 0
     return out

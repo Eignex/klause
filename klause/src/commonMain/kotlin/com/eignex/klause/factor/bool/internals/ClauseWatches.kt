@@ -32,11 +32,3 @@ internal fun litTrueInLsState(state: LocalSearchState, literals: IntArray, idx: 
     val lit = literals[idx]
     return Lit.evaluate(lit, state.assignment.boolValue(Lit.variable(lit)))
 }
-
-internal fun findTrueLitExcept(state: LocalSearchState, literals: IntArray, exclude1: Int, exclude2: Int = -1): Int {
-    for (i in literals.indices) {
-        if (i == exclude1 || i == exclude2) continue
-        if (litTrueInLsState(state, literals, i)) return i
-    }
-    return -1
-}

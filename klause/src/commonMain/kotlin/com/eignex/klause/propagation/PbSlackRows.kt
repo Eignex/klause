@@ -280,10 +280,9 @@ internal abstract class PbSlackRows<R : PbSlackRow>(state: PropagationState) : T
         if (watchHasRetired[falseLit]) dropRetiredPostings(falseLit, list)
         val size = list.size
         if (size == 0) return true
-        val startUndo = undoRowId.size
         var work = 0L
         var i = 0
-        try {
+        undoFrame {
             while (i < size) {
                 val posting = list[i++]
                 val rowId = posting.toInt()
@@ -313,11 +312,9 @@ internal abstract class PbSlackRows<R : PbSlackRow>(state: PropagationState) : T
                     if (!pinHeavierThan(rowId, row, newSlack)) return false
                 }
             }
-            state.work += work
-            return true
-        } finally {
-            commitUndoFrame(startUndo)
         }
+        state.work += work
+        return true
     }
 
     // Moves the row's prefix over the terms heavier than `slack`, which `visit` gets by index and weight.
@@ -505,6 +502,20 @@ internal inline fun explainPbRow(
     }
     return out.toIntArray()
 }
+
+internal fun explainPbRow(
+    state: PropagationState,
+    literals: IntArray,
+    weights: LongArray,
+    excludedTerm: Int,
+    excess: Long,
+    atTrail: Int,
+    atLevel: Int,
+): IntArray = explainPbRow(
+    state, literals, excludedTerm, excess, atTrail, atLevel,
+    isFalse = { state.litFalse(it) },
+    weightAt = { weights[it] },
+)
 
 // Rows a reduction may retire, by how readily it gives them up.
 internal class PbReductionCandidates(private val glueThreshold: Int) {

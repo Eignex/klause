@@ -3,17 +3,14 @@ package com.eignex.klause.solver.search
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.evidence.SourceCondition
-import com.eignex.klause.evidence.SourceObjective
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
-import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -122,32 +119,6 @@ class BooleanProofTasksTest {
         assertFalse(tasks.complete(foreign) { error("foreign check") })
         assertEquals(1, tasks.closed)
         assertFalse(tasks.nativeCoverageComplete)
-    }
-
-    @Test
-    fun `changed source assumptions mapping objective and cutoff should invalidate all coverage`() {
-        val objective = SourceObjective("sum-bools", ObjectiveSense.MINIMIZE)
-        val initial = context.copy(scope = scope.copy(objective = objective), cutoff = BigFraction.ONE)
-        val replacements = listOf(
-            initial.copy(scope = initial.scope.copy(revision = SourceRevision("source-b", "exact-cnf"))),
-            initial.copy(scope = initial.scope.copy(condition = SourceCondition(bools = mapOf(1 to true)))),
-            initial.copy(mapping = "identity:1"),
-            initial.copy(scope = initial.scope.copy(objective = objective.copy(sense = ObjectiveSense.MAXIMIZE))),
-            initial.copy(cutoff = BigFraction.ZERO),
-        )
-        for (replacement in replacements) {
-            val tasks = BooleanProofTasks(initial, listOf(0))
-            val closed = assertNotNull(tasks.acquire(0))
-            assertTrue(tasks.complete(closed) { BooleanTaskCheck.NativeRefutation })
-            val running = assertNotNull(tasks.acquire(1))
-
-            tasks.replaceContext(replacement)
-
-            assertEquals(0, tasks.closed)
-            assertEquals(2, tasks.pending)
-            assertFalse(tasks.complete(running) { error("stale context check") })
-            assertEquals(replacement, assertNotNull(tasks.acquire(2)).context)
-        }
     }
 
     @Test

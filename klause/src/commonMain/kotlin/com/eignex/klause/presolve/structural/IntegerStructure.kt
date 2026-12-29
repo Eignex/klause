@@ -57,10 +57,7 @@ internal class IntegerStructure private constructor(
         val literal = BinaryColumnSubstitution.binaryChannelLiteral(row)
         if (literal != Lit.NONE) {
             val v = Term.intVar(row.ref(0))
-            val columns = matrix.columns
-            if (!matrix.isImplied(slot) && columns.isIntClosed(v) &&
-                columns.intLower(v) == 0L && columns.intUpper(v) == 1L
-            ) channels.put(v, literal)
+            if (!matrix.isImplied(slot) && matrix.columns.isIntBinary(v)) channels.put(v, literal)
         } else if (row.size > 0 && row.hasUpper && row.upper <= 0L && !row.excluded &&
             (!row.hasLower || row.lower == row.upper)
         ) sums.add(slot)

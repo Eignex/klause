@@ -3,6 +3,7 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.factor.global.AffineDistinctInvariant
 import com.eignex.klause.factor.global.AllDifferentInvariant
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.util.stableMergeSort
 import com.eignex.util.collections.IntArrayList
 
 /**
@@ -52,34 +53,18 @@ class ImplicitSeeding(
         }
         val electedIds = elected.toIntArray()
         yield(Unit)
-        var candidates = electedIds.copyOf()
+        val copy = electedIds.copyOf()
         yield(Unit)
-        var sorted = IntArray(candidates.size)
+        val scratch = IntArray(copy.size)
         yield(Unit)
         var visits = 0
-        var width = 1
         // Stable merging retains largest-scope-first election and factor-id tie order.
-        while (width < candidates.size) {
-            var from = 0
-            while (from < candidates.size) {
-                val mid = minOf(from.toLong() + width, candidates.size.toLong()).toInt()
-                val end = minOf(mid.toLong() + width, candidates.size.toLong()).toInt()
-                var left = from
-                var right = mid
-                for (out in from until end) {
-                    val takeLeft = right == end || (left < mid &&
-                        problem.factors[candidates[left]].intVars.size >=
-                        problem.factors[candidates[right]].intVars.size)
-                    sorted[out] = if (takeLeft) candidates[left++] else candidates[right++]
-                    if (++visits % INITIALIZATION_BATCH == 0) yield(Unit)
-                }
-                from = end
-            }
-            val swap = candidates
-            candidates = sorted
-            sorted = swap
-            width = minOf(width.toLong() * 2, candidates.size.toLong()).toInt()
-        }
+        val candidates = stableMergeSort(
+            copy,
+            scratch,
+            leftFirst = { a, b -> problem.factors[a].intVars.size >= problem.factors[b].intVars.size },
+            placed = { if (++visits % INITIALIZATION_BATCH == 0) yield(Unit) },
+        )
         val owned = BooleanArray(problem.numIntVars)
         yield(Unit)
         val seeds = IntArrayList()

@@ -177,12 +177,7 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
             val slack = row.slack
             if (slack < 0L) return recordConflict(rowId, row, -slack - 1L)
             if (row.size > 0 && row.compactMaxWeight > slack) {
-                val startUndo = undoRowId.size
-                return try {
-                    pinCompactHeavierThan(rowId, row, slack, cancellation)
-                } finally {
-                    commitUndoFrame(startUndo)
-                }
+                undoFrame { return pinCompactHeavierThan(rowId, row, slack, cancellation) }
             }
             return true
         }

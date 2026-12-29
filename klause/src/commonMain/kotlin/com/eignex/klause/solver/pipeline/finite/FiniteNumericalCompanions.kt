@@ -205,7 +205,7 @@ internal class FiniteNumericalCompanions private constructor(
                 worker.companionRole = CompanionRole.NumericalTraversal
                 worker
             },
-            factory(firstArm + 1, ArmFamily.LocalSearch) { slot ->
+            factory(firstArm + 1, ArmFamily.Lns) { slot ->
                 lateinit var companion: PortfolioWorker
                 val limits = params.withinCost(cost, slot, cancellation)
                 val worker = repairWorker(
@@ -262,9 +262,9 @@ internal class FiniteNumericalCompanions private constructor(
                 }
             },
             tuning = tuning))
-        return exactNeighborhoodWorker(FiniteCompanionArms.JOINT_REPAIR, arm, ArmFamily.LocalSearch, objective,
+        return exactNeighborhoodWorker(FiniteCompanionArms.JOINT_REPAIR, arm, ArmFamily.Lns, objective,
             limits.cancellation, limits.timeout, { repair.exhausted },
-            open = { repair.search(adaptive = false, seed = slot.seed) })
+            open = { repair.search(seed = slot.seed) })
     }
 
     private fun sharedIncumbent(worker: PortfolioWorker, sharePoints: Boolean, onVersion: (Long) -> Unit): Sample? {

@@ -2,7 +2,6 @@ package com.eignex.klause.factor.scheduling
 
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.violationChange
-import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
@@ -192,17 +191,19 @@ internal class DiffnInvariant(
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         if (!isViolated(state, factorId) || n < 2) return
         val startOffset = state.rng.nextInt(n)
+        val pairLimit = minOf(state.longPayload[factorId], DIFFN_REPAIR_PAIR_CAP.toLong()).toInt()
         var pairsProcessed = 0
         var compoundsAdded = 0
         for (oi in 0 until n) {
-            if (pairsProcessed >= DIFFN_REPAIR_PAIR_CAP) break
+            if (pairsProcessed >= pairLimit) break
             val i = (startOffset + oi) % n
             val xi = rx(state, i, -1, 0L)
             val yi = ry(state, i, -1, 0L)
             val wi = rw(state, i, -1, 0L)
             val hi = rh(state, i, -1, 0L)
             for (oj in oi + 1 until n) {
-                if (pairsProcessed >= DIFFN_REPAIR_PAIR_CAP) break
+                if (pairsProcessed >= pairLimit) break
+                state.checkScoringWork()
                 val j = (startOffset + oj) % n
                 val xj = rx(state, j, -1, 0L)
                 val yj = ry(state, j, -1, 0L)
@@ -429,8 +430,8 @@ internal class DiffnInvariant(
             placedCount++
         }
         for (i in 0 until n) {
-            if (!state.assumptions.isFrozenInt(xs[i])) state.assignment.setInt(xs[i], outX[i])
-            if (!state.assumptions.isFrozenInt(ys[i])) state.assignment.setInt(ys[i], outY[i])
+            state.seedInt(xs[i], outX[i])
+            state.seedInt(ys[i], outY[i])
         }
         return true
     }
@@ -469,7 +470,6 @@ internal class DiffnInvariant(
             x != null
         } != null
 
-    // The least accepted value of [variable] among its minimum and the far edges of the placed rectangles.
     private inline fun firstEdge(
         state: LocalSearchState,
         variable: Int,
@@ -479,21 +479,7 @@ internal class DiffnInvariant(
         accepts: (Long) -> Boolean,
     ): Long? {
         if (state.assumptions.isFrozenInt(variable)) return state.assignment.intValue(variable).takeIf(accepts)
-        val domain = state.rootDomains[variable]
-        candidates.clear()
-        candidates.add(domain.min)
-        for (p in 0 until placedCount) {
-            val edge = farEdge(p)
-            if (edge > domain.min && edge <= domain.max) candidates.add(edge)
-        }
-        var last: Long? = null
-        for (position in argsortBy(candidates.size) { a, b -> candidates[a].compareTo(candidates[b]) }) {
-            val value = domain.ceilingOrNull(candidates[position]) ?: continue
-            if (value == last) continue
-            last = value
-            if (accepts(value)) return value
-        }
-        return null
+        return earliestFit(state.rootDomains[variable], candidates, placedCount, farEdge, accepts)
     }
 
     @Suppress("LongParameterList")

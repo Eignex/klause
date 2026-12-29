@@ -585,16 +585,7 @@ class PropagationSession private constructor(
             if (!state.seeded) state.conflictLevels ?: emptyIntArray()
             else {
                 state.installRetainedRootClauses(retainedRootClauses)
-                var root = state.runToFixpoint(allFactors = true, cancellation = cancellation)
-                if (root == null && !state.runCancelled) {
-                    val installed = state.installBakedRootBools()
-                    if (installed < 0) {
-                        root = state.conflictLevels ?: emptyIntArray()
-                    } else if (installed > 0) {
-                        root = state.runToFixpoint(allFactors = false, cancellation = cancellation)
-                    }
-                }
-                root
+                state.runRootFixpoint(cancellation)
             }
         } else {
             check(
@@ -607,12 +598,7 @@ class PropagationSession private constructor(
             bakedUnsat = if (!state.seeded && state.conflictLevels == null && state.bakedRootUnsat != null) {
                 state.bakedRootUnsat
             } else {
-                PropagationResult.Unsat(
-                    state.extractConflictBools(conflict),
-                    state.extractConflictInts(conflict),
-                    conflict,
-                    state.extractConflictFactors(),
-                )
+                state.unsatFrom(conflict)
             }
         }
         rootWork = state.work
@@ -1174,41 +1160,27 @@ class PropagationSession private constructor(
         }
     }
 
-    // Registers whichever form the analysis learned and propagates it.
-    internal fun addLearned(learned: ConflictAnalyzer.AnalysisResult.LearnedConstraint): PropagationResult =
-        when (learned) {
-            is ConflictAnalyzer.AnalysisResult.Learned -> registerAndPropagate(base = state.undoTop) {
-                state.addLearnedLiterals(learned.literals, learned.lbd)
-            }
-            is ConflictAnalyzer.AnalysisResult.LearnedPb -> learned.compactWeights
-                ?.let { addLearnedPb(it, learned.literals, learned.compactDegree, learned.lbd) }
-                ?: addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd)
-            is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> addLearnedIntegerRow(learned)
-        }
-
-    internal fun addLearnedWithoutImplied(
+    // Registers whichever form the analysis learned and propagates it. Without `reportImplied` a clause or
+    // pseudo-Boolean row that propagates to a consistent state answers with no implied values.
+    internal fun addLearned(
         learned: ConflictAnalyzer.AnalysisResult.LearnedConstraint,
-    ): PropagationResult.Unsat? {
-        val result = when (learned) {
-            is ConflictAnalyzer.AnalysisResult.Learned -> registerAndPropagate(
-                base = state.undoTop,
-                reportImplied = false,
-            ) {
+        reportImplied: Boolean = true,
+    ): PropagationResult = when (learned) {
+        is ConflictAnalyzer.AnalysisResult.Learned ->
+            registerAndPropagate(base = state.undoTop, reportImplied = reportImplied) {
                 state.addLearnedLiterals(learned.literals, learned.lbd)
             }
-            is ConflictAnalyzer.AnalysisResult.LearnedPb -> {
-                val weights = learned.compactWeights
-                registerAndPropagate(base = state.undoTop, reportImplied = false) {
-                    if (weights != null) {
-                        state.addLearnedPb(weights, learned.literals, learned.compactDegree, learned.lbd)
-                    } else {
-                        state.addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd)
-                    }
+        is ConflictAnalyzer.AnalysisResult.LearnedPb -> {
+            val weights = learned.compactWeights
+            registerAndPropagate(base = state.undoTop, reportImplied = reportImplied) {
+                if (weights != null) {
+                    state.addLearnedPb(weights, learned.literals, learned.compactDegree, learned.lbd)
+                } else {
+                    state.addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd)
                 }
             }
-            is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> addLearnedIntegerRow(learned)
         }
-        return result as? PropagationResult.Unsat
+        is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> addLearnedIntegerRow(learned)
     }
 
     internal fun configureArithmeticLearning(workLimit: Long, allocationBytes: Long) {

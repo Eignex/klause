@@ -141,7 +141,7 @@ private class PartitionMove(
         if (sink.allowsBool(variable)) parts.add(Move.BoolFlip(variable))
         for (id in state.projection.boolOccurrences[variable]) {
             state.checkScoringWork()
-            val row = (state.problem.factors[id] as? Linear)?.takeIf { it.isReifiedIntegerRow } ?: continue
+            val row = state.problem.factors[id].asValueIndicator() ?: continue
             if (!addBinaryChannel(row, truth)) return false
         }
         return true

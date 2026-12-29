@@ -11,7 +11,7 @@ import com.eignex.klause.backtrack.selector.boundsMidpoint
 import com.eignex.klause.backtrack.selector.isOpen
 import com.eignex.klause.backtrack.selector.needsConflictFactors
 import com.eignex.klause.backtrack.selector.needsPropagationImplied
-import com.eignex.klause.backtrack.selector.primitiveUnassignOrNull
+import com.eignex.klause.backtrack.selector.primitiveUnassign
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.values
@@ -94,26 +94,14 @@ internal class BacktrackBrancher(
             }
         }
         if (variables.tracksUnassign) {
-            val primitive = variables.primitiveUnassignOrNull()
-            session.primitiveUnassignListener = if (primitive != null) {
-                if (session.problem.numIntVars == 0) {
-                    VariableUndoListener { primitive.onUnassignBool(it) }
-                } else {
-                    VariableUndoListener { encoded ->
-                        val numBool = session.numBoolVars
-                        if (encoded < numBool) {
-                            primitive.onUnassignBool(encoded)
-                        } else {
-                            primitive.onUnassignInt(encoded - numBool)
-                        }
-                    }
-                }
+            val unassigned = variables.primitiveUnassign()
+            session.primitiveUnassignListener = if (session.problem.numIntVars == 0) {
+                VariableUndoListener { unassigned.onUnassignBool(it) }
             } else {
                 VariableUndoListener { encoded ->
                     val numBool = session.numBoolVars
-                    variables.onUnassign(
-                        if (encoded < numBool) VarRef.Bool(encoded) else VarRef.IntVar(encoded - numBool),
-                    )
+                    if (encoded < numBool) unassigned.onUnassignBool(encoded)
+                    else unassigned.onUnassignInt(encoded - numBool)
                 }
             }
         }

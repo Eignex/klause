@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.xcsp3
 
 import com.eignex.klause.factor.table.SparseRegular
+import com.eignex.klause.formats.NameIds
 import com.eignex.klause.formats.splitWhitespace
 import com.eignex.klause.lowering.LayeredMddData
 import com.eignex.klause.lowering.packLayeredMdd
@@ -9,92 +10,20 @@ import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 
-// Assigns ids `1..n` in first-occurrence order, keyed on char ranges of the transitions text so a repeated state
-// name allocates nothing. The range hash is our own because String.hashCode is not guaranteed identical across
-// Kotlin targets.
-private class StateInterner(sizeHint: Int) {
-    private var slotKey = arrayOfNulls<String>(tableSize(sizeHint))
-    private var slotId = IntArray(slotKey.size)
-    private var mask = slotKey.size - 1
-    private var count = 0
-
-    val size get() = count
-
-    // The caller has already trimmed `text[from, to)`.
-    fun intern(text: String, from: Int, to: Int): Int {
-        var slot = hash(text, from, to) and mask
-        while (true) {
-            val k = slotKey[slot] ?: return insert(slot, text.substring(from, to))
-            if (rangeEquals(k, text, from, to)) return slotId[slot]
-            slot = (slot + 1) and mask
-        }
-    }
-
-    // A `<start>`/`<final>` state may be absent from the transitions.
-    fun internWhole(name: String): Int = intern(name, 0, name.length)
-
-    fun idOf(name: String): Int {
-        var slot = hash(name, 0, name.length) and mask
-        while (true) {
-            val k = slotKey[slot] ?: return -1
-            if (k == name) return slotId[slot]
-            slot = (slot + 1) and mask
-        }
-    }
-
-    private fun insert(slot: Int, name: String): Int {
-        slotKey[slot] = name
-        val id = ++count
-        slotId[slot] = id
-        if (count * 3 >= slotKey.size * 2) grow()
-        return id
-    }
-
-    private fun grow() {
-        val oldKey = slotKey
-        val oldId = slotId
-        slotKey = arrayOfNulls(oldKey.size shl 1)
-        slotId = IntArray(slotKey.size)
-        mask = slotKey.size - 1
-        for (j in oldKey.indices) {
-            val k = oldKey[j] ?: continue
-            var slot = hash(k, 0, k.length) and mask
-            while (slotKey[slot] != null) slot = (slot + 1) and mask
-            slotKey[slot] = k
-            slotId[slot] = oldId[j]
-        }
-    }
-
-    private companion object {
-        fun tableSize(sizeHint: Int): Int {
-            var cap = 16
-            val want = sizeHint + (sizeHint shr 1) + 1 // ~1.5x headroom to keep the load factor low
-            while (cap in 1 until want) cap = cap shl 1
-            return cap
-        }
-
-        fun hash(s: String, from: Int, to: Int): Int {
-            var h = 0
-            for (i in from until to) h = 31 * h + s[i].code
-            return h
-        }
-
-        fun rangeEquals(k: String, s: String, from: Int, to: Int): Boolean {
-            if (k.length != to - from) return false
-            for (i in k.indices) if (k[i] != s[from + i]) return false
-            return true
-        }
-    }
-}
-
 // Src/symbol/dst columns of a regular/mdd transition list, states interned to dense ids `1..numStates`.
 private class InternedTransitions(
-    val numStates: Int,
-    val idOf: (String) -> Int,
+    private val states: NameIds,
     val srcIds: IntArray,
     val symbols: LongArray,
     val dstIds: IntArray,
-)
+) {
+    val numStates: Int get() = states.size
+
+    // Numbers a state that no transition names after the others.
+    fun stateId(name: String): Int = states.intern(name) + 1
+
+    fun touchedBy(ids: IntArray): BooleanArray = BooleanArray(numStates + 1).also { for (id in ids) it[id] = true }
+}
 
 private fun trimStart(s: String, from: Int, to: Int): Int {
     var a = from
@@ -112,8 +41,8 @@ private fun trimEnd(s: String, from: Int, to: Int): Int {
 // multi-million-transition MDD.
 private fun internTransitions(text: String, firstState: String? = null): InternedTransitions {
     val n = text.length
-    val interner = StateInterner(n / 8) // ~1 state per short transition tuple, an over-estimate
-    if (firstState != null) interner.internWhole(firstState) // the start state must hold id 1
+    val states = NameIds(n / 8) // ~1 state per short transition tuple, an over-estimate
+    if (firstState != null) states.intern(firstState) // the start state must hold id 1
     val srcIds = IntArrayList()
     val symbols = LongArrayList()
     val dstIds = IntArrayList()
@@ -126,18 +55,12 @@ private fun internTransitions(text: String, firstState: String? = null): Interne
         val symEnd = text.indexOf(',', srcEnd + 1)
         val dstEnd = text.indexOf(')', symEnd + 1)
         require(srcEnd in 0 until symEnd && dstEnd > symEnd) { "malformed transition near $i" }
-        srcIds.add(interner.intern(text, trimStart(text, i, srcEnd), trimEnd(text, i, srcEnd)))
+        srcIds.add(states.intern(text, trimStart(text, i, srcEnd), trimEnd(text, i, srcEnd)) + 1)
         symbols.add(parseLongIn(text, trimStart(text, srcEnd + 1, symEnd), trimEnd(text, srcEnd + 1, symEnd)))
-        dstIds.add(interner.intern(text, trimStart(text, symEnd + 1, dstEnd), trimEnd(text, symEnd + 1, dstEnd)))
+        dstIds.add(states.intern(text, trimStart(text, symEnd + 1, dstEnd), trimEnd(text, symEnd + 1, dstEnd)) + 1)
         i = dstEnd + 1
     }
-    return InternedTransitions(
-        interner.size,
-        interner::idOf,
-        srcIds.toIntArray(),
-        symbols.toLongArray(),
-        dstIds.toIntArray(),
-    )
+    return InternedTransitions(states, srcIds.toIntArray(), symbols.toLongArray(), dstIds.toIntArray())
 }
 
 // Deduplicated deterministic sparse transitions shared across a group's rows.
@@ -151,7 +74,7 @@ internal class SparseAutomaton(
 )
 
 // Validates determinism and deduplicates identical triples in O(E log E) without a states × alphabet table.
-private fun buildAutomaton(trs: InternedTransitions, numStates: Int, q0: Int, accepting: IntArray): SparseAutomaton {
+private fun buildAutomaton(trs: InternedTransitions, q0: Int, accepting: IntArray): SparseAutomaton {
     val n = trs.symbols.size
     val order = argsortBy(n) { a, b ->
         val cmpSrc = trs.srcIds[a].compareTo(trs.srcIds[b])
@@ -178,7 +101,7 @@ private fun buildAutomaton(trs: InternedTransitions, numStates: Int, q0: Int, ac
         kept++
     }
     return SparseAutomaton(
-        numStates = numStates,
+        numStates = trs.numStates,
         srcStates = if (kept == n) keptSrc else keptSrc.copyOf(kept),
         symbols = if (kept == n) keptSym else keptSym.copyOf(kept),
         dstStates = if (kept == n) keptDst else keptDst.copyOf(kept),
@@ -196,15 +119,7 @@ internal fun Compiler.Builder.regular(e: XmlElement) {
         val trs = internTransitions(text, start)
         if (trs.symbols.isEmpty()) throw UnsupportedXcsp3Exception("regular/mdd: no transitions")
         val finals = requireNotNull(e.child("final")).textContent.splitWhitespace()
-        val extra = HashMap<String, Int>()
-        fun resolve(name: String): Int {
-            val id = trs.idOf(name)
-            if (id != -1) return id
-            return extra.getOrPut(name) { trs.numStates + extra.size + 1 }
-        }
-        val q0 = resolve(start)
-        val accepting = IntArray(finals.size) { resolve(finals[it]) }
-        buildAutomaton(trs, trs.numStates + extra.size, q0, accepting)
+        buildAutomaton(trs, trs.stateId(start), IntArray(finals.size) { trs.stateId(finals[it]) })
     }
     emitRegular(listVars(e), automaton)
 }
@@ -245,30 +160,20 @@ private fun mddRoot(numStates: Int, isSrc: BooleanArray, isDst: BooleanArray): I
 // Flattened-DFA fallback: a sparse automaton over the mdd's states (the sinks are the accepting set).
 private fun buildMddAutomaton(trs: InternedTransitions): SparseAutomaton {
     val q = trs.numStates
-    val isSrc = BooleanArray(q + 1)
-    val isDst = BooleanArray(q + 1)
-    for (k in trs.srcIds.indices) {
-        isSrc[trs.srcIds[k]] = true
-        isDst[trs.dstIds[k]] = true
-    }
+    val isSrc = trs.touchedBy(trs.srcIds)
+    val isDst = trs.touchedBy(trs.dstIds)
     val q0 = mddRoot(q, isSrc, isDst)
     if (q0 == -1) throw UnsupportedXcsp3Exception("mdd: no root node")
     val accepting = IntArrayList()
     for (id in 1..q) if (isDst[id] && !isSrc[id]) accepting.add(id)
-    return buildAutomaton(trs, q, q0, accepting.toIntArray())
+    return buildAutomaton(trs, q0, accepting.toIntArray())
 }
 
 // Null when the diagram is not cleanly layered.
 private fun layerMdd(trs: InternedTransitions): LayeredMddData? {
     val q = trs.numStates
     val nEdges = trs.srcIds.size
-    val isSrc = BooleanArray(q + 1)
-    val isDst = BooleanArray(q + 1)
-    for (k in 0 until nEdges) {
-        isSrc[trs.srcIds[k]] = true
-        isDst[trs.dstIds[k]] = true
-    }
-    val root = mddRoot(q, isSrc, isDst)
+    val root = mddRoot(q, trs.touchedBy(trs.srcIds), trs.touchedBy(trs.dstIds))
     if (root == -1) return null
 
     // CSR adjacency (dst per src) for the layering BFS.

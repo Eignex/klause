@@ -2,6 +2,7 @@ package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.formats.flatzinc.FlatZincCompiler.ParamValue
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.util.toDoubleExactOrNull
 import com.eignex.util.numbers.BigFraction
 
 internal fun FlatZincCompiler.evaluateParam(e: FznExpr, declaredType: FznType): ParamValue = when (e) {
@@ -150,15 +151,9 @@ internal fun FlatZincCompiler.checkedIntConstant(value: Long): Int {
     return value.toInt()
 }
 
-internal fun FlatZincCompiler.evalIntConstArray(e: FznExpr): IntArray = when (e) {
-    is FznExpr.ArrayLit -> IntArray(e.elements.size) { checkedIntConstant(evalIntConst(e.elements[it])) }
-
-    is FznExpr.Ident -> when (val arr = arrays[e.name]) {
-        is FlatZincArray.IntParam -> IntArray(arr.values.size) { checkedIntConstant(arr.values[it]) }
-        else -> failHere("`${e.name}` is not an int parameter array")
-    }
-
-    else -> failHere("expected int array, got ${e::class.simpleName}")
+internal fun FlatZincCompiler.evalIntConstArray(e: FznExpr): IntArray {
+    val values = evalIntConstArrayLong(e)
+    return IntArray(values.size) { checkedIntConstant(values[it]) }
 }
 
 // Linear coefficients may exceed 32-bit range.
@@ -319,10 +314,6 @@ internal fun FlatZincCompiler.resolveVarRef(e: FznExpr, declaredElement: FznType
     is FznType.Array -> unsupportedHere("nested arrays not supported")
 }
 
-internal fun exactBinary64OrNull(value: Long): Double? {
-    val converted = value.toDouble()
-    return converted.takeIf { BigFraction.ofDouble(it) == BigFraction.ofLong(value) }
-}
-
-internal fun FlatZincCompiler.exactFloatInteger(value: Long): Double = exactBinary64OrNull(value)
-    ?: unsupportedHere("Integer literal in float arithmetic is not exactly representable in binary64")
+internal fun FlatZincCompiler.exactFloatInteger(value: Long): Double =
+    BigFraction.ofLong(value).toDoubleExactOrNull()
+        ?: unsupportedHere("Integer literal in float arithmetic is not exactly representable in binary64")

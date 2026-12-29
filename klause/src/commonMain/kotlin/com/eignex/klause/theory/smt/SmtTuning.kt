@@ -123,5 +123,11 @@ internal data class SmtProbeLimits(
 ) {
     companion object {
         val None = SmtProbeLimits()
+
+        val Nonlinear = SmtProbeLimits(
+            maxDecisions = SmtTuning.NONLINEAR_FALLBACK_DECISION_LIMIT,
+            workLimit = SmtTuning.NONLINEAR_FALLBACK_WORK_LIMIT,
+            maxRefinements = SmtTuning.NONLINEAR_FALLBACK_REFINEMENT_LIMIT,
+        )
     }
 }

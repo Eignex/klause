@@ -198,7 +198,7 @@ private class SupportSolve(
                 maxDenominator = tuning.reconstructionMaxDenominator,
                 maxTerms = tuning.reconstructionMaxTerms,
                 onStep = { meter.step() },
-            )?.let { BigFraction.of(it.numerator, it.denominator) } ?: BigFraction.ofDouble(value) ?: return null
+            )?.fraction() ?: BigFraction.ofDouble(value) ?: return null
         }
         for (pivot in pivots.asReversed()) {
             var value = BigFraction.ZERO

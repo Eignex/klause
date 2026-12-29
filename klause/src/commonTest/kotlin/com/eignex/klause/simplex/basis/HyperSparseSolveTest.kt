@@ -169,7 +169,10 @@ class HyperSparseSolveTest {
                     listOf(2 to 5.0),
                 ),
             ),
-        ).apply { setOrder(intArrayOf(1, 0, 2)) }
+        ).apply {
+            moveOrderToLastInPlace(0, 0)
+            moveOrderToLastInPlace(1, 2)
+        }
         val permWork = BasisWorkspace(3).apply {
             set(0, 5.0)
             set(1, 8.0)

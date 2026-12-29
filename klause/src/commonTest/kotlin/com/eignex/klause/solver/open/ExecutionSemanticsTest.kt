@@ -48,9 +48,8 @@ class ExecutionSemanticsTest {
         val results = listOf(
             OpenTheoryPipeline.execute(request, params),
             OpenTheoryPipeline.execute(request, params, FiniteEngine.BACKTRACK),
-            OpenTheoryPipeline.executePortfolio(request, params),
-            OpenTheoryPipeline.searchWithoutTheory(source, params, objective),
-            OpenTheoryPipeline.searchWithoutTheory(source, params, objective, FiniteEngine.LOCAL_SEARCH),
+            OpenTheoryPipeline.execute(request, params, FiniteEngine.MIXED),
+            OpenTheoryPipeline.searchWithoutTheory(request.preparedPlan, params, objective, FiniteEngine.MIXED),
             OpenTheoryPipeline.searchWithoutTheory(request.preparedPlan, params, objective, FiniteEngine.LOCAL_SEARCH),
         )
 

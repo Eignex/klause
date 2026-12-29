@@ -4,7 +4,6 @@ import com.eignex.klause.simplex.exact.BigRationalConflict
 import com.eignex.klause.simplex.exact.ExactSimplexBound
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.Int128
 import com.eignex.util.numbers.bigIntOf
@@ -104,10 +103,7 @@ private fun LpModel.exactSupport(multipliers: List<BigFraction>, objective: Bool
         if (coefficient.isZero) continue
         val upper = coefficient.signum() > 0
         val side = if (upper) exactBounds(j).upper else exactBounds(j).lower
-        if (side != null) {
-            val witness = state.activeSide(j, upper)?.takeIf { it.side == side }?.witness
-            sides += LpExactCitedSide(j, upper, side, witness)
-        }
+        if (side != null) sides += state.cite(j, upper, side)
     }
     val rows = (
         y.indices.filter {
@@ -227,9 +223,7 @@ internal class CheckedStateFarkas(
         conflict.rows.map { it to state.model.row(it) },
         conflict.bounds.map { cited ->
             val bounds = state.model.effectiveBounds(cited.column)
-            val side = requireNotNull(if (cited.upper) bounds.upper else bounds.lower)
-            val witness = state.activeSide(cited.column, cited.upper)?.takeIf { it.side == side }?.witness
-            LpExactCitedSide(cited.column, cited.upper, side, witness)
+            state.cite(cited.column, cited.upper, requireNotNull(if (cited.upper) bounds.upper else bounds.lower))
         },
     )
 }
@@ -597,7 +591,7 @@ internal fun LpModel.integerRayColumnCombination(column: Int, ray: LongArray, ac
             if (accumulator.overflow) return rationalRayColumnCombination(column, ray)
         }
         if (accumulator.fitsLong()) return BigFraction.ofLong(accumulator.toLong())
-        return BigFraction.of((bigIntOf(accumulator.hi) shl 64) + bigIntOf(accumulator.lo.toULong()), BIG_ONE)
+        return BigFraction.ofInteger((bigIntOf(accumulator.hi) shl 64) + bigIntOf(accumulator.lo.toULong()))
     }
     return rationalRayColumnCombination(column, ray)
 }

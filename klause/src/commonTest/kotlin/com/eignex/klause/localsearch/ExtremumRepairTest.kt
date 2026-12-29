@@ -1,15 +1,92 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.formats.xcsp3.Xcsp3
+import com.eignex.klause.intProblem
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ExtremumRepairTest {
+    @Test
+    fun `a deep chain of maxima should repair every leaf without exhausting the stack`() {
+        val depth = 8_192
+        val problem = intProblem(Array(2 * depth + 1) { IntDomain(0, 1) })
+        val sweep = DefinitionalSweep(List(depth) { i ->
+            val inputs = intArrayOf(depth + i, i)
+            val operands = Array(2) { FunctionalObjective.Operand.v(inputs[it]) }
+            val node = FunctionalObjective.Extreme(depth + i + 1, operands, max = true)
+            DefinitionalSweep.SweepNode.IntDef(node, inputs, inverseRepair = true)
+        })
+        val state = sweep.maintainedState(problem, *LongArray(depth + 1) { 1L })
+
+        val writes = assertNotNull(extremumRepair(state, 2 * depth, 0L) { true })
+
+        assertTrue((0..depth).all { writes[it] == 0L })
+    }
+
+    @Test
+    fun `an impossible wide sum should allow scoring to stop during inverse repair`() {
+        val width = 1_024
+        val inputs = IntArray(width) { it }
+        val sum = FunctionalObjective.Lin(
+            width, -1L, LongArray(width) { 1L }, Array(width) { FunctionalObjective.Operand.v(it) }, 0L,
+        )
+        val sweep = DefinitionalSweep(listOf(DefinitionalSweep.SweepNode.IntDef(sum, inputs, inverseRepair = true)))
+        val problem = intProblem(Array(width + 1) { IntDomain(0, if (it == width) width.toLong() else 1L) })
+        val state = sweep.maintainedState(problem, *LongArray(width))
+        var polls = 0
+
+        val completed = state.probe.scoringUnder(ExecutionControl { ++polls >= 2 }) {
+            extremumRepair(state, width, 2L) { true }
+            true
+        }
+
+        assertNull(completed)
+    }
+
+    @Test
+    fun `interrupted wide verification should leave an unrelated small repair usable`() {
+        val width = 1_024
+        val problem = intProblem(Array(width + 2) { IntDomain(0, 2) })
+        val sweep = DefinitionalSweep(List(width) { i ->
+            val inputs = if (i == width - 1) intArrayOf(1, 0) else intArrayOf(0)
+            val operands = Array(inputs.size) { FunctionalObjective.Operand.v(inputs[it]) }
+            val node = FunctionalObjective.Extreme(i + 2, operands, max = true)
+            DefinitionalSweep.SweepNode.IntDef(node, inputs, inverseRepair = true)
+        })
+        val state = sweep.maintainedState(problem, 0L, 0L)
+        val evaluation = ExtremumEvaluation(assertNotNull(state.invariants))
+        var polls = 0
+
+        val interrupted = state.probe.scoringUnder(ExecutionControl { ++polls >= 2 }) {
+            evaluation.reaches(state, mapOf(0 to 2L), 2, 2L)
+        }
+
+        assertNull(interrupted)
+        assertTrue(evaluation.reaches(state, mapOf(1 to 1L), width + 1, 1L))
+    }
+
+    @Test
+    fun `a linear repair may omit the term whose current product overflows`() {
+        val inputs = intArrayOf(0, 1)
+        val sum = FunctionalObjective.Lin(
+            2, -1L, longArrayOf(1L, Long.MAX_VALUE), Array(2) { FunctionalObjective.Operand.v(it) }, 0L,
+        )
+        val sweep = DefinitionalSweep(listOf(DefinitionalSweep.SweepNode.IntDef(sum, inputs, inverseRepair = true)))
+        val state = sweep.maintainedState(intProblem(Array(3) { IntDomain(0, 2) }), 1L, 2L)
+
+        val writes = extremumRepair(state, 2, 1L) { true }
+
+        assertEquals(mapOf(1 to 0L), writes)
+    }
+
     @Test
     fun `alias repairs should backsolve affine min and max operands`() {
         for (extreme in listOf("min", "max")) {

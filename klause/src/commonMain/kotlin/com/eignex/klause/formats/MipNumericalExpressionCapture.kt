@@ -7,6 +7,7 @@ import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceElementaryFunction
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.QuadraticSourceBuilder
 import com.eignex.klause.lowering.integerPower
@@ -39,7 +40,7 @@ internal class MipNumericalExpressionCapture(
         when (val expression = value(tree)) {
             is Value.Constant -> {
                 val constant = base.constant.fraction() + expression.value
-                LinearSourceObjective(base.termValues, SemanticRational.fromFraction(constant), base.sense)
+                LinearSourceObjective(base.termValues, constant.semantic(), base.sense)
             }
             is Value.Column -> {
                 val term = LinearSourceTerm(expression.index, SemanticRational.ONE)
@@ -103,7 +104,7 @@ internal class MipNumericalExpressionCapture(
             }
         }
         return if (terms.isEmpty()) Value.Constant(constant)
-        else Value.Column(graph.affine(terms, SemanticRational.fromFraction(constant)))
+        else Value.Column(graph.affine(terms, constant.semantic()))
     }
 
     private fun multiply(left: Value, right: Value): Value = when {
@@ -117,7 +118,7 @@ internal class MipNumericalExpressionCapture(
         coefficient == BigFraction.ONE -> value
         value is Value.Constant -> Value.Constant(value.value * coefficient)
         else -> Value.Column(graph.affine(listOf(LinearSourceTerm(coordinate(value),
-            SemanticRational.fromFraction(coefficient))), SemanticRational.ZERO))
+            coefficient.semantic())), SemanticRational.ZERO))
     }
 
     private fun divide(numerator: Value, divisor: Value): Value = if (divisor is Value.Constant) {
@@ -241,7 +242,7 @@ internal class MipNumericalExpressionCapture(
     private fun coordinate(value: Value): Int = when (value) {
         is Value.Column -> value.index
         is Value.Constant -> constantColumns.getOrPut(value.value) {
-            graph.affine(emptyList(), SemanticRational.fromFraction(value.value))
+            graph.affine(emptyList(), value.value.semantic())
         }
     }
 }

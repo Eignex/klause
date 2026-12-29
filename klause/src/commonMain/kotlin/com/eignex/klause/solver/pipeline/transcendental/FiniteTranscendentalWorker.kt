@@ -13,6 +13,7 @@ import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.alns.BacktrackRepair
+import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.labelPrefix
@@ -28,7 +29,7 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.pipeline.polynomial.DeepeningSolve
-import com.eignex.klause.solver.pipeline.polynomial.NonlinearRealWorkerAdapter.Companion.downgradeHeuristic
+import com.eignex.klause.solver.pipeline.polynomial.NonlinearRealWorkerAdapter.downgradeHeuristic
 import com.eignex.klause.solver.pipeline.polynomial.PolynomialAlnsSolve
 import com.eignex.klause.solver.pipeline.polynomial.WITNESS_ITERATIONS
 import com.eignex.klause.solver.pipeline.polynomial.solveDeepening
@@ -115,8 +116,6 @@ internal class FiniteTranscendentalWorker(
     ): TranscendentalSearchComponent = TranscendentalSearchComponent(model.problem, service, condition, depth,
         finiteIntegers = finiteIntegers, capture = { finiteSample(capture(it)) }, precision = precision)
 
-    private fun BacktrackParams.decisionLimit(): Long = minOf(maxDecisions, maxInstructions ?: Long.MAX_VALUE)
-
     private inner class PassLimits(
         private val condition: TranscendentalCondition,
         private val capture: (TranscendentalWitness) -> Sample,
@@ -141,13 +140,13 @@ internal class FiniteTranscendentalWorker(
         open: (BacktrackParams) -> ResumableSolve,
     ): ResumableSolve {
         val limits = PassLimits(condition, capture)
-        return DeepeningSolve(controls.decisionLimit(), stopped = { controls.cancellation() },
+        return DeepeningSolve(controls.decisionLimit, stopped = { controls.cancellation() },
             deepen = limits::deepen) { open(limits.pass(controls, it)) }
     }
 
     private fun solvePasses(controls: BacktrackParams, solve: (BacktrackParams) -> SolveResult): SolveResult {
         val limits = PassLimits(root, capture)
-        return solveDeepening(controls.decisionLimit(), stopped = { controls.cancellation() },
+        return solveDeepening(controls.decisionLimit, stopped = { controls.cancellation() },
             deepen = limits::deepen) { solve(limits.pass(controls, it)) }.publishSource()
     }
 
@@ -246,7 +245,16 @@ internal class FiniteTranscendentalWorker(
             TranscendentalCheckResult.Unknown -> Completion.Undecided(work = 1)
         }
     }
-    private fun localSearch() = LocalSearchSolver(finite, completion = completion).withTuning(tuning.localSearch)
+    private fun localSearch(): LocalSearchSolver {
+        val recipe = LocalSearchCatalog.leadRecipe(finite, optimizing = false)
+        return LocalSearchSolver(
+            finite,
+            strategy = recipe.strategy,
+            optimizeStrategy = recipe.optimizeStrategy,
+            seedImplicitOnRestart = recipe.seedImplicitOnRestart,
+            completion = completion,
+        ).withTuning(tuning.localSearch)
+    }
     private val objective = LinearObjective(intCoefficients = LongArray(finite.numIntVars) { 1L })
 
     fun solve(engine: FiniteEngine): SolveResult = when (engine) {

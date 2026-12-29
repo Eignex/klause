@@ -1,6 +1,7 @@
 package com.eignex.klause.evidence
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.latched
 import com.eignex.klause.util.stoppedAfter
 
 /** Engine-reported completion, separate from independently checked original-source derivations. */

@@ -2,10 +2,11 @@ package com.eignex.klause.theory.qfnia
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
+import com.eignex.klause.theory.qfnra.PolynomialAtom
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -32,8 +33,8 @@ class NonlinearIntegerRefutationTest {
         val result = refute("(declare-const x Int) (assert (and (>= x 0) (= (* x x) 9)))")
 
         assertFalse(result.infeasible)
-        assertEquals(bigIntOf(3), result.lower[0])
-        assertEquals(bigIntOf(3), result.upper[0])
+        assertEquals(BigFraction.ofLong(3), result.lower[0])
+        assertEquals(BigFraction.ofLong(3), result.upper[0])
     }
 
     @Test
@@ -41,8 +42,8 @@ class NonlinearIntegerRefutationTest {
         val result = refute("(declare-const x Int) (assert (= (* x x x) (- 8)))")
 
         assertFalse(result.infeasible)
-        assertEquals(bigIntOf(-2), result.lower[0])
-        assertEquals(bigIntOf(-2), result.upper[0])
+        assertEquals(BigFraction.ofLong(-2), result.lower[0])
+        assertEquals(BigFraction.ofLong(-2), result.upper[0])
     }
 
     @Test
@@ -63,10 +64,10 @@ class NonlinearIntegerRefutationTest {
         val result = refute("(declare-const x Int) (declare-const y Int) (assert (= (* x y) 6))")
 
         assertFalse(result.infeasible)
-        assertEquals(bigIntOf(-6), result.lower[0])
-        assertEquals(bigIntOf(6), result.upper[0])
-        assertEquals(bigIntOf(-6), result.lower[1])
-        assertEquals(bigIntOf(6), result.upper[1])
+        assertEquals(BigFraction.ofLong(-6), result.lower[0])
+        assertEquals(BigFraction.ofLong(6), result.upper[0])
+        assertEquals(BigFraction.ofLong(-6), result.lower[1])
+        assertEquals(BigFraction.ofLong(6), result.upper[1])
     }
 
     @Test
@@ -82,6 +83,31 @@ class NonlinearIntegerRefutationTest {
         val unrefuted = cases.filterNot { refute(it).infeasible }
 
         assertEquals(emptyList(), unrefuted)
+    }
+
+    @Test
+    fun `a divisor of both signs should still bound the other factor`() {
+        val result = refute(
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (and (>= x 0) (>= y (- 5)) (<= y 5) (>= (* x y) 10)))",
+        )
+
+        assertFalse(result.infeasible)
+        assertEquals(BigFraction.ofLong(2), result.lower[0])
+        assertEquals(BigFraction.ofLong(1), result.lower[1])
+    }
+
+    @Test
+    fun `every factor of a product with powers should be bounded by the others`() {
+        val result = refute(
+            "(declare-const x Int) (declare-const y Int) (declare-const z Int) " +
+                "(assert (and (>= x 2) (>= y 1) (>= z 1) (<= (* x x y z) 20)))",
+        )
+
+        assertFalse(result.infeasible)
+        assertEquals(BigFraction.ofLong(4), result.upper[0])
+        assertEquals(BigFraction.ofLong(5), result.upper[1])
+        assertEquals(BigFraction.ofLong(5), result.upper[2])
     }
 
     @Test
@@ -105,10 +131,10 @@ class NonlinearIntegerRefutationTest {
         val result = refute("(declare-const x Int) (declare-const y Int) (assert (<= (+ (* x x) (* y y)) 3))")
 
         assertFalse(result.infeasible)
-        assertEquals(bigIntOf(-1), result.lower[0])
-        assertEquals(bigIntOf(1), result.upper[0])
-        assertEquals(bigIntOf(-1), result.lower[1])
-        assertEquals(bigIntOf(1), result.upper[1])
+        assertEquals(BigFraction.ofLong(-1), result.lower[0])
+        assertEquals(BigFraction.ofLong(1), result.upper[0])
+        assertEquals(BigFraction.ofLong(-1), result.lower[1])
+        assertEquals(BigFraction.ofLong(1), result.upper[1])
     }
 
     @Test
@@ -138,7 +164,7 @@ class NonlinearIntegerRefutationTest {
         val cancelled = PolynomialArithmetic(ExecutionControl { ++polls >= 3 })
 
         assertFailsWith<PolynomialInterrupted> {
-            refuteAndTightenNonlinearIntegers(
+            refuteToFixpoint(
                 atoms, problem.integerCoordinates.toSet(), PolynomialCondition(), cancelled,
             )
         }
@@ -176,8 +202,8 @@ class NonlinearIntegerRefutationTest {
         )
 
         assertFalse(result.infeasible)
-        assertEquals(bigIntOf(999), result.upper[0])
-        assertEquals(bigIntOf(999), result.upper[1])
+        assertEquals(BigFraction.ofLong(999), result.upper[0])
+        assertEquals(BigFraction.ofLong(999), result.upper[1])
     }
 
     @Test
@@ -185,8 +211,8 @@ class NonlinearIntegerRefutationTest {
         val remainder = refute("(declare-const r Int) (assert (and (>= r 0) (<= r 1) (not (= r 0))))")
 
         assertFalse(remainder.infeasible)
-        assertEquals(bigIntOf(1), remainder.lower[0])
-        assertEquals(bigIntOf(1), remainder.upper[0])
+        assertEquals(BigFraction.ofLong(1), remainder.lower[0])
+        assertEquals(BigFraction.ofLong(1), remainder.upper[0])
     }
 
     @Test
@@ -196,8 +222,8 @@ class NonlinearIntegerRefutationTest {
         )
 
         assertFalse(product.infeasible)
-        assertEquals(bigIntOf(1), product.lower[0])
-        assertEquals(bigIntOf(1), product.lower[1])
+        assertEquals(BigFraction.ofLong(1), product.lower[0])
+        assertEquals(BigFraction.ofLong(1), product.lower[1])
     }
 
     @Test
@@ -205,8 +231,8 @@ class NonlinearIntegerRefutationTest {
         val square = refute("(declare-const x Int) (assert (and (>= x (- 1)) (<= x 1) (not (= (* x x) 1))))")
 
         assertFalse(square.infeasible)
-        assertEquals(bigIntOf(0), square.lower[0])
-        assertEquals(bigIntOf(0), square.upper[0])
+        assertEquals(BigFraction.ofLong(0), square.lower[0])
+        assertEquals(BigFraction.ofLong(0), square.upper[0])
     }
 
     @Test
@@ -231,6 +257,18 @@ class NonlinearIntegerRefutationTest {
         val arithmetic = PolynomialArithmetic()
         val formula = PolynomialFormula.normalize(problem.formula, arithmetic)
         val atoms = requireNotNull(formula.forcedAtoms(arithmetic))
-        return refuteAndTightenNonlinearIntegers(atoms, problem.integerCoordinates.toSet(), condition, arithmetic)
+        return refuteToFixpoint(atoms, problem.integerCoordinates.toSet(), condition, arithmetic)
+    }
+
+    private fun refuteToFixpoint(
+        atoms: List<PolynomialAtom>,
+        integerCoordinates: Set<Int>,
+        condition: PolynomialCondition,
+        arithmetic: PolynomialArithmetic,
+    ): NonlinearIntegerRefutation {
+        val refuter = NonlinearIntegerRefuter.prepare(atoms, integerCoordinates, condition, arithmetic)
+        var infeasible: Boolean? = null
+        while (infeasible == null) infeasible = refuter.step()
+        return if (infeasible) NonlinearIntegerRefutation(infeasible = true) else refuter.drainTightened()
     }
 }

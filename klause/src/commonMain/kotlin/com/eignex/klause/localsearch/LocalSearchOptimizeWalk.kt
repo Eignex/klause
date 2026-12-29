@@ -456,45 +456,26 @@ private fun applyFeasibleWithRevert(
     timing: LocalSearchPhaseTimer?,
 ) {
     val costBefore = state.cost
-    var savedPrimitive = 0L
     if (costBefore == 0L) {
-        when (move) {
-            is Move.BoolFlip -> Unit
-            is Move.IntSet -> savedPrimitive = state.assignment.intValue(move.varId)
-            is Move.RealSet -> savedPrimitive = state.assignment.realValue(move.varId).toRawBits()
-            is Move.Compound -> {
-                revertValues.clear()
-                saveCompoundValues(state, move, revertValues)
-            }
-        }
+        revertValues.clear()
+        saveMoveValues(state, move, revertValues)
     }
     timing.inPhase("application") {
         state.apply(move)
-        if (costBefore == 0L && state.cost != 0L) {
-            when (move) {
-                is Move.BoolFlip -> state.apply(move)
-                is Move.IntSet -> if (savedPrimitive != state.assignment.intValue(move.varId)) {
-                    state.apply(Move.IntSet(move.varId, savedPrimitive))
-                }
-                is Move.RealSet -> if (savedPrimitive != state.assignment.realValue(move.varId).toRawBits()) {
-                    state.apply(Move.RealSet(move.varId, Double.fromBits(savedPrimitive)))
-                }
-                is Move.Compound -> revertCompoundMove(state, move, revertValues, revertValues.size)
-            }
-        }
+        if (costBefore == 0L && state.cost != 0L) revertMove(state, move, revertValues, revertValues.size)
     }
 }
 
-private fun saveCompoundValues(state: LocalSearchState, move: Move, out: LongArrayList) {
+private fun saveMoveValues(state: LocalSearchState, move: Move, out: LongArrayList) {
     when (move) {
         is Move.BoolFlip -> Unit
         is Move.IntSet -> out.add(state.assignment.intValue(move.varId))
         is Move.RealSet -> out.add(state.assignment.realValue(move.varId).toRawBits())
-        is Move.Compound -> for (part in move.parts) saveCompoundValues(state, part, out)
+        is Move.Compound -> for (part in move.parts) saveMoveValues(state, part, out)
     }
 }
 
-private fun revertCompoundMove(state: LocalSearchState, move: Move, saved: LongArrayList, end: Int): Int =
+private fun revertMove(state: LocalSearchState, move: Move, saved: LongArrayList, end: Int): Int =
     when (move) {
         is Move.BoolFlip -> {
             state.apply(move)
@@ -521,7 +502,7 @@ private fun revertCompoundMove(state: LocalSearchState, move: Move, saved: LongA
             // Revert in reverse order so each part sees the post-apply state of the ones after it.
             var cursor = end
             for (i in move.parts.lastIndex downTo 0) {
-                cursor = revertCompoundMove(state, move.parts[i], saved, cursor)
+                cursor = revertMove(state, move.parts[i], saved, cursor)
             }
             cursor
         }

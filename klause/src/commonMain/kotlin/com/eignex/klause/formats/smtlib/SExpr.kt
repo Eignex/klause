@@ -135,10 +135,7 @@ class SExprReader(private val reader: CharReader) {
             return pieces.size in 1..2 && pieces.all { part -> part.isNotEmpty() && part.all { it in '0'..'9' } } &&
                 (pieces[0] == "0" || !pieces[0].startsWith('0'))
         }
-        val symbol = token.removePrefix(":")
-        val punctuation = "~!@$%^&*_-+=<>.?/"
-        fun initial(c: Char): Boolean = c in 'a'..'z' || c in 'A'..'Z' || c in punctuation
-        return symbol.isNotEmpty() && initial(symbol[0]) && symbol.all { initial(it) || it in '0'..'9' }
+        return isSmtSimpleSymbol(token.removePrefix(":"))
     }
 
     private fun skipWs() {
@@ -170,6 +167,17 @@ internal fun smtForm(head: String, arguments: List<SExpr>): SExpr.SList =
     SExpr.SList(listOf(SExpr.Atom(head)) + arguments)
 
 internal fun smtForm(head: String, vararg arguments: SExpr): SExpr.SList = smtForm(head, arguments.asList())
+
+internal fun isSmtSymbolStart(character: Char): Boolean =
+    character in 'a'..'z' || character in 'A'..'Z' || character in "~!@$%^&*_-+=<>.?/"
+
+// Whether [text] is a symbol that needs no quotes.
+internal fun isSmtSimpleSymbol(text: String): Boolean = text.isNotEmpty() && isSmtSymbolStart(text[0]) &&
+    text.all { isSmtSymbolStart(it) || it in '0'..'9' }
+
+// Whether a token of the source is a constant: a symbol starts with neither `#` nor a digit.
+internal fun isSmtLexicalLiteral(text: String): Boolean =
+    text == "true" || text == "false" || text.startsWith('#') || (text.isNotEmpty() && text[0] in '0'..'9')
 
 // A nullary application is written as its bare identifier.
 internal fun smtApplication(identifier: SExpr, arguments: List<SExpr>): SExpr =

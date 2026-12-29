@@ -41,6 +41,8 @@ import com.eignex.klause.model.SymmetricAllDifferent
 import com.eignex.klause.model.TableConstraint
 import com.eignex.klause.model.VariableCumulativeExpr
 import com.eignex.klause.model.XorExpr
+import com.eignex.klause.util.mergeIntervals
+import com.eignex.util.collections.LongArrayList
 
 /**
  * Absolute value of this term.
@@ -63,16 +65,10 @@ fun IntTerm.max(other: IntTerm): IntExpr = IntMax(listOf(toIntExpr(), other.toIn
 fun IntTerm.max(c: Int): IntExpr = IntMax(listOf(toIntExpr(), IntLit(c)))
 
 /** Minimum of [xs] (at least one argument) as one n-ary node, an integer-only extension of `min`. */
-fun minOf(vararg xs: IntTerm): IntExpr {
-    require(xs.isNotEmpty()) { "minOf(): need at least one argument" }
-    return IntMin(xs.map { it.toIntExpr() })
-}
+fun minOf(vararg xs: IntTerm): IntExpr = IntMin(xs.map { it.toIntExpr() })
 
 /** Maximum of [xs] (at least one argument) as one n-ary node, an integer-only extension of `max`. */
-fun maxOf(vararg xs: IntTerm): IntExpr {
-    require(xs.isNotEmpty()) { "maxOf(): need at least one argument" }
-    return IntMax(xs.map { it.toIntExpr() })
-}
+fun maxOf(vararg xs: IntTerm): IntExpr = IntMax(xs.map { it.toIntExpr() })
 
 /** [then] when [cond] holds, else [otherwise], as an integer expression. */
 fun ifThenElse(cond: BoolTerm, then: IntTerm, otherwise: IntTerm): IntExpr =
@@ -89,26 +85,18 @@ fun ifThenElse(cond: BoolTerm, then: Int, otherwise: Int): IntExpr =
     ifThenElse(cond, IntLit(then), IntLit(otherwise))
 
 /** The element of non-empty [items] at [index]. */
-fun element(index: IntTerm, items: List<IntTerm>): IntExpr {
-    require(items.isNotEmpty()) { "element(): items must not be empty" }
-    return IntElement(index.toIntExpr(), items.map { it.toIntExpr() })
-}
+fun element(index: IntTerm, items: List<IntTerm>): IntExpr =
+    IntElement(index.toIntExpr(), items.map { it.toIntExpr() })
 
 /** N-ary XOR: true iff an odd number of [children] are true. */
-fun xor(vararg children: BoolTerm): BoolExpr {
-    require(children.isNotEmpty()) { "xor: need at least one child" }
-    return XorExpr(children.map { it.toExpr() })
-}
+fun xor(vararg children: BoolTerm): BoolExpr = XorExpr(children.map { it.toExpr() })
 
 /**
  * Pseudo-Boolean weighted-sum constraint: `Σ wᵢ * lᵢ ⟨op⟩ bound` over Boolean literals.
  * Each literal contributes its weight when true, 0 when false.
  */
-fun pseudoBoolean(weights: List<Int>, lits: List<BoolTerm>, op: PbOp, bound: Int): BoolExpr {
-    require(weights.size == lits.size) { "pseudoBoolean: weights/lits length mismatch" }
-    require(lits.isNotEmpty()) { "pseudoBoolean: need at least one literal" }
-    return PseudoBooleanExpr(weights, lits.map { it.toExpr() }, op, bound)
-}
+fun pseudoBoolean(weights: List<Int>, lits: List<BoolTerm>, op: PbOp, bound: Int): BoolExpr =
+    PseudoBooleanExpr(weights, lits.map { it.toExpr() }, op, bound)
 
 /** Pseudo-Boolean `Σ wᵢ·lᵢ ≤ k`. */
 fun pbAtMost(weights: List<Int>, lits: List<BoolTerm>, k: Int): BoolExpr = pseudoBoolean(weights, lits, PbOp.LE, k)
@@ -162,10 +150,8 @@ fun cumulative(starts: List<IntTerm>, durations: List<IntTerm>, demands: List<In
     )
 
 /** Hamiltonian cycle on a successor array whose node numbering starts at [valueOffset]. */
-fun circuit(succ: List<IntTerm>, valueOffset: Int = 0): BoolExpr {
-    require(succ.size >= 2) { "circuit(): need at least two nodes" }
-    return CircuitExpr(succ.map { it.toIntExpr() }, valueOffset)
-}
+fun circuit(succ: List<IntTerm>, valueOffset: Int = 0): BoolExpr =
+    CircuitExpr(succ.map { it.toIntExpr() }, valueOffset)
 
 /** Variadic convenience overload for [circuit]. */
 fun circuit(vararg succ: IntTerm): BoolExpr = circuit(succ.toList(), valueOffset = 0)
@@ -174,35 +160,23 @@ fun circuit(vararg succ: IntTerm): BoolExpr = circuit(succ.toList(), valueOffset
  * Subcircuit: like [circuit], but `succ(i) = i + valueOffset` marks node `i` excluded.
  * Included nodes form a single cycle.
  */
-fun subcircuit(succ: List<IntTerm>, valueOffset: Int = 0): BoolExpr {
-    require(succ.isNotEmpty()) { "subcircuit(): need at least one node" }
-    return SubcircuitExpr(succ.map { it.toIntExpr() }, valueOffset)
-}
+fun subcircuit(succ: List<IntTerm>, valueOffset: Int = 0): BoolExpr =
+    SubcircuitExpr(succ.map { it.toIntExpr() }, valueOffset)
 
 /**
  * Cumulative scheduling constraint: `Σ {resources(i) : starts(i) ≤ t < starts(i) + durations(i)} ≤ capacity`
  * at every integer time point `t`. Durations / resources / capacity are constants.
  */
-fun cumulative(starts: List<IntTerm>, durations: List<Int>, resources: List<Int>, capacity: Int): BoolExpr {
-    require(starts.size == durations.size && starts.size == resources.size) {
-        "cumulative(): starts/durations/resources must have the same length"
-    }
-    return CumulativeExpr(starts.map { it.toIntExpr() }, durations, resources, capacity)
-}
+fun cumulative(starts: List<IntTerm>, durations: List<Int>, resources: List<Int>, capacity: Int): BoolExpr =
+    CumulativeExpr(starts.map { it.toIntExpr() }, durations, resources, capacity)
 
 /** Disjunctive (one-machine / no-overlap) scheduling constraint: no two tasks overlap. Durations are constants. */
-fun disjunctive(starts: List<IntTerm>, durations: List<Int>): BoolExpr {
-    require(starts.size == durations.size) {
-        "disjunctive(): starts and durations must have the same length"
-    }
-    return DisjunctiveExpr(starts.map { it.toIntExpr() }, durations)
-}
+fun disjunctive(starts: List<IntTerm>, durations: List<Int>): BoolExpr =
+    DisjunctiveExpr(starts.map { it.toIntExpr() }, durations)
 
 /** [ys] is the non-decreasing sorted permutation of [xs] (same multiset). */
-fun sort(xs: List<IntTerm>, ys: List<IntTerm>): BoolExpr {
-    require(xs.size == ys.size) { "sort(): xs and ys must have the same length" }
-    return SortExpr(xs.map { it.toIntExpr() }, ys.map { it.toIntExpr() })
-}
+fun sort(xs: List<IntTerm>, ys: List<IntTerm>): BoolExpr =
+    SortExpr(xs.map { it.toIntExpr() }, ys.map { it.toIntExpr() })
 
 /** [xs] is a non-decreasing chain (`xs(0) ≤ xs(1) ≤ …`). */
 fun increasing(xs: List<IntTerm>): BoolExpr = IncreasingExpr(xs.map { it.toIntExpr() }, strict = false)
@@ -221,12 +195,8 @@ fun strictlyDecreasing(xs: List<IntTerm>): BoolExpr =
  * Rectangles at `(x(i), y(i))` of size `widths(i) × heights(i)` do not overlap. Widths and heights
  * are constants.
  */
-fun diffn(x: List<IntTerm>, y: List<IntTerm>, widths: List<Int>, heights: List<Int>): BoolExpr {
-    require(x.size == y.size && x.size == widths.size && x.size == heights.size) {
-        "diffn(): x, y, widths and heights must have the same length"
-    }
-    return DiffnExpr(x.map { it.toIntExpr() }, y.map { it.toIntExpr() }, widths, heights)
-}
+fun diffn(x: List<IntTerm>, y: List<IntTerm>, widths: List<Int>, heights: List<Int>): BoolExpr =
+    DiffnExpr(x.map { it.toIntExpr() }, y.map { it.toIntExpr() }, widths, heights)
 
 /**
  * [seq] is accepted by the DFA with states `1..numStates`, symbols `1..alphabetSize`, row-major [transitions] (0 = no
@@ -239,25 +209,14 @@ fun regular(
     transitions: List<Int>,
     q0: Int,
     accepting: List<Int>,
-): BoolExpr {
-    require(transitions.size == numStates * alphabetSize) {
-        "regular(): transitions must have numStates * alphabetSize entries"
-    }
-    return RegularExpr(seq.map { it.toIntExpr() }, numStates, alphabetSize, transitions, q0, accepting)
-}
+): BoolExpr = RegularExpr(seq.map { it.toIntExpr() }, numStates, alphabetSize, transitions, q0, accepting)
 
 /** AllDifferent over presence-gated positions: only present positions must be pairwise
  *  distinct. Each `OptIntHandle.present` is the typical source for the presence list. */
-fun allDifferentOpt(terms: List<IntTerm>, presents: List<BoolTerm>): BoolExpr {
-    require(terms.size >= 2) { "allDifferentOpt: need at least two terms" }
-    require(terms.size == presents.size) {
-        "allDifferentOpt: presents must match terms arity"
-    }
-    return AllDifferentOpt(
-        terms = terms.map { it.toIntExpr() },
-        presents = presents.map { it.toExpr() },
-    )
-}
+fun allDifferentOpt(terms: List<IntTerm>, presents: List<BoolTerm>): BoolExpr = AllDifferentOpt(
+    terms = terms.map { it.toIntExpr() },
+    presents = presents.map { it.toExpr() },
+)
 
 /** Cumulative with presence-gated tasks; absent tasks consume no resource. */
 fun cumulativeOpt(
@@ -266,42 +225,30 @@ fun cumulativeOpt(
     resources: List<Int>,
     capacity: Int,
     presents: List<BoolTerm>,
-): BoolExpr {
-    require(starts.size == durations.size && starts.size == resources.size && starts.size == presents.size) {
-        "cumulativeOpt: starts/durations/resources/presents must have the same length"
-    }
-    return CumulativeExprOpt(
-        starts = starts.map { it.toIntExpr() },
-        durations = durations,
-        resources = resources,
-        capacity = capacity,
-        presents = presents.map { it.toExpr() },
-    )
-}
+): BoolExpr = CumulativeExprOpt(
+    starts = starts.map { it.toIntExpr() },
+    durations = durations,
+    resources = resources,
+    capacity = capacity,
+    presents = presents.map { it.toExpr() },
+)
 
 /** Disjunctive with presence-gated tasks. Absent tasks impose no no-overlap obligation. */
-fun disjunctiveOpt(starts: List<IntTerm>, durations: List<Int>, presents: List<BoolTerm>): BoolExpr {
-    require(starts.size == durations.size && starts.size == presents.size) {
-        "disjunctiveOpt: starts/durations/presents must have the same length"
-    }
-    return DisjunctiveExprOpt(
+fun disjunctiveOpt(starts: List<IntTerm>, durations: List<Int>, presents: List<BoolTerm>): BoolExpr =
+    DisjunctiveExprOpt(
         starts = starts.map { it.toIntExpr() },
         durations = durations,
         presents = presents.map { it.toExpr() },
     )
-}
 
 /** [n] relates by [mode] to the number of distinct values among the present entries of [xs]. */
-fun nValueOpt(n: IntTerm, xs: List<IntTerm>, presents: List<BoolTerm>, mode: NValueMode = NValueMode.EQ): BoolExpr {
-    require(xs.isNotEmpty()) { "nValueOpt: xs must be non-empty" }
-    require(presents.size == xs.size) { "nValueOpt: presents must match xs arity" }
-    return NValueExprOpt(
+fun nValueOpt(n: IntTerm, xs: List<IntTerm>, presents: List<BoolTerm>, mode: NValueMode = NValueMode.EQ): BoolExpr =
+    NValueExprOpt(
         n = n.toIntExpr(),
         xs = xs.map { it.toIntExpr() },
         mode = mode,
         presents = presents.map { it.toExpr() },
     )
-}
 
 /** Global Cardinality with presence-gated counting: for each (value, range), the count
  *  of *present* xs entries taking that value must lie in the range. */
@@ -311,9 +258,6 @@ fun gccOpt(
     presents: List<BoolTerm>,
     closed: Boolean = false,
 ): BoolExpr {
-    require(xs.isNotEmpty()) { "gccOpt: xs must be non-empty" }
-    require(valueCounts.isNotEmpty()) { "gccOpt: valueCounts must be non-empty" }
-    require(presents.size == xs.size) { "gccOpt: presents must match xs arity" }
     val cover = valueCounts.keys.toList()
     val low = cover.map { valueCounts.getValue(it).first }
     val high = cover.map { valueCounts.getValue(it).last }
@@ -336,16 +280,13 @@ fun gccOpt(
  * The map `i -> xs(i) − indexOffset` is a self-inverse permutation:
  * `xs(i) = j + indexOffset` iff `xs(j) = i + indexOffset`.
  */
-fun symmetricAllDifferent(xs: List<IntTerm>, indexOffset: Int = 0): BoolExpr {
-    require(xs.size >= 2) { "symmetricAllDifferent: need at least two terms" }
-    return SymmetricAllDifferent(xs.map { it.toIntExpr() }, indexOffset)
-}
+fun symmetricAllDifferent(xs: List<IntTerm>, indexOffset: Int = 0): BoolExpr =
+    SymmetricAllDifferent(xs.map { it.toIntExpr() }, indexOffset)
 
 /**
  * Mutual-inverse channeling: `f(i) = j + gOffset` iff `g(j) = i + fOffset`.
  */
 fun inverse(f: List<IntTerm>, g: List<IntTerm>, fOffset: Int = 0, gOffset: Int = 0): BoolExpr {
-    require(f.size == g.size) { "inverse: f and g must have equal length" }
     require(f.isNotEmpty()) { "inverse: arrays must be non-empty" }
     return InverseChannel(f.map { it.toIntExpr() }, g.map { it.toIntExpr() }, fOffset, gOffset)
 }
@@ -447,30 +388,19 @@ fun allDifferent(vararg xs: IntTerm): BoolExpr {
 
 // Saturates at Long.MAX_VALUE: 64-bit ranges can hold more values than a Long counts.
 private fun unionDomainSize(ranges: List<Pair<Long, Long>>): Long {
-    if (ranges.isEmpty()) return 0L
-    val sorted = ranges.sortedBy { it.first }
+    val lo = LongArrayList(ranges.size)
+    val hi = LongArrayList(ranges.size)
+    for ((least, most) in ranges) {
+        lo.add(least)
+        hi.add(most)
+    }
+    val union = mergeIntervals(lo, hi)
     var total = 0L
-    var curLo = sorted[0].first
-    var curHi = sorted[0].second
-    fun addRun() {
-        val width = curHi - curLo
-        total = if (width < 0L || width == Long.MAX_VALUE || total > Long.MAX_VALUE - width - 1) {
-            Long.MAX_VALUE
-        } else {
-            total + width + 1
-        }
+    for (i in 0 until union.lo.size) {
+        val width = union.hi[i] - union.lo[i]
+        if (width < 0L || width == Long.MAX_VALUE || total > Long.MAX_VALUE - width - 1) return Long.MAX_VALUE
+        total += width + 1
     }
-    for (i in 1 until sorted.size) {
-        val (lo, hi) = sorted[i]
-        if (curHi == Long.MAX_VALUE || lo <= curHi + 1) {
-            if (hi > curHi) curHi = hi
-        } else {
-            addRun()
-            curLo = lo
-            curHi = hi
-        }
-    }
-    addRun()
     return total
 }
 
@@ -487,8 +417,6 @@ fun notTable(vars: List<IntTerm>, forbidden: List<List<Int>>): BoolExpr {
 }
 
 private fun validateTableTuples(vars: List<IntTerm>, tuples: List<List<Int>>) {
-    require(vars.isNotEmpty()) { "table: vars must not be empty" }
-    require(tuples.isNotEmpty()) { "table: tuples must not be empty" }
     require(tuples.all { it.size == vars.size }) {
         "table: every tuple must have arity ${vars.size}"
     }

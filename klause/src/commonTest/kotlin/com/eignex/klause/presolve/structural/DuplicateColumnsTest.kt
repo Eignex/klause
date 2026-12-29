@@ -20,7 +20,6 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagatorProjection
-import com.eignex.klause.solution.Sample
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
@@ -29,7 +28,6 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.plus
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -116,6 +114,19 @@ class DuplicateColumnsTest {
     }
 
     @Test
+    fun `a finite merge should keep the coordinates of the columns beside it`() {
+        val merged = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.NE, 7)
+        val other = Linear(intArrayOf(1, 2), intArrayOf(2, 3), LinearOp.NE, 7)
+        val problem = BakedProblem(0, 4, Array(4) { IntDomain(0, 5) }, arrayOf(merged, other), alreadyFolded = true)
+
+        val result = Presolver.run(problem, PresolveConfig.parse("off,+dup-columns"))
+
+        assertTrue(result.passesFired.isNotEmpty())
+        val coordinates = assertNotNull(result.mapping.retainedCoordinates())
+        assertEquals(listOf(-1, -1, 2, 3), List(4) { coordinates.int(it) })
+    }
+
+    @Test
     fun `a declined merge should leave its columns beside an accepted merge`() {
         val top = 1L shl 62
         val wide = Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.NE, -1L)
@@ -131,10 +142,9 @@ class DuplicateColumnsTest {
         assertEquals(2, materialized.factors.size)
         assertEquals(listOf(2), assertIs<Linear>(materialized.factors[1]).vars.toList())
         assertEquals(listOf(top, top, 10L, 5L), List(4) { matrix.columns.intUpper(it) })
-        val point = DuplicateColumnMerges(res.finiteBatches).reconstruct(
-            Sample(BooleanArray(0), longArrayOf(top, 0, 7, 0)),
-        )
-        assertEquals(listOf(top, 0L, 2L, 5L), point.ints.toList())
+        val point = longArrayOf(top, 0, 7, 0)
+        matrix.composedRebuilds().rebuildInto(BooleanArray(0), point)
+        assertEquals(listOf(top, 0L, 2L, 5L), point.toList())
     }
 
     @Test
@@ -156,9 +166,10 @@ class DuplicateColumnsTest {
         val res = DuplicateColumns.mergeOnMatrix(matrix, matrix.newCursor(), emptySet(), isFinite = true)
 
         assertTrue(res.changed)
-        val reconstruct = DuplicateColumnMerges(res.finiteBatches)::reconstruct
+        val rebuild = matrix.composedRebuilds()
         for (z in -25L..25L) {
-            val result = reconstruct(Sample(BooleanArray(0), longArrayOf(z, 0, 0))).ints
+            val result = longArrayOf(z, 0, 0)
+            rebuild.rebuildInto(BooleanArray(0), result)
             for (v in domains.indices) assertTrue(result[v] in domains[v].min..domains[v].max)
             assertEquals(bigIntOf(z), bigIntOf(result[0]) + bigIntOf(result[1]) + bigIntOf(result[2]))
         }
@@ -282,7 +293,7 @@ class DuplicateColumnsTest {
         val model = intProblem(
             Array(2) { IntDomain(0, 5) },
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
-            Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.LE, 8),
+            Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.LE, 12),
         ).bake()
         val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(model, foldSingleVar = false))
         val cursor = matrix.newCursor()
@@ -292,7 +303,7 @@ class DuplicateColumnsTest {
         val result = DuplicateColumns.mergeOnMatrix(matrix, cursor, emptySet(), isFinite = true)
 
         assertTrue(result.changed)
-        assertEquals(1, result.finiteBatches.size)
+        assertEquals(10L, matrix.columns.intUpper(0))
     }
 
     @Test
@@ -308,23 +319,19 @@ class DuplicateColumnsTest {
             IntDomain(-7, 3) to IntDomain(-2, 8),
         )
         for ((keep, drop) in cases) {
-            val merge = DuplicateColumnMerges(listOf(listOf(ColumnMerge(0, 1, keep, drop))))
+            val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.NE, 1_000)
+            val problem = BakedProblem(0, 2, arrayOf(keep, drop), arrayOf(row), alreadyFolded = true)
+            val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+            assertTrue(DuplicateColumns.mergeOnMatrix(matrix, matrix.newCursor(), emptySet(), isFinite = true).changed)
+            val rebuild = matrix.composedRebuilds()
             for (z in (keep.min + drop.min)..(keep.max + drop.max)) {
-                val result = merge.reconstruct(Sample(BooleanArray(0), longArrayOf(z, 0))).ints
+                val result = longArrayOf(z, 0)
+                rebuild.rebuildInto(BooleanArray(0), result)
 
                 assertTrue(result[0] in keep.min..keep.max)
                 assertTrue(result[1] in drop.min..drop.max)
                 assertEquals(bigIntOf(z), bigIntOf(result[0]) + bigIntOf(result[1]))
             }
-        }
-    }
-
-    @Test
-    fun `an aggregate outside the feasible sum should reject reconstruction`() {
-        val merge = DuplicateColumnMerges(listOf(listOf(ColumnMerge(0, 1, IntDomain(-3, 2), IntDomain(1, 4)))))
-
-        assertFailsWith<IllegalStateException> {
-            merge.reconstruct(Sample(BooleanArray(0), longArrayOf(-3, 0)))
         }
     }
 
@@ -353,8 +360,8 @@ class DuplicateColumnsTest {
         assertEquals(2L * n, matrix.columns.intUpper(0))
         val materialized = assertNotNull(PresolveMatrixCodec.materialize(matrix))
         assertEquals(n + 1, assertIs<Linear>(materialized.factors.single()).vars.size)
-        val aggregate = LongArray(total).also { it[0] = n.toLong() }
-        val point = DuplicateColumnMerges(res.finiteBatches).reconstruct(Sample(BooleanArray(0), aggregate)).ints
+        val point = LongArray(total).also { it[0] = n.toLong() }
+        matrix.composedRebuilds().rebuildInto(BooleanArray(0), point)
         assertEquals(n.toLong(), (0 until n).sumOf { point[it] })
         for (i in 0 until n) assertTrue(point[i] in 0L..2L)
     }

@@ -154,12 +154,12 @@ internal class NlExpressions(
     // piecewise slopes/breakpoints) under the caller's execution control.
     private fun constantRational(expression: PolynomialExpression): BigFraction? {
         if (expression is PolynomialExpression.Constant) {
-            return BigFraction.of(expression.numerator, expression.denominator)
+            return expression.fraction()
         }
         return foldGraph<PolynomialExpression, BigFraction>(expression, ::step, { it.children() }) { node, operands ->
             when (node) {
                 is PolynomialExpression.Variable -> return null
-                is PolynomialExpression.Constant -> BigFraction.of(node.numerator, node.denominator)
+                is PolynomialExpression.Constant -> node.fraction()
                 is PolynomialExpression.Power -> constantRationalPower(operands.single(), node.exponent, cancellation)
                 is PolynomialExpression.Sum -> operands.fold(BigFraction.ZERO) { total, next ->
                     val bits = maxOf(total.maxBitLength(), next.maxBitLength()).toLong()

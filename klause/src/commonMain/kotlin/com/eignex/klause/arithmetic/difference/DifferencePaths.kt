@@ -1,6 +1,7 @@
 package com.eignex.klause.arithmetic.difference
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.siftHeapDown
 import com.eignex.klause.util.siftHeapUp
 import com.eignex.util.collections.IntArrayList
@@ -9,21 +10,20 @@ import com.eignex.util.numbers.BigFraction
 
 internal enum class DifferencePathCompletion { Completed, Abandoned, Declined }
 
-// One shortest-path query: stamped node marks, the predecessor tree, distances `(value, eps)` valued in the
+// One shortest-path query: node marks, the predecessor tree, distances `(value, eps)` valued in the
 // representation of the lane that runs it, and the binary min-heap of reached nodes they order.
 internal class DifferencePathScratch(size: Int) {
     val predecessor = IntArray(size)
     val longDistance = LongArray(size)
     val exactDistance = Array(size) { BigFraction.ZERO }
     val distanceEps = LongArray(size)
-    private val reached = IntArray(size)
-    private val settled = IntArray(size)
-    private val needed = IntArray(size)
+    private val reached = GenerationMarks(size)
+    private val settled = GenerationMarks(size)
+    private val needed = GenerationMarks(size)
     private val heap = IntArray(size)
     private val position = IntArray(size) { -1 }
     private var queued = 0
     private var pending = 0
-    private var stamp = 0
     private var exact = false
     var origin = -1
         private set
@@ -34,22 +34,15 @@ internal class DifferencePathScratch(size: Int) {
     fun begin(source: Int, endpoints: IntIndexedCollection, exact: Boolean, stop: ExecutionControl) {
         val accounting = stop.accounting
         completion = DifferencePathCompletion.Declined
-        if (stamp == Int.MAX_VALUE) {
-            accounting?.charge(reached.size * 3L)
-            reached.fill(0)
-            settled.fill(0)
-            needed.fill(0)
-            stamp = 0
-        }
-        stamp++
+        reached.clear()
+        settled.clear()
+        needed.clear()
         origin = source
         pending = if (endpoints.isEmpty()) 1 else 0
         for (i in 0 until endpoints.size) {
             val node = endpoints[i]
             accounting?.charge(1)
-            if (needed[node] == stamp) continue
-            needed[node] = stamp
-            pending++
+            if (needed.add(node)) pending++
         }
         accounting?.charge(queued.toLong())
         for (i in 0 until queued) position[heap[i]] = -1
@@ -87,17 +80,17 @@ internal class DifferencePathScratch(size: Int) {
                 accounting?.charge(1)
             }
         }
-        settled[node] = stamp
-        if (needed[node] == stamp) pending--
+        settled.add(node)
+        if (node in needed) pending--
         return node
     }
 
-    fun settled(node: Int): Boolean = settled[node] == stamp
-    fun reached(node: Int): Boolean = reached[node] == stamp
+    fun settled(node: Int): Boolean = node in settled
+    fun reached(node: Int): Boolean = node in reached
 
     // Queues `node`, whose distance was set or lowered through `edge`.
     fun reach(node: Int, edge: Int, stop: ExecutionControl) {
-        reached[node] = stamp
+        reached.add(node)
         predecessor[node] = edge
         if (position[node] < 0) {
             heap[queued] = node

@@ -42,6 +42,7 @@ import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.earlierDeadline
 import com.eignex.klause.util.lifetimeCancellation
+import com.eignex.klause.util.lowerBoundDouble
 import com.eignex.klause.util.withLifetime
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.arrays.emptyIntArray
@@ -63,7 +64,6 @@ import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toDouble
 import kotlin.math.abs
-import kotlin.math.nextDown
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
@@ -190,7 +190,10 @@ internal class CoreGuidedSearch(
     private var queryPreparation: Iterator<Unit>? = null
     private var transitionPreparation: Iterator<Unit>? = null
     private var preparationToken: ExecutionControl = ExecutionControl.Never
-    private var extensionToken: ExecutionControl = ExecutionControl.Never
+    private var outerToken: ExecutionControl = ExecutionControl.Never
+    private val refinementStop = cancelledWhen({ outerToken.deadline() }, { outerToken.workScheduled() }) {
+        outerToken() || allowanceExhausted
+    }
     private val coreProjection = if (params.componentFactory == null && params.lpConfig == null &&
         params.lpPlan.hasDefaultNumericalSettings()
     ) ExecutionControl { preparationToken() } else null
@@ -207,6 +210,7 @@ internal class CoreGuidedSearch(
     internal var queryCount = 0L
         private set
     private var querySofts = IntArray(0)
+    private var hasLowerStratum = false
     private var completedStats = SolveStats.EMPTY
     private var completedWork = 0L
     private var completedPropagation = 0L
@@ -247,7 +251,7 @@ internal class CoreGuidedSearch(
         activeTime = opened.elapsedNow()
     }
 
-    internal val lowerBound: BigFraction get() = BigFraction.of(lower, BIG_ONE)
+    internal val lowerBound: BigFraction get() = BigFraction.ofInteger(lower)
     override val isDone: Boolean get() = terminal != null
     override val stats: SolveStats get() {
         val current = completedStats.mergedWith(query?.stats ?: SolveStats.EMPTY)
@@ -338,7 +342,7 @@ internal class CoreGuidedSearch(
         }
         activeSlice = sliceStart
         preparationToken = preparation
-        extensionToken = token
+        outerToken = token
         querySegment = segment
         try {
             return advance(token, preparation, segment, start, allowance, onIncumbent)
@@ -346,7 +350,7 @@ internal class CoreGuidedSearch(
             activeTime += checkNotNull(activeSlice).elapsedNow()
             activeSlice = null
             preparationToken = ExecutionControl.Never
-            extensionToken = ExecutionControl.Never
+            outerToken = ExecutionControl.Never
             querySegment = ExecutionControl.Never
             if (offered >= 0L) workDebt = saturatedAdd(workDebt, (work - start - offered).coerceAtLeast(0L))
         }
@@ -381,7 +385,10 @@ internal class CoreGuidedSearch(
                 objectivePreparation = null
             }
             transitionPreparation?.let { builder ->
+                // A probe rebinds the shared handle atomically. Pause between probes and repay any excess work.
+                querySegment = ExecutionControl.Never
                 if (advancePreparation(builder, preparation)) transitionPreparation = null
+                querySegment = segment
             }
             if (transitionPreparation != null || terminal != null) continue
             if (candidate != null) {
@@ -431,8 +438,11 @@ internal class CoreGuidedSearch(
                 queryNeedsRebind = false
                 queryCount = saturatedAdd(queryCount, 1L)
             }
+            // A disjoint witness can guide the next weight stratum. In the last stratum only a root
+            // conflict is worth collecting before branching with all the pending costs represented.
+            val rootOnly = queryRebindable && pendingCores.isNotEmpty() && !hasLowerStratum
             val result = try {
-                handle.runSlice(traversalToken.withLifetime(lifetime), millis, remaining)
+                handle.runSlice(traversalToken.withLifetime(lifetime), millis, if (rootOnly) 0L else remaining)
             } catch (failure: SearchInitializationCancelled) {
                 handle.close()
                 recordPreparation(1L)
@@ -442,14 +452,17 @@ internal class CoreGuidedSearch(
                 return stopIfExhausted()
             }
             if (result == null) {
+                if (rootOnly) {
+                    scheduleRelaxation()
+                    continue
+                }
                 return stopIfExhausted()
             }
-            val decisionLimit = minOf(params.maxDecisions, params.maxInstructions ?: Long.MAX_VALUE)
             val decisions = saturatedAdd(
                 completedStats.search.nodes.sum.toLong(),
                 handle.stats.search.nodes.sum.toLong(),
             )
-            val quotaExhausted = params.nodeBudget?.allowance?.exhausted() == true || decisions >= decisionLimit
+            val quotaExhausted = params.nodeBudget?.allowance?.exhausted() == true || decisions >= params.decisionLimit
             val outerTimedOut = token.deadline()?.hasPassedNow() == true
             val outerStopped = token() || outerTimedOut
             val sliceTimeBounded = segment() || millis < Long.MAX_VALUE
@@ -520,9 +533,7 @@ internal class CoreGuidedSearch(
         }
         if (value == lowerBound) return finish(MinimizeResult.Optimal(sample, value.toDouble(), stats))
         if (pendingCores.isNotEmpty() || spentTails.isNotEmpty()) {
-            if (!canExtendActiveQuery()) finishQuery()
-            flushPreparation = flushPendingCores()
-            queryPins = null
+            scheduleRelaxation()
             return null
         }
         val current = requireNotNull(threshold)
@@ -591,7 +602,7 @@ internal class CoreGuidedSearch(
                         weightOf = { requireNotNull(weights[it]) },
                         baseHard = baseHardPins(),
                         workBudget = maxOf(baseBudget, funded),
-                        cancellation = ExecutionControl { preparationToken() }.withLifetime(lifetime),
+                        cancellation = refinementStop,
                         onProbe = { refinementProbes++ },
                         chargeOverhead = ::recordRefinement,
                         recordProbeWork = { refinementWork = saturatedAdd(refinementWork, it) },
@@ -619,7 +630,7 @@ internal class CoreGuidedSearch(
                 finish(MinimizeResult.Infeasible(stats = stats))
             } else {
                 // Every feasible point violates a hardened literal and therefore costs at least `floor`.
-                val integerFloor = ceilInteger(floor)
+                val integerFloor = floor.ceilInteger()
                 if (integerFloor > lower) {
                     lower = integerFloor
                     completedCores++
@@ -669,10 +680,15 @@ internal class CoreGuidedSearch(
         if (keepRebindable && hasMoreDisjointSofts(selected)) {
             for (literal in selected) excludedInRound.add(literal)
         } else {
-            if (!canExtendActiveQuery()) finishQuery()
-            flushPreparation = flushPendingCores()
+            scheduleRelaxation()
         }
     }.iterator()
+
+    private fun scheduleRelaxation() {
+        if (!canExtendActiveQuery()) finishQuery()
+        flushPreparation = flushPendingCores()
+        queryPins = null
+    }
 
     private fun canExtendActiveQuery(): Boolean =
         queryRebindable && (query as? ResumableSatisfaction)?.canAddIncrementalClauses == true
@@ -738,11 +754,11 @@ internal class CoreGuidedSearch(
         if (extending && canExtendActiveQuery()) {
             val rebindable = query as ResumableSatisfaction
             if (hardenedCoreInstalled) rebindable.withholdClauseExports()
-            var extended = rebindable.prepareIncrementalExtension(nextBool, extensionToken.withLifetime(lifetime))
+            var extended = rebindable.prepareIncrementalExtension(nextBool, outerToken.withLifetime(lifetime))
             if (extended) {
                 for (index in firstNewFactor until factors.size) {
                     val clause = (factors[index] as Clause).literals
-                    if (!rebindable.addIncrementalClause(clause, extensionToken.withLifetime(lifetime))) {
+                    if (!rebindable.addIncrementalClause(clause, outerToken.withLifetime(lifetime))) {
                         extended = false
                         break
                     }
@@ -791,7 +807,7 @@ internal class CoreGuidedSearch(
 
     private suspend fun SequenceScope<Unit>.hardenSofts() {
         val upper = effectiveUpperBound() ?: return
-        val upperCeil = ceilInteger(upper)
+        val upperCeil = upper.ceilInteger()
         val minWeight = upperCeil - lower
         if (minWeight <= BIG_ZERO) return
         for (index in 0 until weightOrder.size) {
@@ -919,6 +935,7 @@ internal class CoreGuidedSearch(
         val literals = IntArrayList()
         var live = 0
         val currentThreshold = threshold ?: BIG_ZERO
+        hasLowerStratum = false
         for (index in 0 until weightOrder.size) {
             val literal = weightOrder[index]
             val weight = weights[literal]
@@ -929,17 +946,17 @@ internal class CoreGuidedSearch(
             }
             weightOrder[live++] = literal
             thresholdVisits = saturatedAdd(thresholdVisits, 1L)
-            if (weight >= currentThreshold && !excludedInRound.contains(literal)) {
+            if (weight < currentThreshold) {
+                hasLowerStratum = true
+            } else if (!excludedInRound.contains(literal)) {
                 literals.add(literal)
                 recordPreparation(1L)
             }
             yield(Unit)
         }
         weightOrder.truncateTo(live)
-        if (literals.isEmpty() && (pendingCores.isNotEmpty() || spentTails.isNotEmpty()) && best != null) {
-            if (!canExtendActiveQuery()) finishQuery()
-            flushPreparation = flushPendingCores()
-            queryPins = null
+        if (literals.isEmpty() && pendingCores.isNotEmpty() && (!hasLowerStratum || best != null)) {
+            scheduleRelaxation()
             return@sequence
         }
         val baseHard = baseHardPins()
@@ -977,10 +994,7 @@ internal class CoreGuidedSearch(
                 assumptions = requireNotNull(queryPins),
                 cancellation = token,
                 propagationCancelFloor = 0,
-                maxDecisions = (
-                    minOf(params.maxDecisions, params.maxInstructions ?: Long.MAX_VALUE) -
-                        completedStats.search.nodes.sum.toLong()
-                    ).coerceAtLeast(0L),
+                maxDecisions = (params.decisionLimit - completedStats.search.nodes.sum.toLong()).coerceAtLeast(0L),
                 clauseExchange = queryClauseExchange,
                 cutExchange = null,
                 objectiveBoundSupplier = null,
@@ -1047,9 +1061,7 @@ internal class CoreGuidedSearch(
     }
 
     private fun publishLowerBound() {
-        var value = lower.toDouble()
-        if (!value.isFinite()) return
-        if (requireNotNull(BigFraction.ofDouble(value)) > lowerBound) value = value.nextDown()
+        val value = lowerBound.lowerBoundDouble() ?: return
         params.objectiveLowerBoundSink?.invoke(value)
     }
 
@@ -1148,9 +1160,6 @@ internal class CoreGuidedSearch(
         querySofts = IntArray(0)
         closed = true
     }
-
-    private fun ceilInteger(value: BigFraction): BigInt =
-        if (value.den == BIG_ONE) value.num else value.floorInteger() + BIG_ONE
 
     companion object {
         fun scalarProofs(problem: BakedProblem, objective: LinearObjective): Boolean {

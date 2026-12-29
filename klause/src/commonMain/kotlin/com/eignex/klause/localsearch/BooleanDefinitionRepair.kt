@@ -5,7 +5,9 @@ import com.eignex.klause.factor.arithmetic.internals.integralQuotientOrNull
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.complemented
+import com.eignex.klause.ir.floorOrNull
 import com.eignex.klause.ir.holds
 import com.eignex.klause.solution.Move
 import com.eignex.klause.util.ceilDivOrNull
@@ -86,9 +88,7 @@ internal class BooleanDefinitionRepair(
     private fun proposeBoolTarget(v: Int, target: Boolean, depth: Int, remaining: Int): Int {
         if (remaining <= 0 || state.assumptions.isFrozenBool(v) || state.assignment.boolValue(v) == target) return 0
         if (sink.allowsBool(v)) {
-            val before = sink.size
-            sink.addBoolFlip(v)
-            return sink.size - before
+            return sink.countAdded { addBoolFlip(v) }
         }
         return channelRepair.proposeNestedPredicate(v, target, depth, remaining)
     }
@@ -310,7 +310,7 @@ internal class BooleanDefinitionRepair(
         ctx: CompoundContext,
     ): Boolean {
         val cur = currentInt(variable, ctx)
-        val inSet = containsSorted(values, cur)
+        val inSet = cur in values
         if (inSet == desired) return true
         val target = membershipTarget(variable, values, desired, cur) ?: return false
         return recordIntEdit(variable, target, 0, depth, ctx)
@@ -398,17 +398,17 @@ internal class BooleanDefinitionRepair(
         }
         if (cur < domain.max) {
             val hi = domain.higher(cur)
-            if (!containsSorted(values, hi)) return hi
+            if (hi !in values) return hi
         }
         if (cur > domain.min) {
             val lo = domain.lower(cur)
-            if (!containsSorted(values, lo)) return lo
+            if (lo !in values) return lo
         }
         val span = domain.spanOrNull(state.tuning.repairMaxChoiceValues) ?: return null
         val offset = state.rng.nextInt(span.size)
         for (i in 0 until span.size) {
             val candidate = span.valueAt((offset + i) % span.size)
-            if (candidate != cur && !containsSorted(values, candidate)) return candidate
+            if (candidate != cur && candidate !in values) return candidate
         }
         return null
     }
@@ -426,13 +426,7 @@ internal class BooleanDefinitionRepair(
                 when (val op = hint.inputs[i]) {
                     is DefinitionHint.Operand.Constant -> rhs = subExact(rhs, mulExact(c, op.value))
                     is DefinitionHint.Operand.Variable -> {
-                        var existing = -1
-                        for (j in 0 until vars.size) {
-                            if (vars[j] == op.id) {
-                                existing = j
-                                break
-                            }
-                        }
+                        val existing = vars.indexOf(op.id)
                         if (existing >= 0) {
                             coeffs[existing] = addExact(coeffs[existing], c)
                         } else {
@@ -513,25 +507,13 @@ internal class BooleanDefinitionRepair(
             }
             LinearOp.LE, LinearOp.GE -> {
                 val upper = (effOp == LinearOp.LE && c > 0L) || (effOp == LinearOp.GE && c < 0L)
-                if (upper) {
-                    val bound = floorDivOrNull(rem, c) ?: return null
-                    if (bound < domain.min) return null
-                    val clamped = domain.clamp(bound)
-                    val target = if (clamped > bound) domain.lower(clamped) else clamped
-                    if (target <= bound && target != cur) target else null
+                val target = if (upper) {
+                    floorDivOrNull(rem, c)?.let { domain.floorOrNull(it) }
                 } else {
-                    val bound = ceilDivOrNull(rem, c) ?: return null
-                    if (bound > domain.max) return null
-                    val clamped = domain.clamp(bound)
-                    val target = if (clamped < bound) domain.higher(clamped) else clamped
-                    if (target >= bound && target != cur) target else null
+                    ceilDivOrNull(rem, c)?.let { domain.ceilingOrNull(it) }
                 }
+                target?.takeIf { it != cur }
             }
         }
-    }
-
-    private fun containsSorted(values: LongArray, target: Long): Boolean {
-        for (v in values) if (v == target) return true
-        return false
     }
 }

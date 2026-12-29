@@ -71,8 +71,10 @@ class ArgminJump(
                     candidates.addChannelingBoolFlip(state, v)
                 }
                 else -> {
-                    val r = reals[pick - sInt - sBool]
-                    if (!visited.add(nBool + nInt + r)) return@repeat
+                    val raw = reals[pick - sInt - sBool]
+                    val ops = state.realOperators
+                    val r = if (ops != null && ops.isDefined(raw)) ops.randomSearchedInput(state, raw) else raw
+                    if (r < 0 || !visited.add(nBool + nInt + r)) return@repeat
                     collectRealJumps(state, r, candidates)
                 }
             }

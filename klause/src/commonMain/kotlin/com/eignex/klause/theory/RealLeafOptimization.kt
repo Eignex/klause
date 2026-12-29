@@ -12,11 +12,9 @@ import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
-import com.eignex.klause.lp.engine.ExactLpEntry
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
-import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpCertificationGrant
 import com.eignex.klause.lp.engine.LpClaim
@@ -33,6 +31,7 @@ import com.eignex.klause.lp.engine.MeteredCertificationObserver
 import com.eignex.klause.lp.engine.certifyLpResult
 import com.eignex.klause.lp.engine.optimizeFeasibleExactLp
 import com.eignex.klause.lp.exactComparison
+import com.eignex.klause.lp.inequalityLpModel
 import com.eignex.klause.simplex.exact.ContinuationDecline
 import com.eignex.klause.simplex.exact.ContinuationStop
 import com.eignex.klause.simplex.exact.ExactRationalInequality
@@ -43,7 +42,6 @@ import com.eignex.klause.solver.validation.RealOptimizationStep
 import com.eignex.klause.solver.validation.RealOptimizationStop
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.counting
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.Duration.Companion.nanoseconds
@@ -462,7 +460,7 @@ internal class RealLeafOptimization(
         val columns = model.numRealVars
         val witness = object : ExactWitness {
             override fun at(column: Int): BigFraction = if (column < columns) point[column]
-            else BigFraction.of(sample.exactIntValue(column - columns), BIG_ONE)
+            else BigFraction.ofInteger(sample.exactIntValue(column - columns))
 
             override fun truth(boolVar: Int): Boolean = sample.boolValue(boolVar)
         }
@@ -505,29 +503,20 @@ internal class RealLeafOptimization(
         return rows
     }
 
-    // `rows(i) + s(i) = rhs(i)` with a slack `s(i) >= 0`, strict for a strict row, over free or bounded real columns.
     private fun cellModel(
         rows: List<ExactRationalInequality>,
         columns: Int,
         bounds: List<ExactLpBounds>,
         admit: (Long, Long) -> Unit,
     ): ExactLpModel {
-        val entries = List(columns) { ArrayList<ExactLpEntry>() }
-        for ((index, row) in rows.withIndex()) {
-            admit(row.columns.size + 1L, row.columns.size * 64L)
-            for (k in row.columns.indices) {
-                entries[row.columns[k]] += ExactLpEntry(index, ExactLpNumber.of(row.coefficients[k]))
-            }
-        }
+        for (row in rows) admit(row.columns.size + 1L, row.columns.size * 64L)
         val zero = ExactLpNumber.of(0L)
-        return ExactLpModel(
-            entries,
-            rows.map { ExactLpNumber.of(it.rhs) },
-            List(columns) { ExactLpColumn(bounds[it], integral = false) } +
-                rows.map { ExactLpColumn(ExactLpBounds(ExactLpSide(zero, it.strict)), integral = false) },
-            rows.map { ExactLpRow(strict = it.strict) },
+        return checkNotNull(inequalityLpModel(
+            rows,
+            List(columns) { ExactLpColumn(bounds[it], integral = false) },
             ExactLpObjective(List(columns + rows.size) { if (it < columns) ExactLpNumber.of(costs[it]) else zero }),
-        )
+            ExecutionControl.Never,
+        ))
     }
 
     private fun holds(

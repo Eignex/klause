@@ -1,8 +1,7 @@
 package com.eignex.klause.theory.transcendental
 
 import com.eignex.klause.arithmetic.real.ExactRealArithmetic
-import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
-import com.eignex.klause.arithmetic.real.RealDomainInvalid
+import com.eignex.klause.arithmetic.real.definedOrNull
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.TranscendentalDistinct
 import com.eignex.klause.ir.TranscendentalExpression
@@ -39,14 +38,10 @@ internal fun repairTranscendentalCandidate(
                     continue
                 }
                 if (references(expression, variable.id.index, arithmetic)) continue
-                val proposal = try {
+                val proposal = definedOrNull {
                     val desired = TranscendentalSourceCheck(arithmetic, values, bools).evaluate(expression)
                     if (target is TranscendentalExpression.Variable) desired
                     else inverse((target as TranscendentalExpression.Function).function, desired, arithmetic)
-                } catch (_: RealDomainInvalid) {
-                    null
-                } catch (_: RealCertificationUnavailable) {
-                    null
                 }
                 if (proposal != null) values[variable.id.index] = proposal
             }
@@ -76,7 +71,7 @@ private fun repairAuxiliary(
     val divisor = factors?.first()
     if (divisor != null && references(divisor, id, arithmetic)) return
     val check = TranscendentalSourceCheck(arithmetic, values, bools)
-    val proposal = try {
+    val proposal = definedOrNull {
         val desired = check.evaluate(expression)
         if (divisor == null) {
             desired.algebraic?.let(arithmetic.algebraic::principalRoot)?.let(arithmetic::scalar)
@@ -86,10 +81,6 @@ private fun repairAuxiliary(
             val reciprocal = arithmetic.scalar(arithmetic.algebraic.reciprocal(denominator))
             arithmetic.multiply(listOf(desired, reciprocal))
         }
-    } catch (_: RealDomainInvalid) {
-        null
-    } catch (_: RealCertificationUnavailable) {
-        null
     }
     if (proposal != null) values[id] = proposal
 }

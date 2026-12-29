@@ -11,8 +11,8 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.exactRational
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryEngine
-import com.eignex.klause.solver.pipeline.linear.TheoryCompletion
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.source.sourceRoute
@@ -21,7 +21,6 @@ import com.eignex.klause.theory.qflra.supportsExactLra
 import com.eignex.klause.util.perCharSource
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
@@ -48,7 +47,7 @@ class SmtLibTest : RuntimeInitializedTest() {
         return ExactLiraAssignment(
             BooleanArray(model.numBoolVars) { witness.boolValue(it) },
             Array(model.numIntVars) { parseBigInt(witness.intValue(it)) },
-            List(model.numRealVars) { TheoryCompletion.parseRational(witness.realValue(it)) },
+            List(model.numRealVars) { exactRational(witness.realValue(it)) },
         )
     }
 
@@ -61,7 +60,7 @@ class SmtLibTest : RuntimeInitializedTest() {
         return ExactLiraAssignment(
             BooleanArray(model.numBoolVars) { witness.boolValue(it) },
             emptyArray(),
-            List(model.numRealVars) { TheoryCompletion.parseRational(witness.realValue(it)) },
+            List(model.numRealVars) { exactRational(witness.realValue(it)) },
         )
     }
 
@@ -137,7 +136,7 @@ class SmtLibTest : RuntimeInitializedTest() {
 
         val x = result.ints[parsed.intVarNames.getValue("x")]
         val y = result.reals[parsed.realVarNames.getValue("y")]
-        assertEquals("1/3", (y - BigFraction.of(x, BIG_ONE)).toString())
+        assertEquals("1/3", (y - BigFraction.ofInteger(x)).toString())
     }
 
     @Test

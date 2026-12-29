@@ -272,7 +272,7 @@ private fun exactWrong(
         sum
     }
     val wrong = when {
-        !resting -> if (reduced.signum() < 0) reduced.negated() else reduced
+        !resting -> reduced.abs()
         status == VarStatus.AT_LOWER -> reduced.negated()
         else -> reduced
     }
@@ -844,15 +844,19 @@ internal class FloatDeductionCertificate private constructor(
             onWork: ((Long) -> Unit)?,
             finish: (LpModel, DoubleArray, Double, DoubleArray?, ByteArray?, BooleanArray?, Double, Double) -> T,
         ): T? {
-            fun chargeAndStopped(work: Long): Boolean {
-                if (work > 0L) onWork?.invoke(work)
+            var work = 0L
+            fun stopped(): Boolean {
+                val spent = work
+                work = 0L
+                if (spent > 0L) onWork?.invoke(spent)
                 if (cancellation()) {
                     declined[0] = "CANCELLED"
                     return true
                 }
                 return false
             }
-            if (chargeAndStopped(0L)) return null
+            fun batchStopped(): Boolean = work >= FLOAT_DUAL_REPAIR_POLL_BATCH && stopped()
+            if (stopped()) return null
             val n = view.n
             val m = view.m
             val colPtr = view.model.doubleView?.colPtr ?: view.model.csc.colPtr
@@ -863,7 +867,6 @@ internal class FloatDeductionCertificate private constructor(
             val rowDeg = IntArray(m)
             var anyFailing = false
             var totalOpenEntries = 0
-            var work = 0L
             for (j in 0 until n) {
                 work++
                 val openBelow = !view.lower(j).isFinite()
@@ -898,28 +901,20 @@ internal class FloatDeductionCertificate private constructor(
                             totalOpenEntries++
                         }
                         if (blocking[j]) {
-                            if (openAbove) {
-                                if (a > 0.0) remPos[row]++ else remNeg[row]++
-                            }
-                            if (openBelow) {
-                                if (a < 0.0) remPos[row]++ else remNeg[row]++
-                            }
+                            if (openAbove) (if (a > 0.0) remPos else remNeg)[row]++
+                            if (openBelow) (if (a < 0.0) remPos else remNeg)[row]++
                         }
                     }
                 }
-                if (work >= FLOAT_DUAL_REPAIR_POLL_BATCH) {
-                    if (chargeAndStopped(work)) return null
-                    work = 0L
-                }
+                if (batchStopped()) return null
             }
-            if (chargeAndStopped(work)) return null
+            if (stopped()) return null
             if (!anyFailing || totalOpenEntries == 0) return null
             val rowPtr = IntArray(m + 1)
             for (r in 0 until m) rowPtr[r + 1] = rowPtr[r] + rowDeg[r]
             val cursor = rowPtr.copyOf()
             val rowCols = IntArray(totalOpenEntries)
             val rowVals = DoubleArray(totalOpenEntries)
-            work = 0L
             for (j in 0 until n) {
                 if (openSide[j] != 1.toByte() && openSide[j] != (-1).toByte()) continue
                 view.forEachInColumn(j) { row, a ->
@@ -929,12 +924,9 @@ internal class FloatDeductionCertificate private constructor(
                     rowCols[pos] = j
                     rowVals[pos] = a
                 }
-                if (work >= FLOAT_DUAL_REPAIR_POLL_BATCH) {
-                    if (chargeAndStopped(work)) return null
-                    work = 0L
-                }
+                if (batchStopped()) return null
             }
-            if (chargeAndStopped(work)) return null
+            if (stopped()) return null
 
             fun rowAllowsDir(row: Int, posDir: Boolean): Boolean {
                 val slack = n + row
@@ -968,13 +960,12 @@ internal class FloatDeductionCertificate private constructor(
             }
 
             fun drainQueue(activeOnly: Boolean): Boolean {
-                var bfsWork = 0L
                 while (qHead < qTail) {
                     val slot = queue[qHead++]
                     val row = slot ushr 1
                     val posDir = (slot and 1) != 0
                     for (p in rowPtr[row] until rowPtr[row + 1]) {
-                        bfsWork++
+                        work++
                         val j = rowCols[p]
                         if (settled[j]) continue
                         val a = rowVals[p]
@@ -986,52 +977,34 @@ internal class FloatDeductionCertificate private constructor(
                         escapeCoeff[j] = a
                         escapeOrder[orderSize++] = j
                         view.forEachInColumn(j) { r2, a2 ->
-                            bfsWork++
+                            work++
                             if (a2 == 0.0 || !a2.isFinite()) return@forEachInColumn
-                            if (openAbove) {
-                                if (a2 > 0.0) {
-                                    if (--remPos[r2] == 0) enqueueIfReady(r2, true, activeOnly)
-                                } else {
-                                    if (--remNeg[r2] == 0) enqueueIfReady(r2, false, activeOnly)
-                                }
-                            } else {
-                                if (a2 < 0.0) {
-                                    if (--remPos[r2] == 0) enqueueIfReady(r2, true, activeOnly)
-                                } else {
-                                    if (--remNeg[r2] == 0) enqueueIfReady(r2, false, activeOnly)
-                                }
-                            }
+                            val up = openAbove == (a2 > 0.0)
+                            val remaining = if (up) remPos else remNeg
+                            if (--remaining[r2] == 0) enqueueIfReady(r2, up, activeOnly)
                         }
                     }
-                    if (bfsWork >= FLOAT_DUAL_REPAIR_POLL_BATCH) {
-                        if (chargeAndStopped(bfsWork)) return false
-                        bfsWork = 0L
-                    }
+                    if (batchStopped()) return false
                 }
-                return !chargeAndStopped(bfsWork)
+                return !stopped()
             }
 
             for (activeOnly in booleanArrayOf(true, false)) {
-                var seedWork = 0L
                 for (row in 0 until m) {
-                    seedWork++
+                    work++
                     enqueueIfReady(row, false, activeOnly)
                     enqueueIfReady(row, true, activeOnly)
-                    if (seedWork >= FLOAT_DUAL_REPAIR_POLL_BATCH) {
-                        if (chargeAndStopped(seedWork)) return null
-                        seedWork = 0L
-                    }
+                    if (batchStopped()) return null
                 }
-                if (chargeAndStopped(seedWork)) return null
+                if (stopped()) return null
                 if (!drainQueue(activeOnly)) return null
             }
 
             val nudged = initialDuals.copyOf()
             var changed = false
-            var sweepWork = 0L
             for (idx in orderSize - 1 downTo 0) {
                 val j = escapeOrder[idx]
-                sweepWork += (colPtr[j + 1] - colPtr[j]).toLong() + 1L
+                work += (colPtr[j + 1] - colPtr[j]).toLong() + 1L
                 val openAbove = openSide[j] > 0
                 var d = 0.0
                 var error = 0.0
@@ -1043,10 +1016,7 @@ internal class FloatDeductionCertificate private constructor(
                 if ((openAbove && d > error) || (!openAbove && d < -error) ||
                     rows.value.impliedBy(j, lowSide = !openAbove) != null
                 ) {
-                    if (sweepWork >= FLOAT_DUAL_REPAIR_POLL_BATCH) {
-                        if (chargeAndStopped(sweepWork)) return null
-                        sweepWork = 0L
-                    }
+                    if (batchStopped()) return null
                     continue
                 }
                 val target = maxOf(OPEN_COLUMN_NUDGE_FACTOR * error, OPEN_DUAL_MIN_TARGET)
@@ -1074,12 +1044,9 @@ internal class FloatDeductionCertificate private constructor(
                 if (!feasible) return null
                 nudged[row] = nextY
                 changed = true
-                if (sweepWork >= FLOAT_DUAL_REPAIR_POLL_BATCH) {
-                    if (chargeAndStopped(sweepWork)) return null
-                    sweepWork = 0L
-                }
+                if (batchStopped()) return null
             }
-            if (chargeAndStopped(sweepWork)) return null
+            if (stopped()) return null
             if (!changed) return null
             return buildWithScale(
                 view, rows, nudged, 1.0, scale, declined, retainReduced, retainCitations, feasibilityTolerance, finish,

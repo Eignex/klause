@@ -25,7 +25,6 @@ import com.eignex.klause.realProblem
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
 import com.eignex.klause.theory.qfnra.PolynomialFormula
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.random.Random
@@ -136,7 +135,7 @@ class BuiltInEncoderProviderTest {
                 var activity = BigFraction.ZERO
                 for (term in 0 until row.size) {
                     assertEquals(Term.ofRealVar(0), row.ref(term))
-                    activity += BigFraction.of(constants.exactCoeff(term), BIG_ONE) * BigFraction.ofLong(x)
+                    activity += BigFraction.ofInteger(constants.exactCoeff(term)) * BigFraction.ofLong(x)
                 }
 
                 assertEquals(BigFraction.ofLong(x - k * x), activity, "$k $x")
@@ -228,7 +227,7 @@ class BuiltInEncoderProviderTest {
                         val product = encoding.auxiliary()
                         encoding.define(
                             product,
-                            affine(EncodingLinearTerm.source(Term.ofIntVar(view.a), BigFraction.of(scale, BIG_ONE))),
+                            affine(EncodingLinearTerm.source(Term.ofIntVar(view.a), BigFraction.ofInteger(scale))),
                         )
                         encoding.linearFormula(
                             LinearEncodingFormula.Comparison(
@@ -264,7 +263,7 @@ class BuiltInEncoderProviderTest {
                     var activity = BigFraction.ZERO
                     for (term in 0 until row.size) {
                         assertTrue(Term.isInt(row.ref(term)))
-                        activity += BigFraction.of(constants.exactCoeff(term), BIG_ONE) *
+                        activity += BigFraction.ofInteger(constants.exactCoeff(term)) *
                             BigFraction.ofLong(values[Term.intVar(row.ref(term))])
                     }
 

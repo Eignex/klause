@@ -10,8 +10,6 @@ import com.eignex.klause.presolve.SweepResume
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.arrays.argsortBy
-import com.eignex.util.arrays.emptyIntArray
-import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
@@ -19,6 +17,7 @@ import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
+import com.eignex.util.numbers.gcdMagnitude
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
 import kotlin.math.abs
@@ -52,7 +51,6 @@ internal object LinearSubSumAggregation {
         val y: Int,
         val b: Long,
         val form: SparseLongRow,
-        val partnerOrder: IntArray,
     )
 
     // --- Matrix-native sub-sum aggregation ---
@@ -90,13 +88,7 @@ internal object LinearSubSumAggregation {
         }
         val defIndexBySlot = MutableIntIntMap(definitions.size)
         for (i in definitions.indices) defIndexBySlot.put(definitions[i].defSlot, i)
-        val sweep = resume.begin(matrix, ints = true) {
-            val order = argsortBy(definitions.size) { a, b ->
-                val cmp = estimates[a].compareTo(estimates[b])
-                if (cmp != 0) cmp else definitions[a].defSlot.compareTo(definitions[b].defSlot)
-            }
-            IntArray(order.size) { definitions[order[it]].defSlot }
-        }
+        val sweep = resume.begin(matrix, ints = true) { cheapestFirst(estimates) { definitions[it].defSlot } }
 
         val rewritten = IntHashSet()
         val retainedDefinitions = IntHashSet()
@@ -129,6 +121,14 @@ internal object LinearSubSumAggregation {
             !work.stopped
         }
         return resume.end(matrix, cursor, sweep, completed)
+    }
+
+    private inline fun cheapestFirst(estimates: LongArray, slotAt: (Int) -> Int): IntArray {
+        val order = argsortBy(estimates.size) { a, b ->
+            val cmp = estimates[a].compareTo(estimates[b])
+            if (cmp != 0) cmp else slotAt(a).compareTo(slotAt(b))
+        }
+        return IntArray(order.size) { slotAt(order[it]) }
     }
 
     // --- Matrix-native row sparsification ---
@@ -180,13 +180,7 @@ internal object LinearSubSumAggregation {
         }
         val eqIndexBySlot = MutableIntIntMap(equalities.size)
         for (e in 0 until equalities.size) eqIndexBySlot.put(equalities[e], e)
-        val sweep = resume.begin(matrix, ints = true) {
-            val order = argsortBy(equalities.size) { a, b ->
-                val cmp = estimates[a].compareTo(estimates[b])
-                if (cmp != 0) cmp else equalities[a].compareTo(equalities[b])
-            }
-            IntArray(order.size) { equalities[order[it]] }
-        }
+        val sweep = resume.begin(matrix, ints = true) { cheapestFirst(estimates) { equalities[it] } }
 
         val rewritten = IntHashSet()
         val retained = IntHashSet()
@@ -248,12 +242,14 @@ internal object LinearSubSumAggregation {
     private fun isSparsifiableTarget(row: MatrixRow?, columns: MatrixColumns): Boolean {
         if (!isExactIntMatrixRow(row, columns)) return false
         val longRow = row as MatrixRow.LongRow
-        if ((longRow.hasLower || longRow.excluded) &&
-            longRow.lower !in -SUB_SUM_OVERFLOW_GUARD..SUB_SUM_OVERFLOW_GUARD
-        ) return false
-        if (longRow.hasUpper && longRow.upper !in -SUB_SUM_OVERFLOW_GUARD..SUB_SUM_OVERFLOW_GUARD) return false
-        return true
+        return sidesWithinGuard(longRow, longRow.lower, longRow.upper)
     }
+
+    private fun withinGuard(value: Long): Boolean = value in -SUB_SUM_OVERFLOW_GUARD..SUB_SUM_OVERFLOW_GUARD
+
+    // Whether `lower` and `upper` leave headroom on the sides that `row` states.
+    private fun sidesWithinGuard(row: MatrixRow.LongRow, lower: Long, upper: Long): Boolean =
+        (!(row.hasLower || row.excluded) || withinGuard(lower)) && (!row.hasUpper || withinGuard(upper))
 
     private fun isSparsifiableEquality(row: MatrixRow?, columns: MatrixColumns): Boolean {
         if (!isSparsifiableTarget(row, columns)) return false
@@ -266,7 +262,7 @@ internal object LinearSubSumAggregation {
         for (k in 0 until row.size) {
             if (!work.visit()) return null
             val c = row.coeffs[k]
-            if (c !in -SUB_SUM_OVERFLOW_GUARD..SUB_SUM_OVERFLOW_GUARD) return null
+            if (!withinGuard(c)) return null
             magnitude = maxOf(magnitude, abs(c))
         }
         return magnitude
@@ -280,11 +276,7 @@ internal object LinearSubSumAggregation {
             val row = matrix.rowOrNull(slot) ?: continue
             if (!isExactIntMatrixRow(row, matrix.columns)) continue
             val longRow = row as MatrixRow.LongRow
-            if (longRow.excluded || !longRow.hasLower || !longRow.hasUpper ||
-                longRow.lower != longRow.upper || longRow.size < 3
-            ) {
-                continue
-            }
+            if (longRow.excluded || !longRow.isPoint || longRow.size < 3) continue
             val p = unitPivotIndex(longRow, work) ?: continue
             val sign = longRow.coeffs[p]
             val definition = try {
@@ -305,7 +297,6 @@ internal object LinearSubSumAggregation {
                     y = Term.intVar(longRow.refs[p]),
                     b = mulExact(sign, longRow.lower),
                     form = SparseLongRow.takeSorted(columns.toIntArray(), coefficients.toLongArray()),
-                    partnerOrder = IntArray(columns.size) { it },
                 )
             } catch (_: CheckedLongOverflowException) {
                 continue
@@ -332,7 +323,7 @@ internal object LinearSubSumAggregation {
     ): Int? {
         var bestVar = -1
         var bestDeg = Int.MAX_VALUE
-        for (position in def.partnerOrder) {
+        for (position in 0 until def.form.size) {
             if (!work.visit()) return null
             val v = def.form.columnAt(position)
             val deg = occ.intDegree(v)
@@ -349,7 +340,7 @@ internal object LinearSubSumAggregation {
         if (row.size < def.form.size) return null
         var k = 0L
         var ri = 0
-        for (position in def.partnerOrder) {
+        for (position in 0 until def.form.size) {
             if (!work.visit()) return null
             val x = def.form.columnAt(position)
             val a = def.form.coefficientAt(position)
@@ -373,10 +364,7 @@ internal object LinearSubSumAggregation {
 
     private fun rewriteMatrixRow(row: MatrixRow.LongRow, def: Definition, k: Long, work: Work): MatrixRow? = try {
         val shift = mulExact(k, def.b)
-        if (shift !in -SUB_SUM_OVERFLOW_GUARD..SUB_SUM_OVERFLOW_GUARD ||
-            ((row.hasLower || row.excluded) && row.lower !in -SUB_SUM_OVERFLOW_GUARD..SUB_SUM_OVERFLOW_GUARD) ||
-            (row.hasUpper && row.upper !in -SUB_SUM_OVERFLOW_GUARD..SUB_SUM_OVERFLOW_GUARD)
-        ) {
+        if (!withinGuard(shift) || !sidesWithinGuard(row, row.lower, row.upper)) {
             null
         } else {
             val refs = IntArrayList(row.size)
@@ -397,15 +385,7 @@ internal object LinearSubSumAggregation {
             coeffs.add(k)
             val nextLo = if (row.hasLower || row.excluded) addExact(row.lower, shift) else 0L
             val nextHi = if (row.hasUpper) addExact(row.upper, shift) else 0L
-            MatrixRow.ofLong(
-                refs = refs.toIntArray(),
-                coeffs = coeffs.toLongArray(),
-                hasLower = row.hasLower,
-                lower = nextLo,
-                hasUpper = row.hasUpper,
-                upper = nextHi,
-                excluded = row.excluded,
-            )
+            row.withTerms(refs.toIntArray(), coeffs.toLongArray(), nextLo, nextHi, row.activator)
         }
     } catch (_: CheckedLongOverflowException) {
         null
@@ -428,16 +408,10 @@ internal object LinearSubSumAggregation {
             val pivot = pivots.getOrDefault(variable, 0L)
             if (pivot == 0L) continue
             val coefficient = target.coeffs[term]
-            var a = abs(coefficient)
-            var b = abs(pivot)
-            while (b != 0L) {
-                val remainder = a % b
-                a = b
-                b = remainder
-            }
-            val scale = abs(pivot) / a
+            val divisor = gcdMagnitude(coefficient, pivot).toLong()
+            val scale = abs(pivot) / divisor
             if (scale > maxScale) continue
-            val multiplier = (coefficient / a) * if (pivot < 0L) -1L else 1L
+            val multiplier = (coefficient / divisor) * if (pivot < 0L) -1L else 1L
             val key = scale to multiplier
             ratioCounts[key] = (ratioCounts[key] ?: 0) + 1
         }
@@ -526,21 +500,10 @@ internal object LinearSubSumAggregation {
             } else {
                 0L
             }
-            if (((target.hasLower || target.excluded) && nextLo !in -SUB_SUM_OVERFLOW_GUARD..SUB_SUM_OVERFLOW_GUARD) ||
-                (target.hasUpper && nextHi !in -SUB_SUM_OVERFLOW_GUARD..SUB_SUM_OVERFLOW_GUARD) ||
-                !work.visit()
-            ) {
+            if (!sidesWithinGuard(target, nextLo, nextHi) || !work.visit()) {
                 null
             } else {
-                MatrixRow.ofLong(
-                    refs = if (outRefs.isEmpty()) emptyIntArray() else outRefs.toIntArray(),
-                    coeffs = if (outCoeffs.isEmpty()) emptyLongArray() else outCoeffs.toLongArray(),
-                    hasLower = target.hasLower,
-                    lower = nextLo,
-                    hasUpper = target.hasUpper,
-                    upper = nextHi,
-                    excluded = target.excluded,
-                )
+                target.withTerms(outRefs.toIntArray(), outCoeffs.toLongArray(), nextLo, nextHi, target.activator)
             }
         }
     } catch (_: CheckedLongOverflowException) {

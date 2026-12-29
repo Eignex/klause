@@ -10,7 +10,7 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
-import com.eignex.util.numbers.gcd
+import com.eignex.util.numbers.lcm
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
@@ -361,12 +361,12 @@ private fun projectBasisConflict(rows: Int, conflict: BigRationalConflict, meter
     meter.phase = ExactBasisPhase.PROJECTION
     var denominator = BIG_ONE
     for (value in conflict.multipliers) {
-        meter.fraction(BigFraction.of(denominator, BIG_ONE))
+        meter.fraction(BigFraction.ofInteger(denominator))
         meter.fraction(value)
         val bits = denominator.magnitudeBitLength().toLong() + value.denominatorBitLength()
         meter.charge((bits + 63L) / 64L, 1024L + bits * 64L)
-        denominator = denominator / denominator.gcd(value.den) * value.den
-        meter.fraction(BigFraction.of(denominator, BIG_ONE))
+        denominator = denominator.lcm(value.den)
+        meter.fraction(BigFraction.ofInteger(denominator))
     }
     meter.charge(rows.toLong(), rows * 16L)
     val result = LongArray(rows)
@@ -377,7 +377,7 @@ private fun projectBasisConflict(rows: Int, conflict: BigRationalConflict, meter
         val bits = denominator.magnitudeBitLength().toLong() + value.numeratorBitLength()
         meter.charge((bits + 63L) / 64L, 1024L + bits * 64L)
         val scaled = -(denominator / value.den * value.num)
-        meter.fraction(BigFraction.of(scaled, BIG_ONE))
+        meter.fraction(BigFraction.ofInteger(scaled))
         if (scaled < lower || scaled > upper) throw ExactBasisStop(ExactBasisDecline.PROJECTION)
         result[conflict.rows[i]] = scaled.toLongExact()
     }

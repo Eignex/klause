@@ -9,7 +9,10 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.RevLongArray
 import com.eignex.klause.propagation.checkFiniteWork
-import com.eignex.klause.propagation.lazyReason
+import com.eignex.klause.propagation.deductionReason
+import com.eignex.klause.propagation.packed
+import com.eignex.klause.util.mergeIntervals
+import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
@@ -209,28 +212,10 @@ internal class MddIncrementalState(
         ant: IntArray?,
     ): Boolean {
         val v = seq[i]
-        var firstSet = -1
-        for (k in survives.indices) {
-            owner.checkFiniteWork()
-            val word = survives[k]
-            if (word != 0L) {
-                firstSet = (k shl 6) + word.countTrailingZeroBits()
-                break
-            }
-        }
+        val firstSet = firstSetBit(state, survives, survives.size)
         if (firstSet < 0) return false
-        var lastSet = -1
-        for (k in survives.indices.reversed()) {
-            owner.checkFiniteWork()
-            val word = survives[k]
-            if (word != 0L) {
-                lastSet = (k shl 6) + (63 - word.countLeadingZeroBits())
-                break
-            }
-        }
-        val minSup = base + firstSet
-        val maxSup = base + lastSet
-        if (!tightenTo(state, i, minSup, maxSup, ant)) return false
+        val lastSet = lastSetBit(state, survives, survives.size)
+        if (!tightenTo(state, i, base + firstSet, base + lastSet, ant)) return false
         val d = state.intDomains[v]
         val span = d.spanOrNull() ?: return true
         val toRemove = LongArrayList()
@@ -586,15 +571,8 @@ internal class MddIncrementalState(
         arg: Int,
         coarse: IntArray?,
         value: Long? = null,
-    ): IntArray? = when {
-        state.currentLevel == 0 -> null
-        state.undoLogging -> state.lazyReason(
-            if (value == null) intArrayOf(kind, arg) else {
-                intArrayOf(kind, arg, (value ushr 32).toInt(), value.toInt())
-            },
-        )
-        else -> coarse
-    }
+    ): IntArray? =
+        state.deductionReason({ if (value == null) intArrayOf(kind, arg) else packed(kind, arg, value) }) { coarse }
 
     private var pathWeights: MddPathWeights? = null
     private var pathWeightsAttempted = false
@@ -646,7 +624,7 @@ internal class MddIncrementalState(
                         val candidate = values.binarySearchLong(lo)
                         if (candidate >= 0) counts[candidate]++
                     } else {
-                        var candidate = lowerBound(values, lo)
+                        var candidate = partitionPoint(0, values.size) { values[it] < lo }
                         while (candidate < values.size && values[candidate] <= hi) {
                             if (!visit()) return null
                             counts[candidate]++
@@ -657,16 +635,6 @@ internal class MddIncrementalState(
             }
         }
         return if (total == 0) null else ExtensionalSupportCounts(counts, total)
-    }
-
-    private fun lowerBound(sorted: LongArray, target: Long): Int {
-        var lo = 0
-        var hi = sorted.size
-        while (lo < hi) {
-            val mid = (lo + hi) ushr 1
-            if (sorted[mid] < target) lo = mid + 1 else hi = mid
-        }
-        return lo
     }
 
     fun propagate(state: PropagationState, factorId: Int): Boolean {
@@ -767,17 +735,9 @@ internal class MddIncrementalState(
     private fun delta(state: PropagationState, dirty: IntArray, ant: IntArray?): Boolean {
         var minD = n
         var maxD = -1
-        for (i in seq.indices) {
-            owner.checkFiniteWork()
-            val v = seq[i]
-            for (d in dirty) {
-                owner.checkFiniteWork()
-                if (d == v) {
-                    if (i < minD) minD = i
-                    if (i > maxD) maxD = i
-                    break
-                }
-            }
+        forEachDirtyPosition(state, seq, dirty) { i ->
+            if (i < minD) minD = i
+            if (i > maxD) maxD = i
         }
         if (maxD >= 0) {
             val scratch = LongArray(w)

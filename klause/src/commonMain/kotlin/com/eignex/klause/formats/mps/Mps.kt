@@ -6,6 +6,7 @@ import com.eignex.klause.formats.MipExpressionSections
 import com.eignex.klause.formats.MipExpressionTree
 import com.eignex.klause.formats.MipTerms
 import com.eignex.klause.formats.MipWrittenTerms
+import com.eignex.klause.formats.NameIds
 import com.eignex.klause.formats.SourceNumber
 import com.eignex.klause.formats.parseSignedDecimalDouble
 import com.eignex.klause.formats.parseUnsignedDecimal
@@ -99,83 +100,20 @@ object Mps {
             val len = ends[index] - start
             return len == expected.length && line.regionMatches(start, expected, 0, len, ignoreCase = false)
         }
-
-        fun equalsIgnoreCase(line: String, index: Int, expected: String): Boolean {
-            val start = starts[index]
-            val len = ends[index] - start
-            return len == expected.length && line.regionMatches(start, expected, 0, len, ignoreCase = true)
-        }
     }
 
-    // Open-addressed table supporting allocation-free lookup by `(line, start, end)` slices.
-    private class NameTable<T : Any>(initialCapacity: Int = 64) {
-        private var keys = arrayOfNulls<String>(initialCapacity)
-        private var values = arrayOfNulls<Any>(initialCapacity)
-        private var mask = initialCapacity - 1
-        private var size = 0
+    private class NameTable<T : Any> {
+        private val names = NameIds()
+        private val values = ArrayList<T>()
 
-        private fun hash(line: CharSequence, start: Int, end: Int): Int {
-            var h = 0
-            for (i in start until end) h = 31 * h + line[i].code
-            return h xor (h ushr 16)
-        }
+        fun get(line: String, start: Int, end: Int): T? = values.getOrNull(names.idOf(line, start, end))
 
-        private fun matches(key: String, line: String, start: Int, end: Int): Boolean {
-            val len = end - start
-            return key.length == len && line.regionMatches(start, key, 0, len, ignoreCase = false)
-        }
-
-        @Suppress("UNCHECKED_CAST")
-        fun get(line: String, start: Int, end: Int): T? {
-            var slot = hash(line, start, end) and mask
-            while (true) {
-                val key = keys[slot] ?: return null
-                if (matches(key, line, start, end)) return values[slot] as T
-                slot = (slot + 1) and mask
-            }
-        }
-
-        @Suppress("UNCHECKED_CAST")
         fun get(key: String): T? = get(key, 0, key.length)
 
         fun containsKey(key: String): Boolean = get(key) != null
 
-        @Suppress("UNCHECKED_CAST")
-        fun put(key: String, value: T): T? {
-            if ((size + 1) * 10 >= keys.size * 7) rehash()
-            var slot = hash(key, 0, key.length) and mask
-            while (true) {
-                val existing = keys[slot]
-                if (existing == null) {
-                    keys[slot] = key
-                    values[slot] = value
-                    size++
-                    return null
-                }
-                if (existing == key) {
-                    val previous = values[slot] as T
-                    values[slot] = value
-                    return previous
-                }
-                slot = (slot + 1) and mask
-            }
-        }
-
-        private fun rehash() {
-            val oldKeys = keys
-            val oldValues = values
-            val newCap = oldKeys.size * 2
-            keys = arrayOfNulls(newCap)
-            values = arrayOfNulls(newCap)
-            mask = newCap - 1
-            for (i in oldKeys.indices) {
-                val key = oldKeys[i] ?: continue
-                var slot = hash(key, 0, key.length) and mask
-                while (keys[slot] != null) slot = (slot + 1) and mask
-                keys[slot] = key
-                values[slot] = oldValues[i]
-            }
-        }
+        // False when [key] already has a value, which stays.
+        fun add(key: String, value: T): Boolean = names.intern(key) == values.size && values.add(value)
     }
 
     // A row keeps binary64 coefficients, or the written ones beside their projections.
@@ -423,26 +361,10 @@ object Mps {
             .withExtensions(extensions).withQuadratics(quadratics?.capture())
     }
 
-    private fun openSection(fields: List<String>): Section = when (fields[0].uppercase()) {
-        "NAME" -> Section.NAME
-        "OBJSENSE" -> Section.OBJSENSE
-        "ROWS" -> Section.ROWS
-        "LAZYCONS" -> Section.LAZYCONS
-        "USERCUTS" -> Section.USERCUTS
-        "COLUMNS" -> Section.COLUMNS
-        "RHS" -> Section.RHS
-        "RANGES" -> Section.RANGES
-        "BOUNDS" -> Section.BOUNDS
-        "INDICATORS" -> Section.INDICATORS
-        "SOS" -> Section.SOS
-        "GENCONS" -> Section.GENCONS
-        "QUADOBJ" -> Section.QUADOBJ
-        "QMATRIX" -> Section.QMATRIX
-        "QCMATRIX" -> Section.QCMATRIX
-        "NLOBJ" -> Section.NLOBJ
-        "NLCONS" -> Section.NLCONS
-        "ENDATA" -> Section.ENDATA
-        else -> throw MpsFormatException("unknown section header '${fields[0]}'")
+    private fun openSection(fields: List<String>): Section {
+        val header = fields[0].uppercase()
+        return Section.entries.firstOrNull { it != Section.NONE && it.name == header }
+            ?: throw MpsFormatException("unknown section header '${fields[0]}'")
     }
 
     private fun matrixRow(fields: List<String>, rows: NameTable<Row>): String {
@@ -455,19 +377,18 @@ object Mps {
         return name
     }
 
-    private fun isSenseValue(line: String, fields: LineFields): Boolean = fields.count == 1 && (
-        fields.equalsIgnoreCase(line, 0, "MIN") ||
-            fields.equalsIgnoreCase(line, 0, "MINIMIZE") ||
-            fields.equalsIgnoreCase(line, 0, "MAX") ||
-            fields.equalsIgnoreCase(line, 0, "MAXIMIZE")
-        )
+    private fun isSenseValue(line: String, fields: LineFields): Boolean =
+        fields.count == 1 && senseNamed(fields.text(line, 0)) != null
+
+    private fun senseNamed(value: String): ObjectiveSense? = when (value.uppercase()) {
+        "MIN", "MINIMIZE" -> ObjectiveSense.MINIMIZE
+        "MAX", "MAXIMIZE" -> ObjectiveSense.MAXIMIZE
+        else -> null
+    }
 
     private fun readSense(fields: List<String>, declared: ObjectiveSense?): ObjectiveSense {
-        val sense = when (fields.singleOrNull()?.uppercase()) {
-            "MIN", "MINIMIZE" -> ObjectiveSense.MINIMIZE
-            "MAX", "MAXIMIZE" -> ObjectiveSense.MAXIMIZE
-            else -> mpsError("unknown OBJSENSE value '${fields.joinToString(" ")}'")
-        }
+        val sense = fields.singleOrNull()?.let(::senseNamed)
+            ?: mpsError("unknown OBJSENSE value '${fields.joinToString(" ")}'")
         if (declared != null && declared != sense) mpsError("contradictory OBJSENSE values")
         return sense
     }
@@ -504,7 +425,7 @@ object Mps {
         }
         val rowName = fields.text(line, 1)
         val row = Row(rowName, type, keepDecimals)
-        if (rowByName.put(rowName, row) != null) {
+        if (!rowByName.add(rowName, row)) {
             mpsError("duplicate ROWS name '$rowName'")
         }
         rows.add(row)
@@ -556,7 +477,7 @@ object Mps {
                 val colName = line.substring(colStart, colEnd)
                 Var(colName, vars.size).also {
                     vars.add(it)
-                    varByName.put(colName, it)
+                    varByName.add(colName, it)
                 }
             }
         }
@@ -589,16 +510,9 @@ object Mps {
         rowByName: NameTable<Row>,
         vector: VectorSelection,
         keepDecimals: Boolean,
-    ) = forEachRow(line, fields, rowByName, "RHS", vector) { row, valueField, admitted ->
-        val marker = row.type != RowType.OBJECTIVE
-        if (!keepDecimals) {
-            val start = fields.starts[valueField]
-            val value = parseDoubleNum(line, start, fields.ends[valueField], "RHS value", marker)
-            if (admitted) row.rhsDouble = value
-        } else {
-            val value = parseDecimal(fields.text(line, valueField), "RHS value", marker)
-            if (admitted) row.rhsExact = value
-        }
+    ) = forEachRow(line, fields, rowByName, "RHS", "RHS value", vector, keepDecimals) { row, value, written ->
+        row.rhsDouble = value
+        if (written != null) row.rhsExact = written
     }
 
     private fun readRanges(
@@ -607,29 +521,38 @@ object Mps {
         rowByName: NameTable<Row>,
         vector: VectorSelection,
         keepDecimals: Boolean,
-    ) = forEachRow(line, fields, rowByName, "RANGES", vector) { row, valueField, admitted ->
-        val marker = row.type != RowType.OBJECTIVE
-        if (!keepDecimals) {
-            val start = fields.starts[valueField]
-            val value = parseDoubleNum(line, start, fields.ends[valueField], "RANGES value", marker)
-            if (admitted) {
-                row.hasRange = true
-                row.rangeDouble = value
-            }
-        } else {
-            val value = parseDecimal(fields.text(line, valueField), "RANGES value", marker)
-            if (admitted) row.rangeExact = value
-        }
+    ) = forEachRow(line, fields, rowByName, "RANGES", "RANGES value", vector, keepDecimals) { row, value, written ->
+        row.hasRange = true
+        row.rangeDouble = value
+        row.rangeExact = written
     }
 
-    // Visits the row and the value field of each pair, and whether [vector] admits the line.
+    // Reads the number of a bound or a row side, with its written value beside it when decimals are kept.
+    private inline fun readSideNumber(
+        line: String,
+        fields: LineFields,
+        index: Int,
+        role: String,
+        marker: Boolean,
+        keepDecimals: Boolean,
+        use: (value: Double, written: MpsSourceNumber?) -> Unit,
+    ) {
+        val written = if (keepDecimals) parseDecimal(fields.text(line, index), role, marker) else null
+        val value = written?.double
+            ?: parseDoubleNum(line, fields.starts[index], fields.ends[index], role, marker)
+        use(value, written)
+    }
+
+    // Visits the row and the value of each pair on a line that [vector] admits.
     private inline fun forEachRow(
         line: String,
         fields: LineFields,
         rowByName: NameTable<Row>,
         section: String,
+        role: String,
         vector: VectorSelection,
-        visit: (row: Row, valueField: Int, admitted: Boolean) -> Unit,
+        keepDecimals: Boolean,
+        visit: (row: Row, value: Double, written: MpsSourceNumber?) -> Unit,
     ) {
         if (fields.count < 2) {
             mpsError("$section line needs a row and a value: '${fields.toList(line).joinToString(" ")}'")
@@ -646,7 +569,9 @@ object Mps {
             }
             val row = rowByName.get(line, fields.starts[i], fields.ends[i])
                 ?: throw MpsFormatException("$section references unknown row '${fields.text(line, i)}'")
-            visit(row, i + 1, admitted)
+            readSideNumber(line, fields, i + 1, role, row.type != RowType.OBJECTIVE, keepDecimals) { value, written ->
+                if (admitted) visit(row, value, written)
+            }
             i += 2
         }
     }
@@ -707,142 +632,88 @@ object Mps {
         }
         val v = varByName.get(line, fields.starts[columnAt], fields.ends[columnAt])
             ?: throw MpsFormatException("BOUNDS references unknown column '${fields.text(line, columnAt)}'")
-        if (!keepDecimals) {
-            val value = if (valueless) {
-                if (fields.count == 4) {
-                    parseDoubleNum(line, fields.starts[3], fields.ends[3], "bound value", marker = true)
-                }
-                0.0
-            } else {
-                val last = fields.count - 1
-                parseDoubleNum(line, fields.starts[last], fields.ends[last], "bound value", marker = true)
+        val last = fields.count - 1
+        var value = 0.0
+        var written: MpsSourceNumber? = null
+        if (!valueless) {
+            readSideNumber(line, fields, last, "bound value", marker = true, keepDecimals) { number, decimal ->
+                value = number
+                written = decimal
             }
-            val admitted = if (columnAt == 2) vector.admits(line, fields.starts[1], fields.ends[1])
-            else vector.admits(line, -1, -1)
-            if (admitted) applyDoubleBound(v, typeCode, value, line, fields)
-        } else {
-            val value = if (valueless) {
-                if (fields.count == 4) {
-                    parseDoubleNum(line, fields.starts[3], fields.ends[3], "bound value", marker = true)
-                }
-                MpsSourceNumber.ZERO
-            } else {
-                parseDecimal(fields.text(line, fields.count - 1), "bound value", marker = true)
-            }
-            val admitted = if (columnAt == 2) vector.admits(line, fields.starts[1], fields.ends[1])
-            else vector.admits(line, -1, -1)
-            if (admitted) applyExactBound(v, typeCode, value, line, fields)
+        } else if (fields.count == 4) {
+            parseDoubleNum(line, fields.starts[last], fields.ends[last], "bound value", marker = true)
         }
+        val admitted = if (columnAt == 2) vector.admits(line, fields.starts[1], fields.ends[1])
+        else vector.admits(line, -1, -1)
+        if (admitted) applyBound(v, typeCode, value, written, line, fields)
     }
 
-    private fun Var.declareLowerDouble(has: Boolean, value: Double) {
+    private fun Var.declareLower(has: Boolean, value: Double = 0.0, written: MpsSourceNumber? = null) {
         hasLower = has
         lowerDouble = value
+        lowerExact = written
         explicitLower = true
     }
 
-    private fun Var.declareUpperDouble(has: Boolean, value: Double) {
+    private fun Var.declareUpper(has: Boolean, value: Double = 0.0, written: MpsSourceNumber? = null) {
         hasUpper = has
         upperDouble = value
+        upperExact = written
         explicitUpper = true
     }
 
-    private fun Var.declareLowerExact(value: MpsSourceNumber?) {
-        lowerExact = value
-        explicitLower = true
-    }
-
-    private fun Var.declareUpperExact(value: MpsSourceNumber?) {
-        upperExact = value
-        explicitUpper = true
-    }
-
-    private fun applyDoubleBound(v: Var, typeCode: Int, value: Double, line: String, fields: LineFields) {
+    private fun applyBound(
+        v: Var,
+        typeCode: Int,
+        value: Double,
+        written: MpsSourceNumber?,
+        line: String,
+        fields: LineFields,
+    ) {
         when (typeCode) {
             BOUND_UP, BOUND_UI -> {
                 if (typeCode == BOUND_UI) v.integer = true
-                v.declareUpperDouble(true, value)
-                if (value < 0.0 && !v.explicitLower) v.hasLower = false
+                v.declareUpper(true, value, written)
+                // A written value may be negative and still project to zero.
+                val negative = if (written == null) value < 0.0 else written.sign < 0
+                if (negative && !v.explicitLower) {
+                    v.hasLower = false
+                    v.lowerExact = null
+                }
             }
 
-            BOUND_LO -> v.declareLowerDouble(true, value)
+            BOUND_LO -> v.declareLower(true, value, written)
 
             BOUND_FX -> {
-                v.declareLowerDouble(true, value)
-                v.declareUpperDouble(true, value)
+                v.declareLower(true, value, written)
+                v.declareUpper(true, value, written)
             }
 
             BOUND_FR -> {
-                v.declareLowerDouble(false, 0.0)
-                v.declareUpperDouble(false, 0.0)
+                v.declareLower(false)
+                v.declareUpper(false)
             }
 
-            BOUND_MI -> v.declareLowerDouble(false, 0.0)
+            BOUND_MI -> v.declareLower(false)
 
-            BOUND_PL -> v.declareUpperDouble(false, 0.0)
+            BOUND_PL -> v.declareUpper(false)
 
             BOUND_BV -> {
                 v.integer = true
                 v.binary = true
-                v.declareLowerDouble(true, 0.0)
-                v.declareUpperDouble(true, 1.0)
+                v.declareLower(true, 0.0, MpsSourceNumber.ZERO)
+                v.declareUpper(true, 1.0, MpsSourceNumber.ONE)
             }
 
             BOUND_SC, BOUND_SI -> {
                 v.semiRange = true
                 v.integer = v.integer || typeCode == BOUND_SI
-                v.declareUpperDouble(true, value)
+                v.declareUpper(true, value, written)
             }
 
             BOUND_LI -> {
                 v.integer = true
-                v.declareLowerDouble(true, value)
-            }
-
-            else -> throw MpsFormatException("unknown BOUNDS type '${fields.text(line, 0).uppercase()}'")
-        }
-    }
-
-    private fun applyExactBound(v: Var, typeCode: Int, value: MpsSourceNumber, line: String, fields: LineFields) {
-        when (typeCode) {
-            BOUND_UP, BOUND_UI -> {
-                if (typeCode == BOUND_UI) v.integer = true
-                v.declareUpperExact(value)
-                if (value.sign < 0 && !v.explicitLower) v.lowerExact = null
-            }
-
-            BOUND_LO -> v.declareLowerExact(value)
-
-            BOUND_FX -> {
-                v.declareLowerExact(value)
-                v.declareUpperExact(value)
-            }
-
-            BOUND_FR -> {
-                v.declareLowerExact(null)
-                v.declareUpperExact(null)
-            }
-
-            BOUND_MI -> v.declareLowerExact(null)
-
-            BOUND_PL -> v.declareUpperExact(null)
-
-            BOUND_BV -> {
-                v.integer = true
-                v.binary = true
-                v.declareLowerExact(MpsSourceNumber.ZERO)
-                v.declareUpperExact(MpsSourceNumber.ONE)
-            }
-
-            BOUND_SC, BOUND_SI -> {
-                v.semiRange = true
-                v.integer = v.integer || typeCode == BOUND_SI
-                v.declareUpperExact(value)
-            }
-
-            BOUND_LI -> {
-                v.integer = true
-                v.declareLowerExact(value)
+                v.declareLower(true, value, written)
             }
 
             else -> throw MpsFormatException("unknown BOUNDS type '${fields.text(line, 0).uppercase()}'")
@@ -977,52 +848,35 @@ object Mps {
     }
 
     private fun binaryBounds(row: Row): Pair<Double?, Double?> {
-        if (!row.hasRange) {
-            return when (row.type) {
-                RowType.LE -> null to row.rhsDouble
-                RowType.GE -> row.rhsDouble to null
-                RowType.EQ -> row.rhsDouble to row.rhsDouble
-                else -> null to null
-            }
-        }
         val rhs = row.rhsDouble
         val range = row.rangeDouble
-        val side = when (row.type) {
+        if (!row.hasRange) return rowSides(row.type, rhs, null, negativeRange = false)
+        val end = when (row.type) {
             RowType.LE -> rhs - abs(range)
             RowType.GE -> rhs + abs(range)
-            RowType.EQ -> rhs + range
-            else -> return null to null
+            else -> rhs + range
         }
-        mpsErrorIf(side.isNaN()) { "indeterminate binary64 range in row '${row.name}'; use zero feasibility tolerance" }
-        return when (row.type) {
-            RowType.LE -> side to rhs
-            RowType.GE -> rhs to side
-            else -> if (range < 0.0) side to rhs else rhs to side
-        }
+        mpsErrorIf(end.isNaN()) { "indeterminate binary64 range in row '${row.name}'; use zero feasibility tolerance" }
+        return rowSides(row.type, rhs, end, negativeRange = range < 0.0)
     }
 
     private fun exactBounds(row: Row): Pair<MpsSourceNumber?, MpsSourceNumber?> {
-        val r = row.rangeExact
-        if (r == null) {
-            return when (row.type) {
-                RowType.LE -> null to row.rhsExact
-                RowType.GE -> row.rhsExact to null
-                RowType.EQ -> row.rhsExact to row.rhsExact
-                else -> null to null
-            }
+        val rhs = row.rhsExact
+        val range = row.rangeExact ?: return rowSides(row.type, rhs, null, negativeRange = false)
+        val end = when (row.type) {
+            RowType.LE -> rhs.minus(range.absolute())
+            RowType.GE -> rhs.plus(range.absolute())
+            else -> rhs.plus(range)
         }
-        return applyRange(row.type, row.rhsExact, r)
+        return rowSides(row.type, rhs, end, negativeRange = range.sign < 0)
     }
 
-    // `L`: `[rhs − |R|, rhs]`; `G`: `[rhs, rhs + |R|]`; `E`: `[rhs, rhs + R]` when `R ≥ 0`, else `[rhs + R, rhs]`.
-    private fun applyRange(
-        type: RowType,
-        rhs: MpsSourceNumber,
-        range: MpsSourceNumber,
-    ): Pair<MpsSourceNumber?, MpsSourceNumber?> = when (type) {
-        RowType.LE -> rhs.minus(range.absolute()) to rhs
-        RowType.GE -> rhs to rhs.plus(range.absolute())
-        RowType.EQ -> if (range.sign >= 0) rhs to rhs.plus(range) else rhs.plus(range) to rhs
+    // [end] is the end opposite [rhs] that a range `R` gives: `rhs - |R|` under `L`, `rhs + |R|` under `G` and
+    // `rhs + R` under `E`.
+    private fun <T : Any> rowSides(type: RowType, rhs: T, end: T?, negativeRange: Boolean): Pair<T?, T?> = when (type) {
+        RowType.LE -> end to rhs
+        RowType.GE -> rhs to end
+        RowType.EQ -> if (negativeRange) end to rhs else rhs to (end ?: rhs)
         else -> null to null
     }
 

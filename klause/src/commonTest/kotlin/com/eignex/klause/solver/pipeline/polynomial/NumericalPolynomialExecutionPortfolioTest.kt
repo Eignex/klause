@@ -246,4 +246,52 @@ class NumericalPolynomialExecutionPortfolioTest {
 
         assertIs<SourceAnswer.Incumbent>(result.answer)
     }
+
+    @Test
+    fun `numerical local search should descend a multi-term binary QUBO`() {
+        val n = 20
+        val linear = (0 until n).joinToString(" ") { i ->
+            val w = if (i % 2 == 0) -37 else 19
+            if (w >= 0) "+ $w x$i" else "- ${-w} x$i"
+        }
+        val quad = buildList {
+            for (i in 0 until n) {
+                for (j in i + 1 until n) {
+                    if ((i + j) % 3 == 0) {
+                        val c = if (i % 2 == 0 && j % 2 == 0) -74 else 98
+                        add(if (c >= 0) "+ $c x$i * x$j" else "- ${-c} x$i * x$j")
+                    }
+                }
+            }
+        }.joinToString(" ")
+        val vars = (0 until n).joinToString(" ") { "x$it" }
+        val lp = """
+            Minimize
+             obj: $linear + [ $quad ] / 2
+            Subject To
+            Binary
+             $vars
+            End
+        """.trimIndent()
+        val parsed = Lp.parse(lp)
+        val invocation = prepareSource(
+            SourceAttachment(parsed, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.LOCAL_SEARCH,
+        )
+
+        val result = SourceSetup.execute(
+            SourceExecutionRequest(
+                invocation = invocation,
+                executionOptions = ExecutionOptions(),
+                cores = 1,
+                nodeBudget = NodeBudget(500),
+            ),
+        )
+
+        assertIs<SourceAnswer.Incumbent>(result.answer)
+        val checked = assertNotNull(result.linearSource?.incumbent?.objective)
+        // Setting every even variable to 1 and every odd variable to 0 scores -10*37 - 15*37 = -925.
+        assertTrue(checked.toDouble() <= -900.0)
+    }
 }

@@ -1,6 +1,5 @@
 package com.eignex.klause.count
 
-import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.MutableIntObjectMap
@@ -101,22 +100,18 @@ internal object ApproxMC {
         private val cancellation: ExecutionControl,
     ) {
         private val family = XorHashFamily(ctx.hashDomain, seed)
-        private val drawnHashes = ArrayList<Xor>()
         private val cache = MutableIntObjectMap<CellResult>()
         var interrupted: Boolean = false
             private set
 
         fun cellAt(m: Int): CellResult? {
             cache.get(m)?.let { return it }
-            while (drawnHashes.size < m) {
-                val next = family.drawNext(cancellation)
-                if (next == null) {
-                    interrupted = true
-                    return null
-                }
-                drawnHashes.add(next)
+            val hashes = family.prefix(m, cancellation)
+            if (hashes == null) {
+                interrupted = true
+                return null
             }
-            val res = ctx.countCell(drawnHashes.subList(0, m), cap = thresh, cancellation = cancellation)
+            val res = ctx.countCell(hashes, cap = thresh, cancellation = cancellation)
             cache.put(m, res)
             return res
         }
@@ -223,5 +218,5 @@ internal object ApproxMC {
         return values[values.size / 2]
     }
 
-    private fun log2(x: Double): Double = ln(x) / ln(2.0)
+    internal fun log2(x: Double): Double = ln(x) / ln(2.0)
 }

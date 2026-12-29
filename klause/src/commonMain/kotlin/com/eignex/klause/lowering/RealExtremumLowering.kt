@@ -6,9 +6,9 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
+import com.eignex.klause.util.toInwardLowerDouble
+import com.eignex.klause.util.toInwardUpperDouble
 import com.eignex.util.numbers.BigFraction
-import kotlin.math.nextDown
-import kotlin.math.nextUp
 
 // Every envelope bound is stated once. One Boolean selector picks an attaining branch with a reverse implied bound.
 internal fun lowerRealExtremum(
@@ -94,12 +94,10 @@ private fun extremumRow(
 
 // A rounded scalar side may include an additional binary64 value just outside the original source band.
 private fun BigFraction.withinFloatSide(op: LinearOp): BigFraction {
-    val value = toDouble()
-    val rounded = BigFraction.ofDouble(value) ?: return this
-    val inner = when {
-        op == LinearOp.LE && rounded > this -> value.nextDown()
-        op == LinearOp.GE && rounded < this -> value.nextUp()
-        else -> value
+    val inner = when (op) {
+        LinearOp.LE -> toInwardUpperDouble()
+        LinearOp.GE -> toInwardLowerDouble()
+        else -> toDouble()
     }
     return BigFraction.ofDouble(inner) ?: this
 }

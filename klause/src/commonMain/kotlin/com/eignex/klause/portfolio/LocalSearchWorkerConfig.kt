@@ -71,15 +71,7 @@ internal data class LocalSearchWorkerConfig(
             objective,
             occurrences,
             extendPooled = relaxation?.let { view -> { sample, cancel -> view.extend(sample, cancel) } },
-            projectPooled = relaxation?.let { view ->
-                { sample, cancel ->
-                    when {
-                        sample.numBoolVars == objective.source.numOriginalBoolVars -> sample
-                        sample.numBoolVars >= view.problem.numBoolVars -> view.sourceSample(sample, cancel)
-                        else -> null
-                    }
-                }
-            },
+            projectPooled = relaxation?.let { view -> { sample, cancel -> view.projectPooled(sample, cancel) } },
         )
         return PortfolioWorker.ofWeightedMinimize(
             workerLabel,

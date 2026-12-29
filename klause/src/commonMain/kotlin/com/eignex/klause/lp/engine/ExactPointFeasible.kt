@@ -5,9 +5,7 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.div
-import com.eignex.util.numbers.gcd
-import com.eignex.util.numbers.times
+import com.eignex.util.numbers.lcm
 import kotlin.time.Duration
 
 internal fun exactPointWitness(
@@ -30,9 +28,9 @@ internal fun exactPointWitness(
                     maxTerms = tuning.reconstructionMaxTerms,
                 ) ?: return@run null
                 val denominator = bigIntOf(part.denominator)
-                common = common / common.gcd(denominator) * denominator
+                common = common.lcm(denominator)
                 if (common > limit) return@run null
-                BigFraction.of(part.numerator, part.denominator)
+                part.fraction()
             }
             scans.scan(exactBits(candidate))
             checkedLpWitness(model, candidate)
@@ -83,7 +81,7 @@ internal fun recoverExactPointWitness(
                 maxDenominator = tuning.reconstructionMaxDenominator,
                 maxTerms = tuning.reconstructionMaxTerms,
             ) ?: meter.stop(LpRefinementDecline.CANDIDATE)
-            candidate += meter.number(BigFraction.of(part.numerator, part.denominator))
+            candidate += meter.number(part.fraction())
         }
         val scan = scanPoint(model, candidate, meter)
         while (scan != null && scan.violations.isNotEmpty() && repairs < tuning.maxPointRepairs) {

@@ -93,12 +93,12 @@ internal fun tightenPureIntegerAtom(
     }
     val reducedTerms = ArrayList<PolynomialTerm>(form.terms.size + 1)
     if (!tightenedConst.isZero()) {
-        reducedTerms.add(PolynomialTerm(Monomial.ONE, BigFraction.of(tightenedConst, BIG_ONE)))
+        reducedTerms.add(PolynomialTerm(Monomial.ONE, BigFraction.ofInteger(tightenedConst)))
     }
     for ((monomial, coeff) in form.terms) {
         arithmetic.step()
         val c = if (content > BIG_ONE) coeff / content else coeff
-        reducedTerms.add(PolynomialTerm(monomial, BigFraction.of(c, BIG_ONE)))
+        reducedTerms.add(PolynomialTerm(monomial, BigFraction.ofInteger(c)))
     }
     return PureIntegerAtomTightening.Tightened(PolynomialAtom(Polynomial.of(reducedTerms), nextRel))
 }
@@ -236,6 +236,17 @@ private fun buildExactPolynomialGraphChecked(
     val strictHi = BooleanArray(variables)
     val loAtom = IntArray(variables) { -1 }
     val hiAtom = IntArray(variables) { -1 }
+    fun tightenSide(column: Int, bound: BigFraction?, strict: Boolean, atomIdx: Int, upper: Boolean) {
+        if (bound == null) return
+        val bounds = if (upper) hiExact else loExact
+        val strictness = if (upper) strictHi else strictLo
+        val current = bounds[column]
+        val gain = if (current == null) 1 else if (upper) current.compareTo(bound) else bound.compareTo(current)
+        if (gain < 0 || (gain == 0 && (!strict || strictness[column]))) return
+        bounds[column] = bound
+        strictness[column] = strict
+        (if (upper) hiAtom else loAtom)[column] = atomIdx
+    }
     val ops = ArrayList<SpatialOpNode>()
     val opVars = ArrayList<IntArray>()
     val liftedInteger = ArrayList<Boolean>()
@@ -312,28 +323,8 @@ private fun buildExactPolynomialGraphChecked(
             val bSHi = if (a.signum() > 0) rStrictHi else rStrictLo
             if (bLo != null && !bLo.fitsExactSpatialLp()) return ExactPolynomialGraphBuild.Unsupported
             if (bHi != null && !bHi.fitsExactSpatialLp()) return ExactPolynomialGraphBuild.Unsupported
-            if (bLo != null) {
-                val cur = loExact[c]
-                if (cur == null || bLo > cur) {
-                    loExact[c] = bLo
-                    strictLo[c] = bSLo
-                    loAtom[c] = atomIdx
-                } else if (bLo == cur && bSLo && !strictLo[c]) {
-                    strictLo[c] = true
-                    loAtom[c] = atomIdx
-                }
-            }
-            if (bHi != null) {
-                val cur = hiExact[c]
-                if (cur == null || bHi < cur) {
-                    hiExact[c] = bHi
-                    strictHi[c] = bSHi
-                    hiAtom[c] = atomIdx
-                } else if (bHi == cur && bSHi && !strictHi[c]) {
-                    strictHi[c] = true
-                    hiAtom[c] = atomIdx
-                }
-            }
+            tightenSide(c, bLo, bSLo, atomIdx, upper = false)
+            tightenSide(c, bHi, bSHi, atomIdx, upper = true)
             val lo = loExact[c]
             val hi = hiExact[c]
             if (lo != null && hi != null && (lo > hi || (lo == hi && (strictLo[c] || strictHi[c])))) {
@@ -606,7 +597,7 @@ private fun stopAtRoot(
     is BnbPropagationOutcome.Consistent -> null
 }
 
-@Suppress("ReturnCount", "LongParameterList")
+@Suppress("LongParameterList")
 internal fun queryExactPolynomialBounds(
     atoms: List<PolynomialAtom>,
     variables: Int,
@@ -615,60 +606,24 @@ internal fun queryExactPolynomialBounds(
     work: QfNraWork,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
-): PolynomialLpBounds {
-    val ready = when (val built = buildExactPolynomialGraph(atoms, variables, arithmetic)) {
-        is ExactPolynomialGraphBuild.Infeasible -> {
-            work.envelopeRefutations++
-            return PolynomialLpBounds(infeasible = true, coreAtomIndices = built.coreAtoms)
-        }
-        ExactPolynomialGraphBuild.Unsupported -> return PolynomialLpBounds()
-        is ExactPolynomialGraphBuild.Ready -> built
-    }
-    val graph = ready.graph
-    val provenance = ready.provenance
-    val adapter = openRefuter(graph, work, bnbTuning, lpEngineTuning) ?: run {
-        if (work()) arithmetic.checkpoint()
-        return PolynomialLpBounds()
-    }
-    return adapter.use {
-        val root = exactRootNode()
-        stopAtRoot(it, root, arithmetic, work)?.let { stopped ->
-            return@use if (!stopped.infeasible) stopped else PolynomialLpBounds(
-                infeasible = true,
-                coreAtomIndices = provenance.conflictAtoms(it.lastConflictColumn, atoms, arithmetic),
-            )
-        }
-        val lower = HashMap<Int, BigFraction>()
-        val upper = HashMap<Int, BigFraction>()
-        var queriesBefore = it.lpQueries
-        for (variable in queryVars) {
-            require(variable in 0 until variables)
-            for (isUpper in listOf(false, true)) {
-                val (inf, bound) = it.probeExactBound(variable, isUpper, work)
-                work.envelopeQueries += it.lpQueries - queriesBefore
-                queriesBefore = it.lpQueries
-                arithmetic.step()
-                if (inf) {
-                    work.envelopeRefutations++
-                    return@use PolynomialLpBounds(infeasible = true, coreAtomIndices = provenance.graphAtomIndices)
-                }
-                if (bound != null) {
-                    if (isUpper) upper[variable] = bound else lower[variable] = bound
-                }
-            }
-        }
-        if (work()) arithmetic.checkpoint()
-        PolynomialLpBounds(lower, upper)
-    }
-}
+): PolynomialLpBounds = ExactPolynomialTighteningCursor(
+    forcedAtoms = { atoms },
+    variables = variables,
+    queryVars = queryVars,
+    integerColumns = emptySet(),
+    probeLpBounds = true,
+    requireProducts = true,
+    arithmetic = arithmetic,
+    work = work,
+    bnbTuning = bnbTuning,
+    lpEngineTuning = lpEngineTuning,
+).use { it.finish() }
 
 // Resumable exact spatial-LP node tightener (exact FBBT + either one LP feasibility check or root OBBT probes).
 // Retains its live SpatialBnbAdapter across cooperative slice pauses so unfinished deductions are never discarded.
 @Suppress("LongParameterList")
 internal class ExactPolynomialTighteningCursor(
-    private val normalized: PolynomialFormula,
-    private val condition: PolynomialCondition,
-    private val boolCount: Int,
+    private val forcedAtoms: () -> List<PolynomialAtom>?,
     private val variables: Int,
     private val queryVars: Set<Int>,
     private val integerColumns: Set<Int>,
@@ -688,19 +643,14 @@ internal class ExactPolynomialTighteningCursor(
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
     private var cursor: Iterator<PolynomialLpBounds?>? = sequence<PolynomialLpBounds?> {
-        val conditioned = if (condition.isEmpty) {
-            normalized
-        } else {
-            normalized.conjoinCondition(condition, boolCount, variables, arithmetic)
-        }
-        val atoms = conditioned.forcedAtoms(arithmetic)
+        val atoms = forcedAtoms()
         if (atoms == null) {
             work.envelopeRefutations++
             yield(PolynomialLpBounds(infeasible = true))
             return@sequence
         }
         yield(null)
-        val graph = when (val built = buildExactPolynomialGraph(
+        val ready = when (val built = buildExactPolynomialGraph(
             atoms, variables, arithmetic, integerColumns = integerColumns, requireProducts = requireProducts,
         )) {
             is ExactPolynomialGraphBuild.Infeasible -> {
@@ -712,8 +662,9 @@ internal class ExactPolynomialTighteningCursor(
                 yield(PolynomialLpBounds())
                 return@sequence
             }
-            is ExactPolynomialGraphBuild.Ready -> built.graph
+            is ExactPolynomialGraphBuild.Ready -> built
         }
+        val graph = ready.graph
         if (!requireProducts && graph.linearRows.isEmpty() && graph.ops.isEmpty()) {
             val lower = HashMap<Int, BigFraction>()
             val upper = HashMap<Int, BigFraction>()
@@ -737,7 +688,10 @@ internal class ExactPolynomialTighteningCursor(
         adapter = opened
         val root = exactRootNode()
         stopAtRoot(opened, root, arithmetic, work)?.let { stopped ->
-            yield(stopped)
+            yield(if (!stopped.infeasible) stopped else PolynomialLpBounds(
+                infeasible = true,
+                coreAtomIndices = ready.provenance.conflictAtoms(opened.lastConflictColumn, atoms, arithmetic),
+            ))
             return@sequence
         }
         val lower = HashMap<Int, BigFraction>()
@@ -777,7 +731,9 @@ internal class ExactPolynomialTighteningCursor(
                 arithmetic.step()
                 if (inf) {
                     work.envelopeRefutations++
-                    yield(PolynomialLpBounds(infeasible = true))
+                    yield(PolynomialLpBounds(
+                        infeasible = true, coreAtomIndices = ready.provenance.graphAtomIndices,
+                    ))
                     return@sequence
                 }
                 if (bound != null) {
@@ -789,6 +745,10 @@ internal class ExactPolynomialTighteningCursor(
         if (work()) arithmetic.checkpoint()
         yield(PolynomialLpBounds(lower, upper))
     }.iterator()
+
+    fun finish(): PolynomialLpBounds {
+        while (true) next()?.let { return it }
+    }
 
     @Suppress("ThrowsCount")
     fun next(): PolynomialLpBounds? {

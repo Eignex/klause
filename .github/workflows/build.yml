@@ -76,13 +76,14 @@ jobs:
         run: |
           cli=klause-cli/build/install/klause-cli-jvm/bin/klause-cli
           "$cli" --version
-          ordinary_log=$(KLAUSE_CLI_OPTS='-XX:AOTMode=on -Xlog:aot=info' "$cli" --version 2>&1)
-          grep -q 'Opened AOT cache .*klause-cli\.aot' <<< "$ordinary_log"
+          corpus=klause-bench/smoke-corpus
+          ordinary_log=$(KLAUSE_CLI_OPTS='-XX:AOTMode=on -Xlog:aot=info' "$cli" "$corpus/dimacs/random3sat-50-200.cnf" 2>&1)
+          grep -q 'Opened AOT cache .*/lib/klause-cli\.aot' <<< "$ordinary_log"
           grep -q 'Using AOT-linked classes: true' <<< "$ordinary_log"
           jfr_file=$(mktemp --suffix=.jfr)
           trap 'rm -f "$jfr_file"' EXIT
-          recorded_log=$(KLAUSE_CLI_OPTS="-XX:AOTMode=on -Xlog:aot=info -XX:FlightRecorderOptions=stackdepth=128 -XX:StartFlightRecording=filename=$jfr_file,settings=profile,jdk.ClassLoad#enabled=true,jdk.ClassLoad#threshold=0ms,dumponexit=true" "$cli" --version 2>&1)
-          grep -q 'Opened AOT cache .*klause-cli\.aot' <<< "$recorded_log"
+          recorded_log=$(KLAUSE_CLI_OPTS="-XX:AOTMode=on -Xlog:aot=info -XX:FlightRecorderOptions=stackdepth=128 -XX:StartFlightRecording=filename=$jfr_file,settings=profile,jdk.ClassLoad#enabled=true,jdk.ClassLoad#threshold=0ms,dumponexit=true" "$cli" "$corpus/smtlib/lia-unsat.smt2" 2>&1)
+          grep -q 'Opened AOT cache .*/lib/smt/klause-cli\.aot' <<< "$recorded_log"
           grep -q 'Using AOT-linked classes: true' <<< "$recorded_log"
           jfr_props=$("$JAVA_HOME/bin/jfr" print --events jdk.InitialSystemProperty "$jfr_file")
           vm_info=$(grep -A1 'key = "java.vm.info"' <<< "$jfr_props")
@@ -196,7 +197,7 @@ jobs:
           native-toolchain: restore
 
       - name: Run linter
-        run: ./gradlew lintDocs checkKdoc checkNativeSafeTestNames :klause:checkKotlinAbi
+        run: ./gradlew lintDocs checkKdoc checkNativeSafeTestNames checkTestFileLength :klause:checkKotlinAbi
 
       - name: Upload the ABI dump
         if: failure()

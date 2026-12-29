@@ -19,8 +19,8 @@ import com.eignex.util.numbers.negate
 internal fun divModLinearFormula(relation: DivMod, divisor: BigInt): LinearEncodingFormula {
     fun row(terms: List<Pair<Int, BigInt>>, op: LinearOp, bound: BigInt = bigIntOf(0)): LinearEncodingFormula =
         LinearEncodingFormula.Comparison(EncodingAffineExpression(terms.map { (v, coefficient) ->
-            EncodingLinearTerm.source(Term.ofIntVar(v), BigFraction.of(coefficient, BIG_ONE))
-        }), op, BigFraction.of(bound, BIG_ONE))
+            EncodingLinearTerm.source(Term.ofIntVar(v), BigFraction.ofInteger(coefficient))
+        }), op, BigFraction.ofInteger(bound))
     fun unary(v: Int, op: LinearOp, bound: BigInt = bigIntOf(0)) = row(listOf(v to BIG_ONE), op, bound)
     if (divisor.isZero()) return row(emptyList(), LinearOp.EQ, BIG_ONE)
     val remainder = relation.remainder

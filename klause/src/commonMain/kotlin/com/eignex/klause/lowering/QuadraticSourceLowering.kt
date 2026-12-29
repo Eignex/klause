@@ -16,7 +16,6 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.unaryMinus
 
 // Link working coordinates after source tolerances have been applied to declarations and row sides.
 internal fun lowerQuadraticSource(
@@ -63,7 +62,7 @@ internal fun lowerQuadraticSource(
         }
     }
     fun link(target: Int, terms: List<LinearSourceTerm>, constant: SemanticRational) {
-        val bound = SemanticRational.of(-constant.numerator, constant.denominator)
+        val bound = constant.negated()
         links += LinearSourceRow(terms + LinearSourceTerm(target, NEGATIVE_ONE), bound, bound)
     }
     val products = ArrayList<QuadraticSourceDefinition.Product>()

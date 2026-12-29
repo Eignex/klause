@@ -22,7 +22,7 @@ import kotlin.time.Duration.Companion.hours
 class SourceLpTest {
     @Test
     fun `source lp admission should accept large dimensions entries and wide scalars when funded`() {
-        val wide = BigFraction.of(BIG_ONE shl 4200, BIG_ONE)
+        val wide = BigFraction.ofInteger(BIG_ONE shl 4200)
         val cases = listOf(
             SourceLpInput(emptyList(), 129, emptyList()),
             SourceLpInput(List(9) {

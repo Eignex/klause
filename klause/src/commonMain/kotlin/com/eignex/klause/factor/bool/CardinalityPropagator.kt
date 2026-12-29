@@ -5,7 +5,7 @@ import com.eignex.klause.propagation.PbAccumulator
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.boolPinnedAt
-import com.eignex.klause.propagation.lazyReason
+import com.eignex.klause.propagation.deductionReason
 import com.eignex.klause.propagation.moveBoolWatcher
 import com.eignex.util.collections.IntArrayList
 
@@ -56,6 +56,16 @@ internal class CardinalityPropagator(
     // A min-side failure is explained by the false literals, a max-side failure by the negated true ones.
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
         state.basePbRows?.conflictClause(factorId)?.let { return it }
+        return withCounts(state) { trueCount, falseCount ->
+            when {
+                literals.size - falseCount < min -> antecedents(state, excludeVar = -1, collectTrue = false, falseCount)
+                trueCount > max -> antecedents(state, excludeVar = -1, collectTrue = true, trueCount)
+                else -> null
+            }
+        }
+    }
+
+    private inline fun <R> withCounts(state: PropagationState, consume: (trueCount: Int, falseCount: Int) -> R): R {
         var trueCount = 0
         var falseCount = 0
         for (lit in literals) {
@@ -63,11 +73,7 @@ internal class CardinalityPropagator(
             if (!state.boolAssignedAt(v)) continue
             if (Lit.evaluate(lit, state.boolValueAt(v))) trueCount++ else falseCount++
         }
-        return when {
-            literals.size - falseCount < min -> antecedents(state, excludeVar = -1, collectTrue = false, falseCount)
-            trueCount > max -> antecedents(state, excludeVar = -1, collectTrue = true, trueCount)
-            else -> null
-        }
+        return consume(trueCount, falseCount)
     }
 
     override fun explain(
@@ -94,21 +100,12 @@ internal class CardinalityPropagator(
         }
         if (forcedLit == Lit.NONE) {
             // Seed: pick the violated bound from the current assignment.
-            var trueCount = 0
-            var nonFalse = 0
-            for (lit in literals) {
-                val v = Lit.variable(lit)
-                if (!state.boolAssignedAt(v)) {
-                    nonFalse++
-                } else if (Lit.evaluate(lit, state.boolValueAt(v))) {
-                    trueCount++
-                    nonFalse++
+            return withCounts(state) { trueCount, falseCount ->
+                when {
+                    trueCount > max -> loadAtMost()
+                    n - falseCount < min -> loadAtLeast()
+                    else -> false
                 }
-            }
-            return when {
-                trueCount > max -> loadAtMost()
-                nonFalse < min -> loadAtLeast()
-                else -> false
             }
         }
         val v = Lit.variable(forcedLit)
@@ -122,11 +119,10 @@ internal class CardinalityPropagator(
         return if ((coefficient > 0) == Lit.isPositive(forcedLit)) loadAtLeast() else loadAtMost()
     }
 
-    private fun reasonForPin(state: PropagationState, excludeVar: Int, collectTrue: Boolean): IntArray? = when {
-        state.currentLevel == 0 -> null
-        state.undoLogging -> state.lazyReason(intArrayOf(excludeVar, if (collectTrue) 1 else 0))
-        else -> antecedentsForPin(state, excludeVar, collectTrue)
-    }
+    private fun reasonForPin(state: PropagationState, excludeVar: Int, collectTrue: Boolean): IntArray? =
+        state.deductionReason({ intArrayOf(excludeVar, if (collectTrue) 1 else 0) }) {
+            antecedentsForPin(state, excludeVar, collectTrue)
+        }
 
     private fun explainOwnPin(state: PropagationState, excludeVar: Int, collectTrue: Boolean, atTrail: Int): IntArray {
         val reasons = state.booleanReasons
@@ -255,21 +251,13 @@ internal class CardinalityPropagator(
     }
 
     // O(n) per fire, for shapes the watched scheme can't represent.
-    private fun propagateScanning(state: PropagationState): Boolean {
-        var trueCount = 0
-        var falseCount = 0
-        for (lit in literals) {
-            val v = Lit.variable(lit)
-            if (!state.boolAssignedAt(v)) continue
-            if (Lit.evaluate(lit, state.boolValueAt(v))) trueCount++ else falseCount++
-        }
-        val unassigned = literals.size - trueCount - falseCount
-        if (trueCount > max) return false
-        if (trueCount + unassigned < min) return false
-        return when {
-            unassigned == 0 -> true
+    private fun propagateScanning(state: PropagationState): Boolean = withCounts(state) { trueCount, falseCount ->
+        val nonFalse = literals.size - falseCount
+        when {
+            trueCount > max || nonFalse < min -> false
+            nonFalse == trueCount -> true
             trueCount == max -> pinUnassigned(state, pinTrue = false)
-            trueCount + unassigned == min -> pinUnassigned(state, pinTrue = true)
+            nonFalse == min -> pinUnassigned(state, pinTrue = true)
             else -> true
         }
     }

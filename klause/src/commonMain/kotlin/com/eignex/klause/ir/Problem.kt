@@ -254,7 +254,8 @@ open class Problem internal constructor(
 
     // Shares every array not passed; a passed one is adopted.
     @Suppress("LongParameterList")
-    private fun copy(
+    internal fun copy(
+        numBoolVars: Int = this.numBoolVars,
         declaredIntDomains: SourceIntDomains = this.declaredIntDomains,
         factors: Array<Factor> = this.factors,
         impliedFactorMask: BooleanArray? = this.impliedFactorMask,
@@ -275,7 +276,8 @@ open class Problem internal constructor(
         realUpper = realUpper,
         settings = settings,
         semantics = semantics,
-        skipFactorValidation = factors === this.factors && numRealVars >= this.numRealVars,
+        skipFactorValidation = factors === this.factors &&
+            numBoolVars >= this.numBoolVars && numRealVars >= this.numRealVars,
     )
 
     /** Copy the logical model with explicit resource [settings], leaving preparation deferred. */

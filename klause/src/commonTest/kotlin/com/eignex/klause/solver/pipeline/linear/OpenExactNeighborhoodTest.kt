@@ -51,7 +51,7 @@ class OpenExactNeighborhoodTest {
         check(ExactNeighborhoodCondition(emptyMap(), emptyMap(), mapOf(0 to upper)), ExecutionControl.Never)
 
     private fun OpenExactNeighborhood.solveFromGeneratedCenter(): SolveResult =
-        search(adaptive = false, maximumMoves = 1).use { search ->
+        search(maximumMoves = 1).use { search ->
             search.advance(ExecutionControl.Never, 1000)
             search.solveResult(TerminationReason.BudgetExhausted)
         }
@@ -182,7 +182,7 @@ class OpenExactNeighborhoodTest {
     fun `a wide condition should solve cleanly while an interrupted condition retracts before a sibling query`() {
         val model = unitInterval()
         val adapter = OpenExactNeighborhood(model, TheoryParams())
-        val huge = BigFraction.of(parseBigInt("1" + "0".repeat(1300)), BIG_ONE)
+        val huge = BigFraction.ofInteger(parseBigInt("1" + "0".repeat(1300)))
 
         val admitted = adapter.checkBelow(huge)
         var spent = 0L
@@ -370,7 +370,7 @@ class OpenExactNeighborhoodTest {
         val wide = parseBigInt("9223372036854775808")
         val model = intProblem(openBounds(), Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, wide))
         val adapter = OpenExactNeighborhood(model, TheoryParams(), LinearObjective(intCoefficients = longArrayOf(1)))
-        val threshold = BigFraction.of(wide, BIG_ONE)
+        val threshold = BigFraction.ofInteger(wide)
 
         val refused = adapter.check(
             ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap(), threshold),
@@ -387,8 +387,8 @@ class OpenExactNeighborhoodTest {
     @Test
     fun `real coordinate repair should preserve an exact fractional source witness`() {
         val model = realProblem(realRow(intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0))
-        val unrepaired = OpenExactNeighborhood(model, TheoryParams()).search(false, maximumMoves = 1)
-        val search = OpenExactNeighborhood(model, TheoryParams()).search(false, maximumMoves = 4)
+        val unrepaired = OpenExactNeighborhood(model, TheoryParams()).search(maximumMoves = 1)
+        val search = OpenExactNeighborhood(model, TheoryParams()).search(maximumMoves = 4)
 
         unrepaired.advance(ExecutionControl.Never, Long.MAX_VALUE)
         search.advance(ExecutionControl.Never, Long.MAX_VALUE)
@@ -402,7 +402,7 @@ class OpenExactNeighborhoodTest {
     fun `integer repair should publish a source coordinate beyond Long`() {
         val wide = parseBigInt("9223372036854775808")
         val model = intProblem(openBounds(), Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, wide))
-        val search = OpenExactNeighborhood(model, TheoryParams()).search(true, maximumMoves = 3)
+        val search = OpenExactNeighborhood(model, TheoryParams()).search(maximumMoves = 3)
 
         search.advance(ExecutionControl.Never, Long.MAX_VALUE)
 
@@ -414,7 +414,7 @@ class OpenExactNeighborhoodTest {
     fun `continuous objective neighborhoods should keep witness only authority`() {
         val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
         val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
-        val search = OpenExactNeighborhood(model, TheoryParams(), objective).search(false, maximumMoves = 5)
+        val search = OpenExactNeighborhood(model, TheoryParams(), objective).search(maximumMoves = 5)
 
         search.advance(ExecutionControl.Never, Long.MAX_VALUE)
 

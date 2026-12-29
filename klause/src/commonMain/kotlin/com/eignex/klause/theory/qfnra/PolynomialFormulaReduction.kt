@@ -6,9 +6,11 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.util.AlgebraicReal
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.awaitResult
 import com.eignex.klause.util.complete
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.numbers.BigFraction
 
 internal class PreparedPolynomialRoot(
     val normalized: PolynomialFormula,
@@ -53,6 +55,22 @@ internal class PolynomialFormulaReduction private constructor(
         emptySet()
     } else {
         forwardFibres.mapTo(HashSet(forwardFibres.size)) { it.variable }
+    }
+
+    // The reduced formula under what [delta] adds to the root condition, or null over the resource limit. [fixed] holds
+    // values of variables that were not eliminated.
+    fun under(
+        delta: PolynomialCondition,
+        boolCount: Int,
+        realCount: Int,
+        arithmetic: PolynomialArithmetic,
+        fixed: Map<Int, BigFraction>,
+    ): PolynomialFormula? = if (delta.isEmpty) formula else try {
+        formula.conjoinCondition(delta, boolCount, realCount, arithmetic, fixed, booleanDefinitions) {
+            substituteForward(it, arithmetic)
+        }
+    } catch (_: PolynomialResourceLimit) {
+        null
     }
 
     fun substituteForward(polynomial: Polynomial, arithmetic: PolynomialArithmetic): Polynomial {
@@ -181,7 +199,7 @@ internal class PolynomialFormulaReduction private constructor(
                         arithmetic.step()
                         val variable = equation.variables.singleOrNull() ?: continue
                         if (equation.degree(variable) != 1) continue
-                        val graph = equationalSection(listOf(equation), emptyList(), arithmetic) ?: continue
+                        val graph = equationalSection(equation, arithmetic) ?: continue
                         val previous = replacements.put(graph.variable, graph.replacement)
                         if (previous != null && previous != graph.replacement) {
                             inconsistent = true
@@ -277,9 +295,8 @@ private class IndexedFormulaElimination(
     }
     private val eqByVar = Array(realCount) { IntArrayList() }
     private val pivots = PolynomialPivotIndex(initialEquations.size, realCount, arithmetic)
-    private val seenAtom = IntArray(atoms.size)
-    private val seenEq = IntArray(initialEquations.size)
-    private var stamp = 0
+    private val stagedAtoms = GenerationMarks(atoms.size)
+    private val stagedEquations = GenerationMarks(initialEquations.size)
 
     init {
         for (slot in atomPolys.indices) {
@@ -301,7 +318,10 @@ private class IndexedFormulaElimination(
 
     fun nextSection(): PolynomialEquationalProjection? = pivots.nextSection()
 
-    fun beginStamp(): Int = ++stamp
+    fun beginSection() {
+        stagedAtoms.clear()
+        stagedEquations.clear()
+    }
 
     fun affectedAtoms(variable: Int): IntArrayList = atomByVar[variable]
 
@@ -313,13 +333,10 @@ private class IndexedFormulaElimination(
         slot: Int,
         variable: Int,
         replacement: Polynomial,
-        currentStamp: Int,
         cache: HashMap<Polynomial, Polynomial>,
     ): Polynomial? {
         arithmetic.step()
-        val seen = if (equation) seenEq else seenAtom
-        if (seen[slot] == currentStamp) return null
-        seen[slot] = currentStamp
+        if (!(if (equation) stagedEquations else stagedAtoms).add(slot)) return null
         val oldPoly = (if (equation) eqPolys[slot] else atomPolys[slot]) ?: return null
         if (variable !in oldPoly.variables) return null
         return cache[oldPoly] ?: arithmetic.substitute(oldPoly, variable, replacement).also {
@@ -381,14 +398,14 @@ private suspend fun SequenceScope<PolynomialFormulaReduction?>.applyIndexedSecti
     variable: Int,
     replacement: Polynomial,
 ): SectionOutcome {
-    val currentStamp = indexed.beginStamp()
+    indexed.beginSection()
     val cache = HashMap<Polynomial, Polynomial>()
     val affectedAtoms = indexed.affectedAtoms(variable)
     val atomSlots = IntArrayList(affectedAtoms.size)
     val atomNext = ArrayList<Polynomial>(affectedAtoms.size)
     for (i in 0 until affectedAtoms.size) {
         val slot = affectedAtoms[i]
-        val newPoly = indexed.stage(equation = false, slot, variable, replacement, currentStamp, cache) ?: continue
+        val newPoly = indexed.stage(equation = false, slot, variable, replacement, cache) ?: continue
         atomSlots.add(slot)
         atomNext.add(newPoly)
         yield(null)
@@ -398,7 +415,7 @@ private suspend fun SequenceScope<PolynomialFormulaReduction?>.applyIndexedSecti
     val eqNext = ArrayList<Polynomial>(affectedEqs.size)
     for (i in 0 until affectedEqs.size) {
         val slot = affectedEqs[i]
-        val newPoly = indexed.stage(equation = true, slot, variable, replacement, currentStamp, cache) ?: continue
+        val newPoly = indexed.stage(equation = true, slot, variable, replacement, cache) ?: continue
         if (!newPoly.isZero && newPoly.variables.isEmpty()) return SectionOutcome.INCONSISTENT
         eqSlots.add(slot)
         eqNext.add(newPoly)

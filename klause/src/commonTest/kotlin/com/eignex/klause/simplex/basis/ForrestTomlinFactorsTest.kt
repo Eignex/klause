@@ -64,6 +64,28 @@ class ForrestTomlinFactorsTest {
     }
 
     @Test
+    fun `sparse pivot should clear fewer slices than a rejected dense spike`() {
+        val n = 32
+        val matrix = SparseMatrix.ofColumns(n, n, List(n) { listOf(it to 1.0) })
+        val initial = assertIs<LuBuildResult.Built>(BasisFactors(matrix).build(IntArray(n) { it })).factors
+        val ft = ForrestTomlinFactors(initial)
+        val spike = BasisWorkspace(n)
+        for (i in 1 until n) spike.set(i, 1.0)
+        assertFalse(ft.updateWithPrecomputedColumn(0, spike, 0.0))
+        val dense = assertNotNull(ft.lastUpdateWork)
+
+        spike.clear()
+        spike.set(1, 2.0)
+        assertTrue(ft.updateWithPrecomputedColumn(1, spike, 0.0))
+        val sparse = assertNotNull(ft.lastUpdateWork)
+
+        val denseCleanup = dense.units - dense.columnProducts - dense.rowProducts - dense.copiedEntries
+        val sparseCleanup = sparse.units - sparse.columnProducts - sparse.rowProducts - sparse.copiedEntries
+        assertTrue(sparseCleanup in 1L until denseCleanup)
+        for (i in 0 until n) assertEquals(ft.upper.entry(0, i), ft.transpose.entry(i, 0))
+    }
+
+    @Test
     fun `fill advice should request a rebuild before the update count limit`() {
         val source = SparseMatrix.ofColumns(
             3,

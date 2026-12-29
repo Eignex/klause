@@ -93,7 +93,7 @@ internal class TranscendentalArithmetic(
         val bitLimit = maximumBits?.toLong() ?: Int.MAX_VALUE.toLong()
         if (shift >= bitLimit || shift <= -bitLimit) throw TranscendentalResourceLimit()
         admitBits(if (shift < 0L) -shift else shift)
-        return@operation if (shift >= 0L) BigFraction.of(BIG_ONE shl shift.toInt(), BIG_ONE)
+        return@operation if (shift >= 0L) BigFraction.ofInteger(BIG_ONE shl shift.toInt())
         else BigFraction.of(BIG_ONE, BIG_ONE shl -shift.toInt())
     }
 
@@ -359,11 +359,11 @@ internal class TranscendentalArithmetic(
         val argument = if (magBits > 12) {
             admitBits(gridBitsLong)
             val gridDen = BIG_ONE shl gridBits
-            val scaled = multiply(rawArg, BigFraction.of(gridDen, BIG_ONE))
+            val scaled = multiply(rawArg, BigFraction.ofInteger(gridDen))
             val roundedInt = add(scaled, divide(BigFraction.ONE, q(2))).floorInteger()
             val compact = BigFraction.of(roundedInt, gridDen)
             val diff = add(rawArg, compact.negated())
-            error = add(error, if (diff.signum() < 0) diff.negated() else diff)
+            error = add(error, diff.abs())
             compact
         } else {
             rawArg
@@ -407,7 +407,7 @@ internal class TranscendentalArithmetic(
             }
         }
         val next = divide(multiply(term, value), q(degree.toLong() + 1))
-        val error = if (next.signum() < 0) next.negated() else next
+        val error = next.abs()
         return RationalEnclosure(add(sum, error.negated()), add(sum, error))
     }
 

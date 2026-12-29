@@ -3,6 +3,8 @@ package com.eignex.klause.factor.global.internals
 import com.eignex.klause.propagation.FinitePropagationWork
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.RevIntArray
+import com.eignex.klause.util.StrongComponentScratch
+import com.eignex.klause.util.labelStrongComponents
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 

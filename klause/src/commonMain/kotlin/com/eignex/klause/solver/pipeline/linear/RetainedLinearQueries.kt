@@ -44,7 +44,6 @@ import com.eignex.klause.solver.search.Vsids
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -63,9 +62,7 @@ internal class RetainedLinearQueries(
     private var closed = false
     private val marker = object : SearchTheoryDecision {}
     val work: Long get() = state.work.spent
-    val stats: SolveStats get() = SolveStats(openTheory = state.work.snapshot(), smt = state.smt.snapshot(),
-        openTheoryClauses = planned?.session?.learnedClauseStats() ?: state.clauses, openHints = state.hints,
-        search = state.progress(planned?.session))
+    val stats: SolveStats get() = state.stats(planned?.session)
     val declined: Boolean get() = sourceDeclined
     val exhausted: Boolean get() = sourceDeclined || !state.work.hasAllowance() ||
         state.work.acceptedChecks >= params.maxLeaves
@@ -88,7 +85,7 @@ internal class RetainedLinearQueries(
         }
         for (id in 0 until model.numIntVars) {
             if (cancellation.stoppedAfter()) return Verification.Indeterminate("source point checking cancelled")
-            coordinates[id] = BigFraction.of(sample.exactIntValue(id), BIG_ONE)
+            coordinates[id] = BigFraction.ofInteger(sample.exactIntValue(id))
         }
         for (id in reals.indices) {
             if (cancellation.stoppedAfter()) return Verification.Indeterminate("source point checking cancelled")
@@ -306,7 +303,7 @@ internal class RetainedLinearQueries(
 
     private fun matches(condition: ExactNeighborhoodCondition, sample: Sample): Boolean {
         fun coordinate(id: Int): BigFraction = if (id < model.numIntVars) {
-            BigFraction.of(sample.exactIntValue(id), BIG_ONE)
+            BigFraction.ofInteger(sample.exactIntValue(id))
         } else {
             requireNotNull(sample.exactReals)[id - model.numIntVars]
         }

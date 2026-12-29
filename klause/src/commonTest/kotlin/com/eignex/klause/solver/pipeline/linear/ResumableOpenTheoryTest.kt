@@ -185,7 +185,7 @@ class ResumableOpenTheoryTest {
         assertNull(search.slice())
         val paused = search.stats
         assertEquals(state.smt.snapshot(), paused.smt)
-        assertEquals(search.clauseStats, paused.openTheoryClauses)
+        assertEquals(state.stats(search.session).openTheoryClauses, paused.openTheoryClauses)
         assertEquals(state.hints, paused.openHints)
         assertNotEquals(OpenTheoryClauseStats(), paused.openTheoryClauses)
         assertNotEquals(SmtStats(), paused.smt)

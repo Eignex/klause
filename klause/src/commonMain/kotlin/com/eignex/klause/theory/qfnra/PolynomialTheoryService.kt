@@ -46,6 +46,46 @@ internal class PolynomialCondition(
         return PolynomialCondition(nextBools, nextLower, nextUpper)
     }
 
+    // The tighter of both bounds everywhere, or this condition itself when no bound moves.
+    fun tightened(
+        lower: Map<Int, BigFraction>, upper: Map<Int, BigFraction>, step: () -> Unit = {},
+    ): PolynomialCondition {
+        if (lower.isEmpty() && upper.isEmpty()) return this
+        var moved = false
+        fun merge(existing: Map<Int, BigFraction>, added: Map<Int, BigFraction>, isUpper: Boolean) =
+            existing.toMutableMap().also { bounds ->
+                for ((id, value) in added) {
+                    step()
+                    if (bounds.tighten(id, value, isUpper)) moved = true
+                }
+            }
+        val nextLower = merge(this.lower, lower, false)
+        val nextUpper = merge(this.upper, upper, true)
+        return if (moved) PolynomialCondition(bools, nextLower, nextUpper) else this
+    }
+
+    // Tightened to the integers that [lower] and [upper] leave for [coordinates].
+    fun tightenedToIntegers(
+        coordinates: Collection<Int>,
+        lower: Map<Int, BigFraction>,
+        upper: Map<Int, BigFraction>,
+        step: () -> Unit,
+    ): PolynomialCondition {
+        val ceilings = LinkedHashMap<Int, BigFraction>()
+        val floors = LinkedHashMap<Int, BigFraction>()
+        for (id in coordinates) {
+            step()
+            lower[id]?.let { ceilings[id] = it.ceil() }
+            upper[id]?.let { floors[id] = it.floor() }
+        }
+        return tightened(ceilings, floors)
+    }
+
+    fun bounded(id: Int, value: BigFraction, upper: Boolean): PolynomialCondition =
+        if (upper) tightened(emptyMap(), mapOf(id to value)) else tightened(mapOf(id to value), emptyMap())
+
+    fun fixed(id: Int, value: BigFraction): PolynomialCondition = mapOf(id to value).let { tightened(it, it) }
+
     override fun equals(other: Any?): Boolean = other is PolynomialCondition &&
         bools == other.bools && lower == other.lower && upper == other.upper
 
@@ -66,7 +106,7 @@ internal class PolynomialCondition(
                 require(id in 0 until realCount) { "conditioned real id out of range" }
                 terms += PolynomialRealFormula.Atom(
                     PolynomialExpression.Variable(SourceRealId(id)), relation,
-                    PolynomialExpression.Constant.of(value.num, value.den),
+                    PolynomialExpression.Constant.of(value),
                 )
             }
         }
@@ -118,7 +158,7 @@ private fun withFixedReals(
     listOf(formula) + fixedReals.map { (id, value) ->
         PolynomialRealFormula.Atom(
             PolynomialExpression.Variable(SourceRealId(id)), PolynomialRelation.EQ,
-            PolynomialExpression.Constant.of(value.num, value.den),
+            PolynomialExpression.Constant.of(value),
         )
     },
 )
@@ -396,8 +436,7 @@ private class PolynomialRetainedQuery(
                     return@sequence
                 }
             } catch (_: PolynomialInterrupted) {
-                val reason = if (work.limitReached) QfNraReason.WorkLimit else QfNraReason.Interrupted
-                yield(QfNraResult.Unknown(reason, work.snapshot()))
+                yield(work.interrupted())
                 return@sequence
             }
         }
@@ -439,8 +478,7 @@ private class PolynomialRetainedQuery(
                     }
                 }
             } catch (_: PolynomialInterrupted) {
-                val reason = if (work.limitReached) QfNraReason.WorkLimit else QfNraReason.Interrupted
-                yield(QfNraResult.Unknown(reason, work.snapshot()))
+                yield(work.interrupted())
                 return@sequence
             } catch (stop: PolynomialResourceLimit) {
                 if (hasFixed) {
@@ -463,21 +501,9 @@ private class PolynomialRetainedQuery(
         )
         query = native
         while (true) {
-            when (val result = native.next()) {
-                null -> yield(null)
-                is QfNraResult.Satisfiable -> {
-                    yield(result.copy(stats = stats))
-                    return@sequence
-                }
-                is QfNraResult.Unsatisfiable -> {
-                    yield(result.copy(stats = stats))
-                    return@sequence
-                }
-                is QfNraResult.Unknown -> {
-                    yield(result.copy(stats = stats))
-                    return@sequence
-                }
-            }
+            val result = native.next()
+            yield(result?.withStats(stats))
+            if (result != null) return@sequence
         }
     }.iterator()
 

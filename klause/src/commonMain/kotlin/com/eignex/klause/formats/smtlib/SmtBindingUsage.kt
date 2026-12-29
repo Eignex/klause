@@ -187,7 +187,7 @@ internal fun smtLiteralKey(expression: SExpr): String? = when (expression) {
     }
 }
 
-private fun parseUnsignedBase(digits: String, radix: Int): BigInt {
+internal fun parseUnsignedBase(digits: String, radix: Int): BigInt {
     var acc = BIG_ZERO
     val base = bigIntOf(radix.toLong())
     for (ch in digits) {

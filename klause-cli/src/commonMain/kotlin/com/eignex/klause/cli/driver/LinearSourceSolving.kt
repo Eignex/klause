@@ -22,7 +22,6 @@ internal fun solveLinearSource(
     context: RunContext,
     output: OutputProtocol,
     publication: ArithmeticPublication,
-    budgetSpent: (Boolean) -> Boolean,
 ) {
     output.begin(solvable.optimize, solvable.maximize)
     var lastPoint: LinearSourceWitness? = null
@@ -71,7 +70,7 @@ internal fun solveLinearSource(
     }
     reportResult(
         linearSourceStatement(result, solvable.optimize, context.numerical, ::publish),
-        output, publication, context.clock, context.statistics, solvable.routingLpStats, budgetSpent,
+        output, publication, context.clock, context.statistics, solvable.routingLpStats, context::budgetSpent,
     )
     logPreparationWork(context, controls.presolveBudget)
 }

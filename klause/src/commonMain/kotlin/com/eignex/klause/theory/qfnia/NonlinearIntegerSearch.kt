@@ -6,13 +6,9 @@ import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.theory.qfnra.QfNraStats
 
-internal enum class NonlinearIntegerStrategy { SEARCH, LOCAL_SEARCH, ALNS, MIXED }
-
 internal data class NonlinearIntegerParams(
     val arithmetic: QfNraParams = QfNraParams(),
     val maximumCandidates: Long = Long.MAX_VALUE,
-    val strategy: NonlinearIntegerStrategy = NonlinearIntegerStrategy.MIXED,
-    val seed: Long = 1,
 ) {
     init {
         require(maximumCandidates >= 0)
@@ -21,8 +17,6 @@ internal data class NonlinearIntegerParams(
 
 internal data class NonlinearIntegerStats(
     val candidates: Long,
-    val moves: Long,
-    val repairs: Long,
     val checks: Long,
     val polynomial: QfNraStats,
 )

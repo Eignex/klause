@@ -1,3 +1,7 @@
+import org.jetbrains.kotlin.gradle.plugin.mpp.Executable
+import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
+import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
+import org.jetbrains.kotlin.konan.target.KonanTarget
 import java.nio.file.Files
 import java.nio.file.attribute.FileTime
 import java.time.Instant
@@ -137,11 +141,20 @@ val generateEmbeddedMznLib = tasks.register("generateEmbeddedMznLib") {
 }
 
 kotlin {
+    targets.withType<KotlinNativeTarget>().configureEach {
+        binaries.withType<Executable>().configureEach {
+            if (target.konanTarget == KonanTarget.LINUX_X64 && buildType == NativeBuildType.RELEASE) {
+                // Kotlin's suggested threshold cut median wall time by 5% on solves lasting at least 100 ms.
+                binaryOption("preCodegenInlineThreshold", "40")
+            }
+        }
+    }
+
     sourceSets {
         commonMain {
             kotlin.srcDir(generateEmbeddedMznLib)
             dependencies {
-                implementation("com.eignex:util:0.0.1-ci.52283702635.1-20261228.112117-1")
+                implementation("com.eignex:util:0.0.1-ci.52366683443.1-20261228.191711-1")
                 implementation(project(":klause"))
                 implementation("co.touchlab:kermit:2.1.0")
                 implementation("com.github.ajalt.clikt:clikt:5.2.1")
@@ -156,17 +169,17 @@ kotlin {
 // long runs.
 val cliTierJvmOpt = "-XX:TieredStopAtLevel=1"
 
-// Class loading and linking take a large share of a short JVM solve, so the JVM distribution ships an AOT
-// cache recorded by a training run over the inputs below, next to the recording JDK's release file. The
-// launcher passes the cache only under a JDK with the same release file; the snippets in launcher/ hold that
-// check. A rejected cache logs to stdout, where solver output goes, so both runs silence its log tags.
+// HotSpot eagerly links the classes reached by a recording, even for an unrelated input format.
+// Separate SMT sessions from the other frontends so a short solve pays for only one set of classes.
+// The launchers check the recording JDK's release file. A rejected cache logs to stdout, where solver
+// output goes, so training and launch both silence its log tags.
 val aotCacheName = "klause-cli.aot"
 val aotLogJvmOpt = "-Xlog:aot*=off,cds*=off"
 // Flight Recorder startup adds `jdk.jfr` to the root module set; include it during training and launch so
 // the archived module graph matches recorded and ordinary runs alike.
 val aotModulesJvmOpt = "--add-modules=jdk.jfr"
 val aotTrainingCorpus = rootProject.layout.projectDirectory.dir("klause-bench/smoke-corpus")
-val aotTrainingCases = listOf(
+val smtTrainingCases = listOf(
     listOf("smtlib/lra-scoped-near-parallel.smt2"),
     listOf("smtlib/lra-scoped-near-parallel-unsat.smt2"),
     listOf("smtlib/lra-rational.smt2"),
@@ -177,6 +190,8 @@ val aotTrainingCases = listOf(
     listOf("smtlib/real-function-congruence.smt2"),
     listOf("smtlib/wide-array-function.smt2"),
     listOf("smtlib/euclidean-conflict.smt2"),
+)
+val generalTrainingCases = listOf(
     listOf("dimacs/random3sat-50-200.cnf"),
     listOf("dimacs/maxsat-tiny.wcnf"),
     listOf("opb/setcover-tiny.opb"),
@@ -219,7 +234,11 @@ tasks.withType<CreateStartScripts>().configureEach {
             val at = if (before) match.range.first else match.range.last + 1
             writeText(text.substring(0, at) + snippet + text.substring(at))
         }
-        unixScript.insert(Regex("(?m)^DEFAULT_JVM_OPTS='.*'\n"), unixSnippet.asFile.readText(), before = false)
+        val defaults = (defaultJvmOpts ?: emptyList()).joinToString(" ") { "'${it.replace("'", "'\\''")}'" }
+        val unixText = unixSnippet.asFile.readText().replace("@DEFAULT_OPTS@", defaults)
+        // The snippet expects Gradle to have prepended exactly these three arguments.
+        val javaArgs = Regex("""(?m)^set -- \\\n\s+-classpath "[$]CLASSPATH" \\\n\s+\S+ \\\n\s+"[$]@"\n""")
+        unixScript.insert(javaArgs, unixText, before = false)
         val windowsText = windowsSnippet.asFile.readText().replace(Regex("\r?\n"), "\r\n")
         windowsScript.insert(Regex("(?m)^set CLASSPATH="), windowsText, before = true)
     }
@@ -240,7 +259,7 @@ val stageAotTrainingLib = tasks.register<Sync>("stageAotTrainingLib") {
     }
 }
 
-val recordAotCache = tasks.register<JavaExec>("recordAotCache") {
+fun recordCache(taskName: String, directory: String, cases: List<List<String>>) = tasks.register<JavaExec>(taskName) {
     group = "distribution"
     description = "Records the JVM distribution's AOT cache from a training run."
     val stagedLib = layout.buildDirectory.dir("aot-training/lib")
@@ -254,11 +273,9 @@ val recordAotCache = tasks.register<JavaExec>("recordAotCache") {
     setExecutable(javaHome.resolve(if (isWindows) "bin/java.exe" else "bin/java").absolutePath)
     val jdkRelease = javaHome.resolve("release")
     inputs.file(jdkRelease).withPathSensitivity(PathSensitivity.NONE)
-    val cache = layout.buildDirectory.file("aot-training/$aotCacheName")
-    val release = layout.buildDirectory.file("aot-training/$aotCacheName.release")
-    outputs.files(cache, release)
+    val cache = layout.buildDirectory.file("aot-training/$directory/$aotCacheName")
+    outputs.file(cache)
     val corpus = aotTrainingCorpus
-    val cases = aotTrainingCases
     inputs.files(cases.map { corpus.file(it.first()) }).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.property("trainingCases", cases)
     // Training runs tiny smoke cases; cap the heap and clear inherited JVM option env vars so the training JVM
@@ -277,16 +294,24 @@ val recordAotCache = tasks.register<JavaExec>("recordAotCache") {
         environment.remove("JAVA_TOOL_OPTIONS")
         environment.remove("JDK_JAVA_OPTIONS")
         cache.get().asFile.delete()
-        release.get().asFile.delete()
     }
     doLast {
         check(cache.get().asFile.isFile) { "the training run wrote no AOT cache" }
-        jdkRelease.copyTo(release.get().asFile, overwrite = true)
     }
 }
 
+val recordAotCache = recordCache("recordAotCache", "general", generalTrainingCases)
+val recordSmtAotCache = recordCache("recordSmtAotCache", "smt", smtTrainingCases)
+
 the<DistributionContainer>().named("jvm") {
-    contents { from(recordAotCache) { into("lib") } }
+    contents {
+        from(recordAotCache) { into("lib") }
+        from(recordSmtAotCache) { into("lib/smt") }
+        from(aotTrainingJavaHome.map { it.resolve("release") }) {
+            into("lib")
+            rename("release", "$aotCacheName.release")
+        }
+    }
 }
 
 tasks.named<Sync>("installJvmDist") {
@@ -303,13 +328,13 @@ afterEvaluate {
     val installDirProvider = providers.gradleProperty("installDir")
         .orElse(providers.systemProperty("user.home").map { "$it/.local/bin" })
 
-    fun registerNativeInstall(taskName: String, buildType: org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType) {
+    fun registerNativeInstall(taskName: String, buildType: NativeBuildType) {
         val label = buildType.name.lowercase()
         val hostTarget = kotlin.targets
-            .withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>()
+            .withType<KotlinNativeTarget>()
             .firstOrNull { it.konanTarget == host }
         val binary = hostTarget?.binaries
-            ?.filterIsInstance<org.jetbrains.kotlin.gradle.plugin.mpp.Executable>()
+            ?.filterIsInstance<Executable>()
             ?.firstOrNull { it.buildType == buildType }
 
         tasks.register(taskName) {
@@ -343,8 +368,8 @@ afterEvaluate {
         }
     }
 
-    registerNativeInstall("installNative", org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.RELEASE)
-    registerNativeInstall("installNativeDebug", org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.DEBUG)
+    registerNativeInstall("installNative", NativeBuildType.RELEASE)
+    registerNativeInstall("installNativeDebug", NativeBuildType.DEBUG)
 
     val jvmDistTask = tasks.named<Sync>("installJvmDist")
     tasks.register("installJvm") {

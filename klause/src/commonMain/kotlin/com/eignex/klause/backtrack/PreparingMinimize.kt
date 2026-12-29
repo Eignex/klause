@@ -31,11 +31,8 @@ internal class PreparingMinimize(
     private val propagationToken = cancelledWhen({ globalToken.deadline() }, { globalToken.workScheduled() }) {
         globalToken()
     }
-    private var preparation: PropagationPreparation? = PropagationPreparation(
-        solver.problem, propagationToken, params.propagationCancelFloor,
-        params.pbLearning ?: (solver.problem.numIntVars == 0),
-        cumulativeUnarySubsets = solver.problem.numRealVars == 0 && params.useCumulativeUnarySubsets,
-        costAware = params.costAwarePropagation,
+    private var preparation: PropagationPreparation? = params.propagationPreparation(
+        solver.problem, propagationToken,
         sharedIndexes = solver.sharedPropagationIndexes,
     )
     private var search: ResumableMinimize? = null

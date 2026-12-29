@@ -206,8 +206,9 @@ class PropagationState private constructor(
     internal fun propEnq(fid: Int) = enqueue(factorQueue, fid)
 
     private fun enqueue(queue: PropagationQueue, fid: Int, atCurrentLevel: Boolean = false) {
-        if (nativeBaseClauseAt(fid) || basePbManagedAt(fid)) return
-        if (retiredLearnedFactor(fid)) {
+        if (fid < baseFactorCount) {
+            if (nativeBaseClauseAt(fid) || basePbManagedAt(fid)) return
+        } else if (retiredLearnedFactor(fid)) {
             work++
             return
         }
@@ -566,7 +567,7 @@ class PropagationState private constructor(
     // count from their admission and stay counted after retirement, so the answer only turns true within a session.
     private val basePbRowSource: Boolean by lazy(LazyThreadSafetyMode.NONE) {
         !usesNativeSat && (0 until baseFactorCount).any {
-            !nativeBaseClauseAt(it) && PbConflictResolvent.loadsAsRow(problem, problem.factors[it], factorAt(it))
+            !nativeBaseClauseAt(it) && PbConflictResolvent.loadsAsRow(problem, it, factorAt(it))
         }
     }
     internal var admittedPbRows = 0L
@@ -717,24 +718,32 @@ class PropagationState private constructor(
             // No wake here: the reconcile's own `wakeAtom` fires the watchers. Waking twice would let channeling
             // clauses re-pin adjacent same-var atoms out of order, a coupling 1UIP resolves into an unsound nogood.
         }
-        return when (kind) {
-            AtomKind.GE -> if (newT) {
-                tightenIntMinImpl(intVar, k, moveAnt) // [v ≥ k] true → v.min ≥ k
+        return moveToAtom(atomId, newT, moveAnt)
+    }
+
+    // Narrows the atom's variable until the atom's truth is [holds]. The caller rules out the negation of a universal
+    // bound, which has no endpoint.
+    internal fun moveToAtom(atomId: Int, holds: Boolean, antecedents: IntArray?): Boolean {
+        val intVar = atoms.intVar[atomId]
+        val k = atoms.threshold[atomId]
+        return when (atoms.kind[atomId]) {
+            AtomKind.GE -> if (holds) {
+                tightenIntMinImpl(intVar, k, antecedents) // [v ≥ k] true → v.min ≥ k
             } else {
-                tightenIntMaxImpl(intVar, k - 1, moveAnt) // [v ≥ k] false → v ≤ k-1
+                tightenIntMaxImpl(intVar, k - 1, antecedents) // [v ≥ k] false → v ≤ k-1
             }
 
-            AtomKind.LE -> if (newT) {
-                tightenIntMaxImpl(intVar, k, moveAnt) // [v ≤ k] true → v.max ≤ k
+            AtomKind.LE -> if (holds) {
+                tightenIntMaxImpl(intVar, k, antecedents) // [v ≤ k] true → v.max ≤ k
             } else {
-                tightenIntMinImpl(intVar, k + 1, moveAnt) // [v ≤ k] false → v ≥ k+1
+                tightenIntMinImpl(intVar, k + 1, antecedents) // [v ≤ k] false → v ≥ k+1
             }
 
-            AtomKind.EQ -> if (newT) {
-                tightenIntMinImpl(intVar, k, moveAnt) && // [v = k] true → v = k
-                    tightenIntMaxImpl(intVar, k, moveAnt)
+            AtomKind.EQ -> if (holds) {
+                tightenIntMinImpl(intVar, k, antecedents) && // [v = k] true → v = k
+                    tightenIntMaxImpl(intVar, k, antecedents)
             } else {
-                excludeIntValueImpl(intVar, k, moveAnt) // [v = k] false → v ≠ k
+                excludeIntValueImpl(intVar, k, antecedents) // [v = k] false → v ≠ k
             }
         }
     }
@@ -1401,11 +1410,11 @@ class PropagationState private constructor(
             val schedule = queue.schedule
             val fid = queue.remove({ work += it }) { factorAt(it).propagationFamily() }
             if (fid > rootWakeThrough) rootWakeThrough = fid
-            if (retiredLearnedFactor(fid)) {
+            val f = liveFactorAt(fid)
+            if (f == null) {
                 work++
                 continue
             }
-            val f = factorAt(fid)
             // Cheap bake: defer an expensive factor's first fire (heavy state build + sweep) to the
             // first search fire. It re-enqueues if a cheap factor later wakes it, and is skipped again.
             if (skipExpensiveBake && f.expensiveBake) continue
@@ -1413,7 +1422,7 @@ class PropagationState private constructor(
             work++
             currentLevel = if (queue.lastRemovedAtCurrentLevel) levelToDecisionVar.size else effectiveLevelFor(f, fid)
             if (f is ClausePropagator && !f.allLiteralsBool(problem.numBoolVars)) deferredLevelClause = f.literals
-            noteLearnedAssertion(fid)
+            if (fid >= baseFactorCount) noteLearnedAssertion(fid)
             currentFactor = fid
             conflictLevels = null
             val propagated = try {

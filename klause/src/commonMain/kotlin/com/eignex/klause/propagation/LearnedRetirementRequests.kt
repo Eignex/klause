@@ -104,8 +104,7 @@ internal class LearnedRetirementRequests {
                 minimumRetainedBytes = requiredRetained)
             requiredWork = budget.work + 48L
             requiredScratch = 256L
-            budget.visit(48L, 192L)
-            budget.visit(0L)
+            budget.fund(48L, 192L)
             val handle = LearnedRetirementHandle(scope)
             val request = Request(index, key, handle)
             val leaf = IndexNode(key, -1, request = request)
@@ -159,8 +158,7 @@ internal class LearnedRetirementRequests {
         budget: ReclamationPreparation,
         update: () -> Unit,
     ): LearnedRetirementResult = try {
-        budget.visit(16L, 64L)
-        budget.visit(0L)
+        budget.fund(16L, 64L)
         if (!handle.scope.active) result(LearnedRetirementStatus.ScopeReleased, budget, handle)
         else if (handle.scope !== scope) result(LearnedRetirementStatus.StaleSelection, budget, handle)
         else {
@@ -177,8 +175,7 @@ internal class LearnedRetirementRequests {
     ): LearnedRetirementResult {
         var handle: LearnedRetirementHandle? = null
         return try {
-            budget.visit(32L, 96L)
-            budget.visit(0L)
+            budget.fund(32L, 96L)
             val request = cursor ?: first ?: return result(LearnedRetirementStatus.Idle, budget)
             handle = request.handle
             cursor = request.next ?: first
@@ -224,8 +221,7 @@ internal class LearnedRetirementRequests {
             node = checkNotNull(if (right) node.right else node.left)
         }
         check(node.request === request)
-        budget.visit(16L)
-        budget.visit(0L)
+        budget.fund(16L)
         if (parent == null) {
             indexRoot = null
             indexNodes--

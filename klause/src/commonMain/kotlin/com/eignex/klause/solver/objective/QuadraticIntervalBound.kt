@@ -8,11 +8,11 @@ internal fun QuadraticObjectiveSpec.intervalBounds(
     range: (QuadraticVariable) -> Pair<BigFraction, BigFraction>?,
     step: () -> Unit,
 ): Pair<BigFraction, BigFraction>? {
-    var lower = BigFraction.of(constant.numerator, constant.denominator)
+    var lower = constant.fraction()
     var upper = lower
     for (term in terms) {
         step()
-        val coefficient = BigFraction.of(term.coefficient.numerator, term.coefficient.denominator)
+        val coefficient = term.coefficient.fraction()
         if (coefficient.isZero) continue
         val first = range(term.first) ?: return null
         if (first.first > first.second) return null

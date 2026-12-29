@@ -7,6 +7,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.KeySink
 import com.eignex.klause.ir.KeyedFactor
 import com.eignex.klause.ir.MixedVars
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.localsearch.Invariant
@@ -27,6 +28,15 @@ internal fun objectiveBoundOverlay(
     val bound = MutableObjectiveBound(objective.constant)
     val factor = ObjectiveBoundFactor.of(objective, bound) ?: return null
     return BakedProblem.withObjectiveBound(problem, factor) to bound
+}
+
+internal fun objectiveBoundOverlay(
+    problem: Problem,
+    objective: LinearObjective,
+): Pair<Problem, MutableObjectiveBound>? {
+    val bound = MutableObjectiveBound(objective.constant)
+    val factor = ObjectiveBoundFactor.of(objective, bound) ?: return null
+    return problem.withFactors(problem.factors.toList() + factor) to bound
 }
 
 // The minimize engine tightens this at each incumbent, so the bound factor turns "beat the incumbent" into
@@ -173,18 +183,8 @@ private fun proposeLoweringSteps(
     intCoeffs: LongArray,
     sink: MoveSink,
 ) {
-    for (i in boolVars.indices) {
-        val cur = state.assignment.boolValue(boolVars[i])
-        if (boolWeights[i] > 0L && cur) sink.addChannelingBoolFlip(state, boolVars[i])
-        if (boolWeights[i] < 0L && !cur) sink.addChannelingBoolFlip(state, boolVars[i])
-    }
-    for (i in intVars.indices) {
-        val v = intVars[i]
-        val cur = state.assignment.intValue(v)
-        val d = state.rootDomains[v]
-        if (intCoeffs[i] > 0L && cur > d.min) sink.addChannelingIntSet(state, v, d.lower(cur))
-        if (intCoeffs[i] < 0L && cur < d.max) sink.addChannelingIntSet(state, v, d.higher(cur))
-    }
+    for (i in boolVars.indices) sink.addLoweringFlip(state, boolVars[i], boolWeights[i])
+    for (i in intVars.indices) sink.addLoweringStep(state, intVars[i], intCoeffs[i])
 }
 
 // For sums a `Long` cannot carry exactly. The ratchet only steers search and every incumbent is evaluated from its

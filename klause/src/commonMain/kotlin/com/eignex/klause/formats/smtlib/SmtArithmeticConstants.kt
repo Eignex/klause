@@ -2,19 +2,16 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.arithmetic.ArithmeticInterrupted
 import com.eignex.klause.arithmetic.ArithmeticResourceLimit
-import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
-import com.eignex.klause.arithmetic.real.RealDomainInvalid
+import com.eignex.klause.arithmetic.real.definedOrNull
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.signum
 
 internal class SmtArithmeticConstants(private val control: ExecutionControl) {
@@ -28,54 +25,15 @@ internal class SmtArithmeticConstants(private val control: ExecutionControl) {
         throw PolynomialSourceInterrupted()
     }
 
-    // Deeply nested negations and divisions share the containing work control and
-    // an explicit evaluation stack.
-    fun rational(expression: SExpr): BigFraction? {
-        val work = ArrayDeque<SExpr>()
-        val pending = ArrayDeque<SExpr.SList>()
-        val values = ArrayDeque<BigFraction>()
-        work.addLast(expression)
-        while (work.isNotEmpty()) {
-            control.polynomialSourceCheckpoint(1)
-            val node = work.removeLast()
-            when (node) {
-                is SExpr.Atom -> values.addLast(atomRational(node.text) ?: return null)
-                is SExpr.SList -> {
-                    val head = node.headText
-                    if ((head != "-" && head != "/") || (head == "-" && node.items.size != 2) ||
-                        (head == "/" && node.items.size != 3)) return null
-                    if (pending.lastOrNull() !== node) {
-                        pending.addLast(node)
-                        work.addLast(node)
-                        for (index in node.items.lastIndex downTo 1) work.addLast(node.items[index])
-                    } else {
-                        pending.removeLast()
-                        val last = values.removeLast()
-                        if (head == "-") values.addLast(last.negated()) else {
-                            if (last.isZero) return null
-                            values.addLast(arithmetic.transcendental.divide(values.removeLast(), last))
-                        }
-                    }
-                }
+    fun rational(expression: SExpr): BigFraction? =
+        smtRationalTerm(expression, arithmetic.transcendental, control::polynomialSourceCheckpoint) { text ->
+            control.polynomialSourceCheckpoint(text.length.toLong())
+            when (text) {
+                "0" -> BigFraction.ZERO
+                "1" -> BigFraction.ONE
+                else -> smtDecimalValue(text, arithmetic.transcendental, control::polynomialSourceCheckpoint)
             }
         }
-        return values.single()
-    }
-
-    private fun atomRational(text: String): BigFraction? {
-        control.polynomialSourceCheckpoint(text.length.toLong())
-        if (text == "0") return BigFraction.ZERO
-        if (text == "1") return BigFraction.ONE
-        val parts = text.split('.')
-        if (parts.size !in 1..2 || parts.any { it.isEmpty() || it.any { c -> c !in '0'..'9' } }) return null
-        val numerator = parseBigInt(parts.joinToString(""))
-        var denominator = BigFraction.ONE
-        if (parts.size == 2) repeat(parts[1].length) {
-            control.polynomialSourceCheckpoint(1)
-            denominator = arithmetic.transcendental.multiply(denominator, BigFraction.ofLong(10))
-        }
-        return BigFraction.of(numerator, denominator.num)
-    }
 
     fun literal(value: BigFraction): SExpr {
         fun integer(number: BigInt): SExpr = if (number.signum() < 0) {
@@ -85,11 +43,7 @@ internal class SmtArithmeticConstants(private val control: ExecutionControl) {
     }
 
     fun fold(operator: String, arguments: List<SExpr>): SExpr? = try {
-        foldExact(operator, arguments)
-    } catch (_: RealCertificationUnavailable) {
-        null
-    } catch (_: RealDomainInvalid) {
-        null
+        definedOrNull { foldExact(operator, arguments) }
     } catch (_: ArithmeticResourceLimit) {
         null
     } catch (_: ArithmeticInterrupted) {
@@ -106,10 +60,10 @@ internal class SmtArithmeticConstants(private val control: ExecutionControl) {
                 val enclosure = arithmetic.enclose(exact, terms)
                 val lower = enclosure.lower.floorInteger()
                 val upper = enclosure.upper.floorInteger()
-                if (lower == upper) return if (operator == "to_int") literal(BigFraction.of(lower, BIG_ONE))
-                else if (arithmetic.compare(exact, arithmetic.rational(BigFraction.of(lower, BIG_ONE)),
+                if (lower == upper) return if (operator == "to_int") literal(BigFraction.ofInteger(lower))
+                else if (arithmetic.compare(exact, arithmetic.rational(BigFraction.ofInteger(lower)),
                         maximumTerms = terms) == 0)
-                    SExpr.Atom("true") else if (enclosure.lower > BigFraction.of(lower, BIG_ONE))
+                    SExpr.Atom("true") else if (enclosure.lower > BigFraction.ofInteger(lower))
                     SExpr.Atom("false")
                 else null
             }
@@ -127,7 +81,7 @@ internal class SmtArithmeticConstants(private val control: ExecutionControl) {
                 }
             )
             "to_real" -> literal(values.single())
-            "to_int" -> literal(BigFraction.of(values.single().floorInteger(), BIG_ONE))
+            "to_int" -> literal(BigFraction.ofInteger(values.single().floorInteger()))
             "is_int" -> SExpr.Atom(values.single().isInteger.toString())
             else -> null
         }

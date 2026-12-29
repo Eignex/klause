@@ -99,7 +99,7 @@ class LinearOptimizationExecutionTest {
         )
         val original = assertNotNull(request.linearAuthorityContext(ExecutionControl.Never))
         val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
-        val wide = BigFraction.of(parseBigInt("18446744073709551616"), BIG_ONE)
+        val wide = BigFraction.ofInteger(parseBigInt("18446744073709551616"))
         val pins = mapOf(integer to wide, real to third)
         val context = original.restrictedTo(SourceCondition(mapOf(0 to true), pins, pins))
         val params = TheoryParams(maxLeaves = 32, openWorkLimit = 100_000, maxFlips = 0)
@@ -162,7 +162,7 @@ class LinearOptimizationExecutionTest {
     fun `public linear execution should preserve exact wide integer and rational condition pins`() {
         val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
         val bool = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
-        val wide = BigFraction.of(parseBigInt("18446744073709551616"), BIG_ONE)
+        val wide = BigFraction.ofInteger(parseBigInt("18446744073709551616"))
         val pins = mapOf(integer to wide, real to third)
         val context = SourceProofContext(
             scope.copy(condition = SourceCondition(mapOf(0 to true), pins, pins)),

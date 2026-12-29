@@ -34,6 +34,13 @@ internal class LpRowPremises(
     // Literals the row's validity needs; a learned clause leaning on the row cites their negations.
     val boolLits: IntArray = emptyIntArray(),
 ) {
+    fun snapshot(): LpRowPremises =
+        LpRowPremises(vars.copyOf(), isUpper.copyOf(), thresholds.copyOf(), boolLits.copyOf())
+
+    fun matches(other: LpRowPremises): Boolean = vars.contentEquals(other.vars) &&
+        isUpper.contentEquals(other.isUpper) && thresholds.contentEquals(other.thresholds) &&
+        boolLits.contentEquals(other.boolLits)
+
     fun toExact(): ExactLpPremises = ExactLpPremises(
         vars.indices.map { ExactLpPremise(vars[it], isUpper[it], ExactLpNumber.of(thresholds[it])) },
         boolLits.toList(),

@@ -22,6 +22,7 @@ import com.eignex.klause.theory.qfnra.MAX_SHARED_SUBRESULTANT_ENTRIES
 import com.eignex.klause.theory.qfnra.PolynomialAtom
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.ProjectionSubresultantCache
+import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.theory.qfnra.QfNraQuery
 import com.eignex.klause.theory.qfnra.QfNraResult
@@ -152,7 +153,7 @@ internal class TranscendentalTheoryService(
                 for (id in ids) {
                     val value = requireNotNull(values[id])
                     add(PolynomialRealFormula.Atom(PolynomialExpression.Variable(SourceRealId(id)), relation,
-                        PolynomialExpression.Constant.of(value.num, value.den)))
+                        PolynomialExpression.Constant.of(value)))
                 }
             }
             addBounds(condition.lowerStrict, pins.lower, PolynomialRelation.GT)
@@ -201,8 +202,7 @@ internal class TranscendentalTheoryService(
                     if (result is QfNraResult.Unsatisfiable) return TranscendentalCheckResult.Refuted
                     val assignment = (result as? QfNraResult.Satisfiable)?.assignment
                     if (assignment != null) {
-                        val point = List(source.numericCount) { arithmetic.scalar(assignment.realValue(it)) }
-                        certify(point, assignment.bools, condition)?.let {
+                        certify(assignment, assignment.bools, condition)?.let {
                             return TranscendentalCheckResult.Witness(it)
                         }
                     }
@@ -230,16 +230,19 @@ internal class TranscendentalTheoryService(
             algebraicObjectiveCutoff(it, source.formula, source.numericCount, transcendental)
         }
         val constraints = listOfNotNull(polynomialProposal(formula, transcendental), algebraic?.formula)
-        return QfNraQuery(
-            PolynomialRealFormula.And(constraints + strict),
-            source.boolCount, algebraic?.coordinates ?: source.numericCount,
-            QfNraParams(
-                stop, polynomialLimits = polynomialLimits, bnbTuning = bnbTuning, lpEngineTuning = lpEngineTuning,
-            ),
-            condition.rational,
-            sharedSubresultantCache = subresultantCache,
-        )
+        return polynomialQuery(constraints + strict, algebraic?.coordinates ?: source.numericCount, condition)
     }
+
+    private fun polynomialQuery(
+        constraints: List<PolynomialRealFormula>,
+        coordinates: Int,
+        condition: TranscendentalCondition,
+    ) = QfNraQuery(
+        PolynomialRealFormula.And(constraints), source.boolCount, coordinates,
+        QfNraParams(stop, polynomialLimits = polynomialLimits, bnbTuning = bnbTuning, lpEngineTuning = lpEngineTuning),
+        condition.rational,
+        sharedSubresultantCache = subresultantCache,
+    )
 
     private fun prepareRegionCompletion(
         atoms: List<PolynomialAtom>,
@@ -248,19 +251,8 @@ internal class TranscendentalTheoryService(
         strict: List<PolynomialRealFormula>,
     ): TranscendentalPolynomialCompletion? {
         val formula = polynomialRegion(atoms, source.numericCount, transcendental) ?: return null
-        val query = QfNraQuery(
-            PolynomialRealFormula.And(listOf(formula) + strict), source.boolCount,
-            source.numericCount,
-            QfNraParams(
-                stop, polynomialLimits = polynomialLimits, bnbTuning = bnbTuning, lpEngineTuning = lpEngineTuning,
-            ),
-            condition.rational,
-            sharedSubresultantCache = subresultantCache,
-        )
-        return polynomialCompletion(query) { assignment ->
-            val point = List(source.numericCount) { arithmetic.scalar(assignment.realValue(it)) }
-            certify(point, bools, condition)
-        }
+        val query = polynomialQuery(listOf(formula) + strict, source.numericCount, condition)
+        return polynomialCompletion(query) { assignment -> certify(assignment, bools, condition) }
     }
 
     private fun certifyLpPoint(
@@ -322,7 +314,7 @@ internal class TranscendentalTheoryService(
             if (!attempted.add(coordinate.id to endpoint)) continue
             transcendental.step()
             val previous = values[id]
-            val value = BigFraction.of(endpoint.numerator, endpoint.denominator)
+            val value = endpoint.fraction()
             if (previous.rational == value) continue
             values[id] = arithmetic.rational(value)
             val witness = try {
@@ -369,6 +361,13 @@ internal class TranscendentalTheoryService(
         }
         return null
     }
+
+    private fun certify(
+        assignment: QfNraAssignment,
+        bools: BooleanArray,
+        condition: TranscendentalCondition,
+    ): TranscendentalWitness? =
+        certify(List(source.numericCount) { arithmetic.scalar(assignment.realValue(it)) }, bools, condition)
 
     private fun certify(
         proposal: List<ExactRealValue>,

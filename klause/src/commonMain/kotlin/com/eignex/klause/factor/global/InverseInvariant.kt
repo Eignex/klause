@@ -167,13 +167,11 @@ internal class InverseInvariant(
             values.put(f[i], fv)
             if (values.getOrDefault(g[i], gv) != gv) return false
             values.put(g[i], gv)
-            if (fv !in state.rootDomains[f[i]] || gv !in state.rootDomains[g[i]]) return false
-            if (state.assumptions.isFrozenInt(f[i]) && state.assignment.intValue(f[i]) != fv) return false
-            if (state.assumptions.isFrozenInt(g[i]) && state.assignment.intValue(g[i]) != gv) return false
+            if (!state.admitsSeed(f[i], fv) || !state.admitsSeed(g[i], gv)) return false
         }
         for (i in 0 until n) {
-            if (!state.assumptions.isFrozenInt(f[i])) state.assignment.setInt(f[i], i.toLong() + gOffset)
-            if (!state.assumptions.isFrozenInt(g[i])) state.assignment.setInt(g[i], i.toLong() + fOffset)
+            state.seedInt(f[i], i.toLong() + gOffset)
+            state.seedInt(g[i], i.toLong() + fOffset)
         }
         return true
     }
@@ -219,24 +217,24 @@ internal class InverseInvariant(
     private fun simulateViolations(state: LocalSearchState, intVar: Int, newValue: Long): Int =
         brokenPairs(state, f, g, fOffset, gOffset, intVar, newValue) +
             brokenPairs(state, g, f, gOffset, fOffset, intVar, newValue)
+}
 
-    // The entries of `from` that `to` does not map back, with `intVar` read as `newValue`.
-    private fun brokenPairs(
-        state: LocalSearchState, from: IntArray, to: IntArray, fromOffset: Int, toOffset: Int,
-        intVar: Int, newValue: Long,
-    ): Int {
-        var bad = 0
-        for (i in from.indices) {
-            val j = if (from[i] == intVar) newValue else state.assignment.intValue(from[i])
-            val target = j - toOffset
-            if (target !in to.indices) {
-                bad++
-                continue
-            }
-            val back = to[target.toInt()]
-            val backValue = if (back == intVar) newValue else state.assignment.intValue(back)
-            if (backValue != i.toLong() + fromOffset) bad++
+// The entries of `from` that `to` does not map back, with `intVar` read as `newValue`.
+internal fun brokenPairs(
+    state: LocalSearchState, from: IntArray, to: IntArray, fromOffset: Int, toOffset: Int,
+    intVar: Int, newValue: Long,
+): Int {
+    var bad = 0
+    for (i in from.indices) {
+        val j = if (from[i] == intVar) newValue else state.assignment.intValue(from[i])
+        val target = j - toOffset
+        if (target !in to.indices) {
+            bad++
+            continue
         }
-        return bad
+        val back = to[target.toInt()]
+        val backValue = if (back == intVar) newValue else state.assignment.intValue(back)
+        if (backValue != i.toLong() + fromOffset) bad++
     }
+    return bad
 }

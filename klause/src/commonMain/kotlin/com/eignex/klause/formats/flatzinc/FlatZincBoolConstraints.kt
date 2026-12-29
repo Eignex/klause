@@ -74,8 +74,8 @@ internal fun FlatZincCompiler.emitArrayBoolXor(c: FznConstraint) {
     factors.add(Xor(lits, targetParity = 1))
 }
 
-internal fun FlatZincCompiler.emitBoolCmp(c: FznConstraint, lt: Boolean, reified: Boolean) {
-    expectArity(c, if (reified) 3 else 2)
+internal fun FlatZincCompiler.emitBoolCmp(c: FznConstraint, lt: Boolean) {
+    expectArity(c, 2)
     val a = resolveBoolLit(c.args[0])
     val b = resolveBoolLit(c.args[1])
     if (lt) {

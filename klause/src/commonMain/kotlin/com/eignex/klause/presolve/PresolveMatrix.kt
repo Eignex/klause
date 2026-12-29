@@ -89,64 +89,9 @@ internal class MatrixUndoJournal(
             val consumed: Boolean,
             val eliminated: Boolean,
         ) : Entry
-
-        data object InfeasibleLatch : Entry
     }
 
     val entries = ArrayList<Entry>()
-
-    fun recordBool(
-        v: Int,
-        state: Byte,
-        wasInitial: Boolean,
-        pinCount: Int,
-        modified: Boolean,
-        infeasible: Boolean,
-    ) {
-        entries.add(Entry.BoolCol(v, state, wasInitial, pinCount, modified, infeasible))
-    }
-
-    fun recordInt(
-        v: Int,
-        lo: Long,
-        hi: Long,
-        openLo: Boolean,
-        openHi: Boolean,
-        domain: IntDomain?,
-        modified: Boolean,
-        widened: Boolean,
-        infeasible: Boolean,
-    ) {
-        entries.add(Entry.IntCol(v, lo, hi, openLo, openHi, domain, modified, widened, infeasible))
-    }
-
-    fun recordReal(r: Int, lo: Double, hi: Double, modified: Boolean, infeasible: Boolean) {
-        entries.add(Entry.RealCol(r, lo, hi, modified, infeasible))
-    }
-
-    fun recordAddedSlot(slot: Int, row: MatrixRow?, factor: Factor?) {
-        entries.add(Entry.AddedSlot(slot, row, factor))
-    }
-
-    fun recordTombstonedSlot(slot: Int, row: MatrixRow?, factor: Factor?, origin: Factor?) {
-        entries.add(Entry.TombstonedSlot(slot, row, factor, origin))
-    }
-
-    fun recordReplacedRow(slot: Int, oldRow: MatrixRow, newRow: MatrixRow, oldOrigin: Factor?) {
-        entries.add(Entry.ReplacedRow(slot, oldRow, newRow, oldOrigin))
-    }
-
-    fun recordReplacedFactor(slot: Int, oldFactor: Factor, newFactor: Factor) {
-        entries.add(Entry.ReplacedFactor(slot, oldFactor, newFactor))
-    }
-
-    fun recordBoolPinFlags(v: Int, consumed: Boolean, eliminated: Boolean) {
-        entries.add(Entry.BoolPinFlags(v, consumed, eliminated))
-    }
-
-    fun recordMatrixInfeasible() {
-        entries.add(Entry.InfeasibleLatch)
-    }
 }
 
 // Session-owned mutable presolve matrix holding column state across Bool, Int and Real namespaces,
@@ -219,8 +164,12 @@ internal class PresolveMatrix internal constructor(
         modified = true
     }
 
+    // The real bounds in force, which are the source's own arrays while no pass has moved one.
+    fun currentRealLower(): DoubleArray = if (columns.realColumnsModified) columns.copyRealLower() else source.realLower
+
+    fun currentRealUpper(): DoubleArray = if (columns.realColumnsModified) columns.copyRealUpper() else source.realUpper
+
     fun markInfeasible() {
-        activeTransaction?.recordMatrixInfeasible()
         matrixInfeasible = true
         modified = true
     }
@@ -276,17 +225,8 @@ internal class PresolveMatrix internal constructor(
         for (v in factor.boolVars) columns.markInitialBoolPinConsumed(v, activeTransaction)
     }
 
-    val rebuildCount: Int get() = rebuildStack.size
-
     fun composedRebuilds(): SourceRebuilds =
         if (rebuildStack.isEmpty()) SourceRebuilds.NONE else SourceRebuilds.compose(rebuildStack)
-
-    fun rebuildsSince(startIndex: Int): SourceRebuilds =
-        if (startIndex >= rebuildStack.size) {
-            SourceRebuilds.NONE
-        } else {
-            SourceRebuilds.compose(rebuildStack.subList(startIndex, rebuildStack.size))
-        }
 
     fun isLive(slot: Int): Boolean = slot in 0 until slotCount && !tombstones[slot]
 
@@ -470,7 +410,7 @@ internal class PresolveMatrix internal constructor(
         liveRowCount++
         liveTermCount += toStore.size.toLong()
         changeLog.recordSlot(slot)
-        activeTransaction?.recordAddedSlot(slot, toStore, null)
+        activeTransaction?.entries?.add(MatrixUndoJournal.Entry.AddedSlot(slot, toStore, null))
         if (markAsModified) modified = true
         return slot
     }
@@ -496,7 +436,7 @@ internal class PresolveMatrix internal constructor(
         liveTermCount += indexedVars.toLong()
         if (factor is Clause) liveClauseTermCount += indexedVars.toLong()
         changeLog.recordSlot(slot)
-        activeTransaction?.recordAddedSlot(slot, null, factor)
+        activeTransaction?.entries?.add(MatrixUndoJournal.Entry.AddedSlot(slot, null, factor))
         if (markAsModified) modified = true
         return slot
     }
@@ -527,7 +467,7 @@ internal class PresolveMatrix internal constructor(
             }
         }
         val oldOrigin = origins[slot]
-        activeTransaction?.recordReplacedRow(slot, oldRow, toStore, oldOrigin)
+        activeTransaction?.entries?.add(MatrixUndoJournal.Entry.ReplacedRow(slot, oldRow, toStore, oldOrigin))
         occurrences.updateRow(slot, oldRow, toStore)
         rows[slot] = toStore
         origins[slot] = nextOrigin
@@ -546,7 +486,7 @@ internal class PresolveMatrix internal constructor(
         val oldFactor = factorOrNull(slot) ?: return false
         if (oldFactor === newFactor) return true
         markFactorInitialBoolPinsConsumed(oldFactor)
-        activeTransaction?.recordReplacedFactor(slot, oldFactor, newFactor)
+        activeTransaction?.entries?.add(MatrixUndoJournal.Entry.ReplacedFactor(slot, oldFactor, newFactor))
         val delta = occurrences.updateFactor(slot, oldFactor, newFactor)
         factors[slot] = newFactor
         liveTermCount += delta.toLong()
@@ -563,7 +503,7 @@ internal class PresolveMatrix internal constructor(
         val row = rows[slot]
         val factor = factors[slot]
         val origin = origins[slot]
-        activeTransaction?.recordTombstonedSlot(slot, row, factor, origin)
+        activeTransaction?.entries?.add(MatrixUndoJournal.Entry.TombstonedSlot(slot, row, factor, origin))
         tombstones.set(slot)
         rows[slot] = null
         factors[slot] = null
@@ -838,19 +778,10 @@ internal class PresolveMatrix internal constructor(
         activeTransaction = null
         for (i in journal.entries.size - 1 downTo 0) {
             when (val entry = journal.entries[i]) {
-                is MatrixUndoJournal.Entry.BoolCol -> columns.restoreBool(
-                    entry.v, entry.state, entry.wasInitial, entry.newBoolPinCount, entry.modified, entry.infeasible,
-                )
-                is MatrixUndoJournal.Entry.BoolPinFlags -> columns.restoreBoolPinFlags(
-                    entry.v, entry.consumed, entry.eliminated,
-                )
-                is MatrixUndoJournal.Entry.IntCol -> columns.restoreInt(
-                    entry.v, entry.lo, entry.hi, entry.openLo, entry.openHi,
-                    entry.domain, entry.modified, entry.widened, entry.infeasible,
-                )
-                is MatrixUndoJournal.Entry.RealCol -> columns.restoreReal(
-                    entry.r, entry.lo, entry.hi, entry.modified, entry.infeasible,
-                )
+                is MatrixUndoJournal.Entry.BoolCol -> columns.restore(entry)
+                is MatrixUndoJournal.Entry.BoolPinFlags -> columns.restore(entry)
+                is MatrixUndoJournal.Entry.IntCol -> columns.restore(entry)
+                is MatrixUndoJournal.Entry.RealCol -> columns.restore(entry)
                 is MatrixUndoJournal.Entry.AddedSlot -> {
                     if (entry.row != null) {
                         occurrences.rollbackAddedRow(entry.slot, entry.row)
@@ -878,7 +809,6 @@ internal class PresolveMatrix internal constructor(
                     occurrences.updateFactor(entry.slot, entry.newFactor, entry.oldFactor)
                     factors[entry.slot] = entry.oldFactor
                 }
-                MatrixUndoJournal.Entry.InfeasibleLatch -> Unit
             }
         }
         while (rows.size > journal.savedSlotCount) {
@@ -907,14 +837,7 @@ internal class PresolveMatrix internal constructor(
         matrixInfeasible = journal.savedMatrixInfeasible
         objective = journal.savedObjective
         objectiveOffset = journal.savedObjectiveOffset
-        if (!journal.savedColumnsInfeasible && columns.infeasible) {
-            // InfeasibleLatch without a column mutation entry is restored via savedColumnsInfeasible.
-            restoreColumnsFeasible()
-        }
-    }
-
-    private fun restoreColumnsFeasible() {
-        columns.restoreInfeasibleFlag(false)
+        columns.restoreInfeasible(journal.savedColumnsInfeasible)
     }
 
     // Runs block inside a transaction, committing only when block returns non-null and control has not stopped.

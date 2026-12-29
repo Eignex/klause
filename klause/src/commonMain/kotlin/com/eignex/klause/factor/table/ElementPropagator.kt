@@ -17,10 +17,13 @@ import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.absenceLiteral
 import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.checkFiniteWork
+import com.eignex.klause.propagation.deductionReason
 import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.excludeIntValues
 import com.eignex.klause.propagation.inDomainAt
-import com.eignex.klause.propagation.lazyReason
+import com.eignex.klause.propagation.packedLong
+import com.eignex.klause.propagation.packedLongCount
+import com.eignex.klause.propagation.packedLongs
 import com.eignex.klause.util.partitionPoint
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -53,7 +56,7 @@ internal class ElementPropagator(
 
                 REASON_RESULT_MIN, REASON_RESULT_MAX -> {
                     val liveCells = collectIndexExclusionsAndLiveCells(state, atTrail)
-                    val bound = unpackLong(payload, 0)
+                    val bound = packedLong(payload, 0)
                     for (i in 0 until liveCells.size) {
                         add(state.boundLiteral(liveCells[i], tag == REASON_RESULT_MIN, bound, atTrail, atLevel))
                     }
@@ -63,14 +66,14 @@ internal class ElementPropagator(
 
                 REASON_SEL_MIN, REASON_SEL_MAX -> {
                     selectedIndex(state, payload)
-                    add(state.boundLiteral(result, tag == REASON_SEL_MIN, unpackLong(payload, 1), atTrail, atLevel))
+                    add(state.boundLiteral(result, tag == REASON_SEL_MIN, packedLong(payload, 1), atTrail, atLevel))
                 }
 
                 REASON_SEL_HOLES -> {
                     selectedIndex(state, payload)
                     val resDom = pastDomain(state, result, atTrail)
-                    for (k in 1 until packedLongs(payload)) {
-                        add(state.absenceLiteral(result, unpackLong(payload, k), atTrail, resDom))
+                    for (k in 1 until packedLongCount(payload)) {
+                        add(state.absenceLiteral(result, packedLong(payload, k), atTrail, resDom))
                     }
                 }
             }
@@ -79,7 +82,7 @@ internal class ElementPropagator(
     // The value a selection reason starts with is the index it fixed.
     private fun ReasonLiterals.selectedIndex(state: PropagationState, payload: IntArray) {
         val root = state.rootDomains[idx]
-        if (root.min != root.max) add(Lit.make(state.atomVarEq(idx, unpackLong(payload, 0)), false))
+        if (root.min != root.max) add(Lit.make(state.atomVarEq(idx, packedLong(payload, 0)), false))
     }
 
     private fun pastDomain(state: PropagationState, v: Int, atTrail: Int): IntDomain =
@@ -118,12 +121,12 @@ internal class ElementPropagator(
     // Each result value in `payload` lost every position: the index left it, or its cell lacks the value.
     // Historical domains at `atTrail` are resolved once per variable, and excluded index positions once overall.
     private fun ReasonLiterals.resultUnsupported(state: PropagationState, payload: IntArray, atTrail: Int) {
-        val valueCount = packedLongs(payload)
+        val valueCount = packedLongCount(payload)
         if (valueCount == 0) return
         val liveCells = collectIndexExclusionsAndLiveCells(state, atTrail)
         for (i in 0 until liveCells.size) {
             val absences = Absences(state, liveCells[i], atTrail, this)
-            for (j in 0 until valueCount) absences.cite(unpackLong(payload, j))
+            for (j in 0 until valueCount) absences.cite(packedLong(payload, j))
         }
     }
 
@@ -227,20 +230,6 @@ internal class ElementPropagator(
         return true
     }
 
-    // A tag, then `count` values as two words each, high first.
-    private inline fun packed(tag: Int, count: Int, value: (Int) -> Long): IntArray = IntArray(1 + 2 * count) { word ->
-        when {
-            word == 0 -> tag
-            word and 1 == 1 -> (value(word / 2) ushr 32).toInt()
-            else -> value(word / 2 - 1).toInt()
-        }
-    }
-
-    private fun packedLongs(payload: IntArray): Int = (payload.size - 1) / 2
-
-    private fun unpackLong(payload: IntArray, k: Int): Long =
-        (payload[1 + 2 * k].toLong() shl 32) or (payload[2 + 2 * k].toLong() and 0xFFFFFFFFL)
-
     // Applies one deduction under the reason `payload` states, which an undo log lets conflict analysis build later.
     // `own` cites what the deduced variable itself adds when the deduction empties it.
     private inline fun deduce(
@@ -249,10 +238,8 @@ internal class ElementPropagator(
         own: ReasonLiterals.() -> Unit,
         prune: (IntArray?) -> Boolean,
     ): Boolean {
-        val ant = when {
-            state.currentLevel == 0 -> null
-            state.undoLogging -> state.lazyReason(payload())
-            else -> explained(state, payload(), state.undo.size, state.currentLevel).literals()
+        val ant = state.deductionReason(payload) {
+            explained(state, payload(), state.undo.size, state.currentLevel).literals()
         }
         if (prune(ant)) return true
         val failure = explained(state, payload(), state.undo.size, state.currentLevel)
@@ -341,8 +328,11 @@ internal class ElementPropagator(
         }
 
         // Tighten result bounds first using O(|liveCells|) bound literals before any per-value hole scan.
-        if (!deduceBound(state, result, lower = true, minCellMin) { packed(REASON_RESULT_MIN, 1) { minCellMin } } ||
-            !deduceBound(state, result, lower = false, maxCellMax) { packed(REASON_RESULT_MAX, 1) { maxCellMax } }
+        if (!deduceBound(state, result, lower = true, minCellMin) {
+                packedLongs(REASON_RESULT_MIN, 1) { minCellMin }
+            } || !deduceBound(state, result, lower = false, maxCellMax) {
+                packedLongs(REASON_RESULT_MAX, 1) { maxCellMax }
+            }
         ) {
             return false
         }
@@ -380,7 +370,7 @@ internal class ElementPropagator(
         pending.collect(ex)
         return deduce(
             state,
-            payload = { packed(REASON_RESULT_HOLES, ex.size) { ex[it] } },
+            payload = { packedLongs(REASON_RESULT_HOLES, ex.size) { ex[it] } },
             own = { addAll(ownDomain(state, result)) },
         ) { ant -> state.excludeIntValues(result, ex.toLongArray(), ant) }
     }
@@ -457,9 +447,9 @@ internal class ElementPropagator(
         val resD = state.intDomains[result]
         val tightened =
             deduceBound(state, sel, lower = true, resD.min) {
-                packed(REASON_SEL_MIN, 2) { if (it == 0) idxVal else resD.min }
+                packedLongs(REASON_SEL_MIN, 2) { if (it == 0) idxVal else resD.min }
             } && deduceBound(state, sel, lower = false, resD.max) {
-                packed(REASON_SEL_MAX, 2) { if (it == 0) idxVal else resD.max }
+                packedLongs(REASON_SEL_MAX, 2) { if (it == 0) idxVal else resD.max }
             }
         if (!tightened) return false
         if (resD.holeCount == 0L) return true
@@ -471,7 +461,7 @@ internal class ElementPropagator(
         val ex = selExclude ?: return true
         return deduce(
             state,
-            payload = { packed(REASON_SEL_HOLES, 1 + ex.size) { if (it == 0) idxVal else ex[it - 1] } },
+            payload = { packedLongs(REASON_SEL_HOLES, 1 + ex.size) { if (it == 0) idxVal else ex[it - 1] } },
             own = { addAll(ownDomain(state, sel)) },
         ) { ant -> state.excludeIntValues(sel, ex.toLongArray(), ant) }
     }

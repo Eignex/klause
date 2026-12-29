@@ -12,8 +12,6 @@ import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.open.withStats
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.polynomial.BlockBudgetShare
-import com.eignex.klause.solver.pipeline.polynomial.activeBacktrackCap
-import com.eignex.klause.solver.pipeline.polynomial.activeLocalSearchCap
 import com.eignex.klause.solver.pipeline.polynomial.execute
 import com.eignex.klause.solver.pipeline.polynomial.forBlock
 import com.eignex.klause.solver.pipeline.polynomial.solveIndependentBlocks
@@ -22,8 +20,6 @@ import com.eignex.klause.solver.pipeline.polynomial.supportsBlockDecomposition
 import com.eignex.klause.solver.pipeline.polynomial.toAlgebraicReal
 import com.eignex.klause.solver.pipeline.polynomial.tryLinearOrFiniteBlock
 import com.eignex.klause.solver.pipeline.polynomial.unsupportedBlock
-import com.eignex.klause.solver.pipeline.polynomial.usesBacktrack
-import com.eignex.klause.solver.pipeline.polynomial.usesLocalSearch
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.IndependentLayout
 import com.eignex.klause.solver.plan.IndependentSourceProjection
@@ -58,8 +54,8 @@ internal fun executeNonlinearIntegerWithBlocks(
         val layout = projection.projections.independentLayout(ExecutionControl { stop() })
         layoutStats = layout.stats
         if (layout.groups.size > 1 &&
-            (engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS || params.maximumCandidates != 0L) &&
-            (engine == FiniteEngine.BACKTRACK || engine == FiniteEngine.FIXED || params.maximumMoves != 0L) &&
+            (engine.isWitnessOnly || params.maximumCandidates != 0L) &&
+            (!engine.usesLocalSearch || params.maximumMoves != 0L) &&
             params.polynomial.maximumWork != 0L &&
             params.polynomial.strategy.supportsBlockDecomposition
         ) {
@@ -87,17 +83,11 @@ private fun solveNonlinearIntegerBlocks(
         layout,
         polynomial,
         engine,
-        params.nodeBudget ?: polynomial.strategy.backtrack.nodeBudget ?: polynomial.strategy.localSearch.nodeBudget,
-        if (engine.usesBacktrack()) {
-            minOf(params.maximumCandidates, polynomial.activeBacktrackCap(engine))
-        } else {
-            Long.MAX_VALUE
-        },
-        if (engine.usesLocalSearch()) {
-            minOf(params.maximumMoves, polynomial.activeLocalSearchCap(engine))
-        } else {
-            Long.MAX_VALUE
-        },
+        params.nodeBudget ?: polynomial.strategy.nodeBudget,
+        if (engine.isWitnessOnly) Long.MAX_VALUE
+        else minOf(params.maximumCandidates, polynomial.strategy.backtrack.decisionLimit),
+        if (engine.usesLocalSearch) minOf(params.maximumMoves, polynomial.strategy.localSearch.moveLimit)
+        else Long.MAX_VALUE,
         solveBlock = { block, share -> solveNonlinearIntegerBlock(block, params, share, engine, cores, tuning) },
         assembleWitness = { witness, _ ->
             assembleNonlinearIntegerWitness(layout.selection.problem, witness) to PolynomialTheoryStats()

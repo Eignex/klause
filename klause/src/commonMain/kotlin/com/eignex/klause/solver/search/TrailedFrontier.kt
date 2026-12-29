@@ -8,17 +8,15 @@ internal enum class TrailAdvance {
     Budget,
 }
 
-// Each frame owns the untried siblings at one level. A suspended check keeps the pushed level,
-// whereas an interrupted assertion is retracted and must claim the same alternative again.
+// Each frame owns the untried siblings at one level. An interrupted assertion is retracted and
+// must claim the same alternative again.
 internal class TrailedFrontier(private val session: SearchSession) {
     internal class Frame(var level: Int, var decisions: List<SearchDecision>, var next: Int = 0)
 
     private val frames = ArrayList<Frame>()
     private var depth = 0
-    private var unfinished: SearchDecision? = null
 
     val empty: Boolean get() = depth == 0
-    val checking: Boolean get() = unfinished != null
 
     fun split(decisions: List<SearchDecision>) {
         if (depth == frames.size) {
@@ -39,23 +37,19 @@ internal class TrailedFrontier(private val session: SearchSession) {
 
     inline fun advance(
         fresh: Boolean,
-        before: (resuming: Boolean) -> TrailAdvance?,
-        enter: (SearchDecision, level: Int, resuming: Boolean) -> TrailAdvance?,
+        before: () -> TrailAdvance?,
+        enter: (SearchDecision, level: Int) -> TrailAdvance?,
     ): TrailAdvance {
         while (depth > 0) {
             val frame = frames[depth - 1]
-            if (!fresh && !checking && session.decisionLevel > frame.level) session.popTo(frame.level)
-            while (checking || frame.next < frame.decisions.size) {
-                val pending = unfinished
-                before(pending != null)?.let { return it }
-                val level = if (pending == null) session.decisionLevel else frame.level
-                val decision = pending ?: frame.decisions[frame.next++]
-                unfinished = null
-                val result = enter(decision, level, pending != null)
+            if (!fresh && session.decisionLevel > frame.level) session.popTo(frame.level)
+            while (frame.next < frame.decisions.size) {
+                before()?.let { return it }
+                val level = session.decisionLevel
+                val result = enter(frame.decisions[frame.next++], level)
                 when (result) {
-                    TrailAdvance.Paused -> unfinished = decision
                     TrailAdvance.Cancelled -> frame.next--
-                    TrailAdvance.Expanded, TrailAdvance.Budget -> Unit
+                    TrailAdvance.Expanded, TrailAdvance.Paused, TrailAdvance.Budget -> Unit
                     TrailAdvance.Exhausted -> break
                     null -> {
                         if (depth == 0 || frames[depth - 1] !== frame) break
@@ -91,6 +85,5 @@ internal class TrailedFrontier(private val session: SearchSession) {
 
     fun clear() {
         while (depth > 0) discardLast()
-        unfinished = null
     }
 }

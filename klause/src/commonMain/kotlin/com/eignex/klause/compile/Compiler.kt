@@ -9,6 +9,7 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.codec.FactorCodecs
 import com.eignex.klause.ir.EffectiveSourceSemantics
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -305,15 +306,15 @@ internal class Lowering(
 
         is PseudoBooleanExpr -> {
             val lits = lowerAllBool(expr.lits)
-            val aux = newBoolVar()
-            factors += ReifiedPseudoBoolean(
-                aux,
-                LongArray(expr.weights.size) { expr.weights[it].toLong() },
-                lits,
-                expr.op,
-                expr.bound.toLong(),
-            )
-            Lit.make(aux, positive = true)
+            reifyWith {
+                ReifiedPseudoBoolean(
+                    it,
+                    LongArray(expr.weights.size) { index -> expr.weights[index].toLong() },
+                    lits,
+                    expr.op,
+                    expr.bound.toLong(),
+                )
+            }
         }
 
         is XorExpr -> {
@@ -329,6 +330,12 @@ internal class Lowering(
         }
     }
 
+    internal inline fun reifyWith(factor: (aux: Int) -> Factor): Int {
+        val aux = newBoolVar()
+        factors += factor(aux)
+        return Lit.make(aux, positive = true)
+    }
+
     fun reifyCardinality(children: List<BoolExpr>, min: Int, max: Int): Int {
         val lits = lowerAllBool(children)
         val lo = maxOf(0, min)
@@ -336,11 +343,7 @@ internal class Lowering(
         return when {
             lo > hi -> falseLit()
             lo == 0 && hi == lits.size -> trueLit()
-            else -> {
-                val aux = newBoolVar()
-                factors += ReifiedCardinality(aux, lits, lo, hi)
-                Lit.make(aux, positive = true)
-            }
+            else -> reifyWith { ReifiedCardinality(it, lits, lo, hi) }
         }
     }
 
@@ -368,12 +371,12 @@ internal class Lowering(
         // Normalize so the var has unit coefficient when possible; else fall back to a reified Linear.
         val negated = coeff == -1L && bound != Long.MIN_VALUE
         if (coeff != 1L && !negated) return reifyRow(longArrayOf(coeff), intArrayOf(varId), op, bound)
-        val aux = newBoolVar()
-        factors += Linear.reified(
-            Lit.make(aux, true), longArrayOf(1L), intArrayOf(varId),
-            if (negated) op.mirrored() else op, if (negated) -bound else bound,
-        )
-        return Lit.make(aux, positive = true)
+        return reifyWith {
+            Linear.reified(
+                Lit.make(it, true), longArrayOf(1L), intArrayOf(varId),
+                if (negated) op.mirrored() else op, if (negated) -bound else bound,
+            )
+        }
     }
 
     fun tseitinAnd(children: List<BoolExpr>): Int = tseitinAnd(lowerAllBool(children).asList())
@@ -431,19 +434,13 @@ private fun Lowering.run(def: SchemaDef<SchemaEntry>): CompiledSchema {
 
             is IntDomainSpec -> bindIntName(name, declareIntDomain(entry))
 
-            is SetSpec -> {
-                val universe = entry.universe.distinct().sorted().toIntArray()
-                val indicators = IntArray(universe.size) { newBoolVar() }
-                setLayouts[name] = SetLayout(universe, indicators)
-            }
+            is SetSpec -> setLayouts[name] = newSetLayout(entry.universe.distinct().sorted().toIntArray())
 
             is MultipleSpec -> {
                 val indexedLabels = entry.labels.distinct()
                     .map { label -> nominalLabelId(label) to label }
                     .sortedBy { it.first }
-                val universe = IntArray(indexedLabels.size) { indexedLabels[it].first }
-                val indicators = IntArray(universe.size) { newBoolVar() }
-                setLayouts[name] = SetLayout(universe, indicators)
+                setLayouts[name] = newSetLayout(IntArray(indexedLabels.size) { indexedLabels[it].first })
                 setLabelOrder[name] = indexedLabels.map { it.second }
             }
 
@@ -507,11 +504,8 @@ private fun Lowering.emitOptVarPins(def: SchemaDef<SchemaEntry>) {
                 val id = intVarIdByName.getValue(base)
                 val d = intDomains[id]
                 val default = d.ceilingOrNull(0L) ?: d.max
-                val equality = newBoolVar()
-                factors += Linear.reified(
-                    Lit.make(equality, true), longArrayOf(1L), intArrayOf(id), LinearOp.EQ, default,
-                )
-                factors += Clause(intArrayOf(Lit.make(boolVarIdByName.getValue(name), true), Lit.make(equality, true)))
+                val equality = reifySingleVar(id, 1L, LinearOp.EQ, default)
+                factors += Clause(intArrayOf(Lit.make(boolVarIdByName.getValue(name), true), equality))
             }
 
             nominalIndicators.containsKey(base) -> {

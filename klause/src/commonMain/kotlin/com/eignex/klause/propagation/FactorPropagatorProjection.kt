@@ -58,7 +58,7 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is Element -> ElementPropagator(intVars, idx, result, arr, arrIsVars, indexOffset)
 
-    is GaussianXor -> affineSeed?.let { AffineXorPropagator(it) } ?: GaussianXorPropagator(constraints, boolVars)
+    is GaussianXor -> GaussianXorPropagator(constraints, boolVars)
 
     is GlobalCardinality -> if (!closed && presents.isEmpty() && cover.size == 1 && xs.isNotEmpty()) {
         SingleValueCountPropagator(this)
@@ -179,17 +179,8 @@ private fun SymmetryHandling.symmetryPropagator(): Propagator {
     val strong = PermutationGroup.strongGenerators(unified, nInt + nBool, 64, order)
     return SymmetryPropagator(
         strong.map { permutation ->
-            val moved = order.filter { permutation[it] != it }
-            val left = IntArray(moved.size)
-            val right = IntArray(left.size)
-            val isBool = BooleanArray(left.size)
-            moved.forEachIndexed { i, v ->
-                val offset = if (v >= nInt) nInt else 0
-                left[i] = v - offset
-                right[i] = permutation[v] - offset
-                isBool[i] = v >= nInt
-            }
-            SymmetryPropagator.Generator(left, right, isBool)
+            val moved = order.filter { permutation[it] != it }.toIntArray()
+            SymmetryPropagator.Generator(moved, IntArray(moved.size) { permutation[moved[it]] })
         },
         strong,
         nInt,

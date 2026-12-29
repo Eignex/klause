@@ -8,9 +8,9 @@ import com.eignex.klause.factor.bool.IndexedPseudoBooleanPropagator
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.bool.PseudoBooleanPropagator
 import com.eignex.klause.factor.bool.loadPseudoBooleanReason
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
@@ -53,12 +53,10 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
     private var compactTrackingValid = true
     private var seeded = false
     private var pendingPivot = -1
-    private var touchedCutoff = false
     private var hasCutoffBaseline = false
     private var compactCutoffBaseline = Long.MAX_VALUE
     private var wideCutoffBaseline: BigInt? = null
-    private var levelStamp = IntArray(0)
-    private var levelEpoch = 0
+    private val levelMarks = GenerationMarks(0)
     private var falseWeightAtLevel = LongArray(0)
     private var maxWeightAtLevel = LongArray(0)
     private var maxFalseWeightAtLevel = LongArray(0)
@@ -163,7 +161,6 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         currentLevelCount = 0
         seeded = false
         pendingPivot = -1
-        touchedCutoff = false
         hasCutoffBaseline = false
         compactCutoffBaseline = Long.MAX_VALUE
         wideCutoffBaseline = null
@@ -251,7 +248,6 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             }
             val cutoff = state.nativeEngine?.objectiveCutoff
             if (cutoff != null && cutoff.loadArithmeticReason(acc, budget, conflictLevel)) {
-                touchedCutoff = true
                 recordCutoffBaseline(acc, 1L)
                 return true
             }
@@ -261,7 +257,6 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             val pbs = state.nativeEngine?.pbRows
             if (pbs != null && pbs.loadArithmeticReason(seedNativePbRow, acc, budget)) {
                 if (state.nativeEngine.objectiveCutoff != null) {
-                    touchedCutoff = true
                     recordCutoffBaseline(acc, 1L)
                 }
                 return true
@@ -311,7 +306,6 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             val absB = if (b < 0L) -b else b
             if (absB > 1L) reason.divideKeepingCompact(pivot, absB) { lit -> state.litFalse(lit) }
             if (isCutoffRow) {
-                touchedCutoff = true
                 recordCutoffBaseline(reason, absA)
             }
             if (!acc.addScaled(reason, mulSelf = 1L, mulOther = absA) || !acc.hasSafeActivity()) {
@@ -337,7 +331,6 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         // pigeonhole counting structure survives.
         reason.divideKeeping(pivot, absB) { lit -> state.litFalse(lit) }
         if (isCutoffRow) {
-            touchedCutoff = true
             recordCutoffBaselineWide(reason, absA)
         }
         // acc + absA·reason cancels the pivot (opposite signs, |reason pivot| = 1). acc is not scaled.
@@ -427,7 +420,6 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                     val ok = admitSource(f.initialBoolWatchers) &&
                         f.loadPbReason(state, target, budget, conflictLevel, pivotVar, pivotPos)
                     if (ok && forcedLit == Lit.NONE) {
-                        touchedCutoff = true
                         recordCutoffBaseline(target, 1L)
                     }
                     ok
@@ -869,10 +861,10 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                 if (changed) acc.compactActiveZeroes()
             }
         }
-        if (!touchedCutoff || deficit <= 0L) return
+        if (!hasCutoffBaseline || deficit <= 0L) return
         val currentLimit = total - degree
-        val didLimitShrink = hasCutoffBaseline &&
-            (wideCutoffBaseline?.let { bigIntOf(currentLimit) < it } ?: (currentLimit < compactCutoffBaseline))
+        val didLimitShrink =
+            wideCutoffBaseline?.let { bigIntOf(currentLimit) < it } ?: (currentLimit < compactCutoffBaseline)
         if (didLimitShrink) return
         var maxFalseWeight = 0L
         var minFalseWeight = Long.MAX_VALUE
@@ -1042,10 +1034,10 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                 }
             }
         }
-        if (!touchedCutoff || deficit <= BIG_ZERO) return
+        if (!hasCutoffBaseline || deficit <= BIG_ZERO) return
         val currentLimit = total - degree
-        val baseline = if (hasCutoffBaseline) wideCutoffBaseline ?: bigIntOf(compactCutoffBaseline) else null
-        if (baseline != null && currentLimit < baseline) return
+        val baseline = wideCutoffBaseline ?: bigIntOf(compactCutoffBaseline)
+        if (currentLimit < baseline) return
         var maxFalseWeight = BIG_ZERO
         var minFalseWeight: BigInt? = null
         for (i in 0 until n) {
@@ -1102,23 +1094,15 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
     }
 
     private fun distinctLevels(literals: IntArray, maxLevel: Int): IntArray {
-        val cap = maxOf(maxLevel + 1, 1)
-        if (levelStamp.size < cap) levelStamp = IntArray(maxOf(cap, levelStamp.size * 2))
-        if (++levelEpoch == 0) {
-            levelStamp.fill(0)
-            levelEpoch = 1
-        }
-        val epoch = levelEpoch
+        levelMarks.ensureCapacity(maxLevel + 1)
+        levelMarks.clear()
         levelScratch.clear()
         for (lit in literals) {
             budget.spend()
             val lvl = graph.levelOf(Lit.variable(lit))
             if (lvl > 0) {
-                if (lvl >= levelStamp.size) levelStamp = levelStamp.copyOf(maxOf(lvl + 1, levelStamp.size * 2))
-                if (levelStamp[lvl] != epoch) {
-                    levelStamp[lvl] = epoch
-                    levelScratch.add(lvl)
-                }
+                levelMarks.ensureCapacity(lvl + 1)
+                if (levelMarks.add(lvl)) levelScratch.add(lvl)
             }
         }
         val out = levelScratch.toIntArray()
@@ -1160,12 +1144,12 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
 
         // The row branches of `loadFactor`: a factor it loads with coefficients rather than as a clause. Only such
         // a factor lets cutting-planes resolution derive something a clause resolvent cannot.
-        fun loadsAsRow(problem: Problem, source: Factor, propagator: Propagator): Boolean {
+        fun loadsAsRow(problem: Problem, fid: Int, propagator: Propagator): Boolean {
             val literals = when (propagator) {
                 is ReifiedPseudoBooleanPropagator -> propagator.literals
                 is ExactPseudoBooleanPropagator -> propagator.literals
                 is LearnedExactPbPropagator -> propagator.literals
-                IndexedPseudoBooleanPropagator -> (source as PseudoBoolean).literals
+                IndexedPseudoBooleanPropagator -> (problem.factors[fid] as PseudoBoolean).literals
                 is PseudoBooleanPropagator -> propagator.literals
                 is CardinalityPropagator -> propagator.literals
                 else -> return false

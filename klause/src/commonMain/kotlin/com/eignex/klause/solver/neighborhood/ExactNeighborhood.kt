@@ -11,7 +11,6 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.ceil
 import kotlin.random.Random
@@ -54,7 +53,7 @@ internal fun interface ExactNeighborhoodProposal {
 }
 
 internal fun Problem.coordinateValues(sample: Sample): List<BigFraction> =
-    List(numIntVars) { BigFraction.of(sample.exactIntValue(it), BIG_ONE) } + sample.exactReals.orEmpty()
+    List(numIntVars) { BigFraction.ofInteger(sample.exactIntValue(it)) } + sample.exactReals.orEmpty()
 
 internal class ExactNeighborhood(
     private val boolCount: Int,
@@ -62,7 +61,6 @@ internal class ExactNeighborhood(
     private val completion: ExactNeighborhoodCompletion,
     private val objective: LinearObjective? = null,
     private val coordinateValues: (Sample) -> List<BigFraction>,
-    private val adaptive: Boolean = false,
     seed: Long = 0,
     private val nodeBudget: NodeAllowance? = null,
     private val maximumMoves: Long = Long.MAX_VALUE,
@@ -96,7 +94,7 @@ internal class ExactNeighborhood(
     private var incumbent: Sample? = null
     private var value: BigFraction? = null
     private val weights = DoubleArray(3) { 1.0 }
-    private val sink = SolveStatsSink(if (adaptive) "exact-alns" else "exact-ls").also { it.start() }
+    private val sink = SolveStatsSink("exact-alns").also { it.start() }
     private var moves = 0L
     private var improvementMoves = 0L
     private var stalls = 0L
@@ -110,11 +108,10 @@ internal class ExactNeighborhood(
     val stats: SolveStats get() = sink.snapshot().mergedWith(completionStats())
     val work: Long get() = charged
 
-    // Adaptive mode draws the neighborhood size by roulette over decaying operator weights, as in adaptive
-    // large neighborhood search (S. Ropke and D. Pisinger, Transportation Science 40(4), 2006,
+    // Draw the neighborhood size by roulette over decaying operator weights, as in adaptive large neighborhood
+    // search (S. Ropke and D. Pisinger, Transportation Science 40(4), 2006,
     // https://doi.org/10.1287/trsc.1050.0135).
     private fun operator(): Int {
-        if (!adaptive) return if (round % (centers.size + boolCount + 1) == 0L) 2 else 0
         if (round < weights.size) return round.toInt()
         var draw = random.nextDouble() * weights.sum()
         for (i in weights.indices) {
@@ -202,7 +199,7 @@ internal class ExactNeighborhood(
                 result is ExactNeighborhoodResult.Refuted, result is ExactNeighborhoodResult.Undecided,
             )
             val improved = result is ExactNeighborhoodResult.Witness && accept(result.sample, onIncumbent)
-            if (adaptive) weights[operator] = weights[operator] * 0.8 + if (improved) 1.0 else 0.2
+            weights[operator] = weights[operator] * 0.8 + if (improved) 1.0 else 0.2
             if (improved) {
                 radius = BigFraction.ONE
                 round = 0

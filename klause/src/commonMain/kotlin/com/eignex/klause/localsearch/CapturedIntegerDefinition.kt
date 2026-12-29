@@ -1,16 +1,12 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.ir.DefinitionHint
-import com.eignex.util.numbers.BIG_ZERO
-import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
-import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
-import com.eignex.util.numbers.toLongExact
+import com.eignex.util.numbers.toLongSaturated
 
 internal class CapturedIntegerDefinition(
     private val hint: DefinitionHint.Integer,
@@ -36,13 +32,7 @@ internal class CapturedIntegerDefinition(
             }
             else -> error("a wide integer definition is required")
         }
-        return value.saturatedDefinitionValue()
+        // Outside the signed-word output range, the source factor remains violated after domain clamping.
+        return value.toLongSaturated()
     }
-}
-
-// Outside the signed-word output range, the source factor remains violated after domain clamping.
-private fun BigInt.saturatedDefinitionValue(): Long = when {
-    fitsLong() -> toLongExact()
-    this < BIG_ZERO -> Long.MIN_VALUE
-    else -> Long.MAX_VALUE
 }

@@ -90,7 +90,7 @@ class StaticSourceRowIndexTest {
             disjunctionFactor(rows),
             numBoolVars = totalBools,
         )
-        val source = legacyExactLiraSource(problem)
+        val source = exactLiraSource(problem)
         return StaticSourceRowIndex(source.model, source.preparedRows, hasSourceDisjunctions = true)
     }
 
@@ -138,7 +138,7 @@ class StaticSourceRowIndexTest {
             recurringDisjunction,
             numBoolVars = 6,
         )
-        val source = legacyExactLiraSource(problem)
+        val source = exactLiraSource(problem)
         val index = StaticSourceRowIndex(source.model, source.preparedRows, hasSourceDisjunctions = true)
         val stop = activeStop()
 

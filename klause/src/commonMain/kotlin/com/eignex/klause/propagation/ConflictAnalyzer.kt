@@ -1,13 +1,8 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.arithmetic.ReifiedPseudoBooleanPropagator
-import com.eignex.klause.factor.bool.CardinalityPropagator
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.bool.ExactPseudoBooleanPropagator
-import com.eignex.klause.factor.bool.IndexedPseudoBooleanPropagator
-import com.eignex.klause.factor.bool.PseudoBoolean
-import com.eignex.klause.factor.bool.PseudoBooleanPropagator
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.fitsLong
@@ -48,8 +43,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     private var atomLevelMemo = emptyIntArray()
     private var atomLevelStamp = emptyIntArray()
     private var atomLevelEpoch = 0
-    private var lbdLevelStamp = emptyIntArray()
-    private var lbdEpoch = 0
+    private val lbdLevels = GenerationMarks(0)
     private val seedSlice = ReasonSlice()
     private val pivotSlice = ReasonSlice()
 
@@ -470,18 +464,11 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
 
     private fun isLoadableGeneralPbFactor(fid: Int): Boolean {
         if (fid < 0 || fid >= state.totalFactorCount || state.nativeBaseClauseAt(fid)) return false
-        val numBools = state.numBoolVars
-        return when (val f = state.factorAt(fid)) {
-            is ReifiedPseudoBooleanPropagator -> f.literals.all { Lit.variable(it) < numBools }
-            is ExactPseudoBooleanPropagator -> f.literals.all { Lit.variable(it) < numBools }
-            is LearnedExactPbPropagator -> f.literals.all { Lit.variable(it) < numBools }
-            IndexedPseudoBooleanPropagator ->
-                (state.problem.factors[fid] as PseudoBoolean).literals.all { Lit.variable(it) < numBools }
-            is PseudoBooleanPropagator -> f.literals.all { Lit.variable(it) < numBools }
-            is CardinalityPropagator -> f.literals.all { Lit.variable(it) < numBools }
-            is ObjectiveCutoffPropagator -> f.intVars.isEmpty() && f.bound != null
-            else -> false
+        val propagator = state.factorAt(fid)
+        if (propagator is ObjectiveCutoffPropagator) {
+            return propagator.intVars.isEmpty() && propagator.bound != null
         }
+        return PbConflictResolvent.loadsAsRow(state.problem, fid, propagator)
     }
 
     // Checks whether [v] has an antecedent without expanding a lazy reason, while honoring binding cutoff declines.
@@ -849,45 +836,36 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         recomputeLearnedLbd(fid, slice.data, slice.start, slice.end, extraLevel)
     }
 
-    private fun recomputeBinaryLearnedLbd(fid: Int, pivot: Int, antVar: Int) {
+    private inline fun lowerLearnedLbd(fid: Int, recompute: () -> Int) {
         val learnedIndex = fid - state.problem.numFactors
         val count = state.nativeEngine?.count ?: state.learned.size
         if (learnedIndex !in 0 until count) return
         val oldLbd = state.learnedClauseLbd(learnedIndex)
         if (oldLbd <= LEARNED_LBD_RECOMPUTE_FLOOR) return
+        val newLbd = recompute()
+        if (newLbd < oldLbd) state.updateLearnedLbdIfBetter(fid, newLbd)
+    }
+
+    private fun recomputeBinaryLearnedLbd(fid: Int, pivot: Int, antVar: Int) = lowerLearnedLbd(fid) {
         val levels = booleanReasons.denseLevels
         val l0 = levels?.get(pivot) ?: levelOf(pivot)
         val l1 = levels?.get(antVar) ?: levelOf(antVar)
-        val newLbd = when {
+        when {
             l0 > 0 && l1 > 0 -> if (l0 == l1) 1 else 2
             l0 > 0 || l1 > 0 -> 1
             else -> 0
         }
-        if (newLbd < oldLbd) state.updateLearnedLbdIfBetter(fid, newLbd)
     }
 
-    private fun recomputeLearnedLbd(fid: Int, data: IntArray, start: Int, end: Int, extraLevel: Int = 0) {
-        val base = state.problem.numFactors
-        val learnedIndex = fid - base
-        val count = state.nativeEngine?.count ?: state.learned.size
-        if (learnedIndex !in 0 until count) return
-        val oldLbd = state.learnedClauseLbd(learnedIndex)
-        if (oldLbd <= LEARNED_LBD_RECOMPUTE_FLOOR) return
-        val newLbd = computeSliceLbd(data, start, end, extraLevel)
-        if (newLbd < oldLbd) state.updateLearnedLbdIfBetter(fid, newLbd)
-    }
+    private fun recomputeLearnedLbd(fid: Int, data: IntArray, start: Int, end: Int, extraLevel: Int = 0) =
+        lowerLearnedLbd(fid) { computeSliceLbd(data, start, end, extraLevel) }
 
     private fun computeSliceLbd(data: IntArray, start: Int, end: Int, extraLevel: Int): Int {
-        var stamp = ++lbdEpoch
-        if (stamp == 0) {
-            lbdLevelStamp.fill(0)
-            stamp = 1
-            lbdEpoch = 1
-        }
+        lbdLevels.clear()
         var count = 0
         if (extraLevel > 0) {
-            ensureLbdStamp(extraLevel)
-            lbdLevelStamp[extraLevel] = stamp
+            lbdLevels.ensureCapacity(extraLevel + 1)
+            lbdLevels.add(extraLevel)
             count = 1
         }
         val denseLevels = if (state.problem.numIntVars == 0) booleanReasons.denseLevels else null
@@ -895,20 +873,11 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             val v = Lit.variable(data[i])
             val level = if (denseLevels != null) denseLevels[v] else levelOf(v)
             if (level > 0) {
-                ensureLbdStamp(level)
-                if (lbdLevelStamp[level] != stamp) {
-                    lbdLevelStamp[level] = stamp
-                    count++
-                }
+                lbdLevels.ensureCapacity(level + 1)
+                if (lbdLevels.add(level)) count++
             }
         }
         return count
-    }
-
-    private fun ensureLbdStamp(level: Int) {
-        if (level >= lbdLevelStamp.size) {
-            lbdLevelStamp = lbdLevelStamp.copyOf(maxOf(level + 1, lbdLevelStamp.size * 2))
-        }
     }
 
     // Atoms materialized mid-analysis lie past the memo arrays and fall through to the direct call.

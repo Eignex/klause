@@ -44,6 +44,7 @@ import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.earlierDeadline
 import com.eignex.klause.util.orFailureOf
 import com.eignex.klause.util.suppressSafely
 import com.eignex.klause.util.withStopFlag
@@ -1110,14 +1111,7 @@ class Portfolio(
             override fun isCancelled(): Boolean = cancellation() || sliceGlobal()
             override fun deadline(): ComparableTimeMark? {
                 if (this@Schedule.workScheduled) return null
-                val a = cancellation.deadline()
-                val b = sliceGlobal.deadline()
-                return when {
-                    a == null -> b
-                    b == null -> a
-                    a < b -> a
-                    else -> b
-                }
+                return earlierDeadline(cancellation.deadline(), sliceGlobal.deadline())
             }
             override val accounting get() = cancellation.accounting
             override val admission get() = admissionFrom(cancellation)

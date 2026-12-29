@@ -13,6 +13,7 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
@@ -109,3 +110,9 @@ internal fun PropagationSession.exportGlueClauses(
     maxLen: Int,
     skipPermanent: Boolean = false,
 ): List<SharedClause> = assertNotNull(exportGlueClausesBounded(maxLbd, maxLen, skipPermanent) { false })
+
+// Jumps back to the level [learned] asserts at and admits its row there.
+internal fun PropagationSession.admitLearnedRow(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow) {
+    popToLevel(learned.backjumpLevel)
+    assertIs<PropagationResult.Implied>(addLearnedIntegerRow(learned.row, learned.lbd))
+}

@@ -24,20 +24,8 @@ internal class ProductInvariant(private val a: Int, private val b: Int, private 
         val rDomain = state.rootDomains[result]
         val rClamped = rDomain.clamp(rTarget)
         if (rClamped == rTarget && rClamped != rv) proposeIfImproving(state, result, rClamped, sink)
-        if (bv != 0L && rv % bv == 0L) {
-            val aTarget = rv / bv
-            val aClamped = state.rootDomains[a].clamp(aTarget)
-            if (aClamped == aTarget && aClamped != av) proposeIfImproving(state, a, aClamped, sink)
-        } else if (bv != 0L) {
-            proposeClosestOperand(state, operandVar = a, otherValue = bv, currentValue = av, sink)
-        }
-        if (av != 0L && rv % av == 0L) {
-            val bTarget = rv / av
-            val bClamped = state.rootDomains[b].clamp(bTarget)
-            if (bClamped == bTarget && bClamped != bv) proposeIfImproving(state, b, bClamped, sink)
-        } else if (av != 0L) {
-            proposeClosestOperand(state, operandVar = b, otherValue = av, currentValue = bv, sink)
-        }
+        proposeOperand(state, operandVar = a, otherValue = bv, currentValue = av, sink)
+        proposeOperand(state, operandVar = b, otherValue = av, currentValue = bv, sink)
         val rvL = rv
         val curResidual = residual(av, bv, rvL)
         for (v in intArrayOf(a, b, result)) {
@@ -84,7 +72,8 @@ internal class ProductInvariant(private val a: Int, private val b: Int, private 
         ) sink.addChannelingIntSet(state, intVar, value)
     }
 
-    private fun proposeClosestOperand(
+    // The exact quotient when the other operand divides the result, else the closest operand around it.
+    private fun proposeOperand(
         state: LocalSearchState,
         operandVar: Int,
         otherValue: Long,
@@ -95,6 +84,10 @@ internal class ProductInvariant(private val a: Int, private val b: Int, private 
         val rv = state.assignment.intValue(result)
         val center = rv / otherValue
         val domain = state.rootDomains[operandVar]
+        if (rv % otherValue == 0L) {
+            if (center != currentValue && center in domain) proposeIfImproving(state, operandVar, center, sink)
+            return
+        }
         var bestCandidate = currentValue
         var bestError = residualAfterSet(state, operandVar, currentValue)
         for (delta in -2..2) {

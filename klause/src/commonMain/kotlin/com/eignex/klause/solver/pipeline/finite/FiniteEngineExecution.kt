@@ -504,7 +504,7 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
     )
     if (weightedScenario !== initialScenario) {
         request.onPortfolioEvent?.invoke("portfolio", SearchEvent.WorkerAdmission("core-guided/weighted-default",
-            admitted = true, requirements = "bounded early trial with historical-reason refinement",
+            admitted = true, requirements = "bounded early trial with ${weightedScenario.coreRefinement} refinement",
             declines = emptyList(), selected = true))
     }
     val baseScenario = clausalDefaultScenario(

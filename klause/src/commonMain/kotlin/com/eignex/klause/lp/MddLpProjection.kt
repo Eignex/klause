@@ -57,15 +57,9 @@ internal fun Mdd.emitLpRelaxation(builder: RelaxationBuilder) {
 
 internal suspend fun SequenceScope<Unit>.prepareLpHull(factor: Mdd, boxes: RootBoxes): LpSizeEstimate? {
     if (factor.symbolHi != null) return null
-    val seq = factor.seq
-
-    if (!prepareStatesBothBounds(boxes.problem, seq)) return null
-    val reach = prepareForwardReach(
-        factor,
-        boxes::domain,
-        boxes.tuning.relaxation.hullExpandedMaxColumns,
-    ) ?: return null
-    return LpSizeEstimate(cols = reach.arcCount, rows = reach.arcCount + seq.size + 3L)
+    return prepareLayeredHull(factor.seq, boxes, 3L) { domainOf, maxArcs ->
+        prepareForwardReach(factor, domainOf, maxArcs)
+    }
 }
 
 private fun Mdd.forwardReach(domainOf: (Int) -> IntDomain, maxArcs: Int): LayeredReach? =

@@ -2,15 +2,18 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.lp.bounding.LpNogoodPool
+import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.LearnedConstraint
 import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.solver.search.BooleanBranching
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchModelContinuation
+import com.eignex.klause.solver.search.SearchNodeDisposition
 import com.eignex.klause.solver.search.SearchRunDisposition
 import com.eignex.klause.solver.search.SearchRunLifecycle
 import com.eignex.klause.solver.search.SearchTraversalPolicy
+import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.klause.util.pollStop
 
@@ -69,6 +72,23 @@ internal abstract class FiniteTraversalPolicy(
             ComponentResult.Indeterminate -> interruption()
             ComponentResult.Consistent -> SearchRunDisposition.Continue
         }
+    }
+
+    // Null when the node goes on. An exhausted root has no frame left to try, so pruning it exhausts the search.
+    fun nodeStop(step: SearchRunDisposition): SearchNodeDisposition? = when (step) {
+        SearchRunDisposition.Continue -> null
+        SearchRunDisposition.Exhausted -> SearchNodeDisposition.Prune
+        SearchRunDisposition.Pause -> SearchNodeDisposition.Pause
+        SearchRunDisposition.Indeterminate -> SearchNodeDisposition.Indeterminate
+    }
+
+    fun refutedByLp(backjump: LearnedConstraint?, stats: LpStatsSink?): SearchNodeDisposition {
+        val learned = finite.mappedLearnedConstraint(backjump)
+        if (learned == null || !learned.asserting || state.learnedConstraintSatisfied(learned)) {
+            return SearchNodeDisposition.Prune
+        }
+        stats?.observeBackjump()
+        return SearchNodeDisposition.Backjump(LpLearnedConflict(learned, finite))
     }
 
     fun drainLpNogoods(): Boolean {

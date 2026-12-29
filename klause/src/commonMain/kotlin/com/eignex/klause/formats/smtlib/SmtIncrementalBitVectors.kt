@@ -15,12 +15,8 @@ import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.rem
 import com.eignex.util.numbers.shl
-import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
 /**
@@ -133,31 +129,16 @@ internal class SmtIncrementalBitVectors(
     fun parseHexLiteral(text: String): SmtTerm {
         val digits = text.drop(2)
         if (digits.isEmpty() || digits.any { it !in '0'..'9' && it !in 'a'..'f' && it !in 'A'..'F' }) bail()
-        val width = checkWidth(digits.length.toLong() * HEX_BITS)
-        val chars = CharArray(width)
-        var pos = 0
-        for (ch in digits) {
-            poll()
-            val nibble = ch.digitToInt(HEX_RADIX)
-            for (bit in HEX_BITS - 1 downTo 0) {
-                chars[pos++] = if ((nibble and (1 shl bit)) != 0) '1' else '0'
-            }
-        }
-        return termSession.bvConst(chars.concatToString())
+        checkWidth(digits.length.toLong() * HEX_BITS)
+        return termSession.bvConst(smtHexadecimalBits(digits, poll))
     }
 
     fun parseIndexedLiteral(numeral: String, widthText: String): SmtTerm {
         if (!numeral.startsWith("bv")) bail()
         val digits = numeral.drop(2)
         if (digits.isEmpty() || digits.any { it !in '0'..'9' }) bail()
-        val width = parsePositiveWidth(widthText)
-        val words = smtBitVectorMagnitudeWords(digits, width, poll) ?: bail()
-        val chars = CharArray(width)
-        for (bit in 0 until width) {
-            poll()
-            chars[width - 1 - bit] = if (smtBitVectorWordBit(words, bit)) '1' else '0'
-        }
-        return termSession.bvConst(chars.concatToString())
+        val bits = smtBitVectorNumeralBits(digits, parsePositiveWidth(widthText), poll) ?: bail()
+        return termSession.bvConst(bits)
     }
 
     fun parseSortWidth(widthText: String): Int = parsePositiveWidth(widthText)
@@ -224,38 +205,9 @@ internal class SmtIncrementalBitVectors(
             termSession.assertPermanent(termSession.eq(args[0], rhs))
             return bv
         }
-        val bvSort = args[0].sort as? SmtTermSort.BitVector ?: bail()
+        if (args[0].sort !is SmtTermSort.BitVector) bail()
         val bits = resolvedBits(args[0])
-        return when (operator) {
-            "extract" -> {
-                if (rawIndices.size != 2) bail()
-                val high = parseNonNegativeIndex(rawIndices[0])
-                val low = parseNonNegativeIndex(rawIndices[1])
-                if (high >= bvSort.width || low > high) bail()
-                bvTerm(circuit.extract(bits, high, low))
-            }
-            "zero_extend", "sign_extend" -> {
-                if (rawIndices.size != 1) bail()
-                val amount = parseNonNegativeIndex(rawIndices[0])
-                checkWidth(bvSort.width.toLong() + amount.toLong())
-                bvTerm(circuit.extend(bits, amount, signed = operator == "sign_extend"))
-            }
-            "repeat" -> {
-                if (rawIndices.size != 1) bail()
-                val count = parseNonNegativeIndex(rawIndices[0])
-                if (count <= 0) bail()
-                checkWidth(bvSort.width.toLong() * count.toLong())
-                bvTerm(circuit.repeat(bits, count))
-            }
-            "rotate_left", "rotate_right" -> {
-                if (rawIndices.size != 1) bail()
-                val text = rawIndices[0]
-                if (text.isEmpty() || text.any { it !in '0'..'9' }) bail()
-                val distance = (parseBigInt(text) % bigIntOf(bvSort.width.toLong())).toLongExact().toInt()
-                bvTerm(circuit.rotate(bits, distance, right = operator == "rotate_right"))
-            }
-            else -> bail()
-        }
+        return bvTerm(circuit.applyIndexed(operator, rawIndices, bits, { checkWidth(it) }, { bail() }))
     }
 
     private fun bvToInt(bits: IntArray, signed: Boolean): SmtTerm {
@@ -646,12 +598,6 @@ internal class SmtIncrementalBitVectors(
         return checkWidth(value)
     }
 
-    private fun parseNonNegativeIndex(text: String): Int {
-        if (text.isEmpty() || text.any { it !in '0'..'9' }) bail()
-        return text.toIntOrNull()
-            ?: throw PolynomialSourceRepresentationDeclined("bitvector index exceeds representable size")
-    }
-
     private fun checkWidth(width: Long): Int {
         if (width <= 0L) bail()
         if (width > Int.MAX_VALUE.toLong()) {
@@ -662,7 +608,6 @@ internal class SmtIncrementalBitVectors(
 
     companion object {
         private const val HEX_BITS = 4
-        private const val HEX_RADIX = 16
         private const val LOW_WORD_MASK = 0xFFFF_FFFFL
 
         val INDEXED_OPERATORS = setOf(

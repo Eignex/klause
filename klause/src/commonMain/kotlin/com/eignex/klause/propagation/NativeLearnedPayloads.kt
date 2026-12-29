@@ -7,20 +7,18 @@ import com.eignex.util.arrays.emptyIntArray
 // flat IntArray slab so BCP and conflict analysis avoid per-clause heap objects while retaining independent
 // page release and bounded directory cleanup.
 internal class NativeLearnedPayloads(private val state: PropagationState? = null) {
-    internal class Page(capacity: Int, initialSlabCapacity: Int) {
+    internal class Page(capacity: Int, initialSlabCapacity: Int) : DirectoryPage<Page>() {
         var offsets = IntArray(capacity)
         var lengths = IntArray(capacity)
         var slab = IntArray(initialSlabCapacity)
         var slabUsed = 0
         var liveLiterals = 0
         var live = 0
-        var queued = 0
-        var slot: MutableIntObjectIndex.Slot<Page>? = null
-        var next: Page? = null
+        override val occupied: Boolean get() = live != 0
 
         fun growthWork(required: Int, addedLiterals: Int): Long {
             var work = 0L
-            if (required > lengths.size) work += capacityFor(required) * 4L + lengths.size * 2L + 4L
+            if (required > lengths.size) work += pageCapacityFor(required) * 4L + lengths.size * 2L + 4L
             val cap = growthCapacity(addedLiterals)
             if (cap != 0) {
                 work += cap * 2L + liveLiterals + 4L
@@ -31,7 +29,7 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
 
         fun growTo(required: Int) {
             if (required > lengths.size) {
-                val cap = capacityFor(required)
+                val cap = pageCapacityFor(required)
                 offsets = offsets.copyOf(cap)
                 lengths = lengths.copyOf(cap)
             }
@@ -94,8 +92,7 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
     private var primary: Page? = null
     private val cachedIndices = IntArray(NATIVE_PAYLOAD_CACHE_SIZE)
     private val cachedPages = arrayOfNulls<Page>(NATIVE_PAYLOAD_CACHE_SIZE)
-    private var emptyHead: Page? = null
-    private var emptyTail: Page? = null
+    private val emptied = EmptyPages(::unlink)
     private var budget: ReclamationPreparation? = null
     var size = 0
         private set
@@ -140,17 +137,16 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
         val required = (size and PAGE_MASK) + 1
         var lookup = 0L
         val page = locate(index) { lookup += it }
-        val insertion = if (page != null || index == 0) 0L else if (directory.size == 0) 8L else
-            (Int.SIZE_BITS - index.countLeadingZeroBits()) * 2L + 18L
+        val insertion = if (page != null || index == 0) 0L else directory.insertionWork(index)
         val allocation = page?.growthWork(required, literals)
-            ?: (capacityFor(required) * 4L + slabCapacityFor(0, literals) * 2L + 8L)
+            ?: (pageCapacityFor(required) * 4L + slabCapacityFor(0, literals) * 2L + 8L)
         return literals * 2L + (if (index == 0) 12L else 14L) + lookup + insertion + allocation
     }
 
     fun add(literals: IntArray) {
         val index = size ushr PAGE_SHIFT
         val slot = size and PAGE_MASK
-        val page = pageAt(index) ?: Page(capacityFor(slot + 1), slabCapacityFor(0, literals.size)).also {
+        val page = pageAt(index) ?: Page(pageCapacityFor(slot + 1), slabCapacityFor(0, literals.size)).also {
             install(index, it) {}
         }
         page.append(slot, literals, 0, literals.size)
@@ -206,34 +202,14 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
         page.slab = emptyIntArray()
         page.slabUsed = 0
         page.liveLiterals = 0
-        if (page.queued != 0) return
-        page.queued = 1
-        if (emptyTail == null) emptyHead = page else checkNotNull(emptyTail).next = page
-        emptyTail = page
+        emptied.add(page)
     }
 
-    fun sweepDirectory(budget: ReclamationPreparation) {
-        while (true) {
-            val page = emptyHead ?: return
-            budget.visit(unlinkingWork(page))
-            budget.visit(0L)
-            unlinkEmpty(page)
-            budget.advanced()
-        }
-    }
+    fun sweepDirectory(budget: ReclamationPreparation) = emptied.drain({
+        budget.fund(it)
+    }, budget::advanced)
 
-    private fun unlinkingWork(page: Page): Long = when {
-        page.live != 0 -> 8L
-        page.slot == null -> 12L
-        else -> 24L
-    }
-
-    private fun unlinkEmpty(page: Page) {
-        emptyHead = page.next
-        if (emptyHead == null) emptyTail = null
-        page.next = null
-        page.queued = 0
-        if (page.live != 0) return
+    private fun unlink(page: Page) {
         val slot = page.slot
         val cacheSlot = slot?.let { it.key and CACHE_MASK } ?: -1
         if (slot == null) {
@@ -268,7 +244,7 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
             return work
         }
         val targetPage = locate(targetIndex) { work += it }
-            ?: Page(capacityFor(targetSlot + 1), slabCapacityFor(0, len)).also {
+            ?: Page(pageCapacityFor(targetSlot + 1), slabCapacityFor(0, len)).also {
                 install(targetIndex, it) { units -> work += units }
                 work += it.lengths.size * 4L + it.slab.size * 2L + 8L
             }
@@ -284,13 +260,9 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
     }
 
     fun trimTo(count: Int): Long {
-        var work = 1L
         size = count
-        while (emptyHead != null) {
-            val page = checkNotNull(emptyHead)
-            work += unlinkingWork(page)
-            unlinkEmpty(page)
-        }
+        var work = 1L
+        emptied.drain({ work += it })
         val pageCount = if (count == 0) 0 else ((count - 1) ushr PAGE_SHIFT) + 1
         for (pageIdx in 0 until pageCount) {
             val page = locate(pageIdx) { work += it } ?: continue
@@ -384,8 +356,6 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
         const val PAGE_SHIFT = 6
         const val PAGE_SIZE = 1 shl PAGE_SHIFT
         const val PAGE_MASK = PAGE_SIZE - 1
-
-        fun capacityFor(count: Int): Int = 1 shl (Int.SIZE_BITS - (count - 1).countLeadingZeroBits())
 
         fun slabCapacityFor(current: Int, needed: Int): Int {
             var cap = maxOf(current, NATIVE_PAYLOAD_MIN_SLAB_CAPACITY)

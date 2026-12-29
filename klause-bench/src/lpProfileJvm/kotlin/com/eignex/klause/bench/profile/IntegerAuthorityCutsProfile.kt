@@ -155,7 +155,7 @@ object IntegerAuthorityCutsProfile {
             for (term in terms) {
                 val literal = term.literals.single()
                 val coordinate = coordinates[Lit.variable(literal)]
-                var weight = BigFraction.of(term.coefficient, BIG_ONE)
+                var weight = BigFraction.ofInteger(term.coefficient)
                 if (!Lit.isPositive(literal)) {
                     constant += weight
                     weight = weight.negated()
@@ -172,7 +172,7 @@ object IntegerAuthorityCutsProfile {
             check(statement is OpbStatement.Constraint && statement.softCost == null)
             val relation = statement.relation
             val activity = activity(relation.terms)
-            val rhs = BigFraction.of(relation.bound, BIG_ONE) - activity.constant
+            val rhs = BigFraction.ofInteger(relation.bound) - activity.constant
             if (relation.op != PbOp.GE) {
                 premises["row-$index-upper"] = SourcePremise(SourceInequality(activity.values, rhs))
             }
@@ -209,7 +209,7 @@ object IntegerAuthorityCutsProfile {
             })
         }
         val objective = document.statements.filterIsInstance<OpbStatement.Objective>().single()
-        return BigFraction.of(evaluate(objective.terms), BIG_ONE)
+        return BigFraction.ofInteger(evaluate(objective.terms))
     }
 
     private fun boundValue(evidence: SourceEvidence?): BigFraction? =

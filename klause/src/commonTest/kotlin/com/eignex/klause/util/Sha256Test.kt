@@ -6,6 +6,22 @@ import kotlin.test.assertNotEquals
 
 class Sha256Test {
     @Test
+    fun `long updates should preserve big endian bytes at and across block boundaries`() {
+        val bytes = byteArrayOf(-128, 1, 2, 3, 4, 5, 6, -1)
+        val expected = Sha256()
+        val actual = Sha256()
+        for (prefix in listOf(56, 59)) {
+            val padding = ByteArray(prefix) { it.toByte() }
+            expected.updateBytes(padding)
+            expected.updateBytes(bytes)
+            actual.updateBytes(padding)
+            actual.updateLong(0x80010203040506ffuL.toLong())
+        }
+
+        assertEquals(expected.digestHex(), actual.digestHex())
+    }
+
+    @Test
     fun `standard FIPS 180-4 vectors should match expected hex digests`() {
         val vectors = listOf(
             "" to "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",

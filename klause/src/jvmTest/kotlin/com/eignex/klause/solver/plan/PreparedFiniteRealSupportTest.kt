@@ -16,7 +16,6 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.transcendental.FiniteTranscendentalWorkerTest
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import org.junit.BeforeClass
 import org.junit.runner.RunWith
@@ -72,7 +71,7 @@ class PreparedFiniteRealSupportTest(
                 Triple("leaf-extremum", ArrayMinMax.real(0, intArrayOf(1, 2), false).leafEnforcedCopy(), finite),
                 Triple("empty-real-membership", RealFiniteDomain(0, doubleArrayOf()), finite),
                 Triple("wide-strict-row", Linear.exact(intArrayOf(Term.ofRealVar(0)),
-                    listOf(BigFraction.of(sampleWide, BIG_ONE)), LinearOp.LE, BigFraction.ONE,
+                    listOf(BigFraction.ofInteger(sampleWide)), LinearOp.LE, BigFraction.ONE,
                     strict = true), emptySet()),
                 Triple("reified-exact-equality", Linear.exact(intArrayOf(Term.ofRealVar(0)),
                     listOf(BigFraction.ONE), LinearOp.EQ, BigFraction.ZERO, false,

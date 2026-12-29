@@ -531,8 +531,7 @@ class DatatypeTheoryComponent(
         val collapsedReps = IntHashSet()
         var impliedAny = false
         while (collapseCursor < activeTrueTesterTerms.size) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return ComponentCheck.Indeterminate
+            if (context.cancelledAfterStep()) return ComponentCheck.Indeterminate
             val term = activeTrueTesterTerms[collapseCursor]
             val rep = cc.representative(term)
             val chosenCtor = trueTesterOfTerm.getOrDefault(term, -1)
@@ -568,8 +567,7 @@ class DatatypeTheoryComponent(
         var collapsedSingleCtor = false
         val collapsedSingleReps = IntHashSet()
         while (splitCursor < splitTrackedTerms.size) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return ComponentCheck.Indeterminate
+            if (context.cancelledAfterStep()) return ComponentCheck.Indeterminate
             val term = splitTrackedTerms[splitCursor]
             val rep = cc.representative(term)
             val sortId = cc.sortOf(term)
@@ -1102,8 +1100,7 @@ class DatatypeTheoryComponent(
         if (count == 0) return MutableIntObjectMap()
         val selectsByArrayRep = MutableIntObjectMap<ArrayList<ArraySelectEdge>>()
         for (i in 0 until count) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return null
+            if (context.cancelledAfterStep()) return null
             val term = arrayTheory.selectTerm(i)
             val termSort = cc.sortOf(term)
             if (sorts[termSort] == null && !arrayTheory.isArraySort(termSort)) continue
@@ -1144,41 +1141,24 @@ class DatatypeTheoryComponent(
             stackEdgeTo.add(-1)
 
             while (stackNode.size > 0) {
-                context.executionControls.cancellation.charge(1L)
-                if (context.cancelled()) return ComponentCheck.Indeterminate
+                if (context.cancelledAfterStep()) return ComponentCheck.Indeterminate
                 val depth = stackNode.size - 1
                 val curRep = stackNode[depth]
                 val edgeIdx = stackEdgeIdx[depth]
                 val ctorIdx = repCtor.getOrDefault(curRep, -1)
                 val app = if (ctorIdx >= 0) constructorApps[ctorIdx] else null
-                val fromTerm: Int
-                val toTerm: Int
-                if (app != null) {
-                    if (edgeIdx >= app.args.size) {
-                        stackNode.truncateTo(depth)
-                        stackEdgeIdx.truncateTo(depth)
-                        stackEdgeFrom.truncateTo(depth)
-                        stackEdgeTo.truncateTo(depth)
-                        color.put(curRep, 2)
-                        continue
-                    }
-                    stackEdgeIdx[depth] = edgeIdx + 1
-                    fromTerm = app.term
-                    toTerm = app.args[edgeIdx]
-                } else {
-                    val edges = selectsByArrayRep[curRep]
-                    if (edges == null || edgeIdx >= edges.size) {
-                        stackNode.truncateTo(depth)
-                        stackEdgeIdx.truncateTo(depth)
-                        stackEdgeFrom.truncateTo(depth)
-                        stackEdgeTo.truncateTo(depth)
-                        color.put(curRep, 2)
-                        continue
-                    }
-                    stackEdgeIdx[depth] = edgeIdx + 1
-                    fromTerm = edges[edgeIdx].array
-                    toTerm = edges[edgeIdx].term
+                val edges = if (app == null) selectsByArrayRep[curRep] else null
+                if (edgeIdx >= (if (app != null) app.args.size else edges?.size ?: 0)) {
+                    stackNode.truncateTo(depth)
+                    stackEdgeIdx.truncateTo(depth)
+                    stackEdgeFrom.truncateTo(depth)
+                    stackEdgeTo.truncateTo(depth)
+                    color.put(curRep, 2)
+                    continue
                 }
+                stackEdgeIdx[depth] = edgeIdx + 1
+                val fromTerm = if (app != null) app.term else edges!![edgeIdx].array
+                val toTerm = if (app != null) app.args[edgeIdx] else edges!![edgeIdx].term
 
                 val targetSort = cc.sortOf(toTerm)
                 val nextRep = cc.representative(toTerm)
@@ -1364,8 +1344,7 @@ class DatatypeTheoryComponent(
         // An item that [visit] leaves by returning from the caller stays at the head.
         inline fun drain(context: SearchContext, visit: () -> Unit): ComponentResult {
             while (isNotEmpty()) {
-                context.executionControls.cancellation.charge(1L)
-                if (context.cancelled()) return ComponentResult.Indeterminate
+                if (context.cancelledAfterStep()) return ComponentResult.Indeterminate
                 visit()
                 advance()
             }

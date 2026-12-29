@@ -41,23 +41,17 @@ internal class ProductPropagator(
         if (!reverseNarrow(state, target = b, divisorDomain = daAfter, r = state.intDomains[result])) return false
 
         val drFinal = state.intDomains[result]
-        if (0L !in drFinal.min..drFinal.max) {
-            // A zero result is ruled out, so an operand bound sitting on zero steps past it: the step rests on
-            // the result's bounds and on that operand bound.
-            val daFinal = state.intDomains[a]
-            if (daFinal.min == 0L || daFinal.max == 0L) {
-                val antA = state.composeIntVarAtomAntecedents(result, a)
-                if (daFinal.min == 0L && !state.tightenIntMin(a, 1L, antA)) return false
-                if (daFinal.max == 0L && !state.tightenIntMax(a, -1L, antA)) return false
-            }
-            val dbFinal = state.intDomains[b]
-            if (dbFinal.min == 0L || dbFinal.max == 0L) {
-                val antB = state.composeIntVarAtomAntecedents(result, b)
-                if (dbFinal.min == 0L && !state.tightenIntMin(b, 1L, antB)) return false
-                if (dbFinal.max == 0L && !state.tightenIntMax(b, -1L, antB)) return false
-            }
-        }
-        return true
+        return 0L in drFinal.min..drFinal.max || (stepPastZero(state, a) && stepPastZero(state, b))
+    }
+
+    // A zero result is ruled out, so an operand bound sitting on zero steps past it: the step rests on
+    // the result's bounds and on that operand bound.
+    private fun stepPastZero(state: PropagationState, operand: Int): Boolean {
+        val domain = state.intDomains[operand]
+        if (domain.min != 0L && domain.max != 0L) return true
+        val antecedents = state.composeIntVarAtomAntecedents(result, operand)
+        if (domain.min == 0L && !state.tightenIntMin(operand, 1L, antecedents)) return false
+        return domain.max != 0L || state.tightenIntMax(operand, -1L, antecedents)
     }
 
     private fun propagateSquare(state: PropagationState): Boolean {
@@ -77,8 +71,9 @@ internal class ProductPropagator(
         val floorLower = floorSquareRoot(output.min)
         val lowerRoot = if (floorLower * floorLower == output.min) floorLower else floorLower + 1L
         val current = state.intDomains[a]
-        val lo = if (current.min >= 0L) lowerRoot else -upperRoot
-        val hi = if (current.max <= 0L) -lowerRoot else upperRoot
+        // No root lies strictly between the two least ones, so an end in that gap moves to the far side of it.
+        val lo = if (current.min > -lowerRoot) lowerRoot else -upperRoot
+        val hi = if (current.max < lowerRoot) -lowerRoot else upperRoot
         return tightenRange(state, a, lo, hi) { state.composeIntVarAtomAntecedents(a, result) }
     }
 

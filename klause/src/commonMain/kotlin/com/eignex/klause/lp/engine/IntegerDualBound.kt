@@ -384,11 +384,18 @@ internal fun integerFarkasRay(
         scans?.scan()
         return farkasCertifies(model, rho)
     }
-    if (cancellation()) {
-        onRoute?.invoke(FarkasRoute.NONE)
-        return null
+
+    // The candidate or its negation, whichever refutes.
+    fun signed(rho: LongArray, route: FarkasRoute): LongArray? {
+        val refuting = when {
+            certifies(rho) -> rho
+            rho.any { it == Long.MIN_VALUE } -> null
+            else -> LongArray(rho.size) { -rho[it] }.takeIf { certifies(it) }
+        }
+        if (refuting != null) onRoute?.invoke(route)
+        return refuting
     }
-    if (ray.size != model.m || !model.finiteExactInput()) {
+    if (cancellation() || ray.size != model.m || !model.finiteExactInput()) {
         onRoute?.invoke(FarkasRoute.NONE)
         return null
     }
@@ -430,30 +437,8 @@ internal fun integerFarkasRay(
         ray,
         maxDenominator = tuning.reconstructionMaxDenominator,
         maxTerms = tuning.reconstructionMaxTerms,
-    )?.let { exact ->
-        if (certifies(exact)) {
-            onRoute?.invoke(FarkasRoute.RECONSTRUCTED)
-            return exact
-        }
-        val negated = LongArray(exact.size) { if (exact[it] == Long.MIN_VALUE) return@let else -exact[it] }
-        if (certifies(negated)) {
-            onRoute?.invoke(FarkasRoute.RECONSTRUCTED)
-            return negated
-        }
-    }
-    val rd = roundDuals(model, ray, scaleBits) ?: run {
-        onRoute?.invoke(FarkasRoute.NONE)
-        return null
-    }
-    if (certifies(rd.mult)) {
-        onRoute?.invoke(FarkasRoute.ROUNDED)
-        return rd.mult
-    }
-    val neg = LongArray(rd.mult.size) { -rd.mult[it] }
-    if (certifies(neg)) {
-        onRoute?.invoke(FarkasRoute.ROUNDED)
-        return neg
-    }
+    )?.let { exact -> signed(exact, FarkasRoute.RECONSTRUCTED) }?.let { return it }
+    roundDuals(model, ray, scaleBits)?.let { signed(it.mult, FarkasRoute.ROUNDED) }?.let { return it }
     onRoute?.invoke(FarkasRoute.NONE)
     return null
 }

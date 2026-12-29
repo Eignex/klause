@@ -93,6 +93,14 @@ class SearchSession(
     private var conflictOwner: SearchComponent? = null
     private var lastQueryRootConflict: SearchExplanation? = null
     private var lastPushCreatedLevel = false
+
+    // True from a retraction in which a component asked for propagation until that propagation is complete. Whatever it
+    // derives holds at the level returned to, so it is recorded there and not at the next decision, whose own
+    // retraction would undo it for good.
+    internal var owesPropagation = false
+        private set
+    private var retracting = false
+    private var settledConflict: ComponentResult.Conflict? = null
     private var unassignListener: TrailUnassignListener? = null
     private val learnedUnassignments = TrailUnassignListener { variable, value ->
         learning.unassigned(variable)
@@ -178,20 +186,23 @@ class SearchSession(
                 else -> raw
             }
         }
-        else -> {
-            val seen = IntHashSet(raw.size)
-            val normalized = IntArrayList(raw.size)
-            for (literal in raw) {
-                if (!acceptsLiteral(literal)) return null
-                if (seen.contains(literal xor 1)) return TAUTOLOGY_CLAUSE
-                if (seen.add(literal)) normalized.add(literal)
-            }
-            if (normalized.size == raw.size) raw else normalized.toIntArray()
+        else -> distinctLiterals(raw)
+    }
+
+    private fun distinctLiterals(raw: IntArray): IntArray? {
+        val seen = IntHashSet(raw.size)
+        val distinct = IntArrayList(raw.size)
+        for (literal in raw) {
+            if (!acceptsLiteral(literal)) return null
+            if (seen.contains(literal xor 1)) return TAUTOLOGY_CLAUSE
+            if (seen.add(literal)) distinct.add(literal)
         }
+        return if (distinct.size == raw.size) raw else distinct.toIntArray()
     }
 
     override fun requestPropagation() {
         selfPublicationsPending = true
+        if (retracting) owesPropagation = true
         if (inLeafCheck) leafStateChanged = true
     }
 
@@ -428,25 +439,14 @@ class SearchSession(
         importingPeerClause = true
         try {
             exchange.onExchangeAtRoot { raw ->
-                val normalized = normalizePeerClause(raw) ?: return@onExchangeAtRoot
+                val distinct = if (raw.isEmpty()) null else distinctLiterals(raw)
+                if (distinct == null || distinct === TAUTOLOGY_CLAUSE) return@onExchangeAtRoot
                 peerPublished = true
-                learning.learn(normalized, this)
+                learning.learn(distinct, this)
             }
         } finally {
             importingPeerClause = false
         }
-    }
-
-    private fun normalizePeerClause(raw: IntArray): IntArray? {
-        if (raw.isEmpty()) return null
-        val seen = IntHashSet(raw.size)
-        val out = IntArrayList(raw.size)
-        for (literal in raw) {
-            if (!acceptsLiteral(literal)) return null
-            if (seen.contains(literal xor 1)) return null
-            if (seen.add(literal)) out.add(literal)
-        }
-        return if (out.size == raw.size) raw else out.toIntArray()
     }
 
     /** Initialize all components at the shared root. */
@@ -487,7 +487,19 @@ class SearchSession(
     fun push(decision: SearchDecision): ComponentResult {
         checkBindingCurrent()
         lastPushCreatedLevel = false
-        return recordAndDispatch(decision)
+        if (!owesPropagation) return recordAndDispatch(decision)
+        val settled = settleRetraction()
+        if (settled !is ComponentResult.Consistent) return settled
+        val result = recordAndDispatch(decision)
+        // Settling may already have made the decision true, and the caller still has its subtree to search.
+        if (result is ComponentResult.Consistent && !lastPushCreatedLevel) enterDecision(decision)
+        return result
+    }
+
+    // A conflict here refutes the current level, so every decision below it answers the same.
+    private fun settleRetraction(): ComponentResult {
+        settledConflict?.let { return it }
+        return propagate().also { if (it is ComponentResult.Conflict) settledConflict = it }
     }
 
     internal fun lastPushCreatedLevel(): Boolean = lastPushCreatedLevel
@@ -584,7 +596,14 @@ class SearchSession(
         if (bindingTop > 0 && decisionLevel < bindingTop) bindingStale = true
         trail.retractTo(decisionLevel, if (learning.hasReasons) learnedUnassignments else unassignListener)
         learning.onRetraction(trail.boolTrail.size, decisionLevel)
-        singleComponent?.retract(decisionLevel) ?: components.forEach { it.retract(decisionLevel) }
+        owesPropagation = false
+        settledConflict = null
+        retracting = true
+        try {
+            singleComponent?.retract(decisionLevel) ?: components.forEach { it.retract(decisionLevel) }
+        } finally {
+            retracting = false
+        }
     }
 
     /** Run all components until each has observed the current shared state once. */
@@ -624,7 +643,10 @@ class SearchSession(
             if (trail.pendingAssertions.isNotEmpty()) continue
             val result = runComponents(components, stopOnPublication = true) { it.propagate(this) }
             if (result !is ComponentResult.Consistent) return result
-            if (trail.pendingAssertions.isEmpty() && !selfPublicationsPending) return ComponentResult.Consistent
+            if (trail.pendingAssertions.isEmpty() && !selfPublicationsPending) {
+                owesPropagation = false
+                return ComponentResult.Consistent
+            }
         }
     }
 
@@ -771,17 +793,17 @@ class SearchSession(
         val values = LinkedHashMap<TypedSearchValueKey<*>, Any>()
         val model = object : SearchModel {
             override fun <V : Any> contribute(key: TypedSearchValueKey<V>, value: V) {
-                check(key !in values) { "duplicate model contribution for $key" }
+                val assigned = key is SearchBoolValue && trail.boolValue(key.variable) != null
+                check(!assigned && key !in values) { "duplicate model contribution for $key" }
                 values[key] = key.capture(value)
             }
         }
-        trail.contributeModel(model)
         singleComponent?.contributeModel(model, this) ?: coordinateOwners?.let { owners ->
             components.forEach { component ->
                 component.contributeModel(owners[component]?.model(model) ?: model, this)
             }
         } ?: components.forEach { it.contributeModel(model, this) }
-        return AssembledSearchModel(values)
+        return AssembledSearchModel(values, trail.boolTrail.toIntArray())
     }
 
     internal fun branchAlternatives(kind: SearchBranchKind? = null): List<SearchDecision>? {
@@ -1341,10 +1363,7 @@ class SearchSession(
         return learning.propagate(learnedHost, trail, ::cancelled)
     }
 
-    override fun truth(literal: Int): Boolean? {
-        val value = trail.literalTruth(literal)
-        return if (value == UNASSIGNED) null else value == 1
-    }
+    override fun truth(literal: Int): Boolean? = trail.truth(literal)
 
     override fun levelOf(literal: Int): Int = trail.levelOf(literal)
 

@@ -1,10 +1,7 @@
 package com.eignex.klause.factor.bool.internals
 
-import com.eignex.klause.factor.bool.Cardinality
-import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.ScanMeter
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
@@ -12,31 +9,6 @@ import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedMul
-
-// Base cliques from single factors: a cardinality with max 1, and a binary clause `(l1 ∨ l2)` as at most one
-// of `{¬l1, ¬l2}`. A knapsack-implied clique holds only while its knapsack is present, so redundancy
-// elimination must not drop a knapsack by one; this set excludes them.
-private fun persistentAmoCliques(factors: List<Factor>): List<Set<Int>> {
-    val cliques = ArrayList<Set<Int>>()
-    for (f in factors) {
-        when {
-            f is Cardinality && f.max == 1 -> cliques.add(f.distinctLiterals.toHashSet())
-            f is Clause && f.literals.size == 2 ->
-                cliques.add(hashSetOf(Lit.negate(f.literals[0]), Lit.negate(f.literals[1])))
-        }
-    }
-    return cliques
-}
-
-internal fun maximalPersistentAmoCliques(
-    factors: List<Factor>,
-    cancellation: ExecutionControl = ExecutionControl.Never,
-): List<Set<Int>> {
-    val cliques = persistentAmoCliques(factors)
-    // Collection visits every factor and hashes every base clique member.
-    cancellation.charge(CLIQUE_MERGE_WORK_WEIGHT * (factors.size + cliques.sumOf { it.size.toLong() }))
-    return mergeCliques(cliques, cancellation)
-}
 
 internal fun maximalPersistentAmoCliquesFromBase(
     cliques: List<Set<Int>>,
@@ -206,13 +178,11 @@ private class ConflictGraph(cliques: List<Set<Int>>) {
     private val membersOf: IntArray
     private val literalAt: IntArray
 
-    // Stamps avoid clearing `adjacentCount` and `countedFor` between calls, so an interrupted neighbour sweep
+    // Marks avoid clearing `adjacentCount` between calls, so an interrupted neighbour sweep
     // leaves no stale state.
     private val adjacentCount: IntArray
-    private val countStamp: IntArray
-    private val countedFor: IntArray
-    private var callStamp = 0
-    private var stamp = 0
+    private val counted: GenerationMarks
+    private val neighbours: GenerationMarks
 
     // Summed size of the base cliques containing each literal, for source-budget upfront admission.
     private val visitCost: LongArray
@@ -245,8 +215,8 @@ private class ConflictGraph(cliques: List<Set<Int>>) {
             for (i in memberStart[id] until memberStart[id + 1]) cliquesOf[fill[membersOf[i]]++] = id
         }
         adjacentCount = IntArray(litCount)
-        countStamp = IntArray(litCount)
-        countedFor = IntArray(litCount)
+        counted = GenerationMarks(litCount)
+        neighbours = GenerationMarks(litCount)
     }
 
     fun extensionCost(clique: Set<Int>): Long {
@@ -290,17 +260,9 @@ private class ConflictGraph(cliques: List<Set<Int>>) {
             if (pu < 0 || cliqueStart[pu + 1] - cliqueStart[pu] <= 1) return emptyIntArray()
         }
         val common = IntArrayList()
-        if (++callStamp == 0) {
-            countStamp.fill(0)
-            callStamp = 1
-        }
-        val call = callStamp
+        counted.clear()
         for (u in clique) {
-            if (++stamp == 0) {
-                countedFor.fill(0)
-                stamp = 1
-            }
-            val currentStamp = stamp
+            neighbours.clear()
             val pu = positionOf.getOrDefault(u, -1)
             if (pu < 0) continue
             for (i in cliqueStart[pu] until cliqueStart[pu + 1]) {
@@ -313,10 +275,8 @@ private class ConflictGraph(cliques: List<Set<Int>>) {
                     if (work != null && !work.visit(saturatedMul(weight, (chunkEnd - j).toLong()))) return null
                     while (j < chunkEnd) {
                         val pw = membersOf[j++]
-                        if (countedFor[pw] != currentStamp) {
-                            countedFor[pw] = currentStamp
-                            val next = if (countStamp[pw] == call) adjacentCount[pw] + 1 else 1
-                            countStamp[pw] = call
+                        if (neighbours.add(pw)) {
+                            val next = if (counted.add(pw)) 1 else adjacentCount[pw] + 1
                             adjacentCount[pw] = next
                             if (next == clique.size) {
                                 val w = literalAt[pw]

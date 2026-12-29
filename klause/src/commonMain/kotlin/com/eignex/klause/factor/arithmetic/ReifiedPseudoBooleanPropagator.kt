@@ -3,6 +3,8 @@ package com.eignex.klause.factor.arithmetic
 import com.eignex.klause.factor.arithmetic.internals.reifiedAuxTail
 import com.eignex.klause.factor.bool.internals.pbConflictAntecedents
 import com.eignex.klause.factor.bool.internals.pbFalseFormAntecedents
+import com.eignex.klause.factor.bool.internals.pbFeasible
+import com.eignex.klause.factor.bool.internals.pbHolds
 import com.eignex.klause.factor.bool.internals.pbPinAntecedents
 import com.eignex.klause.factor.bool.internals.pbReifiedPinAntecedents
 import com.eignex.klause.factor.bool.internals.pbSumRange
@@ -39,20 +41,11 @@ internal class ReifiedPseudoBooleanPropagator(
         val sumLo = range.lo
         val sumHi = range.hi
         val bnd = bound
-        val alwaysHolds = when (op) {
-            PbOp.LE -> sumHi <= bnd
-            PbOp.GE -> sumLo >= bnd
-            PbOp.EQ -> sumLo == bnd && sumHi == bnd
-        }
-        val neverHolds = when (op) {
-            PbOp.LE -> sumLo > bnd
-            PbOp.GE -> sumHi < bnd
-            PbOp.EQ -> sumLo > bnd || sumHi < bnd
-        }
+        val alwaysHolds = pbHolds(sumLo, op, bnd) && pbHolds(sumHi, op, bnd)
         return state.reifiedAuxTail(
             auxBoolVar,
             alwaysHolds,
-            neverHolds,
+            neverHolds = !pbFeasible(op, sumLo, sumHi, bnd),
             pinAntecedent = {
                 pbReifiedPinAntecedents(
                     state, coefficients, literals, op, bnd, sumLo, sumHi, alwaysHolds, excludeVar = auxBoolVar,
@@ -101,13 +94,9 @@ internal class ReifiedPseudoBooleanPropagator(
             val trueOk = !(otherLo + w == bound && otherHi + w == bound)
             val falseOk = !(otherLo == bound && otherHi == bound)
             if (!trueOk && !falseOk) return false
-            if (!trueOk) {
-                val ant = pbPinAntecedents(state, literals, excludeVar = v, extraLit = extraLit)
-                if (!state.pinBool(v, !Lit.isPositive(literals[i]), ant)) return false
-            } else if (!falseOk) {
-                val ant = pbPinAntecedents(state, literals, excludeVar = v, extraLit = extraLit)
-                if (!state.pinBool(v, Lit.isPositive(literals[i]), ant)) return false
-            }
+            if (trueOk && falseOk) continue
+            val ant = pbPinAntecedents(state, literals, excludeVar = v, extraLit = extraLit)
+            if (!state.pinBool(v, Lit.isPositive(literals[i]) == trueOk, ant)) return false
         }
         return true
     }

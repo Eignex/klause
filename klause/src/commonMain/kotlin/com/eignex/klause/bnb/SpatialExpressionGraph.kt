@@ -15,12 +15,14 @@ import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.addTerm
 import com.eignex.klause.util.toOutwardLowerDouble
 import com.eignex.klause.util.toOutwardUpperDouble
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.collections.sortedKeys
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.nextDown
@@ -38,6 +40,11 @@ internal data class SpatialColumnSpec(
     val intVarId: Int = -1,
     val boolVarId: Int = -1,
 ) {
+    val isBinary: Boolean
+        get() = kind == BnbColumnKind.BOOLEAN ||
+            (kind == BnbColumnKind.INTEGER && exactLower != null && exactUpper != null &&
+                exactLower >= BigFraction.ZERO && exactUpper <= BigFraction.ONE)
+
     fun numericalBox(): RealBox = RealBox(lower, upper)
 
     fun exactBox(): ExactBox = ExactBox(exactLower, exactUpper)
@@ -130,7 +137,12 @@ internal class SpatialGuardedRow(
     val activatorColumn: Int,
     val activeWhenTrue: Boolean,
     val row: SpatialLinearRow,
-)
+) {
+    // Whether the activator's whole box selects the row.
+    fun activeIn(box: RealBox): Boolean = if (activeWhenTrue) box.lower >= 0.5 else box.upper <= 0.5
+
+    fun activeAt(activator: Double): Boolean = if (activeWhenTrue) activator >= 0.5 else activator < 0.5
+}
 
 /**
  * Linear definition `x[targetColumn] = constant + sum_k coefficients[k] * x[columns[k]]` eliminated
@@ -306,6 +318,17 @@ internal class SpatialExpressionGraph(
         return single
     }
 
+    /** The free real column that is the whole objective and that a single linear row alone defines, or `-1`. */
+    fun epigraphColumn(): Int {
+        val column = singleObjectiveColumn()
+        if (column < 0) return -1
+        val spec = columns[column]
+        val free = spec.kind == BnbColumnKind.REAL && !spec.lower.isFinite() && !spec.upper.isFinite()
+        val definedByRow = rowsByColumn[column].size == 1 && opsByColumn[column].isEmpty() &&
+            guardedRows.none { it.activatorColumn == column || column in it.row.columns }
+        return if (free && definedByRow) column else -1
+    }
+
     /** Largest magnitude a propagated bound may have to enter the node LP, scaled to the declared bounds. */
     fun maxFbbtLpBound(): Double {
         var largest = SPATIAL_FBBT_LP_BOUND_BASE
@@ -355,21 +378,10 @@ internal class SpatialExpressionGraph(
             sourceRow: SpatialLinearRow?,
         ) {
             val merged = MutableIntObjectMap<BigFraction>(cols.size)
-            for (k in cols.indices) {
-                val c = cols[k]
-                val v = coeffs[k]
-                if (v.isZero) continue
-                val prev = merged[c]
-                val next = if (prev == null) v else prev + v
-                if (next.isZero) merged.remove(c) else merged.put(c, next)
-            }
+            for (k in cols.indices) merged.addTerm(cols[k], coeffs[k])
             if (merged.isEmpty()) return
             val rowIdx = rhsList.size
-            val sortedCols = IntArray(merged.size)
-            var idx = 0
-            merged.forEach { c, _ -> sortedCols[idx++] = c }
-            sortedCols.sort()
-            for (c in sortedCols) {
+            for (c in merged.sortedKeys()) {
                 colBuilders[c].add(ExactLpEntry(rowIdx, ExactLpNumber.of(merged.getValue(c))))
             }
             rhsList.add(ExactLpNumber.of(rhs))

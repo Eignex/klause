@@ -4,7 +4,8 @@ import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecedents
 import com.eignex.klause.factor.table.internals.TableGroupCache
 import com.eignex.klause.factor.table.internals.TableStr2State
-import com.eignex.klause.factor.table.internals.mergeIntervals
+import com.eignex.klause.factor.table.internals.firstSetBit
+import com.eignex.klause.factor.table.internals.lastSetBit
 import com.eignex.klause.factor.table.internals.setBitRange
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntSpan
@@ -25,7 +26,10 @@ import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.excludeIntValues
 import com.eignex.klause.propagation.excludeInteriorIntValues
 import com.eignex.klause.propagation.lazyReason
+import com.eignex.klause.propagation.longAt
+import com.eignex.klause.propagation.packed
 import com.eignex.klause.propagation.restrictIntToSurvivors
+import com.eignex.klause.util.mergeIntervals
 import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -137,7 +141,7 @@ internal class TablePropagator(
         atLevel: Int,
     ): IntArray {
         if (payload.size == 1) return supportLoss(state, payload[0], atTrail)
-        val value = (payload[2].toLong() shl 32) or (payload[3].toLong() and 0xFFFFFFFFL)
+        val value = longAt(payload, 2)
         return groundSupportLoss(state, payload[0], payload[1], value, atTrail)
     }
 
@@ -219,9 +223,8 @@ internal class TablePropagator(
                 groundSupport != null -> groundSupport.add(cellLo(row, col))
 
                 keptLo != null && keptHi != null -> {
-                    val d = snapshot.domains[col]
-                    keptLo.add(maxOf(cellLo(row, col), d.min))
-                    keptHi.add(minOf(cellHi(row, col), d.max))
+                    keptLo.add(maxOf(cellLo(row, col), snapshot.minima[col]))
+                    keptHi.add(minOf(cellHi(row, col), snapshot.maxima[col]))
                 }
 
                 // The table cannot fail with a tuple standing, so a conflict found elsewhere rests on every domain.
@@ -241,8 +244,10 @@ internal class TablePropagator(
                 val supported = if (groundSupport != null) {
                     cellLo(row, col) in groundSupport
                 } else {
-                    val d = snapshot.domains[col]
-                    requireNotNull(support).covers(maxOf(cellLo(row, col), d.min), minOf(cellHi(row, col), d.max))
+                    requireNotNull(support).covers(
+                        maxOf(cellLo(row, col), snapshot.minima[col]),
+                        minOf(cellHi(row, col), snapshot.maxima[col]),
+                    )
                 }
                 if (supported) continue
             }
@@ -283,18 +288,21 @@ internal class TablePropagator(
         into: IntArrayList?,
     ): Cell {
         state.checkFiniteWork()
-        val v = xs[c]
         val lo = cellLo(row, c)
-        val hiC = cellHi(row, c)
-        val d = snapshot.domains[c]
-        val root = state.rootDomains[v]
-        if (hiC < d.min || lo > d.max) {
+        val hiC = hi?.get(row * arity + c) ?: lo
+        val min = snapshot.minima[c]
+        val max = snapshot.maxima[c]
+        if (hiC < min || lo > max) {
             if (into != null) {
-                if (hiC < d.min && hiC >= root.min) into.add(snapshot.lowerLiteral(c))
-                if (lo > d.max && lo <= root.max) into.add(snapshot.upperLiteral(c))
+                val root = state.rootDomains[xs[c]]
+                if (hiC < min && hiC >= root.min) into.add(snapshot.lowerLiteral(c))
+                if (lo > max && lo <= root.max) into.add(snapshot.upperLiteral(c))
             }
             return Cell.KILLED
         }
+        // A cell covering either endpoint has a witness even in a sparse domain.
+        if (lo <= min || hiC >= max) return Cell.LIVE
+        val d = snapshot.domains[c]
         if (lo == hiC) {
             if (lo in d) return Cell.LIVE
             val hole = snapshot.hole(c, lo, into != null)
@@ -302,15 +310,9 @@ internal class TablePropagator(
             if (hole >= 0) into?.add(hole)
             return Cell.KILLED
         }
-        val a = maxOf(lo, d.min)
-        val b = minOf(hiC, d.max)
-        if (d.overlapsRange(a, b)) return Cell.LIVE
-        if (snapshot.hasLaterCarvedHole(c, a, b)) return Cell.LIVE
-        if (into != null) {
-            snapshot.citeCarvedHoles(c, a, b, into)
-            if (lo < d.min && d.min > root.min) into.add(snapshot.lowerLiteral(c))
-            if (hiC > d.max && d.max < root.max) into.add(snapshot.upperLiteral(c))
-        }
+        if (d.overlapsRange(lo, hiC)) return Cell.LIVE
+        if (snapshot.hasLaterCarvedHole(c, lo, hiC)) return Cell.LIVE
+        if (into != null) snapshot.citeCarvedHoles(c, lo, hiC, into)
         return Cell.KILLED
     }
 
@@ -342,9 +344,14 @@ internal class TablePropagator(
         private val xs: IntArray,
         private val atTrail: Int,
     ) {
-        val domains = Array(xs.size) {
+        val minima = LongArray(xs.size)
+        val maxima = LongArray(xs.size)
+        val domains = Array(xs.size) { col ->
             state.checkFiniteWork()
-            state.domainAt(xs[it], atTrail)
+            val domain = state.domainAt(xs[col], atTrail)
+            minima[col] = domain.min
+            maxima[col] = domain.max
+            domain
         }
         private val firstKey = LongArray(xs.size)
         private val firstHole = IntArray(xs.size) { UNKNOWN }
@@ -353,12 +360,12 @@ internal class TablePropagator(
         private val upper = IntArray(xs.size) { -1 }
 
         fun lowerLiteral(col: Int): Int {
-            if (lower[col] < 0) lower[col] = Lit.make(state.atomVarGe(xs[col], domains[col].min), false)
+            if (lower[col] < 0) lower[col] = Lit.make(state.atomVarGe(xs[col], minima[col]), false)
             return lower[col]
         }
 
         fun upperLiteral(col: Int): Int {
-            if (upper[col] < 0) upper[col] = Lit.make(state.atomVarLe(xs[col], domains[col].max), false)
+            if (upper[col] < 0) upper[col] = Lit.make(state.atomVarLe(xs[col], maxima[col]), false)
             return upper[col]
         }
 
@@ -630,23 +637,9 @@ internal class TablePropagator(
             if (fullySupported[col]) continue
             val bits = requireNotNull(supportBits[col])
             val words = wordCounts[col]
-            var firstSet = -1
-            for (w in 0 until words) {
-                state.checkFiniteWork()
-                if (bits[w] != 0L) {
-                    firstSet = (w shl 6) + bits[w].countTrailingZeroBits()
-                    break
-                }
-            }
+            val firstSet = firstSetBit(state, bits, words)
             if (firstSet < 0) return false
-            var lastSet = -1
-            for (w in words - 1 downTo 0) {
-                state.checkFiniteWork()
-                if (bits[w] != 0L) {
-                    lastSet = (w shl 6) + (63 - bits[w].countLeadingZeroBits())
-                    break
-                }
-            }
+            val lastSet = lastSetBit(state, bits, words)
             val minSup = domLo[col] + firstSet
             val maxSup = domLo[col] + lastSet
             val colLo = domLo[col]
@@ -871,7 +864,7 @@ internal class TablePropagator(
         fun of(kind: Int, value: Long): IntArray? = when {
             state.currentLevel == 0 -> null
             !state.undoLogging -> coarse.value
-            hi == null -> state.lazyReason(intArrayOf(col, kind, (value ushr 32).toInt(), value.toInt()))
+            hi == null -> state.lazyReason(packed(col, kind, value))
             else -> interval ?: state.lazyReason(intArrayOf(col)).also { interval = it }
         }
     }

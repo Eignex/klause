@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.siftHeapDown
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
@@ -77,8 +78,7 @@ internal class ParityGateFolder(
     private val workLits = IntArrayList()
     private val workOffsets = IntArrayList()
     private var clauseAlive = BooleanArray(0)
-    private var clauseStamp = IntArray(0)
-    private var currentStamp = 0
+    private var clauseMarks = GenerationMarks(0)
 
     private val remTable = RemainderMaskTable(maxWidth)
     private val remScratch = IntArray(maxWidth)
@@ -227,7 +227,7 @@ internal class ParityGateFolder(
         val coCounts = IntArray(activeVars)
         val coVars = IntArrayList()
         val touched = IntArrayList()
-        clauseStamp = IntArray(initialClauseCount)
+        clauseMarks = GenerationMarks(initialClauseCount)
         val candidates = ArrayList<GateCandidate>()
 
         for (litA in 0 until activeVars * 2) {
@@ -395,9 +395,9 @@ internal class ParityGateFolder(
         budget: InprocessingBudget,
     ): GateCandidate? {
         touched.clear()
-        val stamp = nextStamp(initialClauseCount)
-        collectPairClauses(lo, litOccStart, litOcc, stamp, touched)
-        collectPairClauses(hi, litOccStart, litOcc, stamp, touched)
+        clauseMarks.clear()
+        collectPairClauses(lo, litOccStart, litOcc, touched)
+        collectPairClauses(hi, litOccStart, litOcc, touched)
         if (touched.size < 3) return null
 
         if (!remTable.reset(touched.size, budget)) return null
@@ -424,17 +424,13 @@ internal class ParityGateFolder(
         localVar: Int,
         litOccStart: IntArray,
         litOcc: IntArray,
-        stamp: Int,
         out: IntArrayList,
     ) {
         for (sign in 0..1) {
             val lit = (localVar shl 1) or sign
             for (i in litOccStart[lit] until litOccStart[lit + 1]) {
                 val cid = litOcc[i]
-                if (clauseStamp[cid] != stamp) {
-                    clauseStamp[cid] = stamp
-                    out.add(cid)
-                }
+                if (clauseMarks.add(cid)) out.add(cid)
             }
         }
     }
@@ -751,8 +747,7 @@ internal class ParityGateFolder(
         for (i in 0 until buffer.lits.size) workLits.add(buffer.lits[i])
         for (cid in 1..initialClauseCount) workOffsets.add(buffer.offsets[cid])
         clauseAlive = BooleanArray(maxOf(16, initialClauseCount * 2)) { it < initialClauseCount }
-        clauseStamp = IntArray(clauseAlive.size)
-        currentStamp = 0
+        clauseMarks = GenerationMarks(clauseAlive.size)
 
         val varOcc = arrayOfNulls<IntArrayList>(activeVars)
         for (v in 0 until activeVars) {
@@ -778,9 +773,9 @@ internal class ParityGateFolder(
         val occLo = state.varOcc[gate.lo] ?: return
         val occHi = state.varOcc[gate.hi] ?: return
         state.touched.clear()
-        val stamp = nextStamp(workOffsets.size - 1)
-        collectLiveWorkClauses(occLo, localGateCol, stamp, state.touched)
-        collectLiveWorkClauses(occHi, localGateCol, stamp, state.touched)
+        clauseMarks.clear()
+        collectLiveWorkClauses(occLo, localGateCol, state.touched)
+        collectLiveWorkClauses(occHi, localGateCol, state.touched)
         if (state.touched.isEmpty()) return
 
         if (!remTable.reset(state.touched.size, ctx.budget)) return
@@ -915,41 +910,19 @@ internal class ParityGateFolder(
         var i = 0
         var j = 0
         var outLen = 0
-        while (i < l1 && j < l2) {
-            val a = pool[s1 + i]
-            val b = pool[s2 + j]
-            val va = Lit.variable(a)
-            val vb = Lit.variable(b)
-            when {
-                va == vb -> {
-                    if (a != b || outLen >= maxRemLen) return -1
-                    out[outLen++] = a
-                    i++
-                    j++
-                }
-                va < vb -> {
-                    if (va >= activeVars || varToGates[va] == null || outLen >= maxRemLen) return -1
-                    out[outLen++] = a
-                    i++
-                }
-                else -> {
-                    if (vb >= activeVars || varToGates[vb] == null || outLen >= maxRemLen) return -1
-                    out[outLen++] = b
-                    j++
-                }
+        while (i < l1 || j < l2) {
+            val va = if (i < l1) Lit.variable(pool[s1 + i]) else Int.MAX_VALUE
+            val vb = if (j < l2) Lit.variable(pool[s2 + j]) else Int.MAX_VALUE
+            if (outLen >= maxRemLen) return -1
+            if (va == vb) {
+                if (pool[s1 + i] != pool[s2 + j]) return -1
+            } else {
+                val lone = minOf(va, vb)
+                if (lone >= activeVars || varToGates[lone] == null) return -1
             }
-        }
-        while (i < l1) {
-            val a = pool[s1 + i++]
-            val va = Lit.variable(a)
-            if (va >= activeVars || varToGates[va] == null || outLen >= maxRemLen) return -1
-            out[outLen++] = a
-        }
-        while (j < l2) {
-            val b = pool[s2 + j++]
-            val vb = Lit.variable(b)
-            if (vb >= activeVars || varToGates[vb] == null || outLen >= maxRemLen) return -1
-            out[outLen++] = b
+            out[outLen++] = if (va <= vb) pool[s1 + i] else pool[s2 + j]
+            if (va <= vb) i++
+            if (vb <= va) j++
         }
         return outLen
     }
@@ -1006,7 +979,7 @@ internal class ParityGateFolder(
         if (newCid >= clauseAlive.size) {
             val next = clauseAlive.size * 2
             clauseAlive = clauseAlive.copyOf(next)
-            clauseStamp = clauseStamp.copyOf(next)
+            clauseMarks.ensureCapacity(next)
         }
         clauseAlive[newCid] = true
         var hasUnfoldedExclusiveGate = false
@@ -1032,14 +1005,13 @@ internal class ParityGateFolder(
     private fun collectLiveWorkClauses(
         occ: IntArrayList,
         localGateCol: Int,
-        stamp: Int,
         out: IntArrayList,
     ) {
         for (i in 0 until occ.size) {
             val cid = occ[i]
-            if (!clauseAlive[cid] || clauseStamp[cid] == stamp) continue
+            if (!clauseAlive[cid] || cid in clauseMarks) continue
             if (clauseHasGateAtLeast(workLits, workOffsets[cid], workOffsets[cid + 1], localGateCol)) continue
-            clauseStamp[cid] = stamp
+            clauseMarks.add(cid)
             out.add(cid)
         }
     }
@@ -1084,18 +1056,6 @@ internal class ParityGateFolder(
         hasHi == 1 -> 0x5
         hasHi == 2 -> 0xA
         else -> 0
-    }
-
-    private fun nextStamp(minSize: Int): Int {
-        if (clauseStamp.size < minSize) {
-            clauseStamp = IntArray(maxOf(minSize, clauseStamp.size * 2))
-            currentStamp = 0
-        }
-        if (++currentStamp == Int.MAX_VALUE) {
-            clauseStamp.fill(0)
-            currentStamp = 1
-        }
-        return currentStamp
     }
 
     private class GateCandidate(
