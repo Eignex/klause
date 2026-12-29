@@ -31,7 +31,6 @@ import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.meta.alns.NeighborhoodAllowance
 import com.eignex.klause.meta.alns.NeighborhoodAlns
 import com.eignex.klause.meta.alns.NeighborhoodCondition
-import com.eignex.klause.meta.alns.NeighborhoodRepair
 import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.meta.alns.alnsNativeInstructions
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
@@ -53,6 +52,7 @@ import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticPortfolioInvocation
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticRelaxationResult
+import com.eignex.klause.solver.pipeline.polynomial.QuadraticRepair
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticSourceArms
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticSourceRelaxation
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticWorker
@@ -199,7 +199,6 @@ internal class QuadraticIntegerOptimization(
     override val algebraic: AlgebraicArithmetic get() = relaxation.algebraic
     private lateinit var root: PolynomialCondition
     private var relevantBooleans: Set<Int> = emptySet()
-    private var neighborhoodPoint: QuadraticIncumbent? = null
     private var initialized = false
     private var tree: IntegerTree? = null
     override val traversal: AutoCloseable? get() = tree
@@ -289,10 +288,30 @@ internal class QuadraticIntegerOptimization(
 
     private fun searchNeighborhood(condition: PolynomialCondition, stop: ExecutionControl) {
         if (stop() || params.maximumCandidates == 0L) return
-        IntegerTree(condition, stop, global = false).use { search ->
-            val ray = (search.drain() as? BnbTerminal.Unbounded)?.witness as? IntegerRay
-            ray?.let { ledger.accept(it.point, heuristic = true) }
+        IntegerTree(condition, stop, global = false).use { acceptRay(it.drain()) }
+    }
+
+    private fun acceptRay(end: BnbTerminal?) {
+        val ray = (end as? BnbTerminal.Unbounded)?.witness as? IntegerRay
+        ray?.let { ledger.accept(it.point, heuristic = true) }
+    }
+
+    private inner class TreeRepair(
+        condition: PolynomialCondition,
+        private val stop: ExecutionControl,
+    ) : QuadraticRepair {
+        private val tree = IntegerTree(condition, stop, global = false)
+
+        override fun advance(turn: ExecutionControl, work: Long): NeighborhoodResult {
+            if (params.maximumCandidates == 0L) return NeighborhoodResult.Undecided
+            val end = tree.advance(Long.MAX_VALUE, work, turn)
+            if (end == null && !stop()) return NeighborhoodResult.Paused
+            acceptRay(end)
+            if (repairPoint == null) repairPoint = ledger.incumbent?.takeIf { it !== repairStart }
+            return repairPoint?.let { NeighborhoodResult.Witness(it.sample) } ?: NeighborhoodResult.Undecided
         }
+
+        override fun close() = tree.close()
     }
 
     // A checked point from which the source improves without limit.
@@ -314,7 +333,9 @@ internal class QuadraticIntegerOptimization(
             if (global) Long.MAX_VALUE else neighborhoodDecisions,
         )
         private var decisions = 0L
-        private val slice = SliceBudget({ countedWork() }, { 0L })
+
+        // The neighborhood search that owns a repair settles what a turn overspends.
+        private val slice = SliceBudget({ countedWork() }, { 0L }, ownsWorkDebt = global)
         private var pause: (() -> Boolean)? = null
 
         // The node being evaluated, with the arithmetic a slice may have interrupted.
@@ -338,10 +359,11 @@ internal class QuadraticIntegerOptimization(
 
         fun drain(): BnbTerminal? = engine.runSlice(lifetime)
 
-        // Null when the slice ended first, or the incumbent closed the declared gap.
-        fun advance(millis: Long, work: Long): BnbTerminal? {
+        // Null when the slice ended or `turn` fired first, or the incumbent closed the declared gap.
+        fun advance(millis: Long, work: Long, turn: ExecutionControl = ExecutionControl.Never): BnbTerminal? {
             if (millis == 0L || work == 0L || !slice.begin(millis, work)) return null
-            return engine.runSlice(lifetime, lpPause = slice::expired, workExpired = slice::expired)
+            val ended = { slice.expired() || turn() }
+            return engine.runSlice(lifetime, lpPause = ended, workExpired = ended)
                 .also { slice.noteOverspend() }
         }
 
@@ -533,7 +555,7 @@ internal class QuadraticIntegerOptimization(
             val point = capture(assignment)
             ledger.accept(point, heuristic = !global)
             if (global) ledger.record(value, attained, proof)
-            else if (neighborhoodPoint?.let { ledger.better(point.value, it.value) } != false) neighborhoodPoint = point
+            else if (repairPoint?.let { ledger.better(point.value, it.value) } != false) repairPoint = point
             return BnbIncumbentCheck.Infeasible
         }
 
@@ -623,7 +645,7 @@ internal class QuadraticIntegerOptimization(
             }
             readIncumbent()?.let { ledger.accept(it, heuristic = true) }
             val previous = ledger.incumbent
-            neighborhoodPoint = null
+            repairPoint = null
             val before = native.work
             val bools = (0 until source.boolCount).associateWith(candidate::boolValue)
             if (bools.any { (id, value) -> root.bools[id]?.let { it != value } == true }) {
@@ -649,7 +671,7 @@ internal class QuadraticIntegerOptimization(
             val condition = PolynomialCondition(root.bools + bools, numeric.lower, numeric.upper)
             searchNeighborhood(condition, cancellation)
             val work = alnsNativeInstructions((native.work - before).coerceAtLeast(0L)).coerceAtLeast(1L)
-            val point = neighborhoodPoint ?: ledger.incumbent?.takeIf { it !== previous }
+            val point = repairPoint ?: ledger.incumbent?.takeIf { it !== previous }
             if (point != null) {
                 ledger.accept(point, heuristic = true)
                 completionMoves++
@@ -709,33 +731,13 @@ internal class QuadraticIntegerOptimization(
         val maximum = minOf(params.maximumMoves, controls.strategy.alnsIterations.toLong())
         val stop = neighborhoodStop()
         val seeds = integerCenters(stop)
-        var previous: QuadraticIncumbent? = null
-        val repair = NeighborhoodRepair { neighborhood, cancellation ->
-            previous = ledger.incumbent
-            neighborhoodPoint = null
-            fun coordinate(id: Int): Int = if (id < source.integerCoordinates.size) source.integerCoordinates[id]
-            else source.realCoordinates[id - source.integerCoordinates.size]
-            val lower = neighborhood.lower.mapKeys { coordinate(it.key) }
-            val upper = neighborhood.upper.mapKeys { coordinate(it.key) }
-            if (neighborhood.bools.any { (id, value) -> root.bools[id]?.let { it != value } == true }) {
-                return@NeighborhoodRepair NeighborhoodResult.Refuted
-            }
-            val numeric = root.tightened(lower, upper, relaxation.arithmetic::step)
-            val condition = PolynomialCondition(root.bools + neighborhood.bools, numeric.lower, numeric.upper)
-            searchNeighborhood(condition, cancellation)
-            if (neighborhoodPoint == null) neighborhoodPoint = ledger.incumbent?.takeIf { it !== previous }
-            neighborhoodPoint?.let { NeighborhoodResult.Witness(it.sample) } ?: NeighborhoodResult.Undecided
-        }
         val intCount = source.integerCoordinates.size
         val total = source.boolCount + intCount + source.realCoordinates.size
-        return NeighborhoodAlns(
-            boolCount = 0,
-            centers = emptyList(),
-            repair = repair,
+        return repairingNeighborhood(
             seed = worker.randomSeed ?: 1L,
             allowance = NeighborhoodAllowance(maximum, worker.moveLimit, budget?.allowance),
-            nativeWork = { native.work },
             coordinateCount = total,
+            releaseFirst = true,
             releaseProposal = { released, radius, random ->
                 readIncumbent()?.let { ledger.accept(it, heuristic = true) }
                 val lower = mutableMapOf<Int, BigFraction>()
@@ -762,15 +764,17 @@ internal class QuadraticIntegerOptimization(
                 }
                 NeighborhoodCondition(bools, lower, upper)
             },
-            releaseFirst = true,
-            acceptWitness = {
-                val point = requireNotNull(neighborhoodPoint)
-                val improved = ledger.incumbent !== previous
-                ledger.accept(point, heuristic = true)
-                improved
-            },
-            statsBackend = "quadratic-alns",
         )
+    }
+
+    override fun openRepair(neighborhood: NeighborhoodCondition, stop: ExecutionControl): QuadraticRepair? {
+        if (neighborhood.bools.any { (id, value) -> root.bools[id]?.let { it != value } == true }) return null
+        fun coordinate(id: Int): Int = if (id < source.integerCoordinates.size) source.integerCoordinates[id]
+        else source.realCoordinates[id - source.integerCoordinates.size]
+        val lower = neighborhood.lower.mapKeys { coordinate(it.key) }
+        val upper = neighborhood.upper.mapKeys { coordinate(it.key) }
+        val numeric = root.tightened(lower, upper, relaxation.arithmetic::step)
+        return TreeRepair(PolynomialCondition(root.bools + neighborhood.bools, numeric.lower, numeric.upper), stop)
     }
 
     override fun neighborhoodStop(): ExecutionControl =

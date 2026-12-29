@@ -6,6 +6,7 @@ import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.engine.SliceAllowance
+import com.eignex.klause.intColumns
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
@@ -298,6 +299,44 @@ class QuadraticOptimizationExecutionTest {
     }
 
     @Test
+    fun `a neighborhood repair longer than its turn should go on in later turns`() {
+        val source = realProblem(
+            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
+            realLower = doubleArrayOf(-2.0),
+            realUpper = doubleArrayOf(3.0),
+        )
+        // The incumbent of the first repair is optimal, so the next three release one, one and all coordinates.
+        val repairs = 4
+        val handle = repairingHandle(source, squares(realVariable()), repairs)
+        var turns = 0
+
+        handle.use { while (!it.isDone && turns++ < 4096) it.runSlice(shortTurn()) { } }
+
+        assertTrue(handle.isDone)
+        assertTrue(turns > repairs)
+        assertEquals(repairs.toDouble(), handle.stats.ls.moves.sum)
+    }
+
+    @Test
+    fun `a better point of a paused repair should be published before the repair ends`() {
+        val source = intColumns(IntDomain(0, 20))
+        val handle = repairingHandle(source, squares(integerVariable(), weight = -1), repairs = 2)
+        var turns = 0
+        var publishedEarly = false
+
+        handle.use {
+            while (!it.isDone && turns++ < 4096) {
+                val finished = it.stats.ls.moves.sum
+                var published = false
+                it.runSlice(shortTurn()) { published = true }
+                if (published && it.stats.ls.moves.sum == finished) publishedEarly = true
+            }
+        }
+
+        assertTrue(publishedEarly)
+    }
+
+    @Test
     fun `parallel algebraic optimum should keep its accepted publication identity`() {
         val source = positiveRootOfTwo()
         val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(SemanticRational.ONE, realVariable())))
@@ -376,6 +415,22 @@ class QuadraticOptimizationExecutionTest {
         objective: QuadraticObjectiveSpec,
         sense: ObjectiveSense = ObjectiveSense.MINIMIZE,
     ) = OpenTheoryPipeline.minimize(request, objective, engine = FiniteEngine.BACKTRACK, sense = sense)
+
+    private fun shortTurn() = SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 1)
+
+    private fun repairingHandle(
+        source: Problem,
+        objective: QuadraticObjectiveSpec,
+        repairs: Int,
+    ): InstructionSlicedSearch {
+        val params = PolynomialTheoryParams(strategy = heuristicStrategy(Long.MAX_VALUE, alnsIterations = repairs))
+        val adapter = minimizingAdapter(
+            source.pipelineRequest(), objective, params, QuadraticNativeScope(params), FiniteEngine.ALNS,
+        )
+        return assertIs<InstructionSlicedSearch>(
+            adapter.worker(ExecutionStrategy.ALNS).newResumableSearch { Double.POSITIVE_INFINITY },
+        )
+    }
 
     private fun minimizingAdapter(
         request: PolynomialTheoryRequest,
