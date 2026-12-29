@@ -2,7 +2,6 @@ package com.eignex.klause.factor.bool
 
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.checkFiniteWork
 
 // Propagates an attached parity system from its reduced rows, following the trail.
 internal class AffineXorPropagator(private val seed: AffineXorSeed) {

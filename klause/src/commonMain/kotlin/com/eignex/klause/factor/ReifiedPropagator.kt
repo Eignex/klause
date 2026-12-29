@@ -17,7 +17,6 @@ import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.OptionalPresence
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet

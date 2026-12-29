@@ -10,7 +10,6 @@ import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.LAZY_PAYLOAD
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.ReasonLiterals
-import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.currentBoundLiteral
 import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.inDomainAt

@@ -1,7 +1,6 @@
 package com.eignex.klause.factor.table.internals
 
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.argsortBy
 

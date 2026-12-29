@@ -1,7 +1,6 @@
 package com.eignex.klause.factor.tree
 
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.checkFiniteWork
 
 internal class TreeDfs(private val graph: TreeGraph) {
     val entry = IntArray(graph.tree.nodes.size)

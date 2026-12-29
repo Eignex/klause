@@ -14,7 +14,6 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.boundAt
 import com.eignex.klause.propagation.boundLiteral
-import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.collectLevelsForVars
 import com.eignex.klause.propagation.deductionReason
 import com.eignex.klause.propagation.factorAt

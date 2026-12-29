@@ -4,7 +4,6 @@ import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecede
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.restrictIntToSurvivors
 import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.argsortBy

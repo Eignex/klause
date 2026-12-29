@@ -6,7 +6,6 @@ import com.eignex.klause.factor.table.internals.RegularIncrementalState
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.util.arrays.emptyIntArray
 
 internal class RegularPropagator(

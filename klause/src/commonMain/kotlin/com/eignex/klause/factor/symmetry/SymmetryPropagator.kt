@@ -6,7 +6,6 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.RevInt
-import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.currentBoundLiteral
 import com.eignex.klause.propagation.mergeReasons
 import com.eignex.klause.util.PermutationKey

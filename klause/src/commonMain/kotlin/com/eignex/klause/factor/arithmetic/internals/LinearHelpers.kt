@@ -19,7 +19,6 @@ import com.eignex.klause.propagation.Trailed
 import com.eignex.klause.propagation.boundAt
 import com.eignex.klause.propagation.boundEstablishment
 import com.eignex.klause.propagation.boundEstablishmentLevel
-import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.lazyReasonSlots
 import com.eignex.klause.propagation.longAt

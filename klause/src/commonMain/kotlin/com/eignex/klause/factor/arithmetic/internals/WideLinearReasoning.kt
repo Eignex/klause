@@ -9,7 +9,6 @@ import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.Trailed
-import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.currentBoundLiteral
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.util.linearRowExtrema

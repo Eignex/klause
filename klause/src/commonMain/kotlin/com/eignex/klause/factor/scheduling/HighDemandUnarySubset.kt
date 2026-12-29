@@ -1,7 +1,6 @@
 package com.eignex.klause.factor.scheduling
 
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.util.arrays.emptyIntArray
 
 internal class HighDemandUnarySubset(

@@ -7,7 +7,6 @@ import com.eignex.klause.factor.scheduling.internals.schedulingSort
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.OptionalPresence
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.longAt
 import com.eignex.klause.propagation.packed
 import com.eignex.util.arrays.argsortByIntKey

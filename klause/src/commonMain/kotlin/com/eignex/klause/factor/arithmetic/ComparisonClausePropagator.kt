@@ -6,7 +6,6 @@ import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.Trailed
-import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.excludeIntValueImpl
 import com.eignex.klause.propagation.tightenIntMaxImpl
 import com.eignex.klause.propagation.tightenIntMinImpl

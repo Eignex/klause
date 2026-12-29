@@ -2,7 +2,6 @@ package com.eignex.klause.factor.table.internals
 
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.exclusionLiteral
 import com.eignex.klause.propagation.inDomainAt
 import com.eignex.util.collections.IntArrayList
