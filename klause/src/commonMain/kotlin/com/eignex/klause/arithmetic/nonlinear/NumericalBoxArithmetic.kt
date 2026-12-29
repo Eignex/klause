@@ -40,6 +40,11 @@ internal class NumericalBoxArithmetic(private val onStep: () -> Unit) :
     override fun reciprocal(box: RealBox): RealBox = numericalReciprocalBox(box)
     override fun quotient(numerator: RealBox, denominator: RealBox): RealBox =
         numericalQuotientBox(numerator, denominator)
+
+    // One division per operand: a divisor of both signs leaves the target alone on the binary64 path.
+    override fun productOperand(target: RealBox, other: RealBox, image: RealBox): RealBox =
+        if (other.containsZero && image.containsZero) target else target.intersect(quotient(image, other))
+
     override fun sqrt(box: RealBox): RealBox = box.sqrtOutward()
 
     override fun increasingPower(box: RealBox, exponent: Int): RealBox {
