@@ -193,7 +193,60 @@ class ClauseMinimizerTest {
     }
 
     @Test
-    fun `cyclic integer antecedents between clause literals should never drop both literals`() {
+    fun `direct cycle between two integer clause literals should keep at least one literal`() {
+        val state = PropagationState(Problem(1, 1, arrayOf(IntDomain(0, 10)), emptyArray()), Assumptions.None)
+        val ge5 = state.atomVarGe(0, 5)
+        val le5 = state.atomVarLe(0, 5)
+        val uip = Lit.make(0, false)
+        val a = Lit.make(ge5, false)
+        val b = Lit.make(le5, false)
+        val graph = object : ReasonGraph {
+            override fun universeSize(): Int = state.numBoolVars + state.atoms.intVar.size
+            override fun levelOf(v: Int): Int = if (v == 0) 2 else 1
+            override fun antecedentsOf(v: Int): IntArray? = when (v) {
+                ge5 -> intArrayOf(b)
+                le5 -> intArrayOf(a)
+                else -> null
+            }
+        }
+
+        val reduced = ClauseMinimizer(state, graph).reduce(litsOf(a, b, uip), 2).toIntArray()
+
+        assertEquals(2, reduced.size)
+        assertTrue(uip in reduced)
+        assertTrue(a in reduced || b in reduced)
+    }
+
+    @Test
+    fun `indirect cycle through an intermediate integer atom should keep at least one clause literal`() {
+        val state = PropagationState(Problem(1, 1, arrayOf(IntDomain(0, 10)), emptyArray()), Assumptions.None)
+        val ge5 = state.atomVarGe(0, 5)
+        val le5 = state.atomVarLe(0, 5)
+        val mid = state.atomVarEq(0, 5)
+        val uip = Lit.make(0, false)
+        val a = Lit.make(ge5, false)
+        val b = Lit.make(le5, false)
+        val w = Lit.make(mid, false)
+        val graph = object : ReasonGraph {
+            override fun universeSize(): Int = state.numBoolVars + state.atoms.intVar.size
+            override fun levelOf(v: Int): Int = if (v == 0) 2 else 1
+            override fun antecedentsOf(v: Int): IntArray? = when (v) {
+                ge5 -> intArrayOf(w)
+                mid -> intArrayOf(b)
+                le5 -> intArrayOf(a)
+                else -> null
+            }
+        }
+
+        val reduced = ClauseMinimizer(state, graph).reduce(litsOf(a, b, uip), 2).toIntArray()
+
+        assertEquals(2, reduced.size)
+        assertTrue(uip in reduced)
+        assertTrue(a in reduced || b in reduced)
+    }
+
+    @Test
+    fun `failed first root should not leave stale redundancy on a cyclic intermediate integer atom`() {
         val state = PropagationState(Problem(2, 1, arrayOf(IntDomain(0, 10)), emptyArray()), Assumptions.None)
         val ge5 = state.atomVarGe(0, 5)
         val le5 = state.atomVarLe(0, 5)
@@ -203,46 +256,8 @@ class ClauseMinimizerTest {
         val a = Lit.make(ge5, false)
         val b = Lit.make(le5, false)
         val w = Lit.make(mid, false)
-        val universe = state.numBoolVars + state.atoms.intVar.size
-
-        // Direct 2-cycle a <-> b.
-        val directGraph = object : ReasonGraph {
-            override fun universeSize(): Int = universe
-            override fun levelOf(v: Int): Int = if (v == 0) 2 else 1
-            override fun antecedentsOf(v: Int): IntArray? = when (v) {
-                ge5 -> intArrayOf(b)
-                le5 -> intArrayOf(a)
-                else -> null
-            }
-        }
-        val directOut = ClauseMinimizer(state, directGraph)
-            .reduce(litsOf(a, b, uip), 2)
-            .toIntArray()
-        assertEquals(2, directOut.size)
-        assertTrue(uip in directOut)
-        assertTrue(a in directOut || b in directOut)
-
-        // Indirect 3-cycle a -> w -> b -> a with intermediate non-clause node w.
-        val threeCycleGraph = object : ReasonGraph {
-            override fun universeSize(): Int = universe
-            override fun levelOf(v: Int): Int = if (v == 0) 2 else 1
-            override fun antecedentsOf(v: Int): IntArray? = when (v) {
-                ge5 -> intArrayOf(w)
-                mid -> intArrayOf(b)
-                le5 -> intArrayOf(a)
-                else -> null
-            }
-        }
-        val threeOut = ClauseMinimizer(state, threeCycleGraph)
-            .reduce(litsOf(a, b, uip), 2)
-            .toIntArray()
-        assertEquals(2, threeOut.size)
-        assertTrue(uip in threeOut)
-        assertTrue(a in threeOut || b in threeOut)
-
-        // Failed first root a -> {w, decision} where w -> b and b -> w must not leave stale redundancy on w.
-        val staleCacheGraph = object : ReasonGraph {
-            override fun universeSize(): Int = universe
+        val graph = object : ReasonGraph {
+            override fun universeSize(): Int = state.numBoolVars + state.atoms.intVar.size
             override fun levelOf(v: Int): Int = if (v == 0) 2 else 1
             override fun antecedentsOf(v: Int): IntArray? = when (v) {
                 ge5 -> intArrayOf(w, decision)
@@ -251,10 +266,10 @@ class ClauseMinimizerTest {
                 else -> null
             }
         }
-        val staleOut = ClauseMinimizer(state, staleCacheGraph)
-            .reduce(litsOf(a, b, uip), 2)
-            .toIntArray()
-        assertEquals(setOf(a, b, uip), staleOut.toSet())
+
+        val reduced = ClauseMinimizer(state, graph).reduce(litsOf(a, b, uip), 2).toIntArray()
+
+        assertEquals(setOf(a, b, uip), reduced.toSet())
     }
 
     @Test

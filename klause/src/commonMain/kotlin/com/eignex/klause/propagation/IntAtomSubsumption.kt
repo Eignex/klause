@@ -396,7 +396,8 @@ internal class IntClauseSubsumer {
     ): Boolean = when {
         candidateIdx == protectedIndex -> true
         bestIdx == protectedIndex -> false
-        else -> candidateLvl < bestLvl
+        candidateLvl != bestLvl -> candidateLvl < bestLvl
+        else -> candidateIdx < bestIdx
     }
 
     private fun ensureCapacity(size: Int) {
