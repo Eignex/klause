@@ -262,24 +262,7 @@ internal class SearchLearning(
 
     private fun computeClauseLbd(literals: IntArray, host: ClauseWatchHost): Int {
         chargeOrdinary(literals.size.toLong())
-        return when (literals.size) {
-            1 -> 1
-            2 -> if (host.levelOf(literals[0]) == host.levelOf(literals[1])) 1 else 2
-            3 -> {
-                val l0 = host.levelOf(literals[0])
-                val l1 = host.levelOf(literals[1])
-                val l2 = host.levelOf(literals[2])
-                var distinct = 1
-                if (l1 != l0) distinct++
-                if (l2 != l0 && l2 != l1) distinct++
-                distinct
-            }
-            else -> {
-                val levels = IntHashSet(literals.size)
-                for (literal in literals) levels.add(host.levelOf(literal))
-                levels.size
-            }
-        }
+        return literalBlockDistance(literals) { host.levelOf(it) }
     }
 
     fun unassignedPermanentLiteral(
@@ -424,6 +407,26 @@ internal class SearchLearning(
 
     private companion object {
         val EMPTY_INT_ARRAY = IntArray(0)
+    }
+}
+
+// Reads the level of each literal once and in order, except that a unit clause needs none.
+internal inline fun literalBlockDistance(literals: IntArray, levelOf: (Int) -> Int): Int = when (literals.size) {
+    1 -> 1
+    2 -> if (levelOf(literals[0]) == levelOf(literals[1])) 1 else 2
+    3 -> {
+        val l0 = levelOf(literals[0])
+        val l1 = levelOf(literals[1])
+        val l2 = levelOf(literals[2])
+        var distinct = 1
+        if (l1 != l0) distinct++
+        if (l2 != l0 && l2 != l1) distinct++
+        distinct
+    }
+    else -> {
+        val levels = IntHashSet(literals.size)
+        for (literal in literals) levels.add(levelOf(literal))
+        levels.size
     }
 }
 
