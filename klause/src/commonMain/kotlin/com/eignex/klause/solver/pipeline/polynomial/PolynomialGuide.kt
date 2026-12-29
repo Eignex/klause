@@ -1,9 +1,9 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
+import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.arithmetic.saturatedIntegerPower
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
@@ -19,11 +19,12 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.children
 import com.eignex.klause.ir.holds
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.klause.util.postOrder
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.saturatedMul
 import com.eignex.util.numbers.toLongExact
+import kotlin.math.abs
 import kotlin.math.pow
 
 // Keep sums affine until a product or power needs them as operands. Every introduced coordinate follows its
@@ -37,7 +38,7 @@ internal class PolynomialGuide(
     private val variables = HashMap<Int, GuideForm>()
     private val expressions = HashMap<PolynomialExpression, GuideForm>()
     private val literals = HashMap<PolynomialRealFormula, Int>()
-    private val integerSteps = ArrayList<(LongArray) -> Unit>()
+    private val shadows = HashMap<Int, Int>()
     var boolCount = source.boolCount
         private set
 
@@ -46,10 +47,6 @@ internal class PolynomialGuide(
             variables[coordinate] = columns.wideIntPins[id]?.let { GuideForm(it) } ?: column(Term.ofIntVar(id))
         }
         source.realCoordinates.forEachIndexed { id, coordinate -> variables[coordinate] = column(Term.ofRealVar(id)) }
-    }
-
-    fun initialize(integers: LongArray) {
-        for (step in integerSteps) step(integers)
     }
 
     fun lower() {
@@ -210,14 +207,6 @@ internal class PolynomialGuide(
         return Term.ofRealVar(id)
     }
 
-    private fun integer(value: (LongArray) -> Long): Int {
-        val id = columns.intLowers.size
-        columns.intLowers += null
-        columns.intUppers += null
-        integerSteps += { values -> values[id] = value(values) }
-        return Term.ofIntVar(id)
-    }
-
     private fun real(value: (Sample, DoubleArray) -> Double): Int {
         val ref = newReal()
         realSteps += { sample, values ->
@@ -228,22 +217,22 @@ internal class PolynomialGuide(
 
     private fun materialize(form: GuideForm): Int {
         form.reference?.let { return it }
-        val ref = if (form.integral) {
-            integer { values ->
-                var value = form.offset
-                for ((term, coefficient) in form.terms) {
-                    value += coefficient * BigFraction.ofLong(values[Term.intVar(term)])
-                }
-                value.asLong() ?: value.toDouble().toLong()
-            }
-        } else {
-            real { sample, values ->
-                var value = form.offset.toDouble()
-                for ((term, coefficient) in form.terms) value += coefficient.toDouble() * read(term, sample, values)
-                value
-            }
+        val ref = real { sample, values ->
+            var value = form.offset.toDouble()
+            for ((term, coefficient) in form.terms) value += coefficient.toDouble() * read(term, sample, values)
+            value
         }
-        compare(form, column(ref), PolynomialRelation.EQ)
+        if (form.offset.isZero && form.terms.values.singleOrNull() == BigFraction.ONE) {
+            compare(form, column(ref), PolynomialRelation.EQ)
+        } else {
+            // Rounding a wide sum into a single binary64 column can lose its low bits. Let the definition
+            // admit that rounding error relative to its output, even for an exact source.
+            val magnitude = real { _, values -> abs(values[Term.realVar(ref)]) }
+            factors += Abs.real(Term.realVar(ref), Term.realVar(magnitude))
+            val error = column(magnitude).scaled(checkNotNull(BigFraction.ofDouble(UNIT_ROUNDOFF)))
+            compare(form, sum(listOf(column(ref), error)), PolynomialRelation.LE)
+            compare(form, sum(listOf(column(ref), error.scaled(BigFraction.MINUS_ONE))), PolynomialRelation.GE)
+        }
         form.reference = ref
         return ref
     }
@@ -264,18 +253,18 @@ internal class PolynomialGuide(
         return accumulated?.scaled(scale) ?: GuideForm(scale)
     }
 
+    // Even when every input fits its search window, intermediate values need not fit a word. Continuous
+    // columns give the walk a score without imposing an integer domain on an unnamed subexpression.
+    private fun continuous(ref: Int): Int = if (Term.isReal(ref)) ref else shadows.getOrPut(ref) {
+        materialize(GuideForm(BigFraction.ZERO, mapOf(ref to BigFraction.ONE)))
+    }
+
     private fun multiply(a: Int, b: Int): Int {
-        if (Term.isInt(a) && Term.isInt(b)) {
-            val x = Term.intVar(a)
-            val y = Term.intVar(b)
-            val output = integer { saturatedMul(it[x], it[y]) }
-            factors += Product(x, y, Term.intVar(output))
-            return output
-        }
-        val output = real { sample, values -> read(a, sample, values) * read(b, sample, values) }
+        val right = if (Term.isInt(a)) continuous(b) else b
+        val output = real { sample, values -> read(a, sample, values) * read(right, sample, values) }
         val z = Term.realVar(output)
         factors += when {
-            Term.isInt(a) -> Product.mixed(Term.intVar(a), Term.realVar(b), z)
+            Term.isInt(a) -> Product.mixed(Term.intVar(a), Term.realVar(right), z)
             Term.isInt(b) -> Product.mixed(Term.intVar(b), Term.realVar(a), z)
             else -> Product.real(Term.realVar(a), Term.realVar(b), z)
         }
@@ -285,14 +274,7 @@ internal class PolynomialGuide(
     private fun power(form: GuideForm, exponent: Int): GuideForm {
         if (exponent == 0) return GuideForm(BigFraction.ONE)
         if (exponent == 1) return form
-        val base = materialize(form)
-        if (Term.isInt(base)) {
-            val x = Term.intVar(base)
-            val output = integer { saturatedIntegerPower(it[x], exponent) }
-            factors += Power(x, exponent, Term.intVar(output))
-            return column(output)
-        }
-        val x = Term.realVar(base)
+        val x = Term.realVar(continuous(materialize(form)))
         val output = real { _, values -> values[x].pow(exponent) }
         factors += Power(Power.Coordinate.Real(SourceRealId(x)), exponent,
             Power.Coordinate.Real(SourceRealId(Term.realVar(output))))
@@ -305,7 +287,6 @@ private fun read(ref: Int, sample: Sample, reals: DoubleArray): Double =
 
 private class GuideForm(val offset: BigFraction, val terms: Map<Int, BigFraction> = emptyMap()) {
     var reference: Int? = null
-    val integral: Boolean get() = offset.isInteger && terms.all { Term.isInt(it.key) && it.value.isInteger }
 
     fun scaled(scale: BigFraction): GuideForm = when (scale) {
         BigFraction.ONE -> this
