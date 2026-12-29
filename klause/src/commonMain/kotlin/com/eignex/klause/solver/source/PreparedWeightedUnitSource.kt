@@ -3,6 +3,7 @@ package com.eignex.klause.solver.source
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.NumberedBooleanProblem
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.lowering.WeightedUnitCosts
@@ -73,7 +74,8 @@ internal fun WeightedClauseSource.prepareUnitCosts(cancellation: ExecutionContro
     for (index in softWeights.indices) {
         if (cancellation.stoppedAfter() || !costs.fold(softLiterals[index][0], softWeights[index])) return null
     }
-    return PreparedWeightedUnitSource(problem, costs.objective().toLinearObjective())
+    val layout = (problem as? NumberedBooleanProblem)?.layout
+    return PreparedWeightedUnitSource(problem, costs.objective().toLinearObjective().inBooleanLayout(layout))
 }
 
 private fun WeightedClauseSource.encodePricedUnits(cancellation: ExecutionControl): PreparedWeightedUnitSource? {
@@ -102,8 +104,11 @@ private fun WeightedClauseSource.encodePricedUnits(cancellation: ExecutionContro
         width.toInt(), 0, emptyArray(), factors as Array<Factor>,
         settings = problem.settings, semantics = problem.semantics, skipFactorValidation = true,
     )
+    val layout = (problem as? NumberedBooleanProblem)?.layout
     return PreparedWeightedUnitSource(
-        encoded, guardCosts.objective().toLinearObjective(), sourceCosts.objective().toLinearObjective(),
+        if (layout == null) encoded else NumberedBooleanProblem(encoded, layout),
+        guardCosts.objective().toLinearObjective().inBooleanLayout(layout),
+        sourceCosts.objective().toLinearObjective().inBooleanLayout(layout),
         SourceDefinitionReferences(emptyIntArray(), folds),
     )
 }

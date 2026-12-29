@@ -20,6 +20,7 @@ import com.eignex.klause.lowering.postEquivalence
 import com.eignex.klause.lowering.tseitinAnd
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.solver.source.SourceAttachment
@@ -30,6 +31,7 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
@@ -77,6 +79,7 @@ internal object OpbDecoder {
             val lowering = Lowering(
                 layout?.active ?: document.numDeclaredVars,
                 layout,
+                document,
                 settings,
                 document.semantics,
                 top,
@@ -130,6 +133,7 @@ internal object OpbDecoder {
     private class Lowering(
         activeVars: Int,
         private val layout: BooleanSourceLayout?,
+        private val document: OpbDocument,
         settings: ProblemSettings,
         private val semantics: EffectiveSourceSemantics,
         expectedSoftTop: Long?,
@@ -292,7 +296,14 @@ internal object OpbDecoder {
                 attachment = attachment,
                 objective = linearObjective,
                 sense = if (linearObjective != null) ObjectiveSense.MINIMIZE else null,
-                exactObjectiveValue = linearObjective?.let { it::evaluateExact },
+                exactObjectiveValue = when {
+                    linearObjective == null -> null
+                    layout == null -> linearObjective::evaluateExact
+                    else -> { sample ->
+                        if (sample.numbered?.layout === layout) linearObjective.evaluateExact(sample)
+                        else document.sourceCost(sample)
+                    }
+                },
             )
         }
 
@@ -507,4 +518,29 @@ internal object OpbDecoder {
             return IntegerConstants(constsOf(weights), bound).also { recent[slot] = it }
         }
     }
+}
+
+private fun OpbDocument.sourceCost(sample: Sample): BigFraction {
+    fun evaluate(terms: List<OpbTerm>): BigInt {
+        var sum = BIG_ZERO
+        for (term in terms) {
+            if (term.literals.all { Lit.evaluate(it, sample.boolValue(Lit.variable(it))) }) sum += term.coefficient
+        }
+        return sum
+    }
+
+    var cost = BIG_ZERO
+    for (statement in statements) {
+        when (statement) {
+            is OpbStatement.Objective -> cost += evaluate(statement.terms)
+            is OpbStatement.Constraint -> {
+                val penalty = statement.softCost ?: continue
+                val relation = statement.relation
+                val order = evaluate(relation.terms).compareTo(relation.bound)
+                if (!relation.op.toLinearOp().holds(order)) cost += bigIntOf(penalty)
+            }
+            is OpbStatement.SoftHeader -> Unit
+        }
+    }
+    return BigFraction.ofInteger(cost)
 }
