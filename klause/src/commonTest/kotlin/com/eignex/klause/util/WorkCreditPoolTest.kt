@@ -71,6 +71,18 @@ class WorkCreditPoolTest {
     }
 
     @Test
+    fun `a partial settlement should return each pool its unused share`() {
+        val worker = WorkCreditPool(8)
+        val shared = WorkCreditPool(5)
+        val grant = assertNotNull(reserveWork(8, listOf(worker, shared), null) {})
+
+        grant.settle(3)
+
+        assertEquals(5, assertNotNull(worker.reserve(8)).capacity)
+        assertEquals(2, assertNotNull(shared.reserve(8)).capacity)
+    }
+
+    @Test
     fun `a refused worker grant should release all earlier pools`() {
         val worker = WorkCreditPool(8)
         val shared = WorkCreditPool(5)
