@@ -1,6 +1,5 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.backtrack.LP_WORK_PER_NODE
 import com.eignex.klause.engine.PortfolioEvent
 import com.eignex.klause.stats.LpStats
 import kotlin.time.Duration.Companion.milliseconds
@@ -114,14 +113,12 @@ internal class CoveragePolicy(
 
     fun observeLp(arm: Int, lp: LpStats?, reward: Double) {
         if (arm != reservedLp || lp == null) return
-        // A solve that costs more than a probe can crowd out the entire first descent of a cheaper peer.
-        val probeCost = initialProbeWork.toDouble() * LP_WORK_PER_NODE
+        // Engines price LP operations differently. Measure in charged work and allow a probe for startup
+        // before judging how much of a complete peer's first descent each relaxation costs.
+        val afterStartup = armWork[arm] - initialProbeWork
         slowLp = reward == 0.0 && lp.pruned.sum == 0.0 && lp.fixed.sum == 0.0 && lp.cuts.sum == 0.0 &&
-            lp.workOps.sum + lp.overheadOps.sum > probeCost * lp.solves.sum.coerceAtLeast(1.0)
+            lp.workOps.sum > 0.0 && afterStartup >= initialProbeWork * lp.solves.sum.coerceAtLeast(1.0)
     }
-
-    // A growing slice could spend the lent reservation on one return to the LP.
-    fun needsBaseSlice(arm: Int): Boolean = lending && arm == reservedLp
 
     private fun shortfall(arm: Int, share: Double): Double = when {
         workScheduled -> share * chargedWork - armWork[arm]
