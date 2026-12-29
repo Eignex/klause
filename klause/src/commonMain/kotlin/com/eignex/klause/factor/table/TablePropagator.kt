@@ -2,6 +2,7 @@ package com.eignex.klause.factor.table
 
 import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecedents
+import com.eignex.klause.factor.table.internals.IntervalHistories
 import com.eignex.klause.factor.table.internals.TableGroupCache
 import com.eignex.klause.factor.table.internals.TableStr2State
 import com.eignex.klause.factor.table.internals.firstSetBit
@@ -10,7 +11,6 @@ import com.eignex.klause.factor.table.internals.setBitRange
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntSpan
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.overlapsRange
 import com.eignex.klause.ir.values
@@ -259,7 +259,11 @@ internal class TablePropagator(
                 if (c == col) continue
                 pick.clear()
                 if (cellAt(state, row, c, snapshot, pick) == Cell.LIVE) continue
-                if (allIndices(pick.size) { out.has(pick[it]) }) {
+                val alreadyCited = allIndices(pick.size) {
+                    state.checkFiniteWork()
+                    out.has(pick[it])
+                }
+                if (alreadyCited) {
                     covered = true
                     break
                 }
@@ -271,7 +275,10 @@ internal class TablePropagator(
             if (covered) continue
             pick.clear()
             cellAt(state, row, best, snapshot, pick)
-            for (i in 0 until pick.size) out.add(pick[i])
+            for (i in 0 until pick.size) {
+                state.checkFiniteWork()
+                out.add(pick[i])
+            }
         }
         return out.toArray()
     }
@@ -279,7 +286,7 @@ internal class TablePropagator(
     private enum class Cell { LIVE, KILLED }
 
     // When the cell missed column c's historical domain, adds the literals saying so: the bound it fell past and
-    // each hole carved on the path. Root holes and survivor restrictions are unconditional and need none.
+    // each interior exclusion on the path. Root facts need no literal.
     private fun cellAt(
         state: PropagationState,
         row: Int,
@@ -311,8 +318,9 @@ internal class TablePropagator(
             return Cell.KILLED
         }
         if (d.overlapsRange(lo, hiC)) return Cell.LIVE
-        if (snapshot.hasLaterCarvedHole(c, lo, hiC)) return Cell.LIVE
-        if (into != null) snapshot.citeCarvedHoles(c, lo, hiC, into)
+        val history = snapshot.intervals[xs[c]]
+        if (history.hasLaterHole(lo, hiC)) return Cell.LIVE
+        if (into != null) history.cite(lo, hiC) { into.add(it) }
         return Cell.KILLED
     }
 
@@ -323,18 +331,7 @@ internal class TablePropagator(
         val d = snapshot.domains[col]
         if (d.min > root.min) out.add(snapshot.lowerLiteral(col))
         if (d.max < root.max) out.add(snapshot.upperLiteral(col))
-        val cite: (Long) -> Unit = { k ->
-            state.checkFiniteWork()
-            val hole = snapshot.hole(col, k, cite = true)
-            if (hole >= 0) out.add(hole)
-        }
-        // Root holes need no literal; sparse root members can be much fewer than the span's holes.
-        val members = root.spanOrNull(d.holeCount)
-        if (members != null) {
-            members.forEach { k -> if (k in d.min..d.max && k !in d) cite(k) }
-        } else {
-            d.forEachHole { k -> cite(k) }
-        }
+        if (d.holeCount > 0) snapshot.intervals[v].cite(d.min, d.max, out::add)
     }
 
     // One explanation is synchronous, so its historical reads are stable. Keeping this cache local
@@ -344,6 +341,7 @@ internal class TablePropagator(
         private val xs: IntArray,
         private val atTrail: Int,
     ) {
+        val intervals = IntervalHistories(state, atTrail)
         val minima = LongArray(xs.size)
         val maxima = LongArray(xs.size)
         val domains = Array(xs.size) { col ->
@@ -393,31 +391,6 @@ internal class TablePropagator(
                 cache.put(value, entry)
             }
             return entry
-        }
-
-        // Only root members in [a, b] can be carved during search; skipping root gaps keeps wide spans bounded.
-        fun hasLaterCarvedHole(col: Int, a: Long, b: Long): Boolean {
-            val root = state.rootDomains[xs[col]]
-            var k = root.ceilingOrNull(a)
-            while (k != null && k <= b) {
-                state.checkFiniteWork()
-                if (hole(col, k, cite = false) == CARVED_LATER) return true
-                if (k == b) break
-                k = root.ceilingOrNull(k + 1)
-            }
-            return false
-        }
-
-        fun citeCarvedHoles(col: Int, a: Long, b: Long, into: IntArrayList) {
-            val root = state.rootDomains[xs[col]]
-            var k = root.ceilingOrNull(a)
-            while (k != null && k <= b) {
-                state.checkFiniteWork()
-                val lit = hole(col, k, cite = true)
-                if (lit >= 0) into.add(lit)
-                if (k == b) break
-                k = root.ceilingOrNull(k + 1)
-            }
         }
     }
 

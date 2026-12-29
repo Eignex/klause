@@ -8,11 +8,11 @@ import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.exclusionLiteral
 import com.eignex.klause.propagation.inDomainAt
-import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.util.mergeIntervals
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -78,7 +78,7 @@ internal class MddExplainer(
                     }
                 }) { state.checkFiniteWork() }
             }
-            return cut.literals()
+            return cut.finish()
         }
         if (symbolHi == null) {
             val supported = LongHashSet()
@@ -89,7 +89,7 @@ internal class MddExplainer(
                 if (!cut.contains(pos, lo, lo) || lo in supported) return@forEachRecord
                 cut.disconnected(pos, src, dst)
             }
-            return cut.literals()
+            return cut.finish()
         }
         val rawLo = LongArrayList()
         val rawHi = LongArrayList()
@@ -100,7 +100,7 @@ internal class MddExplainer(
                 rawHi.add(minOf(hi, domain.max))
             }
         }
-        val survivors = mergeIntervals(rawLo, rawHi)
+        val survivors = mergeIntervals(rawLo, rawHi) { state.checkFiniteWork() }
         cut.forEachRecord(pos) { src, lo, hi, dst, _ ->
             if (!cut.contains(pos, lo, hi)) return@forEachRecord
             val clippedLo = maxOf(lo, domain.min)
@@ -108,7 +108,7 @@ internal class MddExplainer(
             if (survivors.covers(clippedLo, clippedHi)) return@forEachRecord
             cut.disconnected(pos, src, dst)
         }
-        return cut.literals()
+        return cut.finish()
     }
 
     @Suppress("ReturnCount")
@@ -126,7 +126,7 @@ internal class MddExplainer(
                 else -> cut.citeRange(pos, maxOf(lo, from), hi)
             }
         }
-        return cut.literals()
+        return cut.finish()
     }
 
     fun conflict(state: PropagationState, atTrail: Int): IntArray {
@@ -137,14 +137,14 @@ internal class MddExplainer(
             return costConflict(state, cut)
         }
         for (q in accepting) if (q in 0 until numStatesPerLayer[n]) cut.unreachable(n, q)
-        return cut.literals()
+        return cut.finish()
     }
 
     fun costBound(state: PropagationState, lower: Boolean, atTrail: Int): IntArray {
         val cut = Cut(state, atTrail)
-        val bound = cut.livePathWeight(lower) ?: return cut.literals()
+        val bound = cut.livePathWeight(lower) ?: return cut.finish()
         cut.cutLighter(lower, bound)
-        return cut.literals()
+        return cut.finish()
     }
 
     // The diagram still accepts a word, so the conflict is its weight against the cost domain: every live path
@@ -174,13 +174,18 @@ internal class MddExplainer(
                 cut.cutReachingInterval(dMin, dMax)
             }
         }
-        return cut.literals()
+        return cut.finish()
     }
 
     @Suppress("TooManyFunctions")
     private inner class Cut(private val state: PropagationState, val atTrail: Int) : ReasonLiterals() {
         private val idx = index()
-        private val domains = Array(n) { state.domainAt(seq[it], atTrail) }
+        private val domains = Array(n) {
+            state.checkFiniteWork()
+            state.domainAt(seq[it], atTrail)
+        }
+        private val intervals = IntervalHistories(state, atTrail)
+        private val excluded = MutableIntObjectMap<CutRanges>()
         val fwd = Array(n + 1) { BooleanArray(numStatesPerLayer[it]) }
         val bwd = Array(n + 1) { BooleanArray(numStatesPerLayer[it]) }
         private val explainedFwd = Array(n + 1) { BooleanArray(numStatesPerLayer[it]) }
@@ -213,7 +218,7 @@ internal class MddExplainer(
             val a = maxOf(lo, d.min)
             val b = minOf(hi, d.max)
             if (d.overlapsRange(a, b)) return true
-            return state.boundHistory.hasHoleCarvedAfter(v, a, b, atTrail)
+            return intervals[v].hasLaterHole(a, b)
         }
 
         fun forEachRecord(layer: Int, action: RecordVisitor) {
@@ -379,7 +384,6 @@ internal class MddExplainer(
             add(state.exclusionLiteral(seq[pos], sym, atTrail, domains[pos]))
         }
 
-        @Suppress("NestedBlockDepth")
         fun citeRange(pos: Int, lo: Long, hi: Long) {
             if (lo == hi) {
                 cite(pos, lo)
@@ -397,38 +401,29 @@ internal class MddExplainer(
             val a = maxOf(lo, d.min)
             val b = minOf(hi, d.max)
             if (a <= b) {
-                state.boundHistory.forEachHoleCarvedAtMost(v, a, b, atTrail) { value ->
-                    state.checkFiniteWork()
-                    cite(pos, value)
-                }
-                var history = state.boundHistory.latestSurvivorRestriction(v)
-                while (history != null) {
-                    state.checkFiniteWork()
-                    val entry = history
-                    if (entry.position <= atTrail && entry.level > 0 && entry.before.overlapsRange(a, b)) {
-                        val reason = entry.reason
-                        if (reason != null) {
-                            addAll(state.reasonOf(reason))
-                        } else {
-                            // An unexplained restriction is a decision (e.g. assumption seeding); cite the values
-                            // it excluded inside [a, b] so conflict analysis keeps the decision premises.
-                            val beforeMembers = entry.before.spanOrNull(entry.after.holeCount)
-                            if (beforeMembers != null) {
-                                beforeMembers.forEach { value ->
-                                    state.checkFiniteWork()
-                                    if (value in a..b && value !in entry.after) cite(pos, value)
-                                }
-                            } else {
-                                entry.after.forEachHoleInRange(a, b) { value ->
-                                    state.checkFiniteWork()
-                                    if (value in entry.before) cite(pos, value)
-                                }
-                            }
-                        }
-                    }
-                    history = entry.previous
-                }
+                val ranges = excluded.getOrPut(v) { CutRanges() }
+                ranges.lo.add(a)
+                ranges.hi.add(b)
             }
         }
+
+        // Many edges can cross the same cut. Visit each excluded value at most once per variable.
+        fun finish(): IntArray {
+            excluded.forEach { variable, ranges ->
+                state.checkFiniteWork()
+                val union = mergeIntervals(ranges.lo, ranges.hi) { state.checkFiniteWork() }
+                val history = intervals[variable]
+                for (i in 0 until union.lo.size) {
+                    state.checkFiniteWork()
+                    history.cite(union.lo[i], union.hi[i], ::add)
+                }
+            }
+            return literals()
+        }
+    }
+
+    private class CutRanges {
+        val lo = LongArrayList()
+        val hi = LongArrayList()
     }
 }
