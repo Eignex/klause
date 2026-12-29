@@ -115,6 +115,43 @@ class ForrestTomlinFactorsTest {
     }
 
     @Test
+    fun `a fork should change one interior coefficient without recopying its growing row`() {
+        val n = 8
+        val matrix = SparseMatrix.ofColumns(n, n, List(n) { listOf(it to 1.0) })
+        val initial = assertIs<LuBuildResult.Built>(BasisFactors(matrix).build(IntArray(n) { it })).factors
+        val ft = ForrestTomlinFactors(initial)
+        val spike = BasisWorkspace(n)
+        for (j in listOf(1, 3, 5, 7, 2, 6, 4)) {
+            spike.clear()
+            spike.set(0, j.toDouble())
+            spike.set(j, 1.0)
+            assertTrue(ft.updateWithPrecomputedColumn(j, spike, 0.0))
+        }
+        val fork = assertNotNull(ft.fork { false })
+        spike.clear()
+        spike.set(0, -2.0)
+        assertFalse(fork.updateWithPrecomputedColumn(3, spike, 0.0))
+        assertEquals(3.0, fork.transpose.entry(0, 3))
+        spike.set(3, 1.0)
+
+        assertTrue(fork.updateWithPrecomputedColumn(3, spike, 0.0))
+        val changed = assertNotNull(fork.lastUpdateWork)
+        assertTrue(fork.updateWithPrecomputedColumn(3, spike, 0.0))
+        assertTrue(changed.copiedEntries <= 2 * assertNotNull(fork.lastUpdateWork).copiedEntries)
+        for (owner in listOf(ft, fork)) {
+            val solver = HyperSparseSolve(owner.transpose, lower = true, unitDiagonal = false, densityThreshold = 1.0)
+            val rhs = BasisWorkspace(n)
+            rhs.set(0, 1.0)
+            solver.solve(rhs, 0.0)
+            for (j in 1 until n) {
+                val expected = if (owner === fork && j == 3) -2.0 else j.toDouble()
+                assertEquals(expected, owner.upper.entry(j, 0))
+                assertEquals(-expected, rhs.values[j])
+            }
+        }
+    }
+
+    @Test
     fun `sparse pivot should clear fewer slices than a rejected dense spike`() {
         val n = 32
         val matrix = SparseMatrix.ofColumns(n, n, List(n) { listOf(it to 1.0) })
