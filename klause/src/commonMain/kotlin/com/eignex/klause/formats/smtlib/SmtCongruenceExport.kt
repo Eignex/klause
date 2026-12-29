@@ -75,6 +75,15 @@ internal class SmtCongruenceExport(
         }
     }
 
+    // The facts once the numbers that follow from others are known and equal terms have equal applications, elements
+    // and fields.
+    fun closedFacts(): SmtRootFacts {
+        facts.equateNumbers()
+        mergeEqual(session.recordedApplications().map(::Application))
+        facts.equateNumbers()
+        return facts
+    }
+
     // States the elements of arrays and the fields of datatypes, which can hold each other.
     private fun stateContents() {
         do {

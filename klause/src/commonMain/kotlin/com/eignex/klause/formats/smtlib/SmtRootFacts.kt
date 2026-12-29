@@ -2,6 +2,7 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.ProblemRecorder
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.theory.smt.SmtArrayNode
@@ -13,7 +14,14 @@ import com.eignex.klause.theory.smt.SmtTermSort
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.maxOf
+import com.eignex.util.numbers.minOf
+import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.plus
 
 // What the recorded statements say about the values of terms in every model. The value of a term is a key that equal
 // terms share: the literals of a Boolean or a word, the node of an array or of a constructor term, and the linear form
@@ -54,7 +62,9 @@ internal class SmtRootFacts(
     }
 
     // The truth of a Boolean that is the same in every model, or null for any other.
-    fun truthOf(term: SmtTerm): Boolean? = when (rootOf(session.boolLiteralOf(term))) {
+    fun truthOf(term: SmtTerm): Boolean? = truthOf(session.boolLiteralOf(term))
+
+    fun truthOf(literal: Int): Boolean? = when (rootOf(literal)) {
         session.trueLiteral -> true
         session.falseLiteral -> false
         else -> null
@@ -63,6 +73,82 @@ internal class SmtRootFacts(
     // The number that a term of a number sort is in every model, or null when that is open.
     fun numberOf(term: SmtTerm): BigFraction? =
         (valueOf(term) as? Form)?.takeIf { it.terms.isEmpty() }?.constant
+
+    // Whether numbers alone make `row relation bound` hold or fail, or null when a column of it is open.
+    fun truthOf(row: ProblemRecorder.Row, relation: LinearOp, strict: Boolean): Boolean? {
+        val form = formOf(row)
+        if (form.terms.isNotEmpty()) return null
+        val sign = form.constant.signum()
+        return when (relation) {
+            LinearOp.LE -> if (strict) sign < 0 else sign <= 0
+            LinearOp.EQ -> sign == 0
+            LinearOp.GE -> if (strict) sign > 0 else sign >= 0
+            LinearOp.NE -> sign != 0
+        }
+    }
+
+    // Learns the numbers that follow from others by rows and products, and those of integers between equal bounds.
+    fun equateNumbers() {
+        do {
+            var changed = false
+            recorder.forEachRow { row, guard, relation, _ ->
+                if (guard == Lit.NONE && relation == LinearOp.EQ && equateZero(formOf(row))) changed = true
+            }
+            recorder.forEachProduct { left, right, result, isReal ->
+                fun column(id: Int): Int = if (isReal) Term.ofRealVar(id) else Term.ofIntVar(id)
+                if (equateProduct(columnForm(column(left)), columnForm(column(right)), column(result))) changed = true
+            }
+            if (equateBounds()) changed = true
+        } while (changed)
+    }
+
+    private fun equateProduct(left: Form, right: Form, result: Int): Boolean {
+        val (number, other) = when {
+            left.terms.isEmpty() -> left.constant to right
+            right.terms.isEmpty() -> right.constant to left
+            else -> return false
+        }
+        val terms = HashMap<Int, BigFraction>()
+        for ((column, coefficient) in other.terms) terms.addTerm(column, coefficient * number)
+        return equateZero(subtract(columnForm(result), Form(terms, other.constant * number)))
+    }
+
+    private fun equateBounds(): Boolean {
+        val lower = HashMap<Int, BigInt>()
+        val upper = HashMap<Int, BigInt>()
+        fun bound(column: Int, least: BigInt?, greatest: BigInt?) {
+            if (least != null) lower[column] = lower[column]?.let { maxOf(it, least) } ?: least
+            if (greatest != null) upper[column] = upper[column]?.let { minOf(it, greatest) } ?: greatest
+        }
+        val declared = recorder.integerBounds()
+        for (id in 0 until declared.size) {
+            val column = columnRoot(Term.ofIntVar(id))
+            if (columnValues[column] == null) {
+                bound(column, declared.lowerAsBigInteger(id), declared.upperAsBigInteger(id))
+            }
+        }
+        recorder.forEachRow { row, guard, relation, strict ->
+            val form = formOf(row)
+            val column = form.terms.keys.singleOrNull()
+            val isBound = guard == Lit.NONE && (relation == LinearOp.LE || relation == LinearOp.GE)
+            if (!isBound || column == null || !Term.isInt(column)) return@forEachRow
+            val coefficient = form.terms.getValue(column)
+            val limit = (form.constant * coefficient.reciprocal()).negated()
+            val slack = if (strict && limit.isInteger) BIG_ONE else BIG_ZERO
+            if ((relation == LinearOp.LE) == (coefficient.signum() > 0)) {
+                bound(column, null, limit.floorInteger() - slack)
+            } else {
+                bound(column, limit.ceilInteger() + slack, null)
+            }
+        }
+        var changed = false
+        for ((column, least) in lower) {
+            if (least != upper[column]) continue
+            columnValues.put(column, BigFraction.ofInteger(least))
+            changed = true
+        }
+        return changed
+    }
 
     fun isConstant(value: Any): Boolean = when (value) {
         is Form -> value.terms.isEmpty()
@@ -235,17 +321,19 @@ internal class SmtRootFacts(
         return root
     }
 
-    // Learns from a form that is zero in every model that one column is a constant or that two are equal.
-    private fun equateZero(form: Form) {
+    // Learns from a form that is zero in every model that one column is a constant or that two are equal, and answers
+    // whether it did.
+    private fun equateZero(form: Form): Boolean {
         control.polynomialSourceCheckpoint(1)
         val columns = form.terms.keys.toList()
         if (columns.size == 1) {
             columnValues.put(columns[0], (form.constant * form.terms.getValue(columns[0]).reciprocal()).negated())
-        } else if (columns.size == 2 && form.constant.isZero &&
-            form.terms.getValue(columns[0]) == form.terms.getValue(columns[1]).negated()
-        ) {
-            columnParents.put(columns[0], columns[1])
+            return true
         }
+        val isEquality = columns.size == 2 && form.constant.isZero &&
+            form.terms.getValue(columns[0]) == form.terms.getValue(columns[1]).negated()
+        if (isEquality) columnParents.put(columns[0], columns[1])
+        return isEquality
     }
 
     private fun columnForm(column: Int): Form = formOf(intArrayOf(column), listOf(BigFraction.ONE), BigFraction.ZERO)

@@ -89,7 +89,9 @@ internal class SmtLibIncrementalBackend(
 
     private sealed class LowerWork(val guard: SmtTerm?) {
         class Eval(val expr: SExpr, val expectedSort: SmtTermSort?, guard: SmtTerm?) : LowerWork(guard)
-        class Run(val action: () -> Unit, guard: SmtTerm?) : LowerWork(guard)
+
+        // Continues the lowering of [source].
+        class Run(val action: () -> Unit, val source: SExpr?, guard: SmtTerm?) : LowerWork(guard)
     }
 
     private sealed interface RootAssertWork {
@@ -165,14 +167,13 @@ internal class SmtLibIncrementalBackend(
 
     val hasOpenPowers: Boolean get() = arithmetic.hasOpenPowers
 
-    // States the powers whose exponent has a value by [numberOf], or all that are left when none has one. Answers false
-    // for a power that the session cannot state.
-    fun statePowers(numberOf: (SmtTerm) -> BigFraction?): Boolean = try {
-        arithmetic.statePowers(numberOf)
-        true
-    } catch (_: Bailout) {
-        false
-    }
+    // Whether a power is open that has no value without the value of its exponent.
+    val needsExponents: Boolean get() = arithmetic.needsExponents
+
+    // States the powers whose exponent has a value by [numberOf], and answers whether there was one.
+    fun stateFixedPowers(numberOf: (SmtTerm) -> BigFraction?): Boolean = arithmetic.stateFixedPowers(numberOf)
+
+    fun stateUnknownPowers() = arithmetic.stateUnknownPowers()
 
     fun equality(left: SmtTerm, right: SmtTerm): SmtTerm =
         if (left.sort is SmtTermSort.BitVector) bitVectors.equal(left, right) else termSession.eq(left, right)
@@ -1015,30 +1016,47 @@ internal class SmtLibIncrementalBackend(
     ) {
         private val work = ArrayDeque<LowerWork>()
         private val results = ArrayDeque<SmtTerm>()
+        private var source: SExpr? = null
 
         fun lower(root: SExpr, expectedSort: SmtTermSort?): SmtTerm {
             schedule(root, expectedSort)
-            while (work.isNotEmpty()) {
-                pollLowering(queryStop)
-                val step = work.removeLast()
-                guard = step.guard
-                when (step) {
-                    is LowerWork.Run -> step.action()
-                    is LowerWork.Eval -> when (val expr = step.expr) {
+            try {
+                while (work.isNotEmpty()) advance(work.removeLast())
+            } catch (declined: Bailout) {
+                // A live session has a fallback for the term, and a recorded script has none.
+                if (!termSession.recordsClauses) throw declined
+                smtUnsupported("unsupported use of '${source?.let(::operatorOf)}'")
+            }
+            return results.removeLast()
+        }
+
+        private fun advance(step: LowerWork) {
+            pollLowering(queryStop)
+            guard = step.guard
+            when (step) {
+                is LowerWork.Run -> {
+                    source = step.source
+                    step.action()
+                }
+                is LowerWork.Eval -> {
+                    source = step.expr
+                    when (val expr = step.expr) {
                         is SExpr.Atom -> atom(expr.text, step.expectedSort)
                         is SExpr.SList -> list(expr.items, step.expectedSort)
                     }
                 }
             }
-            return results.removeLast()
         }
+
+        private fun operatorOf(expr: SExpr): String =
+            (expr as? SExpr.SList)?.items?.firstOrNull()?.smtText() ?: expr.smtText()
 
         private fun schedule(expr: SExpr, expectedSort: SmtTermSort?, guard: SmtTerm? = this.guard) {
             work.addLast(LowerWork.Eval(expr, expectedSort, guard))
         }
 
         private fun defer(action: () -> Unit) {
-            work.addLast(LowerWork.Run(action, guard))
+            work.addLast(LowerWork.Run(action, source, guard))
         }
 
         private fun push(term: SmtTerm, target: SmtTermSort? = null) {

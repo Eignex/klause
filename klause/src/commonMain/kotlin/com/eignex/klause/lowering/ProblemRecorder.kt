@@ -218,6 +218,14 @@ internal class ProblemRecorder(private val control: ExecutionControl) {
         }
     }
 
+    // The products as the columns of both operands and of the result, numbered among the reals or the integers.
+    fun forEachProduct(action: (left: Int, right: Int, result: Int, isReal: Boolean) -> Unit) {
+        for (start in 0 until products.size step PRODUCT_SIZE) {
+            control.polynomialSourceCheckpoint(1)
+            action(products[start], products[start + 1], products[start + 2], products[start + 3] == 1)
+        }
+    }
+
     // The recorded clauses in the order they were stated, then the rows, the distinct columns and the products. A row
     // whose sides need literals of their own allocates them here, so [variableCount] is final only afterwards.
     fun factors(): Array<Factor> {
@@ -308,14 +316,8 @@ internal class ProblemRecorder(private val control: ExecutionControl) {
         return atMost to atLeast
     }
 
-    private fun addProductsTo(factors: MutableList<Factor>) {
-        for (start in 0 until products.size step PRODUCT_SIZE) {
-            control.polynomialSourceCheckpoint(1)
-            val left = products[start]
-            val right = products[start + 1]
-            val result = products[start + 2]
-            factors += if (products[start + 3] == 1) Product.real(left, right, result) else Product(left, right, result)
-        }
+    private fun addProductsTo(factors: MutableList<Factor>) = forEachProduct { left, right, result, isReal ->
+        factors += if (isReal) Product.real(left, right, result) else Product(left, right, result)
     }
 
     private fun bodyOf(
