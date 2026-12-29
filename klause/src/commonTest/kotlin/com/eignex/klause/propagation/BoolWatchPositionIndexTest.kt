@@ -9,6 +9,22 @@ import kotlin.test.assertTrue
 
 class BoolWatchPositionIndexTest {
     @Test
+    fun `updating an overflow watch with a vacant inline slot should leave one removable position`() {
+        for (vacated in listOf(0L, 2L)) {
+            val index = BoolWatchPositionIndex()
+            index.putPair(0, 0, 1, 2, 3)
+            index.put(4L, 5)
+            assertTrue(index.remove(vacated))
+
+            index.put(4L, 9)
+
+            assertEquals(2, index.size)
+            assertEquals(9, index.removeAndGet(4L, -1))
+            assertEquals(-1, index.getOrDefault(4L, -1))
+        }
+    }
+
+    @Test
     fun `paired positions should survive updates in source reserved and sparse rows`() {
         for (factor in listOf(1, 16, 4096)) {
             val index = BoolWatchPositionIndex(8)

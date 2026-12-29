@@ -8,10 +8,7 @@ import com.eignex.util.collections.IntHashSet
 // Every structure is empty when no factor opts in.
 internal class IntEventMachinery private constructor(
     projection: PropagationProblem,
-    // Base subscriptions as a CSR built once: one list per `numIntVars * IntEvent.COUNT` slot would dominate
-    // construction on a large model where most slots have no subscriber.
-    internal val baseOffsets: IntArray,
-    internal val baseFlat: IntArray,
+    private val base: BaseWatchers,
     // Per delta-consuming factor, the subscribed variables that fired since it last drained. Never cleared on
     // backtrack, so it is a superset of the real changes: a stale entry is harmless because the consumer diffs
     // its own reversible baseline, and no real change is missed.
@@ -60,7 +57,7 @@ internal class IntEventMachinery private constructor(
         advise: (Int, IntEventAdvisor, Int) -> Unit,
         action: (Int) -> Unit,
     ) {
-        if (baseOffsets.isNotEmpty()) for (k in baseOffsets[packed] until baseOffsets[packed + 1]) action(baseFlat[k])
+        base.forEach(packed, action)
         if (!includeOverflow) return
         val index = overflow
         if (index == null || (index.subscribedKinds and (1 shl IntEvent.kindOf(packed))) == 0) return
@@ -88,6 +85,12 @@ internal class IntEventMachinery private constructor(
         dirtyKinds = IntArray(problem.numIntVars)
     }
 
+    internal class BaseWatchers(private val offsets: IntArray, private val flat: IntArray) {
+        inline fun forEach(packed: Int, action: (Int) -> Unit) {
+            if (offsets.isNotEmpty()) for (k in offsets[packed] until offsets[packed + 1]) action(flat[k])
+        }
+    }
+
     companion object {
         fun create(projection: PropagationProblem): IntEventMachinery =
             build(projection, staged = false, checkpoint = {}, visit = {})
@@ -109,11 +112,32 @@ internal class IntEventMachinery private constructor(
             val problem = projection.problem
             val on = projection.usesIntEventWatchers
             val deltaOn = projection.usesIntEventDeltaConsumers
-            val slots = if (on) problem.numIntVars * IntEvent.COUNT else 0
+            val base = buildBase(problem.numIntVars, if (on) projection.enginePropagators else null, staged, checkpoint, visit)
+            val dirtyVars = ArrayList<IntArrayList?>(if (deltaOn) problem.numFactors else 0)
+            checkpoint()
+            val dirtyMark = ArrayList<IntHashSet?>(if (deltaOn) problem.numFactors else 0)
+            checkpoint()
+            if (deltaOn) repeat(problem.numFactors) {
+                dirtyVars.add(null)
+                dirtyMark.add(null)
+                visit()
+            }
+            return IntEventMachinery(projection, base, dirtyVars, dirtyMark)
+        }
+
+        internal inline fun buildBase(
+            numIntVars: Int,
+            propagators: Array<out Propagator>?,
+            staged: Boolean,
+            checkpoint: () -> Unit,
+            visit: () -> Unit,
+        ): BaseWatchers {
+            val on = propagators != null
+            val slots = if (on) numIntVars * IntEvent.COUNT else 0
             val offsets = if (on) IntArray(slots + 1) else emptyIntArray()
             checkpoint()
-            if (on) {
-                for (prop in projection.enginePropagators) {
+            if (propagators != null) {
+                for (prop in propagators) {
                     prop.initialIntEventWatches?.let { watches ->
                         for (packed in watches) {
                             offsets[packed + 1]++
@@ -139,8 +163,8 @@ internal class IntEventMachinery private constructor(
                 cursor[slot] = offsets[slot]
                 visit()
             }
-            if (on) for (fid in projection.enginePropagators.indices) {
-                projection.enginePropagators[fid].initialIntEventWatches?.let { watches ->
+            if (propagators != null) for (fid in propagators.indices) {
+                propagators[fid].initialIntEventWatches?.let { watches ->
                     for (packed in watches) {
                         flat[cursor[packed]++] = fid
                         visit()
@@ -148,16 +172,7 @@ internal class IntEventMachinery private constructor(
                 }
                 visit()
             }
-            val dirtyVars = ArrayList<IntArrayList?>(if (deltaOn) problem.numFactors else 0)
-            checkpoint()
-            val dirtyMark = ArrayList<IntHashSet?>(if (deltaOn) problem.numFactors else 0)
-            checkpoint()
-            if (deltaOn) repeat(problem.numFactors) {
-                dirtyVars.add(null)
-                dirtyMark.add(null)
-                visit()
-            }
-            return IntEventMachinery(projection, offsets, flat, dirtyVars, dirtyMark)
+            return BaseWatchers(offsets, flat)
         }
     }
 }

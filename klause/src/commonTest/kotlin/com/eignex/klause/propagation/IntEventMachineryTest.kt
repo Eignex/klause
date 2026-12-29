@@ -16,6 +16,24 @@ import kotlin.test.assertTrue
 
 class IntEventMachineryTest {
     @Test
+    fun `base watches should dispatch the first and last events when the slot count exceeds Int range`() {
+        val variables = Int.MAX_VALUE / IntEvent.COUNT + 1
+        val counters = arrayOf(
+            WakeCounter(0, IntEvent.LB_RAISED),
+            WakeCounter(variables - 1, IntEvent.FIXED),
+            WakeCounter(0, IntEvent.LB_RAISED),
+        )
+
+        val base = IntEventMachinery.buildBase(variables, counters, staged = true, checkpoint = {}, visit = {})
+        val fired = mutableListOf<Int>()
+        base.forEach(IntEvent.pack(0, IntEvent.LB_RAISED)) { fired.add(it) }
+        base.forEach(IntEvent.pack(0, IntEvent.UB_LOWERED)) { fired.add(it) }
+        base.forEach(IntEvent.pack(variables - 1, IntEvent.FIXED)) { fired.add(it) }
+
+        assertEquals(listOf(0, 2, 1), fired)
+    }
+
+    @Test
     fun `aliased bounds should subscribe once per variable and bound kind`() {
         val scopes = listOf(
             intArrayOf(3, 0, 3, 1, 0),
