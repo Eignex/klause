@@ -64,10 +64,12 @@ internal class AllDifferentTuplesInvariant(private val tuples: List<IntArray>) :
         val payload = state.refPayload[factorId] as TupleState
         val start = state.rng.nextInt(tuples.size)
         for (offset in tuples.indices) {
+            state.checkScoringWork()
             val row = (start + offset) % tuples.size
-            if (payload.counts.getValue(payload.keys[row]) < 2) continue
+            if (payload.counts.getValue(payload.keys[row].forProbe(state)) < 2) continue
             var emitted = 0
             for (variable in tuples[row]) {
+                state.checkScoringWork()
                 val current = state.assignment.intValue(variable)
                 val domain = state.rootDomains[variable]
                 if (current < domain.max) {
