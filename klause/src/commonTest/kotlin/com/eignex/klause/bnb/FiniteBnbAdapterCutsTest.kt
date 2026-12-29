@@ -431,7 +431,7 @@ class FiniteBnbAdapterCutsTest {
     }
 
     @Test
-    fun `root cuts stop deferring after consecutive stalled slices without progress`() {
+    fun `root cuts yield after consecutive stalled slices while retaining pending cuts for later budget`() {
         val problem = fractionalCutProblem()
         val objective = fractionalCutObjective()
         val lpConfig = LpConfig(LpEmphasis.DEFAULT)
@@ -462,8 +462,19 @@ class FiniteBnbAdapterCutsTest {
                 val deferred = assertIs<BnbNodeLpResult.Indeterminate>(it.separateRootCuts(root, lp, expiredSlice))
                 assertTrue(deferred.paused, "expected pause on stalled slice ${attempt + 1}")
             }
-            val finished = assertIs<BnbNodeLpResult.Optimal>(it.separateRootCuts(root, lp, expiredSlice))
-            assertEquals(lp.objective, finished.objective, 1e-9)
+            // Fourth stalled slice yields to branching without abandoning pending root cuts.
+            val yielded = assertIs<BnbNodeLpResult.Optimal>(it.separateRootCuts(root, lp, expiredSlice))
+            assertEquals(lp.objective, yielded.objective, 1e-9)
+            assertTrue(it.shouldTriggerInRootRestart())
+
+            // Once budget is available, pending root cuts still run and tighten the root bound.
+            val tightened = assertIs<BnbNodeLpResult.Optimal>(
+                it.separateRootCuts(root, lp, ExecutionControl.Never),
+            )
+            assertTrue(
+                tightened.objective > lp.objective + 1e-6,
+                "expected retained root cuts to tighten bound above ${lp.objective}, got ${tightened.objective}",
+            )
             assertFalse(it.deferRootCutsForNextSlice())
         }
     }

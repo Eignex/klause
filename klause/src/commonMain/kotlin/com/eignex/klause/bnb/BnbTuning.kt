@@ -21,7 +21,8 @@ internal data class BnbTuning(
     // continues with the cuts already added; exceeding rootCutSliceFraction of the remaining slice defers
     // pending root cut rounds to the next portfolio slice. At most rootCutMaxStalledDeferrals consecutive
     // slices may defer without appending a cut round (3 spans >3x geometric portfolio slice growth at 1.5x);
-    // exceeding it ends root cut separation and starts branching so tiny or slow slices cannot stall at the root.
+    // exceeding it yields the root to branching while keeping pending progress for later work-funded in-root
+    // restarts so tiny or slow slices neither stall at the root nor permanently abandon root cuts.
     val aggressiveRootCutRounds: Int = 10,
     val rootCutSliceFraction: Double = 0.4,
     val rootCutMaxStalledDeferrals: Int = 3,
