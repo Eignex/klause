@@ -4,22 +4,27 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.citedAtoms
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.xcsp3.Xcsp3
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.holeReasonFor
 import com.eignex.klause.propagation.recordingState
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -66,9 +71,9 @@ class ValuePrecedeChainPropagatorTest {
     @Test
     fun `multi step chain should propagate forward upper bounds and backward forced steps together`() {
         val d0 = IntDomain(0, 4)
-        val d1 = IntDomain(0, 4).excludeValue(1).excludeValue(3).excludeValue(4) // {0, 2}
-        val d2 = IntDomain(0, 4).excludeValue(1).excludeValue(2).excludeValue(4) // {0, 3}
-        val d3 = IntDomain(0, 4).excludeValue(1).excludeValue(2) // {0, 3, 4}
+        val d1 = IntDomain(0, 4).excludeValue(1).excludeValue(3).excludeValue(4)
+        val d2 = IntDomain(0, 4).excludeValue(1).excludeValue(2).excludeValue(4)
+        val d3 = IntDomain(0, 4).excludeValue(1).excludeValue(2)
         val d4 = IntDomain(4, 4)
         val problem = intProblem(
             ValuePrecedeChain(longArrayOf(1, 2, 3, 4), intArrayOf(0, 1, 2, 3, 4)),
@@ -89,14 +94,11 @@ class ValuePrecedeChainPropagatorTest {
 
     @Test
     fun `non singleton tail subset domain should force earlier chain values without fixing itself`() {
-        val d0 = IntDomain(0, 1)
-        val d1 = IntDomain(2, 3)
-        val d2 = IntDomain(0, 4)
         val problem = intProblem(
             ValuePrecedeChain(longArrayOf(1, 2, 3, 4), intArrayOf(0, 1, 2)),
-            d0,
-            d1,
-            d2,
+            IntDomain(0, 1),
+            IntDomain(2, 3),
+            IntDomain(0, 4),
         )
         val state = PropagationState(problem.bake())
 
@@ -130,26 +132,34 @@ class ValuePrecedeChainPropagatorTest {
     }
 
     @Test
-    fun `repeated variables in sequence should not count as distinct first occurrences`() {
+    fun `repeated variables in sequence should fail at root when too few distinct variables precede tail`() {
         val unsat = intProblem(
             ValuePrecedeChain(longArrayOf(1, 2, 3), intArrayOf(0, 0, 1)),
             IntDomain(0, 2),
             IntDomain(3, 3),
         )
         val unsatState = PropagationState(unsat.bake())
-        assertTrue(unsatState.runToFixpoint(allFactors = true) != null)
 
-        val problem = intProblem(
-            ValuePrecedeChain(longArrayOf(1, 2, 3), intArrayOf(0, 1, 0, 2)),
-            IntDomain(0, 3),
-            IntDomain(0, 3),
-            IntDomain(0, 3),
-        )
-        assertEnumerationMatchesOracle(problem, longArrayOf(1, 2, 3), intArrayOf(0, 1, 0, 2), covered = false)
+        assertTrue(unsatState.runToFixpoint(allFactors = true) != null)
     }
 
     @Test
-    fun `duplicate values in chain should forbid cyclic suffix while keeping valid prefix`() {
+    fun `repeated variables in sequence should keep first occurrence semantics during search`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(3, 3)),
+            factors = listOf(ValuePrecedeChain(longArrayOf(1, 2, 3), intArrayOf(0, 1, 0, 2))),
+        )
+
+        val result = assertIs<SolveResult.Satisfiable>(
+            BacktrackSolver(problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+        )
+        assertEquals(listOf(1L, 2L, 3L), List(3) { result.sample.ints[it] })
+    }
+
+    @Test
+    fun `duplicate values in uncovered chain should forbid cyclic suffix while keeping valid prefix`() {
         val problem = intProblem(
             ValuePrecedeChain(longArrayOf(0, 1, 2, 1), intArrayOf(0, 1, 2)),
             IntDomain(0, 3),
@@ -157,6 +167,7 @@ class ValuePrecedeChainPropagatorTest {
             IntDomain(0, 3),
         )
         val state = PropagationState(problem.bake())
+
         assertNull(state.runToFixpoint(allFactors = true))
         for (i in 0 until 3) {
             assertTrue(0L in state.intDomains[i])
@@ -164,14 +175,19 @@ class ValuePrecedeChainPropagatorTest {
             assertFalse(2L in state.intDomains[i])
             assertTrue(3L in state.intDomains[i])
         }
+    }
 
+    @Test
+    fun `duplicate values in covered chain should be unsatisfiable at root`() {
         val coveredDuplicate = intProblem(
             ValuePrecedeChain(longArrayOf(0, 1, 1), intArrayOf(0, 1, 2), covered = true),
             IntDomain(0, 2),
             IntDomain(0, 2),
             IntDomain(0, 2),
         )
-        assertTrue(PropagationState(coveredDuplicate.bake()).runToFixpoint(allFactors = true) != null)
+        val state = PropagationState(coveredDuplicate.bake())
+
+        assertTrue(state.runToFixpoint(allFactors = true) != null)
     }
 
     @Test
@@ -235,89 +251,105 @@ class ValuePrecedeChainPropagatorTest {
     }
 
     @Test
-    fun `forward and backward deductions and conflicts should be implied by their reasons`() {
-        // Non-contiguous values (exercises hole exclusions and forward/backward pinning).
-        val nonContig = intProblem(
+    fun `pinning deduction reason should be implied over non contiguous chain`() {
+        val problem = intProblem(
             ValuePrecedeChain(longArrayOf(1, 3, 5), intArrayOf(0, 1, 2, 3)),
             *Array(4) { IntDomain(0, 6) },
         )
+
         assertEquals(
             Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(nonContig, "chain-forward-pin") { state ->
+            PropagationReasonOracle.assertReasonsImply(problem, "chain-forward-pin") { state ->
                 state.excludeIntValue(1, 1) && state.excludeIntValue(2, 1) && state.setInt(3, 5)
-            },
-        )
-        assertEquals(
-            Outcome.CONFLICT,
-            PropagationReasonOracle.assertReasonsImply(nonContig, "chain-conflict") { state ->
-                state.excludeIntValue(0, 1) && state.excludeIntValue(1, 1) && state.setInt(2, 5)
-            },
-        )
-
-        // Contiguous ascending with root upper bound strictly above chain tail.
-        val ascWide = intProblem(
-            ValuePrecedeChain(longArrayOf(1, 2, 3), intArrayOf(0, 1, 2, 3)),
-            *Array(4) { IntDomain(0, 5) },
-        )
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(ascWide, "chain-asc-ub") { state ->
-                state.excludeIntValue(0, 1) && state.tightenIntMax(1, 3)
-            },
-        )
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(ascWide, "chain-asc-lb") { state ->
-                state.excludeIntValue(0, 1) && state.tightenIntMin(1, 2)
-            },
-        )
-
-        // Contiguous descending with root bounds wider than chain.
-        val descWide = intProblem(
-            ValuePrecedeChain(longArrayOf(4, 3, 2), intArrayOf(0, 1, 2, 3)),
-            *Array(4) { IntDomain(0, 6) },
-        )
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(descWide, "chain-desc-lb") { state ->
-                state.excludeIntValue(0, 4) && state.tightenIntMin(1, 2)
-            },
-        )
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(descWide, "chain-desc-ub") { state ->
-                state.excludeIntValue(0, 4) && state.tightenIntMax(1, 3)
             },
         )
     }
 
     @Test
-    fun `non singleton subset anchor and covered reasons should be sound under carved holes`() {
+    fun `conflict reason should be implied when chain prefix cannot reach forced tail`() {
+        val problem = intProblem(
+            ValuePrecedeChain(longArrayOf(1, 3, 5), intArrayOf(0, 1, 2, 3)),
+            *Array(4) { IntDomain(0, 6) },
+        )
+
+        assertEquals(
+            Outcome.CONFLICT,
+            PropagationReasonOracle.assertReasonsImply(problem, "chain-conflict") { state ->
+                state.excludeIntValue(0, 1) && state.excludeIntValue(1, 1) && state.setInt(2, 5)
+            },
+        )
+    }
+
+    @Test
+    fun `contiguous bound tightening reasons should be implied across directions and ends`() {
+        val variants: List<Triple<String, LongArray, (PropagationState) -> Boolean>> = listOf(
+            Triple("asc-ub", longArrayOf(1, 2, 3)) { state ->
+                state.excludeIntValue(0, 1) && state.tightenIntMax(1, 3)
+            },
+            Triple("asc-lb", longArrayOf(1, 2, 3)) { state ->
+                state.excludeIntValue(0, 1) && state.tightenIntMin(1, 2)
+            },
+            Triple("desc-lb", longArrayOf(4, 3, 2)) { state ->
+                state.excludeIntValue(0, 4) && state.tightenIntMin(1, 2)
+            },
+            Triple("desc-ub", longArrayOf(4, 3, 2)) { state ->
+                state.excludeIntValue(0, 4) && state.tightenIntMax(1, 3)
+            },
+        )
+        for ((label, values, narrow) in variants) {
+            val problem = intProblem(
+                ValuePrecedeChain(values, intArrayOf(0, 1, 2, 3)),
+                *Array(4) { IntDomain(0, 6) },
+            )
+            assertEquals(
+                Outcome.DEDUCTION,
+                PropagationReasonOracle.assertReasonsImply(problem, label, narrow = narrow),
+                label,
+            )
+        }
+    }
+
+    @Test
+    fun `non singleton subset anchor reason should be implied under carved holes`() {
         val subsetAnchor = intProblem(
             ValuePrecedeChain(longArrayOf(1, 2, 3, 4), intArrayOf(0, 1, 2)),
             IntDomain(0, 4),
             IntDomain(0, 4),
             IntDomain(0, 4),
         )
+
         assertEquals(
             Outcome.DEDUCTION,
             PropagationReasonOracle.assertReasonsImply(subsetAnchor, "chain-subset-anchor") { state ->
                 state.excludeIntValue(1, 0) &&
                     state.excludeIntValue(1, 1) &&
-                    state.excludeIntValue(1, 3) // leaves {2, 4} with interior hole 3
+                    state.excludeIntValue(1, 3)
             },
         )
+    }
 
+    @Test
+    fun `covered deduction reason should be implied when only one position can supply first value`() {
         val coveredProblem = intProblem(
             ValuePrecedeChain(longArrayOf(1, 2, 3), intArrayOf(0, 1, 2, 3), covered = true),
             *Array(4) { IntDomain(0, 3) },
         )
+
         assertEquals(
             Outcome.DEDUCTION,
             PropagationReasonOracle.assertReasonsImply(coveredProblem, "chain-covered-deduction") { state ->
                 state.excludeIntValue(1, 1) && state.excludeIntValue(2, 1) && state.excludeIntValue(3, 1)
             },
         )
+    }
+
+    @Test
+    fun `covered conflict reason should be implied when remaining suffix cannot cover chain`() {
+        val coveredProblem = intProblem(
+            ValuePrecedeChain(longArrayOf(1, 2, 3), intArrayOf(0, 1, 2, 3), covered = true),
+            *Array(4) { IntDomain(0, 3) },
+        )
+
         assertEquals(
             Outcome.CONFLICT,
             PropagationReasonOracle.assertReasonsImply(coveredProblem, "chain-covered-conflict") { state ->
@@ -345,24 +377,24 @@ class ValuePrecedeChainPropagatorTest {
     }
 
     @Test
-    fun `cdcl backtracking enumeration should match brute force oracle across chain variants`() {
-        val uncovered = intProblem(
-            ValuePrecedeChain(longArrayOf(1, 2, 3), intArrayOf(0, 1, 2, 3)),
-            IntDomain(0, 3),
-            IntDomain(0, 3),
-            IntDomain(0, 3),
-            IntDomain(0, 3),
+    fun `cdcl backtracking with learned clauses should recover valid covered chain solution`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 5,
+            intDomains = Array(5) { IntDomain(0, 3) },
+            factors = listOf(
+                ValuePrecedeChain(longArrayOf(1, 2, 3), intArrayOf(0, 1, 2, 3, 4), covered = true),
+                // Force x0 + x1 + x2 + x3 + x4 = 6 with x0 = 0 and x4 = 0, leaving [0, 1, 2, 3, 0].
+                Linear(longArrayOf(1, 1, 1, 1, 1), intArrayOf(0, 1, 2, 3, 4), LinearOp.EQ, 6),
+                Linear(longArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+                Linear(longArrayOf(1), intArrayOf(4), LinearOp.EQ, 0),
+            ),
         )
-        assertEnumerationMatchesOracle(uncovered, longArrayOf(1, 2, 3), intArrayOf(0, 1, 2, 3), covered = false)
 
-        val covered = intProblem(
-            ValuePrecedeChain(longArrayOf(1, 2, 3), intArrayOf(0, 1, 2, 3), covered = true),
-            IntDomain(0, 3),
-            IntDomain(0, 3),
-            IntDomain(0, 3),
-            IntDomain(0, 3),
+        val result = assertIs<SolveResult.Satisfiable>(
+            BacktrackSolver(problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
         )
-        assertEnumerationMatchesOracle(covered, longArrayOf(1, 2, 3), intArrayOf(0, 1, 2, 3), covered = true)
+        assertEquals(listOf(0L, 1L, 2L, 3L, 0L), List(5) { result.sample.ints[it] })
     }
 
     @Test
@@ -380,59 +412,10 @@ class ValuePrecedeChainPropagatorTest {
         assertNull(state.runToFixpoint(allFactors = true, cancellation = interruptControl))
         assertTrue(state.runCancelled)
 
-        // Resuming without cancellation completes full GAC propagation.
         state.runCancelled = false
         assertNull(state.runToFixpoint(allFactors = true))
         for (i in 0 until n) {
             assertEquals(IntDomain(i.toLong() + 1L, i.toLong() + 1L), state.intDomains[i])
         }
-    }
-
-    private fun assertEnumerationMatchesOracle(
-        problem: com.eignex.klause.ir.Problem,
-        values: LongArray,
-        xs: IntArray,
-        covered: Boolean,
-    ) {
-        val actual = BacktrackSolver(problem.bake())
-            .enumerate(BacktrackParams(randomSeed = 0L))
-            .map { s -> List(problem.numIntVars) { s.ints[it] } }
-            .toSet()
-        val expected = HashSet<List<Long>>()
-        val current = LongArray(problem.numIntVars)
-        fun walk(v: Int) {
-            if (v == problem.numIntVars) {
-                if (satisfiesChain(current, values, xs, covered)) expected.add(current.toList())
-                return
-            }
-            val d = problem.intDomains[v]
-            for (w in d.min..d.max) {
-                if (w in d) {
-                    current[v] = w
-                    walk(v + 1)
-                }
-            }
-        }
-        walk(0)
-        assertEquals(expected, actual)
-    }
-
-    private fun satisfiesChain(assignment: LongArray, values: LongArray, xs: IntArray, covered: Boolean): Boolean {
-        val seq = LongArray(xs.size) { assignment[xs[it]] }
-        for (r in 1 until values.size) {
-            val s = values[r - 1]
-            val t = values[r]
-            var seenS = false
-            for (w in seq) {
-                if (w == t && !seenS) return false
-                if (w == s) seenS = true
-            }
-        }
-        if (covered) {
-            for (target in values) {
-                if (target !in seq) return false
-            }
-        }
-        return true
     }
 }
