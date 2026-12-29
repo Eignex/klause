@@ -349,7 +349,9 @@ class PolynomialStrategyAdaptersTest {
             val witness = assertIs<Completion.Witness>(result)
             val verified = assertNotNull(witness.sample.completedSourceWitness)
             val root = assertNotNull(verified.algebraicReals?.get(0))
-            assertTrue(root.guideDouble > 1.41 && root.guideDouble < 1.42)
+            val arithmetic = AlgebraicArithmetic()
+            assertEquals(0, arithmetic.signAt(RationalPolynomial.of(-2, 0, 1), root))
+            assertTrue(arithmetic.compare(root, arithmetic.rational(BigFraction.ZERO)) > 0)
         }
     }
 
@@ -385,8 +387,11 @@ class PolynomialStrategyAdaptersTest {
             OpenTheoryPipeline.execute(request, seededParams(maxFlips = 200), FiniteEngine.LOCAL_SEARCH).result,
         )
 
-        val x = assertNotNull(sat.assignment.algebraicRealValue(0)).rational?.toDouble()
-        assertTrue(x == 10.0 || x == 20.0, "expected 10 or 20, got $x")
+        val arithmetic = AlgebraicArithmetic()
+        val x = assertNotNull(sat.assignment.algebraicRealValue(0))
+        val isTen = arithmetic.compare(x, arithmetic.rational(BigFraction.ofLong(10))) == 0
+        val isTwenty = arithmetic.compare(x, arithmetic.rational(BigFraction.ofLong(20))) == 0
+        assertTrue(isTen || isTwenty, "expected 10 or 20, got ${x.toExactString()}")
     }
 
     @Test
