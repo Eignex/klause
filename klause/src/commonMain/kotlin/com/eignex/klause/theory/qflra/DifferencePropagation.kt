@@ -15,27 +15,37 @@ import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 
-// Items grouped by the literal that guards them, in source order. The unguarded ones are in always.
-private class GuardIndex(val always: IntArray, val start: IntArray, val items: IntArray) {
+// The first bucket is for ALWAYS (-1). Reverse scatter turns end offsets into starts in place
+// and keeps each group in source order.
+private class GuardIndex(private val start: IntArray, val items: IntArray) {
+    fun first(guard: Int): Int = start.getOrElse(guard + 1) { items.size }
+
+    fun end(guard: Int): Int = start.getOrElse(guard + 2) { items.size }
+
     inline fun forEach(guard: Int, visit: (Int) -> Unit) {
-        if (guard !in 0 until start.size - 1) return
-        for (position in start[guard] until start[guard + 1]) visit(items[position])
+        for (position in first(guard) until end(guard)) visit(items[position])
     }
 
     companion object {
-        inline fun of(count: Int, literals: Int, guardOf: (Int) -> Int): GuardIndex {
+        @Suppress("ReturnCount")
+        inline fun of(count: Int, literals: Int, stop: ExecutionControl, guardOf: (Int) -> Int): GuardIndex? {
             val start = IntArray(literals + 1)
-            for (item in 0 until count) guardOf(item).let { if (it != DifferenceEdge.ALWAYS) start[it + 1]++ }
-            for (literal in 0 until literals) start[literal + 1] += start[literal]
-            val items = IntArray(start[literals])
-            val always = IntArray(count - items.size)
-            val cursor = start.copyOf()
-            var unguarded = 0
             for (item in 0 until count) {
-                val guard = guardOf(item)
-                if (guard == DifferenceEdge.ALWAYS) always[unguarded++] = item else items[cursor[guard]++] = item
+                if (stop.stoppedAfter()) return null
+                start[guardOf(item) + 1]++
             }
-            return GuardIndex(always, start, items)
+            for (literal in 0 until literals) {
+                if (stop.stoppedAfter()) return null
+                start[literal + 1] += start[literal]
+            }
+            val items = IntArray(count)
+            for (item in count - 1 downTo 0) {
+                if (stop.stoppedAfter()) return null
+                val bucket = guardOf(item) + 1
+                start[bucket]--
+                items[start[bucket]] = item
+            }
+            return GuardIndex(start, items)
         }
     }
 }
@@ -54,8 +64,10 @@ internal class DifferencePropagation private constructor(
     private val diseqTarget: IntArray,
     private val diseqScaledBounds: LongArray?,
 ) {
-    private var alwaysActivated = false
-    private var processedTrailPos = 0
+    // Position -1 owns the unguarded group. A partial group stays at its trail position.
+    private var processedTrailPos = -1
+    private var edgeOffset = 0
+    private var diseqOffset = 0
     private var changed = false
     private var checkedDiseq = 0
     private val activeDiseq = IntArrayList()
@@ -71,7 +83,11 @@ internal class DifferencePropagation private constructor(
             activeDiseq.truncateTo(activeDiseq.size - 1)
             activeDiseqLevels.truncateTo(activeDiseqLevels.size - 1)
         }
-        if (processedTrailPos > newBoolTrailSize) processedTrailPos = newBoolTrailSize
+        if (processedTrailPos >= newBoolTrailSize) {
+            processedTrailPos = newBoolTrailSize
+            edgeOffset = 0
+            diseqOffset = 0
+        }
         entailedEdges.clear()
         // Removing edges can only weaken the equalities proved for the surviving prefix.
         checkedDiseq = minOf(checkedDiseq, activeDiseq.size)
@@ -89,30 +105,15 @@ internal class DifferencePropagation private constructor(
     ): ComponentResult {
         val localStop = DifferenceGuardStop(context, stop)
         if (localStop.forcePoll()) return ComponentResult.Indeterminate
-        if (!alwaysActivated) {
-            for (edge in edges.always) {
-                if (localStop.stoppedAfter()) return ComponentResult.Indeterminate
-                activate(edge, level = 0, localStop)?.let { return it }
-            }
-            for (d in disequalities.always) {
-                activeDiseq.add(d)
-                activeDiseqLevels.add(0)
-            }
-            alwaysActivated = true
+        if (processedTrailPos < 0) {
+            activateGroup(DifferenceEdge.ALWAYS, 0, localStop)?.let { return it }
             changed = true
         }
         while (processedTrailPos < boolTrail.size) {
-            if (localStop.stoppedAfter()) return ComponentResult.Indeterminate
+            if (edgeOffset == 0 && diseqOffset == 0 && localStop.stopBeforeItem()) return ComponentResult.Indeterminate
             val variable = boolTrail[processedTrailPos]
-            val truth = bools[variable] == LIRA_TRUE
-            val level = boolLevels[variable]
-            val lit = Lit.make(variable, truth)
-            edges.forEach(lit) { edge -> activate(edge, level, localStop)?.let { return it } }
-            disequalities.forEach(lit) { disequality ->
-                activeDiseq.add(disequality)
-                activeDiseqLevels.add(level)
-            }
-            processedTrailPos++
+            val lit = Lit.make(variable, bools[variable] == LIRA_TRUE)
+            activateGroup(lit, boolLevels[variable], localStop)?.let { return it }
         }
         // Registered atoms are not on the source trail. Their edges join at the current level, so a retraction can drop
         // an edge whose atom still holds, and each call looks for the ones to activate again.
@@ -142,6 +143,34 @@ internal class DifferencePropagation private constructor(
                 onImpliedDiseq = ::markEntailedDiseqComplement,
             ) ?: ComponentResult.Consistent
         }
+    }
+
+    private fun DifferenceGuardStop.stopBeforeItem(): Boolean {
+        charge(1L)
+        return if (accounting == null) this() else forcePoll()
+    }
+
+    @Suppress("ReturnCount")
+    private fun activateGroup(guard: Int, level: Int, stop: DifferenceGuardStop): ComponentResult? {
+        var position = edges.first(guard) + edgeOffset
+        val edgeEnd = edges.end(guard)
+        while (position < edgeEnd) {
+            if (stop.stopBeforeItem()) return ComponentResult.Indeterminate
+            activate(edges.items[position++], level, stop)?.let { return it }
+            edgeOffset++
+        }
+        position = disequalities.first(guard) + diseqOffset
+        val diseqEnd = disequalities.end(guard)
+        while (position < diseqEnd) {
+            if (stop.stopBeforeItem()) return ComponentResult.Indeterminate
+            activeDiseq.add(disequalities.items[position++])
+            activeDiseqLevels.add(level)
+            diseqOffset++
+        }
+        edgeOffset = 0
+        diseqOffset = 0
+        processedTrailPos++
+        return null
     }
 
     // Null once `edge` is active.
@@ -292,11 +321,11 @@ internal class DifferencePropagation private constructor(
                 fragment, engine, scale, diseqSource, diseqTarget, numBools, stop,
             )
             if (stop()) return null
-            val edges = GuardIndex.of(fragment.edges.size, litCount) { fragment.edges[it].guard }
-            val disequalities = GuardIndex.of(fragment.disequalities.size, litCount) {
+            val edges = GuardIndex.of(fragment.edges.size, litCount, stop) { fragment.edges[it].guard }
+                ?: return null
+            val disequalities = GuardIndex.of(fragment.disequalities.size, litCount, stop) {
                 fragment.disequalities[it].guard
-            }
-            stop.charge((fragment.edges.size + fragment.disequalities.size).toLong() * 4L + litCount)
+            } ?: return null
             return if (stop()) {
                 null
             } else {
