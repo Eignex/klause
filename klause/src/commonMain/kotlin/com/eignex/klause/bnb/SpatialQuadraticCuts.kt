@@ -3,6 +3,7 @@ package com.eignex.klause.bnb
 import com.eignex.klause.arithmetic.nonlinear.ExactBox
 import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.RealBox
+import com.eignex.klause.arithmetic.nonlinear.numericalQuotientBox
 import com.eignex.klause.lp.cut.BqpCut
 import com.eignex.klause.lp.cut.BqpGraphBuilder
 import com.eignex.klause.lp.cut.BqpProductGraph
@@ -15,6 +16,7 @@ import com.eignex.klause.lp.cut.RltProductRep
 import com.eignex.klause.lp.cut.RltSystem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.addTerm
+import com.eignex.klause.util.stoppedAfter
 import com.eignex.klause.util.toOutwardLowerDouble
 import com.eignex.klause.util.toOutwardUpperDouble
 import com.eignex.util.collections.IntHashSet
@@ -30,10 +32,24 @@ internal class SpatialQuadraticCuts private constructor(
     private val canonical: IntArray,
     private val isBinary: BooleanArray,
     private val bqpGraph: BqpProductGraph,
-    private val rltSystem: RltSystem,
+    private val graph: SpatialExpressionGraph,
+    private val rows: List<RltLinearRow>,
+    private val products: List<RltProductRep>,
     val protectedProductColumns: IntHashSet,
 ) {
-    val hasStructure: Boolean get() = !bqpGraph.isEmpty || !rltSystem.isEmpty
+    private val hasRlt = rows.isNotEmpty() && products.isNotEmpty()
+    val hasStructure: Boolean get() = !bqpGraph.isEmpty || hasRlt
+
+    private val exactSystem by lazy(LazyThreadSafetyMode.NONE) { RltSystem(canonical.size, rows, products) }
+    private var cachedNumericalSystem: RltSystem? = null
+
+    private fun numericalSystem(stop: ExecutionControl): RltSystem? {
+        cachedNumericalSystem?.let { return it }
+        val derived = sharedSumRows(graph, rows, products, stop)
+        if (stop()) return null
+        val combined = if (derived.isEmpty()) rows else rows + derived
+        return RltSystem(canonical.size, combined, products).also { cachedNumericalSystem = it }
+    }
 
     @Suppress("LongParameterList")
     fun separate(
@@ -57,8 +73,8 @@ internal class SpatialQuadraticCuts private constructor(
         var emitted = 0
 
         if (!bqpGraph.isEmpty && !stop()) {
-            val bqpBudget = if (rltSystem.isEmpty) workLimit else (workLimit / 2L).coerceAtLeast(1L)
-            val bqpCap = if (rltSystem.isEmpty) maxCuts else maxOf(1, (maxCuts + 1) / 2)
+            val bqpBudget = if (!hasRlt) workLimit else (workLimit / 2L).coerceAtLeast(1L)
+            val bqpCap = if (!hasRlt) maxCuts else maxOf(1, (maxCuts + 1) / 2)
             val bqpCuts = bqpGraph.separate(
                 primal = primal,
                 feasibilityTolerance = feasibilityTolerance,
@@ -77,7 +93,7 @@ internal class SpatialQuadraticCuts private constructor(
 
         val remainingCuts = maxCuts - emitted
         val remainingWork = workLimit - workSpent
-        if (!rltSystem.isEmpty && remainingCuts > 0 && remainingWork > 0L && !stop()) {
+        if (hasRlt && remainingCuts > 0 && remainingWork > 0L && !stop()) {
             val n = canonical.size
             val lane = if (numericalMode) {
                 val lo = DoubleArray(n) { Double.NEGATIVE_INFINITY }
@@ -102,7 +118,8 @@ internal class SpatialQuadraticCuts private constructor(
                 }
                 ExactRltLane(primal, lo, hi, isBinary, maxLpBits, tuning)
             }
-            val rltCuts = rltSystem.separate(
+            val system = if (numericalMode) numericalSystem(stop) ?: return emitted else exactSystem
+            val rltCuts = system.separate(
                 lane,
                 maxCuts = remainingCuts,
                 workLimit = remainingWork,
@@ -238,11 +255,92 @@ internal class SpatialQuadraticCuts private constructor(
                 canonical = canonical,
                 isBinary = isBinary,
                 bqpGraph = bqpGraph.build(),
-                rltSystem = RltSystem(n, rltRows, rltProducts),
+                graph = graph,
+                rows = rltRows,
+                products = rltProducts,
                 protectedProductColumns = bqpProductCols,
             )
         }
     }
+}
+
+// A row such as a + b <= x and a definition a + b = 2y imply 2y <= x. Multiplying the
+// combined row by z can use both xz and yz even when neither az nor bz has a column.
+private class SumSide(
+    val terms: List<Int>,
+    val positive: Boolean,
+    val operand: Int,
+    val coefficient: RealBox,
+    val rhs: RealBox,
+    val equality: Boolean,
+)
+
+@Suppress("ReturnCount")
+private fun sumSide(row: RltLinearRow, operand: BooleanArray, boxes: Array<RealBox>): SumSide? {
+    val index = row.cols.indices.singleOrNull { operand[row.cols[it]] } ?: return null
+    val first = if (index == 0) 1 else 0
+    val weights = checkNotNull(row.exactCoeffs)
+    val terms = ArrayList<Int>(row.cols.size - 1)
+    for (i in row.cols.indices) {
+        if (i == index) continue
+        if (weights[i] != weights[first]) return null
+        terms.add(row.cols[i])
+    }
+    val coefficients = checkNotNull(row.coeffBoxes)
+    val weight = coefficients[first]
+    if (weight.containsZero) return null
+    val source = row.rowSource as SpatialLinearRow
+    // The derived row survives backtracking. Include each source allowance over the full root box
+    // before cancelling the sum, since the terms it removes still contribute to relative tolerance.
+    val slack = source.rowSlackInBox(boxes)
+    if (!slack.isFinite()) return null
+    val relaxed = checkNotNull(row.rhsBox).plusOutward(RealBox.point(slack))
+    val divisor = weight.magnitude()
+    val coefficient = numericalQuotientBox(coefficients[index], divisor)
+    val rhs = numericalQuotientBox(relaxed, divisor)
+    if (!coefficient.isBounded || !rhs.isBounded) return null
+    return SumSide(terms, weight.isPositive, row.cols[index], coefficient, rhs, source.exactLower == source.exactUpper)
+}
+
+private fun sharedSumRows(
+    graph: SpatialExpressionGraph,
+    rows: List<RltLinearRow>,
+    products: List<RltProductRep>,
+    stop: ExecutionControl,
+): List<RltLinearRow> {
+    val operand = BooleanArray(graph.numColumns)
+    for (product in products) {
+        operand[product.colA] = true
+        operand[product.colB] = true
+    }
+    val boxes = Array(graph.numColumns) { graph.columns[it].numericalBox() }
+    val sides = ArrayList<SumSide>()
+    val definitions = HashMap<Pair<List<Int>, Boolean>, SumSide>()
+    for (row in rows) {
+        if (stop.stoppedAfter(row.cols.size.toLong())) return emptyList()
+        val side = sumSide(row, operand, boxes) ?: continue
+        sides.add(side)
+        // One defining equality per sum keeps the number of derived rows linear.
+        if (side.equality) definitions.getOrPut(side.terms to side.positive) { side }
+    }
+    val result = ArrayList<RltLinearRow>()
+    for (side in sides) {
+        if (stop.stoppedAfter(side.terms.size.toLong())) return emptyList()
+        val other = definitions[side.terms to !side.positive] ?: continue
+        if (side.operand == other.operand) continue
+        val rhs = side.rhs.plusOutward(other.rhs)
+        if (!rhs.isBounded) continue
+        result.add(
+            RltLinearRow(
+                cols = intArrayOf(side.operand, other.operand),
+                coeffs = doubleArrayOf(side.coefficient.midpoint(), other.coefficient.midpoint()),
+                rhs = rhs.upper,
+                coeffBoxes = arrayOf(side.coefficient, other.coefficient),
+                rhsBox = rhs,
+            ),
+        )
+    }
+    return result
 }
 
 /**
