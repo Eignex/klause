@@ -48,7 +48,9 @@ internal fun SymbolicLocalSearchModel.sourceCompletion(
     when (checked) {
         is NeighborhoodResult.Witness -> {
             val witness = checked.sample
-            val reals = DoubleArray(sourceRealCount) { witness.approximateRealValue(it) }
+            val reals = candidate.reals
+            for (id in 0 until sourceRealCount) reals[id] = witness.approximateRealValue(id)
+            updateAuxReals(candidate, reals)
             Completion.Witness(candidate.copy(reals = reals).also { it.completedSourceWitness = witness }, work)
         }
         NeighborhoodResult.Refuted -> Completion.Refuted(work = work)
