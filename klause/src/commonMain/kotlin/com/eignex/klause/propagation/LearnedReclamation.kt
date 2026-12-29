@@ -69,8 +69,8 @@ internal class ReclamationPreparation(
 // one reads its token once per interval, so the deadline clocks stay off the cost of each step and a request
 // is still observed within that many steps.
 internal class CleanupCancellation(
-    val session: PropagationSession,
-    private val polling: StopPolling?,
+    val session: PropagationSession? = null,
+    private val polling: StopPolling? = null,
     private val token: () -> Boolean,
 ) : () -> Boolean {
     private var polls = 0
@@ -86,7 +86,7 @@ internal class CleanupCancellation(
             val poll = polls++
             if (poll >= CLEANUP_CANCEL_POLL_INTERVAL && poll and (CLEANUP_CANCEL_POLL_INTERVAL - 1) != 0) return false
         }
-        requested = session.cancelRequested || token()
+        requested = session?.cancelRequested == true || token()
         return requested
     }
 }
