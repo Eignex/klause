@@ -121,28 +121,35 @@ private class MutableBasisPhase {
     private var declines = 0L
     private var units = 0L
 
+    // A solve changes one phase, but the before and after reports include all of them.
+    private var report: BasisPhaseWork? = null
+
     fun attempt() {
+        report = null
         attempts = saturatedAdd(attempts, 1)
     }
 
     fun success(units: Long) {
+        report = null
         successes = saturatedAdd(successes, 1)
         this.units = saturatedAdd(this.units, units)
     }
 
     fun decline(units: Long) {
+        report = null
         declines = saturatedAdd(declines, 1)
         this.units = saturatedAdd(this.units, units)
     }
 
     fun reset() {
+        report = null
         attempts = 0
         successes = 0
         declines = 0
         units = 0
     }
 
-    fun snapshot() = BasisPhaseWork(attempts, successes, units, declines)
+    fun snapshot(): BasisPhaseWork = report ?: BasisPhaseWork(attempts, successes, units, declines).also { report = it }
 }
 
 internal class BasisWorkMeter {
