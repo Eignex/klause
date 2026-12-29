@@ -573,15 +573,7 @@ internal class SpatialBnbAdapter(
             LpFloatTermination.OPTIMAL_CANDIDATE -> {
                 val res = floatRes ?: return fallbackNodeResult(node, null, iters, stop)
                 val certBound = computeNumericalDualBound(workingModel, res, stop)
-                BnbNodeLpResult.Optimal(
-                    objective = res.objective,
-                    certifiedBound = certBound,
-                    exactBound = null,
-                    primal = res.primal,
-                    duals = res.duals,
-                    basis = res.basis,
-                    iterations = iters,
-                )
+                res.toNodeLp(certBound, exactBound = null, iters)
             }
             LpFloatTermination.UNBOUNDED_CANDIDATE -> {
                 val recession = driver.lastFloatRecession
@@ -686,15 +678,7 @@ internal class SpatialBnbAdapter(
                             tuning = solveContext.tuning,
                         ).bound?.value
                     if (exactBound != null) {
-                        return BnbNodeLpResult.Optimal(
-                            objective = floatRes.objective,
-                            certifiedBound = exactBound.toOutwardLowerDouble(),
-                            exactBound = exactBound,
-                            primal = floatRes.primal,
-                            duals = floatRes.duals,
-                            basis = floatRes.basis,
-                            iterations = iters,
-                        )
+                        return floatRes.toNodeLp(exactBound.toOutwardLowerDouble(), exactBound, iters)
                     }
                 }
                 fallbackNodeResult(node, floatRes, iters, stop)
@@ -3492,16 +3476,7 @@ internal class SpatialBnbAdapter(
         } else {
             node.dualBound
         }
-        return BnbNodeLpResult.Optimal(
-            objective = bound,
-            certifiedBound = bound,
-            exactBound = node.exactDualBound,
-            primal = floatRes?.primal ?: fallbackPrimal ?: DoubleArray(0),
-            duals = DoubleArray(0),
-            basis = null,
-            iterations = iters,
-            isFallback = true,
-        )
+        return node.fallbackNodeLp(iters, floatRes?.primal ?: fallbackPrimal, bound)
     }
 
     private fun exactBoxToRealBox(box: ExactBox): RealBox = if (box.isEmpty) RealBox.EMPTY else RealBox(
