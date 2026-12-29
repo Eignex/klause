@@ -49,6 +49,15 @@ private class GuideScore(
     // Only the mixed product reuses the saved degree when scoring a proposed value.
     private val deltaVisits = if (factor is Product && factor.kind == Product.Kind.MIXED) visits else 2 * visits
 
+    override fun initialize(state: LocalSearchState, factorId: Int) {
+        // A probe can propagate a whole chain of defined outputs without rescoring the operators.
+        // Keep the walk's slice counters and bill the same visits to the containing arithmetic allowance.
+        val current = state.inspectionWork
+        if (current !is GuideInspections) state.inspectionWork = GuideInspections(current, meter)
+        state.chargeFactorRefreshes = true
+        score.initialize(state, factorId)
+    }
+
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         meter.charge(visits)
         score.proposeRepairMoves(state, factorId, sink)
@@ -77,5 +86,12 @@ private class GuideScore(
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
         meter.charge(deltaVisits)
         return score.deltaIfBoolFlipped(state, factorId, boolVar)
+    }
+}
+
+private class GuideInspections(private val slice: WorkMeter?, private val guide: WorkMeter) : WorkMeter {
+    override fun charge(units: Long) {
+        slice?.charge(units)
+        guide.charge(units)
     }
 }
