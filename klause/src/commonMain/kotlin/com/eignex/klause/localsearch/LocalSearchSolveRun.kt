@@ -34,7 +34,9 @@ internal class LocalSearchSolveRun(
         val available = params.nodeBudget?.allowance?.movesLeft() ?: Long.MAX_VALUE
         if (available == 0L) return unknown(TerminationReason.BudgetExhausted)
         control.offer(allowance, available)
-        if (control.instructions >= control.limit || control.token() || !control.hasSliceAllowance) return null
+        if (control.instructions >= control.limit || control.token() || !control.hasSliceAllowance) {
+            return pauseOrStop()
+        }
         support?.let { steps ->
             while (true) {
                 val supported = steps.next()
@@ -43,17 +45,17 @@ internal class LocalSearchSolveRun(
                     if (!supported) return unknown(TerminationReason.Unsupported)
                     break
                 }
-                if (control.token()) return null
+                if (control.token()) return pauseOrStop()
             }
-            if (control.token()) return null
+            if (control.token()) return pauseOrStop()
         }
         if (!pinsResolved) {
             resolvePinsOnce()?.let { return it }
-            if (control.token()) return null
+            if (control.token()) return pauseOrStop()
         }
         val live = checkNotNull(cursor)
         if (!live.hasNext()) return unknown(TerminationReason.BudgetExhausted)
-        val sample = live.next() ?: return if (control.instructions >= maxInstructions) {
+        val sample = live.next() ?: return pauseOrStop() ?: if (control.instructions >= maxInstructions) {
             unknown(TerminationReason.BudgetExhausted)
         } else {
             null
@@ -61,6 +63,9 @@ internal class LocalSearchSolveRun(
         sink.stop()
         return finish(SolveResult.Sat(sample, stats).withSourceSemantics(semantics))
     }
+
+    private fun pauseOrStop(): SolveResult? =
+        if (control.lifetimeStopped) unknown(control.lifetimeReason) else null
 
     private fun resolvePinsOnce(): SolveResult? {
         val effective = checkNotNull(resolvePins)()
@@ -81,7 +86,7 @@ internal class LocalSearchSolveRun(
     }
 
     private fun unknown(reason: TerminationReason): SolveResult {
-        sink.timedOut = reason == TerminationReason.BudgetExhausted
+        sink.timedOut = reason == TerminationReason.BudgetExhausted || reason == TerminationReason.Timeout
         sink.stop()
         return finish(SolveResult.Unknown(reason, stats).withSourceSemantics(semantics))
     }

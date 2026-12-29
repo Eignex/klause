@@ -4,10 +4,11 @@ import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
-import com.eignex.klause.portfolio.PortfolioInvocationPolicy
+import com.eignex.klause.portfolio.PortfolioWorkerDescriptor
 import com.eignex.klause.portfolio.SourceWorkerBinding
-import com.eignex.klause.portfolio.completeShares
 import com.eignex.klause.portfolio.family
+import com.eignex.klause.portfolio.labelPrefix
+import com.eignex.klause.portfolio.routePortfolioPolicy
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.openResult
 import com.eignex.klause.solver.incumbent.EngineInvocation
@@ -19,11 +20,15 @@ import com.eignex.klause.solver.open.PolynomialTheoryExecution
 import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
 import com.eignex.klause.solver.pipeline.polynomial.polynomialWitnessVerifier
+import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.plan.engine
+import com.eignex.klause.solver.plan.portfolioArms
 import com.eignex.klause.solver.source.EngineTuning
+import com.eignex.klause.stats.ProblemClass
+import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.concurrent.ExecutionScope
@@ -47,11 +52,25 @@ internal class NonlinearIntegerPortfolio(
         val identity = ModelIdentity.of(request.problem)
         val binding = EngineInvocation(plan, identity, sourceAssumptions = polynomial.strategy.assumptions)
         val workers = ArrayList<NonlinearIntegerInvocation>()
-        // Integer neighborhoods find witnesses that branching over the real relaxation reaches late or never.
-        val factories = plan.capabilities.admission(engine).arms.map { strategy ->
-            PortfolioArmFactory(plan, strategy.arm, strategy.family, binding = {
-                SourceWorkerBinding(binding, provesResults = it.permitsSourceProofs)
-            }) { slot ->
+        // Local search finds witnesses that branching over the real relaxation reaches late or never.
+        val factories = plan.capabilities.admission(engine).portfolioArms(engine).map { strategy ->
+            val proves = strategy == ExecutionStrategy.COMPLETE
+            val descriptor = PortfolioWorkerDescriptor(
+                label = "${strategy.labelPrefix}+exact-nia",
+                armId = strategy.arm,
+                family = strategy.family,
+                withInstructions = !proves,
+                permitsSourceProofs = proves,
+                evidenceModel = identity,
+                executionAssumptions = binding.assumptions,
+            )
+            PortfolioArmFactory(
+                plan,
+                strategy.arm,
+                strategy.family,
+                binding = { SourceWorkerBinding(binding, provesResults = it.permitsSourceProofs) },
+                descriptor = descriptor,
+            ) { slot ->
                 val native = scope.worker(slot.index, polynomial.maximumWork?.let(slot::nativeAllowance))
                 val strategyParams = polynomial.strategy
                 val controls = params.copy(
@@ -73,6 +92,7 @@ internal class NonlinearIntegerPortfolio(
         val seed = if (engine == FiniteEngine.BACKTRACK) strategy.backtrack.randomSeed
         else strategy.localSearch.randomSeed
         val budget = params.nodeBudget ?: strategy.nodeBudget(engine)
+        val profile = ProblemProfile(ProblemClass.Open, optimizing = false, wide = true, scheduling = false)
         val invocation = PortfolioInvocation(plan, factories,
             // The complete arm splits its own frontier. Extra seats would repeat its root.
             PortfolioInvocationControls(
@@ -82,7 +102,7 @@ internal class NonlinearIntegerPortfolio(
                 nodeBudget = budget, reseedStaleThreshold = 0),
             PortfolioEvidence(identity, polynomialWitnessVerifier(binding, scope.polynomial))
                 .bindInvocation(binding, scope.polynomial)) {
-            PortfolioInvocationPolicy(shares = completeShares(it, 0.75))
+            routePortfolioPolicy(it, profile, leadWithComplete = true)
         }
         val result = invocation.use { it.solve(scope.polynomial) }
         val published = result.openResult(::nonlinearIntegerAssignment) { reason ->

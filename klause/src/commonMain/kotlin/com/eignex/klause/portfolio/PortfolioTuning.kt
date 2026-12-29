@@ -99,6 +99,10 @@ internal const val LINEAR_MIP_COP_DEFAULT_ARMS: Int = 5
 internal const val MAXSAT_CORE_SHARE: Double = 0.5
 internal const val LINEAR_MIP_LP_SHARE: Double = 0.5
 
+// Minimum complete-search schedule floor on open, polynomial, quadratic, and transcendental mixed portfolios:
+// complete search retains 75% of the schedule for proofs and refutations while heuristics share the remaining 25%.
+internal const val ROUTE_COMPLETE_SHARE: Double = 0.75
+
 // WCNF Boolean-cost sweep: models above this Boolean count skip the sweep and use ordinary local search.
 internal const val WCNF_SWEEP_MAX_BOOLS: Int = 1_000_000
 

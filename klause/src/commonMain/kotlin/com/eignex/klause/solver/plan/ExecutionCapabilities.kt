@@ -246,9 +246,16 @@ fun ExecutionCapabilities.admission(
     FiniteEngine.MIXED -> ExecutionStrategy.MIXED
 }, operation)
 
-// An admitted complete arm runs alone in a mixed portfolio.
+// Mixed satisfaction runs complete search beside local search (no incumbent exists for ALNS);
+// mixed optimization runs every admitted arm, deferring ALNS until the first incumbent arrives.
 internal fun StrategyAdmission.portfolioArms(engine: FiniteEngine): List<ExecutionStrategy> =
-    if (engine == FiniteEngine.MIXED && ExecutionStrategy.COMPLETE in arms) listOf(ExecutionStrategy.COMPLETE) else arms
+    if (engine == FiniteEngine.MIXED && operation == ExecutionOperation.SATISFY &&
+        ExecutionStrategy.COMPLETE in arms
+    ) {
+        arms.filter { it != ExecutionStrategy.ALNS }.ifEmpty { arms }
+    } else {
+        arms
+    }
 
 internal val ExecutionStrategy.arm: Int
     get() = when (this) {

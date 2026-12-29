@@ -155,4 +155,21 @@ class ExecutionCapabilitiesTest {
         assertSame(source, request.preparedPlan.originalSource)
         assertTrue(request.preparedPlan.capabilities.admission(FiniteEngine.BACKTRACK).runnable)
     }
+
+    @Test
+    fun `mixed portfolio arms should exclude alns on satisfaction and keep it on optimization`() {
+        val source = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray())
+        val plan = source.prepareExecutionPlan(LinearObjective(intCoefficients = longArrayOf(1)), preferFinite = true)
+
+        val satArms = plan.capabilities.admission(FiniteEngine.MIXED, ExecutionOperation.SATISFY)
+            .portfolioArms(FiniteEngine.MIXED)
+        val optArms = plan.capabilities.admission(FiniteEngine.MIXED, ExecutionOperation.OPTIMIZE)
+            .portfolioArms(FiniteEngine.MIXED)
+
+        assertEquals(listOf(ExecutionStrategy.COMPLETE, ExecutionStrategy.LOCAL_SEARCH), satArms)
+        assertEquals(
+            listOf(ExecutionStrategy.COMPLETE, ExecutionStrategy.LOCAL_SEARCH, ExecutionStrategy.ALNS),
+            optArms,
+        )
+    }
 }
