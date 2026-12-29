@@ -516,6 +516,21 @@ class PolynomialStrategyAdaptersTest {
     }
 
     @Test
+    fun `local search should skip overflowing power definitions inside inactive disjuncts`() {
+        val request = SmtLibPolynomial.parse(
+            "(declare-const x Real) (assert (>= x 1000)) (assert (or (= x 1000) (= (^ x 200) 0)))",
+        ).realSource().pipelineRequest()
+
+        val sat = assertIs<OpenTheoryResult.Sat>(
+            OpenTheoryPipeline.execute(request, seededParams(maxFlips = 200), FiniteEngine.LOCAL_SEARCH).result,
+        )
+
+        val arithmetic = AlgebraicArithmetic()
+        val x = assertNotNull(sat.assignment.algebraicRealValue(0))
+        assertEquals(0, arithmetic.compare(x, arithmetic.rational(BigFraction.ofLong(1000))))
+    }
+
+    @Test
     fun `local search should certify a near boundary disequality disjunct rounded in binary64`() {
         val request = SmtLibPolynomial.parse(
             "(declare-const x Real) (declare-const y Real) " +

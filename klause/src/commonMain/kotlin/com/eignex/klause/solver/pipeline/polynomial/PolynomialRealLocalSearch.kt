@@ -14,6 +14,7 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.ir.children
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LeafRealCompletion
@@ -29,6 +30,8 @@ import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialTheoryInvocation
 import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.TWO_POW_63
+import com.eignex.klause.util.postOrder
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.math.abs
@@ -329,6 +332,7 @@ private class PolynomialRealDagLowerer(shared: SharedPolynomialModel) {
     private val opaqueCoords = HashMap<Int, Int>()
     private val productCache = HashMap<Long, Int>()
     private val powerCache = HashMap<Long, Int>()
+    private val magnitudes = HashMap<PolynomialExpression, Double>()
     private data class VisitKey(val formula: PolynomialRealFormula, val negated: Boolean, val guard: Int)
 
     private val posReps = HashMap<PolynomialRealFormula, Int>()
@@ -475,6 +479,9 @@ private class PolynomialRealDagLowerer(shared: SharedPolynomialModel) {
         // Disequalities exclude a neighborhood around the hyperplane in binary64, which can make near-boundary exact
         // solutions unreachable in the guide; leave them relaxed here so exact completion enforces them.
         val op = relationToLinearOp(relation) ?: return
+        // Screen expression magnitudes before emitting any auxiliary product/power definitions so an overflowing
+        // term (including inside an inactive disjunctive branch) cannot make the guide infeasible.
+        if (!expressionFitsFloat(atom.left) || !expressionFitsFloat(atom.right)) return
         val coeffs = LinkedHashMap<Int, Double>()
         val rhs = DoubleArray(1)
         if (!accumulate(atom.left, 1.0, coeffs, rhs) || !accumulate(atom.right, -1.0, coeffs, rhs) ||
@@ -511,6 +518,35 @@ private class PolynomialRealDagLowerer(shared: SharedPolynomialModel) {
             reification = reification,
             activatorLit = guard,
         )
+    }
+
+    private fun expressionFitsFloat(root: PolynomialExpression): Boolean {
+        val magnitude = magnitudes.postOrder(root, {}, { it.children() }) { expr, args ->
+            if (args.any { !it.isFinite() }) return@postOrder Double.POSITIVE_INFINITY
+            when (expr) {
+                is PolynomialExpression.Variable -> coordMagnitude(expr.id.index)
+                is PolynomialExpression.Constant -> abs(expr.fraction().toDouble())
+                is PolynomialExpression.Sum -> args.sum()
+                is PolynomialExpression.Product -> args.fold(1.0) { a, b -> a * maxOf(1.0, b) }
+                is PolynomialExpression.Power -> args.single().pow(expr.exponent)
+            }
+        }
+        return magnitude.isFinite()
+    }
+
+    private fun coordMagnitude(coord: Int): Double {
+        if (coord in 0 until source.numRealVars) {
+            val lo = source.realLower[coord].takeIf(Double::isFinite) ?: -TWO_POW_63
+            val hi = source.realUpper[coord].takeIf(Double::isFinite) ?: TWO_POW_63
+            return maxOf(abs(lo), abs(hi))
+        }
+        val intId = coordToInt[coord]
+        if (intId != null) {
+            val lo = if (source.intBounds.hasLower(intId)) source.intBounds.lower(intId).toDouble() else -TWO_POW_63
+            val hi = if (source.intBounds.hasUpper(intId)) source.intBounds.upper(intId).toDouble() else TWO_POW_63
+            return maxOf(abs(lo), abs(hi))
+        }
+        return TWO_POW_63
     }
 
     private fun realVarOfCoord(coord: Int): Int {
