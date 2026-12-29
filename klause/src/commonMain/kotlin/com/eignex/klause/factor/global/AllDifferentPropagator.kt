@@ -73,6 +73,10 @@ internal class AllDifferentPropagator(
             acc.toIntArray()
         }
         if (filteredVars.size < 2) return true
+        // Every value has a different partner while both domains have at least two choices.
+        if (filteredVars.size == 2 && filteredVars[0] != filteredVars[1] &&
+            !state.intDomains[filteredVars[0]].isFixed && !state.intDomains[filteredVars[1]].isFixed
+        ) return true
         val cache = (state.refPayload[factorId] as? ReginCache)
             ?: ReginCache().also { state.refPayload[factorId] = it }
         cache.conflictVars = null
