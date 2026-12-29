@@ -47,28 +47,43 @@ internal object OpbDecoder {
         if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
         var top: Long? = null
         var hasNegativeCost = false
+        var hasObjectiveProducts = false
         for (statement in document.statements) {
             if (cancellation.stoppedAfter()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
             when (statement) {
                 is OpbStatement.SoftHeader -> top = statement.top
                 is OpbStatement.Constraint -> if ((statement.softCost ?: 0L) < 0L) hasNegativeCost = true
-                is OpbStatement.Objective -> Unit
+                is OpbStatement.Objective -> {
+                    val terms = statement.terms
+                    if (terms !is OpbTerms || terms.hasProducts) hasObjectiveProducts = true
+                }
             }
         }
-        val lowering = Lowering(
-            document.numDeclaredVars,
-            settings,
-            document.semantics,
-            top,
-            nonnegativeCosts = !hasNegativeCost,
-            cancellation = cancellation,
-        )
-        for (statement in document.statements) {
-            if (!lowering.accept(statement)) {
-                return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+
+        fun lower(reduceObjective: Boolean): DeferredSourceOutcome {
+            val lowering = Lowering(
+                document.numDeclaredVars,
+                settings,
+                document.semantics,
+                top,
+                nonnegativeCosts = !hasNegativeCost,
+                cancellation = cancellation,
+                reduceObjective = reduceObjective,
+            )
+            for (statement in document.statements) {
+                if (!lowering.accept(statement)) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
             }
+            return lowering.finish()
         }
-        return lowering.finish()
+
+        val result = lower(reduceObjective = true)
+        // Merging two representable product prices into an existing column can overflow it.
+        // In that case the original gates keep those prices on distinct columns.
+        return if (hasObjectiveProducts && result is DeferredSourceOutcome.Declined &&
+            result.reason == TerminationReason.RepresentationDeclined
+        ) {
+            lower(reduceObjective = false)
+        } else result
     }
 
     private class Lowering(
@@ -78,11 +93,13 @@ internal object OpbDecoder {
         expectedSoftTop: Long?,
         private val nonnegativeCosts: Boolean,
         private val cancellation: ExecutionControl,
+        private val reduceObjective: Boolean,
     ) {
         private val builder = ProblemBuilder(settings, semantics).apply { reserveBoolVars(numDeclaredVars) }
         private val boolFolds = ArrayList<BoolFoldDefinition>()
         private val productCache = HashMap<List<Int>, Int>()
         private val retainHardConstants = HardRowConstants()::retain
+        private val objectiveProducts = OpbProducts(cancellation)
         private val objectiveWeights = HashMap<Int, BigInt>()
         private var objectiveConstant = BIG_ZERO
         private var hasObjective = false
@@ -98,7 +115,12 @@ internal object OpbDecoder {
             return when (statement) {
                 is OpbStatement.Objective -> {
                     hasObjective = true
-                    addObjective(statement.terms)
+                    val terms = statement.terms
+                    when {
+                        terms is OpbTerms && !terms.hasProducts -> addObjective(terms)
+                        reduceObjective -> objectiveProducts.add(terms)
+                        else -> addOriginalProducts(terms)
+                    }
                 }
 
                 is OpbStatement.SoftHeader -> {
@@ -113,6 +135,14 @@ internal object OpbDecoder {
         }
 
         private fun addConstraint(relation: OpbRelation, softCost: Long?): Boolean {
+            val terms = relation.terms
+            if (terms is OpbTerms && !terms.hasProducts) return lowerConstraint(relation, softCost)
+            val products = OpbProducts(cancellation)
+            if (!products.add(terms)) return false
+            return lowerConstraint(relation.copy(terms = products.reduce() ?: return false), softCost)
+        }
+
+        private fun lowerConstraint(relation: OpbRelation, softCost: Long?): Boolean {
             val terms = relation.terms
             val literals = lowerLiterals(terms) ?: return false
             if (softCost != null) hasObjective = true
@@ -179,6 +209,9 @@ internal object OpbDecoder {
 
         fun finish(): DeferredSourceOutcome {
             if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+            val products = objectiveProducts.reduce()
+                ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+            if (!addObjective(products)) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
             val top = softTop
             if (top != null) {
                 val remaining = bigIntOf(top) - fixedCost
@@ -303,6 +336,14 @@ internal object OpbDecoder {
             ),
         )
 
+        private fun addOriginalProducts(terms: List<OpbTerm>): Boolean {
+            for ((weight, literals) in terms) {
+                val literal = literalFor(literals.sortedArray()) ?: return false
+                addObjectiveTerm(weight, literal)
+            }
+            return !cancellation()
+        }
+
         private fun addObjective(terms: List<OpbTerm>): Boolean {
             if (terms is OpbTerms) {
                 for (index in terms.indices) {
@@ -349,8 +390,6 @@ internal object OpbDecoder {
         }
 
         private fun literalFor(terms: OpbTerms, index: Int): Int? {
-            val product = terms.product(index)
-            if (product != null) return literalFor(product)
             cancellation.charge(1L)
             return if (cancellation()) null else terms.literal(index)
         }
@@ -358,12 +397,12 @@ internal object OpbDecoder {
         private fun literalFor(literals: IntArray): Int? {
             if (cancellation.stoppedAfter(literals.size.toLong().coerceAtLeast(1L))) return null
             if (literals.size == 1) return literals[0]
-            val key = literals.sorted()
+            val key = literals.asList()
             return productCache.getOrPut(key) {
                 val indicator = builder.tseitinAnd(key)
                 boolFolds += BoolFoldDefinition.takeLiterals(
                     Lit.variable(indicator),
-                    key.toIntArray(),
+                    literals.copyOf(),
                     isAnd = true,
                 )
                 indicator
