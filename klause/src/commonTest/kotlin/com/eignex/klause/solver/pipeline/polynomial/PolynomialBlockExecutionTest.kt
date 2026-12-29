@@ -4,6 +4,7 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.execution.SourceExecutionRequest
@@ -273,7 +274,9 @@ class PolynomialBlockExecutionTest {
             SourceSetupRequest(parsed.source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK),
         )
 
-        val execution = assertPolynomial(SourceSetup.execute(SourceExecutionRequest(invocation)))
+        val execution = assertPolynomial(
+            SourceSetup.execute(SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.NONE)),
+        )
 
         val assignment = assertIs<OpenTheoryResult.Sat>(execution).assignment
         val x = assertNotNull(assignment.algebraicRealValue(parsed.realVarNames.getValue("x")))
@@ -314,7 +317,40 @@ class PolynomialBlockExecutionTest {
             appendLine("(check-sat)")
         }
 
-        val (result, _) = executeSmt(script)
+        val parsed = admitSmt(script)
+        val invocation = SourceSetup.prepare(
+            SourceSetupRequest(parsed.source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK),
+        )
+
+        val result = assertPolynomial(
+            SourceSetup.execute(SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.NONE)),
+        )
+
+        assertIs<OpenTheoryResult.Unsat>(result)
+    }
+
+    @Test
+    fun `an unsatisfiable trivial clause block beside many trivial and polynomial blocks should refute`() {
+        val script = buildString {
+            appendLine("(declare-const x Real)")
+            appendLine("(assert (= (* x x) 4))")
+            for (i in 0 until 200) {
+                appendLine("(declare-const t$i Bool) (declare-const u$i Bool)")
+                appendLine("(assert (or t$i u$i))")
+            }
+            appendLine("(declare-const bad Bool)")
+            appendLine("(assert bad)")
+            appendLine("(assert (not bad))")
+            appendLine("(check-sat)")
+        }
+        val parsed = admitSmt(script)
+        val invocation = SourceSetup.prepare(
+            SourceSetupRequest(parsed.source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK),
+        )
+
+        val result = assertPolynomial(
+            SourceSetup.execute(SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.NONE)),
+        )
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -338,7 +374,9 @@ class PolynomialBlockExecutionTest {
             SourceSetupRequest(parsed.source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK),
         )
 
-        val execution = assertPolynomial(SourceSetup.execute(SourceExecutionRequest(invocation)))
+        val execution = assertPolynomial(
+            SourceSetup.execute(SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.NONE)),
+        )
 
         val assignment = assertIs<OpenTheoryResult.Sat>(execution).assignment
         val x = assertNotNull(assignment.algebraicRealValue(parsed.realVarNames.getValue("x")))
@@ -359,12 +397,21 @@ class PolynomialBlockExecutionTest {
             }
             appendLine("(check-sat)")
         }
+        val parsed = admitSmt(script)
+        val invocation = SourceSetup.prepare(
+            SourceSetupRequest(parsed.source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK),
+        )
         var polls = 0
         val cancelEarly = ExecutionControl { ++polls > 3 }
 
-        val (result, _) = executeSmt(
-            script,
-            polynomial = PolynomialTheoryParams(cancellation = cancelEarly),
+        val result = assertPolynomial(
+            SourceSetup.execute(
+                SourceExecutionRequest(
+                    invocation,
+                    polynomial = PolynomialTheoryParams(cancellation = cancelEarly),
+                    presolveConfig = PresolveConfig.NONE,
+                ),
+            ),
         )
 
         val unknown = assertIs<OpenTheoryResult.Unknown>(result)

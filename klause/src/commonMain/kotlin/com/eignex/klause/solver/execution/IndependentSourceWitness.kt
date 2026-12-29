@@ -15,13 +15,6 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
 
-// Directly resolved pure-Boolean factor groups joined alongside projected block assignments.
-internal class DirectBoolWitness(
-    val factors: IntArray,
-    val bools: IntArray,
-    val values: BooleanArray,
-)
-
 internal fun joinIndependentWitnesses(
     source: Problem,
     points: List<Pair<IndependentSourceProjection, OpenTheoryAssignment>>,
