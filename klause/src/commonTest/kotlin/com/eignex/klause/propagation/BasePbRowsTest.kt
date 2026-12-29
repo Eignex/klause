@@ -59,7 +59,12 @@ class BasePbRowsTest {
 
         for (index in indices) postings[index] = index + 1
 
-        for (index in indices) assertEquals(index + 1, postings[index])
+        val visited = mutableListOf<Pair<Long, Long>>()
+        for (range in listOf(0L..0L, 65535L..65536L, boundary - 1..boundary + 1)) {
+            postings.forEachPosting(range.first, range.last + 1) { index, value -> visited.add(index to value) }
+        }
+
+        assertEquals(indices.map { it to it + 1 }, visited)
     }
 
     private fun pos(vararg vars: Int) = IntArray(vars.size) { Lit.make(vars[it], true) }

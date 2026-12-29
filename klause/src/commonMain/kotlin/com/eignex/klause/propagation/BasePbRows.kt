@@ -40,13 +40,22 @@ internal class BasePbPostings(private val size: Long) {
         data[index.toInt() and PAGE_MASK] = posting
     }
 
-    operator fun get(index: Long): Long {
-        val block = blocks[(index ushr BLOCK_BITS).toInt()]
-        val page = (index.toInt() and Int.MAX_VALUE) ushr PAGE_BITS
-        return checkNotNull(block[page])[index.toInt() and PAGE_MASK]
+    inline fun forEachPosting(start: Long, end: Long, visit: (Long, Long) -> Unit) {
+        var index = start
+        while (index < end) {
+            val block = blocks[(index ushr BLOCK_BITS).toInt()]
+            val page = checkNotNull(block[(index.toInt() and Int.MAX_VALUE) ushr PAGE_BITS])
+            var slot = index.toInt() and PAGE_MASK
+            val limit = minOf(PAGE_SIZE.toLong(), end - index + slot).toInt()
+            while (slot < limit) {
+                visit(index, page[slot])
+                index++
+                slot++
+            }
+        }
     }
 
-    private companion object {
+    companion object {
         const val BLOCK_BITS = Int.SIZE_BITS - 1
         const val BLOCK_SIZE = 1L shl BLOCK_BITS
         const val BLOCK_MASK = BLOCK_SIZE - 1
@@ -464,15 +473,15 @@ internal class BasePbRows(
         val offsets = catalog.watchOffsets
         val start = offsets[falseLit]
         val end = offsets[falseLit + 1]
-        var i = if (postingCursor >= 0L) postingCursor else start
+        val first = if (postingCursor >= 0L) postingCursor else start
         postingCursor = -1L
-        if (i >= end) return null
+        if (first >= end) return null
         val postings = catalog.watchPostings
         val allWeights = catalog.weights
         var work = 0L
         var visited = 0
         undoFrame {
-            while (i < end) {
+            postings.forEachPosting(first, end) { i, posting ->
                 if (budgetExhausted()) {
                     postingCursor = i
                     state.work += work
@@ -486,7 +495,6 @@ internal class BasePbRows(
                 }
                 visited++
                 consumeStep()
-                val posting = postings[i]
                 val rowId = posting.toInt()
                 val payload = (posting ushr 32).toInt()
                 val weight = if (payload >= 0) payload.toLong() else allWeights[rowId][payload.inv()]
@@ -499,13 +507,12 @@ internal class BasePbRows(
                     state.work += work
                     return recordConflict(rowId, -newSlack - 1L)
                 }
-                i++
                 if (nextWeight[rowId] > newSlack) {
                     state.work += work
                     work = 0L
                     if (!pinHeavierThan(rowId, newSlack, cancellation, floor, cancelIsPause)) {
                         resumeRow = rowId
-                        postingCursor = i
+                        postingCursor = i + 1
                         return null
                     }
                 }
