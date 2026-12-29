@@ -203,19 +203,9 @@ internal object NonlinearFunctionTable {
         return operands.takeIf { eligible.isNotEmpty() }
     }
 
-    private fun <B : OperandBox<B>> withMagnitude(box: B, magnitude: B): B =
-        box.intersect(magnitude).hull(box.intersect(magnitude.negate()))
-
     // The part of a logarithm's argument in `preimage`, empty when no positive value is left.
     private fun <T : Any, B : OperandBox<B>, C : Any> BoxArithmetic<T, B, C>.positivePart(arg: B, preimage: B): B =
         preimage.intersect(nonnegative).let { if (arg.intersect(it).isNonpositive) empty else it }
-
-    // A zero factor leaves the other one free when the product can be zero.
-    private fun <T : Any, B : OperandBox<B>, C : Any> BoxArithmetic<T, B, C>.productOperand(
-        target: B,
-        other: B,
-        image: B,
-    ): B = if (other.containsZero && image.containsZero) target else target.intersect(quotient(image, other))
 
     private fun <T : Any, B : OperandBox<B>, C : Any> BoxArithmetic<T, B, C>.intPowerPreimage(
         arg: B,
@@ -223,12 +213,9 @@ internal object NonlinearFunctionTable {
         image: B,
     ): B = when {
         exponent == 0 -> if (one.intersect(image).isEmpty) empty else arg
-        exponent == 1 -> image
         exponent == Int.MIN_VALUE -> if (image.isZero) empty else arg
         exponent < 0 -> reciprocal(image).let { if (it.isEmpty) empty else intPowerPreimage(arg, -exponent, it) }
-        (exponent and 1) == 0 -> withMagnitude(arg, root(image.intersect(nonnegative), exponent))
-        else -> root(image.intersect(nonnegative), exponent)
-            .hull(root(image.negate().intersect(nonnegative), exponent).negate())
+        else -> positivePowerPreimage(arg, exponent, image)
     }
 
     private fun <T : Any, B : OperandBox<B>, C : Any> BoxArithmetic<T, B, C>.rationalPowerPreimage(
