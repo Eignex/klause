@@ -714,22 +714,10 @@ internal class LpExactState private constructor(
         if (!ensureMatrixProjection(meter)) return null
         val matrix = projection ?: return null
         val projected = projectVectors(meter) ?: return null
-        return if (copyVectors) {
-            buildOwnedWorkingModel(matrix, projected, meter)
-        } else {
-            buildSharedWorkingModel(matrix, projected, meter)
-        }
-    }
-
-    private fun buildOwnedWorkingModel(
-        matrix: LpMatrixProjection,
-        projected: LpVectorProjection,
-        meter: LpProjectionMeter,
-    ): LpModel {
-        meter.reserveVectors(model)
-        val layout = LpProjectionLayout(model)
-        val hasUpper = projected.hasUpper.toBooleanArray()
-        val hasLower = projected.hasLower.toBooleanArray()
+        if (copyVectors) meter.reserveVectors(model)
+        val layout = if (copyVectors) LpProjectionLayout(model) else projected.layout
+        val hasUpper = if (copyVectors) projected.hasUpper.toBooleanArray() else layout.hasUpper
+        val hasLower = if (copyVectors) projected.hasLower.toBooleanArray() else layout.hasLower
         meter.reserve(1L, 512L, matrix = false)
         return LpModel(
             n = model.n,
@@ -749,61 +737,35 @@ internal class LpExactState private constructor(
             rowStrict = layout.rowStrict,
             rowPremises = layout.rowPremises,
             colContinuous = layout.continuous,
-            doubleView = LpDoubleView(
-                matrix.colPtr,
-                matrix.rowIdx,
-                matrix.values,
-                projected.rhs.copyOf(),
-                projected.cost.toDoubleArray(),
-                projected.upper.toDoubleArray(),
-                hasUpper,
-                projected.constant,
-                projected.origins.copyOf(),
-                lower = projected.lower.toDoubleArray(),
-                hasLower = hasLower,
-            ),
-            exactState = this,
-        )
-    }
-
-    private fun buildSharedWorkingModel(
-        matrix: LpMatrixProjection,
-        projected: LpVectorProjection,
-        meter: LpProjectionMeter,
-    ): LpModel {
-        val layout = projected.layout
-        meter.reserve(1L, 512L, matrix = false)
-        return LpModel(
-            n = model.n,
-            m = model.m,
-            csc = matrix.csc,
-            rhs = layout.rhs,
-            cost = layout.cost,
-            upper = layout.upper,
-            hasUpper = layout.hasUpper,
-            loShift = layout.origins,
-            objConstant = 0L,
-            sense = model.objective.sense,
-            tag = layout.tag,
-            lower = layout.lower,
-            hasLower = layout.hasLower,
-            rowGlobal = layout.rowGlobal,
-            rowStrict = layout.rowStrict,
-            rowPremises = layout.rowPremises,
-            colContinuous = layout.continuous,
-            doubleView = LpDoubleView.shared(
-                colPtr = matrix.colPtr,
-                rowIdx = matrix.rowIdx,
-                colVal = matrix.values,
-                rhs = projected.rhs,
-                cost = projected.cost,
-                lower = projected.lower,
-                hasLower = projected.hasLower,
-                upper = projected.upper,
-                hasUpper = projected.hasUpper,
-                objConstant = projected.constant,
-                loShift = projected.origins,
-            ),
+            doubleView = if (copyVectors) {
+                LpDoubleView(
+                    matrix.colPtr,
+                    matrix.rowIdx,
+                    matrix.values,
+                    projected.rhs.copyOf(),
+                    projected.cost.toDoubleArray(),
+                    projected.upper.toDoubleArray(),
+                    hasUpper,
+                    projected.constant,
+                    projected.origins.copyOf(),
+                    lower = projected.lower.toDoubleArray(),
+                    hasLower = hasLower,
+                )
+            } else {
+                LpDoubleView.shared(
+                    colPtr = matrix.colPtr,
+                    rowIdx = matrix.rowIdx,
+                    colVal = matrix.values,
+                    rhs = projected.rhs,
+                    cost = projected.cost,
+                    lower = projected.lower,
+                    hasLower = projected.hasLower,
+                    upper = projected.upper,
+                    hasUpper = projected.hasUpper,
+                    objConstant = projected.constant,
+                    loShift = projected.origins,
+                )
+            },
             exactState = this,
         )
     }

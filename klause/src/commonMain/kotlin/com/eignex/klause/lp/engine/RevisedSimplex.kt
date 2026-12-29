@@ -2769,43 +2769,8 @@ internal class RevisedSimplex(
         val factors = basisLifecycle.current ?: return null
         charge(3L * numVars + 2L * m)
         if (!basis.basicVars.contentEquals(basicVar) || !trackedHeadingsConsistent()) return null
-        val view = numerical
-        val expectedDensity = btranDensity
         val transposeWork = 4L * m + nnzB.toLong() + factors.updateCount.toLong() * 8L
-        return object : TableauRowReader {
-            private val unit = IndexedVector(m)
-            override val rowWork: Long = transposeWork
-
-            override fun read(slot: Int, row: DoubleArray): Boolean {
-                unit.unit(slot)
-                try {
-                    factors.btran(unit, expectedDensity = expectedDensity)
-                } catch (_: ArithmeticException) {
-                    return false
-                }
-                return view.sourceTransposeRow(basis.basicVars[slot], unit.gather(row))
-            }
-
-            override fun solveTranspose(slots: IntArray, values: DoubleArray, count: Int, row: DoubleArray): Boolean {
-                unit.clear()
-                for (k in 0 until count) {
-                    val slot = slots[k]
-                    val scaled = view.scaleTransposeRhsEntry(basis.basicVars[slot], values[k])
-                    if (!scaled.isFinite()) return false
-                    if (scaled != 0.0) unit.store(slot, scaled)
-                }
-                if (unit.count == 0) {
-                    row.fill(0.0)
-                    return true
-                }
-                try {
-                    factors.btran(unit, expectedDensity = expectedDensity)
-                } catch (_: ArithmeticException) {
-                    return false
-                }
-                return view.unscaleTransposeRow(unit.gather(row))
-            }
-        }
+        return FactoredTableauRows(factors, basis.basicVars, numerical, btranDensity, transposeWork)
     }
 
     // False (cold start) on a mismatch, a rejected basis, or a status the bounds cannot seat. A singular warm

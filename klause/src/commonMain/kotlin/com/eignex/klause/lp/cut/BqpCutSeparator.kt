@@ -107,24 +107,11 @@ internal class BqpProductGraph(
                 fwdEdges[e.v].add(idx)
             }
         }
-        fwdNeighbors = Array(n) { v ->
-            val count = fwdLists[v].size
-            if (count <= 1) {
-                fwdLists[v].toIntArray()
-            } else {
-                val order = argsortBy(count) { a, b -> fwdLists[v][a].compareTo(fwdLists[v][b]) }
-                IntArray(count) { fwdLists[v][order[it]] }
-            }
+        val fwdOrder = Array(n) { v ->
+            argsortBy(fwdLists[v].size) { a, b -> fwdLists[v][a].compareTo(fwdLists[v][b]) }
         }
-        fwdEdgeIds = Array(n) { v ->
-            val count = fwdLists[v].size
-            if (count <= 1) {
-                fwdEdges[v].toIntArray()
-            } else {
-                val order = argsortBy(count) { a, b -> fwdLists[v][a].compareTo(fwdLists[v][b]) }
-                IntArray(count) { fwdEdges[v][order[it]] }
-            }
-        }
+        fwdNeighbors = Array(n) { v -> IntArray(fwdLists[v].size) { fwdLists[v][fwdOrder[v][it]] } }
+        fwdEdgeIds = Array(n) { v -> IntArray(fwdLists[v].size) { fwdEdges[v][fwdOrder[v][it]] } }
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
@@ -250,6 +237,12 @@ internal class BqpProductGraph(
         val triEdges = IntArray(3)
         val triInF = BooleanArray(3)
         val triThreshold = 2.0 * tol
+        fun considerTriangle(excess: Double, first: Boolean, second: Boolean, third: Boolean) {
+            triInF[0] = first
+            triInF[1] = second
+            triInF[2] = third
+            if (excess > triThreshold) considerCycle(triVerts, triEdges, triInF, 3)
+        }
         outer@ for (u in 0 until numVertices) {
             val uNbrs = fwdNeighbors[u]
             val uEdges = fwdEdgeIds[u]
@@ -281,34 +274,10 @@ internal class BqpProductGraph(
                                 triEdges[0] = euv
                                 triEdges[1] = evw
                                 triEdges[2] = euw
-                                // 1. z_uv + z_vw + z_uw <= 2
-                                if (zuv + zvw + zuw - 2.0 > triThreshold) {
-                                    triInF[0] = true
-                                    triInF[1] = true
-                                    triInF[2] = true
-                                    considerCycle(triVerts, triEdges, triInF, 3)
-                                }
-                                // 2. z_uv - z_vw - z_uw <= 0
-                                if (zuv - zvw - zuw > triThreshold) {
-                                    triInF[0] = true
-                                    triInF[1] = false
-                                    triInF[2] = false
-                                    considerCycle(triVerts, triEdges, triInF, 3)
-                                }
-                                // 3. z_vw - z_uv - z_uw <= 0
-                                if (zvw - zuv - zuw > triThreshold) {
-                                    triInF[0] = false
-                                    triInF[1] = true
-                                    triInF[2] = false
-                                    considerCycle(triVerts, triEdges, triInF, 3)
-                                }
-                                // 4. z_uw - z_uv - z_vw <= 0
-                                if (zuw - zuv - zvw > triThreshold) {
-                                    triInF[0] = false
-                                    triInF[1] = false
-                                    triInF[2] = true
-                                    considerCycle(triVerts, triEdges, triInF, 3)
-                                }
+                                considerTriangle(zuv + zvw + zuw - 2.0, first = true, second = true, third = true)
+                                considerTriangle(zuv - zvw - zuw, first = true, second = false, third = false)
+                                considerTriangle(zvw - zuv - zuw, first = false, second = true, third = false)
+                                considerTriangle(zuw - zuv - zvw, first = false, second = false, third = true)
                                 if (candidates.size >= maxCandidates) break@outer
                             }
                             i++
