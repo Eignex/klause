@@ -7,6 +7,8 @@ import com.eignex.klause.intProblem
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.meta.alns.NeighborhoodCondition
+import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.openBounds
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
@@ -17,8 +19,6 @@ import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.witnessCertificate
-import com.eignex.klause.meta.alns.NeighborhoodCondition
-import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.componentPlan

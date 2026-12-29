@@ -8,6 +8,8 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.meta.alns.NeighborhoodCondition
+import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.reifiedRealRow
@@ -16,8 +18,6 @@ import com.eignex.klause.solver.execution.PlannedSearch
 import com.eignex.klause.solver.execution.PreparedSearchRegistration
 import com.eignex.klause.solver.execution.PreparedSearchRegistrations
 import com.eignex.klause.solver.incumbent.Verification
-import com.eignex.klause.meta.alns.NeighborhoodCondition
-import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.solver.neighborhood.pinned
 import com.eignex.klause.solver.neighborhood.unrestricted
 import com.eignex.klause.solver.open.TheoryParams

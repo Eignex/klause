@@ -5,9 +5,9 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.meta.alns.NeighborhoodResult
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.solver.pipeline.linear.OpenExactNeighborhood
 import com.eignex.klause.solver.pipeline.linear.search
 import com.eignex.klause.solver.plan.ComponentPlan
