@@ -45,6 +45,15 @@ class SmtBitVectorExportArithmeticTest {
     }
 
     @Test
+    fun `a script whose only words are conversions of an integer should be exported`() {
+        val parsed = export(
+            "(declare-const n Int) (assert (= (ubv_to_int ((_ int_to_bv 4) n)) 3)) (assert (< 3 n 32))",
+        )
+
+        assertEquals(SmtValue.Integer("19"), parsed.modelValues().getValue("n"))
+    }
+
+    @Test
     fun `a word and a real should share a model`() {
         val parsed = export(
             "(declare-const w (_ BitVec 4)) (declare-const r Real) " +
