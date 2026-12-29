@@ -514,26 +514,32 @@ internal class FlatLearnedClauseStore(
 
     fun propagate(falsified: Int, host: ClauseWatchHost, trail: SearchTrail): ComponentResult {
         val meter = activeMeter()
-        meter?.charge(1L)
-        val watching = watchesOf(falsified) ?: return ComponentResult.Consistent
+        val watching = watchesOf(falsified)
+        if (watching == null) {
+            meter?.charge(1L)
+            return ComponentResult.Consistent
+        }
+        // A charge climbs every enclosing control, so the visits add up here and are charged together.
+        var work = 1L
         val outcome = propagateWatches(
             falsified, watching,
             admit = { entry ->
                 val live = !isRetired(watchClause(entry))
                 if (live) {
-                    meter?.charge(1L)
+                    work++
                     watchVisits++
                 }
                 live
             },
             truth = { trail.literalTruth(it) },
             isFalse = { trail.isFalseLiteral(it) },
-            charge = { meter?.charge(it) },
+            charge = { work += it },
             startOf = { clauseStart[it] },
             endOf = { id, start -> start + clauseLength[id] },
             imply = { id, literal -> imply(id, literal, host) },
             conflict = { id -> conflict(id, host) },
         )
+        meter?.charge(work)
         if (watching.size == 0 && (falsified < 0 || falsified >= MAX_DENSE_CLAUSE_LITERAL)) {
             sparseWatches?.remove(falsified)
         }
