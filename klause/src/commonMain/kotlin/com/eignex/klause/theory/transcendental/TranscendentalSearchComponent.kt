@@ -90,6 +90,10 @@ internal class TranscendentalSearchComponent(
 
     val witnessKey = SearchModelKey(TranscendentalWitness::class)
     private val integerCoordinates = source.integerCoordinates.toSet()
+
+    // Only these can change an answer of the service. A circuit beside the formula has many more, whose values would
+    // each repeat a check and lengthen every conflict.
+    private val booleans = service.booleansOf(root).sorted().toIntArray()
     private val decisions = ArrayList<Pair<Int, Pair<SearchDecision, TranscendentalSplit>>>()
     private var outcome: TranscendentalCheckResult? = if (rootUnknown) TranscendentalCheckResult.Unknown else null
     private var signature: TranscendentalCondition? = if (rootUnknown) root else null
@@ -102,8 +106,6 @@ internal class TranscendentalSearchComponent(
                 decisions.add(context.decisionLevel to (decision to payload))
             }
         }
-        outcome = null
-        signature = null
         return ComponentResult.Consistent
     }
 
@@ -111,8 +113,6 @@ internal class TranscendentalSearchComponent(
         while (decisions.lastOrNull()?.first?.let { it > decisionLevel } == true) {
             decisions.removeAt(decisions.lastIndex)
         }
-        outcome = null
-        signature = null
     }
 
     override fun initialize(context: SearchContext): ComponentResult = propagate(context)
@@ -126,9 +126,9 @@ internal class TranscendentalSearchComponent(
             signature = current
             return ComponentResult.Conflict(explainConflict(context))
         }
-        // Defer expensive transcendental B&B/CAD checks on partial discrete assignments until Booleans and
-        // finite integers are complete, unless evaluating the root or refining an active split box.
-        if (context.decisionLevel > 0 && decisions.isEmpty() && !isDiscreteComplete(context)) {
+        // Defer expensive transcendental B&B/CAD checks on partial discrete assignments until the Booleans they read
+        // and the finite integers are complete, unless evaluating the root or refining an active split box.
+        if (context.decisionLevel > 0 && decisions.isEmpty() && !isRegionComplete(context)) {
             return ComponentResult.Consistent
         }
         return when (evaluate(context, current)) {
@@ -138,7 +138,9 @@ internal class TranscendentalSearchComponent(
     }
 
     override fun check(context: SearchContext): ComponentCheck {
-        if (!isDiscreteComplete(context)) return ComponentCheck.Indeterminate
+        if ((0 until source.boolCount).any { context.boolValue(it) == null } || !isRegionComplete(context)) {
+            return ComponentCheck.Indeterminate
+        }
         return when (evaluate(context)) {
             is TranscendentalCheckResult.Witness -> ComponentCheck.Feasible
             TranscendentalCheckResult.Refuted -> ComponentCheck.Infeasible(explainConflict(context))
@@ -175,13 +177,16 @@ internal class TranscendentalSearchComponent(
     }
 
     override fun contributeModel(model: SearchModel, context: SearchContext) {
-        val witness = (requireNotNull(outcome) as TranscendentalCheckResult.Witness).value
+        val checked = (requireNotNull(outcome) as TranscendentalCheckResult.Witness).value
+        val bools = checked.bools
+        for (id in bools.indices) context.boolValue(id)?.let { bools[id] = it }
+        val witness = checked.withBooleans(bools)
         model.contribute(witnessKey, witness)
         capture?.let { model.contribute(completedSearchSample, it(witness)) }
     }
 
-    private fun isDiscreteComplete(context: SearchContext): Boolean =
-        (0 until source.boolCount).all { context.boolValue(it) != null } &&
+    private fun isRegionComplete(context: SearchContext): Boolean =
+        booleans.all { context.boolValue(it) != null } &&
             finiteIntegers.keys.all {
                 val lower = context.intLowerBound(it)
                 lower != null && lower == context.intUpperBound(it)
@@ -198,7 +203,7 @@ internal class TranscendentalSearchComponent(
     private fun explainConflict(context: SearchContext): SearchExplanation? {
         if (context.decisionLevel == 0) return SearchExplanation(intArrayOf())
         val premises = ArrayList<SearchAtomPremise>()
-        for (id in 0 until source.boolCount) {
+        for (id in booleans) {
             context.boolValue(id)?.let { truth ->
                 premises += SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(id, truth)))
             }
@@ -288,7 +293,7 @@ internal class TranscendentalSearchComponent(
                 strictUpper.remove(coordinate)
             }
         }
-        val bools = (0 until source.boolCount).mapNotNull { id -> context.boolValue(id)?.let { id to it } }.toMap()
+        val bools = booleans.toList().mapNotNull { id -> context.boolValue(id)?.let { id to it } }.toMap()
         return TranscendentalCondition(
             PolynomialCondition(root.rational.bools + bools, lower, upper), strictLower, strictUpper, root.objective,
         )

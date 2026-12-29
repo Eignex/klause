@@ -113,6 +113,13 @@ private fun references(expression: TranscendentalExpression, id: Int, arithmetic
     return false
 }
 
+// The Booleans that the formula or expression [root] reads.
+internal fun readBooleans(root: Any): Set<Int> = buildSet {
+    visitTranscendental(root, {}) { node ->
+        if (node is TranscendentalFormula.BooleanVariable) add(node.id.index)
+    }
+}
+
 // Visits every formula and expression below [root] once.
 internal inline fun visitTranscendental(root: Any, step: () -> Unit, visit: (Any) -> Unit) {
     val pending = ArrayDeque<Any>()

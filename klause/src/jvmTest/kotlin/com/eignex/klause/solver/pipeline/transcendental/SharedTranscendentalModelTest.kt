@@ -171,6 +171,19 @@ class SharedTranscendentalModelTest {
     }
 
     @Test
+    fun `a witness should keep the values of Booleans that only a native factor reads`() {
+        val factors = Problem(2, 0, emptyArray(), arrayOf(Clause(intArrayOf(Lit.make(1, true)))),
+            numRealVars = 1, realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0))
+        val formula = TranscendentalFormula.Atom(expOf(0), PolynomialRelation.EQ, functionConstant(1))
+        val source = TranscendentalProblem(formula, emptyMap(), mapOf("x" to 0), mapOf("b" to 0, "c" to 1))
+            .withFactors(factors)
+
+        val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK)
+
+        assertTrue(assertIs<OpenTheoryResult.Sat>(execution.result).assignment.boolValue(1))
+    }
+
+    @Test
     fun `open integer should compose with a coupled native finite global`() {
         val sum = TranscendentalExpression.Sum(listOf(functionVariable(0), functionVariable(1)))
         val source = openBesideDistinctPair(
