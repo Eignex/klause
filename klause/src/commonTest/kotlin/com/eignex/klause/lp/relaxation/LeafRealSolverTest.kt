@@ -37,6 +37,7 @@ import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.shl
 import kotlin.test.Test
@@ -680,5 +681,52 @@ class LeafRealSolverTest {
 
         assertEquals(LpVerdict.TOLERANCE_OPTIMUM, result.verdict)
         assertEquals(1.021410599634374e-7, result.reals.single(), 1e-12)
+    }
+
+    @Test
+    fun `refused leaf optima on outward rounded inequality bounds should recover inward`() {
+        val tol = BigFraction.of(bigIntOf(1), bigIntOf(10_000_000))
+        val upperX = BigFraction.ONE + tol
+        val problem = realProblem(
+            Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE), LinearOp.LE, upperX),
+            Linear.exact(
+                intArrayOf(Term.ofRealVar(1), Term.ofRealVar(0)),
+                listOf(BigFraction.ONE, BigFraction.ofLong(-2)),
+                LinearOp.LE,
+                tol,
+            ),
+            Linear.exact(
+                intArrayOf(Term.ofRealVar(1), Term.ofRealVar(0)),
+                listOf(BigFraction.ONE, BigFraction.ofLong(-2)),
+                LinearOp.GE,
+                tol.negated(),
+            ),
+            realLower = doubleArrayOf(-2.0, -10.0),
+            realUpper = doubleArrayOf(3.0, 10.0),
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, -1.0))
+        val accept = FiniteSourceAcceptance(
+            accepts = { sample ->
+                val x = BigFraction.ofDouble(sample.approximateRealValue(0)) ?: return@FiniteSourceAcceptance false
+                val y = BigFraction.ofDouble(sample.approximateRealValue(1)) ?: return@FiniteSourceAcceptance false
+                x <= upperX && (y - BigFraction.ofLong(2) * x).abs() <= tol
+            },
+            permitsToleranceOptimum = true,
+        )
+        val context = LpSolveContext.finite(true)
+        val leaf = Sample(booleanArrayOf(), longArrayOf())
+
+        LeafRealSolver(problem, objective, context = context).use { owner ->
+            val solved = owner.solve(leaf, toleranceCheck = accept)
+            val opened = owner.openSolve(leaf, toleranceCheck = accept).use {
+                assertIs<LpSolveStep.Completed<LeafRealResult>>(it.advance()).value
+            }
+
+            for (result in listOf(solved, opened)) {
+                assertEquals(LpVerdict.TOLERANCE_OPTIMUM, result.verdict)
+                assertEquals(1.0, result.reals[0], 1e-6)
+                assertEquals(2.0, result.reals[1], 1e-6)
+            }
+        }
     }
 }

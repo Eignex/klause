@@ -665,6 +665,64 @@ internal fun retryTargetForFloatLeaf(
 }
 
 @Suppress("LongParameterList")
+private inline fun solveReducedLeafModel(
+    model: LpModel,
+    cancellation: ExecutionControl,
+    context: LpSolveContext,
+    pricing: LpPricingOptions,
+    workLimit: Long,
+    tightTol: Double,
+    onWork: (Long) -> Unit,
+    solve: (LpSolver) -> FloatLpResult?,
+): FloatLpResult? = newLpSolver(
+    model,
+    cancellation = cancellation,
+    componentSplit = true,
+    factory = context.tunedEngineFactory,
+    pricing = pricing,
+    workLimit = workLimit,
+    numericalDeductions = true,
+    feasibilityTolerance = tightTol,
+    tuning = context.tuning,
+).use { solver ->
+    solve(solver).also { onWork(solver.lastMetrics.workOps) }
+}
+
+private fun ReducedFloatLeafModel.extractReals(
+    relaxation: LpRelaxation,
+    problem: Problem,
+    primal: DoubleArray,
+): DoubleArray {
+    val fullPrimal = fixedValues.copyOf()
+    for (k in sourceColumns.indices) fullPrimal[sourceColumns[k]] = primal[k]
+    return relaxation.floatReals(fullPrimal, problem)
+}
+
+@Suppress("LongParameterList")
+private fun ReducedFloatLeafModel.inwardLeafResult(
+    relaxation: LpRelaxation,
+    problem: Problem,
+    sample: Sample,
+    target: FloatLeafRetry,
+    base: FloatLpResult,
+    inward: FloatLpResult,
+    context: LpSolveContext,
+    tightTol: Double,
+    cancellation: ExecutionControl,
+): LeafRealResult? {
+    val point = extractReals(relaxation, problem, inward.primal)
+    if (!target.accept(sample.copy(reals = point)) || cancellation()) return null
+    val loss = inward.objective - base.objective
+    val optimal = base.objective.isFinite() && inward.objective.isFinite() && loss.isFinite() &&
+        loss <= leafInwardOptimumLossTolerance(context.feasibilityTolerance, tightTol, base.objective)
+    return if (optimal) {
+        LeafRealResult(LpVerdict.TOLERANCE_OPTIMUM, point)
+    } else {
+        LeafRealResult(LpVerdict.FEASIBLE, point, toleranceCompletion = true)
+    }
+}
+
+@Suppress("LongParameterList", "CyclomaticComplexMethod")
 private inline fun polishRefusedFloatLeaf(
     relaxation: LpRelaxation,
     problem: Problem,
@@ -678,22 +736,15 @@ private inline fun polishRefusedFloatLeaf(
 ): LeafRealResult? {
     val tightTol = leafRetryFeasibilityTolerance(context.feasibilityTolerance)
     val reduced = buildReducedFloatLeafModel(relaxation.model, cancellation) ?: return null
-    if (reduced.droppedCount == 0 && tightTol >= context.feasibilityTolerance) return null
-    val result = newLpSolver(
-        reduced.model,
-        cancellation = cancellation,
-        componentSplit = true,
-        factory = context.tunedEngineFactory,
-        pricing = pricing,
-        workLimit = workLimit,
-        numericalDeductions = true,
-        feasibilityTolerance = tightTol,
-        tuning = context.tuning,
-    ).use { solve(it) }
+    if (!target.refused && reduced.droppedCount == 0 && tightTol >= context.feasibilityTolerance) return null
+    var remainingWork = workLimit
+    val result = solveReducedLeafModel(
+        reduced.model, cancellation, context, pricing, remainingWork, tightTol,
+        onWork = { spent -> if (workLimit > 0L) remainingWork = (remainingWork - spent).coerceAtLeast(0L) },
+        solve = solve,
+    )
     if (result == null || !result.optimal || cancellation()) return null
-    val fullPrimal = reduced.fixedValues.copyOf()
-    for (k in reduced.sourceColumns.indices) fullPrimal[reduced.sourceColumns[k]] = result.primal[k]
-    val reals = relaxation.floatReals(fullPrimal, problem)
+    val reals = reduced.extractReals(relaxation, problem, result.primal)
     if (target.accept(sample.copy(reals = reals)) && !cancellation()) {
         return LeafRealResult(LpVerdict.TOLERANCE_OPTIMUM, reals)
     }
@@ -706,7 +757,313 @@ private inline fun polishRefusedFloatLeaf(
             return LeafRealResult(LpVerdict.TOLERANCE_OPTIMUM, point)
         }
     }
+    // When outward binary64 rounding or simplex drift on active inequality faces pushed a multi-variable optimum
+    // outside the source bands, pull active non-equality sides inward and re-solve the reduced leaf LP.
+    for (toleranceStep in listOf(false, true)) {
+        if (cancellation() || (workLimit > 0L && remainingWork <= 0L)) return null
+        val inwardModel = buildInwardTightenedLeafModel(
+            reduced.model, result.primal, tightTol, context.feasibilityTolerance, toleranceStep, cancellation,
+        ) ?: continue
+        val inward = solveReducedLeafModel(
+            inwardModel, cancellation, context, pricing, remainingWork, tightTol,
+            onWork = { spent -> if (workLimit > 0L) remainingWork = (remainingWork - spent).coerceAtLeast(0L) },
+            solve = solve,
+        ) ?: continue
+        if (!inward.optimal || cancellation()) continue
+        reduced.inwardLeafResult(
+            relaxation, problem, sample, target, result, inward, context, tightTol, cancellation,
+        )?.let { return it }
+    }
     return null
+}
+
+private class InwardRowTable(
+    val rowStart: IntArray,
+    val rowCols: IntArray,
+    val rowVals: DoubleArray,
+    val activity: DoubleArray,
+    val magnitude: DoubleArray,
+)
+
+@Suppress("LongParameterList")
+private fun buildInwardTightenedLeafModel(
+    model: LpModel,
+    primal: DoubleArray,
+    tightTol: Double,
+    feasibilityTolerance: Double,
+    toleranceStep: Boolean,
+    cancellation: ExecutionControl,
+): LpModel? {
+    if (model.n == 0 || primal.size < model.n || cancellation()) return null
+    for (j in 0 until model.n) {
+        if (!primal[j].isFinite()) return null
+    }
+    val builder = LpBuilder()
+    var tightened = addInwardColumns(
+        model, primal, tightTol, feasibilityTolerance, toleranceStep, builder, cancellation,
+    ) ?: return null
+    val rows = collectInwardRows(model, primal, cancellation) ?: return null
+    val rowsTightened = emitInwardRows(
+        model, rows, tightTol, feasibilityTolerance, toleranceStep, builder, cancellation,
+    ) ?: return null
+    tightened = tightened || rowsTightened
+    return if (tightened && !cancellation()) builder.build(Sense.MINIMIZE) else null
+}
+
+@Suppress("LongParameterList")
+private fun tightenedBoundSide(
+    raw: Double,
+    value: Double,
+    span: Double,
+    limit: Double?,
+    upper: Boolean,
+    tightTol: Double,
+    feasibilityTolerance: Double,
+    toleranceStep: Boolean,
+): Double {
+    val gap = if (upper) raw - value else value - raw
+    if (gap > leafInwardActiveTolerance(tightTol, abs(raw))) return raw
+    val rawShift = leafInwardBoundMargin(tightTol, feasibilityTolerance, raw, toleranceStep)
+    val shift = if (span.isFinite()) minOf(rawShift, span * LEAF_INWARD_RANGE_CAP_FRACTION) else rawShift
+    if (shift <= 0.0) return raw
+    val next = if (upper) raw - shift else raw + shift
+    val valid = next.isFinite() && if (upper) {
+        next < raw && (limit == null || next >= limit)
+    } else {
+        next > raw && (limit == null || next <= limit)
+    }
+    return if (valid) next else raw
+}
+
+@Suppress("LongParameterList")
+private fun addInwardColumns(
+    model: LpModel,
+    primal: DoubleArray,
+    tightTol: Double,
+    feasibilityTolerance: Double,
+    toleranceStep: Boolean,
+    builder: LpBuilder,
+    cancellation: ExecutionControl,
+): Boolean? {
+    var tightened = false
+    for (j in 0 until model.n) {
+        if (cancellation.stoppedAfter()) return null
+        val rawLo = if (model.hasFiniteLower(j)) model.lowerD(j) else null
+        val rawHi = if (model.hasFiniteUpper(j)) model.upperD(j) else null
+        val cost = model.costD(j)
+        if ((rawLo != null && !rawLo.isFinite()) || (rawHi != null && !rawHi.isFinite()) || !cost.isFinite() ||
+            (rawLo != null && rawHi != null && rawLo > rawHi)
+        ) return null
+        var lo = rawLo
+        var hi = rawHi
+        if (rawLo == null || rawHi == null || rawLo < rawHi) {
+            val x = primal[j]
+            val span = if (rawLo != null && rawHi != null) rawHi - rawLo else Double.POSITIVE_INFINITY
+            if (rawLo != null) {
+                lo = tightenedBoundSide(rawLo, x, span, hi, false, tightTol, feasibilityTolerance, toleranceStep)
+                if (lo != rawLo) tightened = true
+            }
+            if (rawHi != null) {
+                hi = tightenedBoundSide(rawHi, x, span, lo, true, tightTol, feasibilityTolerance, toleranceStep)
+                if (hi != rawHi) tightened = true
+            }
+        }
+        builder.addRealVar(lower = lo, upper = hi, cost = cost)
+    }
+    return tightened
+}
+
+private fun collectInwardRows(
+    model: LpModel,
+    primal: DoubleArray,
+    cancellation: ExecutionControl,
+): InwardRowTable? {
+    val rowCounts = IntArray(model.m)
+    val activity = DoubleArray(model.m)
+    val magnitude = DoubleArray(model.m)
+    var totalEntries = 0
+    for (j in 0 until model.n) {
+        if (cancellation.stoppedAfter()) return null
+        val x = primal[j]
+        model.forEachInColumnD(j) { row, coeff ->
+            if (coeff != 0.0) {
+                if (!coeff.isFinite()) return null
+                rowCounts[row]++
+                totalEntries++
+                val term = coeff * x
+                if (!term.isFinite()) return null
+                activity[row] += term
+                magnitude[row] += abs(term)
+            }
+        }
+    }
+    val rowStart = IntArray(model.m + 1)
+    for (i in 0 until model.m) rowStart[i + 1] = rowStart[i] + rowCounts[i]
+    val rowCursor = rowStart.copyOf()
+    val rowCols = IntArray(totalEntries)
+    val rowVals = DoubleArray(totalEntries)
+    for (j in 0 until model.n) {
+        if (cancellation.stoppedAfter()) return null
+        model.forEachInColumnD(j) { row, coeff ->
+            if (coeff != 0.0) {
+                val slot = rowCursor[row]++
+                rowCols[slot] = j
+                rowVals[slot] = coeff
+            }
+        }
+    }
+    return InwardRowTable(rowStart, rowCols, rowVals, activity, magnitude)
+}
+
+@Suppress("LongParameterList")
+private fun emitInwardRows(
+    model: LpModel,
+    rows: InwardRowTable,
+    tightTol: Double,
+    feasibilityTolerance: Double,
+    toleranceStep: Boolean,
+    builder: LpBuilder,
+    cancellation: ExecutionControl,
+): Boolean? {
+    var tightened = false
+    for (i in 0 until model.m) {
+        val start = rows.rowStart[i]
+        val end = rows.rowStart[i + 1]
+        if (cancellation.stoppedAfter(1L + (end - start))) return null
+        if (start == end) continue
+        val sc = model.n + i
+        val hasLo = model.hasFiniteLower(sc)
+        val hasHi = model.hasFiniteUpper(sc)
+        if (!hasLo && !hasHi) continue
+        val rawRhs = model.rhsD(i)
+        val act = rows.activity[i]
+        val mag0 = rows.magnitude[i]
+        if (!rawRhs.isFinite() || !act.isFinite() || !mag0.isFinite()) return null
+        val rowTightened = addInwardRow(
+            model, sc, hasLo, hasHi, rawRhs, act, mag0,
+            rows.rowCols.copyOfRange(start, end), rows.rowVals.copyOfRange(start, end),
+            tightTol, feasibilityTolerance, toleranceStep, builder,
+        ) ?: return null
+        if (rowTightened) tightened = true
+    }
+    return tightened
+}
+
+@Suppress("LongParameterList")
+private fun addInwardRow(
+    model: LpModel,
+    slackCol: Int,
+    hasLo: Boolean,
+    hasHi: Boolean,
+    rawRhs: Double,
+    activity: Double,
+    magnitude: Double,
+    cols: IntArray,
+    vals: DoubleArray,
+    tightTol: Double,
+    feasibilityTolerance: Double,
+    toleranceStep: Boolean,
+    builder: LpBuilder,
+): Boolean? = when {
+    hasLo && hasHi -> {
+        val sLo = model.lowerD(slackCol)
+        val sHi = model.upperD(slackCol)
+        val rawUpper = rawRhs - sLo
+        when {
+            !sLo.isFinite() || !sHi.isFinite() || sLo > sHi || !rawUpper.isFinite() -> null
+            sLo == sHi -> {
+                builder.addRealRow(cols, vals, Relation.EQ, rawUpper)
+                false
+            }
+            else -> {
+                val rawLower = rawRhs - sHi
+                if (!rawLower.isFinite() || rawLower > rawUpper) null
+                else addInwardRangeRow(
+                    cols, vals, rawLower, rawUpper, activity, magnitude,
+                    tightTol, feasibilityTolerance, toleranceStep, builder,
+                )
+            }
+        }
+    }
+    hasLo -> {
+        val sLo = model.lowerD(slackCol)
+        val rawUpper = rawRhs - sLo
+        if (!sLo.isFinite() || !rawUpper.isFinite()) null
+        else {
+            val mag = maxOf(magnitude, abs(rawUpper))
+            var upper = rawUpper
+            var tightened = false
+            if (rawUpper - activity <= leafInwardActiveTolerance(tightTol, mag)) {
+                val margin = leafInwardRowMargin(tightTol, feasibilityTolerance, mag, cols.size, toleranceStep)
+                val next = rawUpper - margin
+                if (margin > 0.0 && next.isFinite() && next < rawUpper) {
+                    upper = next
+                    tightened = true
+                }
+            }
+            builder.addRealRow(cols, vals, Relation.LE, upper)
+            tightened
+        }
+    }
+    else -> {
+        val sHi = model.upperD(slackCol)
+        val rawLower = rawRhs - sHi
+        if (!sHi.isFinite() || !rawLower.isFinite()) null
+        else {
+            val mag = maxOf(magnitude, abs(rawLower))
+            var lower = rawLower
+            var tightened = false
+            if (activity - rawLower <= leafInwardActiveTolerance(tightTol, mag)) {
+                val margin = leafInwardRowMargin(tightTol, feasibilityTolerance, mag, cols.size, toleranceStep)
+                val next = rawLower + margin
+                if (margin > 0.0 && next.isFinite() && next > rawLower) {
+                    lower = next
+                    tightened = true
+                }
+            }
+            builder.addRealRow(cols, vals, Relation.GE, lower)
+            tightened
+        }
+    }
+}
+
+@Suppress("LongParameterList")
+private fun addInwardRangeRow(
+    cols: IntArray,
+    vals: DoubleArray,
+    rawLower: Double,
+    rawUpper: Double,
+    activity: Double,
+    magnitude: Double,
+    tightTol: Double,
+    feasibilityTolerance: Double,
+    toleranceStep: Boolean,
+    builder: LpBuilder,
+): Boolean {
+    val span = rawUpper - rawLower
+    val mag = maxOf(magnitude, abs(rawLower), abs(rawUpper))
+    val activeTol = leafInwardActiveTolerance(tightTol, mag)
+    val rawMargin = leafInwardRowMargin(tightTol, feasibilityTolerance, mag, cols.size, toleranceStep)
+    val shift = if (span.isFinite()) minOf(rawMargin, span * LEAF_INWARD_RANGE_CAP_FRACTION) else rawMargin
+    var lower = rawLower
+    var upper = rawUpper
+    var tightened = false
+    if (shift > 0.0 && activity - rawLower <= activeTol) {
+        val next = rawLower + shift
+        if (next.isFinite() && next > rawLower && next <= upper) {
+            lower = next
+            tightened = true
+        }
+    }
+    if (shift > 0.0 && rawUpper - activity <= activeTol) {
+        val next = rawUpper - shift
+        if (next.isFinite() && next < rawUpper && next >= lower) {
+            upper = next
+            tightened = true
+        }
+    }
+    builder.addRealRange(cols, vals, lower, upper, preserveFloatSides = false)
+    return tightened
 }
 
 // A tight result band can round outwards even after the reduced solve. Round basic real columns
