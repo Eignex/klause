@@ -125,27 +125,31 @@ class RefactorPolicyTest {
     }
 
     @Test
-    fun `a tall basis should rebuild after a sustained run within one solve`() {
+    fun `a tall solve should count only its own pivots toward a basis worth of updates`() {
         val policy = RefactorPolicy()
-        policy.startSolve(rows = 6144, columns = 4096)
-        policy.recordFactorization(factorNnz = 6400, buildWork = 100_000L, pivotSpread = 0.5)
+        policy.startSolve(rows = 96, columns = 48)
+        policy.recordFactorization(factorNnz = 100, buildWork = 500L, pivotSpread = 0.5)
         repeat(32) { policy.recordAcceptedUpdate(10L) }
-        policy.startSolve(rows = 6144, columns = 4096)
-        repeat(63) { policy.recordAcceptedUpdate(10L) }
+        policy.startSolve(rows = 96, columns = 48)
+        repeat(95) { policy.recordAcceptedUpdate(10L) }
 
-        assertNull(policy.chooseAtSafePoint(95, factorNnz = 6500))
+        assertNull(policy.chooseAtSafePoint(127, factorNnz = 180))
         policy.recordAcceptedUpdate(10L)
-        assertEquals(EngineRefactorTrigger.HARD_UPDATE_CAP, policy.chooseAtSafePoint(96, factorNnz = 6500))
+        assertEquals(EngineRefactorTrigger.SYNTHETIC_WORK, policy.chooseAtSafePoint(128, factorNnz = 180))
     }
 
     @Test
-    fun `a high row ratio with few forced slacks should keep the full interval`() {
+    fun `a sustained tall solve should wait until measured work covers the latest rebuild`() {
         val policy = RefactorPolicy()
-        policy.startSolve(rows = 3047, columns = 1000)
-        policy.recordFactorization(factorNnz = 3200, buildWork = 100_000L, pivotSpread = 0.5)
-        repeat(TALL_SOLVE_REFACTOR_UPDATES) { policy.recordAcceptedUpdate(10L) }
+        policy.startSolve(rows = 96, columns = 40)
+        policy.recordFactorization(factorNnz = 100, buildWork = 500L, pivotSpread = 0.5)
+        repeat(100) { policy.recordAcceptedUpdate(10L) }
+        policy.recordFactorization(factorNnz = 120, buildWork = 800L, pivotSpread = 0.5)
+        repeat(79) { policy.recordAcceptedUpdate(10L) }
 
-        assertNull(policy.chooseAtSafePoint(TALL_SOLVE_REFACTOR_UPDATES, factorNnz = 3300))
+        assertNull(policy.chooseAtSafePoint(79, factorNnz = 180))
+        policy.recordAcceptedUpdate(10L)
+        assertEquals(EngineRefactorTrigger.SYNTHETIC_WORK, policy.chooseAtSafePoint(80, factorNnz = 180))
     }
 
     @Test
