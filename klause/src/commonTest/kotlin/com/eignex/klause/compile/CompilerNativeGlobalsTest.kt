@@ -15,6 +15,7 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.schema.allDifferent
+import com.eignex.klause.schema.allDifferentOpt
 import com.eignex.klause.schema.disjunctive
 import com.eignex.klause.schema.disjunctiveOpt
 import com.eignex.klause.schema.gcc
@@ -59,6 +60,25 @@ class CompilerNativeGlobalsTest {
         assertTrue(source.factors.filterIsInstance<AllDifferent>().single().isAffine)
         val samples = BacktrackSolver(source.bake()).enumerate(BacktrackParams(randomSeed = 0L))
         assertEquals(setOf(0L to false, 1L to true), samples.map { it.intValue(0) to it.boolValue(0) }.toSet())
+    }
+
+    @Test
+    fun `aliased shifted positions should collide only when both are present`() {
+        class S : VariableSchema() {
+            val x by intVar(0, 0)
+            val p by boolVar()
+            val q by boolVar()
+            val rule by constraint {
+                val shifted = x + 1
+                allDifferentOpt(listOf(shifted, shifted), listOf(p, q))
+            }
+        }
+        val source = S().compile().problem
+        val samples = BacktrackSolver(source.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+
+        assertTrue(source.factors.any { it is AllDifferent })
+        val presences = samples.map { it.boolValue(0) to it.boolValue(1) }.toSet()
+        assertEquals(setOf(false to false, false to true, true to false), presences)
     }
 
     @Test
