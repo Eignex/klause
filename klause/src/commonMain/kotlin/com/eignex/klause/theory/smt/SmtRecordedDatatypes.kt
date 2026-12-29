@@ -8,9 +8,15 @@ import com.eignex.util.collections.MutableIntObjectMap
 // a node, which knows its constructor and the fields that some term stands for. Only a node that is compared or tested
 // has a number: nodes with equal numbers are equal, and the number tells the constructor.
 //
+// A datatype can hold itself at ever further arguments, so its sorts have no end. [describe] lays one out when the
+// first term or question reaches it.
+//
 // Fields can share a sort, so whatever is worked out over the fields of a sort is kept: walking them each time takes
 // exponential work. Every sort worked out runs [checkpoint].
-internal class SmtRecordedDatatypes(private val checkpoint: () -> Unit) {
+internal class SmtRecordedDatatypes(
+    private val describe: ((SmtTermSort.Datatype) -> SmtDatatypeLayout)?,
+    private val checkpoint: () -> Unit,
+) {
     class Comparison(val left: SmtDatatypeNode, val right: SmtDatatypeNode, val truth: SmtTerm)
 
     private data class CountKey(val sort: SmtTermSort.Datatype, val limit: Int, val freeCount: Int)
@@ -45,31 +51,8 @@ internal class SmtRecordedDatatypes(private val checkpoint: () -> Unit) {
 
     val isDeclared: Boolean get() = layouts.isNotEmpty()
 
-    // Takes the sorts of one declaration, which can only hold each other as fields.
-    fun declare(declarations: List<SmtDatatypeDeclaration>) {
-        val bySort = declarations.associateBy { it.sort }
-        val reached = declarations.associate { declaration ->
-            val sorts = HashSet<SmtTermSort.Datatype>()
-            val pending = arrayListOf(declaration)
-            while (pending.isNotEmpty()) {
-                for (constructor in pending.removeAt(pending.lastIndex).constructors) {
-                    for (field in constructor.fields) {
-                        val held = bySort[field.sort] ?: continue
-                        if (sorts.add(held.sort)) pending += held
-                    }
-                }
-            }
-            declaration.sort to sorts
-        }
-        for (declaration in declarations) {
-            val group = reached.getValue(declaration.sort).filterTo(HashSet()) { sort ->
-                declaration.sort in reached.getValue(sort)
-            }
-            layouts[declaration.sort] = SmtDatatypeLayout(declaration, group)
-        }
-    }
-
-    fun layoutOf(sort: SmtTermSort): SmtDatatypeLayout = layouts[sort] ?: error("undeclared datatype sort $sort")
+    fun layoutOf(sort: SmtTermSort.Datatype): SmtDatatypeLayout =
+        layouts.getOrPut(sort) { requireNotNull(describe) { "undeclared datatype sort $sort" }(sort) }
 
     // The node of a term, or null for a term of any sort whose values are numbers, words, Booleans or arrays.
     fun nodeOrNull(term: SmtTerm): SmtDatatypeNode? = nodeByTerm[term.id]
@@ -218,18 +201,18 @@ internal class SmtRecordedDatatypes(private val checkpoint: () -> Unit) {
 }
 
 // A datatype with the numbers of its values. The constructors without fields come first and have one number each. Every
-// other constructor has a band of numbers, whose size depends on the terms: first the constructors that hold no value
-// of the [group], then those that do. The [group] is this sort and those it holds and is held by, or empty.
+// other constructor has a band of numbers, whose size depends on the terms: first the constructors without a field of a
+// [returning] sort, then those with one.
 internal class SmtDatatypeLayout(
-    private val declaration: SmtDatatypeDeclaration,
-    val group: Set<SmtTermSort.Datatype>,
+    val sort: SmtTermSort.Datatype,
+    val constructors: List<SmtDatatypeConstructor>,
+    // Whether its values hold others of the same datatype, at any arguments. There is no end of values then.
+    val isRecursive: Boolean,
+    // The sorts of its fields whose values can hold a value of exactly this sort again.
+    val returning: Set<SmtTermSort>,
 ) {
-    val sort: SmtTermSort.Datatype get() = declaration.sort
-    val constructors: List<SmtDatatypeConstructor> get() = declaration.constructors
-    val isRecursive: Boolean get() = group.isNotEmpty()
-
     private val constants = constructors.indices.filter { constructors[it].fields.isEmpty() }
-    val bands: List<Int> = (constructors.indices - constants.toSet()).sortedBy(::holdsGroup)
+    val bands: List<Int> = (constructors.indices - constants.toSet()).sortedBy(::canReturn)
     val constantCount: Int get() = constants.size
     val isEnumeration: Boolean get() = bands.isEmpty()
 
@@ -237,7 +220,7 @@ internal class SmtDatatypeLayout(
     val starts = LongArray(bands.size)
 
     // Whether a value can have a higher number than every value of the sort inside it.
-    val growsWithNumber: Boolean = group.size == 1 && bands.count(::holdsGroup) == 1
+    val growsWithNumber: Boolean = returning == setOf(sort) && bands.count(::canReturn) == 1
 
     // The number of a constructor without fields, or -1 for any other.
     fun numberOf(constructor: Int): Int = constants.indexOf(constructor)
@@ -248,7 +231,7 @@ internal class SmtDatatypeLayout(
     fun constructorAt(number: Long): Int =
         if (number < constants.size) constants[number.toInt()] else bands[starts.indexOfLast { it <= number }]
 
-    private fun holdsGroup(constructor: Int): Boolean = constructors[constructor].fields.any { it.sort in group }
+    private fun canReturn(constructor: Int): Boolean = constructors[constructor].fields.any { it.sort in returning }
 }
 
 // A field of one of the constructors.

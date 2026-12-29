@@ -19,33 +19,49 @@ internal class SmtRecordedDatatypeValues(
     private val datatypes: SmtDatatypes,
     private val values: SmtModelValues,
     private val representative: (SmtTerm) -> Int,
-    private val layoutOf: (SmtTermSort) -> SmtDatatypeLayout,
     private val sourceSort: (SmtTermSort) -> SmtSort,
     private val defaultOf: (SmtSort) -> SmtValue,
     private val termValue: (SmtTerm) -> SmtValue,
 ) {
-    // A value of [sort] built around one of the sort of its [field].
-    private class Wrapping(val sort: SmtTermSort, val constructor: Int, val field: Int)
+    // A value of the datatype built around one of the sort of its [field].
+    private class Wrapping(val instance: SmtDatatypeInstance, val constructor: Int, val field: Int)
 
+    private val returningLayouts by lazy {
+        classes.values.map { it.layout }.distinct().filter { it.returning.isNotEmpty() }
+    }
     private val built = HashMap<Int, SmtValue>()
     private val begun = HashSet<SmtTermSort>()
 
     // The values of the open fields, by representative and field.
     private val chosen = HashMap<Pair<Int, Int>, SmtValue>()
-    private val defaults = HashMap<SmtTermSort, SmtValue>()
+    private val defaults = HashMap<SmtSort, SmtValue>()
     private val depths = HashMap<IdentityKey, Int>()
 
     fun of(representative: Int): SmtValue {
         val layout = classes.getValue(representative).layout
-        if (layout.sort !in begun) build(layout.group + layout.sort)
+        if (layout.sort !in begun) build(groupOf(layout))
         return built[representative] ?: throw SmtSourceCheckingUnavailable()
+    }
+
+    // The sort of a layout, and the others with values in the model that it is inside of and that are inside it.
+    private fun groupOf(layout: SmtDatatypeLayout): Set<SmtTermSort> {
+        if (layout.returning.isEmpty()) return setOf(layout.sort)
+        val sort = sourceSort(layout.sort) as SmtSort.Uninterpreted
+        val names = datatypes.group(sort)
+        val group = hashSetOf<SmtTermSort>(layout.sort)
+        for (other in returningLayouts) {
+            val otherSort = sourceSort(other.sort) as SmtSort.Uninterpreted
+            if (smtSymbol(otherSort.name) !in names) continue
+            if (datatypes.canHold(sort, otherSort) && datatypes.canHold(otherSort, sort)) group += other.sort
+        }
+        return group
     }
 
     // Builds every value of the sorts of a [group]. The values of other sorts inside them do not depend on these.
     private fun build(group: Set<SmtTermSort>) {
         begun += group
         val order = innermostFirst(group)
-        val deepened = chooseFields(order, group)
+        val deepened = chooseFields(order)
         val levels = HashMap<Int, Int>()
         val waiting = ArrayList<Int>()
         for (member in order) {
@@ -56,7 +72,7 @@ internal class SmtRecordedDatatypeValues(
         }
         if (waiting.isEmpty()) return
         val settled = order.filter { it in built }.map(built::getValue) + group.map(::defaultFor) +
-            waiting.flatMap { member -> fieldsOutside(member, group) }
+            waiting.flatMap(::settledFields)
         val height = levels.values.max()
         val deepest = HashMap<SmtTermSort, SmtValue>()
         var depth = settled.maxOf { depthOf(it) } + 1
@@ -64,7 +80,7 @@ internal class SmtRecordedDatatypeValues(
             val field = deepened[member]
             if (field != null) {
                 val sort = fieldSort(member, field)
-                val value = deepen(sort, deepest[sort] ?: defaultFor(sort), depth, group)
+                val value = deepen(sort, deepest[sort] ?: defaultFor(sort), depth)
                 deepest[sort] = value
                 chosen[member to field] = value
                 depth = depthOf(value) + height + 1
@@ -73,19 +89,19 @@ internal class SmtRecordedDatatypeValues(
         }
     }
 
-    // Chooses the open field of each value that sets it apart. Answers those fields that have a sort of the [group],
-    // and gives any other a value.
-    private fun chooseFields(members: List<Int>, group: Set<SmtTermSort>): Map<Int, Int> {
+    // Chooses the open field of each value that sets it apart. Answers those fields that can lead back to the sort of
+    // the value, and gives any other a value.
+    private fun chooseFields(members: List<Int>): Map<Int, Int> {
         val deepened = HashMap<Int, Int>()
         val alike = members.groupBy { classes.getValue(it).let { value -> value.layout.sort to value.constructor } }
         for (others in alike.values) {
             val fields = classes.getValue(others[0]).fields.indices
             val large = fields.filter { hasValues(fieldSort(others[0], it), others.size) }
-                .sortedBy { fieldSort(others[0], it) in group }
+                .sortedBy { returns(others[0], it) }
             val openIn = LinkedHashMap<Int, ArrayList<Int>>()
             for (member in others) {
                 val field = large.firstOrNull { classes.getValue(member).fields[it] == null } ?: continue
-                if (fieldSort(member, field) in group) deepened[member] = field
+                if (returns(member, field)) deepened[member] = field
                 else openIn.getOrPut(field) { ArrayList() } += member
             }
             for ((field, open) in openIn) chooseUnused(field, open, others)
@@ -120,9 +136,13 @@ internal class SmtRecordedDatatypeValues(
         return termValue(term)
     }
 
-    private fun fieldsOutside(member: Int, group: Set<SmtTermSort>): List<SmtValue> =
-        classes.getValue(member).fields.indices.filter { fieldSort(member, it) !in group }
-            .map { fieldValue(member, it) }
+    private fun returns(member: Int, field: Int): Boolean =
+        fieldSort(member, field) in classes.getValue(member).layout.returning
+
+    // What the fields hold as far as the values of the group have no part in it.
+    private fun settledFields(member: Int): List<SmtValue> = classes.getValue(member).fields.indices.map { field ->
+        if (returns(member, field)) defaultFor(fieldSort(member, field)) else fieldValue(member, field)
+    }
 
     private fun application(member: Int): SmtValue {
         val value = classes.getValue(member)
@@ -133,7 +153,9 @@ internal class SmtRecordedDatatypeValues(
         )
     }
 
-    private fun defaultFor(sort: SmtTermSort): SmtValue = defaults.getOrPut(sort) { defaultOf(sourceSort(sort)) }
+    private fun defaultFor(sort: SmtTermSort): SmtValue = defaultOfSource(sourceSort(sort))
+
+    private fun defaultOfSource(sort: SmtSort): SmtValue = defaults.getOrPut(sort) { defaultOf(sort) }
 
     private fun heldIn(member: Int, group: Set<SmtTermSort>): List<Int> =
         classes.getValue(member).fields.mapNotNull { term -> term?.takeIf { it.sort in group }?.let(representative) }
@@ -162,8 +184,8 @@ internal class SmtRecordedDatatypeValues(
     }
 
     // Wraps [start], a value of [sort], in further values until it has the [depth].
-    private fun deepen(sort: SmtTermSort, start: SmtValue, depth: Int, group: Set<SmtTermSort>): SmtValue {
-        val wrappings = wayBack(sort, group)
+    private fun deepen(sort: SmtTermSort, start: SmtValue, depth: Int): SmtValue {
+        val wrappings = wayBack(sourceSort(sort))
         var value = start
         while (depthOf(value) < depth) {
             for (wrapping in wrappings.asReversed()) value = wrap(wrapping, value)
@@ -172,25 +194,26 @@ internal class SmtRecordedDatatypeValues(
     }
 
     private fun wrap(wrapping: Wrapping, inner: SmtValue): SmtValue {
-        val instance = checkNotNull(datatypes.instance(sourceSort(wrapping.sort)))
-        val fields = layoutOf(wrapping.sort).constructors[wrapping.constructor].fields
+        val fields = wrapping.instance.constructors[wrapping.constructor].fields
         return SmtValue.Application(
-            datatypes.constructorName(instance, wrapping.constructor),
-            fields.indices.map { if (it == wrapping.field) inner else defaultFor(fields[it].sort) },
+            datatypes.constructorName(wrapping.instance, wrapping.constructor),
+            fields.indices.map { if (it == wrapping.field) inner else defaultOfSource(fields[it].sort) },
         )
     }
 
     // The shortest way from a sort through fields back to the same sort.
-    private fun wayBack(start: SmtTermSort, group: Set<SmtTermSort>): List<Wrapping> {
-        val ways = HashMap<SmtTermSort, List<Wrapping>>()
-        val pending = ArrayDeque<SmtTermSort>()
+    private fun wayBack(start: SmtSort): List<Wrapping> {
+        val ways = HashMap<SmtSort, List<Wrapping>>()
+        val pending = ArrayDeque<SmtSort>()
         pending.addLast(start)
         while (pending.isNotEmpty()) {
             val sort = pending.removeFirst()
-            for ((index, constructor) in layoutOf(sort).constructors.withIndex()) {
+            val instance = checkNotNull(datatypes.instance(sort))
+            val returning = datatypes.returning(instance)
+            for ((index, constructor) in instance.constructors.withIndex()) {
                 for ((position, field) in constructor.fields.withIndex()) {
-                    if (field.sort !in group || field.sort in ways) continue
-                    val way = ways[sort].orEmpty() + Wrapping(sort, index, position)
+                    if (field.sort !in returning || field.sort in ways) continue
+                    val way = ways[sort].orEmpty() + Wrapping(instance, index, position)
                     if (field.sort == start) return way
                     ways[field.sort] = way
                     pending.addLast(field.sort)
