@@ -183,7 +183,7 @@ internal class CumulativePropagator(
         funded { state.checkFiniteWork() }
         val est = LongArray(m)
         val lct = LongArray(m)
-        val heap = IntArray(m)
+        val heap = CompletionHeap(lct)
         var ordered = true
         for (k in 0 until m) {
             if (k != 0) funded { state.checkFiniteWork() }
@@ -191,11 +191,11 @@ internal class CumulativePropagator(
             val domain = state.intDomains[starts[i]]
             est[k] = domain.min
             lct[k] = addExact(domain.max, maxDur(state, i))
-            heap[k] = k
+            heap.entries[k] = k
             if (k > 0 && lct[k] < lct[k - 1]) ordered = false
         }
         if (!ordered) {
-            for (root in m / 2 - 1 downTo 0) siftCompletion(state, heap, lct, root, m)
+            for (root in m / 2 - 1 downTo 0) funded { heap.sift(state, root, m) }
         }
         val camax = capMax(state)
         var xMin = Long.MAX_VALUE
@@ -203,10 +203,10 @@ internal class CumulativePropagator(
         var surface = 0L
         for (p in 0 until m) {
             funded { state.checkFiniteWork() }
-            val k = if (ordered) p else heap[0]
+            val k = if (ordered) p else heap.entries[0]
             if (!ordered && p + 1 < m) {
-                heap[0] = heap[m - p - 1]
-                siftCompletion(state, heap, lct, 0, m - p - 1)
+                heap.entries[0] = heap.entries[m - p - 1]
+                funded { heap.sift(state, 0, m - p - 1) }
             }
             val i = ids[k]
             if (est[k] < xMin) xMin = est[k]
@@ -240,26 +240,31 @@ internal class CumulativePropagator(
 
     // A heap exposes the next completion without an uninterrupted merge tail. Position breaks ties
     // in the original task order, which determines the bounds each prefix can tighten.
-    private suspend fun SequenceScope<Boolean?>.siftCompletion(
-        state: PropagationState,
-        heap: IntArray,
-        lct: LongArray,
-        root: Int,
-        size: Int,
-    ) = siftHeapDown(
-        root, size,
-        precedes = { a, b ->
-            val i = heap[a]
-            val j = heap[b]
-            lct[i] < lct[j] || (lct[i] == lct[j] && i < j)
-        },
-        swap = { a, b ->
-            val tmp = heap[a]
-            heap[a] = heap[b]
-            heap[b] = tmp
-        },
-        visit = { funded { state.checkFiniteWork() } },
-    )
+    private class CompletionHeap(private val lct: LongArray) {
+        val entries = IntArray(lct.size)
+        private var resumeAt = -1
+
+        fun sift(state: PropagationState, root: Int, size: Int) {
+            // Each visit can stop before examining the level. A completed swap fixes the next level
+            // to visit, so retries need only the child position, not a suspension frame per sift.
+            siftHeapDown(
+                if (resumeAt >= 0) resumeAt else root, size,
+                precedes = { a, b ->
+                    val i = entries[a]
+                    val j = entries[b]
+                    lct[i] < lct[j] || (lct[i] == lct[j] && i < j)
+                },
+                swap = { a, b ->
+                    val tmp = entries[a]
+                    entries[a] = entries[b]
+                    entries[b] = tmp
+                    resumeAt = b
+                },
+                visit = { state.checkFiniteWork() },
+            )
+            resumeAt = -1
+        }
+    }
 
     private suspend fun SequenceScope<Boolean?>.energyView(
         state: PropagationState,
