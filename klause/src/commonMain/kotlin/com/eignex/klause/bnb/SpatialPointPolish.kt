@@ -145,9 +145,8 @@ internal class SpatialPointPolish(
         // Entries on a repeated column, such as both arguments of `max(x, x)`, are weighed apart in the norm.
         private fun finish(system: LinearizedSystem, gap: Double) {
             val norm = system.rowNorm()
-            // Without a movable column the row is for the caller's check to judge.
-            // FIXME: entries too small to square leave a zero norm too, and stay open to join the next row.
-            if (norm != 0.0) system.closeRow(gap, norm)
+            // Without a movable column that weighs anything the row is for the caller's check to judge.
+            if (norm == 0.0) system.dropRow() else system.closeRow(gap, norm)
         }
     }
 }
