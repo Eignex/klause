@@ -26,15 +26,10 @@ internal class ActivityBasedSearch(
 
     private var increment: Double = 1.0
 
-    private var numBoolCached: Int = 0
-    private var numIntCached: Int = 0
-
     override fun tierFor(session: PropagationSession): DecisionHeap {
         val numBool = session.numBoolVars
         val numInt = session.problem.numIntVars
-        tier?.let { if (numBoolCached == numBool && numIntCached == numInt) return it }
-        numBoolCached = numBool
-        numIntCached = numInt
+        tier?.let { if (it.holds(numBool, numInt)) return it }
         val heap = IndexedMaxHeap.fullWithUniformKey(numBool + numInt, 1.0)
         return DecisionHeap(heap, 0, numBool, numInt, session.branchingState).also { tier = it }
     }

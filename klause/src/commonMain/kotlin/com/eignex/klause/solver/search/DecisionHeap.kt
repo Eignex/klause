@@ -11,11 +11,14 @@ internal class DecisionHeap(
     private val intCount: Int,
     private var owner: BranchingState,
 ) {
-    private var boolCount: Int = boolCount
+    var boolCount: Int = boolCount
+        private set
 
     // Most recently popped open Boolean when keepBooleans is false, so an uncommitted pick is restored before the
     // next pick without rescanning every slot.
     private var lastPickedBool: Int = -1
+
+    fun holds(bools: Int, ints: Int): Boolean = boolCount == bools && intCount == ints
 
     fun slotOfBool(id: Int): Int = if (id in firstBool until firstBool + boolCount) id - firstBool else -1
 

@@ -20,7 +20,6 @@ internal class DomWdeg : PerValueHeapSelector() {
     override fun configKey(): Any = "DomWdeg"
 
     private var problemRef: Problem? = null
-    private var numBoolCached: Int = 0
 
     // Conflict bumps that arrive before the first pick has captured the problem.
     private val pendingBumps = IntArrayList(8)
@@ -31,11 +30,8 @@ internal class DomWdeg : PerValueHeapSelector() {
         val numInt = problem.numIntVars
         val existing = tier
         if (existing != null && problemRef === problem) {
-            if (numBool == numBoolCached) return existing
-            if (numInt == 0 && numBool > numBoolCached) {
-                numBoolCached = numBool
-                return existing.grownTo(numBool).also { tier = it }
-            }
+            if (numBool == existing.boolCount) return existing
+            if (numInt == 0 && numBool > existing.boolCount) return existing.grownTo(numBool).also { tier = it }
         }
         val h = IndexedMaxHeap(numBool + numInt)
         val projection = session.projection
@@ -47,7 +43,6 @@ internal class DomWdeg : PerValueHeapSelector() {
         val built = DecisionHeap(h, 0, numBool, numInt, session.branchingState)
         tier = built
         problemRef = problem
-        numBoolCached = numBool
         if (pendingBumps.size > 0) {
             val numFactors = problem.numFactors
             for (i in 0 until pendingBumps.size) {

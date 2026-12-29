@@ -544,38 +544,17 @@ internal class BasePbRows(
         val rowId = payload[0]
         val excludedTerm = payload[1]
         val excess = longAt(payload, 2)
-        return explainRow(rowId, excludedTerm, excess, atTrail, atLevel)
+        return explainPbRow(
+            state, catalog.literals[rowId], catalog.weights[rowId], excludedTerm, excess, atTrail, atLevel,
+        )
     }
 
     fun conflictClause(factorId: Int): IntArray? {
         val rowId = lastConflictRow
         if (rowId < 0 || catalog.factorIds[rowId] != factorId) return null
-        return explainRow(
-            rowId,
-            excludedTerm = -1,
-            excess = lastConflictExcess,
-            atTrail = -1,
-            atLevel = state.levelToDecisionVar.size,
-        )
-    }
-
-    private fun explainRow(
-        rowId: Int,
-        excludedTerm: Int,
-        excess: Long,
-        atTrail: Int,
-        atLevel: Int,
-    ): IntArray {
-        val weights = catalog.weights[rowId]
         return explainPbRow(
-            state,
-            catalog.literals[rowId],
-            excludedTerm,
-            excess,
-            atTrail,
-            atLevel,
-            isFalse = { state.litFalse(it) },
-            weightAt = { weights[it] },
+            state, catalog.literals[rowId], catalog.weights[rowId], excludedTerm = -1, excess = lastConflictExcess,
+            atTrail = -1, atLevel = state.levelToDecisionVar.size,
         )
     }
 

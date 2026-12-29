@@ -836,33 +836,29 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         recomputeLearnedLbd(fid, slice.data, slice.start, slice.end, extraLevel)
     }
 
-    private fun recomputeBinaryLearnedLbd(fid: Int, pivot: Int, antVar: Int) {
+    private inline fun lowerLearnedLbd(fid: Int, recompute: () -> Int) {
         val learnedIndex = fid - state.problem.numFactors
         val count = state.nativeEngine?.count ?: state.learned.size
         if (learnedIndex !in 0 until count) return
         val oldLbd = state.learnedClauseLbd(learnedIndex)
         if (oldLbd <= LEARNED_LBD_RECOMPUTE_FLOOR) return
+        val newLbd = recompute()
+        if (newLbd < oldLbd) state.updateLearnedLbdIfBetter(fid, newLbd)
+    }
+
+    private fun recomputeBinaryLearnedLbd(fid: Int, pivot: Int, antVar: Int) = lowerLearnedLbd(fid) {
         val levels = booleanReasons.denseLevels
         val l0 = levels?.get(pivot) ?: levelOf(pivot)
         val l1 = levels?.get(antVar) ?: levelOf(antVar)
-        val newLbd = when {
+        when {
             l0 > 0 && l1 > 0 -> if (l0 == l1) 1 else 2
             l0 > 0 || l1 > 0 -> 1
             else -> 0
         }
-        if (newLbd < oldLbd) state.updateLearnedLbdIfBetter(fid, newLbd)
     }
 
-    private fun recomputeLearnedLbd(fid: Int, data: IntArray, start: Int, end: Int, extraLevel: Int = 0) {
-        val base = state.problem.numFactors
-        val learnedIndex = fid - base
-        val count = state.nativeEngine?.count ?: state.learned.size
-        if (learnedIndex !in 0 until count) return
-        val oldLbd = state.learnedClauseLbd(learnedIndex)
-        if (oldLbd <= LEARNED_LBD_RECOMPUTE_FLOOR) return
-        val newLbd = computeSliceLbd(data, start, end, extraLevel)
-        if (newLbd < oldLbd) state.updateLearnedLbdIfBetter(fid, newLbd)
-    }
+    private fun recomputeLearnedLbd(fid: Int, data: IntArray, start: Int, end: Int, extraLevel: Int = 0) =
+        lowerLearnedLbd(fid) { computeSliceLbd(data, start, end, extraLevel) }
 
     private fun computeSliceLbd(data: IntArray, start: Int, end: Int, extraLevel: Int): Int {
         lbdLevels.clear()
