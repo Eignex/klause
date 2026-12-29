@@ -18,6 +18,7 @@ import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.powerOfTwo
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.binarySearchInt
@@ -262,7 +263,9 @@ object RootBaker {
             val orig = problem.rootIntDomain(v)
             val lo = acc.deductions.intMinOrNull(v) ?: orig.min
             val hi = acc.deductions.intMaxOrNull(v) ?: orig.max
-            val dom = (hi - lo + 1).coerceAtLeast(1)
+            // The unsigned distance always fits, but the full signed range contains 2^64 values.
+            val span = hi.toULong() - lo.toULong()
+            val dom = if (span == ULong.MAX_VALUE) powerOfTwo(Long.SIZE_BITS) else (span + 1uL).toDouble()
             var wdeg = 0.0
             val occ = intOccurrences[v]
             for (i in occ.indices) {
