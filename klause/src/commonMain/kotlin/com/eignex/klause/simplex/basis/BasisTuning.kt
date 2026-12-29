@@ -32,3 +32,7 @@ internal const val BATCH_COLUMN_SINGLETON_MIN_COL_LEN: Int = 64
 // One directory slot per 64 columns bounds the directory at 1/64 of a dense table while an
 // isolated edit needs only 64 slice references.
 internal const val BASIS_OVERRIDE_PAGE_SHIFT = 6
+
+// Doubling amortizes growth across single-entry edits and allows one spare slot per live entry.
+// A replacement below that occupancy releases the buffer until its next read.
+internal const val BASIS_READ_BUFFER_GROWTH_FACTOR = 2
