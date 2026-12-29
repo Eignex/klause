@@ -16,7 +16,7 @@ internal class OpbProducts(private val cancellation: ExecutionControl) {
         for ((coefficient, literals) in terms) {
             if (cancellation.stoppedAfter(literals.size.toLong().coerceAtLeast(1L))) return false
             if (coefficient == BIG_ZERO) continue
-            val key = normalized(literals) ?: continue
+            val key = Lit.distinctOrNull(literals) ?: continue
             accumulate(key, coefficient)
         }
         return true
@@ -46,20 +46,6 @@ internal class OpbProducts(private val cancellation: ExecutionControl) {
             }
         }
         return result
-    }
-
-    private fun normalized(literals: IntArray): IntArray? {
-        if (literals.size < 2) return literals
-        val sorted = literals.sortedArray()
-        var size = 1
-        for (i in 1 until sorted.size) {
-            val literal = sorted[i]
-            val previous = sorted[size - 1]
-            if (literal == previous) continue
-            if (literal == Lit.negate(previous)) return null
-            sorted[size++] = literal
-        }
-        return if (size == sorted.size) sorted else sorted.copyOf(size)
     }
 
     // Flipping one polarity preserves the order of distinct variables. Update its contribution

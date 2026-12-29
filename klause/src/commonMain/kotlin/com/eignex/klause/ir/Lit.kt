@@ -26,4 +26,19 @@ object Lit {
 
     /** Evaluate [lit] given its variable's [value]. */
     fun evaluate(lit: Int, value: Boolean): Boolean = value xor !isPositive(lit)
+
+    // The distinct [literals] in order, or null when a literal and its negation are among them. Leaves the array as is.
+    internal fun distinctOrNull(literals: IntArray): IntArray? {
+        if (literals.size < 2) return literals
+        val sorted = literals.sortedArray()
+        var size = 1
+        for (i in 1 until sorted.size) {
+            val literal = sorted[i]
+            val previous = sorted[size - 1]
+            if (literal == previous) continue
+            if (literal == negate(previous)) return null
+            sorted[size++] = literal
+        }
+        return if (size == sorted.size) sorted else sorted.copyOf(size)
+    }
 }
