@@ -386,7 +386,7 @@ internal class ForrestTomlinFactors private constructor(
         // A staged row is scattered at most once and must never displace a published read view on rejection.
         private val scratch = BasisReadBuffer(0)
 
-        fun readOverride(index: Int): BasisSlice? {
+        fun readOverride(index: Int): BasisRead? {
             val staged = replacements[index] ?: return published.readOverride(index)
             return if (staged is BasisSlice) staged else scratch.pack(staged)
         }

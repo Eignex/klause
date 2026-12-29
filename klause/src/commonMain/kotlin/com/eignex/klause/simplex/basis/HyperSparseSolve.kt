@@ -254,7 +254,7 @@ internal class HyperSparseSolve(
         return eliminateFlat(j, rhs, matrix.readOverride(j), work)
     }
 
-    private fun eliminateFlat(j: Int, rhs: Double, slice: BasisSlice?, work: BasisWorkspace): Long {
+    private fun eliminateFlat(j: Int, rhs: Double, slice: BasisRead?, work: BasisWorkspace): Long {
         val colIndices = slice?.indices ?: matrix.baseIndices
         val colValues = slice?.values ?: matrix.baseValues
         val colOffset = slice?.offset ?: matrix.baseOffset(j)
@@ -283,12 +283,19 @@ internal class HyperSparseSolve(
 
 internal sealed class BasisColumn(val count: Int, val height: Int, val lastIndex: Int)
 
+internal sealed interface BasisRead {
+    val indices: IntArray
+    val values: DoubleArray
+    val offset: Int
+    val count: Int
+}
+
 internal class BasisSlice(
-    val indices: IntArray,
-    val values: DoubleArray,
-    val offset: Int = 0,
+    override val indices: IntArray,
+    override val values: DoubleArray,
+    override val offset: Int = 0,
     count: Int = indices.size,
-) : BasisColumn(count, 0, if (count == 0) -1 else indices[offset + count - 1])
+) : BasisColumn(count, 0, if (count == 0) -1 else indices[offset + count - 1]), BasisRead
 
 // Both children are nonempty and ordered by index.
 internal class JoinedBasisColumn(val left: BasisColumn, val right: BasisColumn) :
@@ -310,20 +317,24 @@ internal fun BasisColumn.entry(index: Int): Double {
 
 // Only the owner writes these arrays. A packed view is borrowed until the next fill and never
 // becomes an edit source, so forks can keep sharing the immutable tree without sharing scratch.
-internal class BasisReadBuffer(initialCapacity: Int) {
-    private var indices = IntArray(initialCapacity)
-    private var values = DoubleArray(initialCapacity)
-    val capacity: Int get() = indices.size
+internal class BasisReadBuffer(initialCapacity: Int) : BasisRead {
+    override var indices = IntArray(initialCapacity)
+        private set
+    override var values = DoubleArray(initialCapacity)
+        private set
+    override val offset: Int get() = 0
+    override var count = 0
+        private set
 
-    fun pack(column: BasisColumn): BasisSlice {
-        val count = column.count
+    fun pack(column: BasisColumn): BasisReadBuffer {
+        count = column.count
         if (indices.size < count) {
             val grown = indices.size.toLong() * BASIS_READ_BUFFER_GROWTH_FACTOR
             indices = IntArray(maxOf(count, grown.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()))
             values = DoubleArray(indices.size)
         }
         copy(column, 0)
-        return BasisSlice(indices, values, count = count)
+        return this
     }
 
     private fun copy(column: BasisColumn, out: Int) {
@@ -348,18 +359,18 @@ private const val PAGE_MASK = PAGE_SIZE - 1
 private class BasisOverride(source: BasisColumn) {
     var source = source
         private set
-    var view: BasisSlice? = source as? BasisSlice
+    var view: BasisRead? = source as? BasisSlice
         private set
     private var buffer: BasisReadBuffer? = null
 
     fun replace(column: BasisColumn) {
         source = column
-        val capacity = buffer?.capacity ?: 0
+        val capacity = buffer?.indices?.size ?: 0
         if (column is BasisSlice || capacity > column.count.toLong() * BASIS_READ_BUFFER_GROWTH_FACTOR) buffer = null
         view = column as? BasisSlice
     }
 
-    fun pack(): BasisSlice {
+    fun pack(): BasisRead {
         val scratch = buffer ?: BasisReadBuffer(source.count).also { buffer = it }
         return scratch.pack(source).also { view = it }
     }
@@ -421,7 +432,7 @@ internal class BasisTriangularMatrix private constructor(
 
     fun overrideOrNull(j: Int): BasisColumn? = overrides?.get(j)?.source
 
-    fun readOverride(j: Int): BasisSlice? {
+    fun readOverride(j: Int): BasisRead? {
         val edit = overrides?.get(j) ?: return null
         edit.view?.let { return it }
         if (edit.source is JoinedBasisColumn) segmentTraversals++
@@ -436,8 +447,10 @@ internal class BasisTriangularMatrix private constructor(
         if (column == null) {
             for (k in baseOffset(j) + start until baseOffset(j + 1)) read(baseIndices[k], baseValues[k])
         } else {
-            val end = column.offset + column.count
-            for (k in column.offset + start until end) read(column.indices[k], column.values[k])
+            val indices = column.indices
+            val values = column.values
+            val offset = column.offset
+            for (k in offset + start until offset + column.count) read(indices[k], values[k])
         }
     }
 
