@@ -88,9 +88,10 @@ class SmtModelSynthesisTest {
             booleans = BooleanArray(0),
             integers = arrayOf(bigIntOf(1L)),
             reals = emptyArray(),
-            linearValue = { BigFraction.ONE },
             classes = CongruenceModel(IntArray(nodeSorts.size) { it }, nodeSorts),
             constructors = DatatypeModelSnapshot(constructors, emptyList()),
+            integerValue = { BigFraction.ONE },
+            realValue = { null },
         )
         return SmtModelSynthesis(terms, assignment).model()
     }

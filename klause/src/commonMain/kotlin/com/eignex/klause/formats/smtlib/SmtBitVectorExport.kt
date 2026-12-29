@@ -15,9 +15,11 @@ import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.lowering.postContradiction
 import com.eignex.klause.theory.smt.SmtApplication
 import com.eignex.klause.theory.smt.SmtLinearForm
+import com.eignex.klause.theory.smt.SmtModelReals
 import com.eignex.klause.theory.smt.SmtTerm
 import com.eignex.klause.theory.smt.SmtTermSession
 import com.eignex.klause.theory.smt.SmtTermSort
+import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.toDoubleExactOrNull
 import com.eignex.util.numbers.BIG_ZERO
@@ -42,8 +44,6 @@ private val PARTIAL_OPERATIONS = listOf("@operation:div", "@operation:mod", "@op
 //  - a real function, whose domain is a condition on the source term;
 //  - a power whose exponent is not a constant within machine range;
 //  - an objective with a coefficient past the exact range of a linear objective.
-// It is also null for a function, an array, a datatype, a free sort or a division by zero beside a product of reals. A
-// solution may then be irrational, and the session reads its values back from rational columns.
 // The ground reductions and [eliminateSmtWords] take those scripts.
 internal fun exportSmtBitVectors(
     ground: SmtReduction,
@@ -76,7 +76,6 @@ internal fun exportSmtBitVectors(
         for ((name, term) in scalars) constants.bind(name, term, session)
         val applications = session.recordedApplications()
         if (holdsTheories || applications.isNotEmpty()) {
-            if (recorder.hasRealProduct) return null
             val elements = composites.map { it.value }.filter { it.sort is SmtTermSort.Uninterpreted }
             SmtCongruenceExport(session, recorder, backend::equality, backend::choice, cancellation).state(elements)
             for ((_, term) in composites) constants.observe(term, session)
@@ -305,12 +304,17 @@ private class SessionValues(
         for (column in constants.observedIntegers) {
             integers[column] = parseBigInt(values.integer(INTEGER_PREFIX + column))
         }
-        val reals = Array(recorder.realCount) { BigFraction.ZERO }
+        // A product of two reals can be irrational.
+        val reals = arrayOfNulls<AlgebraicReal>(recorder.realCount)
         for (column in constants.observedReals) {
-            reals[column] = values.exactReal(REAL_PREFIX + column)?.rational ?: throw SmtSourceCheckingUnavailable()
+            reals[column] = values.exactReal(REAL_PREFIX + column)?.algebraic ?: throw SmtSourceCheckingUnavailable()
         }
-        val interpretation = backend.recordedValues(booleans, integers, reals)
-        return SmtValue.Application(SESSION_VALUES, names.map(interpretation::getValue))
+        val control = values.cancellation
+        val model = smtEqualityAttempt {
+            backend.recordedValues(booleans, integers, SmtModelReals(reals, control), control)
+        } ?: throw SmtSourceCheckingUnavailable()
+        (values as? SmtRealAuthorities)?.retain(model.authorities)
+        return SmtValue.Application(SESSION_VALUES, names.map(model.captured::getValue))
     }
 }
 

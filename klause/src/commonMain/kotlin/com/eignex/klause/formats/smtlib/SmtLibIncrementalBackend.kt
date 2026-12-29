@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.arithmetic.real.toExactRealValue
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lowering.ProblemRecorder
 import com.eignex.klause.theory.smt.SmtArraySelectEntry
@@ -10,6 +11,8 @@ import com.eignex.klause.theory.smt.SmtDatatypeDeclaration
 import com.eignex.klause.theory.smt.SmtDatatypeField
 import com.eignex.klause.theory.smt.SmtFunctionSymbol
 import com.eignex.klause.theory.smt.SmtIncrementalQueryControls
+import com.eignex.klause.theory.smt.SmtModelReal
+import com.eignex.klause.theory.smt.SmtModelReals
 import com.eignex.klause.theory.smt.SmtObjectiveDescent
 import com.eignex.klause.theory.smt.SmtProbeLimits
 import com.eignex.klause.theory.smt.SmtTerm
@@ -18,6 +21,7 @@ import com.eignex.klause.theory.smt.SmtTermModel
 import com.eignex.klause.theory.smt.SmtTermSession
 import com.eignex.klause.theory.smt.SmtTermSort
 import com.eignex.klause.theory.smt.SmtTermValue
+import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.IdentityKey
 import com.eignex.util.collections.IntHashSet
@@ -159,9 +163,9 @@ internal class SmtLibIncrementalBackend(
     fun recordedValues(
         booleans: BooleanArray,
         integers: Array<BigInt>,
-        reals: Array<BigFraction>,
-    ): Map<String, SmtValue> =
-        captureModelParts(termSession.recordedModel(booleans, integers, reals)).captured
+        reals: SmtModelReals,
+        control: ExecutionControl,
+    ): SmtModelParts = captureModelParts(termSession.recordedModel(booleans, integers, reals), control)
 
     // The names under which [recordedValues] has the selectors that the script applies to other constructors.
     fun selectorKeys(): Set<String> = termSession.selectedFields.mapTo(LinkedHashSet()) { selected ->
@@ -1370,7 +1374,10 @@ internal class SmtLibIncrementalBackend(
     fun interpret(found: SmtTermModel, modelCommands: () -> List<SExpr.SList>): SmtCapturedModel =
         SmtCapturedModel({ captureModelParts(found) }, modelCommands, cancellation)
 
-    private fun captureModelParts(termModel: SmtTermModel): SmtModelParts {
+    private fun captureModelParts(
+        termModel: SmtTermModel,
+        control: ExecutionControl = ExecutionControl.Never,
+    ): SmtModelParts {
         val modelDatatypes = datatypes.snapshot(ExecutionControl.Never)
         val freeSorts = LinkedHashMap<String, Int>()
         val declaredConstants = ArrayList<DeclaredConstant>()
@@ -1406,6 +1413,14 @@ internal class SmtLibIncrementalBackend(
                 }
 
                 is SmtSort.Array -> SmtValue.Array(sort, defaultValueFor(sort.element), emptyList())
+            }
+        }
+
+        val authorities = HashMap<SmtValue.Real, ExactRealValue>()
+        fun realValue(term: SmtTerm): SmtValue = when (val number = termModel.realNumber(term)) {
+            is SmtModelReal.Rational -> SmtValue.Real(smtRealTerm(number.value.toString()))
+            is SmtModelReal.Algebraic -> SmtValue.Real(smtAlgebraicTerm(number.value, control)).also {
+                authorities[it] = number.value.toExactRealValue()
             }
         }
 
@@ -1523,14 +1538,14 @@ internal class SmtLibIncrementalBackend(
 
         val recordedDatatypes = SmtRecordedDatatypeValues(
             termModel.datatypeClasses, modelDatatypes,
-            SmtRetainedValues(emptyMap(), freeSorts, modelDatatypes, ExecutionControl.Never),
+            SmtRetainedValues(emptyMap(), freeSorts, modelDatatypes, ExecutionControl.Never, authorities),
             termModel::representative, termSession.recordedDatatypes::layoutOf, ::toSmtSort, defaultValueFor,
         ) { valueOfTerm(it, toSmtSort(it.sort)) }
         valueOfTerm = { term: SmtTerm, smtSort: SmtSort ->
             when (smtSort) {
                 SmtSort.Bool -> SmtValue.Boolean(termModel.boolValue(term))
                 SmtSort.Int -> SmtValue.Integer(termModel.intValue(term).toString())
-                SmtSort.Real -> SmtValue.Real(smtRealTerm(termModel.realValue(term).toString()))
+                SmtSort.Real -> realValue(term)
                 is SmtSort.Uninterpreted -> {
                     if (term.sort is SmtTermSort.Datatype && termSession.recordsClauses) {
                         recordedDatatypes.of(termModel.representative(term))
@@ -1556,7 +1571,7 @@ internal class SmtLibIncrementalBackend(
         fun termModelKey(term: SmtTerm): Any = when (term.sort) {
             SmtTermSort.Bool -> termModel.boolValue(term)
             SmtTermSort.Int -> termModel.intValue(term)
-            SmtTermSort.Real -> termModel.realValue(term)
+            SmtTermSort.Real -> termModel.realNumber(term)
             is SmtTermSort.BitVector -> termModel.bitVectorValue(term)
             else -> termModel.representative(term)
         }
@@ -1602,7 +1617,7 @@ internal class SmtLibIncrementalBackend(
         }
         arithmetic.recordOperationInterpretations(termModel, captured, valueOfTerm)
 
-        return SmtModelParts(declarations, captured, freeSorts, modelDatatypes)
+        return SmtModelParts(declarations, captured, authorities, freeSorts, modelDatatypes)
     }
 
     private fun minimalDatatypeValue(

@@ -55,8 +55,8 @@ internal fun prepareSmtDocument(
         val direct = if (isDirect) exportSmtBitVectors(polymorphic, settings, cancellation, semantics) else null
         val lowered = direct ?: run {
             if (captured.original?.hasConstantArray == true) {
-                smtUnsupported("constant arrays need a script without real functions, products of reals, sort " +
-                    "parameters, sorts with arguments and datatypes that hold themselves at other arguments")
+                smtUnsupported("constant arrays need a script without real functions, sort parameters, sorts with " +
+                    "arguments and datatypes that hold themselves at other arguments")
             }
             val datatypes = exposeSmtGroundDatatypes(polymorphic, cancellation)
             cancellation.polynomialSourceCheckpoint(1)
