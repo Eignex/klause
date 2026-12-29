@@ -51,7 +51,7 @@ internal class LocalSearchEngine(
     val tuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
     sharesStrategyWith: LocalSearchEngine? = null,
 ) {
-    private val searchOwned = sharesStrategyWith?.searchOwned ?: AtomicBoolean(false)
+    private val searchOwned: AtomicBoolean = sharesStrategyWith?.searchOwned ?: AtomicBoolean(false)
 
     private inner class SearchOwnership {
         private var released = false
