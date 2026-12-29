@@ -339,10 +339,12 @@ class ExactLiraSearchComponent internal constructor(
         reduction.observeSearch(work)
     }
 
-    private val stableSourceMatrix: Boolean
-        get() = incrementalSourceRows && model.numIntVars == 0 && model.numRealVars > 0 && model.numBoolVars > 0
+    private var stableSourceMatrix = false
+    private var systemDelegate = newSystem()
 
-    private val systemDelegate = lazy {
+    private val system get() = systemDelegate.value
+
+    private fun newSystem() = lazy {
         LiveQfLraSystem(
             source = model,
             lp = lp,
@@ -357,7 +359,6 @@ class ExactLiraSearchComponent internal constructor(
             if (tableauGmiRequested && model.numIntVars > 0) created.core.enableTableauGmi()
         }
     }
-    private val system by systemDelegate
 
     internal fun solveWith(context: LpSolveContext, lpTuning: LpTuning = LpTuning.DEFAULT) {
         check(this.context == null)
@@ -1076,8 +1077,37 @@ class ExactLiraSearchComponent internal constructor(
         return sourceInstalled
     }
 
-    // Only bounds depend on the Boolean trail. Giving every possible source term a free slack up front
-    // lets the exact continuation rebind bounds across siblings without changing its matrix.
+    // Partial checks can finish the search without ever needing a continuation. Pay for the full
+    // matrix only at a Boolean leaf, where all active rows can be replayed from source premises.
+    private fun prepareLeafMatrix(context: SearchContext): Boolean {
+        if (stableSourceMatrix || !incrementalSourceRows || unassignedBooleans > 0 ||
+            model.numBoolVars == 0 || model.numIntVars != 0 || model.numRealVars == 0 ||
+            node.sourceBranches.isNotEmpty() || node.rowAssertions.isNotEmpty() ||
+            node.disequalityDirections.isNotEmpty()
+        ) return true
+        lpStop.charge(preparedRows.size.toLong() + 1L)
+        if (lpStop()) return false
+        stableSourceMatrix = true
+        sourceInstalled = false
+        lp.reset()
+        systemDelegate = newSystem()
+        // The new owner has neither the previous bound witnesses nor the checked point.
+        rowIndex.sourceAssertionLevels.fill(-1)
+        rowIndex.scopedSourceAssertions.clear()
+        rowIndex.pendingSourceRows.all = true
+        assertedRootFixings = null
+        partialLinear.release()
+        partialLinear.markAll()
+        retainedLpPoint = null
+        retainedFloatPoint = null
+        sourceCheckedPoint = null
+        sourceCheckedTrailPrefix = 0
+        floatSourceCheckedPoint = null
+        floatSourceCheckedTrailPrefix = 0
+        return lp.initialize(context) is ComponentResult.Consistent
+    }
+
+    // Only bounds depend on the Boolean trail. Free slacks let the continuation rebind across siblings.
     private fun installSourceTerms(): Boolean {
         val core = system.core
         val terms = LinkedHashSet<ExactOrderedTerms>()
@@ -1128,7 +1158,7 @@ class ExactLiraSearchComponent internal constructor(
     }
 
     private fun assertSourceWithin(context: SearchContext): Boolean {
-        if (!installSource()) return false
+        if (!prepareLeafMatrix(context) || !installSource()) return false
         val currentDepth = lp.state?.depth ?: return false
         if (currentDepth > context.decisionLevel) {
             if (!lp.atLevel(context.decisionLevel, lpStop)) return false
@@ -1153,16 +1183,25 @@ class ExactLiraSearchComponent internal constructor(
             selected.size
         }
         val disequalities = ArrayList<PendingDisequality>()
-        val batches = MutableIntObjectMap<SourceBatch>()
+        val base = SourceBatch()
+        // While definitions are lazy, each batch can rebuild the numerical owner. Once the matrix
+        // is stable, separate premise levels so a pop retains every surviving deferred assertion.
+        val pending = SourceBatch()
+        val batches = if (stableSourceMatrix) MutableIntObjectMap<SourceBatch>() else null
         val levels = IntArrayList()
+        var maxScopedLevel = baseDepth
         val splitByLevel = baseDepth < context.decisionLevel
         fun schedule(index: Int, comparison: ExactComparison, premise: SearchAtomPremise, level: Int) {
-            // Point rechecks can defer several levels of rows. A batch belongs to the last premise
-            // it needs, so popping a descendant keeps the surviving assertions and their witnesses.
-            val depth = maxOf(baseDepth, level)
-            val batch = batches[depth] ?: SourceBatch().also {
-                batches.put(depth, it)
-                levels.add(depth)
+            val batch = when {
+                level <= baseDepth -> base
+                batches == null -> {
+                    maxScopedLevel = maxOf(maxScopedLevel, level)
+                    pending
+                }
+                else -> batches[level] ?: SourceBatch().also {
+                    batches.put(level, it)
+                    levels.add(level)
+                }
             }
             batch.comparisons.add(PremisedSmtComparison(comparison, premise))
             batch.indices.add(index)
@@ -1231,12 +1270,23 @@ class ExactLiraSearchComponent internal constructor(
                 }
             }
         }
+        if (base.comparisons.isNotEmpty() && !assertComparisonBatch(base.comparisons, base.indices, baseDepth)) {
+            return false
+        }
         if (lp.state?.conflict != null) return true
-        for (level in levels.toIntArray().apply { sort() }) {
-            val batch = checkNotNull(batches[level])
-            if (!lp.atLevel(level, lpStop)) return false
-            if (!assertComparisonBatch(batch.comparisons, batch.indices, level)) return false
-            if (lp.state?.conflict != null) return true
+        if (batches == null) {
+            if (pending.comparisons.isNotEmpty()) {
+                if (!lp.atLevel(maxScopedLevel, lpStop)) return false
+                if (!assertComparisonBatch(pending.comparisons, pending.indices, maxScopedLevel)) return false
+                if (lp.state?.conflict != null) return true
+            }
+        } else {
+            for (level in levels.toIntArray().apply { sort() }) {
+                val batch = checkNotNull(batches[level])
+                if (!lp.atLevel(level, lpStop)) return false
+                if (!assertComparisonBatch(batch.comparisons, batch.indices, level)) return false
+                if (lp.state?.conflict != null) return true
+            }
         }
         if (node.assertedSourceBranchCount < node.sourceBranches.size) {
             if (!lp.atLevel(context.decisionLevel, lpStop)) return false
