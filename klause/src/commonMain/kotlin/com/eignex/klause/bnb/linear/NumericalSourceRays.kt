@@ -26,6 +26,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
 import com.eignex.klause.util.UNIT_ROUNDOFF
+import com.eignex.klause.util.lcmOrNull
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.gcdMagnitude
 import com.eignex.util.numbers.mulExactOrNull
@@ -331,8 +332,7 @@ internal fun DoubleArray.integralRay(reals: Int, stop: ExecutionControl): Scaled
         val fraction = simplestLongFraction(this[reals + index] / largest, stop) ?: return null
         numerators[index] = fraction.first
         denominators[index] = fraction.second
-        val g = gcdMagnitude(scale, fraction.second).toLong()
-        scale = mulExactOrNull(scale / g, fraction.second) ?: return null
+        scale = lcmOrNull(scale, fraction.second) ?: return null
     }
     val intSteps = LongArray(intCount) { index ->
         mulExactOrNull(numerators[index], scale / denominators[index]) ?: return null
