@@ -58,4 +58,24 @@ class SmtSnapshotWordDefinitionsTest {
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
+
+    @Test
+    fun `reading a chain of array outputs should share intermediate words within one model`() {
+        val script = buildString {
+            appendLine("(declare-const a (Array (_ BitVec 8) (_ BitVec 8)))")
+            appendLine("(assert (= (select a (_ bv0 8)) #x00))")
+            for (i in 1..24) {
+                appendLine("(assert (= (select a (_ bv$i 8)) (bvadd (select a (_ bv${i - 1} 8)) #x01)))")
+            }
+        }
+        val problem = admitSmt(script)
+        val assignment = problem.satisfyingAssignment()
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 6_000L }, WorkMeter { work += it })
+
+        val model = problem.reconstructModel(assignment, control)
+
+        val array = assertIs<SmtValue.Array>(model.values.single().second)
+        assertEquals(SmtValue.BitVector("00011000"), array.entries.toMap()[SmtValue.BitVector("00011000")])
+    }
 }
