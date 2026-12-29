@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.arithmetic.REAL_EXACT_ROUNDING_TOLERANCE
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
@@ -41,6 +42,7 @@ internal class PolynomialGuide(
     private val magnitudes = HashMap<PolynomialExpression, Double>()
     private val literals = HashMap<PolynomialRealFormula, Int>()
     private val shadows = HashMap<Int, Int>()
+    private val integralOutputs = HashSet<Int>()
     var boolCount = source.boolCount
         private set
 
@@ -176,6 +178,14 @@ internal class PolynomialGuide(
             }
             return
         }
+        if (difference.terms.keys.any(Term::isReal) && integral(difference)) {
+            val equality = relation == PolynomialRelation.EQ || relation == PolynomialRelation.NE
+            if (!equality || !difference.resolvesUnitGap()) {
+                integerComparison(difference, relation, lit)
+                if (lit != Lit.NONE) integerComparison(difference, relation.complement(), Lit.negate(lit))
+                return
+            }
+        }
         val op = when (relation) {
             PolynomialRelation.EQ -> LinearOp.EQ
             PolynomialRelation.NE -> LinearOp.NE
@@ -188,6 +198,45 @@ internal class PolynomialGuide(
             reification = if (lit == Lit.NONE) Linear.Reification.NONE else Linear.Reification.EQUIVALENT,
             activatorLit = lit,
         )
+    }
+
+    private fun integral(ref: Int): Boolean = Term.isInt(ref) || ref in integralOutputs
+
+    private fun integral(form: GuideForm): Boolean = form.offset.isInteger &&
+        form.terms.all { (ref, coefficient) -> integral(ref) && coefficient.isInteger }
+
+    // Mixed rows are normalized by their largest coefficient or bound. Once that makes a unit gap smaller
+    // than the row's rounding allowance, a floating disequality can reject adjacent integers.
+    private fun GuideForm.resolvesUnitGap(): Boolean =
+        abs(offset.toDouble()) * REAL_EXACT_ROUNDING_TOLERANCE < 1.0 &&
+            terms.values.all { abs(it.toDouble()) * REAL_EXACT_ROUNDING_TOLERANCE < 1.0 }
+
+    // Keep the unit step exact until both polarities have closed bounds. Rounding them together can then
+    // admit an extra proposal for source checking without excluding the integer between two strict bounds.
+    private fun integerComparison(difference: GuideForm, relation: PolynomialRelation, lit: Int) {
+        val bound = difference.offset.negated()
+        fun row(op: LinearOp, rhs: BigFraction, guard: Int = lit) {
+            factors += Linear.exact(
+                difference.terms.keys.toIntArray(), difference.terms.values.toList(), op, rhs,
+                reification = if (guard == Lit.NONE) Linear.Reification.NONE else Linear.Reification.IMPLIED,
+                activatorLit = guard,
+            )
+        }
+        when (relation) {
+            PolynomialRelation.EQ -> row(LinearOp.EQ, bound)
+            PolynomialRelation.GE -> row(LinearOp.GE, bound)
+            PolynomialRelation.LE -> row(LinearOp.LE, bound)
+            PolynomialRelation.GT -> row(LinearOp.GE, bound + BigFraction.ONE)
+            PolynomialRelation.LT -> row(LinearOp.LE, bound + BigFraction.MINUS_ONE)
+            PolynomialRelation.NE -> {
+                val lower = newLiteral()
+                val upper = if (lit == Lit.NONE) Lit.negate(lower) else newLiteral().also {
+                    factors += Clause(intArrayOf(Lit.negate(lit), lower, it))
+                }
+                row(LinearOp.LE, bound + BigFraction.MINUS_ONE, lower)
+                row(LinearOp.GE, bound + BigFraction.ONE, upper)
+            }
+        }
     }
 
     private fun variable(coordinate: Int): GuideForm =
@@ -267,6 +316,7 @@ internal class PolynomialGuide(
             compare(form, sum(listOf(column(ref), error)), PolynomialRelation.LE)
             compare(form, sum(listOf(column(ref), error.scaled(BigFraction.MINUS_ONE))), PolynomialRelation.GE)
         }
+        if (integral(form)) integralOutputs += ref
         form.reference = ref
         return ref
     }
@@ -296,6 +346,7 @@ internal class PolynomialGuide(
     private fun multiply(a: Int, b: Int): Int {
         val right = if (Term.isInt(a)) continuous(b) else b
         val output = real { sample, values -> read(a, sample, values) * read(right, sample, values) }
+        if (integral(a) && integral(b)) integralOutputs += output
         val z = Term.realVar(output)
         factors += when {
             Term.isInt(a) -> Product.mixed(Term.intVar(a), Term.realVar(right), z)
@@ -310,6 +361,7 @@ internal class PolynomialGuide(
         if (exponent == 1) return form
         val x = Term.realVar(continuous(materialize(form)))
         val output = real { _, values -> values[x].pow(exponent) }
+        if (integral(form)) integralOutputs += output
         factors += Power(Power.Coordinate.Real(SourceRealId(x)), exponent,
             Power.Coordinate.Real(SourceRealId(Term.realVar(output))))
         return column(output)
