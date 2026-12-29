@@ -85,9 +85,9 @@ FixedSizeBitVectors	bvsmulo	V09; BitVectorCircuitTest
 QF_BV	bvusubo	V09; BitVectorCircuitTest
 QF_BV	bvssubo	V09; BitVectorCircuitTest
 QF_BV	bvsdivo	V09; BitVectorCircuitTest
-FixedSizeBitVectors	ubv_to_int	V10; C07; SmtLibBitVectorTest
+FixedSizeBitVectors	ubv_to_int	V10; C07; SmtLibBitVectorTest; SmtBitVectorExportArithmeticTest
 FixedSizeBitVectors	sbv_to_int	V10; C07; SmtLibBitVectorTest
-FixedSizeBitVectors	(_ int_to_bv m)	V10; C07; SmtLibBitVectorTest
+FixedSizeBitVectors	(_ int_to_bv m)	V10; C07; SmtLibBitVectorTest; SmtBitVectorExportArithmeticTest
 ArraysEx	Array	C01; C02; C04; C05; C08; SmtGroundArraysTest
 ArraysEx	select	C01; C02; C04; C05; C08; SmtGroundArraysTest
 ArraysEx	store	C01; C02; C04; C05; C08; SmtGroundArraysTest
