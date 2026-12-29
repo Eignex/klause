@@ -17,7 +17,6 @@ import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.ToleranceRowScale
-import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.absoluteRowSlack
 import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.solution.Sample
