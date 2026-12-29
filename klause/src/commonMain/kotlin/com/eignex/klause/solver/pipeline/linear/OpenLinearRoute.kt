@@ -8,11 +8,13 @@ import com.eignex.klause.solver.execution.SourceRouteRun
 import com.eignex.klause.solver.execution.boundTo
 import com.eignex.klause.solver.execution.declined
 import com.eignex.klause.solver.open.OpenTheoryRequest
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.linearWorkingPlan
 import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.executionKind
+import com.eignex.klause.solver.source.solveArms
 import com.eignex.klause.solver.source.workingGapTolerance
 import com.eignex.klause.util.includingStop
 
@@ -36,6 +38,8 @@ internal object OpenLinearRoute : SourceRouteExecutor<SourceProblemRoute.OpenThe
         val native = if (invocation.linearSource == null) route.request else
             route.request.withPreparedPlan(route.preparedPlan.linearWorkingPlan(),
                 requireNotNull(invocation.linearSource).workingGapTolerance())
+        val mixed = invocation.request.engine == FiniteEngine.MIXED
+        val sourceArms = if (request.sourceArm && mixed) invocation.solveArms else emptyList()
         val result = if (invocation.executionKind == SourceExecutionKind.HEURISTIC) {
             executeSourceHeuristic(
                 invocation, native.preparedPlan, params, request.cores, callbacks, request.tuning,
@@ -43,7 +47,7 @@ internal object OpenLinearRoute : SourceRouteExecutor<SourceProblemRoute.OpenThe
         } else {
             OpenTheoryPipeline.execute(
                 native.presolvedFor(run), params, invocation.request.engine, request.cores, callbacks.onLinearIncumbent,
-                request.tuning,
+                request.tuning, sourceArms,
             )
         }
         return SourceExecutionResult(invocation, result.sourceAnswer(invocation), NativeEvidence.Open(result))

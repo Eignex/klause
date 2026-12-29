@@ -3,7 +3,6 @@ package com.eignex.klause.cli.mode
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.cli.BuildInfo
 import com.eignex.klause.cli.cliLogger
-import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.config.SourceOptions
 import com.eignex.klause.cli.driver.Solvable
@@ -137,6 +136,7 @@ internal object SmtLibMode : CliMode {
                 queryContext,
                 captured.sourceQualified(queryContext.sourceSemantics, ";", observations::add),
             )
+            captured.onAllowanceStatistics(snapshot.openingStatistics)
             return captured.result().copy(observations = observations)
         }
 
@@ -148,93 +148,101 @@ internal object SmtLibMode : CliMode {
             checks: SmtCheckTimes,
             sessionRef: () -> SmtLibSession,
         ): SmtLibSession {
-            val snapshotSolver: (SmtSessionSnapshot) -> SmtSessionResult = { snapshot ->
+            if (use == SmtSessionUse.NONE) return SmtLibSession.forSnapshots(
+                solve = { snapshot -> solveSnapshot(path, context, sessionRef(), snapshot) },
+                respond = ::respondLine,
+                cancellation = stop,
+                diagnostic = context.diagnostic,
+                openAppend = ::openSmtSessionAppend,
+                version = BuildInfo.VERSION,
+                checks = checks,
+            )
+            var lastWasIncremental = false
+            var lastIncrementalBudget: NodeBudget? = null
+            val incrementalChecks = object : SmtCheckObserver {
+                override fun started() {
+                    lastWasIncremental = false
+                    lastIncrementalBudget = null
+                    checks.started()
+                }
+
+                override fun answered(result: SmtSessionResult): SmtSessionResult {
+                    val decorated = if (lastWasIncremental) {
+                        lastWasIncremental = false
+                        val budgetPairs = nodeBudgetStatPairs(lastIncrementalBudget)
+                        val allStats = result.statistics + budgetPairs
+                        val observations = if (context.statistics) {
+                            buildList {
+                                addAll(result.observations)
+                                if (result.status == "unknown") result.reasonUnknown?.let(::add)
+                                for ((key, value) in allStats) add("$key=$value")
+                            }
+                        } else {
+                            result.observations
+                        }
+                        result.copy(statistics = allStats, observations = observations)
+                    } else {
+                        result
+                    }
+                    lastIncrementalBudget = null
+                    return checks.answered(decorated)
+                }
+            }
+            val solve: (SmtSessionSnapshot) -> SmtSessionResult = { snapshot ->
+                lastWasIncremental = false
                 solveSnapshot(path, context, sessionRef(), snapshot)
             }
-            return if (use != SmtSessionUse.NONE) {
-                var lastWasIncremental = false
-                var lastIncrementalBudget: NodeBudget? = null
-                val incrementalChecks = object : SmtCheckObserver {
-                    override fun started() {
-                        lastWasIncremental = false
-                        lastIncrementalBudget = null
-                        checks.started()
-                    }
-
-                    override fun answered(result: SmtSessionResult): SmtSessionResult {
-                        val decorated = if (lastWasIncremental) {
-                            lastWasIncremental = false
-                            val budgetPairs = nodeBudgetStatPairs(lastIncrementalBudget)
-                            val allStats = result.statistics + budgetPairs
-                            val observations = if (context.statistics) {
-                                buildList {
-                                    addAll(result.observations)
-                                    if (result.status == "unknown") result.reasonUnknown?.let(::add)
-                                    for ((key, value) in allStats) add("$key=$value")
-                                }
-                            } else {
-                                result.observations
-                            }
-                            result.copy(statistics = allStats, observations = observations)
-                        } else {
-                            result
-                        }
-                        lastIncrementalBudget = null
-                        return checks.answered(decorated)
-                    }
+            val queryControls: () -> SmtIncrementalQueryControls = {
+                // A session that goes on in the portfolio is part of the solve, whatever reads the source again.
+                if (use == SmtSessionUse.OPEN) checks.sourceRead() else checks.lowered()
+                val current = sessionRef()
+                val queryContext = sessionQueryContext(context, current)
+                lastIncrementalBudget = queryContext.nodeBudget
+                // The query inherits the invocation deadline. Share its identity so the session polls
+                // it once, unless a script resource limit changes how the query schedules work.
+                val queryStop = if (queryContext.reproducible == context.reproducible) {
+                    stop
+                } else {
+                    queryContext.invocationStop
                 }
-                SmtLibSession.forIncremental(
-                    fallbackSolve = { snapshot ->
-                        lastWasIncremental = false
-                        snapshotSolver(snapshot)
-                    },
-                    respond = ::respondLine,
-                    cancellation = stop,
-                    diagnostic = context.diagnostic,
-                    openAppend = ::openSmtSessionAppend,
-                    version = BuildInfo.VERSION,
-                    checks = incrementalChecks,
-                    queryControls = {
-                        checks.lowered()
-                        val current = sessionRef()
-                        val queryContext = sessionQueryContext(context, current)
-                        lastIncrementalBudget = queryContext.nodeBudget
-                        // The query inherits the invocation deadline. Share its identity so the session polls
-                        // it once, unless a script resource limit changes how the query schedules work.
-                        val queryStop = if (queryContext.reproducible == context.reproducible) {
-                            stop
-                        } else {
-                            queryContext.invocationStop
-                        }
-                        SmtIncrementalQueryControls(
-                            cancellation = queryStop.withBoundedPolling(),
-                            nodeBudget = queryContext.nodeBudget,
-                            workLimit = current.reproducibleResourceLimit,
-                        )
-                    },
-                    onIncrementalResult = { incrementalResult ->
-                        lastWasIncremental = true
-                        checks.solvedIncrementally()
-                        val current = sessionRef()
-                        val verbose = current.verbosity?.let { it > 0L } ?: context.options.verbose
-                        cliLogger(verbose, current::diagnose, context.commentPrefix).v {
-                            "parsed ${fileName(path)}: incremental ${incrementalResult.status}"
-                        }
-                    },
-                    leads = use == SmtSessionUse.LEAD,
-                    enumerates = context.options.allSolutions,
-                )
-            } else {
-                SmtLibSession.forSnapshots(
-                    solve = snapshotSolver,
-                    respond = ::respondLine,
-                    cancellation = stop,
-                    diagnostic = context.diagnostic,
-                    openAppend = ::openSmtSessionAppend,
-                    version = BuildInfo.VERSION,
-                    checks = checks,
+                SmtIncrementalQueryControls(
+                    cancellation = queryStop.withBoundedPolling(),
+                    nodeBudget = queryContext.nodeBudget,
+                    workLimit = current.reproducibleResourceLimit,
                 )
             }
+            val onIncrementalResult: (SmtSessionResult) -> Unit = { incrementalResult ->
+                lastWasIncremental = true
+                checks.solvedIncrementally()
+                val current = sessionRef()
+                val verbose = current.verbosity?.let { it > 0L } ?: context.options.verbose
+                cliLogger(verbose, current::diagnose, context.commentPrefix).v {
+                    "parsed ${fileName(path)}: incremental ${incrementalResult.status}"
+                }
+            }
+            return if (use == SmtSessionUse.OPEN) SmtLibSession.forSingleQuery(
+                solve = solve,
+                respond = ::respondLine,
+                cancellation = stop,
+                diagnostic = context.diagnostic,
+                openAppend = ::openSmtSessionAppend,
+                version = BuildInfo.VERSION,
+                queryControls = queryControls,
+                onIncrementalResult = onIncrementalResult,
+                checks = incrementalChecks,
+                enumerates = context.options.enumerate,
+            ) else SmtLibSession.forIncremental(
+                fallbackSolve = solve,
+                respond = ::respondLine,
+                cancellation = stop,
+                diagnostic = context.diagnostic,
+                openAppend = ::openSmtSessionAppend,
+                version = BuildInfo.VERSION,
+                queryControls = queryControls,
+                onIncrementalResult = onIncrementalResult,
+                checks = incrementalChecks,
+                enumerates = context.options.allSolutions,
+            )
         }
 
         private fun executeWithPrescan(
@@ -348,7 +356,7 @@ internal object SmtLibMode : CliMode {
             return RunContext(
                 options = queryOptions,
                 config = base.config,
-                deadline = base.invocationDeadline,
+                deadline = snapshot?.settled?.let { base.invocationDeadline or it } ?: base.invocationDeadline,
                 diagnostic = base.diagnostic,
                 commentPrefix = base.commentPrefix,
                 debugEnabledByEnv = base.debugStats != null,
@@ -370,7 +378,7 @@ internal enum class SmtScriptSessionKind {
     INCREMENTAL,
 
     // At most one check, over terms that the portfolio can decide too.
-    LED_SINGLE_QUERY,
+    SINGLE_QUERY,
 }
 
 // The part of a run that a persistent session takes.
@@ -378,11 +386,11 @@ internal enum class SmtSessionUse {
     // The portfolio answers every check.
     NONE,
 
-    // The session tries the only check under limits, and the portfolio follows.
-    LEAD,
-
     // The session answers every check but those it cannot hold and those whose products it cannot settle.
     PERSIST,
+
+    // The session takes the first turn on the only check, and goes on in the portfolio with what it does not settle.
+    OPEN,
 }
 
 internal data class SmtScriptPrescan(
@@ -390,16 +398,7 @@ internal data class SmtScriptPrescan(
     val buffered: List<SExpr>,
     val reachedEnd: Boolean,
     val parseError: Boolean = false,
-) {
-    // Whether the commands read so far state an objective.
-    val optimizes: Boolean get() = buffered.any { command ->
-        ((command as? SExpr.SList)?.items?.firstOrNull() as? SExpr.Atom)?.text in OBJECTIVE_COMMANDS
-    }
-
-    private companion object {
-        val OBJECTIVE_COMMANDS = setOf("minimize", "maximize")
-    }
-}
+)
 
 internal fun canUseIncrementalSession(context: RunContext): Boolean {
     val opts = context.options
@@ -415,23 +414,27 @@ internal fun canUseIncrementalSession(context: RunContext): Boolean {
         val value = entry.substringAfter('=', "")
         when (key) {
             ExecutionOption.nodeLimit.id -> value.toLongOrNull()?.let { it >= 0L } == true
-            ExecutionOption.portfolioProgress.id -> value == "true" || value == "false"
+            ExecutionOption.portfolioProgress.id, ExecutionOption.sourceArm.id -> value == "true" || value == "false"
             else -> false
         }
     }
 }
 
-private val CliOptions.choosesSearch: Boolean get() = engine != null || freeSearch || lp != null
-
 // A script without a prescan may still ask anything, so its session persists.
 internal fun sessionUse(context: RunContext, prescan: SmtScriptPrescan?): SmtSessionUse = when {
     !canUseIncrementalSession(context) -> SmtSessionUse.NONE
     prescan == null || prescan.kind == SmtScriptSessionKind.INCREMENTAL -> SmtSessionUse.PERSIST
-    // A caller who shapes the search wants that search.
-    context.options.choosesSearch -> SmtSessionUse.NONE
-    // Only the portfolio enumerates the solutions of a satisfaction query.
-    context.options.enumerate && !prescan.optimizes -> SmtSessionUse.NONE
-    else -> SmtSessionUse.LEAD
+    opensSession(context) -> SmtSessionUse.OPEN
+    else -> SmtSessionUse.NONE
+}
+
+// Whether a session may answer before the portfolio runs. A caller who shapes the search wants that search.
+private fun opensSession(context: RunContext): Boolean {
+    val seated = context.options.engineParams.lastOrNull {
+        it.substringBefore('=') == ExecutionOption.sourceArm.id
+    }
+    return context.resolvedEngine() == FiniteEngine.MIXED && context.options.lp == null &&
+        seated?.substringAfter('=') != "false"
 }
 
 // Stdin cannot be pre-scanned without blocking interactive or piped multi-query sessions.
@@ -461,7 +464,7 @@ internal fun prescanSession(
         }
         if (expr == null) {
             result = SmtScriptPrescan(
-                kind = SmtScriptSessionKind.LED_SINGLE_QUERY,
+                kind = SmtScriptSessionKind.SINGLE_QUERY,
                 buffered = buffered,
                 reachedEnd = true,
             )
@@ -472,7 +475,7 @@ internal fun prescanSession(
                 result = SmtScriptPrescan(
                     kind = decision,
                     buffered = buffered,
-                    reachedEnd = decision == SmtScriptSessionKind.LED_SINGLE_QUERY,
+                    reachedEnd = decision == SmtScriptSessionKind.SINGLE_QUERY,
                 )
             }
         }
@@ -497,7 +500,7 @@ private class SmtPrescanState {
             head == "set-option" -> observeSetOption(command)
             head == "set-logic" -> observeSetLogic(command)
             head in START_MODE_ENDING_COMMANDS -> observeStartCommand(head, command)
-            head == "exit" && command.items.size == 1 -> SmtScriptSessionKind.LED_SINGLE_QUERY
+            head == "exit" && command.items.size == 1 -> SmtScriptSessionKind.SINGLE_QUERY
             else -> null
         }
     }

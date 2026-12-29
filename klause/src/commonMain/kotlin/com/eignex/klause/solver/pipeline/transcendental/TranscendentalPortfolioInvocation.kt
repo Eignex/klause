@@ -2,14 +2,12 @@ package com.eignex.klause.solver.pipeline.transcendental
 
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
-import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
-import com.eignex.klause.portfolio.PortfolioWorkerDescriptor
 import com.eignex.klause.portfolio.SourceWorkerBinding
-import com.eignex.klause.portfolio.family
 import com.eignex.klause.portfolio.routePortfolioPolicy
+import com.eignex.klause.portfolio.strategyArmFactory
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.execution.openResult
@@ -21,7 +19,6 @@ import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.open.TranscendentalTheoryRequest
 import com.eignex.klause.solver.pipeline.polynomial.expandStrategyArms
 import com.eignex.klause.solver.pipeline.polynomial.polynomialWitnessVerifier
-import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.admission
@@ -71,22 +68,11 @@ internal class TranscendentalPortfolioInvocation(
         )
         val factories = armSpecs.map { spec ->
             val strategy = spec.strategy
-            val proves = strategy == ExecutionStrategy.COMPLETE
-            val descriptor = PortfolioWorkerDescriptor(
-                label = spec.label,
+            strategyArmFactory(
+                plan, strategy, route = "exact-transcendental", identity, binding.assumptions,
+                binding = { SourceWorkerBinding(binding, provesResults = it) },
                 armId = spec.armId,
-                family = strategy.family,
-                withInstructions = !proves,
-                permitsSourceProofs = proves,
-                evidenceModel = identity,
-                executionAssumptions = binding.assumptions,
-            )
-            PortfolioArmFactory(
-                plan,
-                spec.armId,
-                strategy.family,
-                binding = { SourceWorkerBinding(binding, provesResults = it.permitsSourceProofs) },
-                descriptor = descriptor,
+                label = spec.label,
             ) { slot ->
                 val strategyParams = params.strategy
                 val controls = params.copy(

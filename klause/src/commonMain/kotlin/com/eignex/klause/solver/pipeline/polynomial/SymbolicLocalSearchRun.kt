@@ -52,7 +52,9 @@ internal fun SymbolicLocalSearchModel.sourceCompletion(
     when (checked) {
         is NeighborhoodResult.Witness -> {
             val witness = checked.sample
-            val reals = DoubleArray(sourceRealCount) { witness.approximateRealValue(it) }
+            val reals = candidate.reals
+            for (id in 0 until sourceRealCount) reals[id] = witness.approximateRealValue(id)
+            updateAuxReals(candidate, reals)
             Completion.Witness(candidate.copy(reals = reals).also { it.completedSourceWitness = witness }, work)
         }
         NeighborhoodResult.Refuted -> Completion.Refuted(work = work)
@@ -108,7 +110,7 @@ internal fun SymbolicLocalSearchModel.searchEngine(
     optimizing,
     preferNonlinear = true,
     linearObjective = !optimizing || linearObjective != null,
-)).engine(model, completion, tuning)
+)).chargingProposalsTo(guideWork).engine(model, completion, tuning)
 
 // The controls of a search over this model. An integer pinned beyond a machine word has no finite column to assume.
 internal fun SymbolicLocalSearchModel.searchParams(
@@ -124,7 +126,11 @@ internal fun SymbolicLocalSearchModel.searchParams(
 ).withLifetimeCancellation(stop)
 
 // A search for a source point, whose samples are the source witnesses behind the candidates.
-internal class SymbolicSatisfaction(private val engine: LocalSearchEngine, private val params: LocalSearchParams) {
+internal class SymbolicSatisfaction(
+    private val engine: LocalSearchEngine,
+    private val params: LocalSearchParams,
+    private val stopReason: () -> TerminationReason? = { null },
+) {
     fun solve(): SolveResult = engine.solve(params, warm = null).withSourceWitness()
 
     fun open(): InstructionSlicedSolve {
@@ -143,7 +149,7 @@ internal class SymbolicSatisfaction(private val engine: LocalSearchEngine, priva
             }
 
             private fun stopNow(): SolveResult {
-                val reason = if (params.cancellation.deadline()?.hasPassedNow() == true) {
+                val reason = stopReason() ?: if (params.cancellation.deadline()?.hasPassedNow() == true) {
                     TerminationReason.Timeout
                 } else {
                     TerminationReason.Cancelled

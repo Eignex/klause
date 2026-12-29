@@ -35,8 +35,11 @@ import com.eignex.klause.meta.alns.NeighborhoodRepair
 import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.meta.alns.alnsNativeInstructions
 import com.eignex.klause.portfolio.LocalSearchArm
+import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
+import com.eignex.klause.solver.incumbent.EngineInvocation
+import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.evaluateExact
 import com.eignex.klause.solver.objective.openPolynomial
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
@@ -51,6 +54,7 @@ import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticPortfolioInvocation
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticRelaxationResult
+import com.eignex.klause.solver.pipeline.polynomial.QuadraticSourceArms
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticSourceRelaxation
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticWorker
 import com.eignex.klause.solver.pipeline.polynomial.buildNonlinearIntegerLocalSearchModel
@@ -67,6 +71,7 @@ import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.EngineTuning
+import com.eignex.klause.solver.source.SourceSolveArm
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.qfnia.checkNonlinearSource
 import com.eignex.klause.theory.qfnia.integerBounds
@@ -99,6 +104,7 @@ internal fun OpenTheoryPipeline.minimize(
     cores: Int = 1,
     onAccepted: ((QuadraticIncumbentPublication) -> Unit)? = null,
     tuning: EngineTuning = EngineTuning.DEFAULT,
+    sourceArms: List<SourceSolveArm> = emptyList(),
 ): QuadraticOptimizationExecution {
     require(cores > 0)
     val factorProjection = (request.preparedPlan.execution as? PreparedExecution.NonlinearInteger)?.projection
@@ -132,21 +138,33 @@ internal fun OpenTheoryPipeline.minimize(
                 val scoped = controls.copy(strategy = controls.strategy.copy(
                     backtrack = controls.strategy.backtrack.copy(nodeBudget = budget),
                     localSearch = controls.strategy.localSearch.copy(nodeBudget = budget)))
+                fun local(slot: PortfolioWorkerSlot, scope: QuadraticNativeScope): NonlinearIntegerTheoryParams =
+                    params.copy(nodeBudget = slot.nodeBudget,
+                        maximumCandidates = slot.nativeAllowance(params.maximumCandidates),
+                        maximumMoves = slot.heuristicAllowance(params.maximumMoves),
+                        polynomial = controls.copy(maximumWork = null, cancellation = scope.polynomial,
+                            strategy = controls.strategy.copy(
+                                backtrack = slot.backtrack(controls.strategy.backtrack),
+                                localSearch = slot.localSearch(controls.strategy.localSearch))))
+                val sources = QuadraticSourceArms(
+                    sourceArms, minOf(params.maximumCandidates, controls.strategy.backtrack.decisionLimit),
+                ) { slot, scope ->
+                    val binding = EngineInvocation(prepared.withoutObjective(), ModelIdentity.of(request.problem))
+                    val completing = NonlinearIntegerInvocation(
+                        request, local(slot, scope), FiniteEngine.BACKTRACK, binding, tuning,
+                    )
+                    slot.own(AutoCloseable { scope.observe(completing.nativeStats) })
+                    completing.pointCompletion()
+                }
                 result = QuadraticPortfolioInvocation(operation, objective, sense, scoped, native, engine, cores,
                     assumptions)
-                    .execute(onAccepted = {
-                        publication.accepted(it.objective, it.version)
-                    }) { spec, slot, scope, read ->
+                    .execute(
+                        onAccepted = { publication.accepted(it.objective, it.version) },
+                        sources = sources,
+                    ) { spec, slot, scope, read ->
                         val strategy = spec.strategy
-                        val local = params.copy(nodeBudget = slot.nodeBudget,
-                            maximumCandidates = slot.nativeAllowance(params.maximumCandidates),
-                            maximumMoves = slot.heuristicAllowance(params.maximumMoves),
-                            polynomial = controls.copy(maximumWork = null, cancellation = scope.polynomial,
-                                strategy = controls.strategy.copy(
-                                    backtrack = slot.backtrack(controls.strategy.backtrack),
-                                    localSearch = slot.localSearch(controls.strategy.localSearch))))
-                        val worker = slot.own(QuadraticIntegerOptimization(request.problem, objective, local,
-                            strategy.engine, sense, scope, request.preparedPlan,
+                        val worker = slot.own(QuadraticIntegerOptimization(request.problem, objective,
+                            local(slot, scope), strategy.engine, sense, scope, request.preparedPlan,
                             slot.nativeAllowance(QUADRATIC_NEIGHBORHOOD_DECISIONS), tuning))
                         worker.readIncumbent = read
                         worker.worker(
@@ -602,7 +620,7 @@ internal class QuadraticIntegerOptimization(
         val worker = controls.strategy.localSearch
         val stop = neighborhoodStop()
         val seeds = integerCenters(stop)
-        val built = buildNonlinearIntegerLocalSearchModel(source, root, seeds, objective, sense)
+        val built = buildNonlinearIntegerLocalSearchModel(source, root, seeds, objective, sense, guideStop = stop)
         val guideObjective = built.linearObjective ?: objective.localSearchObjective(sense)
         val totalReals = built.model.problem.numRealVars
         var completionMoves = 0L

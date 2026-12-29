@@ -23,8 +23,11 @@ import com.eignex.klause.bnb.SpatialWitnessOutcome
 import com.eignex.klause.bnb.closedBound
 import com.eignex.klause.bnb.linear.NumericalSourceRays
 import com.eignex.klause.bnb.trySolveDirectNumericalConvexQp
+import com.eignex.klause.engine.InstructionSlicedSearch
+import com.eignex.klause.engine.PortfolioLifecycleKind
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearStorage
@@ -72,6 +75,7 @@ import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
@@ -80,6 +84,7 @@ import com.eignex.klause.solver.evidence.quadraticEngineInvocation
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EngineInvocation
+import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
@@ -211,6 +216,22 @@ private class NumericalPolynomialExecution(
     } ?: DoubleArray(0)
     private val quadraticSource = invocation.linearSource?.takeIf { it.quadratic != null }
     private val factorQuadratic = invocation.factorQuadratic
+
+    // The walk needs the reduced coordinates, including auxiliary products that the published witness omits.
+    // Its exchange ranks restart points only. All source bounds still come from consider.
+    private val walkSeeds = if (engine == FiniteEngine.MIXED && objective != null) {
+        IncumbentExchange<Sample, Double>(
+            improves = { candidate, standing -> candidate < standing },
+            verifier = { candidate ->
+                when {
+                    !candidate.objective.isFinite() -> Verification.Rejected("non-finite walk score")
+                    !checkedCoordinates(candidate.assignment) -> Verification.Indeterminate("adjusted source point")
+                    else -> Verification.Accepted(candidate)
+                }
+            },
+        )
+    } else null
+
     private val logisticRecession = quadraticSource?.quadratic?.takeIf { objective != null }?.let {
         NumericalLogisticRecession.prepare(it, stop)
     }
@@ -232,6 +253,16 @@ private class NumericalPolynomialExecution(
     private var closedBound = Double.POSITIVE_INFINITY
     private var portfolioStats: SolveStats? = null
     private var spatialHelperStats = SolveStats.EMPTY
+
+    // An analytic completion may have passed only after changing a coordinate. Never share its uncorrected input.
+    private fun checkedCoordinates(raw: Sample): Boolean {
+        val source = quadraticSource ?: return true
+        if (source.analyticFunctions.isEmpty() && source.functionReals.isEmpty() &&
+            source.quadratic?.hasSourceAnalyticFunction != true
+        ) return true
+        val sample = reconstruct(raw) ?: return false
+        return source.check(sample, stop) is LinearSourceCheck.Accepted
+    }
 
     private fun reconstruct(sample: Sample): Sample? {
         if (!prepared.changed) return sample
@@ -349,6 +380,9 @@ private class NumericalPolynomialExecution(
                     val outcome = consider(sample, reals, discreteSource, verifyNonImproving = false, checkStop)
                     if (outcome.accepted) {
                         incumbentLock.withLock { incumbentReduced = rawSample }
+                        if (reducedObjective != null) {
+                            walkSeeds?.offer(rawSample, sign * reducedObjective.evaluate(rawSample))
+                        }
                         SpatialWitnessOutcome.Accepted(
                             objective = if (objective == null) 0.0 else outcome.objective,
                             exactObjective = outcome.exactObjective,
@@ -590,6 +624,10 @@ private class NumericalPolynomialExecution(
         }
     }
 
+    private fun hasContinuousSourceCoordinates(): Boolean =
+        quadraticSource?.quadratic?.affine?.variableValues?.any { !it.integer }
+            ?: ((factorQuadratic?.original ?: model.source).numRealVars > 0)
+
     private fun currentCutoff(): Double = incumbentLock.withLock { value }
 
     private fun currentExactCutoff(): BigFraction? = incumbentLock.withLock { exactValue }
@@ -712,6 +750,9 @@ private class NumericalPolynomialExecution(
         }
 
         val sequentialMixed = bnbBuild != null && cores == 1
+        // A continuous completion gives the walk a feasible point to polish. Purely discrete and parallel
+        // walks keep independent starts and can consult the pool on later restarts.
+        val seedOpening = sequentialMixed && hasContinuousSourceCoordinates()
         val lsProblem = buildLocalSearchProblem(reducedSource, presolvedBuild, quadraticSource)
         val lsObjective = reducedObjective?.let { if (invocation.maximizeSourceObjective) it.negated() else it }
         val lsProviders = preparedPlan.factorProjections?.providers ?: FactorProjectionProviders.Default
@@ -780,12 +821,27 @@ private class NumericalPolynomialExecution(
                         cancellation = stop,
                     )
                     if (lsObjective != null) {
-                        PortfolioWorker.ofMinimize(
+                        lateinit var worker: PortfolioWorker
+                        worker = PortfolioWorker.ofMinimize(
                             lsLabel,
                             armIndex,
                             countsInstructions = true,
-                            resumable = { _ -> lsEngine.resumable(lsObjective, runParams) },
+                            resumable = {
+                                val seeds = walkSeeds?.takeIf {
+                                    lsAssumptions.isEmpty && lsAssumptions.deductions.isEmpty
+                                }
+                                val seed = if (seedOpening) seeds?.current() else null
+                                if (seed != null) {
+                                    worker.observeLifecycle(PortfolioLifecycleKind.INCUMBENT_READ, seed.version)
+                                }
+                                val handle = lsEngine.resumable(
+                                    lsObjective,
+                                    runParams.copy(initialAssignment = seed?.assignment, pooledIncumbents = seeds),
+                                )
+                                if (seed == null) handle else SeededWalk(handle, worker, seed.version)
+                            },
                         ) { _, _, _, _ -> error("$lsLabel runs by slice") }
+                        worker
                     } else {
                         PortfolioWorker.ofSolve(
                             lsLabel,
@@ -1272,6 +1328,40 @@ private class NumericalPolynomialExecution(
             nonrationalGapBound = nonrationalBound,
         )))
     }
+}
+
+// Opening a resumable walk only stores its seed. A short slice can stop before it initializes the assignment.
+private class SeededWalk(
+    private val handle: InstructionSlicedSearch,
+    private val worker: PortfolioWorker,
+    private val version: Long,
+) : InstructionSlicedSearch by handle {
+    private var consumed = false
+
+    init {
+        worker.observeLifecycle(PortfolioLifecycleKind.INCUMBENT_IMPORTED, version)
+    }
+
+    override fun runSlice(
+        allowance: SliceAllowance,
+        onIncumbent: (MinimizeResult.WithSample) -> Unit,
+    ): MinimizeResult? {
+        val result = handle.runSlice(allowance, onIncumbent)
+        if (!consumed && !handle.preparationPending &&
+            (!handle.isDone || handle.chargedInstructions > 0 || result is MinimizeResult.WithSample)
+        ) {
+            consumed = true
+            worker.observeLifecycle(PortfolioLifecycleKind.INCUMBENT_CONSUMED, version)
+        }
+        return result
+    }
+
+    override fun runSlice(
+        global: ExecutionControl,
+        sliceMillis: Long,
+        sliceNodes: Long,
+        onIncumbent: (MinimizeResult.WithSample) -> Unit,
+    ): MinimizeResult? = runSlice(SliceAllowance(global, sliceMillis, sliceNodes), onIncumbent)
 }
 
 private fun linearAdmitsIntegerSlack(factor: Linear, absTol: Double, relTol: Double): Boolean {

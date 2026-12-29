@@ -29,7 +29,6 @@ import com.eignex.klause.solver.open.QuadraticPublicationObserver
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
 import com.eignex.klause.solver.result.QuadraticCertificate
 import com.eignex.klause.solver.result.QuadraticClaim
@@ -220,8 +219,8 @@ class QuadraticPortfolioInvocationTest {
             return QuadraticPortfolioInvocation(
                 plan, objective, ObjectiveSense.MINIMIZE, params,
                 QuadraticNativeScope(params), engine, 1, Assumptions.None,
-            ).execute(onAccepted) { strategy, _, _, _ ->
-                create(strategy.arm).bindSource(
+            ).execute(onAccepted) { spec, _, _, _ ->
+                create(spec.armId).bindSource(
                     SourceWorkerBinding(
                         identity,
                         provesResults = provesResults,

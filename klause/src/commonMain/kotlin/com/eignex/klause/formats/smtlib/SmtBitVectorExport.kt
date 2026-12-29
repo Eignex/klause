@@ -13,6 +13,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.ProblemRecorder
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.lowering.postContradiction
+import com.eignex.klause.theory.smt.SmtApplication
 import com.eignex.klause.theory.smt.SmtLinearForm
 import com.eignex.klause.theory.smt.SmtTerm
 import com.eignex.klause.theory.smt.SmtTermSession
@@ -80,7 +81,9 @@ internal fun exportSmtBitVectors(
                 for (term in application.arguments + application.result) constants.observe(term, session)
             }
             for (array in session.recordedArrays.nodes) array.forEachPart { constants.observe(it, session) }
-            sessionValues = SessionValues(backend, ground.declarations, recorder, constants)
+            sessionValues = SessionValues(
+                backend, ground.declarations, recorder, constants, applicationColumns(applications, session),
+            )
         }
         backend.objective?.let {
             maximize = it.maximize
@@ -256,14 +259,25 @@ private class SessionValues(
     declarations: List<SmtSourceDeclaration>,
     private val recorder: ProblemRecorder,
     private val constants: ExportedConstants,
+    // The applications of each function over numbers, by its name.
+    private val applications: Map<String, List<SmtApplicationColumns>>,
 ) : SmtReconstruction {
     private val names = ArrayList<String>()
     val declared: List<Pair<SmtSourceDeclaration, SmtReconstruction>> = declarations
         .filter { it.parameters.isNotEmpty() || it.result is SmtSort.Uninterpreted || it.result is SmtSort.Array }
-        .map { it to recipeOf(smtSymbol(it.name)) }
+        .map { it to functionRecipe(it) }
     val recipes: Map<String, SmtReconstruction> = declared.associate { (declaration, recipe) ->
         smtSymbol(declaration.name) to recipe
     } + PARTIAL_OPERATIONS.associateWith(::recipeOf) + (SESSION_VALUES to this)
+
+    private fun functionRecipe(declaration: SmtSourceDeclaration): SmtReconstruction {
+        val name = smtSymbol(declaration.name)
+        val value = recipeOf(name)
+        val columns = applications[name] ?: return value
+        return object : SmtFunctionReconstruction, SmtReconstruction by value {
+            override fun applications(problem: SmtLibProblem): List<SmtApplicationColumns> = columns
+        }
+    }
 
     private fun recipeOf(name: String): SmtReconstruction {
         val position = names.size
@@ -287,6 +301,22 @@ private class SessionValues(
         val interpretation = backend.recordedValues(booleans, integers, reals)
         return SmtValue.Application(SESSION_VALUES, names.map(interpretation::getValue))
     }
+}
+
+// Where the recorded problem holds the applications of functions from numbers to a number, by the name of the function.
+private fun applicationColumns(
+    applications: List<SmtApplication>,
+    session: SmtTermSession,
+): Map<String, List<SmtApplicationColumns>> {
+    val columns = HashMap<String, ArrayList<SmtApplicationColumns>>()
+    for (application in applications) {
+        val terms = application.arguments + application.result
+        if (terms.any { it.sort != SmtTermSort.Int && it.sort != SmtTermSort.Real }) continue
+        val result = session.recordedForm(application.result).columns.singleOrNull() ?: continue
+        columns.getOrPut(smtSymbol(application.symbol.name)) { ArrayList() } +=
+            SmtApplicationColumns(application.arguments.map(session::recordedForm), result)
+    }
+    return columns
 }
 
 // The caller's bounds for undeclared numbers apply to the constants of the source, not to the ones a reduction or the

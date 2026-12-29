@@ -157,8 +157,8 @@ class SmtLibIncrementalSessionObjectiveTest {
     }
 
     @Test
-    fun `leading session should prove an optimum over the bits of two words within its limits`() {
-        val (fallbackCalls, replies) = runSession(
+    fun `incremental session should prove an optimum over the bits of two words`() {
+        val replies = nativeReplies(
             """
             (declare-const x (_ BitVec 7))
             (declare-const y (_ BitVec 7))
@@ -167,11 +167,8 @@ class SmtLibIncrementalSessionObjectiveTest {
             (check-sat)
             (get-objectives)
             """.trimIndent(),
-            handoffLimits = SmtProbeLimits(maxDecisions = 2_000L),
-            leads = true,
-        ) { error("the session must finish within its limits") }
+        )
 
-        assertEquals(0, fallbackCalls)
         assertEquals(
             listOf("sat", "(objectives ((+ (ubv_to_int x) (ubv_to_int y)) 16))"),
             replies.filterNot { it.startsWith(";") },

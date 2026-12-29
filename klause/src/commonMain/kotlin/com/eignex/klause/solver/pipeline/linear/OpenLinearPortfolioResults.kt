@@ -41,6 +41,9 @@ internal class OpenLinearPortfolioResults(
     private val accepted = AtomicReference<Accepted?>(null)
     private val handles = ArrayList<Pair<PortfolioWorker, AtomicReference<LinearPortfolioSearch?>>>()
 
+    // Whether a linear search ended the run with a verified claim.
+    val settled: Boolean get() = accepted.load() != null
+
     fun retain(worker: PortfolioWorker, handle: AtomicReference<LinearPortfolioSearch?>) {
         handles += worker to handle
     }

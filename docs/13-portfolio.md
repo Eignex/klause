@@ -112,6 +112,12 @@ starved exactly when it matters. The scheduler therefore works with guarantees f
 rewards second:
 
 - Every worker gets an initial turn.
+- A model may bring a search of its own, as an SMT-LIB script does with its
+  [session](03-formats.md#smt-lib). That search settles many scripts quickly or not at all, so it
+  goes first and is held to a far smaller share afterwards. An SMT session has its first turn before
+  the other workers exist, and that turn counts. Whenever the search is ahead of its share it waits,
+  unless no other worker can use the turn. While the best solution so far is its own, it is not held
+  back and competes by reward like the others.
 - Until there is a first solution, complete search keeps a minimum share of the time.
 - Once there is a solution, each complete search that never restarts is guaranteed its
   share of half the time since the last improvement, divided across the active complete

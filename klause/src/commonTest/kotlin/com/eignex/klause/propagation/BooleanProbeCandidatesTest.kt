@@ -57,4 +57,28 @@ class BooleanProbeCandidatesTest {
             assertTrue(Lit.make(7, true) in graph[Lit.make(6, true)])
         }
     }
+
+    @Test
+    fun `sweep stops at first candidate when native root admission is declined`() {
+        val count = 128
+        val clauses = Array(count) { i ->
+            Clause(intArrayOf(Lit.make(i, false), Lit.make((i + 1) % count, true)))
+        }
+        val problem = boolProblem(count, *clauses)
+        val candidates = IntArray(count) { it }
+        var callbacks = 0
+
+        val finished = problem.sweepBooleanProbes(
+            candidates = candidates,
+            cancellation = PresolveBudget(1).orSpent(ExecutionControl.Never),
+            afterPositive = { _, _ ->
+                callbacks++
+                true
+            },
+            afterNegative = { _, _, _ -> callbacks++ },
+        )
+
+        assertEquals(0, finished)
+        assertEquals(0, callbacks)
+    }
 }

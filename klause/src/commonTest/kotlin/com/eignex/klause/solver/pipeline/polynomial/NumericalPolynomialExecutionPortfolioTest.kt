@@ -4,18 +4,23 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.formats.lp.Lp
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceAttachment
+import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.prepareSource
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -119,6 +124,47 @@ class NumericalPolynomialExecutionPortfolioTest {
 
         assertIs<SourceAnswer.Optimal>(result.answer)
         assertEquals(0.0, result.stats.ls.moves.sum)
+    }
+
+    @Test
+    fun `a local search walk should consume the spatial incumbent after the opening plunge`() {
+        val parsed = Lp.parse(
+            """
+                Maximize
+                 obj: 0.1 b + [ 2 x * y + 2 u * v ] / 2
+                Subject To
+                 a: x + y + 0.25 b <= 1
+                 c: u + v - 0.25 b <= 1
+                Bounds
+                 0 <= x <= 1
+                 0 <= y <= 1
+                 0 <= u <= 1
+                 0 <= v <= 1
+                Binary
+                 b
+                End
+            """.trimIndent(),
+        )
+        val invocation = prepareSource(
+            SourceAttachment(parsed, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.MIXED,
+            maximize = true,
+        )
+        val request = assertIs<SourceProblemRoute.Polynomial>(invocation.route).request
+        val tuning = EngineTuning.DEFAULT
+
+        val result = executeNumericalPolynomial(
+            invocation, request, PreparedSource.unchanged(request.resolvedModel().source, null),
+            PolynomialTheoryParams(cancellation = ExecutionControl.workScheduled()),
+            cores = 1,
+            nodeBudget = NodeBudget(32),
+            onAccepted = null,
+            tuning = tuning.copy(bnb = tuning.bnb.copy(spatialPreIncumbentPlungeLimit = 4)),
+        )
+
+        val stats = assertIs<NumericalPolynomialResult.Optimization>(result).execution.result.stats
+        assertTrue(stats.portfolio.arms.any { it.lifecycle.incumbentUses > 0 })
     }
 
     @Test

@@ -17,7 +17,7 @@ import kotlin.test.assertTrue
 
 class SmtLibModeRoutingTest {
     @Test
-    fun `a session should lead single-query arithmetic and bitvector scripts under session prescan`() {
+    fun `a session should open every arithmetic and bitvector script with one check`() {
         val scripts = listOf(
             """
             (set-logic QF_LIA)
@@ -52,6 +52,12 @@ class SmtLibModeRoutingTest {
             (check-sat)
             """,
             """
+            (declare-const x Int)
+            (assert (> x 1))
+            (minimize x)
+            (check-sat)
+            """,
+            """
             (set-option :produce-unsat-cores true)
             (set-option :produce-unsat-cores false)
             (set-option :reproducible-resource-limit 10)
@@ -73,8 +79,8 @@ class SmtLibModeRoutingTest {
         for (script in scripts) {
             val prescan = prescanSession(SExprReader(script.trimIndent()))
 
-            assertEquals(SmtScriptSessionKind.LED_SINGLE_QUERY, prescan.kind, script)
-            assertEquals(SmtSessionUse.LEAD, sessionUse(RunContext(), prescan), script)
+            assertEquals(SmtScriptSessionKind.SINGLE_QUERY, prescan.kind, script)
+            assertEquals(SmtSessionUse.OPEN, sessionUse(RunContext(), prescan), script)
             assertTrue(prescan.reachedEnd, script)
             assertFalse(prescan.parseError, script)
         }
@@ -260,13 +266,26 @@ class SmtLibModeRoutingTest {
     }
 
     @Test
-    fun `a chosen search should skip only a leading session`() {
-        val single = prescanSession(SExprReader("(declare-const p Bool)(check-sat)"))
+    fun `a chosen search should leave the session a script of several checks`() {
         val stacked = prescanSession(SExprReader("(push 1)(check-sat)"))
 
         for (options in listOf(CliOptions(engine = "cp"), CliOptions(freeSearch = true), CliOptions(lp = "off"))) {
-            assertEquals(SmtSessionUse.NONE, sessionUse(RunContext(options), single), "$options")
             assertEquals(SmtSessionUse.PERSIST, sessionUse(RunContext(options), stacked), "$options")
+        }
+    }
+
+    @Test
+    fun `a chosen search should run without an opening session`() {
+        val single = prescanSession(SExprReader("(declare-const x Int)(assert (> x 1))(minimize x)(check-sat)"))
+        val chosen = listOf(
+            CliOptions(engine = "cp"),
+            CliOptions(freeSearch = true),
+            CliOptions(lp = "off"),
+            CliOptions(engineParams = listOf("source-arm=false")),
+        )
+
+        for (options in chosen) {
+            assertEquals(SmtSessionUse.NONE, sessionUse(RunContext(options), single), "$options")
         }
     }
 
@@ -282,19 +301,6 @@ class SmtLibModeRoutingTest {
     }
 
     @Test
-    fun `asking for several solutions should leave only a satisfaction query to the portfolio`() {
-        val satisfaction = prescanSession(SExprReader("(declare-const p Bool)(check-sat)"))
-        val optimization = prescanSession(SExprReader("(declare-const x Int)(assert (> x 1))(minimize x)(check-sat)"))
-
-        for (options in listOf(CliOptions(allSolutions = true), CliOptions(solutionCap = 3L))) {
-            val context = RunContext(options)
-
-            assertEquals(SmtSessionUse.NONE, sessionUse(context, satisfaction), "$options")
-            assertEquals(SmtSessionUse.LEAD, sessionUse(context, optimization), "$options")
-        }
-    }
-
-    @Test
     fun `an optimization script should report the same optimum when all solutions are asked for`() {
         val script = "(declare-const x Int) (assert (or (>= x 5) (= x 3))) (minimize x) (check-sat) (get-objectives)"
 
@@ -306,8 +312,8 @@ class SmtLibModeRoutingTest {
     }
 
     @Test
-    fun `the portfolio should decide a single query that its leading session cannot`() {
-        // The root is irrational and a session has rational models only, so it runs into its limits.
+    fun `the portfolio should decide a single query that its session cannot`() {
+        // The root is irrational and a session has rational models only, so it proves nothing.
         val output = solveSource(
             ".smt2", "(declare-const x Real) (assert (= (* x x) 2.0)) (assert (< 1.0 x 2.0)) (check-sat)", "-p", "1",
         )

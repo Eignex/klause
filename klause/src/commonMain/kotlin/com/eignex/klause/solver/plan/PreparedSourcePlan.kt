@@ -300,6 +300,14 @@ class PreparedSourcePlan private constructor(
         )
     }
 
+    // The same preparation for a search that satisfies the source whatever its objective is.
+    internal fun withoutObjective(): PreparedSourcePlan {
+        require(!hasLinearSourceCoordinates && sourceWeightedClauses == null) {
+            "the source retains its embedded original objective"
+        }
+        return PreparedSourcePlan(preparation, PreparedOperationBinding(), finiteSourceMapping)
+    }
+
     private val hasLinearSourceCoordinates: Boolean
         get() = originalSource is LinearSourceProblem || originalSource is QuadraticSourceProblem
 

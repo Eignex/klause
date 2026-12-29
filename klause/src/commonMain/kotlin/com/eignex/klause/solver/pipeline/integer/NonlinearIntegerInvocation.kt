@@ -15,6 +15,7 @@ import com.eignex.klause.portfolio.labelPrefix
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.execution.PinnedSearchCompletion
 import com.eignex.klause.solver.execution.openResult
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
@@ -51,6 +52,8 @@ import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.PreparedFactorQuadratic
 import com.eignex.klause.solver.source.SourceArithmetic
+import com.eignex.klause.solver.source.SourcePointCompletion
+import com.eignex.klause.solver.source.SourceSolveArm
 import com.eignex.klause.solver.source.numericalProjection
 import com.eignex.klause.solver.source.satisfactionArithmetic
 import com.eignex.klause.stats.RunStats
@@ -68,6 +71,7 @@ import com.eignex.klause.theory.qfnra.QfNraStats
 import com.eignex.klause.theory.qfnra.followedBy
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.concurrent.executionScope
 import com.eignex.util.numbers.BigFraction
@@ -99,6 +103,7 @@ internal fun OpenTheoryPipeline.execute(
     cores: Int,
     arithmetic: SourceArithmetic,
     tuning: EngineTuning = EngineTuning.DEFAULT,
+    sourceArms: List<SourceSolveArm> = emptyList(),
 ): PolynomialTheoryExecution {
     require(cores > 0)
     val projection = (request.preparedPlan.execution as? PreparedExecution.NonlinearInteger)?.projection
@@ -113,13 +118,14 @@ internal fun OpenTheoryPipeline.execute(
         }
         return result.withSourceSemantics(request.preparedPlan.sourceSemantics)
     }
+    // The finite traversal runs whole and outside a portfolio, so it has no seat for the arms of the source.
     if (projection?.finiteOwnership != null) {
         return executeFiniteNonlinearInteger(request, projection, params, engine, tuning)
             .withSourceSemantics(request.preparedPlan.sourceSemantics)
     }
     fun run(scope: ExecutionScope?): PolynomialTheoryExecution =
-        if (engine == FiniteEngine.MIXED || (engine.isWitnessOnly && cores > 1)) {
-            NonlinearIntegerPortfolio(request, params, cores, engine, tuning).execute(scope)
+        if (engine == FiniteEngine.MIXED || (engine.isWitnessOnly && cores > 1) || sourceArms.isNotEmpty()) {
+            NonlinearIntegerPortfolio(request, params, cores, engine, tuning, sourceArms).execute(scope)
         } else {
             NonlinearIntegerInvocation(request, params, engine, tuning = tuning, scope = scope).execute()
         }
@@ -171,10 +177,12 @@ internal class NonlinearIntegerInvocation(
     var resource: PolynomialTheoryResource? = null
         private set
     private var searchStats = SolveStats.EMPTY
-    val nativeStats: QfNraStats get() = native
+    private var guideWork = 0L
+    private val spent: Long get() = saturatedAdd(native.workSpent, guideWork)
+    val nativeStats: QfNraStats get() = native.copy(workSpent = spent)
     private val external = polynomial.timeout.withAccounting(polynomial.cancellation) or polynomial.cancellation
     private val stop = external or ExecutionControl {
-        polynomial.maximumWork?.let { native.workSpent >= it } == true || resource != null ||
+        polynomial.maximumWork?.let { spent >= it } == true || resource != null ||
             nodeBudget?.allowance?.exhausted() == true
     }
     private val pins: PolynomialCondition = assumptions()
@@ -246,7 +254,7 @@ internal class NonlinearIntegerInvocation(
             PolynomialTheoryStats(
                 native.projectedPolynomials,
                 native.liftedCells,
-                native.workSpent,
+                spent,
                 native.dyadicAttempts,
                 native.dyadicBases,
                 native.coupledWorkDeclines,
@@ -268,7 +276,7 @@ internal class NonlinearIntegerInvocation(
             return PortfolioWorker.ofSolve(
                 label,
                 armId,
-                resumable = ::openBnbSearch,
+                resumable = { openBnbSearch() },
             ) { _, _ -> error("nonlinear traversal runs by slice") }
                 .bindEvidence(identity)
         }
@@ -314,21 +322,29 @@ internal class NonlinearIntegerInvocation(
         instructions: Long? = null,
         lsArm: LocalSearchArm? = null,
     ): SymbolicSatisfaction {
-        val built = buildNonlinearIntegerLocalSearchModel(source, pins, integerCenters())
+        val meter = if (polynomial.maximumWork == null && external.accounting == null) null else WorkMeter { units ->
+            guideWork = saturatedAdd(guideWork, units)
+            external.charge(units)
+        }
+        val base = polynomial.strategy.localSearch
+        val lifetime = base.cancellation or stop
+        val built = buildNonlinearIntegerLocalSearchModel(
+            source, pins, integerCenters(lifetime), guideStop = lifetime, guideWork = meter,
+        )
         val completion = built.sourceCompletion(source.boolCount, { it }, { neighborhoodQueries }) { condition, slice ->
             checkCondition(condition, slice, shared)
         }
-        val base = polynomial.strategy.localSearch
         return SymbolicSatisfaction(
             built.searchEngine(completion, tuning.localSearch, arm = lsArm),
             built.searchParams(
                 base.copy(randomSeed = seed, maxFlips = maximumMoves).withinInstructions(instructions),
-                polynomial.strategy.assumptions, base.cancellation or stop, nodeBudget,
+                polynomial.strategy.assumptions, lifetime, nodeBudget,
             ),
+            stopReason = { if (stop()) incompleteReason() else null },
         )
     }
 
-    private fun integerCenters(): List<BigFraction> = source.integerSeeds(stop) {
+    private fun integerCenters(control: ExecutionControl = stop): List<BigFraction> = source.integerSeeds(control) {
         native = native.copy(workSpent = saturatedAdd(native.workSpent, 1))
         external.charge(1)
     }.mapIndexed { id, value -> pins.lower[plan.integerCoordinate(id)] ?: value }
@@ -349,7 +365,19 @@ internal class NonlinearIntegerInvocation(
         nativeWork = { neighborhoodQueries },
     )
 
-    private fun openBnbSearch(): NonlinearIntegerBnbSearch = NonlinearIntegerBnbSearch(
+    // Completes the point of a source arm by branching over the columns it leaves open.
+    fun pointCompletion(): SourcePointCompletion = PinnedSearchCompletion(external) { point, slice ->
+        val fixed = HashMap<Int, BigFraction>(point.ints.size + point.reals.size)
+        for ((id, value) in point.ints) fixed[plan.integerCoordinate(id)] = BigFraction.ofInteger(value)
+        for ((id, value) in point.reals) fixed[plan.realCoordinate(id)] = value
+        val held = PolynomialCondition(point.bools, fixed, fixed)
+        if (held.isEmpty) null else openBnbSearch(held, slice)
+    }
+
+    private fun openBnbSearch(
+        pins: PolynomialCondition = this.pins,
+        containingSlice: ExecutionControl = ExecutionControl.Never,
+    ): NonlinearIntegerBnbSearch = NonlinearIntegerBnbSearch(
         source = source,
         pins = pins,
         polynomial = polynomial,
@@ -364,6 +392,7 @@ internal class NonlinearIntegerInvocation(
             searchStats = progress
         },
         tuning = tuning,
+        containingSlice = containingSlice,
     )
 
     override fun check(condition: NeighborhoodCondition, cancellation: ExecutionControl): NeighborhoodResult =
@@ -406,7 +435,7 @@ internal class NonlinearIntegerInvocation(
         cancellation: ExecutionControl = ExecutionControl.Never,
         sharedState: NonlinearIntegerSharedState? = null,
     ): QfNraResult {
-        val remaining = polynomial.maximumWork?.let { (it - native.workSpent).coerceAtLeast(0) }
+        val remaining = polynomial.maximumWork?.let { (it - spent).coerceAtLeast(0) }
         val execution = solveNonlinearIntegers(
             source,
             NonlinearIntegerParams(

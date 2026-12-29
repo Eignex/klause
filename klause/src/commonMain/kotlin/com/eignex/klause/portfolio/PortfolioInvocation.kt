@@ -46,9 +46,9 @@ internal data class PortfolioInvocationControls(
     val executionScope: ExecutionScope? = null,
 )
 
-// Reserves `share` of the schedule for the backtrack arms, which divide it evenly.
+// Reserves `share` of the schedule for the backtrack arms of the engines, which divide it evenly.
 internal fun completeShares(workers: List<PortfolioWorker>, share: Double): DoubleArray {
-    val complete = workers.indices.filter { workers[it].family == ArmFamily.Backtrack }
+    val complete = workers.indices.filter { workers[it].family == ArmFamily.Backtrack && !workers[it].leads }
     if (complete.isEmpty() || share <= 0.0) return doubleArrayOf()
     return DoubleArray(workers.size) { if (it in complete) share / complete.size else 0.0 }
 }
@@ -57,7 +57,8 @@ internal fun completeShares(workers: List<PortfolioWorker>, share: Double): Doub
 // materialize on a single lane.
 internal fun leadingCompleteProbeWeights(workers: List<PortfolioWorker>): IntArray {
     val initial = workers.indices.filter {
-        !workers[it].startAfterIncumbent && !workers[it].improvementOnly && !workers[it].auxiliaryProof
+        !workers[it].startAfterIncumbent && !workers[it].improvementOnly && !workers[it].auxiliaryProof &&
+            !workers[it].leads
     }
     val leader = initial.firstOrNull {
         workers[it].family == ArmFamily.Backtrack && workers[it].permitsSourceProofs
