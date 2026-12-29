@@ -72,8 +72,8 @@ internal class PolynomialGuide(
                 }
                 is PolynomialDistinct -> {
                     val operands = formula.operands.map(::expression)
-                    for (i in operands.indices) for (j in 0 until i) {
-                        compare(operands[i], operands[j], PolynomialRelation.NE)
+                    for (i in operands.indices) {
+                        for (j in 0 until i) compare(operands[i], operands[j], PolynomialRelation.NE)
                     }
                 }
                 is PolynomialRealFormula.Constant -> Unit
@@ -137,8 +137,8 @@ internal class PolynomialGuide(
             is PolynomialDistinct -> {
                 val terms = node.operands.map(::expression)
                 conjunction(buildList {
-                    for (i in terms.indices) for (j in 0 until i) {
-                        add(comparisonLiteral(terms[i], terms[j], PolynomialRelation.NE))
+                    for (i in terms.indices) {
+                        for (j in 0 until i) add(comparisonLiteral(terms[i], terms[j], PolynomialRelation.NE))
                     }
                 })
             }
@@ -171,7 +171,8 @@ internal class PolynomialGuide(
         val difference = sum(listOf(left, right.scaled(BigFraction.MINUS_ONE)))
         if (difference.terms.isEmpty()) {
             if (lit != Lit.NONE) {
-                assertLiteral(if (relation.holds(difference.offset.compareTo(BigFraction.ZERO))) lit else Lit.negate(lit))
+                val holds = relation.holds(difference.offset.compareTo(BigFraction.ZERO))
+                assertLiteral(if (holds) lit else Lit.negate(lit))
             }
             return
         }
