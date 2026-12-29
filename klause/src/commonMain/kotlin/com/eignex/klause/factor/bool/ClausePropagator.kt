@@ -2,6 +2,7 @@ package com.eignex.klause.factor.bool
 
 import com.eignex.klause.factor.bool.internals.findNonFalseLitExcept
 import com.eignex.klause.factor.bool.internals.pinUnitLit
+import com.eignex.klause.factor.litVars
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.LearnedPropagator
 import com.eignex.klause.propagation.PropagationState
@@ -10,10 +11,15 @@ import com.eignex.klause.propagation.moveBoolWatcher
 import com.eignex.klause.propagation.refreshAtomBlocker
 
 internal class ClausePropagator(
-    override val boolVars: IntArray,
+    boolVars: IntArray?,
     override val intVars: IntArray,
     internal val literals: IntArray,
 ) : LearnedPropagator {
+
+    // Learned clauses propagate from literals. Only conflict tracing needs their distinct variables.
+    private var scope = boolVars
+    override val boolVars: IntArray
+        get() = scope ?: literals.litVars().also { scope = it }
 
     private var maxVarMemo: Int = -1
 

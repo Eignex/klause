@@ -263,7 +263,7 @@ internal fun PropagationState.addLearnedLiterals(
     // and policy columns, not the general learned database.
     nativeEngine?.let { return it.addLearned(literals, lbd, permanent, origin, ownedLiterals) }
     val copy = if (ownedLiterals) literals else literals.copyOf()
-    return addLearnedClause(ClausePropagator(copy.litVars(), emptyIntArray(), copy), lbd, permanent, origin)
+    return addLearnedClause(ClausePropagator(null, emptyIntArray(), copy), lbd, permanent, origin)
 }
 
 internal fun PropagationState.learnedClauseLbd(learnedIndex: Int): Int =
