@@ -50,7 +50,7 @@ internal class SliceLadder(private val roster: SchedulingRoster, settings: Sched
         lastReward[arm] = progress.ordinaryReward
         if (progress.work <= 0L) return
         if (!progress.preparing) nanosPerWork[arm] = progress.nanos.toDouble() / progress.work
-        if (roster[arm].hasResumableSearch && violation != null) {
+        if (roster[arm].hasResumableHandle && violation != null) {
             observeViolation(arm, violation, progress.preparing)
         }
     }
