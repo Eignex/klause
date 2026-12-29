@@ -248,7 +248,7 @@ class SmtTermModel internal constructor(
     /** Exact rational value assigned to a `Real`-sorted [term]. */
     fun realValue(term: SmtTerm): BigFraction = when (val number = realNumber(term)) {
         is SmtModelReal.Rational -> number.value
-        is SmtModelReal.Algebraic -> error("the value of term ${term.id} may be irrational")
+        is SmtModelReal.Irrational -> error("the value of term ${term.id} may be irrational")
     }
 
     // The value of a real [term], which is irrational only in the model of a recorded problem.

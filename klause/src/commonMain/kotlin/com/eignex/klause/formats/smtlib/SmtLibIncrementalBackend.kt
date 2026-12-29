@@ -1,6 +1,5 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.arithmetic.real.toExactRealValue
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lowering.ProblemRecorder
 import com.eignex.klause.theory.smt.SmtArraySelectEntry
@@ -1447,8 +1446,8 @@ internal class SmtLibIncrementalBackend(
         val authorities = HashMap<SmtValue.Real, ExactRealValue>()
         fun realValue(term: SmtTerm): SmtValue = when (val number = termModel.realNumber(term)) {
             is SmtModelReal.Rational -> SmtValue.Real(smtRealTerm(number.value.toString()))
-            is SmtModelReal.Algebraic -> SmtValue.Real(smtAlgebraicTerm(number.value, control)).also {
-                authorities[it] = number.value.toExactRealValue()
+            is SmtModelReal.Irrational -> SmtValue.Real(smtSymbolicTerm(number.value, control)).also {
+                authorities[it] = number.value
             }
         }
 
