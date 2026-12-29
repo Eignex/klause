@@ -91,7 +91,7 @@ internal fun FlatZincCompiler.resolveSetLiteral(e: FznExpr): IntArray {
     return materializeSetElements(resolveCompactSet(e), owner)
 }
 
-private fun FlatZincCompiler.tryResolveCompactSet(e: FznExpr): FlatZincIntSet? = when (e) {
+internal fun FlatZincCompiler.tryResolveCompactSet(e: FznExpr): FlatZincIntSet? = when (e) {
     is FznExpr.IntSetLit -> FlatZincIntSet.ofValues(e.values)
 
     is FznExpr.IntRangeLit -> FlatZincIntSet.range(e.lo, e.hi)
