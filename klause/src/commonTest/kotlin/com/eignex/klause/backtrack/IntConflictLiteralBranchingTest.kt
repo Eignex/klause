@@ -82,76 +82,32 @@ class IntConflictLiteralBranchingTest {
     }
 
     @Test
-    fun `active conflict equality literal should split interior and edge values accurately`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 100)), emptyList())
-        val native = PropagationSession(problem)
-        val cp = CpSearchComponent(native, branching = CpBranching.None)
-        val shared = SearchSession(listOf(cp), atoms = SearchAtomRegistry(0))
-        val interiorAtom = native.explanationState.allocAtom(0, AtomKind.EQ, 50L)
-        val minEdgeAtom = native.explanationState.allocAtom(0, AtomKind.EQ, 0L)
-        val maxEdgeAtom = native.explanationState.allocAtom(0, AtomKind.EQ, 100L)
-        var pendingConflict: PropagationResult.Unsat? = null
-        val brancher = BacktrackBrancher(
-            native,
-            BacktrackParams(randomSeed = 3L, variableSelector = Vsids(), valueSelector = IndomainRandom),
-            sink = null,
-            nativeConflict = { pendingConflict },
-        )
-        assertIs<ComponentResult.Consistent>(shared.initialize())
-
-        pendingConflict = PropagationResult.Unsat(
-            conflictInts = intArrayOf(0),
-            learnedClause = ConflictAnalyzer.AnalysisResult.Learned(
-                literals = intArrayOf(Lit.make(interiorAtom, true)),
-                backjumpLevel = 0,
-                lbd = 1,
-                decisionLevels = intArrayOf(),
-                asserting = true,
-            ),
-        )
-        brancher.onConflict(SearchDecision.IntAtMost(0, 10L))
+    fun `active interior equality conflict literal should split into equal and exclude value`() {
+        val alternatives = singleAtomConflictBranch(AtomKind.EQ, threshold = 50L, positive = true)
         assertEquals(
             listOf(
                 SearchDecision.IntEqual(0, 50L),
                 SearchDecision.Theory(CpRestrictionDecision.ExcludeValue(0, 50L)),
             ),
-            brancher.nextBranch(shared),
+            alternatives,
         )
+    }
 
-        repeat(3) {
-            pendingConflict = PropagationResult.Unsat(
-                conflictInts = intArrayOf(0),
-                learnedClause = ConflictAnalyzer.AnalysisResult.Learned(
-                    literals = intArrayOf(Lit.make(minEdgeAtom, false)),
-                    backjumpLevel = 0,
-                    lbd = 1,
-                    decisionLevels = intArrayOf(),
-                    asserting = true,
-                ),
-            )
-            brancher.onConflict(SearchDecision.IntEqual(0, 0L))
-        }
+    @Test
+    fun `active minimum edge equality conflict literal should split into bound decisions`() {
+        val alternatives = singleAtomConflictBranch(AtomKind.EQ, threshold = 0L, positive = false)
         assertEquals(
             listOf(SearchDecision.IntAtLeast(0, 1L), SearchDecision.IntAtMost(0, 0L)),
-            brancher.nextBranch(shared),
+            alternatives,
         )
+    }
 
-        repeat(6) {
-            pendingConflict = PropagationResult.Unsat(
-                conflictInts = intArrayOf(0),
-                learnedClause = ConflictAnalyzer.AnalysisResult.Learned(
-                    literals = intArrayOf(Lit.make(maxEdgeAtom, true)),
-                    backjumpLevel = 0,
-                    lbd = 1,
-                    decisionLevels = intArrayOf(),
-                    asserting = true,
-                ),
-            )
-            brancher.onConflict(SearchDecision.IntAtMost(0, 99L))
-        }
+    @Test
+    fun `active maximum edge equality conflict literal should split into bound decisions`() {
+        val alternatives = singleAtomConflictBranch(AtomKind.EQ, threshold = 100L, positive = true)
         assertEquals(
             listOf(SearchDecision.IntAtLeast(0, 100L), SearchDecision.IntAtMost(0, 99L)),
-            brancher.nextBranch(shared),
+            alternatives,
         )
     }
 
@@ -302,7 +258,7 @@ class IntConflictLiteralBranchingTest {
     }
 
     @Test
-    fun `solution guided and phase saving should orient active conflict literal polarity`() {
+    fun `solution guided should orient active conflict literal polarity toward incumbent value`() {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 100)), emptyList())
         val native = PropagationSession(problem)
         val cp = CpSearchComponent(native, branching = CpBranching.None)
@@ -343,10 +299,49 @@ class IntConflictLiteralBranchingTest {
             listOf(SearchDecision.IntAtMost(0, 40L), SearchDecision.IntAtLeast(0, 41L)),
             brancher.nextBranch(shared),
         )
+    }
 
-        val phase = PhaseSaving(0, 1, BacktrackParams(randomSeed = 0L, targetPhasing = true, solutionPhasing = true))
-        assertTrue(phase.preferredIntLiteralPolarity(0, isEq = false, threshold = 40L, savedPreferFirst = true))
-        assertFalse(phase.preferredIntLiteralPolarity(0, isEq = false, threshold = 40L, savedPreferFirst = false))
+    @Test
+    fun `solution phasing rephase mode should orient active conflict literal polarity without solution guided`() {
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 100)), emptyList())
+        val native = PropagationSession(problem)
+        val cp = CpSearchComponent(native, branching = CpBranching.None)
+        val shared = SearchSession(listOf(cp), atoms = SearchAtomRegistry(0))
+        val leAtom = native.explanationState.allocAtom(0, AtomKind.LE, 40L)
+        val unsat = PropagationResult.Unsat(
+            conflictInts = intArrayOf(0),
+            learnedClause = ConflictAnalyzer.AnalysisResult.Learned(
+                literals = intArrayOf(Lit.make(leAtom, true)),
+                backjumpLevel = 0,
+                lbd = 1,
+                decisionLevels = intArrayOf(),
+                asserting = true,
+            ),
+        )
+        val brancher = BacktrackBrancher(
+            native,
+            BacktrackParams(
+                randomSeed = 0L,
+                variableSelector = Vsids(),
+                valueSelector = IndomainMin,
+                targetPhasing = true,
+                solutionPhasing = true,
+                rephaseInterval = 1L,
+            ),
+            sink = null,
+            nativeConflict = { unsat },
+        )
+        assertIs<ComponentResult.Consistent>(shared.initialize())
+        brancher.onSolution(Sample(booleanArrayOf(), longArrayOf(80L)))
+
+        // With rephaseInterval = 1, the conflict advances PhaseSaving from TARGET into SOLUTION mode, flipping the
+        // asserting [x <= 40] literal's preferred branch toward the saved incumbent value 80.
+        brancher.onConflict(SearchDecision.IntAtLeast(0, 41L))
+
+        assertEquals(
+            listOf(SearchDecision.IntAtLeast(0, 41L), SearchDecision.IntAtMost(0, 40L)),
+            brancher.nextBranch(shared),
+        )
     }
 
     @Test
@@ -654,6 +649,33 @@ class IntConflictLiteralBranchingTest {
             listOf(SearchDecision.IntAtMost(0, 33L), SearchDecision.IntAtLeast(0, 34L)),
             brancher.nextBranch(shared),
         )
+    }
+
+    private fun singleAtomConflictBranch(kind: AtomKind, threshold: Long, positive: Boolean): List<SearchDecision> {
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 100)), emptyList())
+        val native = PropagationSession(problem)
+        val cp = CpSearchComponent(native, branching = CpBranching.None)
+        val shared = SearchSession(listOf(cp), atoms = SearchAtomRegistry(0))
+        val atom = native.explanationState.allocAtom(0, kind, threshold)
+        val unsat = PropagationResult.Unsat(
+            conflictInts = intArrayOf(0),
+            learnedClause = ConflictAnalyzer.AnalysisResult.Learned(
+                literals = intArrayOf(Lit.make(atom, positive)),
+                backjumpLevel = 0,
+                lbd = 1,
+                decisionLevels = intArrayOf(),
+                asserting = true,
+            ),
+        )
+        val brancher = BacktrackBrancher(
+            native,
+            BacktrackParams(randomSeed = 3L, variableSelector = Vsids(), valueSelector = IndomainRandom),
+            sink = null,
+            nativeConflict = { unsat },
+        )
+        assertIs<ComponentResult.Consistent>(shared.initialize())
+        brancher.onConflict(SearchDecision.IntAtMost(0, 10L))
+        return assertNotNull(brancher.nextBranch(shared))
     }
 
     private fun constrainedCpProblem(): Problem = Problem(
