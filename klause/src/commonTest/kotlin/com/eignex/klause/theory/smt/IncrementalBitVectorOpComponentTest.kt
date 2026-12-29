@@ -13,6 +13,18 @@ import kotlin.test.assertIs
 
 class IncrementalBitVectorOpComponentTest {
     @Test
+    fun `a lazy result should preserve the sign bit and the next word independently`() {
+        SmtTermSession().use { s ->
+            val input = s.bvConst("01" + "0".repeat(63))
+            val negated = s.bvFromLiterals(s.registerLazyBvOp(LazyBvOpKind.NEG, s.bvLiterals(input)))
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(s.checkSat(maxDecisions = 0))
+
+            assertEquals("11" + "0".repeat(63), sat.model.bitVectorValue(negated))
+        }
+    }
+
+    @Test
     fun `a chain of lazy words completes signed literals without guessing the free bits`() {
         SmtTermSession().use { s ->
             val x = s.declareConst("x", SmtTermSort.BitVector(8))
