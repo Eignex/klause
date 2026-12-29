@@ -194,7 +194,8 @@ internal class ExactLinearInvariant(
         } else {
             sum.candidate.addDelta(coeffOf(intVar), old, newValue)
         }
-        return degree(sum.candidate, sum.residual, aux, state.violationSoftCap) - state.factorDegree[factorId]
+        val cap = state.violationSoftCap
+        return degree(sum.candidate, sum.residual, aux, cap) - degree(sum.value, sum.residual, aux, cap)
     }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
@@ -211,15 +212,17 @@ internal class ExactLinearInvariant(
         val delta = boolDelta(state, boolVar, alreadyFlipped = false)
         if (boolVar != activatorVar && delta == BIG_ZERO) return 0
         val sum = sumOf(state, factorId)
-        val nextAux = if (boolVar == activatorVar) !aux(state) else aux(state)
-        val nextDegree = if (delta == BIG_ZERO) {
-            degree(sum.value, sum.residual, nextAux, state.violationSoftCap)
+        val aux = aux(state)
+        val nextAux = if (boolVar == activatorVar) !aux else aux
+        val nextSum = if (delta == BIG_ZERO) {
+            sum.value
         } else {
             sum.candidate.copyFrom(sum.value)
             sum.candidate.add(delta)
-            degree(sum.candidate, sum.residual, nextAux, state.violationSoftCap)
+            sum.candidate
         }
-        return nextDegree - state.factorDegree[factorId]
+        val cap = state.violationSoftCap
+        return degree(nextSum, sum.residual, nextAux, cap) - degree(sum.value, sum.residual, aux, cap)
     }
 
     override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
