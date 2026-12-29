@@ -78,14 +78,13 @@ class CircuitPropagatorTest {
     fun `subtour conflict reason should be a sound nogood citing only the subtour edges`() {
         val problem = intProblem(
             Circuit(succ = intArrayOf(0, 1, 2, 3)),
-            IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 2), IntDomain(0, 3),
+            IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3),
         )
         val state = recordingState(problem, level = 1)
         check(state.tightenIntMin(0, 1))
         check(state.tightenIntMax(0, 1))
         check(state.tightenIntMin(1, 0))
         check(state.tightenIntMax(1, 0))
-        check(state.tightenIntMax(2, 2))
         state.currentFactor = 0
         assertFalse(problem.propagators[0].propagate(state, 0))
         val reason = problem.propagators[0].conflictReason(state, 0)!!
