@@ -3,6 +3,7 @@ package com.eignex.klause.factor.arithmetic
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
@@ -16,6 +17,38 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class LinearInvariantTest {
+
+    @Test
+    fun `direct integer update should score the reverse move from the repaired row`() {
+        val problem = intProblem(
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+            IntDomain(0, 1), IntDomain(0, 1),
+        )
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        state.assignAndRecompute(1, 0)
+        val row = state.factors[0]
+
+        state.assignment.setInt(0, 0)
+        row.applyIntSet(state, 0, 0, 1)
+
+        assertEquals(0, row.violationDegree(state, 0))
+        assertEquals(1, row.deltaIfIntSet(state, 0, 0, 1))
+    }
+
+    @Test
+    fun `direct integer update should score the guard flip from the violated row`() {
+        val guard = Lit.make(0, positive = true)
+        val factor = Linear.implied(guard, longArrayOf(1), intArrayOf(0), LinearOp.LE, 0)
+        val problem = intProblem(arrayOf(IntDomain(0, 1)), factor, numBoolVars = 1)
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        state.assignAndRecompute(0, bools = booleanArrayOf(true))
+        val row = state.factors[0]
+
+        state.assignment.setInt(0, 1)
+        row.applyIntSet(state, 0, 0, 0)
+
+        assertEquals(-1, row.deltaIfBoolFlipped(state, 0, 0))
+    }
 
     @Test
     fun `wide equalities should sample repair pairs within the proposal budget`() {
