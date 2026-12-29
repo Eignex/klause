@@ -125,8 +125,11 @@ internal fun Lowering.assertExpr(expr: BoolExpr) {
 
         is Not -> {
             val child = expr.child
-            if (child is TableConstraint) assertTable(child.copy(negative = !child.negative))
-            else factors += Clause(intArrayOf(lowerToLit(expr)))
+            if (child is TableConstraint) {
+                assertTable(child.copy(negative = !child.negative))
+            } else {
+                factors += Clause(intArrayOf(lowerToLit(expr)))
+            }
         }
 
         is BoolRef, is BoolLiteral, is NominalEq -> {
@@ -235,6 +238,7 @@ private inline fun <T> Lowering.lowerTable(
     expanded: (BoolExpr) -> T,
     native: (TupleTable) -> T,
 ): T {
+    if (t.tuples.isEmpty()) return constant(t.negative)
     val arity = t.terms.size
     val lifted = t.terms.map { lift(it) }
     val constPos = IntArrayList()
@@ -480,7 +484,17 @@ internal fun cumulativeOf(
 internal fun Lowering.assertAllDifferentOpt(expr: AllDifferentOpt) {
     val lifted = expr.terms.map { lift(it) }
     val presentLits = lowerAllBool(expr.presents)
-    distinctColumnIdsOrNull(lifted)?.let { ids ->
+    if (lifted.all { canMaterializeFiniteIntTerm(it) }) {
+        // Matching requires distinct coordinates. Aliased positions can still have independent presences.
+        val seen = HashSet<Int>()
+        val ids = IntArray(lifted.size) { i ->
+            val column = materializeIntVar(lifted[i])
+            if (seen.add(column)) column else {
+                val copy = newIntVar(intDomains[column])
+                factors += Linear(intArrayOf(1, -1), intArrayOf(copy, column), LinearOp.EQ, 0)
+                copy
+            }
+        }
         factors += AllDifferentFactor(ids, presents = presentLits)
         return
     }
