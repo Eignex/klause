@@ -1,5 +1,6 @@
 package com.eignex.klause.bnb
 
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.concurrent.AtomicCells
 import com.eignex.util.concurrent.executionScope
@@ -10,8 +11,34 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 class BnbWorkersTest {
+    @Test
+    fun `active node work sees the shared terminal and preserves its reason`() {
+        executionScope(2) { scope ->
+            lateinit var tree: BnbSharedTree
+            val adapter = object : BnbTheoryAdapter {
+                override val integralObjective = false
+                override fun syncToNode(node: BnbNode, stop: ExecutionControl) = BnbPropagationOutcome.Consistent()
+
+                override fun evaluateNode(
+                    node: BnbNode, stop: ExecutionControl, shouldPause: (() -> Boolean)?,
+                ): BnbNodeEvaluation {
+                    assertFalse(stop())
+                    tree.finishStopped(TerminationReason.BudgetExhausted)
+                    assertTrue(stop())
+                    return BnbNodeEvaluation.Refuted()
+                }
+            }
+            BnbWorkers(BnbConfig(), scope) { _, _ -> adapter }.use { frontier ->
+                tree = frontier.shared
+                val result = assertIs<BnbTerminal.Stopped>(frontier.advance(ExecutionControl.Never))
+                assertEquals(TerminationReason.BudgetExhausted, result.reason)
+            }
+        }
+    }
+
     @Test
     fun `first plunge follows the preferred child before helpers take siblings`() {
         val visits = AtomicCells.newLongArray(3)
