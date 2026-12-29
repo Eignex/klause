@@ -6,13 +6,16 @@ import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.util.collections.IntArrayList
 
-// Reachability over the arcs the successor domains still admit, with their reversal held in compressed rows.
-// Self-loops are left out: one is an opt-out or a violation, never a tour edge.
+// Leave room for the array header on runtimes that cannot allocate Int.MAX_VALUE elements.
+private const val MAX_SOURCE_SLOTS = Int.MAX_VALUE - 8
+
+// Sparse graphs use compressed predecessor rows. Dense graphs probe the domains of unseen sources.
 internal class CandidateArcs(private val succ: IntArray) : CpGate() {
     private val n = succ.size
     private val head = IntArray(n + 1)
     private val cursor = IntArray(n)
     private var sources = IntArray(n)
+    private var implicitReverse = false
     private val frontier = Frontier(n)
 
     val pred = IntArray(n)
@@ -22,32 +25,77 @@ internal class CandidateArcs(private val succ: IntArray) : CpGate() {
     fun dominatorScratch(): DominatorScratch = dominators ?: DominatorScratch(n).also { dominators = it }
 
     fun indexReversed(state: PropagationState) {
+        implicitReverse = useImplicitReverse(state)
+        if (implicitReverse) return
         head.fill(0)
-        for (i in 0 until n) {
-            state.intDomains[succ[i]].values.forEachValue { j ->
-                if (j != i.toLong() && j in 0 until n) head[j.toInt() + 1]++
-            }
+        forEachArc(state) { _, target -> head[target + 1]++ }
+        for (u in succ.indices) {
+            state.finiteWork.check()
+            cursor[u] = head[u]
+            head[u + 1] += head[u]
         }
-        for (u in 0 until n) head[u + 1] += head[u]
-        if (sources.size < head[n]) sources = IntArray(maxOf(head[n], sources.size * 2))
-        head.copyInto(cursor, 0, 0, n)
-        for (i in 0 until n) {
+        if (sources.size < head[n]) sources = IntArray(head[n])
+        forEachArc(state) { source, target -> sources[cursor[target]++] = source }
+    }
+
+    private fun useImplicitReverse(state: PropagationState): Boolean {
+        // Domains are clipped to the nodes. Their total bounds every prefix, including any self-loops.
+        var values = 0L
+        for (v in succ) {
+            state.finiteWork.check()
+            values += state.intDomains[v].valueCount
+            if (values > MAX_SOURCE_SLOTS) return true
+        }
+        // Prefer probing when even a full scan visits no more pairs than the two indexing passes.
+        return n.toLong() * n <= 2 * values
+    }
+
+    private inline fun forEachArc(state: PropagationState, visit: (Int, Int) -> Unit) {
+        for (i in succ.indices) {
             state.intDomains[succ[i]].values.forEachValue { j ->
-                if (j != i.toLong() && j in 0 until n) sources[cursor[j.toInt()]++] = i
+                state.finiteWork.check()
+                if (j != i.toLong() && j in 0 until n) visit(i, j.toInt())
             }
         }
     }
 
-    // The nodes root reaches (forward), or that reach it over the arcs last indexed.
-    // The returned array is owned by this instance and overwritten on the next `reached` call.
-    fun reached(state: PropagationState, root: Int, forward: Boolean): BooleanArray =
-        reachedNodesInto(frontier, root) { u, f ->
+    // The returned array is owned by this instance and overwritten on the next walk.
+    fun reached(state: PropagationState, root: Int, forward: Boolean): BooleanArray {
+        if (!forward && implicitReverse) return reachedImplicitly(state, root)
+        return reachedNodesInto(frontier, root) { u, f ->
+            state.finiteWork.check()
             if (forward) {
-                state.intDomains[succ[u]].values.forEachValue { t -> if (t in 0 until n) f.visit(t.toInt()) }
+                state.intDomains[succ[u]].values.forEachValue { t ->
+                    state.finiteWork.check()
+                    if (t in 0 until n) f.visit(t.toInt())
+                }
             } else {
-                for (k in head[u] until head[u + 1]) f.visit(sources[k])
+                for (k in head[u] until head[u + 1]) {
+                    state.finiteWork.check()
+                    f.visit(sources[k])
+                }
             }
         }
+    }
+
+    private fun reachedImplicitly(state: PropagationState, root: Int): BooleanArray {
+        // The root scans all nodes. Later expansions only need sources still outside the reached set.
+        var remaining = n
+        return reachedNodesInto(frontier, root) { target, f ->
+            var kept = 0
+            for (k in 0 until remaining) {
+                state.finiteWork.check()
+                val source = if (target == root) k else cursor[k]
+                if (source == root) continue
+                if (target.toLong() in state.intDomains[succ[source]]) {
+                    f.visit(source)
+                } else {
+                    cursor[kept++] = source
+                }
+            }
+            remaining = kept
+        }
+    }
 }
 
 internal class DominatorScratch(n: Int) {
@@ -121,7 +169,10 @@ internal inline fun reachedNodesInto(
 ): BooleanArray {
     frontier.reset()
     frontier.visit(root)
+    var expanded = 0
     while (!frontier.pending.isEmpty()) {
+        if (expanded + frontier.pending.size == frontier.seen.size) break
+        expanded++
         val last = frontier.pending.size - 1
         val node = frontier.pending[last]
         frontier.pending.truncateTo(last)

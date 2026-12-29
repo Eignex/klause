@@ -173,8 +173,8 @@ internal class SubcircuitPropagator(private val succ: IntArray, private val n: I
         val mandatory = BooleanArray(n)
         if (markMandatory(state, mandatory) < 2) return true
         val root = mandatory.indexOf(true)
-        arcs.indexReversed(state)
         for (forward in booleanArrayOf(true, false)) {
+            if (!forward) arcs.indexReversed(state)
             val reached = arcs.reached(state, root, forward)
             val missed = (0 until n).firstOrNull { mandatory[it] && !reached[it] } ?: continue
             val reason = explain(state).lacks(root, root).lacks(missed, missed)
