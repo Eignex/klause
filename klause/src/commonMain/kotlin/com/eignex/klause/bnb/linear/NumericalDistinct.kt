@@ -68,7 +68,7 @@ internal class NumericalDistinct private constructor(
         realColumns: Int,
         stop: ExecutionControl,
     ): Double? {
-        if (fixedTruth != null || activator != LinearRow.ALWAYS && !sample.boolValue(activator)) return 0.0
+        if (fixedTruth != null || (activator != LinearRow.ALWAYS && !sample.boolValue(activator))) return 0.0
         val lines = ArrayList<Pair<Double, Double>>(operands.size)
         for (operand in operands) {
             if (stop.stoppedAfter(1L + operand.size)) return null
