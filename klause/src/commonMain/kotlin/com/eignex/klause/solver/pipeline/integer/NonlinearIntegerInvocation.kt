@@ -329,18 +329,16 @@ internal class NonlinearIntegerInvocation(
         seed: Long,
         maximumMoves: Long,
         maximumInstructions: Long = Long.MAX_VALUE,
-    ): NeighborhoodAlns {
-        return NeighborhoodAlns(
-            source.boolCount, integerCenters(),
-            { condition, cancellation -> checkCondition(condition, cancellation, shared) },
-            coordinateValues = { sample ->
-                List(sample.numIntVars) { BigFraction.ofInteger(sample.exactIntValue(it)) }
-            },
-            seed = seed, nodeBudget = nodeBudget?.allowance,
-            maximumMoves = maximumMoves, maximumInstructions = maximumInstructions,
-            nativeWork = { neighborhoodQueries },
-        )
-    }
+    ): NeighborhoodAlns = NeighborhoodAlns(
+        source.boolCount, integerCenters(),
+        { condition, cancellation -> checkCondition(condition, cancellation, shared) },
+        coordinateValues = { sample ->
+            List(sample.numIntVars) { BigFraction.ofInteger(sample.exactIntValue(it)) }
+        },
+        seed = seed, nodeBudget = nodeBudget?.allowance,
+        maximumMoves = maximumMoves, maximumInstructions = maximumInstructions,
+        nativeWork = { neighborhoodQueries },
+    )
 
     private fun openBnbSearch(): NonlinearIntegerBnbSearch = NonlinearIntegerBnbSearch(
         source = source,
