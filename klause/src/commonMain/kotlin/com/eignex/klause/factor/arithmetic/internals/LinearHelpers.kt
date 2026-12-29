@@ -539,7 +539,20 @@ private class CompactScan(val interruptible: Boolean) {
     fun sum(state: PropagationState, coeffs: LongArray, vars: IntArray) {
         while (scanned < vars.size && !productOverflow) {
             visit(state)
-            val i = scanned++
+            // No domain changes during summation. Stop the batch at the next grant or poll,
+            // and charge only the terms read if a product overflows before then.
+            val afterFirst = scanned + 1
+            val room = minOf(untilPoll, vars.size - afterFirst)
+            val extra = if (interruptible) minOf(room.toLong(), state.workLimit - state.work).toInt() else room
+            scanned = sumUntil(state, coeffs, vars, afterFirst + extra)
+            val additional = scanned - afterFirst
+            state.work += additional
+            untilPoll -= additional
+        }
+    }
+
+    private fun sumUntil(state: PropagationState, coeffs: LongArray, vars: IntArray, end: Int): Int {
+        for (i in scanned until end) {
             val d = state.intDomains[vars[i]]
             val c = coeffs[i]
             val min = d.min
@@ -548,7 +561,7 @@ private class CompactScan(val interruptible: Boolean) {
             val productBits = (c xor (c shr 63)) or (min xor (min shr 63)) or (max xor (max shr 63))
             if (productBits ushr 31 != 0L && (mulOverflows(c, min) || mulOverflows(c, max))) {
                 productOverflow = true
-                return
+                return i + 1
             }
             val a = c * min
             val b = c * max
@@ -563,6 +576,7 @@ private class CompactScan(val interruptible: Boolean) {
             sumLo += lo
             sumHi += hi
         }
+        return end
     }
 
     // Skipping the second pass saves the reads but still owes its visit debits.
