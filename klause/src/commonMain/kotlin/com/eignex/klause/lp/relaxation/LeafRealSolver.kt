@@ -785,7 +785,12 @@ private class InwardRowTable(
     val rowVals: DoubleArray,
     val activity: DoubleArray,
     val magnitude: DoubleArray,
+    val minAbsCoeff: DoubleArray,
+    val maxAbsCoeff: DoubleArray,
 )
+
+private fun inwardRowScale(minAbsCoeff: Double, maxAbsCoeff: Double, magnitude: Double): Double =
+    maxOf(minAbsCoeff, minOf(maxAbsCoeff, magnitude))
 
 @Suppress("LongParameterList")
 private fun buildInwardTightenedLeafModel(
@@ -883,6 +888,8 @@ private fun collectInwardRows(
     val rowCounts = IntArray(model.m)
     val activity = DoubleArray(model.m)
     val magnitude = DoubleArray(model.m)
+    val minAbsCoeff = DoubleArray(model.m) { Double.POSITIVE_INFINITY }
+    val maxAbsCoeff = DoubleArray(model.m)
     var totalEntries = 0
     for (j in 0 until model.n) {
         if (cancellation.stoppedAfter()) return null
@@ -892,6 +899,9 @@ private fun collectInwardRows(
                 if (!coeff.isFinite()) return null
                 rowCounts[row]++
                 totalEntries++
+                val absCoeff = abs(coeff)
+                if (absCoeff < minAbsCoeff[row]) minAbsCoeff[row] = absCoeff
+                if (absCoeff > maxAbsCoeff[row]) maxAbsCoeff[row] = absCoeff
                 val term = coeff * x
                 if (!term.isFinite()) return null
                 activity[row] += term
@@ -914,7 +924,7 @@ private fun collectInwardRows(
             }
         }
     }
-    return InwardRowTable(rowStart, rowCols, rowVals, activity, magnitude)
+    return InwardRowTable(rowStart, rowCols, rowVals, activity, magnitude, minAbsCoeff, maxAbsCoeff)
 }
 
 @Suppress("LongParameterList")
@@ -942,7 +952,7 @@ private fun emitInwardRows(
         val mag0 = rows.magnitude[i]
         if (!rawRhs.isFinite() || !act.isFinite() || !mag0.isFinite()) return null
         val rowTightened = addInwardRow(
-            model, sc, hasLo, hasHi, rawRhs, act, mag0,
+            model, sc, hasLo, hasHi, rawRhs, act, mag0, rows.minAbsCoeff[i], rows.maxAbsCoeff[i],
             rows.rowCols.copyOfRange(start, end), rows.rowVals.copyOfRange(start, end),
             tightTol, feasibilityTolerance, toleranceStep, builder,
         ) ?: return null
@@ -960,6 +970,8 @@ private fun addInwardRow(
     rawRhs: Double,
     activity: Double,
     magnitude: Double,
+    minAbsCoeff: Double,
+    maxAbsCoeff: Double,
     cols: IntArray,
     vals: DoubleArray,
     tightTol: Double,
@@ -981,7 +993,7 @@ private fun addInwardRow(
                 val rawLower = rawRhs - sHi
                 if (!rawLower.isFinite() || rawLower > rawUpper) null
                 else addInwardRangeRow(
-                    cols, vals, rawLower, rawUpper, activity, magnitude,
+                    cols, vals, rawLower, rawUpper, activity, magnitude, minAbsCoeff, maxAbsCoeff,
                     tightTol, feasibilityTolerance, toleranceStep, builder,
                 )
             }
@@ -993,10 +1005,11 @@ private fun addInwardRow(
         if (!sLo.isFinite() || !rawUpper.isFinite()) null
         else {
             val mag = maxOf(magnitude, abs(rawUpper))
+            val scale = inwardRowScale(minAbsCoeff, maxAbsCoeff, mag)
             var upper = rawUpper
             var tightened = false
-            if (rawUpper - activity <= leafInwardActiveTolerance(tightTol, mag)) {
-                val margin = leafInwardRowMargin(tightTol, feasibilityTolerance, mag, cols.size, toleranceStep)
+            if (rawUpper - activity <= leafInwardActiveTolerance(tightTol, mag, scale)) {
+                val margin = leafInwardRowMargin(tightTol, feasibilityTolerance, mag, cols.size, toleranceStep, scale)
                 val next = rawUpper - margin
                 if (margin > 0.0 && next.isFinite() && next < rawUpper) {
                     upper = next
@@ -1013,10 +1026,11 @@ private fun addInwardRow(
         if (!sHi.isFinite() || !rawLower.isFinite()) null
         else {
             val mag = maxOf(magnitude, abs(rawLower))
+            val scale = inwardRowScale(minAbsCoeff, maxAbsCoeff, mag)
             var lower = rawLower
             var tightened = false
-            if (activity - rawLower <= leafInwardActiveTolerance(tightTol, mag)) {
-                val margin = leafInwardRowMargin(tightTol, feasibilityTolerance, mag, cols.size, toleranceStep)
+            if (activity - rawLower <= leafInwardActiveTolerance(tightTol, mag, scale)) {
+                val margin = leafInwardRowMargin(tightTol, feasibilityTolerance, mag, cols.size, toleranceStep, scale)
                 val next = rawLower + margin
                 if (margin > 0.0 && next.isFinite() && next > rawLower) {
                     lower = next
@@ -1037,6 +1051,8 @@ private fun addInwardRangeRow(
     rawUpper: Double,
     activity: Double,
     magnitude: Double,
+    minAbsCoeff: Double,
+    maxAbsCoeff: Double,
     tightTol: Double,
     feasibilityTolerance: Double,
     toleranceStep: Boolean,
@@ -1044,8 +1060,9 @@ private fun addInwardRangeRow(
 ): Boolean {
     val span = rawUpper - rawLower
     val mag = maxOf(magnitude, abs(rawLower), abs(rawUpper))
-    val activeTol = leafInwardActiveTolerance(tightTol, mag)
-    val rawMargin = leafInwardRowMargin(tightTol, feasibilityTolerance, mag, cols.size, toleranceStep)
+    val scale = inwardRowScale(minAbsCoeff, maxAbsCoeff, mag)
+    val activeTol = leafInwardActiveTolerance(tightTol, mag, scale)
+    val rawMargin = leafInwardRowMargin(tightTol, feasibilityTolerance, mag, cols.size, toleranceStep, scale)
     val shift = if (span.isFinite()) minOf(rawMargin, span * LEAF_INWARD_RANGE_CAP_FRACTION) else rawMargin
     var lower = rawLower
     var upper = rawUpper

@@ -687,6 +687,10 @@ class LeafRealSolverTest {
     fun `refused leaf optima on outward rounded inequality bounds should recover inward`() {
         val tol = BigFraction.of(bigIntOf(1), bigIntOf(10_000_000))
         val upperX = BigFraction.ONE + tol
+        val peakY = BigFraction.ofLong(2) + BigFraction.ofLong(3) * tol
+        val rightX = BigFraction.ofLong(3)
+        val rightY = BigFraction.MINUS_ONE + tol
+        val chordSlope = (rightY - peakY) * (rightX - upperX).reciprocal()
         val problem = realProblem(
             Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE), LinearOp.LE, upperX),
             Linear.exact(
@@ -700,6 +704,12 @@ class LeafRealSolverTest {
                 listOf(BigFraction.ONE, BigFraction.ofLong(-2)),
                 LinearOp.GE,
                 tol.negated(),
+            ),
+            Linear.exact(
+                intArrayOf(Term.ofRealVar(1), Term.ofRealVar(0)),
+                listOf(BigFraction.ONE, chordSlope.negated()),
+                LinearOp.LE,
+                peakY - chordSlope * upperX,
             ),
             realLower = doubleArrayOf(-2.0, -10.0),
             realUpper = doubleArrayOf(3.0, 10.0),
