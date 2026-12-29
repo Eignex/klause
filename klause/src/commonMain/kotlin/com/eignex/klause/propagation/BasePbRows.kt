@@ -510,8 +510,7 @@ internal class BasePbRows(
                     val marker = state.lazyReasonSlots(4, fid)
                     marker[LAZY_PAYLOAD] = rowId
                     marker[LAZY_PAYLOAD + 1] = next
-                    marker[LAZY_PAYLOAD + 2] = excess.toInt()
-                    marker[LAZY_PAYLOAD + 3] = (excess ushr 32).toInt()
+                    putLong(marker, LAZY_PAYLOAD + 2, excess)
                     marker
                 }
                 check(state.pinBool(v, Lit.isPositive(lit), reason))
@@ -544,7 +543,7 @@ internal class BasePbRows(
     fun explain(payload: IntArray, atTrail: Int, atLevel: Int): IntArray {
         val rowId = payload[0]
         val excludedTerm = payload[1]
-        val excess = (payload[2].toLong() and 0xFFFFFFFFL) or (payload[3].toLong() shl 32)
+        val excess = longAt(payload, 2)
         return explainRow(rowId, excludedTerm, excess, atTrail, atLevel)
     }
 

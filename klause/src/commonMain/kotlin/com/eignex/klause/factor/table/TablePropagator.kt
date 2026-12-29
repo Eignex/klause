@@ -4,6 +4,8 @@ import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecedents
 import com.eignex.klause.factor.table.internals.TableGroupCache
 import com.eignex.klause.factor.table.internals.TableStr2State
+import com.eignex.klause.factor.table.internals.firstSetBit
+import com.eignex.klause.factor.table.internals.lastSetBit
 import com.eignex.klause.factor.table.internals.setBitRange
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntSpan
@@ -24,6 +26,8 @@ import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.excludeIntValues
 import com.eignex.klause.propagation.excludeInteriorIntValues
 import com.eignex.klause.propagation.lazyReason
+import com.eignex.klause.propagation.longAt
+import com.eignex.klause.propagation.packed
 import com.eignex.klause.propagation.restrictIntToSurvivors
 import com.eignex.klause.util.mergeIntervals
 import com.eignex.util.arrays.binarySearchLong
@@ -137,7 +141,7 @@ internal class TablePropagator(
         atLevel: Int,
     ): IntArray {
         if (payload.size == 1) return supportLoss(state, payload[0], atTrail)
-        val value = (payload[2].toLong() shl 32) or (payload[3].toLong() and 0xFFFFFFFFL)
+        val value = longAt(payload, 2)
         return groundSupportLoss(state, payload[0], payload[1], value, atTrail)
     }
 
@@ -633,23 +637,9 @@ internal class TablePropagator(
             if (fullySupported[col]) continue
             val bits = requireNotNull(supportBits[col])
             val words = wordCounts[col]
-            var firstSet = -1
-            for (w in 0 until words) {
-                state.checkFiniteWork()
-                if (bits[w] != 0L) {
-                    firstSet = (w shl 6) + bits[w].countTrailingZeroBits()
-                    break
-                }
-            }
+            val firstSet = firstSetBit(state, bits, words)
             if (firstSet < 0) return false
-            var lastSet = -1
-            for (w in words - 1 downTo 0) {
-                state.checkFiniteWork()
-                if (bits[w] != 0L) {
-                    lastSet = (w shl 6) + (63 - bits[w].countLeadingZeroBits())
-                    break
-                }
-            }
+            val lastSet = lastSetBit(state, bits, words)
             val minSup = domLo[col] + firstSet
             val maxSup = domLo[col] + lastSet
             val colLo = domLo[col]
@@ -874,7 +864,7 @@ internal class TablePropagator(
         fun of(kind: Int, value: Long): IntArray? = when {
             state.currentLevel == 0 -> null
             !state.undoLogging -> coarse.value
-            hi == null -> state.lazyReason(intArrayOf(col, kind, (value ushr 32).toInt(), value.toInt()))
+            hi == null -> state.lazyReason(packed(col, kind, value))
             else -> interval ?: state.lazyReason(intArrayOf(col)).also { interval = it }
         }
     }

@@ -9,6 +9,8 @@ import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.lazyReason
+import com.eignex.klause.propagation.longAt
+import com.eignex.klause.propagation.putLong
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongIntMap
@@ -29,7 +31,7 @@ internal class BinPackingPropagator(
         state.propagatorFailures[this] ?: collectHoleAndBoundAntecedents(state, bins)
 
     override fun explain(state: PropagationState, factorId: Int, payload: IntArray, atTrail: Int, atLevel: Int) =
-        binReason(state, unpackBin(payload), atTrail)
+        binReason(state, longAt(payload, 0), atTrail)
 
     @Suppress("ReturnCount")
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
@@ -105,7 +107,7 @@ internal class BinPackingPropagator(
         if (slotReasons == null) return null
         slotReasons[slot]?.let { return it }
         val built = if (state.undoLogging) {
-            state.lazyReason(intArrayOf((bin ushr 32).toInt(), bin.toInt()))
+            state.lazyReason(IntArray(2).also { putLong(it, 0, bin) })
         } else {
             binReason(state, bin, state.undo.size)
         }
@@ -128,9 +130,6 @@ internal class BinPackingPropagator(
             }
         }
     }
-
-    private fun unpackBin(payload: IntArray): Long =
-        (payload[0].toLong() shl 32) or (payload[1].toLong() and 0xFFFFFFFFL)
 
     private class Scratch {
         val binSlot = MutableLongIntMap()

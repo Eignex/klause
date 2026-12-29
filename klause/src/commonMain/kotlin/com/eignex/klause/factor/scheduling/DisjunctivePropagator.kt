@@ -8,6 +8,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.OptionalPresence
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.checkFiniteWork
+import com.eignex.klause.propagation.longAt
+import com.eignex.klause.propagation.packed
 import com.eignex.util.arrays.argsortByIntKey
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -494,10 +496,10 @@ internal class DisjunctivePropagator(
     private inner class View(state: PropagationState, atTrail: Int, atLevel: Int) : TaskView(state, atTrail, atLevel) {
         override fun explainPayload(payload: IntArray) {
             when (payload[0]) {
-                TIME_TABLE -> shaveReason(payload[1], lower = payload[2] == 1, unpack(payload, 3))
-                EDGE -> edgeReason(reversed = payload[1] == 1, cand = payload[2], tau = unpack(payload, 3))
-                EXCLUSION -> excludedBy(cand = payload[1], tau = unpack(payload, 3))
-                else -> guardExcludedBy(member = payload[1], tau = unpack(payload, 3))
+                TIME_TABLE -> shaveReason(payload[1], lower = payload[2] == 1, longAt(payload, 3))
+                EDGE -> edgeReason(reversed = payload[1] == 1, cand = payload[2], tau = longAt(payload, 3))
+                EXCLUSION -> excludedBy(cand = payload[1], tau = longAt(payload, 3))
+                else -> guardExcludedBy(member = payload[1], tau = longAt(payload, 3))
             }
         }
 

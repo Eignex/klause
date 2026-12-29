@@ -5,8 +5,10 @@ import com.eignex.klause.propagation.FinitePropagationWork
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.boundLiteral
+import com.eignex.klause.propagation.deductionReason
 import com.eignex.klause.propagation.domainAt
-import com.eignex.klause.propagation.lazyReason
+import com.eignex.klause.propagation.longAt
+import com.eignex.klause.propagation.putLong
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
@@ -97,15 +99,14 @@ private fun boundsReason(
     lower: Boolean,
     bound: Long,
     premises: IntArray,
-): IntArray? = when {
-    state.currentLevel == 0 -> null
-
-    state.undoLogging -> state.lazyReason(
-        intArrayOf(BOUNDS_HALL, tag, x, if (lower) 1 else 0, (bound ushr 32).toInt(), bound.toInt()) + premises,
-    )
-
-    else -> premises
-}
+): IntArray? = state.deductionReason(
+    payload = {
+        val head = intArrayOf(BOUNDS_HALL, tag, x, if (lower) 1 else 0, 0, 0)
+        putLong(head, 4, bound)
+        head + premises
+    },
+    eager = { premises },
+)
 
 // Marks a lazy bounds-Hall reason; its second entry tags the filtered variable array.
 internal const val BOUNDS_HALL = -10
@@ -122,7 +123,7 @@ internal fun explainBoundsHall(
 ): IntArray {
     val x = payload[2]
     val lower = payload[3] == 1
-    val bound = (payload[4].toLong() shl 32) or (payload[5].toLong() and 0xFFFFFFFFL)
+    val bound = longAt(payload, 4)
     if (if (lower) bound == Long.MIN_VALUE else bound == Long.MAX_VALUE) {
         return fallbackBoundsReason(state, vars, payload, atTrail, atLevel)
     }

@@ -242,7 +242,7 @@ internal class ObjectiveCutoffPropagator(
         if (integerOnly) return integers
         val out = IntArrayList()
         integers?.let { for (literal in it) out.add(literal) }
-        val excess = if (boolTarget < 0) 0L else readCutoffExcess(payload, 1)
+        val excess = if (boolTarget < 0) 0L else longAt(payload, 1)
         view.terms.premises(state, atTrail, atLevel, view.boolSlotOf(boolTarget), excess, out)
         return out.toIntArray()
     }
@@ -374,7 +374,7 @@ internal class ObjectiveCutoffPropagator(
             if (state.boolValues[v] != null) continue
             val reason = if (rootFact) null else state.lazyReasonSlots(BOOL_TARGET_PAYLOAD, factorId).also {
                 it[LAZY_PAYLOAD] = view.boolTermOf(k)
-                writeCutoffExcess(it, LAZY_PAYLOAD + 1, magnitude - slack - 1)
+                putLong(it, LAZY_PAYLOAD + 1, magnitude - slack - 1)
             }
             if (!state.pinBool(v, w < 0L, reason)) return false
         }

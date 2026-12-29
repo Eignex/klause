@@ -9,8 +9,9 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.boundLiteral
+import com.eignex.klause.propagation.deductionReason
 import com.eignex.klause.propagation.domainAt
-import com.eignex.klause.propagation.lazyReason
+import com.eignex.klause.propagation.packed
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
@@ -54,13 +55,10 @@ internal abstract class TaskPropagator(
     protected open fun recorded(payload: IntArray): IntArray = payload
 
     // A deduction's reason, recorded for `explain` to build from `payload` if analysis reads it.
-    protected fun reasonFor(state: PropagationState, payload: IntArray): IntArray? = when {
-        state.currentLevel == 0 -> null
-
-        state.undoLogging -> state.lazyReason(recorded(payload))
-
-        else -> view(state, state.undo.size, state.currentLevel).apply { explainPayload(payload) }.literals()
-    }
+    protected fun reasonFor(state: PropagationState, payload: IntArray): IntArray? = state.deductionReason(
+        payload = { recorded(payload) },
+        eager = { view(state, state.undo.size, state.currentLevel).apply { explainPayload(payload) }.literals() },
+    )
 
     protected fun fail(reason: TaskView): Boolean {
         reason.state.propagatorFailures[this] = reason.literals()

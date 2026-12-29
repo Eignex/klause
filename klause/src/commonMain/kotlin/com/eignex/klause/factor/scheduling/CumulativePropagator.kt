@@ -11,6 +11,8 @@ import com.eignex.klause.propagation.OptionalPresence
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.domainAt
+import com.eignex.klause.propagation.longAt
+import com.eignex.klause.propagation.packed
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -395,15 +397,15 @@ internal class CumulativePropagator(
     private inner class View(state: PropagationState, atTrail: Int, atLevel: Int) : TaskView(state, atTrail, atLevel) {
         override fun explainPayload(payload: IntArray) {
             when (payload[0]) {
-                TIME_TABLE -> shaveReason(payload[1], lower = payload[2] == 1, unpack(payload, 3))
+                TIME_TABLE -> shaveReason(payload[1], lower = payload[2] == 1, longAt(payload, 3))
                 EDGE, REVERSE_EDGE -> edgeReason(
                     reversed = payload[0] == REVERSE_EDGE,
                     payload[1],
-                    tau = unpack(payload, 2),
-                    omegaStart = unpack(payload, 4),
-                    omegaEnd = unpack(payload, 6),
+                    tau = longAt(payload, 2),
+                    omegaStart = longAt(payload, 4),
+                    omegaEnd = longAt(payload, 6),
                 )
-                ENERGY -> energyReason(payload[1], kind = payload[2], unpack(payload, 3), unpack(payload, 5))
+                ENERGY -> energyReason(payload[1], kind = payload[2], longAt(payload, 3), longAt(payload, 5))
                 else -> heightReason(payload[1])
             }
         }

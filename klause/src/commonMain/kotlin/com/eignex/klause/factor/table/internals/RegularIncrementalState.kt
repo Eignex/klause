@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.table.internals
 
 import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecedents
+import com.eignex.klause.factor.table.regularDelta
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.values
@@ -8,8 +9,8 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.RevLongArray
 import com.eignex.klause.propagation.checkFiniteWork
+import com.eignex.klause.propagation.deductionReason
 import com.eignex.klause.propagation.excludeIntValues
-import com.eignex.klause.propagation.lazyReason
 import com.eignex.util.collections.LongArrayList
 
 // Reversible, delta-driven GAC for Regular. A symbol at position i survives iff a forward-reachable state at i
@@ -45,11 +46,8 @@ internal class RegularIncrementalState(
         conflictPrefix = null
     }
 
-    private fun delta(stateQ: Int, symbol: Long): Int {
-        if (stateQ < 1 || stateQ > numStates) return 0
-        if (symbol < 1 || symbol > alphabetSize) return 0
-        return transitions[(stateQ - 1) * alphabetSize + (symbol - 1).toInt()].toInt()
-    }
+    private fun delta(stateQ: Int, symbol: Long): Int =
+        regularDelta(transitions, numStates, alphabetSize, stateQ, symbol)
 
     private fun testBit(rev: RevLongArray, layer: Int, bit: Int): Boolean =
         (rev[layer * w + (bit ushr 6)] and (1L shl (bit and 63))) != 0L
@@ -158,11 +156,7 @@ internal class RegularIncrementalState(
                 if (!symbolHasSupport(i, s)) (toRemove ?: LongArrayList().also { toRemove = it }).add(s)
             }
             toRemove?.let {
-                val ant = when {
-                    state.currentLevel == 0 -> null
-                    state.undoLogging -> state.lazyReason(intArrayOf(i))
-                    else -> coarse
-                }
+                val ant = state.deductionReason({ intArrayOf(i) }) { coarse }
                 if (!state.excludeIntValues(seq[i], it.toLongArray(), ant)) return false
             }
         }
@@ -210,20 +204,11 @@ internal class RegularIncrementalState(
     }
 
     private fun delta(state: PropagationState, dirty: IntArray): Boolean {
-        // A var may occupy several positions.
         var minD = n
         var maxD = -1
-        for (i in seq.indices) {
-            state.checkFiniteWork()
-            val v = seq[i]
-            for (d in dirty) {
-                state.checkFiniteWork()
-                if (d == v) {
-                    if (i < minD) minD = i
-                    if (i > maxD) maxD = i
-                    break
-                }
-            }
+        forEachDirtyPosition(state, seq, dirty) { i ->
+            if (i < minD) minD = i
+            if (i > maxD) maxD = i
         }
         if (maxD < 0) return true
 

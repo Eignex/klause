@@ -228,11 +228,3 @@ internal fun cutoffExcess(overshoot: BigInt): Long = when {
     overshoot.fitsLong() -> overshoot.toLongExact()
     else -> Long.MAX_VALUE
 }
-
-internal fun writeCutoffExcess(out: IntArray, at: Int, excess: Long) {
-    out[at] = (excess ushr Int.SIZE_BITS).toInt()
-    out[at + 1] = excess.toInt()
-}
-
-internal fun readCutoffExcess(payload: IntArray, at: Int): Long =
-    (payload[at].toLong() shl Int.SIZE_BITS) or (payload[at + 1].toLong() and 0xFFFFFFFFL)

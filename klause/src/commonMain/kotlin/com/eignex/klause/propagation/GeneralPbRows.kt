@@ -176,8 +176,7 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
                     val excess = weight - slack - 1L
                     val marker = state.lazyReasonSlots(3, fid)
                     marker[LAZY_PAYLOAD] = term
-                    marker[LAZY_PAYLOAD + 1] = excess.toInt()
-                    marker[LAZY_PAYLOAD + 2] = (excess ushr 32).toInt()
+                    putLong(marker, LAZY_PAYLOAD + 1, excess)
                     marker
                 }
                 check(state.pinBool(v, Lit.isPositive(lit), reason))
