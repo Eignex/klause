@@ -471,4 +471,22 @@ class FlatLearnedClauseStoreTest {
         assertEquals(threshold, store.add(pending, 1))
         for (i in 0..threshold) assertEquals(-1, store.add(intArrayOf(2 * i), 1))
     }
+
+    @Test
+    fun `permanent clauses should not count against learned clause cap reductions`() {
+        val store = FlatLearnedClauseStore(glueLbd = 2)
+        val permanentIds = IntArray(20) {
+            store.decodeClauseId(store.addPermanent(intArrayOf(it * 4, it * 4 + 2), 4))
+        }
+        repeat(10) {
+            store.add(intArrayOf((it + 30) * 4, (it + 30) * 4 + 2), 4)
+        }
+        var retired = 0
+
+        store.reduceToCap(cap = 4, budget = unboundedBudget(), onReductionStarted = {}) { retired++ }
+
+        assertEquals(6, retired)
+        assertEquals(24, store.size)
+        assertTrue(permanentIds.none(store::isRetired))
+    }
 }

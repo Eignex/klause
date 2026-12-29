@@ -26,6 +26,7 @@ import com.eignex.klause.solver.search.SearchDecisionBudget
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchLearnedConflict
+import com.eignex.klause.solver.search.SearchLearnedDbParams
 import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SearchRunObserver
 import com.eignex.klause.solver.search.SearchSession
@@ -81,12 +82,14 @@ import kotlin.random.Random
  * @param eagerWordClauses The clauses that may state words at once. Past them an operation or equality is stated when
  *   the search needs it.
  * @param datatypeLayout Lays out the datatype sorts that the terms of a recording session reach.
+ * @param learnedClauseLimit Retained non-permanent learned-clause cap applied at restart boundaries.
  */
 class SmtTermSession internal constructor(
     private val cancellation: ExecutionControl,
     private val recorder: ProblemRecorder?,
     private val eagerWordClauses: Long = SmtTuning.EAGER_BV_CLAUSE_BUDGET,
     datatypeLayout: ((SmtTermSort.Datatype) -> SmtDatatypeLayout)? = null,
+    private val learnedClauseLimit: Int = SmtTuning.LEARNED_CLAUSE_LIMIT,
 ) : AutoCloseable {
     /** Open a session with the standard search configuration. */
     constructor(cancellation: ExecutionControl = ExecutionControl.Never) : this(cancellation, recorder = null)
@@ -257,7 +260,11 @@ class SmtTermSession internal constructor(
         boolDomain = BoolDomainComponent(cc)
         nonlinear = IncrementalNonlinearComponent(lira, sharer, ::syncAllocatedBools)
         lazyBv = IncrementalBitVectorOpComponent(::syncAllocatedBools) { completeBooleans { combinedControl() } }
-        bvDomain = BitVectorDomainComponent(cc, ::syncAllocatedBools) { literal -> completedTruth(literal) }
+        bvDomain = BitVectorDomainComponent(
+            cc = cc,
+            onBoolAllocated = ::syncAllocatedBools,
+            remainingEagerClauses = { eagerWordClauses - permanentClauseCount },
+        ) { literal -> completedTruth(literal) }
 
         sortIds.clear()
         idToSort.clear()
@@ -290,7 +297,11 @@ class SmtTermSession internal constructor(
         comparisonBranching = HeuristicBooleanBranching(atoms = atoms, prioritizeSourceBools = false)
         search = SearchComponentSet(
             listOf(cc, pseudoBoolean, lira, sharer, lazyBv, bvDomain, arrays, datatypes, boolDomain, nonlinear),
-        ).session(cancellation = combinedControl, atoms = atoms)
+        ).session(
+            cancellation = combinedControl,
+            learnedDb = SearchLearnedDbParams(maxClauses = learnedClauseLimit),
+            atoms = atoms,
+        )
         val watches = search.indexBooleanWatches(cc, pseudoBoolean, lira, datatypes)
         cc.watchedBooleans = watches
         pseudoBoolean.watchedBooleans = watches
@@ -1150,7 +1161,7 @@ class SmtTermSession internal constructor(
                 val ccA = termCcNode[lhs.id]
                 val ccB = termCcNode[rhs.id]
                 if (ccA >= 0 && ccB >= 0) {
-                    bvDomain.equalityAtom(search, ccA, ccB, eagerWordClauses - permanentClauseCount)
+                    bvDomain.equalityAtom(search, ccA, ccB)
                         ?: failed("failed to allocate shared bitvector equality literal")
                 } else {
                     val bitsA = requireNotNull(termBits[lhs.id])
@@ -2027,7 +2038,7 @@ class SmtTermSession internal constructor(
         if (a == b) return trueLit
         val sortA = idToSort.getOrNull(cc.sortOf(a))
         if (sortA is SmtTermSort.BitVector) {
-            return bvDomain.equalityLiteral(ctx, a, b)
+            return bvDomain.equalityAtom(ctx, a, b)
         }
         return sharer.equalityLiteral(ctx, a, b)
     }

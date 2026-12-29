@@ -139,6 +139,7 @@ internal class FlatLearnedClauseStore(
     private var nextRetireSerial = 0L
     var size = 0
         private set
+    private var permanentCount = 0
     var retiredSlots = 0
         private set
     val unitCount: Int get() = unitClauses.size
@@ -282,6 +283,7 @@ internal class FlatLearnedClauseStore(
 
         linkSignature(id, hash)
         if (permanent) {
+            permanentCount++
             keepPermanently(id)
         } else if (literals.size == 1 || lbd <= glueLbd) {
             clauseTier[id] = TIER_CORE
@@ -296,6 +298,7 @@ internal class FlatLearnedClauseStore(
 
     private fun promoteToPermanent(id: Int) {
         if (isPermanent(id)) return
+        permanentCount++
         clauseFlags[id] = (clauseFlags[id].toInt() or FLAG_PERMANENT).toByte()
         unlinkBucket(id)
         keepPermanently(id)
@@ -368,6 +371,7 @@ internal class FlatLearnedClauseStore(
         check(size == 0)
         literalSize = 0
         nextClauseId = 0
+        permanentCount = 0
         retiredSlots = 0
         sigCount = 0
         sigHead.fill(0)
@@ -409,14 +413,15 @@ internal class FlatLearnedClauseStore(
         onReductionStarted: () -> Unit,
         onRetired: (Int) -> Unit,
     ) {
+        val learnedCount = size - permanentCount
         if (!capActive) {
-            if (agingBucket >= 0 || (size <= cap && agingDue)) ageMidUsed(budget)
-            if (size <= cap) return
+            if (agingBucket >= 0 || (learnedCount <= cap && agingDue)) ageMidUsed(budget)
+            if (learnedCount <= cap) return
             budget.pay(8L, scratchBytes)
             capActive = true
             capBucket = NUM_BUCKETS - 1
             capBoundary = nextSerial - 1L
-            capRemaining = size - cap
+            capRemaining = learnedCount - cap
             capUseEpoch = beginUseWindow()
             capDropped = false
             capCursor = bucketTail[capBucket]
