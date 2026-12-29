@@ -369,7 +369,9 @@ class LinearSourceExecutionNumericalTest {
                 ENDATA
                 """.trimIndent(),
             ).toLinearSourceProblem())
-            val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED)
+            val invocation = prepareSource(
+                source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED, maximize = sense == "MAX",
+            )
             val result = SourceSetup.execute(
                 SourceExecutionRequest(
                     invocation,
