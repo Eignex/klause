@@ -235,35 +235,33 @@ internal class HyperSparseSolve(
         return -1
     }
 
-    private fun findDiagonalIndex(colIndices: IntArray, colOffset: Int, colCount: Int, j: Int): Int {
-        val lastIndex = colOffset + colCount - 1
-        val first = colIndices[colOffset]
-        val last = colIndices[lastIndex]
-        return when {
-            first > j -> colOffset.inv()
-            first == j -> colOffset
-            last < j -> (colOffset + colCount).inv()
-            last == j -> lastIndex
-            else -> colIndices.binarySearchInt(j, colOffset, colOffset + colCount)
-        }
-    }
-
     private fun eliminate(j: Int, work: BasisWorkspace): Long {
         val rhs = work.values[j]
         if (rhs == 0.0) return 0
         return eliminateFlat(j, rhs, matrix.readOverride(j), work)
     }
 
-    private fun eliminateFlat(j: Int, rhs: Double, slice: BasisRead?, work: BasisWorkspace): Long {
-        val colIndices = slice?.indices ?: matrix.baseIndices
-        val colValues = slice?.values ?: matrix.baseValues
-        val colOffset = slice?.offset ?: matrix.baseOffset(j)
-        val colCount = slice?.count ?: matrix.baseCount(j)
+    private fun eliminateFlat(j: Int, rhs: Double, slice: BasisReadBuffer?, work: BasisWorkspace): Long {
+        val colIndices: IntArray
+        val colValues: DoubleArray
+        val colOffset: Int
+        val colCount: Int
+        if (slice == null) {
+            colIndices = matrix.baseIndices
+            colValues = matrix.baseValues
+            colOffset = matrix.baseOffset(j)
+            colCount = matrix.baseCount(j)
+        } else {
+            colIndices = slice.indices
+            colValues = slice.values
+            colOffset = slice.offset
+            colCount = slice.count
+        }
         if (colCount == 0) {
             work.set(j, if (unitDiagonal) rhs else rhs / 0.0)
             return 0
         }
-        val found = findDiagonalIndex(colIndices, colOffset, colCount, j)
+        val found = slice?.diagonalIndex(j) ?: findDiagonalIndex(colIndices, colOffset, colCount, j)
         val diagonal = if (found >= 0) found - colOffset else found.inv() - colOffset
         val after = if (found >= 0) diagonal + 1 else diagonal
         val pivot = when {
@@ -281,21 +279,27 @@ internal class HyperSparseSolve(
     }
 }
 
-internal sealed class BasisColumn(val count: Int, val height: Int, val lastIndex: Int)
-
-internal sealed interface BasisRead {
-    val indices: IntArray
-    val values: DoubleArray
-    val offset: Int
-    val count: Int
+private fun findDiagonalIndex(colIndices: IntArray, colOffset: Int, colCount: Int, j: Int): Int {
+    val lastIndex = colOffset + colCount - 1
+    val first = colIndices[colOffset]
+    val last = colIndices[lastIndex]
+    return when {
+        first > j -> colOffset.inv()
+        first == j -> colOffset
+        last < j -> (colOffset + colCount).inv()
+        last == j -> lastIndex
+        else -> colIndices.binarySearchInt(j, colOffset, colOffset + colCount)
+    }
 }
 
+internal sealed class BasisColumn(val count: Int, val height: Int, val lastIndex: Int)
+
 internal class BasisSlice(
-    override val indices: IntArray,
-    override val values: DoubleArray,
-    override val offset: Int = 0,
+    val indices: IntArray,
+    val values: DoubleArray,
+    val offset: Int = 0,
     count: Int = indices.size,
-) : BasisColumn(count, 0, if (count == 0) -1 else indices[offset + count - 1]), BasisRead
+) : BasisColumn(count, 0, if (count == 0) -1 else indices[offset + count - 1])
 
 // Both children are nonempty and ordered by index.
 internal class JoinedBasisColumn(val left: BasisColumn, val right: BasisColumn) :
@@ -315,24 +319,55 @@ internal fun BasisColumn.entry(index: Int): Double {
     return if (found < 0) 0.0 else part.values[found]
 }
 
-// Only the owner writes these arrays. A packed view is borrowed until the next fill and never
-// becomes an edit source, so forks can keep sharing the immutable tree without sharing scratch.
-internal class BasisReadBuffer(initialCapacity: Int) : BasisRead {
-    override var indices = IntArray(initialCapacity)
+private val noIndices = intArrayOf()
+private val noValues = doubleArrayOf()
+
+// Reads borrow flat slices directly. Only private arrays are refillable, and a read buffer
+// is never an edit source, so forks can keep sharing the immutable tree without sharing scratch.
+internal open class BasisReadBuffer {
+    var indices = noIndices
         private set
-    override var values = DoubleArray(initialCapacity)
+    var values = noValues
         private set
-    override val offset: Int get() = 0
-    override var count = 0
+    var offset = 0
         private set
+    var count = 0
+        private set
+    private var borrowed = false
+    private var diagonal = Int.MAX_VALUE
+
+    // Negative results encode insertion positions, so only an impossible array index marks a cold lookup.
+    fun diagonalIndex(j: Int): Int {
+        if (diagonal == Int.MAX_VALUE) diagonal = findDiagonalIndex(indices, offset, count, j)
+        return diagonal
+    }
+
+    fun invalidate(nextCount: Int) {
+        diagonal = Int.MAX_VALUE
+        if (borrowed || indices.size > nextCount.toLong() * BASIS_READ_BUFFER_GROWTH_FACTOR) {
+            indices = noIndices
+            values = noValues
+            borrowed = false
+        }
+    }
 
     fun pack(column: BasisColumn): BasisReadBuffer {
+        diagonal = Int.MAX_VALUE
         count = column.count
-        if (indices.size < count) {
-            val grown = indices.size.toLong() * BASIS_READ_BUFFER_GROWTH_FACTOR
+        if (column is BasisSlice) {
+            indices = column.indices
+            values = column.values
+            offset = column.offset
+            borrowed = true
+            return this
+        }
+        if (borrowed || indices.size < count) {
+            val grown = if (borrowed) 0L else indices.size.toLong() * BASIS_READ_BUFFER_GROWTH_FACTOR
             indices = IntArray(maxOf(count, grown.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()))
             values = DoubleArray(indices.size)
+            borrowed = false
         }
+        offset = 0
         copy(column, 0)
         return this
     }
@@ -356,23 +391,21 @@ internal class BasisReadBuffer(initialCapacity: Int) : BasisRead {
 private const val PAGE_SIZE = 1 shl BASIS_OVERRIDE_PAGE_SHIFT
 private const val PAGE_MASK = PAGE_SIZE - 1
 
-private class BasisOverride(source: BasisColumn) {
+private class BasisOverride(source: BasisColumn) : BasisReadBuffer() {
     var source = source
         private set
-    var view: BasisRead? = source as? BasisSlice
+    var ready = false
         private set
-    private var buffer: BasisReadBuffer? = null
 
     fun replace(column: BasisColumn) {
         source = column
-        val capacity = buffer?.indices?.size ?: 0
-        if (column is BasisSlice || capacity > column.count.toLong() * BASIS_READ_BUFFER_GROWTH_FACTOR) buffer = null
-        view = column as? BasisSlice
+        invalidate(column.count)
+        ready = false
     }
 
-    fun pack(): BasisRead {
-        val scratch = buffer ?: BasisReadBuffer(source.count).also { buffer = it }
-        return scratch.pack(source).also { view = it }
+    fun prepare() {
+        pack(source)
+        ready = true
     }
 }
 
@@ -432,11 +465,13 @@ internal class BasisTriangularMatrix private constructor(
 
     fun overrideOrNull(j: Int): BasisColumn? = overrides?.get(j)?.source
 
-    fun readOverride(j: Int): BasisRead? {
+    fun readOverride(j: Int): BasisReadBuffer? {
         val edit = overrides?.get(j) ?: return null
-        edit.view?.let { return it }
-        if (edit.source is JoinedBasisColumn) segmentTraversals++
-        return edit.pack()
+        if (!edit.ready) {
+            if (edit.source is JoinedBasisColumn) segmentTraversals++
+            edit.prepare()
+        }
+        return edit
     }
 
     fun baseOffset(j: Int): Int = basePointers[j]
