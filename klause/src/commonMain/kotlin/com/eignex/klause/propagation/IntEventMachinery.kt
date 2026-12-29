@@ -4,6 +4,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.MutableIntObjectMap
 
 // Every structure is empty when no factor opts in.
 internal class IntEventMachinery private constructor(
@@ -25,7 +26,7 @@ internal class IntEventMachinery private constructor(
     @Suppress("DoubleMutabilityForCollection") // null until the first learned row subscribes
     internal var overflow: IntEventOverflow? = null
 
-    // The base CSR is frozen, so later subscriptions go to the sparse `overflow`.
+    // The base index is frozen, so later subscriptions go to the sparse `overflow`.
     fun subscribeAdvised(packed: Int, fid: Int, advisor: IntEventAdvisor, term: Int): Long =
         subscribeOverflow { it.subscribe(packed, fid, advisor, term) }
 
@@ -85,9 +86,18 @@ internal class IntEventMachinery private constructor(
         dirtyKinds = IntArray(problem.numIntVars)
     }
 
-    internal class BaseWatchers(private val offsets: IntArray, private val flat: IntArray) {
+    internal class BaseWatchers(
+        private val offsets: IntArray,
+        private val flat: IntArray,
+        private val sparse: MutableIntObjectMap<IntArrayList>? = null,
+    ) {
         inline fun forEach(packed: Int, action: (Int) -> Unit) {
-            if (offsets.isNotEmpty()) for (k in offsets[packed] until offsets[packed + 1]) action(flat[k])
+            if (offsets.isNotEmpty()) {
+                for (k in offsets[packed] until offsets[packed + 1]) action(flat[k])
+            } else {
+                val posting = sparse?.get(packed) ?: return
+                for (i in 0 until posting.size) action(posting[i])
+            }
         }
     }
 
@@ -112,7 +122,8 @@ internal class IntEventMachinery private constructor(
             val problem = projection.problem
             val on = projection.usesIntEventWatchers
             val deltaOn = projection.usesIntEventDeltaConsumers
-            val base = buildBase(problem.numIntVars, if (on) projection.enginePropagators else null, staged, checkpoint, visit)
+            val propagators = if (on) projection.enginePropagators else null
+            val base = buildBase(problem.numIntVars, propagators, staged, checkpoint, visit)
             val dirtyVars = ArrayList<IntArrayList?>(if (deltaOn) problem.numFactors else 0)
             checkpoint()
             val dirtyMark = ArrayList<IntHashSet?>(if (deltaOn) problem.numFactors else 0)
@@ -132,6 +143,21 @@ internal class IntEventMachinery private constructor(
             checkpoint: () -> Unit,
             visit: () -> Unit,
         ): BaseWatchers {
+            // The CSR needs a trailing offset even when the last packed event still fits in an Int.
+            if (propagators != null && numIntVars > (Int.MAX_VALUE - 1) / IntEvent.COUNT) {
+                val sparse = MutableIntObjectMap<IntArrayList>()
+                checkpoint()
+                for (fid in propagators.indices) {
+                    propagators[fid].initialIntEventWatches?.let { watches ->
+                        for (packed in watches) {
+                            sparse.getOrPut(packed) { IntArrayList(1) }.add(fid)
+                            visit()
+                        }
+                    }
+                    visit()
+                }
+                return BaseWatchers(emptyIntArray(), emptyIntArray(), sparse)
+            }
             val on = propagators != null
             val slots = if (on) numIntVars * IntEvent.COUNT else 0
             val offsets = if (on) IntArray(slots + 1) else emptyIntArray()
