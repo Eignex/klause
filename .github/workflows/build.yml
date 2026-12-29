@@ -124,6 +124,22 @@ jobs:
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
           native-toolchain: save
 
+      - name: Cache Kotlin/Native incremental link cache
+        if: (!inputs.native-cold-build) && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache@v6
+        with:
+          path: klause/build/kotlin-native-ic-cache
+          key: ${{ runner.os }}-${{ runner.arch }}-kn-ic-${{ hashFiles('klause/src/commonMain/**/*.kt', 'klause/src/nativeMain/**/*.kt', '**/*.gradle.kts', '**/gradle.properties', '**/gradle-wrapper.properties') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-kn-ic-
+
+      - name: Restore Kotlin/Native incremental link cache
+        if: (!inputs.native-cold-build) && (github.event_name != 'push' || github.ref != 'refs/heads/main')
+        uses: actions/cache/restore@v6
+        with:
+          path: klause/build/kotlin-native-ic-cache
+          key: ${{ runner.os }}-${{ runner.arch }}-kn-ic-${{ hashFiles('klause/src/commonMain/**/*.kt', 'klause/src/nativeMain/**/*.kt', '**/*.gradle.kts', '**/gradle.properties', '**/gradle-wrapper.properties') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-kn-ic-
+
       - name: Run Linux native tests
         timeout-minutes: 35
         shell: bash
@@ -158,7 +174,7 @@ jobs:
           # Leave time for Gradle to flush partial reports and for the artifact upload.
           # The runner signals timeout directly so cancellation reaches Gradle's process group.
           # Pull requests skip the release links, so the CLI and LP profile compile for native here.
-          exec timeout --signal=INT --kill-after=60s 30m bash klause/scripts/native-ci.sh :klause-cli:compileKotlinLinuxX64 :klause:compileLpProfileKotlinLinuxX64 :klause:linuxX64Test > >(tee native-diagnostics/gradle.log) 2>&1
+          exec timeout --signal=INT --kill-after=60s 30m bash klause/scripts/native-ci.sh :klause-cli:compileKotlinLinuxX64 :klause:compileLpProfileKotlinLinuxX64 :klause:linuxX64TestParallel > >(tee native-diagnostics/gradle.log) 2>&1
 
       - name: Upload native test reports
         if: always()

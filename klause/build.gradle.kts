@@ -94,6 +94,44 @@ kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarge
         baseName = "klause-lp-profile"
         entryPoint = "com.eignex.klause.bench.profile.main"
     }
+    if (konanTarget == org.jetbrains.kotlin.konan.target.KonanTarget.LINUX_X64) {
+        val testBinary = binaries.getTest(org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.DEBUG)
+        val linkTask = testBinary.linkTaskProvider
+        val isLinuxX64Host = org.jetbrains.kotlin.konan.target.HostManager.hostOrNull ==
+            org.jetbrains.kotlin.konan.target.KonanTarget.LINUX_X64
+        // Partition suites across four complementary shards; the final shard excludes the first three so new packages run automatically.
+        val shardIncludes = listOf(
+            listOf("com.eignex.klause.formats.*"),
+            listOf("com.eignex.klause.arithmetic.*", "com.eignex.klause.count.*"),
+            listOf("com.eignex.klause.solver.*", "com.eignex.klause.theory.*"),
+        )
+        val shardTasks = (1..shardIncludes.size + 1).map { shard ->
+            val shardName = "linuxX64TestShard$shard"
+            tasks.register<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeHostTest>(shardName) {
+                group = "verification"
+                description = "Runs shard $shard of Linux x64 native tests."
+                targetName = "linuxX64"
+                enabled = isLinuxX64Host
+                workingDir = projectDir.absolutePath
+                dependsOn(linkTask)
+                executable(linkTask.flatMap { it.outputFile })
+                binaryResultsDirectory.convention(layout.buildDirectory.dir("test-results/$shardName/binary"))
+                reports.html.outputLocation.convention(layout.buildDirectory.dir("reports/tests/$shardName"))
+                reports.junitXml.outputLocation.convention(layout.buildDirectory.dir("test-results/$shardName"))
+                filter.isFailOnNoMatchingTests = true
+                if (shard <= shardIncludes.size) {
+                    filter.setIncludePatterns(*shardIncludes[shard - 1].toTypedArray())
+                } else {
+                    filter.setExcludePatterns(*shardIncludes.flatten().toTypedArray())
+                }
+            }
+        }
+        tasks.register("linuxX64TestParallel") {
+            group = "verification"
+            description = "Runs all Linux x64 native tests across parallel shards."
+            dependsOn(shardTasks)
+        }
+    }
 }
 
 dependencies {

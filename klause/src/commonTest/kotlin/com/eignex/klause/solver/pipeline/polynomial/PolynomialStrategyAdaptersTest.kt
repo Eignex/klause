@@ -549,6 +549,25 @@ class PolynomialStrategyAdaptersTest {
     }
 
     @Test
+    fun `local search should cancel large constants exactly when lowering disjunctive rows`() {
+        val request = SmtLibPolynomial.parse(
+            "(declare-const x Real) (declare-const y Real) " +
+                "(assert (= x 1)) (assert (= (* y y) 4)) " +
+                "(assert (or (= (+ x 9007199254740992 1) (+ (* 2 x) 9007199254740992)) (= x 0)))",
+        ).realSource().pipelineRequest()
+
+        val sat = assertIs<OpenTheoryResult.Sat>(
+            OpenTheoryPipeline.execute(request, seededParams(maxFlips = 200), FiniteEngine.LOCAL_SEARCH).result,
+        )
+
+        val arithmetic = AlgebraicArithmetic()
+        val x = assertNotNull(sat.assignment.algebraicRealValue(0))
+        val y = assertNotNull(sat.assignment.algebraicRealValue(1))
+        assertEquals(0, arithmetic.compare(x, arithmetic.rational(BigFraction.ONE)))
+        assertEquals(0, arithmetic.signAt(RationalPolynomial.of(-4, 0, 1), y))
+    }
+
+    @Test
     fun `local search should not disable a disjunct on a rounded constant residual`() {
         val request = SmtLibPolynomial.parse(
             "(declare-const x Real) " +

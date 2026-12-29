@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.objective
 
+import com.eignex.klause.ir.BooleanSourceLayout
 import com.eignex.klause.ir.LinearObjectiveCoefficients
 import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.Problem
@@ -232,6 +233,38 @@ class LinearObjective private constructor(
     internal constructor(spec: LinearObjectiveSpec) :
         this(spec.constant, spec.boolWeightValues, spec.intCoefficientValues, spec.realCoefficientValues)
 
+    internal var booleanLayout: BooleanSourceLayout? = null
+        private set
+
+    private var sourceCost: ((Sample) -> BigFraction)? = null
+    private var compactView: LinearObjective? = null
+    internal val compactObjective: LinearObjective get() = compactView ?: this
+
+    // The source and engine widths can coincide when private indicators fill the gaps.
+    // Keep an explicit engine view so a deserialized source point always reads by source id.
+    internal fun inBooleanLayout(
+        layout: BooleanSourceLayout?,
+        evaluateSource: ((Sample) -> BigFraction)? = null,
+    ): LinearObjective = apply {
+        booleanLayout = layout
+        sourceCost = evaluateSource?.takeIf { layout != null }
+        compactView = if (sourceCost == null) null else {
+            LinearObjective(constant, boolWeightValues, intCoefficientValues, realCoefficientValues)
+                .inBooleanLayout(layout)
+        }
+    }
+
+    private fun denseCost(sample: Sample): BigFraction? {
+        val cost = sourceCost ?: return null
+        if (sample.numbered?.layout === booleanLayout) return null
+        return if (sample.numBoolVars == booleanLayout?.declared) cost(sample) else null
+    }
+
+    private fun coordinates(sample: Sample): Sample {
+        val numbered = sample.numbered ?: return sample
+        return if (numbered.layout === booleanLayout) numbered.compact else sample
+    }
+
     private var capturedSourcePairing: SourceObjectivePairing? = null
     private var capturedBinaryIntegerSource: BinaryIntegerObjectiveSource? = null
 
@@ -250,6 +283,11 @@ class LinearObjective private constructor(
         constant: Long = this.constant,
         realCoefficients: DoubleArray = realCoefficientValues,
     ): LinearObjective = LinearObjective(boolWeights, intCoefficients, constant, realCoefficients).also {
+        if (sourceCost != null && constant == this.constant && boolWeights.contentEquals(boolWeightValues) &&
+            intCoefficients.contentEquals(intCoefficientValues) && realCoefficients.contentEquals(realCoefficientValues)
+        ) {
+            it.inBooleanLayout(booleanLayout, sourceCost)
+        } else if (boolWeights === boolWeightValues) it.booleanLayout = booleanLayout
         it.capturedSourcePairing = capturedSourcePairing?.copied(this, it)
         it.capturedBinaryIntegerSource = capturedBinaryIntegerSource?.takeIf {
             constant == this.constant && sameObjectiveTerms(boolWeights, boolWeightValues) &&
@@ -260,6 +298,7 @@ class LinearObjective private constructor(
 
     internal fun paired(pairing: SourceObjectivePairing): LinearObjective =
         LinearObjective(boolWeightValues, intCoefficientValues, constant, realCoefficientValues).also {
+            it.booleanLayout = booleanLayout
             it.capturedSourcePairing = pairing
             it.capturedBinaryIntegerSource = capturedBinaryIntegerSource
         }
@@ -271,6 +310,7 @@ class LinearObjective private constructor(
         constant = -constant,
         realCoefficients = DoubleArray(realCoefficientValues.size) { -realCoefficientValues[it] },
     ).also {
+        it.inBooleanLayout(booleanLayout, sourceCost?.let { cost -> { sample -> cost(sample).negated() } })
         it.capturedSourcePairing = capturedSourcePairing?.negated()
         it.capturedBinaryIntegerSource = capturedBinaryIntegerSource?.let { source ->
             BinaryIntegerObjectiveSource(source.problem, source.objective.negated())
@@ -279,17 +319,20 @@ class LinearObjective private constructor(
 
     /** Exact integer objective value of [sample]; lower is better. Throws on 64-bit overflow. */
     fun evaluateLong(sample: Sample): Long =
-        discreteSumOrNull(sample) ?: wideDiscreteBigInt(sample).toObjectiveLong()
+        denseCost(sample)?.num?.toObjectiveLong()
+            ?: discreteSumOrNull(sample) ?: wideDiscreteBigInt(sample).toObjectiveLong()
 
     /** Exact value of [sample], using certified real values when present and binary64 coefficients. */
     fun evaluateExact(sample: Sample): BigFraction {
+        denseCost(sample)?.let { return it }
+        val point = coordinates(sample)
         var total = bigIntOf(constant)
         for (v in intCoefficientValues.indices) {
             if (intCoefficientValues[v] == 0L) continue
             total += bigIntOf(intCoefficientValues[v]) * sample.exactIntValue(v)
         }
         for (b in boolWeightValues.indices) {
-            if (boolWeightValues[b] != 0L && sample.boolValue(b)) total += bigIntOf(boolWeightValues[b])
+            if (boolWeightValues[b] != 0L && point.boolValue(b)) total += bigIntOf(boolWeightValues[b])
         }
         var value = BigFraction.ofInteger(total)
         for (r in realCoefficientValues.indices) {
@@ -305,6 +348,7 @@ class LinearObjective private constructor(
     }
 
     override fun evaluate(sample: Sample): Double {
+        denseCost(sample)?.let { return it.toDouble() }
         if (sample.exactInts != null) return evaluateExact(sample).toDouble()
         // A discrete sum past the 64-bit range is summed exactly and rounded once, rather than wrapping.
         var total = (discreteSumOrNull(sample) ?: wideDiscreteBigInt(sample).toDouble()).toDouble()
@@ -315,10 +359,13 @@ class LinearObjective private constructor(
     }
 
     /** Exact integer objective value of the live [assignment], read in place without a copy. */
-    fun evaluateLong(assignment: Assignment): Long =
-        discreteSumOrNull(assignment) ?: wideDiscreteBigInt(assignment).toObjectiveLong()
+    fun evaluateLong(assignment: Assignment): Long {
+        if (sourceCost != null) return evaluateLong(assignment.snapshot())
+        return discreteSumOrNull(assignment) ?: wideDiscreteBigInt(assignment).toObjectiveLong()
+    }
 
     override fun evaluate(assignment: Assignment): Double {
+        if (sourceCost != null) return evaluate(assignment.snapshot())
         var total = (discreteSumOrNull(assignment) ?: wideDiscreteBigInt(assignment).toDouble()).toDouble()
         for (r in 0 until minOf(assignment.numRealVars, realCoefficientValues.size)) {
             total += realCoefficientValues[r] * assignment.realValue(r)
@@ -327,13 +374,13 @@ class LinearObjective private constructor(
     }
 
     private fun discreteSumOrNull(sample: Sample): Long? =
-        discreteSumOrNull(sample.numBoolVars, sample.numIntVars, sample::boolValue, sample::intValue)
+        coordinates(sample).let { discreteSumOrNull(it.numBoolVars, it.numIntVars, it::boolValue, it::intValue) }
 
     private fun discreteSumOrNull(assignment: Assignment): Long? =
         discreteSumOrNull(assignment.numBoolVars, assignment.numIntVars, assignment::boolValue, assignment::intValue)
 
     private fun wideDiscreteBigInt(sample: Sample): BigInt =
-        wideDiscreteBigInt(sample.numBoolVars, sample.numIntVars, sample::boolValue, sample::intValue)
+        coordinates(sample).let { wideDiscreteBigInt(it.numBoolVars, it.numIntVars, it::boolValue, it::intValue) }
 
     private fun wideDiscreteBigInt(assignment: Assignment): BigInt =
         wideDiscreteBigInt(assignment.numBoolVars, assignment.numIntVars, assignment::boolValue, assignment::intValue)

@@ -18,12 +18,14 @@ import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.toLongExact
 
-// Binary clauses never relocate a watch, so the watcher index lists every binary clause on `lit`. Atom
-// literals are not indexed.
+// Binary clauses never relocate a watch, so the watcher index lists every binary clause on `lit`.
 internal fun PropagationState.forEachBinaryPartner(lit: Int, action: (other: Int) -> Unit) {
-    if (Lit.variable(lit) >= problem.numBoolVars) return
     nativeEngine?.let {
         it.forEachBinaryPartner(lit, action)
+        return
+    }
+    if (Lit.variable(lit) >= numBoolVars) {
+        forEachAtomBinaryPartner(lit, action)
         return
     }
     nativeBaseClauses?.forEachBinaryPartner(lit, action)
@@ -31,15 +33,36 @@ internal fun PropagationState.forEachBinaryPartner(lit: Int, action: (other: Int
     for (i in 0 until index.postingSize(lit)) {
         val factor = index.factorAt(lit, i)
         work++
-        if (retiredLearnedFactor(factor)) continue
-        val f = factorAt(factor)
-        if (f is ClausePropagator && f.literals.size == 2) {
-            val a = f.literals[0]
-            val b = f.literals[1]
-            when (lit) {
-                a -> action(b)
-                b -> action(a)
-            }
+        finiteWork.check()
+        visitBinaryPartnerFactor(factor, lit, action)
+    }
+}
+
+private fun PropagationState.forEachAtomBinaryPartner(lit: Int, action: (other: Int) -> Unit) {
+    val idx = atomLitWatchIndex(lit)
+    if (idx !in 0 until atoms.watchersByLit.size) return
+    val posting = atoms.watchersByLit[idx] ?: return
+    for (i in 0 until posting.size) {
+        val factor = posting[i]
+        work++
+        finiteWork.check()
+        visitBinaryPartnerFactor(factor, lit, action)
+    }
+}
+
+private inline fun PropagationState.visitBinaryPartnerFactor(
+    factor: Int,
+    lit: Int,
+    action: (other: Int) -> Unit,
+) {
+    if (retiredLearnedFactor(factor)) return
+    val f = factorAt(factor)
+    if (f is ClausePropagator && f.literals.size == 2) {
+        val a = f.literals[0]
+        val b = f.literals[1]
+        when (lit) {
+            a -> action(b)
+            b -> action(a)
         }
     }
 }

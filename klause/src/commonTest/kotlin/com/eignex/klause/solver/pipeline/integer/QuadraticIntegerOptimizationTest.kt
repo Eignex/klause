@@ -3,6 +3,8 @@ package com.eignex.klause.solver.pipeline.integer
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.engine.InstructionSlicedSearch
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
@@ -305,6 +307,20 @@ class QuadraticIntegerOptimizationTest {
     }
 
     @Test
+    fun `a neighborhood repair longer than its turn should end as it does in one turn`() {
+        val whole = repairByTurns(instructions = Long.MAX_VALUE)
+        val sliced = repairByTurns(instructions = 1)
+
+        assertEquals(1, whole.turns)
+        assertTrue(sliced.turns > 1)
+        for (run in listOf(whole, sliced)) {
+            assertEquals(BigFraction.ZERO,
+                assertIs<QuadraticOptimizationResult.BestFound>(run.result).incumbent.value.rational)
+        }
+        assertEquals(whole.nativeWork, sliced.nativeWork)
+    }
+
+    @Test
     fun `a Boolean case without integer points should not keep the search from the other case`() {
         // Without p, y and w lie half a unit apart: real points at every size and no integer ones.
         val y = PolynomialExpression.Variable(SourceRealId(0))
@@ -337,6 +353,30 @@ class QuadraticIntegerOptimizationTest {
 
         val result = assertIs<QuadraticOptimizationResult.Optimal>(execution.result)
         assertEquals(BigFraction.ofLong(2), result.incumbent.value.rational)
+    }
+
+    private class RepairRun(val turns: Int, val result: QuadraticOptimizationResult?, val nativeWork: Long)
+
+    // One neighborhood repair, run in turns of at most `instructions`.
+    private fun repairByTurns(instructions: Long): RepairRun {
+        val source = integerProblem(PolynomialRealFormula.Constant(true))
+        val params = NonlinearIntegerTheoryParams(
+            polynomial = PolynomialTheoryParams(strategy = heuristicStrategy(Long.MAX_VALUE, alnsIterations = 1)),
+        )
+        val native = QuadraticNativeScope(params.polynomial)
+        val adapter = QuadraticIntegerOptimization(
+            source, squareMinusSelf(), params, FiniteEngine.ALNS, ObjectiveSense.MINIMIZE, native,
+            source.pipelineRequest().preparedPlan,
+        )
+        val handle = adapter.worker(ExecutionStrategy.ALNS).newResumableSearch { Double.POSITIVE_INFINITY }
+        var turns = 0
+        assertIs<InstructionSlicedSearch>(handle).use {
+            while (!it.isDone && turns < 1024) {
+                turns++
+                it.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = instructions)) { }
+            }
+        }
+        return RepairRun(turns, assertIs<QuadraticPortfolioSearch>(handle).completion, native.work)
     }
 
     private fun squareMinusSelf() = QuadraticObjectiveSpec(

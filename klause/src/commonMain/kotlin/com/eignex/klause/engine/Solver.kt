@@ -10,6 +10,8 @@ import com.eignex.klause.count.SampleQuality
 import com.eignex.klause.count.SamplingConfig
 import com.eignex.klause.count.accurateSamples
 import com.eignex.klause.count.combineCounts
+import com.eignex.klause.count.scopedApproximateCount
+import com.eignex.klause.count.scopedExactCount
 import com.eignex.klause.count.withEffectiveCancellation
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.BakedProblem
@@ -114,13 +116,17 @@ interface Solver<P : SolverParams> {
      * Backend-agnostic — XOR hashes are counted natively via ApproxMC; an integer projection is
      * channelled to Boolean bits the hashes range over (see [Count]).
      */
-    fun approximateCount(config: ApproxCountConfig = ApproxCountConfig()): Count = ApproxMC.run(problem, config)
+    fun approximateCount(config: ApproxCountConfig = ApproxCountConfig()): Count =
+        if (problem.sourceLayout == null) ApproxMC.run(problem, config)
+        else problem.scopedApproximateCount(Assumptions.None, config)
 
     /**
      * Anytime exact (projected) model counting: a lazy stream of [Count]s whose interval tightens until
      * [Count.exact]. Each step resumes the feasibility search; [count] falls back to [approximateCount].
      */
-    fun exactCount(config: ExactCountConfig = ExactCountConfig()): Sequence<Count> = AnytimeCounter.run(problem, config)
+    fun exactCount(config: ExactCountConfig = ExactCountConfig()): Sequence<Count> =
+        if (problem.sourceLayout == null) AnytimeCounter.run(problem, config)
+        else problem.scopedExactCount(Assumptions.None, config)
 
     /**
      * Best-effort count: the exact counter for up to [CountConfig.exactBudget] feasibility checks, otherwise

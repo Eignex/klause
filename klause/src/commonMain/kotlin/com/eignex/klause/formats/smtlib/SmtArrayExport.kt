@@ -84,6 +84,7 @@ internal class SmtArrayExport(
     }
 
     private val arrays = session.recordedArrays
+    private val datatypes = session.recordedDatatypes
 
     // The terms that stand for elements and indices the script has no term for.
     val introduced = ArrayList<SmtTerm>()
@@ -95,6 +96,8 @@ internal class SmtArrayExport(
 
     private val elements = HashMap<Pair<SmtArrayNode, Any>, SmtTerm>()
     private val storeKeys = HashMap<SmtArrayNode, Any>()
+    private val sortValues = HashMap<SmtTermSort, List<SmtTerm>>()
+    private val sortDepths = HashMap<SmtTermSort, Int>()
     private val dominators = HashMap<SmtArrayNode, Dominator>()
     private val truths = HashMap<Pair<SmtArrayNode, SmtArrayNode>, SmtTerm>()
 
@@ -107,6 +110,14 @@ internal class SmtArrayExport(
     // whose index is an array, and those whose elements are arrays of which one is in a component.
     private val compared = HashMap<SmtArrayNode, SmtCongruentSelections>()
     private val unread = ArrayDeque<Pair<SmtArrayNode, SmtArrayRead>>()
+
+    // The reads of one array, or of those it holds, whose elements were stated to be equal at equal indices. Each is
+    // compared with one of the [cells] for every value of the index, or with every other one where there are none.
+    private class Congruence(val cells: List<SmtSelection>, val pairs: SmtCongruentSelections) {
+        val stated = HashSet<SmtArrayRead>()
+    }
+
+    private val congruences = HashMap<SmtArrayNode, Congruence>()
 
     // Makes arrays that the script states to be equal one array, and gives reads of one element one value. Answers
     // whether that made further terms equal.
@@ -179,9 +190,7 @@ internal class SmtArrayExport(
             val place = placeOf(arrays.nodeOf(read.array), read.index)
             val known = place.element ?: first.getOrPut(place.node to place.key) { read.result }
             if (facts.valueOf(known) == facts.valueOf(read.result) || !settledReads.add(read.result.id)) continue
-            equalities.stateEqual(known, read.result, emptyList())
-            facts.equate(known, read.result)
-            if (facts.valueOf(known) == facts.valueOf(read.result)) changed = true
+            if (equalities.merge(known, read.result)) changed = true
         }
         val firstArrays = HashMap<Pair<SmtArrayNode, Any>, SmtArrayNode>()
         for (node in arrays.nodes) {
@@ -223,12 +232,14 @@ internal class SmtArrayExport(
             coverOthers(component)
             settle()
         }
-        if (session.isRootUnsat()) return
+    }
+
+    // Rejects a comparison that relied on an index without a term, when the indices stated later took all of them.
+    fun requireOpenIndices() {
         for (component in withConstant.map { it.root() }) {
             val size = component.indices.size
             if (component.needsOther && minimumCount(component.sort.index, size + 1) <= size) rejectConstant(component)
         }
-        stateCongruence()
         for (node in arrays.nodes) node.resolved()
     }
 
@@ -554,7 +565,7 @@ internal class SmtArrayExport(
                 val alternatives = listOfNotNull(agreement.exempt)
                 equalities.stateEqual(read(agreement.left, null), read(agreement.right, null), alternatives)
             }
-        } else if (isFinite(sort)) {
+        } else if (datatypes.isFinite(sort)) {
             component.isCovered = true
             for (value in valuesOf(sort)) addIndex(component.root(), facts.valueOf(value), value)
         } else {
@@ -567,29 +578,12 @@ internal class SmtArrayExport(
         smtUnsupported("a constant array over ${component.sort.index} is compared, and the size of that sort is open")
 
     // The number of values that [sort] is sure to have, up to [limit].
-    private fun minimumCount(sort: SmtTermSort, limit: Int): Int = when (sort) {
-        SmtTermSort.Bool -> minOf(2, limit)
-        SmtTermSort.Int, SmtTermSort.Real -> limit
-        is SmtTermSort.BitVector -> if (sort.width < Int.SIZE_BITS - 1) minOf(1 shl sort.width, limit) else limit
-        is SmtTermSort.Array -> {
-            val base = minimumCount(sort.element, limit)
-            var count = 1L
-            if (base > 1) {
-                repeat(minimumCount(sort.index, limit)) { if (count < limit) count *= base }
-            }
-            minOf(count, limit.toLong()).toInt()
-        }
-        is SmtTermSort.Uninterpreted, is SmtTermSort.Datatype -> minOf(1, limit)
-    }
-
-    private fun isFinite(sort: SmtTermSort): Boolean = when (sort) {
-        SmtTermSort.Bool, is SmtTermSort.BitVector -> true
-        is SmtTermSort.Array -> isFinite(sort.index) && isFinite(sort.element)
-        else -> false
-    }
+    private fun minimumCount(sort: SmtTermSort, limit: Int): Int = datatypes.valueCount(sort, limit, freeCount = 1)
 
     // Every value of a finite sort that has no more of them than a component has indices.
-    private fun valuesOf(sort: SmtTermSort): List<SmtTerm> = when (sort) {
+    private fun valuesOf(sort: SmtTermSort): List<SmtTerm> = sortValues.getOrPut(sort) { listValues(sort) }
+
+    private fun listValues(sort: SmtTermSort): List<SmtTerm> = when (sort) {
         SmtTermSort.Bool -> listOf(session.boolConst(false), session.boolConst(true))
         is SmtTermSort.BitVector -> List(1 shl sort.width) { value ->
             step()
@@ -608,15 +602,37 @@ internal class SmtArrayExport(
             }
             values
         }
+        is SmtTermSort.Datatype -> datatypes.layoutOf(sort).constructors.withIndex().flatMap { (index, constructor) ->
+            var fields = listOf(emptyList<SmtTerm>())
+            for (field in constructor.fields) {
+                val values = valuesOf(field.sort)
+                fields = fields.flatMap { held ->
+                    values.map { value ->
+                        step()
+                        held + value
+                    }
+                }
+            }
+            fields.map { session.construct(sort, index, it) }
+        }
         else -> error("$sort has no finite list of values")
     }
 
-    private fun depthOf(sort: SmtTermSort): Int =
-        if (sort is SmtTermSort.Array) 1 + maxOf(depthOf(sort.index), depthOf(sort.element)) else 0
+    private fun depthOf(sort: SmtTermSort): Int = when (sort) {
+        is SmtTermSort.Array -> 1 + maxOf(depthOf(sort.index), depthOf(sort.element))
+        is SmtTermSort.Datatype -> sortDepths.getOrPut(sort) {
+            step()
+            datatypes.layoutOf(sort).takeIf { !it.isRecursive }?.constructors.orEmpty()
+                .maxOfOrNull { constructor -> constructor.fields.maxOfOrNull { depthOf(it.sort) } ?: 0 } ?: 0
+        }
+        else -> 0
+    }
 
-    // States that the elements of a free array at equal indices are equal. An array that another one holds is read by
-    // its own index together with those that lead to it, so arrays at different places are never read alike.
-    private fun stateCongruence() {
+    // States that the elements of a free array at equal indices are equal, and answers whether there were further
+    // reads. An array that another one holds is read by its own index together with those that lead to it, so arrays at
+    // different places are never read alike.
+    fun stateCongruence(): Boolean {
+        val reads = HashMap<SmtArrayNode, MutableList<SmtArrayRead>>()
         val selections = LinkedHashMap<SmtArrayNode, ArrayList<SmtSelection>>()
         for (node in arrays.nodes) {
             val sort = node.term.sort as SmtTermSort.Array
@@ -629,42 +645,55 @@ internal class SmtArrayExport(
                 path.addFirst(origin.index)
                 root = origin.array
             }
+            val stated = congruences[root]?.stated.orEmpty()
+            val further = node.reads.values.filter { it !in stated }
+            if (further.isEmpty()) continue
+            reads.getOrPut(root) { ArrayList() } += further
             val group = selections.getOrPut(root) { ArrayList() }
-            for (read in node.reads.values) group += SmtSelection(path + read.index, read.value, facts)
+            for (read in further) group += SmtSelection(path + read.index, read.value, facts)
         }
         for ((array, group) in selections) {
-            if (session.isRootUnsat()) return
-            val count = finiteCount((array.term.sort as SmtTermSort.Array).index)
-            val isPlain = group[0].arguments.size == 1
-            if (isPlain && count != null && group.count { !facts.isConstant(it.values[0]) } > count) {
-                stateLookups(array, group)
-            } else {
-                val pairs = SmtCongruentSelections(group[0].arguments.size, facts, equalities, ::step)
-                for (selection in group) pairs.add(selection)
+            if (session.isRootUnsat()) return true
+            val isFirst = array !in congruences
+            val congruence = congruences.getOrPut(array) { congruenceOf(array, group) }
+            congruence.stated += reads.getValue(array)
+            for (selection in group) {
+                when {
+                    congruence.cells.isEmpty() -> congruence.pairs.add(selection)
+                    // Every constant is one of the first cells.
+                    isFirst && facts.isConstant(selection.values[0]) -> Unit
+                    else -> for (cell in congruence.cells) {
+                        step()
+                        equalities.stateCongruent(cell, selection)
+                    }
+                }
             }
         }
+        return selections.isNotEmpty()
+    }
+
+    // An array has one element for every value of its index when those are fewer than the open reads.
+    private fun congruenceOf(array: SmtArrayNode, selections: List<SmtSelection>): Congruence {
+        val arity = selections[0].arguments.size
+        val sort = array.term.sort as SmtTermSort.Array
+        val count = finiteCount(sort.index)
+        val hasCells = arity == 1 && count != null &&
+            selections.count { !facts.isConstant(it.values[0]) } > count
+        val cells = if (hasCells) valuesOf(sort.index) else emptyList()
+        return Congruence(
+            cells.map { index ->
+                val known = array.reads[facts.valueOf(index)]?.value
+                SmtSelection(listOf(index), known ?: declareCell(sort.element), facts)
+            },
+            SmtCongruentSelections(arity, facts, equalities, ::step),
+        )
     }
 
     private fun finiteCount(sort: SmtTermSort): Int? = when {
         sort == SmtTermSort.Bool -> 2
         sort is SmtTermSort.BitVector && sort.width < Int.SIZE_BITS - 1 -> 1 shl sort.width
+        sort is SmtTermSort.Datatype -> datatypes.layoutOf(sort).takeIf { it.isEnumeration }?.constantCount
         else -> null
-    }
-
-    // Compares each read with one element for every value of the index, which are fewer than the open reads.
-    private fun stateLookups(array: SmtArrayNode, selections: List<SmtSelection>) {
-        val sort = array.term.sort as SmtTermSort.Array
-        val cells = valuesOf(sort.index).map { index ->
-            val known = array.reads[facts.valueOf(index)]?.value
-            SmtSelection(listOf(index), known ?: declareCell(sort.element), facts)
-        }
-        for (selection in selections) {
-            if (facts.isConstant(selection.values[0])) continue
-            for (cell in cells) {
-                step()
-                equalities.stateCongruent(cell, selection)
-            }
-        }
     }
 
     private fun declareCell(sort: SmtTermSort): SmtTerm =

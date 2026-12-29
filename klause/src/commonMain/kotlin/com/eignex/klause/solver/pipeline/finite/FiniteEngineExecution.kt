@@ -42,6 +42,7 @@ import com.eignex.klause.portfolio.ResumableBlock
 import com.eignex.klause.portfolio.capLp
 import com.eignex.klause.portfolio.editing
 import com.eignex.klause.portfolio.finiteObjectiveBound
+import com.eignex.klause.presolve.ObjectiveAdjustment
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.MinimizeResult
@@ -109,7 +110,7 @@ internal class FiniteExecutionRequest(
     // Told about each portfolio arm quarantined for a result the model refutes.
     val onPortfolioFault: ((ArmFault) -> Unit)? = null,
     val lpSolveContext: LpSolveContext,
-    val toleranceCheck: ((Sample) -> Boolean)? = null,
+    toleranceCheck: ((Sample) -> Boolean)? = null,
     val sourceInvocation: PreparedSourceInvocation? = null,
     val sourceMapping: SourceMapping? = null,
     val sourceBlockHints: ProjectedDefinitionHints? = null,
@@ -122,7 +123,25 @@ internal class FiniteExecutionRequest(
     val scorer: ObjectiveScorer? = null,
     // Searches the source brings itself, present only for a plain satisfaction request.
     val sourceArms: FiniteSourceArms? = null,
-)
+) {
+    // Source acceptance scores the reconstructed source point; map it into this request's reduced objective
+    // coordinates so every engine compares incumbents, cutoffs and LP bounds on one scale.
+    val toleranceCheck: ((Sample) -> Boolean)? = toleranceCheck.adjustedFor(sourceMapping?.objectiveAdjustment)
+}
+
+private fun ((Sample) -> Boolean)?.adjustedFor(adjustment: ObjectiveAdjustment?): ((Sample) -> Boolean)? {
+    if (adjustment == null || adjustment.isIdentity) return this
+    val acceptance = this as? FiniteSourceAcceptance ?: return this
+    val objective = acceptance.objective ?: return this
+    return FiniteSourceAcceptance(
+        acceptance,
+        acceptance.permitsToleranceOptimum,
+        objective = { sample -> objective(sample)?.let(adjustment::reducedValue) },
+        leafToleranceModel = acceptance.leafToleranceModel,
+        leafInteriorModel = acceptance.leafInteriorModel,
+        unscaledAccept = acceptance.unscaledAccept,
+    )
+}
 
 // The terminal outcome of an engine in the terms of its working model.
 internal class FiniteExecution(

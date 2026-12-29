@@ -10,8 +10,13 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.ExactIntSum
 
 /** Evaluate the source cost of an assignment in original Boolean coordinates. */
-fun WeightedClauseSource.evaluateCost(sample: Sample): BigFraction =
-    WeightedClauseObjective(this).evaluateExact(sample)
+fun WeightedClauseSource.evaluateCost(sample: Sample): BigFraction {
+    val layout = problem.sourceLayout
+    val objective = WeightedClauseObjective(this)
+    return if (layout != null && sample.numBoolVars == layout.declared) {
+        objective.sourceCost { sample.boolValue(layout.sourceId(it)) }
+    } else objective.evaluateExact(sample)
+}
 
 internal fun WeightedClauseSource.hasUniformWeights(cancellation: ExecutionControl): Boolean? {
     val first = softWeights.firstOrNull() ?: return true
@@ -23,6 +28,9 @@ internal fun WeightedClauseSource.hasUniformWeights(cancellation: ExecutionContr
 }
 
 internal class WeightedClauseObjective(val source: WeightedClauseSource) : Objective {
+    internal fun sourceCost(value: (Int) -> Boolean): BigFraction =
+        requireNotNull(cost(ExecutionControl.Never, value))
+
     override fun evaluate(sample: Sample): Double = evaluateExact(sample).toDouble()
 
     override fun evaluate(assignment: Assignment): Double =

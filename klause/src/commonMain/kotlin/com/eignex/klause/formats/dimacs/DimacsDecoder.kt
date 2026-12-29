@@ -3,6 +3,7 @@
 package com.eignex.klause.formats.dimacs
 
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.BooleanSourceLayout
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
@@ -25,10 +26,12 @@ internal fun lowerCnfDocument(
     if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
     if (document.triviallyUnsat) return DeferredSourceOutcome.Refuted(document.semantics)
     val numVars = document.numBoolVars
-    val factors = clauseFactors(document.clauses, numVars, cancellation)
+    val ids = BooleanSourceLayout.Builder(numVars)
+    if (!ids.includeClauses(document.clauses, cancellation)) {
+        return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+    }
+    val problem = clauseProblem(numVars, ids.build(), document.clauses, settings, document.semantics, cancellation)
         ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-    if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-    val problem = clauseProblem(numVars, factors, settings, document.semantics)
     return DeferredSourceOutcome.Ready(SourceAttachment(problem))
 }
 
@@ -40,8 +43,10 @@ internal fun lowerWcnfDocument(
     if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
     if (document.triviallyUnsat) return DeferredSourceOutcome.Refuted(document.semantics)
     val numVars = document.numOriginalBoolVars
-    val hardFactors = clauseFactors(document.hardClauses, numVars, cancellation)
-        ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+    val ids = BooleanSourceLayout.Builder(numVars)
+    if (!ids.includeClauses(document.hardClauses, cancellation)) {
+        return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+    }
     val softLiterals = ArrayList<IntArray>(document.softClauses.size)
     val softWeights = LongArrayList(document.softClauses.size)
     var fixedCost = document.fixedCost
@@ -62,12 +67,24 @@ internal fun lowerWcnfDocument(
         }
         val literals = Lit.distinctOrNull(soft.literals)
         if (literals != null) {
+            ids.includeLiterals(literals)
             softLiterals.add(literals)
             softWeights.add(soft.weight)
         }
     }
     if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-    val problem = clauseProblem(numVars, hardFactors, settings, document.semantics)
+    val layout = ids.build()
+    val problem = clauseProblem(numVars, layout, document.hardClauses, settings, document.semantics, cancellation)
+        ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+    if (layout != null) {
+        for (index in softLiterals.indices) {
+            val clause = softLiterals[index]
+            if (cancellation.stoppedAfter(clause.size.toLong())) {
+                return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+            }
+            softLiterals[index] = layout.literals(clause)
+        }
+    }
     val weighted = WeightedClauseSource(
         problem,
         document.numOriginalBoolVars,
@@ -81,34 +98,39 @@ internal fun lowerWcnfDocument(
     )
 }
 
-private fun clauseFactors(clauses: List<IntArray>, numVars: Int, cancellation: ExecutionControl): Array<Factor>? =
-    Array<Factor>(clauses.size) { index ->
-        val clause = clauses[index]
-        if (cancellation.stoppedAfter(clause.size.toLong().coerceAtLeast(1L))) return null
-        validateClauseLiterals(clause, numVars, index)
-        Clause(clause)
+private fun BooleanSourceLayout.Builder.includeClauses(
+    clauses: List<IntArray>,
+    cancellation: ExecutionControl,
+): Boolean {
+    for (clause in clauses) {
+        if (cancellation.stoppedAfter(clause.size.toLong().coerceAtLeast(1L))) return false
+        includeLiterals(clause)
     }
+    return true
+}
 
 private fun clauseProblem(
     numVars: Int,
-    factors: Array<Factor>,
+    layout: BooleanSourceLayout?,
+    clauses: List<IntArray>,
     settings: ProblemSettings,
     semantics: EffectiveSourceSemantics,
-): Problem = Problem(
-    numVars,
-    0,
-    emptyArray(),
-    factors,
-    settings = settings,
-    semantics = semantics,
-    skipFactorValidation = true,
-)
-
-private fun validateClauseLiterals(literals: IntArray, numBoolVars: Int, factorId: Int) {
-    for (lit in literals) {
-        val variable = Lit.variable(lit)
-        require(variable in 0 until numBoolVars) {
-            "factor $factorId references Boolean variable $variable outside [0, $numBoolVars)"
-        }
+    cancellation: ExecutionControl,
+): Problem? {
+    val factors = Array<Factor>(clauses.size) { index ->
+        val clause = clauses[index]
+        if (cancellation.stoppedAfter(clause.size.toLong().coerceAtLeast(1L))) return null
+        Clause(layout?.literals(clause) ?: clause)
     }
+    if (cancellation()) return null
+    val problem = Problem(
+        layout?.active ?: numVars,
+        0,
+        emptyArray(),
+        factors,
+        settings = settings,
+        semantics = semantics,
+        skipFactorValidation = true,
+    )
+    return if (layout == null) problem else problem.copy(sourceLayout = layout)
 }

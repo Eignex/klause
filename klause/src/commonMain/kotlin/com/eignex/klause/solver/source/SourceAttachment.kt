@@ -127,8 +127,11 @@ class SourceAttachment private constructor(
         weightedClauses, deferredSource, solveArms + arms,
     )
 
-    internal fun withFactorProblem(certified: Problem): SourceAttachment = SourceAttachment(
-        certified, formula, definitions, search, settings, definitionReferences, witnessValidators,
+    internal fun withFactorProblem(
+        certified: Problem,
+        references: SourceDefinitionReferences? = definitionReferences,
+    ): SourceAttachment = SourceAttachment(
+        certified, formula, definitions, search, settings, references, witnessValidators,
         weightedClauses, deferredSource, solveArms,
     )
 }

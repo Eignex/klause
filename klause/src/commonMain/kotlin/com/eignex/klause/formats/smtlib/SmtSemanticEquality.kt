@@ -151,7 +151,7 @@ internal fun smtDecimalValue(
 
 private fun isDigits(text: String): Boolean = text.isNotEmpty() && text.all { it in '0'..'9' }
 
-private inline fun <T> smtEqualityAttempt(action: () -> T?): T? = try {
+internal inline fun <T> smtEqualityAttempt(action: () -> T?): T? = try {
     action()
 } catch (_: ArithmeticResourceLimit) {
     null

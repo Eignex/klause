@@ -4,6 +4,9 @@ import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 
 class PolynomialRealFormulaTest {
     @Test
@@ -32,6 +35,42 @@ class PolynomialRealFormulaTest {
 
         assertEquals(first, second)
         assertEquals(first.hashCode(), second.hashCode())
+    }
+
+    @Test
+    fun `unequal nested formulas should reject on cached hashes without walking the graph`() {
+        val builders = listOf<(PolynomialRealFormula) -> PolynomialRealFormula>(
+            { PolynomialRealFormula.Not(it) },
+            { PolynomialRealFormula.And(listOf(it)) },
+            { PolynomialRealFormula.Or(listOf(it)) },
+            {
+                PolynomialSelection(
+                    SourceRealId(0),
+                    it,
+                    PolynomialExpression.Variable(SourceRealId(0)),
+                    PolynomialExpression.Constant.of(bigIntOf(0)),
+                )
+            },
+        )
+        for (wrap in builders) {
+            var first: PolynomialRealFormula = PolynomialRealFormula.BooleanVariable(SourceBoolId(0))
+            var second: PolynomialRealFormula = PolynomialRealFormula.BooleanVariable(SourceBoolId(0))
+            repeat(200) {
+                first = wrap(first)
+                second = wrap(second)
+            }
+            val deeper = wrap(first)
+            var unequalSteps = 0
+            var equalSteps = 0
+
+            assertFalse(polynomialFormulasEqual(first, deeper) { unequalSteps++ })
+            assertTrue(polynomialFormulasEqual(first, second) { equalSteps++ })
+            assertNotEquals(first, deeper)
+            assertEquals(first, second)
+
+            assertEquals(0, unequalSteps)
+            assertTrue(equalSteps > 0)
+        }
     }
 
     @Test

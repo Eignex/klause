@@ -6,8 +6,16 @@ import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.QuadraticObjectiveSpec
+import com.eignex.klause.meta.alns.NeighborhoodAllowance
 import com.eignex.klause.meta.alns.NeighborhoodAlns
+<<<<<<< HEAD
 import com.eignex.klause.portfolio.LocalSearchArm
+=======
+import com.eignex.klause.meta.alns.NeighborhoodCondition
+import com.eignex.klause.meta.alns.NeighborhoodRepair
+import com.eignex.klause.meta.alns.NeighborhoodResult
+import com.eignex.klause.meta.alns.alnsNativeWork
+>>>>>>> origin/main
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.labelPrefix
@@ -24,6 +32,14 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.runAll
+import com.eignex.util.numbers.BigFraction
+import kotlin.random.Random
+
+// One neighborhood repair. It keeps its open search between turns until it is closed.
+internal interface QuadraticRepair : AutoCloseable {
+    // Pauses once `turn` fires or `work` units are spent.
+    fun advance(turn: ExecutionControl, work: Long): NeighborhoodResult
+}
 
 // Runs one exact quadratic objective to an end or by portfolio slice, as a complete traversal or as neighborhoods
 // around the incumbent. The subclass owns the source: its traversal, its branch completion and its neighborhoods.
@@ -45,9 +61,20 @@ internal abstract class QuadraticWorker(
     protected val sink = SolveStatsSink(statsBackend).also { it.start() }
     private var neighborhood: NeighborhoodAlns? = null
     private var localSearch: InstructionSlicedSearch? = null
+<<<<<<< HEAD
     private var localSearchArm: LocalSearchArm? = null
+=======
+    private var repair: QuadraticRepair? = null
+
+    // The incumbent the latest repair started from, and the best point that repair has found.
+    protected var repairStart: QuadraticIncumbent? = null
+        private set
+    protected var repairPoint: QuadraticIncumbent? = null
+>>>>>>> origin/main
     private val runtime = QuadraticWorkerRuntime(native, sense, { stats }, ::partial) {
-        runAll({ traversal?.close() }, { neighborhood?.close() }, { localSearch?.close() }, sink::stop)
+        runAll(
+            { traversal?.close() }, ::closeRepair, { neighborhood?.close() }, { localSearch?.close() }, sink::stop,
+        )
     }
     protected val ledger = QuadraticIncumbentLedger(
         identity, scope, sense, limitSense, gapTolerance, controls.strategy, engine, native, runtime, sink,
@@ -73,6 +100,9 @@ internal abstract class QuadraticWorker(
     protected abstract fun advanceComplete(global: ExecutionControl, millis: Long, work: Long)
 
     protected abstract fun openNeighborhood(): NeighborhoodAlns
+
+    // Opens the repair of `neighborhood`, or returns null when the neighborhood contradicts the assumptions.
+    protected abstract fun openRepair(neighborhood: NeighborhoodCondition, stop: ExecutionControl): QuadraticRepair?
 
     protected abstract fun openLocalSearch(lsArm: LocalSearchArm? = null): InstructionSlicedSearch
 
@@ -123,6 +153,61 @@ internal abstract class QuadraticWorker(
     }
 
     override fun close() = runtime.close()
+
+    protected fun repairingNeighborhood(
+        seed: Long,
+        allowance: NeighborhoodAllowance,
+        coordinateCount: Int,
+        releaseFirst: Boolean = false,
+        releaseProposal: (Set<Int>, BigFraction, Random) -> NeighborhoodCondition,
+    ): NeighborhoodAlns = NeighborhoodAlns(
+        boolCount = 0,
+        centers = emptyList(),
+        repair = NeighborhoodRepair { _, _ -> error("a quadratic repair requires a live work grant") },
+        seed = seed,
+        allowance = allowance,
+        nativeWork = { native.work },
+        coordinateCount = coordinateCount,
+        releaseProposal = releaseProposal,
+        releaseFirst = releaseFirst,
+        acceptWitness = {
+            ledger.accept(requireNotNull(repairPoint), heuristic = true)
+            ledger.incumbent !== repairStart
+        },
+        repairWithinWork = ::advanceRepair,
+        finishesStartedRepairs = true,
+        statsBackend = "quadratic-alns",
+    )
+
+    // Goes on with the paused repair, or opens the one of `condition`. At least one unit of work is granted, so that
+    // turns shorter than one step of arithmetic still finish a repair.
+    private fun advanceRepair(
+        condition: NeighborhoodCondition,
+        turn: ExecutionControl,
+        remainingWork: () -> Long,
+    ): NeighborhoodResult {
+        var paused = false
+        try {
+            val current = repair ?: startRepair(condition) ?: return NeighborhoodResult.Refuted
+            val result = current.advance(turn, alnsNativeWork(remainingWork()).coerceAtLeast(1L))
+            paused = result == NeighborhoodResult.Paused
+            return result
+        } finally {
+            if (!paused) closeRepair()
+        }
+    }
+
+    private fun startRepair(condition: NeighborhoodCondition): QuadraticRepair? {
+        repairStart = ledger.incumbent
+        repairPoint = null
+        return openRepair(condition, runtime.lifetime(neighborhoodStop())).also { repair = it }
+    }
+
+    private fun closeRepair() {
+        val current = repair
+        repair = null
+        current?.close()
+    }
 
     protected fun partial(): QuadraticOptimizationResult = ledger.partial()
 

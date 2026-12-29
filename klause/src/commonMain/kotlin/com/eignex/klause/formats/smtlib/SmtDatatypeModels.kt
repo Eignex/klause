@@ -410,7 +410,7 @@ private class SmtDatatypeModelContext(private val state: SmtDatatypeReduction,
     }
 }
 
-private class SmtDatatypeTermGenerator(private val registry: SmtDatatypes, private val limit: Int,
+internal class SmtDatatypeTermGenerator(private val registry: SmtDatatypes, private val limit: Int,
     private val values: SmtModelValues) {
     private val cache = HashMap<Pair<SmtSort, Int>, List<SmtValue>>()
 
@@ -572,5 +572,5 @@ private fun datatypeValueDepth(root: SmtValue, step: () -> Unit): Int {
     return maximum
 }
 
-private fun SmtModelValues.equivalent(left: SmtValue, right: SmtValue): Boolean =
+internal fun SmtModelValues.equivalent(left: SmtValue, right: SmtValue): Boolean =
     equal(left, right) ?: throw SmtSourceCheckingUnavailable()

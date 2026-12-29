@@ -11,18 +11,32 @@ internal class SmtSelection(val arguments: List<SmtTerm>, val result: SmtTerm, f
     val resultValue: Any = facts.valueOf(result)
 }
 
-// The equalities that the statements about functions and arrays share. An equality that the script settles has a
-// constant truth, and any other is built once for all terms with the same values.
+// The equalities that the statements about functions, arrays and datatypes share. An equality that the script settles
+// has a constant truth, and any other is built once for all terms with the same values.
 internal class SmtStatedEqualities(
     private val session: SmtTermSession,
     private val facts: SmtRootFacts,
     private val equality: (SmtTerm, SmtTerm) -> SmtTerm,
 ) {
     lateinit var arrays: SmtArrayExport
+    lateinit var datatypes: SmtDatatypeExport
     private val equalities = HashMap<Pair<Any, Any>, SmtTerm>()
+
+    private fun isNode(term: SmtTerm): Boolean = session.recordedDatatypes.nodeOrNull(term) != null
+
+    // Gives two terms that are equal in every model one value, and answers whether that made further terms equal.
+    fun merge(left: SmtTerm, right: SmtTerm): Boolean {
+        if (facts.valueOf(left) == facts.valueOf(right)) return false
+        if (left.sort is SmtTermSort.Array) return arrays.equate(left, right)
+        if (isNode(left)) return datatypes.equate(left, right)
+        stateEqual(left, right, emptyList())
+        facts.equate(left, right)
+        return facts.valueOf(left) == facts.valueOf(right)
+    }
 
     fun equal(left: SmtTerm, right: SmtTerm): SmtTerm {
         if (left.sort is SmtTermSort.Array) return arrays.equal(left, right)
+        if (isNode(left)) return datatypes.equal(left, right)
         val first = facts.valueOf(left)
         val second = facts.valueOf(right)
         if (first == second) return session.boolConst(true)
@@ -49,9 +63,11 @@ internal class SmtStatedEqualities(
                 if (open.isEmpty()) session.assertRootBitVectorEqual(left, right)
                 else session.assertRootBitVectorEqualUnless(open, left, right)
 
-            else ->
-                if (open.isEmpty()) session.assertPermanentLinearRelation(left, LinearOp.EQ, right)
-                else session.assertRootClause(open + session.eq(left, right))
+            else -> when {
+                isNode(left) -> datatypes.stateEqual(left, right, open)
+                open.isEmpty() -> session.assertPermanentLinearRelation(left, LinearOp.EQ, right)
+                else -> session.assertRootClause(open + session.eq(left, right))
+            }
         }
     }
 

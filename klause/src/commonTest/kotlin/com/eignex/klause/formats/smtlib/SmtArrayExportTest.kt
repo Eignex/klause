@@ -8,7 +8,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 // Scripts with arrays whose problem comes from the clauses and rows of an incremental session.
@@ -243,11 +242,35 @@ class SmtArrayExportTest {
     }
 
     @Test
-    fun `an array beside a product of reals should be left to the ground reduction`() {
-        val script = "(declare-const x Real) (declare-const a (Array Int Real))"
+    fun `reads at irrational indices that are equal should agree`() {
+        assertUnsat(
+            "(declare-const a (Array Real Bool)) (declare-const x Real) (declare-const y Real) " +
+                "(assert (= (* x x) 2.0)) (assert (> x 0.0)) (assert (= (* y y) 8.0)) (assert (> y 0.0)) " +
+                "(assert (distinct (select a (* 2.0 x)) (select a y)))",
+        )
+    }
 
-        assertNull(exportOrNull("$script (assert (= (* x x) (select a 0)))"))
-        assertNotNull(exportOrNull("$script (assert (= (* 2.0 x) (select a 0)))"))
+    @Test
+    fun `reads at equal indices of a sort with arguments should agree`() {
+        assertUnsat(
+            "(declare-sort F 1) (declare-const a (Array (F Int) Int)) (declare-const i (F Int)) " +
+                "(declare-const j (F Int)) (declare-const p Bool) (assert (or p (= i j))) " +
+                "(assert (or (not p) (= i j))) (assert (distinct (select a i) (select a j)))",
+        )
+    }
+
+    @Test
+    fun `an irrational element should be read back from a witness`() {
+        val parsed = export(
+            "(declare-const a (Array Bool Real)) (declare-const x Real) (assert (= (select a true) x)) " +
+                "(assert (= (* x x) 2.0)) (assert (= (select a false) (+ x 1.0)))",
+        )
+
+        val values = parsed.modelValues()
+
+        val elements = assertIs<SmtValue.Array>(values.getValue("a")).entries.map { it.second.toSmtLib() }
+        assertEquals(2, elements.toSet().size)
+        assertTrue(elements.all { it.startsWith("(root-obj") })
     }
 
     private fun assertUnsat(script: String) {

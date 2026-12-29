@@ -482,28 +482,24 @@ private class PolynomialRealDagLowerer(shared: SharedPolynomialModel) {
         // Screen expression magnitudes before emitting any auxiliary product/power definitions so an overflowing
         // term (including inside an inactive disjunctive branch) cannot make the guide infeasible.
         if (!expressionFitsFloat(atom.left) || !expressionFitsFloat(atom.right)) return
-        val coeffs = LinkedHashMap<Int, Double>()
-        val rhs = DoubleArray(1)
-        if (!accumulate(atom.left, 1.0, coeffs, rhs) || !accumulate(atom.right, -1.0, coeffs, rhs) ||
-            !rhs[0].isFinite()
+        val coeffs = LinkedHashMap<Int, BigFraction>()
+        val rhs = arrayOf(BigFraction.ZERO)
+        if (!accumulate(atom.left, BigFraction.ONE, coeffs, rhs) ||
+            !accumulate(atom.right, BigFraction.MINUS_ONE, coeffs, rhs)
         ) {
             hasUnloweredRealAtom = true
             return
         }
-        val nonZero = coeffs.entries.filter { it.value != 0.0 && it.value.isFinite() }
+        val nonZero = coeffs.entries.filter { !it.value.isZero }
         if (nonZero.isEmpty()) {
-            // Only disable a guarded branch on an exact constant comparison; cancelled variables can carry
-            // binary64 rounding error, so leaving the guard open keeps the guide sound for exact completion.
-            val leftConst = atom.left as? PolynomialExpression.Constant
-            val rightConst = atom.right as? PolynomialExpression.Constant
-            if (leftConst != null && rightConst != null &&
-                !exactConstantSatisfies(leftConst.fraction(), rightConst.fraction(), relation) &&
-                guard != Lit.NONE
-            ) {
+            if (!exactConstantSatisfies(BigFraction.ZERO, rhs[0], relation) && guard != Lit.NONE) {
                 factors += Clause(intArrayOf(Lit.negate(guard)))
             }
             return
         }
+        val rhsDouble = rhs[0].toDouble()
+        val weights = DoubleArray(nonZero.size) { nonZero[it].value.toDouble() }
+        if (!rhsDouble.isFinite() || weights.any { !it.isFinite() || it == 0.0 }) return
         val reification = if (guard == Lit.NONE) Linear.Reification.NONE else Linear.Reification.IMPLIED
         // Strict inequalities stay closed in the binary64 guide so solutions within float rounding of a boundary
         // still reach violation zero; exact completion enforces strictness inside the isolating box.
@@ -511,9 +507,9 @@ private class PolynomialRealDagLowerer(shared: SharedPolynomialModel) {
             intVars = IntArray(0),
             intCoeffs = DoubleArray(0),
             realVars = IntArray(nonZero.size) { nonZero[it].key },
-            realCoeffs = DoubleArray(nonZero.size) { nonZero[it].value },
+            realCoeffs = weights,
             op = op,
-            bound = rhs[0],
+            bound = rhsDouble,
             strict = false,
             reification = reification,
             activatorLit = guard,
@@ -605,20 +601,23 @@ private class PolynomialRealDagLowerer(shared: SharedPolynomialModel) {
 
     private fun materialize(expr: PolynomialExpression): Int? {
         if (expr is PolynomialExpression.Variable) return realVarOfCoord(expr.id.index)
-        val coeffs = LinkedHashMap<Int, Double>()
-        val rhs = DoubleArray(1)
-        if (!accumulate(expr, 1.0, coeffs, rhs) || !rhs[0].isFinite()) return null
-        val nonZero = coeffs.entries.filter { it.value != 0.0 && it.value.isFinite() }
-        if (rhs[0] == 0.0 && nonZero.size == 1 && nonZero[0].value == 1.0) return nonZero[0].key
+        val coeffs = LinkedHashMap<Int, BigFraction>()
+        val rhs = arrayOf(BigFraction.ZERO)
+        if (!accumulate(expr, BigFraction.ONE, coeffs, rhs)) return null
+        val nonZero = coeffs.entries.filter { !it.value.isZero }
+        if (rhs[0].isZero && nonZero.size == 1 && nonZero[0].value == BigFraction.ONE) return nonZero[0].key
+        val rhsDouble = rhs[0].toDouble()
+        val termWeights = DoubleArray(nonZero.size) { nonZero[it].value.toDouble() }
+        if (!rhsDouble.isFinite() || termWeights.any { !it.isFinite() || it == 0.0 }) return null
         val aux = allocAux()
         val vars = IntArray(nonZero.size + 1) { if (it < nonZero.size) nonZero[it].key else aux }
-        val weights = DoubleArray(nonZero.size + 1) { if (it < nonZero.size) nonZero[it].value else -1.0 }
-        // `sum(w_i * v_i) - aux == rhs[0]` means `aux == sum(w_i * v_i) - rhs[0]`.
-        factors += Linear(IntArray(0), DoubleArray(0), vars, weights, LinearOp.EQ, rhs[0])
-        val constant = -rhs[0]
+        val weights = DoubleArray(nonZero.size + 1) { if (it < nonZero.size) termWeights[it] else -1.0 }
+        // `sum(w_i * v_i) - aux == rhsDouble` means `aux == sum(w_i * v_i) - rhsDouble`.
+        factors += Linear(IntArray(0), DoubleArray(0), vars, weights, LinearOp.EQ, rhsDouble)
+        val constant = -rhsDouble
         auxInitSteps += { _, reals ->
             var sum = constant
-            for (i in nonZero.indices) sum += nonZero[i].value * reals[nonZero[i].key]
+            for (i in nonZero.indices) sum += termWeights[i] * reals[nonZero[i].key]
             reals[aux] = sum
         }
         return aux
@@ -626,43 +625,34 @@ private class PolynomialRealDagLowerer(shared: SharedPolynomialModel) {
 
     private fun accumulate(
         expr: PolynomialExpression,
-        scale: Double,
-        coeffs: MutableMap<Int, Double>,
-        rhs: DoubleArray,
+        scale: BigFraction,
+        coeffs: MutableMap<Int, BigFraction>,
+        rhs: Array<BigFraction>,
     ): Boolean {
-        if (!scale.isFinite()) return false
+        if (scale.isZero) return true
         return when (expr) {
             is PolynomialExpression.Constant -> {
-                val term = expr.fraction().toDouble() * scale
-                if (!term.isFinite()) false else {
-                    rhs[0] -= term
-                    rhs[0].isFinite()
-                }
+                rhs[0] = rhs[0] - expr.fraction() * scale
+                true
             }
             is PolynomialExpression.Variable -> {
                 val r = realVarOfCoord(expr.id.index)
-                val next = (coeffs[r] ?: 0.0) + scale
-                if (!next.isFinite()) false else {
-                    coeffs[r] = next
-                    true
-                }
+                coeffs[r] = (coeffs[r] ?: BigFraction.ZERO) + scale
+                true
             }
             is PolynomialExpression.Sum -> expr.operands.all { accumulate(it, scale, coeffs, rhs) }
             is PolynomialExpression.Product -> accumulateProduct(expr.operands, scale, coeffs, rhs)
             is PolynomialExpression.Power -> when (expr.exponent) {
                 0 -> {
-                    rhs[0] -= scale
-                    rhs[0].isFinite()
+                    rhs[0] = rhs[0] - scale
+                    true
                 }
                 1 -> accumulate(expr.base, scale, coeffs, rhs)
                 else -> {
                     val baseVar = materialize(expr.base) ?: return false
                     val p = powerVar(baseVar, expr.exponent)
-                    val next = (coeffs[p] ?: 0.0) + scale
-                    if (!next.isFinite()) false else {
-                        coeffs[p] = next
-                        true
-                    }
+                    coeffs[p] = (coeffs[p] ?: BigFraction.ZERO) + scale
+                    true
                 }
             }
         }
@@ -670,25 +660,24 @@ private class PolynomialRealDagLowerer(shared: SharedPolynomialModel) {
 
     private fun accumulateProduct(
         operands: List<PolynomialExpression>,
-        scale: Double,
-        coeffs: MutableMap<Int, Double>,
-        rhs: DoubleArray,
+        scale: BigFraction,
+        coeffs: MutableMap<Int, BigFraction>,
+        rhs: Array<BigFraction>,
     ): Boolean {
         var factorScale = scale
         val dynamic = ArrayList<PolynomialExpression>(operands.size)
         for (op in operands) {
             if (op is PolynomialExpression.Constant) {
-                factorScale *= op.fraction().toDouble()
-                if (!factorScale.isFinite()) return false
+                factorScale *= op.fraction()
+                if (factorScale.isZero) return true
             } else {
                 dynamic += op
             }
         }
-        if (factorScale == 0.0) return true
         return when (dynamic.size) {
             0 -> {
-                rhs[0] -= factorScale
-                rhs[0].isFinite()
+                rhs[0] = rhs[0] - factorScale
+                true
             }
             1 -> accumulate(dynamic[0], factorScale, coeffs, rhs)
             else -> {
@@ -697,11 +686,8 @@ private class PolynomialRealDagLowerer(shared: SharedPolynomialModel) {
                     val nextVar = materialize(dynamic[i]) ?: return false
                     acc = productVar(acc, nextVar)
                 }
-                val next = (coeffs[acc] ?: 0.0) + factorScale
-                if (!next.isFinite()) false else {
-                    coeffs[acc] = next
-                    true
-                }
+                coeffs[acc] = (coeffs[acc] ?: BigFraction.ZERO) + factorScale
+                true
             }
         }
     }

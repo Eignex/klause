@@ -174,8 +174,13 @@ class PreparedSourcePlan private constructor(
     val componentPlan: ComponentPlan? get() = execution.componentPlan
     internal val polynomialModel: SharedPolynomialModel? get() = execution.polynomial?.completion
 
-    /** Original Boolean declarations, excluding private auxiliaries. */
-    val sourceBoolCount: Int get() = preparation.sourceBoolCount
+    /**
+     * Boolean declarations in source order, excluding private auxiliaries. Samples and assumptions
+     * use these ids. Each unpinned gap doubles the count when it belongs to the projection.
+     */
+    val sourceBoolCount: Int get() = sourceModel?.sourceLayout?.declared ?: canonicalBoolCount
+
+    internal val canonicalBoolCount: Int get() = preparation.sourceBoolCount
 
     /** Original integer declarations. */
     val sourceIntCount: Int get() = preparation.sourceIntCount
@@ -366,8 +371,11 @@ class PreparedSourcePlan private constructor(
     /** Whether this plan retains [source] as its original source object. */
     fun belongsTo(source: Any): Boolean = originalSource === source
 
-    /** Original Boolean coordinate's canonical location. */
-    fun booleanCoordinate(sourceId: Int): Int = sourceId.also { require(it in 0 until sourceBoolCount) }
+    /** Original Boolean coordinate's canonical location, or -1 for an implicit free declaration. */
+    fun booleanCoordinate(sourceId: Int): Int {
+        require(sourceId in 0 until sourceBoolCount)
+        return sourceModel?.sourceLayout?.column(sourceId)?.coerceAtLeast(-1) ?: sourceId
+    }
 
     /**
      * Original integer coordinate's canonical location.
@@ -393,7 +401,10 @@ class PreparedSourcePlan private constructor(
         return Term.realVar(reference)
     }
 
-    /** Typed canonical location of an original coordinate, including proved integral real backings. */
+    /**
+     * Typed canonical location of an original coordinate, including proved integral real backings.
+     * An implicit free Boolean has no working coordinate. Check [booleanCoordinate] before looking it up.
+     */
     fun workingCoordinate(source: SourceCoordinate): SourceCoordinate = when (source.kind) {
         SourceCoordinate.Kind.Boolean -> SourceCoordinate(source.kind, booleanCoordinate(source.id))
 

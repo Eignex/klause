@@ -231,18 +231,18 @@ extensions for one objective and for `exp`, `log`, `sin` and `cos`.
 **Bitvectors become circuits.** A 32-bit word is lowered to 32 Booleans, and addition to
 the same carry chain a hardware adder uses. The search then sees ordinary Boolean
 structure and can learn about single bits, at the price of large encodings for
-multiplication and division. A script that holds words, functions or arrays gets its model from the
-incremental session: the clauses of its circuits, and beside them a linear row for every comparison
-of integers or reals and a product for every multiplication of two unknowns. A session that
+multiplication and division. A script that holds words, functions, arrays or datatypes gets its
+model from the incremental session: the clauses of its circuits, and beside them a linear row for
+every comparison of integers or reals and a product for every multiplication of two unknowns. A session that
 searches puts large operations off until they matter. One that only produces a model writes
 every operation out, since the engines of the portfolio know nothing of what was put off.
 Conversions between words and integers stay exact. A word read as an integer is a weighted sum
 of its bits. Turning an unbounded integer into an 8-bit word introduces a quotient `k` with
 `x = word + 256k`, and neither `x` nor `k` receives an invented bound. A few scripts hold
-something that no row or product can say, such as a logarithm, or divide a real by an unknown.
-The session then takes only the words out: it states the same circuits as clauses, and what is left
-is a script over Booleans and numbers for the arithmetic front ends to read. A word operation
-therefore has one meaning, whatever stands beside it.
+something that no row or product can say, such as a logarithm. The session then takes only the
+words out: it states the same circuits as clauses, and what is left is a script over Booleans and
+numbers for the arithmetic front ends to read. A word operation therefore has one meaning,
+whatever stands beside it.
 
 **Arrays and functions are reduced to the terms that occur.** A function symbol without a
 definition may be any function, as long as equal arguments give equal results. Only
@@ -271,8 +271,17 @@ polymorphic or mutually recursive types. In live incremental sessions, datatype 
 runs directly on the congruence graph with on-demand clash, injectivity, collapse,
 projection and acyclicity lemmas, while finite datatypes enforce their exact cardinalities
 through collapse and wrong-constructor selectors behave as total uninterpreted functions.
-When combined with theories outside the live session, ground datatype terms lower to
-constructor tags, field values and acyclicity constraints.
+
+A session that only produces a model has no search to raise those lemmas, so it numbers the values
+instead. Every constructor owns a range of the numbers, as wide as the formula has terms that can
+use it. `nil` takes a single number and every `cons` a higher one. The number of a list then tells
+its constructor, no list has two, and a sort of three colors has three values without a word about
+it. Two terms with equal numbers have equal fields. Two different lists need no reason to differ as
+long as the formula leaves some field of one of them open, since that field can hold a value of its
+own. Otherwise a clause says that one of the fields differs. A pair of Booleans has only four values
+to give away, so there the fields are always compared. A list has a higher number than its tail,
+which rules out a list that contains itself. Where several constructors or sorts refer to each
+other, a height next to the number says the same.
 
 **Partial functions are total.** SMT-LIB says that `x / 0` has *some* value, unspecified
 but always the same for the same `x`. A formula claiming that `n` divided by zero is 7 is
@@ -281,7 +290,7 @@ includes the chosen interpretation when it reports the model.
 
 A solution of the reduced problem is not yet a solution of the formula. Words, arrays,
 datatypes and functions are rebuilt from the private variables, and the original
-operations, or the assertions of a script that holds words, functions or arrays, are evaluated on them
+operations, or the assertions of a script that holds any of these, are evaluated on them
 before `sat` is reported. A session evaluates every active assertion and assumption, exactly as
 written, on the values it rebuilt. If one of them is false, something between the script and its search
 went wrong, and the answer is `unknown` instead of `sat`. An assertion whose value a session
@@ -311,7 +320,8 @@ over. The paused session joins it as one of the workers, next to local search an
 the lowered problem, and goes on with the clauses it has learned and the choices it had made. A
 model it finds enters the portfolio once it is completed to a checked solution of the
 constraints, and its refutation settles the question. The run ends as soon as the session has an
-answer of its own, so a completion that is slow or fails costs no answer.
+answer of its own, so a completion that is slow or fails costs no answer. A script that the
+constraints cannot hold leaves the portfolio nothing to solve, and the session then goes on alone.
 
 With an objective the session looks for better models. The cost of a solution is then its cost in
 the constraints, and a cost that the session proves unbeatable is the optimum once a solution of

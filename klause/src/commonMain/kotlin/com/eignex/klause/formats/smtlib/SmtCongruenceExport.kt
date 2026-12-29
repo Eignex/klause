@@ -15,9 +15,10 @@ import com.eignex.util.collections.MutableIntObjectMap
 // pair with an argument that differs in every model needs no statement. A function over free sorts whose elements are
 // listed by the script is a table instead: every application reads the cell its arguments select.
 //
-// It also has [SmtArrayExport] state the theory of arrays, and closes the free sorts. Values of one are told apart by
-// an integer, and as many integers as the sort has terms are enough: the statements speak of terms only, those for the
-// elements and indices of arrays included, and an array may hold a value of its own where no term stands for the index.
+// It also has [SmtArrayExport] and [SmtDatatypeExport] state the theories of arrays and datatypes, and closes the free
+// sorts. Values of one are told apart by an integer, and as many integers as the sort has terms are enough: the
+// statements speak of terms only, those for the elements and indices of arrays and the fields of datatypes included,
+// and an array or a datatype may hold a value of its own where no term stands for it.
 internal class SmtCongruenceExport(
     private val session: SmtTermSession,
     private val recorder: ProblemRecorder,
@@ -45,14 +46,19 @@ internal class SmtCongruenceExport(
     private val facts = SmtRootFacts(session, recorder, control)
     private val equalities = SmtStatedEqualities(session, facts, equality)
     private val arrays = SmtArrayExport(session, facts, equalities, choice, control).also { equalities.arrays = it }
+    private val datatypes = SmtDatatypeExport(session, recorder, facts, equalities, control).also {
+        equalities.datatypes = it
+    }
 
     // [constants] are the declared constants of free sorts. A choice between two terms adds no value to its sort.
     fun state(constants: List<SmtTerm>) {
         val applications = session.recordedApplications().map(::Application)
         val kept = mergeEqual(applications)
+        datatypes.refuteCycles()
         if (session.isRootUnsat()) return
         facts.noteDifferences()
         arrays.stateSource()
+        datatypes.stateSource()
         val functions = kept.groupBy { it.symbol }
         val tables = tables(kept, functions)
         for ((symbol, group) in functions) {
@@ -60,12 +66,26 @@ internal class SmtCongruenceExport(
             val table = tables[symbol]
             if (table != null) stateLookups(table) else statePairs(group)
         }
-        arrays.stateElements()
+        stateContents()
         if (session.isRootUnsat()) return
-        val bounds = identityBounds(constants + kept.map { it.result } + arrays.introduced)
-        for ((sort, terms) in session.identityTerms) {
-            for (term in terms) recorder.setUpperBound(columnOf(term), bounds.getValue(sort))
+        val terms = constants + kept.map { it.result } + arrays.introduced + datatypes.introduced
+        val bounds = identityBounds(terms)
+        for ((sort, identities) in session.identityTerms) {
+            for (term in identities) recorder.setBounds(columnOf(term), 0L, bounds.getValue(sort))
         }
+    }
+
+    // States the elements of arrays and the fields of datatypes, which can hold each other.
+    private fun stateContents() {
+        do {
+            arrays.stateElements()
+            val statedFields = datatypes.stateFields()
+            val statedElements = arrays.stateCongruence()
+        } while (!datatypes.isEmpty && (statedFields || statedElements) && !session.isRootUnsat())
+        if (session.isRootUnsat()) return
+        arrays.requireOpenIndices()
+        datatypes.stateHeights()
+        if (!session.isRootUnsat()) datatypes.stateNumbers()
     }
 
     // Gives applications with the same arguments the same result, which can make further arguments the same, and
@@ -74,19 +94,13 @@ internal class SmtCongruenceExport(
         val first = LinkedHashMap<Pair<Int, List<Any>>, Application>()
         do {
             var changed = arrays.mergeEqual()
+            if (datatypes.mergeEqual()) changed = true
             first.clear()
             for (application in applications) {
                 step()
                 application.values = application.arguments.map(facts::valueOf)
                 val known = first.getOrPut(application.symbol to application.values) { application }
-                if (known === application || facts.valueOf(known.result) == facts.valueOf(application.result)) continue
-                if (known.result.sort is SmtTermSort.Array) {
-                    if (arrays.equate(known.result, application.result)) changed = true
-                    continue
-                }
-                equalities.stateEqual(known.result, application.result, emptyList())
-                facts.equate(known.result, application.result)
-                if (facts.valueOf(known.result) == facts.valueOf(application.result)) changed = true
+                if (known !== application && equalities.merge(known.result, application.result)) changed = true
             }
         } while (changed && !session.isRootUnsat())
         for (application in first.values) application.resultValue = facts.valueOf(application.result)

@@ -31,6 +31,20 @@ internal fun SmtLiveSession.takeOpeningTurn(
     opening = SearchAdvance(began.elapsedNow().inWholeNanoseconds, nodeWork, began)
 }
 
+// Runs the session to its end where no worker took it over, as when nothing else can hold the script, and tells whether
+// an answer came of that. All it spends counts against [controls].
+internal fun SmtLiveSession.finishAlone(controls: SmtIncrementalQueryControls): Boolean {
+    val spent = ExecutionControl {
+        (controls.workLimit > 0L && work >= controls.workLimit) || decisions >= controls.maxDecisions
+    }
+    if (isResumable && claim()) {
+        do {
+            val state = advance(controls.cancellation, spent) { spent() }
+        } while (state == SmtLiveState.Paused && !spent())
+    }
+    return result().status != "unknown"
+}
+
 // At least one unit, so that the turn starts.
 private fun shareOf(limit: Long): Long =
     if (limit == Long.MAX_VALUE) limit else (LEADING_SEARCH_SHARE * limit).toLong().coerceAtLeast(1L)

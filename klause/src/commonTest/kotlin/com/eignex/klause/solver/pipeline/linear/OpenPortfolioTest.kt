@@ -17,6 +17,7 @@ import com.eignex.klause.openBounds
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
+import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
@@ -29,7 +30,9 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.source.SourceColumns
+import com.eignex.klause.solver.source.SourceCompletion
 import com.eignex.klause.solver.source.SourceMinimization
+import com.eignex.klause.solver.source.SourcePoint
 import com.eignex.klause.solver.source.SourcePointCompletion
 import com.eignex.klause.solver.source.SourcePool
 import com.eignex.klause.solver.source.SourceSolveArm
@@ -37,6 +40,8 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -187,6 +192,67 @@ class OpenPortfolioTest {
 
             assertEquals(BigFraction.ofLong(12), assertIs<OpenTheoryOptimum.Optimal>(result, "cores=$cores").value)
         }
+    }
+
+    @Test
+    fun `the descent should prove an optimum another arm found first`() {
+        val model = openColumns(
+            1,
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.NE, 3),
+        )
+        val request = OpenTheoryRequest(model, LinearObjective(intCoefficients = longArrayOf(1)))
+
+        val result = OpenTheoryPipeline.execute(
+            request, params(), FiniteEngine.MIXED, sourceArms = listOf(OptimumFinder(bigIntOf(4))),
+        )
+
+        assertEquals(BigFraction.ofLong(4), assertIs<OpenTheoryOptimum.Optimal>(optimum(result)).value)
+    }
+
+    // Finds the point at [value] in its first slice and never proves anything about it.
+    private class OptimumFinder(private val value: BigInt) : SourceSolveArm {
+        override val label: String get() = "test/optimum"
+
+        override fun open(params: TheoryParams, completion: SourcePointCompletion): ResumableSolve =
+            error("the arm only minimizes")
+
+        override fun asksFor(affine: LinearObjective?, quadratic: QuadraticObjectiveSpec?, maximize: Boolean) = true
+
+        override fun restrictedTo(blocks: List<SourceColumns>, stop: ExecutionControl): List<SourceSolveArm?> =
+            listOf(this)
+
+        override fun minimize(params: TheoryParams, completion: SourcePointCompletion, pool: SourcePool) =
+            object : SourceMinimization {
+                private var found = false
+                override val provedLimit: BigFraction? get() = null
+                override var isDone = false
+                    private set
+                override val stats: SolveStats get() = SolveStats.EMPTY
+
+                override fun runSlice(
+                    global: ExecutionControl,
+                    sliceMillis: Long,
+                    sliceNodes: Long,
+                    onIncumbent: (MinimizeResult.WithSample) -> Unit,
+                ): MinimizeResult? {
+                    if (found) {
+                        isDone = true
+                        return MinimizeResult.Unknown(TerminationReason.BudgetExhausted, stats)
+                    }
+                    found = true
+                    val point = SourcePoint(emptyMap(), mapOf(0 to value), emptyMap())
+                    val sample = assertIs<SourceCompletion.Completed>(completion.complete(point, global)).sample
+                    onIncumbent(
+                        MinimizeResult.BestFound(
+                            sample, pool.reportedValueOf(sample), TerminationReason.BudgetExhausted,
+                        ),
+                    )
+                    return null
+                }
+
+                override fun close() = completion.close()
+            }
     }
 
     @Test

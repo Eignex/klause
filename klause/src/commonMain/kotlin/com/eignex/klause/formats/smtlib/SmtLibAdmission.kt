@@ -49,18 +49,18 @@ internal fun prepareSmtDocument(
         cancellation.polynomialSourceCheckpoint(1)
         val polymorphic = reduceSmtPolymorphism(captured, cancellation)
         cancellation.polynomialSourceCheckpoint(1)
-        val datatypes = exposeSmtGroundDatatypes(polymorphic, cancellation)
-        cancellation.polynomialSourceCheckpoint(1)
-        val needsExposure = needsSmtGroundExposure(datatypes, cancellation)
-        // The instances of a polymorphic symbol are tied to it by the recipes of the ground reductions.
-        val isDirect = datatypes === polymorphic && datatypes.polymorphicModel == null
-        val direct = if (isDirect) exportSmtBitVectors(datatypes, settings, cancellation, semantics) else null
-        val lowered = direct ?: run {
+        val needsExposure = needsSmtGroundExposure(polymorphic, cancellation)
+        val lowered = exportSmtBitVectors(polymorphic, settings, cancellation, semantics) ?: run {
             if (captured.original?.hasConstantArray == true) {
-                smtUnsupported("constant arrays need a script without datatypes, real functions, products of reals " +
-                    "and sorts with arguments")
+                smtUnsupported("constant arrays need a script without real functions")
             }
-            val exposed = if (needsExposure) exposeSmtGroundFunctions(datatypes, cancellation) else datatypes
+            val datatypes = exposeSmtGroundDatatypes(polymorphic, cancellation)
+            cancellation.polynomialSourceCheckpoint(1)
+            val exposed = if (needsExposure || datatypes.datatypes != null) {
+                exposeSmtGroundFunctions(datatypes, cancellation)
+            } else {
+                datatypes
+            }
             cancellation.polynomialSourceCheckpoint(1)
             val arrays = reduceSmtGroundArrays(exposed, cancellation)
             cancellation.polynomialSourceCheckpoint(1)
@@ -68,8 +68,8 @@ internal fun prepareSmtDocument(
             cancellation.polynomialSourceCheckpoint(1)
             val ground = reduceSmtGroundFunctions(finishedDatatypes, cancellation)
             cancellation.polynomialSourceCheckpoint(1)
-            val isDeclined = isDirect && ground === datatypes
-            val exported = if (isDeclined) null else exportSmtBitVectors(ground, settings, cancellation, semantics)
+            val exported = if (ground === polymorphic) null
+            else exportSmtBitVectors(ground, settings, cancellation, semantics)
             exported ?: lowerSmtReduction(
                 eliminateSmtWords(ground, cancellation), unboundedIntLo, unboundedIntHi, settings, cancellation,
                 semantics, boundCancellation,
