@@ -375,7 +375,7 @@ class IntConflictLiteralBranchingTest {
         val first = runSequence()
         val second = runSequence()
         assertEquals(first, second)
-        assertEquals(listOf(100L, 90L, 80L, 70L), first.take(4))
+        assertEquals(listOf(100L, 90L, 80L, 70L), first)
     }
 
     @Test
