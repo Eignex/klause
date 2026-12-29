@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.source
 
-import com.eignex.klause.backtrack.BacktrackParamOverrides
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.config.PipelineConfigException
@@ -185,14 +185,18 @@ class EngineTuningTest {
             pumpRounds = 10,
             regressionPropSquash = 8.0,
             regressionActivityDecay = 0.9,
-            paramOverrides = BacktrackParamOverrides(
+        )
+        val arm = BacktrackParams()
+        assertEquals(expected, parsed.backtrack.copy(paramEdits = emptyMap()))
+        assertEquals(
+            arm.copy(
                 learnedMemoryWork = 1024L,
                 vivifyBatch = 64,
                 inprocessingWork = 5000L,
                 arithmeticLearningWork = 16_384L,
             ),
+            parsed.backtrack.applyParamEdits(arm),
         )
-        assertEquals(expected, parsed.backtrack)
         assertEquals(BnbTuning.DEFAULT, parsed.bnb)
         assertEquals(PresolveTuning.DEFAULT, parsed.presolve)
         assertEquals(LocalSearchTuning.DEFAULT, parsed.localSearch)
@@ -364,6 +368,7 @@ class EngineTuningTest {
         assertKeysChangeOwnSetting(PRESOLVE_TUNING_SCHEMA, PresolveTuning.DEFAULT)
         assertKeysChangeOwnSetting(LOCALSEARCH_TUNING_SCHEMA, LocalSearchTuning.DEFAULT)
         assertKeysChangeOwnSetting(BACKTRACK_TUNING_SCHEMA, BacktrackTuning.DEFAULT)
+        assertKeysChangeOwnSetting(TuningSchema("backtrack", BACKTRACK_PARAM_FIELDS), BacktrackParams())
         assertKeysChangeOwnSetting(LP_TUNING_SCHEMA, LpTuning.DEFAULT)
         assertKeysChangeOwnSetting(PORTFOLIO_TUNING_SCHEMA, PortfolioTuning.DEFAULT)
     }
