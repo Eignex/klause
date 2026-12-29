@@ -193,6 +193,7 @@ internal class PortfolioScheduler(
         val progress = rewards.settle(claim, work, paidWork, failed)
         publish(progress)
         val reward = rewards.rewardFor(progress)
+        coverage.observeLp(arm, stats?.lp, reward)
         val trial = trials.settle(claim, progress, charge)
         val ordinary = trial == TrialSettlement.Ordinary && !workers[arm].auxiliaryProof
         if (ordinary) rewards.update(claim, progress, paidWork, reward, initializationCancelled)
