@@ -118,10 +118,12 @@ internal class BacktrackBrancher(
         if (variable is VarRef.Bool && branching === BacktrackBranching.Selectors && hint == null) {
             fastBoolAlternatives(variable.varId)?.let { return it }
         }
-        val preferred = branching.orderValues(
-            variable,
-            phase.applyPhase(variable, values.values(session, variable, rng), rng),
-        )
+        val phased = if (values is SolutionGuided) {
+            values.valuesWithBaseTransform(session, variable, rng) { phase.applyPhase(variable, it, rng) }
+        } else {
+            phase.applyPhase(variable, values.values(session, variable, rng), rng)
+        }
+        val preferred = branching.orderValues(variable, phased)
         val replayed = hint?.let { hintedValue(variable, it) }
         val ordered = if (replayed == null) preferred else sequenceOf(replayed) + preferred.filter { it != replayed }
         val alternatives = when (variable) {
