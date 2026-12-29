@@ -100,10 +100,14 @@ internal fun LocalSearchEngine.streamImpl(
                     if (completion != null && continuousCandidate == null) state.refreshRealRows()
                     if (state.cost != 0L && continuousCandidate == null) continue
                     val decided = decide(
+                        this@streamImpl,
                         state,
                         continuousCandidate ?: state.assignment.snapshot(),
                         params.cancellation,
                         sink?.ls,
+                        checkpoint,
+                        moves,
+                        ::reportProgress,
                     ) { work ->
                         moves += work
                         flipsSinceYield += work

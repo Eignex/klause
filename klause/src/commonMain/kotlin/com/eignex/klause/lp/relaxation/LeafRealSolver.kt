@@ -274,13 +274,14 @@ internal class LeafRealSolver(
         toleranceCheck: ((Sample) -> Boolean)? = null,
         refinementLimits: LpRefinementLimits? = null,
         continuationLimits: ExactContinuationLimits = context.continuationLimits,
+        sourceEncoding: Problem? = null,
     ): LpSolveCursor<LeafRealResult> {
         check(!closed && activeSolve == null) { "real leaf solver is closed or suspended" }
         require(sample.numIntVars == problem.numIntVars && sample.numBoolVars == problem.numBoolVars)
         return LpSolveCursor<LeafRealResult>(completed = { activeSolve = null }) {
             if (cancellation()) return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
             problem.emptyRealDomainLeaf()?.let { return@LpSolveCursor it }
-            val encoded = resolveSourceEncoding(sample, cancellation, sourceEncoding = null)
+            val encoded = resolveSourceEncoding(sample, cancellation, sourceEncoding)
                 ?: return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
             val relaxation = relaxation(sample, cancellation)
                 ?: return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())

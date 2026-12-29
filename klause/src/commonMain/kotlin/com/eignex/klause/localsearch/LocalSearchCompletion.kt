@@ -3,6 +3,8 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.ScoringCapability
+import com.eignex.klause.lp.engine.LpSolveCursor
+import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.projection.executionCapabilities
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
@@ -12,6 +14,7 @@ import com.eignex.klause.stats.LocalSearchStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.counting
+import com.eignex.util.numbers.saturatedAdd
 
 // An exact rational completion need not have a zero-violation floating representation.
 internal fun LocalSearchEngine.fixedDiscreteContinuous(state: LocalSearchState): Boolean {
@@ -28,40 +31,57 @@ internal fun LocalSearchEngine.fixedDiscreteContinuous(state: LocalSearchState):
 
 // Unscored constraints and continuous columns need candidate checks before publication.
 @Suppress("LongParameterList")
-internal fun LocalSearchEngine.decide(
+internal suspend fun <T> SequenceScope<T?>.decide(
+    engine: LocalSearchEngine,
     state: LocalSearchState,
     candidate: Sample,
     cancellation: ExecutionControl,
     stats: LocalSearchStatsSink?,
-    completer: CandidateCompletion? = completion,
+    checkpoint: LocalSearchCheckpoint?,
+    moves: Long,
+    reportProgress: () -> Unit,
+    completer: CandidateCompletion? = engine.completion,
     charge: (Long) -> Unit,
-): Completion {
+): Completion = with(engine) {
     if (unscoredCandidateCheck == null && completer == null && discreteFloatRows == null) {
-        return Completion.Witness(candidate)
+        return@with Completion.Witness(candidate)
     }
     val checkBefore = unscoredCandidateCheck?.requiresReals == false
     val preliminary = if (checkBefore) {
         checkNotNull(unscoredCandidateCheck).check(candidate, state.assumptions, cancellation)
     } else Completion.Witness(candidate)
-    val real = if (preliminary is Completion.Witness) {
-        completeCandidate(candidate, preliminary, completer, cancellation)
-    } else preliminary
+    val control = checkpoint as? LocalSearchRunControl
+    val cursor = if (preliminary is Completion.Witness && control != null && completer is LeafRealCompletion) {
+        completer.openContinuous(candidate, control.completionStop)
+    } else null
+    var charged = 0L
+    val real = when {
+        cursor != null -> advanceCompletion(cursor, checkNotNull(control), moves) { spent ->
+            charge(spent - charged)
+            charged = spent
+            reportProgress()
+        }
+        preliminary is Completion.Witness -> completeCandidate(candidate, preliminary, completer, cancellation)
+        else -> preliminary
+    }
     val compatible = if (real is Completion.Witness &&
         (real.sample.numBoolVars != candidate.numBoolVars || real.sample.numIntVars != candidate.numIntVars ||
             (problem.numRealVars > 0 && real.sample.numRealVars != candidate.numRealVars) ||
             candidate.hammingDistanceTo(real.sample) != 0)
     ) Completion.Undecided(real.work) else real
+    // A slice ending during the final checks must not discard the completed simplex result.
+    val stop = if (cursor != null) checkNotNull(control).completionStop else cancellation
     val sourceChecked = if (!checkBefore && compatible is Completion.Witness) {
-        when (val checked = unscoredCandidateCheck?.check(compatible.sample, state.assumptions, cancellation)) {
+        when (val checked = unscoredCandidateCheck?.check(compatible.sample, state.assumptions, stop)) {
             null, is Completion.Witness -> compatible
             is Completion.Refuted -> Completion.Refuted(checked.factors, compatible.work + checked.work)
             is Completion.Undecided -> Completion.Undecided(compatible.work + checked.work)
         }
     } else compatible
-    val decided = if (sourceChecked is Completion.Witness && cancellation()) {
+    val decided = if (sourceChecked is Completion.Witness && stop()) {
         Completion.Undecided(sourceChecked.work)
     } else sourceChecked
-    charge(decided.work)
+    charge((decided.work - charged).coerceAtLeast(0L))
     val refutationStage = when {
         preliminary is Completion.Refuted -> CompletionRefutationStage.PRECHECK
         real is Completion.Refuted -> CompletionRefutationStage.PROVIDER
@@ -76,7 +96,34 @@ internal fun LocalSearchEngine.decide(
         val weights = state.weights.factorWeights
         for (f in decided.factors) weights[f] += 1.0
     }
-    return decided
+    decided
+}
+
+// A paused simplex stays on this candidate. Charge the cumulative work once, even across many short slices.
+private suspend fun <T> SequenceScope<T?>.advanceCompletion(
+    cursor: LpSolveCursor<Completion>,
+    control: LocalSearchRunControl,
+    moves: Long,
+    report: (Long) -> Unit,
+): Completion {
+    control.pendingCompletion = cursor
+    try {
+        fun spent() = if (cursor.work == 0L) 0L else LeafRealCompletion.movesFor(cursor.work.toDouble())
+        while (!control.outOfMoves()) {
+            val step = cursor.advance {
+                control.pauseCompletion() || saturatedAdd(moves, spent()) >= control.limit
+            }
+            if (step is LpSolveStep.Completed) return step.value
+            val used = spent()
+            control.shouldPause(saturatedAdd(moves, used))
+            report(used)
+            yield(null)
+        }
+        return Completion.Undecided(spent())
+    } finally {
+        control.pendingCompletion = null
+        cursor.close()
+    }
 }
 
 private fun LocalSearchEngine.completeCandidate(

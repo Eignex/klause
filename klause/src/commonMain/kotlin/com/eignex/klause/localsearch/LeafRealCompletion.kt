@@ -6,8 +6,10 @@ import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.LpSolveCursor
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.relaxation.LeafRealResult
+import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.lp.relaxation.leafRealFeasibility
 import com.eignex.klause.projection.PreparedFactorProjections
@@ -124,6 +126,24 @@ internal class LeafRealCompletion(
         }
     }
 
+    // With no discrete pins the walk has one residual LP. The cursor owns its simplex until completion or close.
+    fun openContinuous(candidate: Sample, cancellation: ExecutionControl): LpSolveCursor<Completion>? {
+        if (problem.numIntVars != 0 || problem.numBoolVars != 0 || problem.numRealVars == 0 ||
+            absCompletion != null || choiceSearch != null
+        ) return null
+        return LpSolveCursor {
+            val discrete = discreteRows.decide(candidate, cancellation)
+            if (discrete !is Completion.Witness) return@LpSolveCursor discrete
+            val encoded = encoding.modelFor(candidate, cancellation)
+                ?: return@LpSolveCursor Completion.Undecided(movesFor(0.0)).after(discrete.work)
+            val sink = LpStatsSink(LpRoute.STANDALONE)
+            val real = LeafRealSolver(problem, objective, sink, context).use { solver ->
+                await(solver.openSolve(candidate, cancellation, acceptanceCheck(), sourceEncoding = encoded))
+            }
+            checkedCompletion(candidate, cancellation, real, sink).after(discrete.work)
+        }
+    }
+
     private fun linearCompletion(
         candidate: Sample,
         cancellation: ExecutionControl,
@@ -131,8 +151,24 @@ internal class LeafRealCompletion(
     ): Completion {
         val encoded = encoding.modelFor(candidate, cancellation) ?: return Completion.Undecided(movesFor(0.0))
         val sink = LpStatsSink(LpRoute.STANDALONE)
+        val real = leafRealFeasibility(
+            problem,
+            objective,
+            candidate,
+            cancellation,
+            sink = sink,
+            context = context,
+            toleranceCheck = acceptanceCheck(),
+            encoders = encoders,
+            sourceEncoding = encoded,
+        )
+        observeLeaf(real)
+        return checkedCompletion(candidate, cancellation, real, sink)
+    }
+
+    private fun acceptanceCheck(): ((Sample) -> Boolean)? {
         val acceptance = toleranceCheck as? FiniteSourceAcceptance
-        val check = if (observeFloat == null) toleranceCheck else FiniteSourceAcceptance(
+        return if (observeFloat == null) toleranceCheck else FiniteSourceAcceptance(
             { sample ->
                 observeFloat?.invoke(sample)
                 toleranceCheck?.invoke(sample) == true
@@ -141,22 +177,18 @@ internal class LeafRealCompletion(
             leafToleranceModel = acceptance?.leafToleranceModel,
             unscaledAccept = acceptance?.unscaledAccept,
         )
-        val real = leafRealFeasibility(
-            problem,
-            objective,
-            candidate,
-            cancellation,
-            sink = sink,
-            context = context,
-            toleranceCheck = check,
-            encoders = encoders,
-            sourceEncoding = encoded,
-        )
+    }
+
+    private fun checkedCompletion(
+        candidate: Sample,
+        cancellation: ExecutionControl,
+        real: LeafRealResult,
+        sink: LpStatsSink,
+    ): Completion {
         val stats = sink.snapshot()
         val pointWork = stats.scheduling.standalonePointWork.toDouble()
         val work = movesFor(stats.standaloneWorkOps.sum + stats.componentWorkOps.sum + pointWork)
         observeLp?.invoke(real.verdict, stats)
-        observeLeaf(real)
         if (cancellation()) return Completion.Undecided(work)
         if (real.toleranceCompletion) {
             val completed = candidate.copy(reals = real.reals, exactReals = null)
