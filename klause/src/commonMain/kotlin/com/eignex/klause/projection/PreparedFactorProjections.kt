@@ -100,13 +100,36 @@ class PreparedFactorProjections internal constructor(
             cancellation, completeFiniteConditions, onDecline, onFailure)
     }
 
-    private val declarations = if (propagation.isUniform && scoring.isUniform && relaxation.isUniform) {
-        ProjectionTable.uniform(problem.numFactors, providers.usesBuiltInRoleProviders, declaration(0))
-    } else {
-        ProjectionTable.capture(problem.numFactors, providers.usesBuiltInRoleProviders, ::declaration)
-    }
+    private val declarations = captureDeclarations()
 
-    private fun declaration(id: Int) = describeRoles(propagation[id], scoring[id], relaxation[id])
+    private fun captureDeclarations(): ProjectionTable<FactorExecutionCapabilities> {
+        val count = problem.numFactors
+        val compact = providers.usesBuiltInRoleProviders
+        if (propagation.isUniform && scoring.isUniform && relaxation.isUniform) {
+            return ProjectionTable.uniform(count, compact, describeRoles(propagation[0], scoring[0], relaxation[0]))
+        }
+        // Mixed models can still contain long runs of the same three built-in descriptors.
+        var previous: FactorExecutionCapabilities? = null
+        var previousDeduction: PropagationProjection? = null
+        var previousScore: ScoringProjection? = null
+        var previousRows: RelaxationProjection? = null
+        return ProjectionTable.capture(count, compact) { id ->
+            val deduction = propagation[id]
+            val score = scoring[id]
+            val rows = relaxation[id]
+            val last = previous
+            if (compact && last != null && deduction === previousDeduction &&
+                score === previousScore && rows === previousRows
+            ) {
+                last
+            } else {
+                previousDeduction = deduction
+                previousScore = score
+                previousRows = rows
+                describeRoles(deduction, score, rows).also { previous = it }
+            }
+        }
+    }
 
     internal val supportsPropagation: Boolean = declarations.all { it.propagation != PropagationCapability.UNSUPPORTED }
     internal val uniformDeclarations: Boolean get() = declarations.isUniform
