@@ -504,8 +504,8 @@ internal fun Compiler.Builder.ordered(e: XmlElement) {
         require(constLens == null || constLens.size == vars.size - 1) { "ordered: <lengths> size != list size - 1" }
         for (i in 0 until vars.size - 1) {
             // vars[i] + length[i] ⟨op⟩ vars[i+1] ≡ vars[i] − vars[i+1] ⟨op⟩ delta − length[i]
-            val bound = delta - (constLens?.get(i) ?: 0)
-            factors.add(Linear(intArrayOf(1, -1), intArrayOf(vars[i], vars[i + 1]), op, bound))
+            val bound = delta.toLong() - (constLens?.get(i) ?: 0)
+            factors.add(Linear(longArrayOf(1, -1), intArrayOf(vars[i], vars[i + 1]), op, bound))
         }
     } else {
         val lenVars = refList(lengthsEl.textContent)
