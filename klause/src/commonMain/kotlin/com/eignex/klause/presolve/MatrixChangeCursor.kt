@@ -127,6 +127,8 @@ internal class MatrixChangeLog(
 
     fun shrinkBoolVars(targetCount: Int) {
         if (targetCount >= numBoolVars) return
+        // New columns participate in first visits even when no pin was logged.
+        revision++
         numBoolVars = targetCount
     }
 

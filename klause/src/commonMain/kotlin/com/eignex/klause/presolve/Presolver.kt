@@ -372,6 +372,8 @@ private class MatrixRoundHost(
         pass.namespaceEligible(problem) && (isFinite || pass.sourceEligible(problem))
 
     override fun runPass(pass: PresolvePass, slice: ExecutionControl?): PassOutcome {
+        countChanges(watchControl)
+        if (pendingChanges != null) return PassOutcome.INTERRUPTED
         val token = (slice ?: ctx.cancellation).let { ctx.presolveBudget?.observeStops(it) ?: it }
         return ctx.presolveBudget.observeRoundPass(
             pass,
@@ -426,42 +428,55 @@ private class MatrixRoundHost(
                 invocation.outputOccurrences = m.liveTermCount
             }
             ctx = ctx.withObjective(m.objective)
-            // Matrix edits have committed even if the remaining slice cannot count their distinct ids.
-            // Report the change without publishing partial column statistics.
-            val touchedSlots = m.drainChangedSlotIds(passCursor, token) ?: return@observeRoundPass PassOutcome.CHANGED
-            val touchedBools = m.drainChangedBoolCols(passCursor, token) ?: return@observeRoundPass PassOutcome.CHANGED
-            val touchedInts = m.drainChangedIntCols(passCursor, token) ?: return@observeRoundPass PassOutcome.CHANGED
-            val touchedReals = m.drainChangedRealCols(passCursor, token) ?: return@observeRoundPass PassOutcome.CHANGED
-
-            var deltaUnits = touchedSlots.size.toLong()
-            while (reportedPinnedBool.size < m.numBoolVars) reportedPinnedBool.add(false)
-            for (b in touchedBools) {
-                if (m.columns.isBoolPinned(b) && !reportedPinnedBool[b]) {
-                    reportedPinnedBool.set(b)
-                    invocation?.let { it.fixedColumns++ }
-                    deltaUnits++
-                }
-            }
-            for (v in touchedInts) {
-                deltaUnits++
-                invocation?.let { it.narrowedColumns++ }
-                if (m.columns.isIntFixed(v) && !reportedFixedInt[v]) {
-                    reportedFixedInt.set(v)
-                    invocation?.let { it.fixedColumns++ }
-                }
-            }
-            for (r in touchedReals) {
-                deltaUnits++
-                invocation?.let { it.narrowedColumns++ }
-                if (m.columns.isRealFixed(r) && !reportedFixedReal[r]) {
-                    reportedFixedReal.set(r)
-                    invocation?.let { it.fixedColumns++ }
-                }
-            }
-
-            changed += deltaUnits
+            pendingChanges = passCursor
+            countChanges(token, invocation)
             PassOutcome.CHANGED
         }
+    }
+
+    // A pass can commit edits with too little of its slice left to count them. Before the scheduler
+    // compares progress or starts another pass, finish the batch on its own phase-level control.
+    private var pendingChanges: MatrixChangeCursor? = null
+
+    private fun countChanges(control: ExecutionControl, invocation: PresolveInvocation? = null) {
+        val cursor = pendingChanges ?: return
+        val m = checkNotNull(matrix)
+        val start = cursor.copy()
+        fun defer() = cursor.restoreFrom(start)
+
+        val touchedSlots = m.drainChangedSlotIds(cursor, control) ?: return defer()
+        val touchedBools = m.drainChangedBoolCols(cursor, control) ?: return defer()
+        val touchedInts = m.drainChangedIntCols(cursor, control) ?: return defer()
+        val touchedReals = m.drainChangedRealCols(cursor, control) ?: return defer()
+        pendingChanges = null
+
+        var deltaUnits = touchedSlots.size.toLong()
+        while (reportedPinnedBool.size < m.numBoolVars) reportedPinnedBool.add(false)
+        for (b in touchedBools) {
+            if (m.columns.isBoolPinned(b) && !reportedPinnedBool[b]) {
+                reportedPinnedBool.set(b)
+                invocation?.let { it.fixedColumns++ }
+                deltaUnits++
+            }
+        }
+        for (v in touchedInts) {
+            deltaUnits++
+            invocation?.let { it.narrowedColumns++ }
+            if (m.columns.isIntFixed(v) && !reportedFixedInt[v]) {
+                reportedFixedInt.set(v)
+                invocation?.let { it.fixedColumns++ }
+            }
+        }
+        for (r in touchedReals) {
+            deltaUnits++
+            invocation?.let { it.narrowedColumns++ }
+            if (m.columns.isRealFixed(r) && !reportedFixedReal[r]) {
+                reportedFixedReal.set(r)
+                invocation?.let { it.fixedColumns++ }
+            }
+        }
+
+        changed += deltaUnits
     }
 
     fun composedRebuilds(): SourceRebuilds = matrix?.composedRebuilds() ?: SourceRebuilds.NONE
@@ -484,7 +499,10 @@ private class MatrixRoundHost(
         }
     }
 
-    override fun changedUnits(): Long = changed
+    override fun changedUnits(): Long {
+        countChanges(watchControl)
+        return changed
+    }
 }
 
 private fun PresolveBudget?.repeatsSource(
