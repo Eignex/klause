@@ -128,12 +128,20 @@ internal class PolynomialGuide(
             return variables[id]?.reference?.takeIf(Term::isInt)?.let(Term::intVar)
         }
         val operands = when (left) {
-            is PolynomialExpression.Product -> left.operands.takeIf { it.size == 2 } ?: return false
+            is PolynomialExpression.Product -> left.operands.takeIf { it.size >= 2 } ?: return false
             is PolynomialExpression.Power -> listOf(left.base)
             else -> return false
         }
         val a = integer(operands.first()) ?: return false
         val b = integer(operands.last()) ?: return false
+        // A chain of products at zero offers no inverse step. A power can propose its integer roots directly.
+        if (operands.size > 2) {
+            if (a != b) return false
+            for (i in 1 until operands.lastIndex) {
+                step()
+                if (integer(operands[i]) != a) return false
+            }
+        }
         val output = integer(right) ?: run {
             val value = (right as? PolynomialExpression.Constant)?.fraction()?.asLong() ?: return false
             val id = columns.intLowers.size
@@ -141,7 +149,11 @@ internal class PolynomialGuide(
             columns.intUppers += value
             id
         }
-        factors += if (left is PolynomialExpression.Power) Power(a, left.exponent, output) else Product(a, b, output)
+        factors += when {
+            left is PolynomialExpression.Power -> Power(a, left.exponent, output)
+            operands.size > 2 -> Power(a, operands.size, output)
+            else -> Product(a, b, output)
+        }
         return true
     }
 
