@@ -73,6 +73,25 @@ class RewardSettlementTest {
     }
 
     @Test
+    fun `a grown walk turn should fit the time its least served peer has had`() {
+        val scheduler = PortfolioScheduler(roster, timed, fixedBandit(2, 0))
+        repeat(2) {
+            val probe = checkNotNull(scheduler.claim(0))
+            clock += 1_000.milliseconds
+            scheduler.settle(probe, null, newSearch = true, work = 30, failed = false, initializationCancelled = false)
+            scheduler.finish(probe, probe.started.elapsedNow().inWholeNanoseconds)
+        }
+        val first = checkNotNull(scheduler.claim(0))
+        clock += first.sliceMillis.milliseconds
+        scheduler.settle(first, null, newSearch = false, work = 30, failed = false, initializationCancelled = false)
+        scheduler.finish(first, first.started.elapsedNow().inWholeNanoseconds)
+
+        val next = checkNotNull(scheduler.claim(0))
+
+        assertTrue(next.sliceMillis <= limits.probeMillis)
+    }
+
+    @Test
     fun `reproducible rewards and observations should ignore the clock`() {
         val settings = SchedulerSettings(limits, clock, lanes = 1, workScheduled = true)
         val states = listOf(10, 1_000).map { duration ->
