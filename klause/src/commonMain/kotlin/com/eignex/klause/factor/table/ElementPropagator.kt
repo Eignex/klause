@@ -455,8 +455,18 @@ internal class ElementPropagator(
                 return true
             }
         }
+        // A covering interval needs none of the ordinal walk's suspension slots.
+        return filterByCellUnion(state, positions, span, tightenedRes.holeCount == 0L)
+    }
+
+    private suspend fun SequenceScope<FinitePropagationInterrupted>.filterByCellUnion(
+        state: PropagationState,
+        positions: IntArrayList,
+        span: IntSpan,
+        contiguous: Boolean,
+    ): Boolean {
         // Index by result ordinal: two adjacent candidates can be a whole signed word apart.
-        val pending = PendingResults(span.size, tightenedRes.holeCount == 0L)
+        val pending = PendingResults(span.size, contiguous)
         pending.initialize(span) { charge(state) }
         val seenCells = IntHashSet()
         for (k in 0 until positions.size) {
