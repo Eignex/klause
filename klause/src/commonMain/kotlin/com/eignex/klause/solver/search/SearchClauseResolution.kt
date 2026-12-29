@@ -25,6 +25,10 @@ internal fun resolveSearchClauses(left: IntArray, right: IntArray, pivot: Int): 
 private fun holdsOneSide(literals: IntArray, literal: Int): Boolean =
     literals.contains(literal) && !literals.contains(literal xor 1)
 
+internal fun interface SearchReasonLookup {
+    operator fun invoke(variable: Int, implied: Int): SearchExplanation?
+}
+
 // Reusable primitive scratchpad for first-UIP conflict analysis (Zhang, Madigan, Moskewicz and Malik,
 // "Efficient Conflict Driven Learning in a Boolean Satisfiability Solver", ICCAD 2001,
 // https://doi.org/10.1109/ICCAD.2001.968634) with recursive self-subsuming clause minimization (Sörensson and Biere,
@@ -76,7 +80,7 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
         raw: IntArray,
         trail: SearchTrail,
         bindingTop: Int,
-        reasonOf: (Int, Int) -> SearchExplanation?,
+        reasonOf: SearchReasonLookup,
     ): Outcome {
         if (raw.isEmpty()) return Outcome.Exhausted
         val maxLevel = initialConflictLevel(raw, trail)
@@ -124,7 +128,7 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
     private fun resolveOneStep(
         trail: SearchTrail,
         bindingTop: Int,
-        reasonOf: (Int, Int) -> SearchExplanation?,
+        reasonOf: SearchReasonLookup,
     ): Boolean {
         val boolTrail = trail.boolTrail
         var pivotImplied = -1
@@ -210,7 +214,7 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
     private fun minimizeLowerLiterals(
         trail: SearchTrail,
         bindingTop: Int,
-        reasonOf: (Int, Int) -> SearchExplanation?,
+        reasonOf: SearchReasonLookup,
     ) {
         val count = lowerLevelLiterals.size
         if (count == 0) return
@@ -245,7 +249,7 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
         trail: SearchTrail,
         bindingTop: Int,
         abstractLevels: Long,
-        reasonOf: (Int, Int) -> SearchExplanation?,
+        reasonOf: SearchReasonLookup,
     ): Boolean {
         val rootVar = rootLiteral ushr 1
         val cached = getMinState(rootVar)
@@ -328,7 +332,7 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
         implied: Int,
         variablePos: Int,
         trail: SearchTrail,
-        reasonOf: (Int, Int) -> SearchExplanation?,
+        reasonOf: SearchReasonLookup,
     ): IntArray? {
         val literals = reasonOf(variable, implied)?.literals ?: return null
         val falsified = implied xor 1
