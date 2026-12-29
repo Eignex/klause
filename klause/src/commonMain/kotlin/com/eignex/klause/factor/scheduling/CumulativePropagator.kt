@@ -6,13 +6,17 @@ import com.eignex.klause.factor.scheduling.internals.EdgeFindingOmegas
 import com.eignex.klause.factor.scheduling.internals.MandatoryProfile
 import com.eignex.klause.factor.scheduling.internals.schedulingBuffers
 import com.eignex.klause.factor.scheduling.internals.schedulingSort
+import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.OptionalPresence
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.Trailed
 import com.eignex.klause.propagation.checkFiniteWork
+import com.eignex.klause.propagation.deductionReason
 import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.longAt
 import com.eignex.klause.propagation.packed
+import com.eignex.klause.util.siftHeapDown
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -97,10 +101,18 @@ internal class CumulativePropagator(
         state.finiteWork.checkNow()
         state.propagatorFailures.remove(this)
         if (n == 0) return true
+        val progress = state.refPayload[factorId] as? EnergyProgress
+            ?: EnergyProgress().also { state.refPayload[factorId] = it }
+        val steps = progress.resume(state) ?: iterator<Boolean?> {
+            yield(energeticNaivePass(state) && funded { propagateProfileAndEdges(state, factorId) })
+        }
+        return progress.advance(state, steps)
+    }
+
+    private fun propagateProfileAndEdges(state: PropagationState, factorId: Int): Boolean {
         // Energetic reasoning, single-task demand checks, profile-height pruning, and time-tabling all operate
         // on minimum durations/demands and maximum capacity, so they filter before waiting for fixed snapshots
         // and catch easy profile conflicts before Θ-tree edge-finding.
-        if (!energeticNaivePass(state)) return false
         if (!timeTableAndHeightPass(state, capMax(state))) return false
         val eff = effectiveSnapshot(state) ?: return true
         val effDur = eff.dur
@@ -125,6 +137,47 @@ internal class CumulativePropagator(
     private fun capMax(state: PropagationState): Long =
         if (capacityVar < 0) capacity else state.intDomains[capacityVar].max
 
+    // A queued wake can narrow an already scanned task. Undo can widen it even at the same trail depth.
+    // Trail the slot only on suspension so the trail never owns the task arrays.
+    private class EnergyProgress : Trailed {
+        private var pending: Iterator<Boolean?>? = null
+        private var trail = 0
+        private var propagations = 0L
+
+        fun resume(state: PropagationState): Iterator<Boolean?>? {
+            if (state.undo.size != trail || state.propagations != propagations) pending = null
+            return pending
+        }
+
+        fun advance(state: PropagationState, steps: Iterator<Boolean?>): Boolean {
+            val result = steps.next()
+            if (result != null) {
+                pending = null
+                return result
+            }
+            if (pending == null && state.undoLogging) state.logReversible(this)
+            pending = steps
+            trail = state.undo.size
+            propagations = state.propagations
+            throw FinitePropagationInterrupted()
+        }
+
+        override fun restore() {
+            pending = null
+        }
+    }
+
+    // Only the operation that exhausted its grant retries. A committed bound is idempotent on retry.
+    private suspend inline fun <T> SequenceScope<Boolean?>.funded(operation: () -> T): T {
+        while (true) {
+            try {
+                return operation()
+            } catch (_: FinitePropagationInterrupted) {
+                yield(null)
+            }
+        }
+    }
+
     // Naive energetic reasoning (after P. Baptiste, C. Le Pape and W. Nuijten, "Constraint-Based
     // Scheduling", Springer 2001, https://doi.org/10.1007/978-1-4615-1479-4). For
     // the running window `[xMin, xMax]` spanned by the tasks seen so far in non-decreasing latest
@@ -132,73 +185,140 @@ internal class CumulativePropagator(
     // energies sum to at most `capacity · |window|`. That bounds the current task's resource height
     // and duration and lower-bounds the capacity, and an exceeded budget is a contradiction. Sound
     // for any task order; unlike the time-tabling pass it reasons over variable demands/durations.
-    private fun energeticNaivePass(state: PropagationState): Boolean = try {
+    private suspend fun SequenceScope<Boolean?>.energeticNaivePass(state: PropagationState): Boolean = try {
         energeticPrefixPass(state)
     } catch (_: CheckedLongOverflowException) {
         true
     }
 
     @Suppress("ReturnCount")
-    private fun energeticPrefixPass(state: PropagationState): Boolean {
-        val ids = state.activeIndices(n)
+    private suspend fun SequenceScope<Boolean?>.energeticPrefixPass(state: PropagationState): Boolean {
+        // Other factors can borrow the shared scheduling buffers while this pass is suspended.
+        val ids = IntArrayList()
         for (i in 0 until n) {
-            state.checkFiniteWork()
+            funded { state.checkFiniteWork() }
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
             if (minDuration(state, i) > 0 && minHeight(state, i) >= 0) ids.add(i)
         }
         val m = ids.size
         if (m == 0) return true
-        val buffers = state.schedulingBuffers()
-        val est = buffers.starts(m)
-        val lct = buffers.completions(m)
+        funded { state.checkFiniteWork() }
+        val est = LongArray(m)
+        val lct = LongArray(m)
+        val heap = IntArray(m)
+        var ordered = true
         for (k in 0 until m) {
+            if (k != 0) funded { state.checkFiniteWork() }
             val i = ids[k]
             val domain = state.intDomains[starts[i]]
             est[k] = domain.min
             lct[k] = addExact(domain.max, maxDur(state, i))
+            heap[k] = k
+            if (k > 0 && lct[k] < lct[k - 1]) ordered = false
         }
-        val order = state.schedulingSort(m).byTime(lct)
+        if (!ordered) {
+            for (root in m / 2 - 1 downTo 0) siftCompletion(state, heap, lct, root, m)
+        }
         val camax = capMax(state)
         var xMin = Long.MAX_VALUE
         var xMax = Long.MIN_VALUE
         var surface = 0L
         for (p in 0 until m) {
-            state.checkFiniteWork()
-            val k = order[p]
+            funded { state.checkFiniteWork() }
+            val k = if (ordered) p else heap[0]
+            if (!ordered && p + 1 < m) {
+                heap[0] = heap[m - p - 1]
+                siftCompletion(state, heap, lct, 0, m - p - 1)
+            }
             val i = ids[k]
             if (est[k] < xMin) xMin = est[k]
             if (lct[k] > xMax) xMax = lct[k]
             val len = subExact(xMax, xMin)
             if (len > 0L) {
                 val availSurf = subExact(mulExact(len, camax), surface)
-                if (availSurf < 0L) return fail(state) { energyReason(-1, OVERLOAD, xMin, xMax) }
+                if (availSurf < 0L) return fail(energyView(state, -1, OVERLOAD, xMin, xMax))
                 val md = minDuration(state, i)
                 if (resourceVars.isNotEmpty() && md > 0) {
                     val upper = availSurf / md
-                    if (!tightenMax(state, resourceVars[i], upper) { packed(ENERGY, i, RESOURCE, xMin, xMax) }) {
-                        return false
-                    }
+                    if (!tightenEnergy(state, i, RESOURCE, upper, xMin, xMax)) return false
                 }
                 val mh = minHeight(state, i)
                 if (durationVars.isNotEmpty() && mh > 0) {
                     val upper = availSurf / mh
-                    if (!tightenMax(state, durationVars[i], upper) { packed(ENERGY, i, DURATION, xMin, xMax) }) {
-                        return false
-                    }
+                    if (!tightenEnergy(state, i, DURATION, upper, xMin, xMax)) return false
                 }
                 if (capacityVar >= 0) {
                     val required = surface / len + if (surface % len == 0L) 0L else 1L
-                    if (!tightenMin(state, capacityVar, required) { packed(ENERGY, -1, CAPACITY, xMin, xMax) }) {
-                        return false
-                    }
+                    if (!tightenEnergy(state, -1, CAPACITY, required, xMin, xMax)) return false
                 }
             }
             surface = addExact(surface, mulExact(minDuration(state, i), minHeight(state, i)))
             if (surface > mulExact(subExact(xMax, xMin), camax)) {
-                return fail(state) { energyReason(-1, OVERLOAD, xMin, xMax) }
+                return fail(energyView(state, -1, OVERLOAD, xMin, xMax))
             }
         }
         return true
+    }
+
+    // A heap exposes the next completion without an uninterrupted merge tail. Position breaks ties
+    // in the original task order, which determines the bounds each prefix can tighten.
+    private suspend fun SequenceScope<Boolean?>.siftCompletion(
+        state: PropagationState,
+        heap: IntArray,
+        lct: LongArray,
+        root: Int,
+        size: Int,
+    ) = siftHeapDown(
+        root, size,
+        precedes = { a, b ->
+            val i = heap[a]
+            val j = heap[b]
+            lct[i] < lct[j] || (lct[i] == lct[j] && i < j)
+        },
+        swap = { a, b ->
+            val tmp = heap[a]
+            heap[a] = heap[b]
+            heap[b] = tmp
+        },
+        visit = { funded { state.checkFiniteWork() } },
+    )
+
+    private suspend fun SequenceScope<Boolean?>.energyView(
+        state: PropagationState,
+        i: Int,
+        kind: Int,
+        lo: Long,
+        hi: Long,
+    ): View {
+        val view = View(state, state.undo.size, state.currentLevel)
+        view.energyReason(i, kind, lo, hi) { funded { state.checkFiniteWork() } }
+        return view
+    }
+
+    private suspend fun SequenceScope<Boolean?>.tightenEnergy(
+        state: PropagationState,
+        i: Int,
+        kind: Int,
+        bound: Long,
+        lo: Long,
+        hi: Long,
+    ): Boolean {
+        val v = when (kind) {
+            RESOURCE -> resourceVars[i]
+            DURATION -> durationVars[i]
+            else -> capacityVar
+        }
+        val domain = state.intDomains[v]
+        if (if (kind == CAPACITY) bound <= domain.min else bound >= domain.max) return true
+        val reason = state.deductionReason(
+            payload = { packed(ENERGY, i, kind, lo, hi) },
+            eager = { energyView(state, i, kind, lo, hi).literals() },
+        )
+        val ok = funded {
+            if (kind == CAPACITY) state.tightenIntMin(v, bound, reason) else state.tightenIntMax(v, bound, reason)
+        }
+        if (ok) return true
+        return fail(energyView(state, i, kind, lo, hi).apply { domainOf(v) })
     }
 
     // Combined mandatory-profile pass: builds the compulsory profile once from minimum durations/demands and
@@ -405,7 +525,9 @@ internal class CumulativePropagator(
                     omegaStart = longAt(payload, 4),
                     omegaEnd = longAt(payload, 6),
                 )
-                ENERGY -> energyReason(payload[1], kind = payload[2], longAt(payload, 3), longAt(payload, 5))
+                ENERGY -> energyReason(payload[1], kind = payload[2], longAt(payload, 3), longAt(payload, 5)) {
+                    state.checkFiniteWork()
+                }
                 else -> heightReason(payload[1])
             }
         }
@@ -509,8 +631,9 @@ internal class CumulativePropagator(
 
         // The tasks inside `[xMin, xMax]` carry their least energy there: it bounds `i`'s height or duration by
         // what is left (`kind`), the capacity from below, or overloads the window.
-        fun energyReason(i: Int, kind: Int, xMin: Long, xMax: Long) {
+        inline fun energyReason(i: Int, kind: Int, xMin: Long, xMax: Long, visit: () -> Unit) {
             for (k in 0 until n) {
+                visit()
                 if (k == i || !present(k) || durMin(k) <= 0 || resMin(k) < 0) continue
                 if (est(k) < xMin || lst(k) + durMax(k) > xMax) continue
                 runs(k)
