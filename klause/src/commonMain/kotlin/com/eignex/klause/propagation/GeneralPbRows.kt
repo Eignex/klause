@@ -325,7 +325,7 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
     fun prepareRemap(budget: ReclamationPreparation) {
         var postings = 0L
         for (list in watches) if (list != null) postings += list.size.toLong()
-        val total = rows.size.toLong() * 4L + watches.size.toLong() + postings + undoRowId.size.toLong() + 8L
+        val total = rows.size.toLong() * 4L + watches.size.toLong() + postings + undoSize.toLong() + 8L
         budget.atomic(total, rows.size.toLong() * Int.SIZE_BYTES)
     }
 
