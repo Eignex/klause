@@ -120,6 +120,9 @@ internal class CoveragePolicy(
             lp.workOps.sum + lp.overheadOps.sum > probeCost * lp.solves.sum.coerceAtLeast(1.0)
     }
 
+    // A growing slice could spend the lent reservation on one return to the LP.
+    fun needsBaseSlice(arm: Int): Boolean = lending && arm == reservedLp
+
     private fun shortfall(arm: Int, share: Double): Double = when {
         workScheduled -> share * chargedWork - armWork[arm]
         armNodeCharges != null -> share * totalNodeCharges - armNodeCharges[arm]
