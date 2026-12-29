@@ -148,6 +148,16 @@ internal class NumericalSpatialBnbSearch(
         return openAdapter(session, local, lifetimeStop)?.also { helperStats += local }
     }
 
+    private fun adapterConfig(): SpatialBnbConfig {
+        val tuning = config.tuning
+        if (scope != null || discrete) return config
+        if (tuning.nodeLpCompactRetiredRows != BnbTuning.DEFAULT.nodeLpCompactRetiredRows) return config
+        // Rebuilding a spatial basis touches every column. Amortize that cost over at least one retired
+        // row per column. The driver still compacts as soon as retired rows occupy half the layout.
+        val threshold = maxOf(tuning.nodeLpCompactRetiredRows, build.graph.numColumns)
+        return config.copy(tuning = tuning.copy(nodeLpCompactRetiredRows = threshold))
+    }
+
     private fun openAdapter(
         session: PropagationSession?,
         local: SolveStatsSink,
@@ -156,7 +166,7 @@ internal class NumericalSpatialBnbSearch(
         val simplexTolerance = simplexToleranceFor(config.feasibilityTolerance)
         return SpatialBnbAdapter.open(
             graph = build.graph,
-            config = config,
+            config = adapterConfig(),
             witnessChecker = SpatialWitnessChecker { point, exact, token ->
                 checking.withLock { witnessChecker.check(point, exact, token) }
             },
