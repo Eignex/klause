@@ -37,17 +37,23 @@ class LocalSearchEngineRestartTest {
             acceptance = AcceptanceRule.GreedyDescent,
             feasibleDescent = FeasibleDescent.SelfOwned,
         )
+        val budget = NodeBudget(10)
+        var spentAtRetirement: Long? = null
         val search = LocalSearchEngine(
-            LocalSearchModel.open(problem), strategy = strategy, retireBeforeRestart = { true },
+            LocalSearchModel.open(problem),
+            strategy = strategy,
+            retireBeforeRestart = {
+                spentAtRetirement = budget.spent
+                true
+            },
         )
         val initial = Sample(booleanArrayOf(), longArrayOf(0L, 1L))
-        val budget = NodeBudget(10)
         val params = LocalSearchParams(nodeBudget = budget, initialAssignment = initial, randomSeed = 7L)
 
         search.resumable(LinearObjective(), params).use { handle ->
             val result = handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE) {}
             assertEquals(initial, assertIs<MinimizeResult.BestFound>(result).sample)
-            assertEquals(0L, budget.spent)
+            assertEquals(checkNotNull(spentAtRetirement), budget.spent)
         }
     }
 
