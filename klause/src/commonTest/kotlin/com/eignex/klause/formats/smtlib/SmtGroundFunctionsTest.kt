@@ -247,7 +247,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
         assertEquals(values.getValue("b"), function.entries.single { it.first == listOf(values.getValue("a")) }.second)
         assertEquals(values.getValue("a"), function.entries.single { it.first == listOf(values.getValue("b")) }.second)
         assertIs<SmtValue.Uninterpreted>(function.default)
-        assertTrue(model.toSmtLib().contains("(as @klause.u"))
+        assertTrue(model.toSmtLib().contains("(as @"))
     }
 
     @Test

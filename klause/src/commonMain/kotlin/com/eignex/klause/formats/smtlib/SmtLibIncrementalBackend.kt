@@ -24,6 +24,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.IdentityKey
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.parseBigInt
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -50,8 +51,8 @@ internal data class IncrementalCheckOutcome(
 internal class SmtLibIncrementalBackend(
     private val cancellation: ExecutionControl,
     private val handoffLimits: SmtProbeLimits = SmtProbeLimits.None,
-    // Takes what the session states, which then only lowers. No recorder takes a function or a constant of a sort other
-    // than words and the scalar ones, so those fall outside the live fragment.
+    // Takes what the session states, which then only lowers. No recorder takes an array, a datatype or a sort with
+    // arguments, so those fall outside the live fragment.
     recorder: ProblemRecorder? = null,
     // Whether the fallback takes over every check left open here. Otherwise only the nonlinear ones have limits.
     private val leads: Boolean = false,
@@ -140,6 +141,18 @@ internal class SmtLibIncrementalBackend(
     val hasObjective: Boolean get() = objective != null
 
     fun constantTerm(name: String): SmtTerm? = findConstant(smtSymbol(name))?.term
+
+    fun equality(left: SmtTerm, right: SmtTerm): SmtTerm =
+        if (left.sort is SmtTermSort.BitVector) bitVectors.equal(left, right) else termSession.eq(left, right)
+
+    // The values of the source symbols and of the divisions by zero at one point of the recorded problem, whose columns
+    // are read by their numbers.
+    fun recordedValues(
+        booleans: BooleanArray,
+        integers: Array<BigInt>,
+        reals: Array<BigFraction>,
+    ): Map<String, SmtValue> =
+        buildSessionModelParts(termSession.recordedModel(booleans, integers, reals)).captured
 
     private fun disableCurrentScope() {
         if (logicalDepth < disabledAtDepth) {
@@ -239,6 +252,7 @@ internal class SmtLibIncrementalBackend(
             val targetFrame = if (global) frames.first() else frames.last()
             when (head) {
                 "declare-datatype", "declare-datatypes" -> {
+                    if (termSession.recordsClauses) bail()
                     val headers = try {
                         datatypes.headers(command)
                     } catch (_: UnsupportedSmtException) {
@@ -272,6 +286,7 @@ internal class SmtLibIncrementalBackend(
                     val spelling = (command.items[1] as SExpr.Atom).text
                     val key = smtSymbol(spelling)
                     val arity = (command.items[2] as SExpr.Atom).text.toIntOrNull() ?: bail()
+                    if (termSession.recordsClauses && arity > 0) bail()
                     targetFrame.freeSorts[key] = spelling to arity
                 }
 
@@ -292,17 +307,14 @@ internal class SmtLibIncrementalBackend(
                     }
                     val resultSmtSort = resolveSmtSort(command.items[if (constant) 2 else 3], emptyMap())
                     val resultTermSort = toTermSort(resultSmtSort)
-                    val scalar = paramSmtSorts.isEmpty() && when (resultTermSort) {
-                        SmtTermSort.Bool, SmtTermSort.Int, SmtTermSort.Real, is SmtTermSort.BitVector -> true
-                        else -> false
-                    }
-                    if (termSession.recordsClauses && !scalar) bail()
+                    val paramTermSorts = paramSmtSorts.map(::toTermSort)
+                    val sorts = paramTermSorts + resultTermSort
+                    if (termSession.recordsClauses && sorts.any { it is SmtTermSort.Array }) bail()
                     val decl = SmtSourceDeclaration(spelling, paramSmtSorts, resultSmtSort)
                     if (paramSmtSorts.isEmpty()) {
                         val term = termSession.declareConst(spelling, resultTermSort)
                         targetFrame.constants[key] = DeclaredConstant(decl, term)
                     } else {
-                        val paramTermSorts = paramSmtSorts.map(::toTermSort)
                         val sym = termSession.declareFun(spelling, paramTermSorts, resultTermSort)
                         targetFrame.functions[key] = DeclaredFunction(decl, sym)
                     }
@@ -507,7 +519,9 @@ internal class SmtLibIncrementalBackend(
         "learned-clauses" to termSession.learnedClauseCount.toString(),
     )
 
+    // Leaves what [recordedValues] reads.
     override fun close() {
+        bitVectors.reset()
         termSession.close()
     }
 
@@ -791,9 +805,7 @@ internal class SmtLibIncrementalBackend(
                                 termSession.assertRootBitVectorEqual(left, right)
                             } else {
                                 val (cl, cr) = alignArithmeticPair(left, right)
-                                if ((cl.sort == SmtTermSort.Int || cl.sort == SmtTermSort.Real) &&
-                                    !termSession.bothHaveCcNodes(cl, cr)
-                                ) {
+                                if (termSession.haveLinearForms(cl, cr) && !termSession.bothHaveCcNodes(cl, cr)) {
                                     termSession.assertPermanentLinearRelation(
                                         cl,
                                         if (negated) LinearOp.NE else LinearOp.EQ,
@@ -824,6 +836,14 @@ internal class SmtLibIncrementalBackend(
                                 lowerExpr(list.items[1], initialLocals = locals),
                                 lowerExpr(list.items[2], initialLocals = locals),
                             )
+                        }
+
+                        unshadowed && !negated && termSession.recordsClauses && rawHead in STRICT_WORD_ORDERS &&
+                            list.items.size == 3 -> {
+                            val left = lowerExpr(list.items[1], initialLocals = locals)
+                            val right = lowerExpr(list.items[2], initialLocals = locals)
+                            termSession.assertFormula(bitVectors.applyOperator(rawHead, listOf(left, right)))
+                            termSession.recordDifferentWords(left, right)
                         }
 
                         else -> termSession.assertFormula(lowerFormula(expr, locals, negated))
@@ -1102,9 +1122,6 @@ internal class SmtLibIncrementalBackend(
             }
             return selected
         }
-
-        private fun equality(left: SmtTerm, right: SmtTerm): SmtTerm =
-            if (left.sort is SmtTermSort.BitVector) bitVectors.equal(left, right) else termSession.eq(left, right)
 
         private fun ite(condition: SmtTerm, yes: SmtTerm, no: SmtTerm): SmtTerm =
             if (yes.sort is SmtTermSort.BitVector) bitVectors.ite(condition, yes, no)
@@ -1703,6 +1720,8 @@ internal class SmtLibIncrementalBackend(
     private fun bail(): Nothing = throw Bailout()
 
     companion object {
+        private val STRICT_WORD_ORDERS = setOf("bvult", "bvugt", "bvslt", "bvsgt")
+
         private val NONLINEAR_LOGICS = setOf(
             "QF_NRA",
             "QF_NIA",

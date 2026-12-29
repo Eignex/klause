@@ -341,7 +341,6 @@ internal class SmtIncrementalArithmetic(
     }
 
     private fun ZeroDivision.of(dividend: SmtTerm): SmtTerm {
-        if (termSession.recordsClauses) bail()
         val function = symbol ?: termSession.declareFun(name, listOf(sort), sort).also { symbol = it }
         return termSession.apply(function, listOf(dividend))
     }

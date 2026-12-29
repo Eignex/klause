@@ -33,7 +33,9 @@ import com.eignex.klause.solver.search.SearchValueKey
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.theory.euf.ArrayTheoryComponent
 import com.eignex.klause.theory.euf.CongruenceClosureComponent
+import com.eignex.klause.theory.euf.CongruenceModel
 import com.eignex.klause.theory.euf.DatatypeConstructorSpec
+import com.eignex.klause.theory.euf.DatatypeModelSnapshot
 import com.eignex.klause.theory.euf.DatatypeTheoryComponent
 import com.eignex.klause.theory.euf.EqualitySharingComponent
 import com.eignex.klause.theory.qflra.IncrementalLiraComponent
@@ -45,6 +47,7 @@ import com.eignex.klause.util.unboundStopControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.toSortedIntArray
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -69,8 +72,8 @@ import kotlin.random.Random
  *
  * @param cancellation Session-wide cancellation and work-accounting control.
  * @param recorder Takes the Booleans, columns, clauses, rows and products of the session in place of its search. Such a
- *   session only lowers terms over Booleans, words and numbers, states every word operation in full, and answers no
- *   query.
+ *   session only lowers terms over Booleans, words, numbers, free sorts and uninterpreted functions. It states every
+ *   word operation in full, leaves the congruence of its functions to its caller, and answers no query.
  * @param eagerWordClauses The clauses that may state words at once. Past them an operation or equality is stated when
  *   the search needs it.
  */
@@ -168,6 +171,12 @@ class SmtTermSession internal constructor(
 
     private val functionSymbols = ArrayList<FunctionEntry>()
     private val functionApps = HashMap<Int, ArrayList<Pair<List<SmtTerm>, SmtTerm>>>()
+
+    // Of a recording session: the result of each application by its symbol and the values of its arguments, the terms
+    // of each free sort that own an identity column, and the words that an equality compared.
+    private val recordedResults = HashMap<Pair<Int, List<Any>>, SmtTerm>()
+    private val identities = LinkedHashMap<SmtTermSort, ArrayList<SmtTerm>>()
+    private val comparedWords = ArrayList<ComparedWords>()
     private val arraySelectEntries = ArrayList<SmtArraySelectEntry>()
     private val arrayStoreEntries = ArrayList<SmtArrayStoreEntry>()
     private val datatypeDeclarations = LinkedHashMap<Int, SmtDatatypeDeclaration>()
@@ -304,6 +313,9 @@ class SmtTermSession internal constructor(
         ccNodeToTermId.clear()
         functionSymbols.clear()
         functionApps.clear()
+        recordedResults.clear()
+        identities.clear()
+        comparedWords.clear()
         arraySelectEntries.clear()
         arrayStoreEntries.clear()
         datatypeDeclarations.clear()
@@ -379,8 +391,13 @@ class SmtTermSession internal constructor(
             }
 
             is SmtTermSort.Uninterpreted, is SmtTermSort.Array -> {
-                val node = cc.addConstant(sortId)
-                registerTerm(sort, ccNode = node)
+                if (recorder != null) {
+                    // The caller raises the bound once it knows how many values the sort needs.
+                    val identity = AffineForm.singleInt(addIntColumn(BIG_ZERO, BIG_ZERO))
+                    linearTerm(sort, identity).also { identities.getOrPut(sort) { ArrayList() }.add(it) }
+                } else {
+                    registerTerm(sort, ccNode = cc.addConstant(sortId))
+                }
             }
 
             is SmtTermSort.Datatype -> {
@@ -457,8 +474,7 @@ class SmtTermSession internal constructor(
     internal val falseLiteral: Int get() = trueLit xor 1
     internal fun isRootUnsat(): Boolean = rootUnsat
 
-    // Whether the statements go to a recorder, which has no search to blast a deferred word operation later and no
-    // congruence to take a function.
+    // Whether the statements go to a recorder, which has no search to blast a deferred word operation later.
     internal val recordsClauses: Boolean get() = recorder != null
 
     internal fun resolveRootLiteral(literal: Int): Int =
@@ -560,6 +576,13 @@ class SmtTermSession internal constructor(
                 return
             }
         }
+        if (recorder != null && (args.size > 2 || sort is SmtTermSort.Uninterpreted)) {
+            val columns = plainColumns(args)
+            if (columns != null) {
+                if (columns.distinct().size < columns.size) rootUnsat = true else recorder.distinct(columns)
+                return
+            }
+        }
         val falseLit = trueLit xor 1
         if (args.size == 2) {
             val neqLit = resolveRootLiteral(termBoolLit[eq(args[0], args[1]).id] xor 1)
@@ -600,6 +623,18 @@ class SmtTermSession internal constructor(
         }
     }
 
+    // The integer column that each of [terms] is, or null when one of them is anything else.
+    private fun plainColumns(terms: List<SmtTerm>): IntArray? {
+        val columns = IntArray(terms.size)
+        for ((index, term) in terms.withIndex()) {
+            val affine = termAffine[term.id] ?: return null
+            val (key, coefficient) = affine.terms.entries.singleOrNull() ?: return null
+            if (affine.isReal || coefficient != BigFraction.ONE || affine.constant != BigFraction.ZERO) return null
+            columns[index] = Term.ofIntVar(key.varId)
+        }
+        return columns
+    }
+
     internal fun declareBoundedIntConst(lower: BigInt? = null, upper: BigInt? = null): SmtTerm {
         checkOpen()
         return linearTerm(SmtTermSort.Int, AffineForm.singleInt(addIntColumn(lower, upper)))
@@ -612,8 +647,8 @@ class SmtTermSession internal constructor(
         strict: Boolean = false,
     ) {
         checkOpen()
-        require(lhs.sort == rhs.sort && (lhs.sort == SmtTermSort.Int || lhs.sort == SmtTermSort.Real)) {
-            "linear relation expects matching Int or Real terms"
+        require(lhs.sort == rhs.sort && haveLinearForms(lhs, rhs)) {
+            "linear relation expects matching terms with a linear form"
         }
         if (rootUnsat) return
         val diff = requireNotNull(termAffine[lhs.id]) - requireNotNull(termAffine[rhs.id])
@@ -624,12 +659,34 @@ class SmtTermSession internal constructor(
         stateRow(diff, op, strict)
     }
 
-    // The columns, coefficients and constant of an `Int` or `Real` term, by the numbers a recorder gave its columns.
+    // Whether both terms are numbers, or in a recording session values of a free sort, which are columns there.
+    internal fun haveLinearForms(lhs: SmtTerm, rhs: SmtTerm): Boolean =
+        termAffine[lhs.id] != null && termAffine[rhs.id] != null
+
+    // The columns, coefficients and constant of a term with a linear form, by the numbers a recorder gave its columns.
     internal fun recordedForm(term: SmtTerm): SmtLinearForm {
         checkOpen()
         check(recordsClauses) { "a searching session numbers its own columns" }
         val affine = requireNotNull(termAffine[term.id]) { "${term.sort} term has no linear form" }
         return SmtLinearForm(affine.columns(), affine.coefficients(), affine.constant)
+    }
+
+    // The terms of each free sort that own an identity column, a choice between two others included.
+    internal val identityTerms: Map<SmtTermSort, List<SmtTerm>> get() = identities
+
+    // The applications in an order that has the arguments of each before it.
+    internal fun recordedApplications(): List<SmtApplication> = functionApps.flatMap { (id, applications) ->
+        applications.map { (arguments, result) -> SmtApplication(functionSymbols[id].symbol, arguments, result) }
+    }.sortedBy { it.result.id }
+
+    // Takes note that a statement of the caller makes two words differ.
+    internal fun recordDifferentWords(lhs: SmtTerm, rhs: SmtTerm) {
+        comparedWords.add(ComparedWords(bvLiterals(lhs), bvLiterals(rhs), trueLit xor 1))
+    }
+
+    // The words that were compared since the first function was declared, with the literal of their equality.
+    internal fun forEachComparedWords(action: (left: IntArray, right: IntArray, equal: Int) -> Unit) {
+        for (words in comparedWords) action(words.left, words.right, words.equal)
     }
 
     internal fun constantRationalOrNull(term: SmtTerm): BigFraction? {
@@ -754,6 +811,13 @@ class SmtTermSession internal constructor(
                 "argument $i of ${symbol.name} expects ${symbol.parameterSorts[i]}, got ${args[i].sort}"
             }
         }
+        if (recorder != null) {
+            return recordedResults.getOrPut(symbol.id to args.map(::recordedValue)) {
+                val result = declareConst(symbol.name, symbol.resultSort)
+                functionApps.getOrPut(symbol.id) { ArrayList() }.add(args.toList() to result)
+                result
+            }
+        }
         val ccArgs = IntArray(args.size) { ensureCcNode(args[it]) }
         val resultSortId = internSortId(symbol.resultSort)
         val ccNode = if (ccArgs.isEmpty()) {
@@ -764,6 +828,13 @@ class SmtTermSession internal constructor(
         val term = wrapCcTerm(ccNode, symbol.resultSort)
         functionApps.getOrPut(symbol.id) { ArrayList() }.add(args.toList() to term)
         return term
+    }
+
+    // Equal only for terms that have the same value in every model.
+    private fun recordedValue(term: SmtTerm): Any = when (term.sort) {
+        SmtTermSort.Bool -> termBoolLit[term.id]
+        is SmtTermSort.BitVector -> requireNotNull(termBits[term.id]).asList()
+        else -> requireNotNull(termAffine[term.id]).let { it.terms to it.constant }
     }
 
     /** Boolean negation. */
@@ -935,6 +1006,11 @@ class SmtTermSession internal constructor(
         checkOpen()
         require(lhs.sort == rhs.sort) { "equality sorts differ: ${lhs.sort} vs ${rhs.sort}" }
         if (lhs.id == rhs.id) return boolConst(true)
+        if (recorder != null && haveLinearForms(lhs, rhs)) {
+            val difference = requireNotNull(termAffine[lhs.id]) - requireNotNull(termAffine[rhs.id])
+            if (difference.terms.isEmpty()) return boolConst(difference.constant == BigFraction.ZERO)
+            return boolTerm(recordedAtom(recorder, difference, LinearOp.EQ))
+        }
         val lit = when (lhs.sort) {
             SmtTermSort.Bool -> return not(xor(lhs, rhs))
 
@@ -944,7 +1020,6 @@ class SmtTermSession internal constructor(
                 val shared = ccA >= 0 && ccB >= 0
                 val diff = requireNotNull(termAffine[lhs.id]) - requireNotNull(termAffine[rhs.id])
                 if (!shared && diff.terms.isEmpty()) return boolConst(diff.constant == BigFraction.ZERO)
-                if (recorder != null) return boolTerm(recordedAtom(recorder, diff, LinearOp.EQ))
                 val equal = if (shared) {
                     sharer.equalityLiteral(search, ccA, ccB)
                         ?: failed("failed to allocate shared arithmetic equality literal")
@@ -963,7 +1038,13 @@ class SmtTermSession internal constructor(
                     bvDomain.equalityAtom(search, ccA, ccB, eagerWordClauses - permanentClauseCount)
                         ?: failed("failed to allocate shared bitvector equality literal")
                 } else {
-                    return bvBitsEqualTerm(requireNotNull(termBits[lhs.id]), requireNotNull(termBits[rhs.id]))
+                    val bitsA = requireNotNull(termBits[lhs.id])
+                    val bitsB = requireNotNull(termBits[rhs.id])
+                    val equal = bvBitsEqualTerm(bitsA, bitsB)
+                    if (recorder != null && functionSymbols.isNotEmpty()) {
+                        comparedWords.add(ComparedWords(bitsA, bitsB, termBoolLit[equal.id]))
+                    }
+                    return equal
                 }
             }
 
@@ -1801,7 +1882,7 @@ class SmtTermSession internal constructor(
         bits: IntArray? = null,
     ): SmtTerm {
         check(!recordsClauses || ccNode < 0 || ccNode == ccTrue || ccNode == ccFalse) {
-            "a recording session holds only Booleans, words and numbers"
+            "a recording session holds only Booleans, words, numbers and identities"
         }
         val id = termSorts.size
         termSorts.add(sort)
@@ -2158,6 +2239,53 @@ class SmtTermSession internal constructor(
         return SmtModelSynthesis(terms, assignment).model()
     }
 
+    // The model of a recording session at one point of its recorded problem, whose columns are read by their numbers.
+    // Terms of a free sort have the same value exactly when their identities are equal. A witness comes after the
+    // lowering is over, so this also answers once the session is closed, and to several threads.
+    internal fun recordedModel(
+        booleans: BooleanArray,
+        integers: Array<BigInt>,
+        reals: Array<BigFraction>,
+    ): SmtTermModel {
+        val nodes = IntArray(termSorts.size) { -1 }
+        val representatives = IntArrayList()
+        val sorts = IntArrayList()
+        for ((sort, terms) in identities) {
+            val nodeOfIdentity = HashMap<BigFraction, Int>()
+            for (term in terms) {
+                val node = representatives.size
+                nodes[term.id] = node
+                val identity = requireNotNull(termAffine[term.id]).evaluate(integers, reals)
+                representatives.add(nodeOfIdentity.getOrPut(identity) { node })
+                sorts.add(sortIds.getValue(sort))
+            }
+        }
+        val terms = SmtModelTerms(
+            sorts = idToSort,
+            datatypes = emptyMap(),
+            termLiterals = termBoolLit.toIntArray(),
+            termNodes = nodes,
+            termBits = Array(termBits.size) { termBits[it] },
+            nodeSources = IntArray(0),
+            nodeBits = emptyArray(),
+            trueNode = -1,
+            falseNode = -1,
+            functionApps = functionApps,
+            arraySelects = emptyList(),
+            arrayStores = emptyList(),
+            datatypeSelectors = emptyList(),
+        )
+        val assignment = SmtModelAssignment(
+            booleans = booleans,
+            integers = integers,
+            reals = reals,
+            linearValue = { termId -> termAffine[termId]?.evaluate(integers, reals) },
+            classes = CongruenceModel(representatives.toIntArray(), sorts.toIntArray()),
+            constructors = DatatypeModelSnapshot(MutableIntObjectMap(), emptyList()),
+        )
+        return SmtModelSynthesis(terms, assignment).model()
+    }
+
     private data class VarKey(val varId: Int, val isReal: Boolean) {
         val source: SearchValueKey get() = if (isReal) SearchRealValue(varId) else SearchIntValue(varId)
     }
@@ -2226,6 +2354,8 @@ class SmtTermSession internal constructor(
                 AffineForm(mapOf(VarKey(varId, isReal = true) to BigFraction.ONE), BigFraction.ZERO, isReal = true)
         }
     }
+
+    private class ComparedWords(val left: IntArray, val right: IntArray, val equal: Int)
 
     private data class FunctionEntry(val symbol: SmtFunctionSymbol, val ccSymbol: Int)
     private data class NamedAssertion(val name: String, val activationLit: Int)

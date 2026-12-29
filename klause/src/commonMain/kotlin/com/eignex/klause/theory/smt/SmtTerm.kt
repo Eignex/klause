@@ -182,6 +182,9 @@ class SmtFunctionSymbol internal constructor(
     override fun toString(): String = "SmtFunctionSymbol(id=$id, name=$name)"
 }
 
+// An application of an uninterpreted function and the term that stands for its value.
+internal class SmtApplication(val symbol: SmtFunctionSymbol, val arguments: List<SmtTerm>, val result: SmtTerm)
+
 /** Recorded `store(base, index, value) = result` relation for model reconstruction. */
 data class SmtArrayStoreEntry(
     /** Result array term of the `store` expression. */

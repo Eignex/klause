@@ -1,6 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
-// The truth of every assertion of a script that holds words, evaluated on the constants of a candidate apart from the
+// The truth of every assertion of a script, evaluated on the constants and functions of a candidate apart from the
 // encoding that found it.
 internal class SmtAssertionTruths(
     commands: List<SExpr>,
