@@ -620,9 +620,7 @@ internal class OpenPortfolio(
                         maximumImprovementMoves = theoryParams.alnsIterations.toLong(),
                     )
                 },
-            ).bindEvidence(identity, provesResults = false).also {
-                it.startAfterIncumbent = true
-            }
+            ).bindEvidence(identity, provesResults = false)
             worker
         }
     }
