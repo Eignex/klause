@@ -17,6 +17,7 @@ import kotlin.random.Random
 internal class SmtBranching : BooleanVariableBranching, BranchingState {
     private val activity = Vsids()
     private val variables = IntArrayList()
+
     // Match the trail's dense range, but leave pages of irrelevant gate variables unallocated.
     private val slots = PagedPropagationInts(0, default = -1)
     private var slotCapacity = 0
