@@ -56,6 +56,10 @@ internal class NumericalLinearModel private constructor(
 
     fun rejectsBooleanPrefix(condition: SourceCondition, stop: ExecutionControl): Boolean? {
         val truth = condition.bools
+        for (global in distinct) {
+            if (stop()) return null
+            if (global.rejectsPrefix(truth)) return true
+        }
         for (clause in clauses) {
             val violated = clause.literals.all { literal ->
                 if (stop()) return null
@@ -122,6 +126,16 @@ internal class NumericalLinearModel private constructor(
                 for (i in before until rows.size) exponents.add(row.rowExponent)
             }
         }
+        for (global in distinct) {
+            if (stop()) return null
+            if (global.invalidPair(booleans)) return null
+            val equality = global.equality(booleans) ?: continue
+            for (row in checkNotNull(equality.linearForm).rows) {
+                val before = rows.size
+                SelectedRow(row, problem.numRealVars, null, BigFraction.ZERO).emit(booleans, rows)
+                for (i in before until rows.size) exponents.add(0)
+            }
+        }
         if (columnModel != null) {
             for (r in columnModel.rows) {
                 rows += r
@@ -146,7 +160,8 @@ internal class NumericalLinearModel private constructor(
 
     fun hasInvalidChoice(condition: SourceCondition): Boolean {
         val booleans = condition.bools
-        return groups.any { group -> group.selector?.select(booleans)?.let { it !in group.rows.indices } == true }
+        return groups.any { group -> group.selector?.select(booleans)?.let { it !in group.rows.indices } == true } ||
+            distinct.any { it.invalidPair(booleans) }
     }
 
     // FlatZinc integer and Boolean rows are discrete, even when the float rows read a tolerance.
@@ -186,7 +201,9 @@ internal class NumericalLinearModel private constructor(
         return if (declared != null && (branch == null || declared < branch)) declared else branch
     }
 
-    private class Selector(val first: Int, val bits: Int) {
+    internal class Selector(private val first: Int, private val bits: Int) {
+        fun hasTrueBit(booleans: Map<Int, Boolean>): Boolean = (0 until bits).any { booleans[first + it] == true }
+
         fun select(booleans: Map<Int, Boolean>): Int {
             var selected = 0
             for (bit in 0 until bits) {
@@ -269,7 +286,9 @@ internal class NumericalLinearModel private constructor(
                     continue
                 }
                 if (factor is AllDifferent && factor.isAffine && variables.reals.isEmpty()) {
-                    distinct += NumericalDistinct.capture(factor, funding, stop) ?: return null
+                    val bounds = problem.intBounds
+                    val open = variables.ints.any { !bounds.hasLower(it) || !bounds.hasUpper(it) }
+                    distinct += NumericalDistinct.capture(factor, open, funding, stop, ::selector) ?: return null
                     continue
                 }
                 val implied = factor is Linear && factor.isImplied && (rangedIndicators || !factor.isRange)
