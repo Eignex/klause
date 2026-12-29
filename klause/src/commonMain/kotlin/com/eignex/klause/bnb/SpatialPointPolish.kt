@@ -13,6 +13,7 @@ import com.eignex.klause.arithmetic.nonlinear.differenceWidth
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.toInwardLowerDouble
 import com.eignex.klause.util.toInwardUpperDouble
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.round
 
@@ -74,17 +75,23 @@ internal class SpatialPointPolish(
         }
         val model = GraphModel(stop)
         val initial = model.linearize(from) ?: return null
+        val feasibleError = max(tolerance, POLISH_SETTLED)
+        val repaired = model.productChanged && model.largestGap <= feasibleError
         val steps = PointPolish(model, movable, lower, upper, limits)
         var system = steps.close(initial)
         val obj = graph.objective
-        val feasibleError = max(tolerance, POLISH_SETTLED)
         if (obj != null && limits.objectiveSteps > 0 && !stop() && system.error <= feasibleError) {
             system = steps.descend(system, obj.coefficients, obj.constant, feasibleError)
         }
-        return system.point.takeIf { system !== initial && !stop() }
+        return system.point.takeIf { (system !== initial || repaired) && !stop() }
     }
 
     private inner class GraphModel(private val stop: ExecutionControl) : PolishedModel {
+        var productChanged = false
+            private set
+        var largestGap = 0.0
+            private set
+
         // Trials are paid for by the operators they evaluate.
         override fun chargeStep() = Unit
 
@@ -94,6 +101,8 @@ internal class SpatialPointPolish(
 
         override fun linearize(point: DoubleArray): LinearizedSystem? {
             if (point.any { !it.isFinite() }) return null
+            productChanged = false
+            largestGap = 0.0
             val system = LinearizedSystem(point, movable, POLISH_INITIAL_ENTRIES)
             if (!substituteProducts(system)) return null
             for (row in graph.linearRows) {
@@ -120,6 +129,7 @@ internal class SpatialPointPolish(
                 if (stop()) return false
                 val value = point[op.arguments.first()] * point[op.arguments.last()]
                 if (!value.isFinite()) return false
+                if (point[result] != value) productChanged = true
                 point[result] = value
                 if (value < lower[result] || value > upper[result]) {
                     addProduct(system, op, 1.0)
@@ -195,6 +205,8 @@ internal class SpatialPointPolish(
 
         // Entries on a repeated column, such as both arguments of `max(x, x)`, are weighed apart in the norm.
         private fun finish(system: LinearizedSystem, gap: Double) {
+            // A repaired start must also satisfy rows with no movable derivative, such as x^2 = -1 at zero.
+            largestGap = max(largestGap, abs(gap))
             val norm = system.rowNorm()
             // Without a movable column that weighs anything the row is for the caller's check to judge.
             if (norm == 0.0) system.dropRow() else system.closeRow(gap, norm)
