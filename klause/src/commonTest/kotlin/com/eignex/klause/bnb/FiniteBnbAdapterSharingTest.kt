@@ -192,7 +192,7 @@ class FiniteBnbAdapterSharingTest {
 
         assertTrue(cutPool.drainSince(0).cuts.isEmpty(), "cuts derived under assumptions must never be exported")
 
-        val unconditioned = FiniteBnbAdapter.open(
+        val unconditioned = FiniteBnbAdapter.opening(
             problem = problem,
             objective = objective,
             params = BacktrackParams(randomSeed = 0L, lpConfig = config),
@@ -203,7 +203,7 @@ class FiniteBnbAdapterSharingTest {
             onLocalIncumbent = { _, _ -> },
             onDualBound = {},
             stop = ExecutionControl.Never,
-        )
+        ).complete()
         val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(unconditioned).adapter
         adapter.use {
             val localCut = Cut(

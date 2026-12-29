@@ -167,7 +167,7 @@ class FiniteBnbAdapterTest {
         ).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(100L, 0L, 1L, 1L))
         val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
-        val opened = FiniteBnbAdapter.open(
+        val opened = FiniteBnbAdapter.opening(
             problem = problem,
             objective = objective,
             params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
@@ -178,7 +178,7 @@ class FiniteBnbAdapterTest {
             onLocalIncumbent = { _, _ -> },
             onDualBound = {},
             stop = ExecutionControl.Never,
-        )
+        ).complete()
         val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(opened).adapter
         adapter.use {
             val root = BnbNode(
@@ -246,7 +246,7 @@ class FiniteBnbAdapterTest {
         val problem = fractionalCutProblem()
         val objective = fractionalCutObjective()
         val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
-        val opened = FiniteBnbAdapter.open(
+        val opened = FiniteBnbAdapter.opening(
             problem = problem,
             objective = objective,
             params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
@@ -257,7 +257,7 @@ class FiniteBnbAdapterTest {
             onLocalIncumbent = { _, _ -> },
             onDualBound = {},
             stop = ExecutionControl.Never,
-        )
+        ).complete()
         val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(opened).adapter
         adapter.use {
             val root = BnbNode(
@@ -349,7 +349,7 @@ class FiniteBnbAdapterTest {
                 y in -1e-6..1.0 + 1e-6 && 2.0 * s.ints[0] - y <= 1e-6 && 2L * s.ints[1] + 2L * s.ints[2] <= 3L
             },
         )
-        val opened = FiniteBnbAdapter.open(
+        val opened = FiniteBnbAdapter.opening(
             problem = problem,
             objective = objective,
             params = params,
@@ -360,7 +360,7 @@ class FiniteBnbAdapterTest {
             onLocalIncumbent = { _, _ -> },
             onDualBound = {},
             stop = ExecutionControl.Never,
-        )
+        ).complete()
         val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(opened).adapter
         adapter.use {
             BnbEngine(it, BnbConfig(rootCutRounds = false)).use { engine ->
@@ -419,7 +419,7 @@ class FiniteBnbAdapterTest {
                 y in -1e-6..1.0 + 1e-6 && 2.0 * s.ints[0] - y <= 1e-6 && 2L * s.ints[1] + 2L * s.ints[2] <= 3L
             },
         )
-        val opened = FiniteBnbAdapter.open(
+        val opened = FiniteBnbAdapter.opening(
             problem = problem,
             objective = objective,
             params = params,
@@ -430,7 +430,7 @@ class FiniteBnbAdapterTest {
             onLocalIncumbent = { _, _ -> },
             onDualBound = {},
             stop = ExecutionControl.Never,
-        )
+        ).complete()
         val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(opened).adapter
         adapter.use {
             BnbEngine(it, BnbConfig(rootCutRounds = false, inRootRestarts = false)).use { engine ->

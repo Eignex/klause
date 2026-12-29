@@ -45,7 +45,7 @@ class BnbEngineParallelTest {
         val bnbConfig = BnbConfig(rootCutRounds = false, plungeLimit = 2)
 
         fun createAdapter(idx: Int): FiniteBnbAdapter {
-            val opened = FiniteBnbAdapter.open(
+            val opened = FiniteBnbAdapter.opening(
                 problem = problem,
                 objective = objective,
                 params = BacktrackParams(randomSeed = idx.toLong(), lpConfig = lpConfig),
@@ -56,7 +56,7 @@ class BnbEngineParallelTest {
                 onLocalIncumbent = { _, _ -> },
                 onDualBound = {},
                 stop = ExecutionControl.Never,
-            )
+            ).complete()
             return assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(opened).adapter
         }
 
@@ -83,7 +83,7 @@ class BnbEngineParallelTest {
         val bnbConfig = BnbConfig(rootCutRounds = false, dfsTieBreak = true, plungeLimit = 1)
 
         val parallel = BnbEngine.runParallel(4, bnbConfig, ExecutionControl.Never) { idx ->
-            val opened = FiniteBnbAdapter.open(
+            val opened = FiniteBnbAdapter.opening(
                 problem = problem,
                 objective = null,
                 params = BacktrackParams(randomSeed = idx.toLong(), lpConfig = lpConfig),
@@ -94,7 +94,7 @@ class BnbEngineParallelTest {
                 onLocalIncumbent = { _, _ -> },
                 onDualBound = {},
                 stop = ExecutionControl.Never,
-            )
+            ).complete()
             assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(opened).adapter
         }
 
