@@ -69,7 +69,6 @@ internal enum class FactorKind {
     GLOBAL_CARDINALITY,
     NVALUE,
     VALUE_PRECEDE,
-    VALUE_PRECEDE_CHAIN,
     INVERSE,
     SORT,
     ELEMENT,
@@ -107,6 +106,7 @@ internal enum class FactorKind {
     CONFLICT_TABLE,
     SPARSE_REGULAR,
     BOX_PACKING,
+    VALUE_PRECEDE_CHAIN,
 }
 
 // Payload builder for `StructuralKey.of`. Appends scalars and length-prefixed array segments into a

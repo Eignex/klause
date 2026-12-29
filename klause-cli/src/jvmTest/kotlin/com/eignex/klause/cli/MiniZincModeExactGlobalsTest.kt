@@ -27,8 +27,8 @@ class MiniZincModeExactGlobalsTest(
             val completionNames = setOf(
                 "all_different_int", "all_equal_int", "symmetric_all_different", "member_int", "sort",
                 "global_cardinality-variable", "nvalue", "inverse_offsets", "array_int_maximum",
-                "strictly_decreasing_int", "lex_less_int", "value_precede_chain_int", "diffn-variable-zero",
-                "table_int", "regular", "mdd", "subcircuit", "disjunctive_strict-variable-zero",
+                "strictly_decreasing_int", "lex_less_int", "value_precede_int", "value_precede_chain_int",
+                "diffn-variable-zero", "table_int", "regular", "mdd", "subcircuit", "disjunctive_strict-variable-zero",
                 "array_var_set_element", "set_union", "set_in_reif-false",
             )
             val completionCases = globals.filter { it.first in completionNames }
