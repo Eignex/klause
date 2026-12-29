@@ -140,6 +140,8 @@ internal class Lowering(
     internal val continuousColumns = HashMap<IdentityKey, Int>()
     internal val divModOperands = HashMap<WideLinComb, Int>()
     internal val divModRelations = com.eignex.klause.lowering.DivModRelationIndex()
+    internal val materializedSets = HashMap<IdentityKey, MaterializedSet>()
+    internal val setMemberships = HashMap<SetMembership, Int>()
     internal val setIndicatorIntVars = MutableIntIntMap()
     internal val constIntVars = MutableLongIntMap()
     val nominalIndicators = mutableMapOf<String, Map<String, Int>>()
