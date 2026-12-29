@@ -204,7 +204,7 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
         val entry = rows[slot]
         val prop = entry.propagator ?: return null
         val excess = if (lastConflictFactor == factorId) lastConflictExcess else 0L
-        return explainRow(state, prop, excludedTerm = -1, excess = excess, atTrail = -1,
+        return explainPbRow(state, prop.literals, prop.weights, excludedTerm = -1, excess = excess, atTrail = -1,
             atLevel = state.levelToDecisionVar.size)
     }
 
@@ -354,23 +354,5 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
             slotByLearned[idx] = slot
         }
         lastConflictFactor = -1
-    }
-
-    internal companion object {
-        fun explainRow(
-            state: PropagationState,
-            prop: WatchedPseudoBooleanPropagator,
-            excludedTerm: Int,
-            excess: Long,
-            atTrail: Int,
-            atLevel: Int,
-        ): IntArray {
-            val weights = prop.weights
-            return explainPbRow(
-                state, prop.literals, excludedTerm, excess, atTrail, atLevel,
-                isFalse = { state.litFalse(it) },
-                weightAt = { weights[it] },
-            )
-        }
     }
 }

@@ -503,6 +503,20 @@ internal inline fun explainPbRow(
     return out.toIntArray()
 }
 
+internal fun explainPbRow(
+    state: PropagationState,
+    literals: IntArray,
+    weights: LongArray,
+    excludedTerm: Int,
+    excess: Long,
+    atTrail: Int,
+    atLevel: Int,
+): IntArray = explainPbRow(
+    state, literals, excludedTerm, excess, atTrail, atLevel,
+    isFalse = { state.litFalse(it) },
+    weightAt = { weights[it] },
+)
+
 // Rows a reduction may retire, by how readily it gives them up.
 internal class PbReductionCandidates(private val glueThreshold: Int) {
     val idle = IntArrayList()
