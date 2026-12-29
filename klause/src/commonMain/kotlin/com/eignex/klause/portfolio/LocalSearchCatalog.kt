@@ -2,6 +2,7 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.localsearch.AcceptanceCriterion
 import com.eignex.klause.localsearch.AspirationCriterion
+import com.eignex.klause.localsearch.CONTINUOUS_POLISH_BASIN_CADENCE
 import com.eignex.klause.localsearch.FixedCadenceRestart
 import com.eignex.klause.localsearch.IteratedLocalSearchRestart
 import com.eignex.klause.localsearch.PerturbationKind
@@ -73,7 +74,8 @@ object LocalSearchCatalog {
         }
 
         LocalSearchArm.CblsBasinContinuousPolish -> cblsRecipe(arm.label, ilsBasin()) {
-            Cbls(stallSwapCap = 16, tabu = cblsTabu()).withContinuousSources(polishCadence = 8)
+            Cbls(stallSwapCap = 16, tabu = cblsTabu())
+                .withContinuousSources(polishCadence = CONTINUOUS_POLISH_BASIN_CADENCE)
         }
 
         LocalSearchArm.FeasibilityJumpContinuousPolish -> LocalSearchRecipe(

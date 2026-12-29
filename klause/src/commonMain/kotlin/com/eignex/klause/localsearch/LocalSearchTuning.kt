@@ -38,6 +38,10 @@ internal const val REAL_POLISH_INITIAL_ROWS: Int = 16
 // Sparse Jacobian entries per work-charge step inside continuous polish CG iterations.
 internal const val REAL_POLISH_ENTRIES_PER_CHARGE: Int = 64
 
+// Intensified polish cadence for the basin-hopping continuous-polish catalog arm (half of the default
+// `continuousPolishCadence = 16`); skipped picks rely on the walk's ordinary move sources.
+internal const val CONTINUOUS_POLISH_BASIN_CADENCE: Int = 8
+
 // Size of a recorded residual: entries beyond these caps are omitted from diagnostics and counted as omitted.
 internal const val RESIDUAL_MAX_FACTORS: Int = 8
 internal const val RESIDUAL_MAX_COORDINATES: Int = 16
