@@ -61,7 +61,9 @@ a real range can rule out a whole family of integer choices. Real variables that
 only linearly are never split, because the LP already handles them.
 
 On several cores, numerical search can give distinct branches to idle workers from the
-same solve. Each worker rebuilds the path in its own relaxation and propagation session.
+same solve. With discrete choices it follows the first preferred path before distributing
+siblings. A budget of at most one ordinary plunge keeps that tree on one worker.
+Each worker rebuilds the path in its own relaxation and propagation session.
 The workers share the open branches and the best checked point. The coordinator counts
 the work of the entire group before it starts another round.
 

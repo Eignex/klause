@@ -45,7 +45,7 @@ internal class NumericalSpatialBnbSearch(
     private val externalCutoff: () -> Double = { Double.POSITIVE_INFINITY },
     private val externalExactCutoff: () -> BigFraction? = { null },
     private val readExternalIncumbent: () -> ExternalBnbIncumbent? = { null },
-    private val scope: ExecutionScope? = null,
+    scope: ExecutionScope? = null,
 ) : BnbSearchHandle<SpatialBnbAdapter>(
     sink = sink,
     lifetimeStop = if (scope == null) lifetimeStop else lifetimeStop.includingStop(
@@ -55,9 +55,14 @@ internal class NumericalSpatialBnbSearch(
     lpWorkPerNode = config.tuning.bnbLpWorkPerNode,
 ), ReseedGuard {
 
+    private val discrete = build.graph.columns.any { it.kind != BnbColumnKind.REAL && it.lower < it.upper }
+    // A short discrete budget can run out before a second lane reaches a useful leaf.
+    private val treeScope = scope?.takeUnless {
+        discrete && nodeBudget != null && nodeBudget.limit <= BnbConfig().plungeLimit
+    }
     private var syncingExternal = false
     private val helperStats = mutableListOf<SolveStatsSink>()
-    private val checking = Mutex(scope != null)
+    private val checking = Mutex(treeScope != null)
 
     override val canReseed: Boolean get() = false
     val helperSnapshot: SolveStats get() = helperStats.fold(SolveStats.EMPTY) { total, local ->
@@ -110,15 +115,16 @@ internal class NumericalSpatialBnbSearch(
             boundPruningTolerance = boundPruningTolerance,
             integralityTolerance = config.integralityTolerance,
             preIncumbentPlungeLimit = config.tuning.spatialPreIncumbentPlungeLimit,
+            preserveInitialPlunge = discrete,
             dfsTieBreak = true,
             // Finish a spatial node before pausing so OBBT, cuts and polish are retained.
             preemptOnSliceDeadline = false,
             tuning = config.tuning,
         )
-        if (scope == null) {
+        if (treeScope == null) {
             attach(opened) { BnbEngine(opened, bnbConfig) }
         } else {
-            attach(BnbWorkers(bnbConfig, scope) { index, _ ->
+            attach(BnbWorkers(bnbConfig, treeScope) { index, _ ->
                 if (index == 0) opened else openHelper()
             })
         }
@@ -159,7 +165,7 @@ internal class NumericalSpatialBnbSearch(
             extraPrimalProposals = extraPrimalProposals,
             externalCutoff = externalCutoff,
             externalExactCutoff = externalExactCutoff,
-            onIncumbent = if (scope != null) null else { objective, _, witness ->
+            onIncumbent = if (treeScope != null) null else { objective, _, witness ->
                 val sample = witness as? Sample
                 if (sample != null && keepIfBetter(sample, objective) && !config.satisfactionOnly && !syncingExternal) {
                     publishIncumbent(sample, objective)
@@ -185,7 +191,7 @@ internal class NumericalSpatialBnbSearch(
         if (!better) return
         syncingExternal = true
         try {
-            if (engine.acceptIncumbent(ext.objective, ext.exactObjective, ext.witness) && scope != null) {
+            if (engine.acceptIncumbent(ext.objective, ext.exactObjective, ext.witness) && treeScope != null) {
                 keepIfBetter(ext.witness, ext.objective)
             }
         } finally {

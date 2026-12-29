@@ -33,6 +33,7 @@ internal class BnbWorkers<A : BnbNodeAdapter>(
     }
 
     private val owned = mutableListOf<Lane<A>>()
+    private var initialPlunge = config.preserveInitialPlunge
     val lanes: List<Lane<A>> get() = owned
     private var closed = false
 
@@ -65,7 +66,7 @@ internal class BnbWorkers<A : BnbNodeAdapter>(
             shared.terminal?.let { return it }
             if (stop()) return shared.finishStopped(TerminationReason.Cancelled)
             val paused = owned.filter { it.engine.hasPausedNode }
-            val requested = minOf(
+            val requested = if (initialPlunge) 1 else minOf(
                 paused.size.toLong() + shared.pendingNodes, widthLimit, executor.parallelism.toLong(),
             ).coerceAtLeast(maxOf(1, paused.size).toLong()).toInt()
             while (owned.size < requested) {
@@ -76,6 +77,9 @@ internal class BnbWorkers<A : BnbNodeAdapter>(
             val wave = paused + owned.filterNot { it.engine.hasPausedNode }.take(width - paused.size)
             wave.forEachIndexed { index, lane -> prepare(lane.adapter, index, width) }
             executor.forkJoin(width) { wave[it].engine.runSlice(stop, sliceNodes = 1) }
+            if (initialPlunge && !shared.hasPendingPlunge && !wave.single().engine.hasPausedNode) {
+                initialPlunge = false
+            }
             shared.terminal?.let { return it }
             if (shared.isExhaustedIdle()) return shared.finishExhausted(owned.first().adapter)
         } while (!expired())
