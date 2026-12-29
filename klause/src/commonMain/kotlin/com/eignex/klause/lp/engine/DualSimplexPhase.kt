@@ -674,42 +674,28 @@ internal class DualSimplexPhase(
         val magnitude = abs(a)
         if (!feasibilityOnly && magnitude < tolerance) return true
         val atLower = side == VarStatus.AT_LOWER
-        val eligible = if (side == VarStatus.FREE) {
-            true
-        } else if (belowLower) {
-            (atLower && a < 0) || (!atLower && a > 0)
-        } else {
-            (atLower && a > 0) || (!atLower && a < 0)
-        }
-        if (!eligible) return true
+        val free = side == VarStatus.FREE
+        // Moving away from the same side as the leaving violation requires a negative pivot.
+        val needsNegative = atLower == belowLower
+        if (!free && (a < 0.0) != needsNegative) return true
         if (magnitude < tolerance) {
             smallFeasibilityPivot = true
             return true
         }
         progressTrace?.let { it.pricedColumns++ }
         val reduced = if (feasibilityOnly) 0.0 else reducedPricing.price(numerical, j)
-        val ratio = orientedRatio(side, reduced, magnitude)
-        if (!reduced.isFinite() || !ratio.isFinite() ||
-            (reducedPricing.carried && !side.allowsReducedCost(reduced, tolerance))
-        ) {
-            return false
+        // In the direction of motion, dual feasibility is the same lower bound for every side.
+        val oriented = when {
+            atLower -> reduced
+            free -> -abs(reduced)
+            else -> -reduced
         }
+        if (!oriented.isFinite() || (reducedPricing.carried && oriented < -tolerance)) return false
+        val ratio = if (oriented > 0.0 || oriented < -harrisTolerance) oriented / magnitude else 0.0
+        if (!ratio.isFinite()) return false
         enteringRatios[j] = ratio
         eligibleColumns.add(j)
         return true
-    }
-
-    private fun orientedRatio(side: VarStatus, reduced: Double, magnitude: Double): Double {
-        val oriented = when (side) {
-            VarStatus.AT_LOWER -> reduced
-            VarStatus.AT_UPPER -> -reduced
-            else -> -abs(reduced)
-        }
-        return when {
-            oriented > 0.0 -> oriented / magnitude
-            oriented < -harrisTolerance -> oriented / magnitude
-            else -> 0.0
-        }
     }
 
     /*
