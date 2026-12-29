@@ -11,8 +11,10 @@ import com.eignex.klause.solver.search.toCheck
 import com.eignex.klause.theory.euf.ClassTerms
 import com.eignex.klause.theory.euf.CongruenceClosure
 import com.eignex.klause.theory.euf.CongruenceClosureComponent
+import com.eignex.klause.theory.euf.cancelledAfterStep
 import com.eignex.klause.theory.euf.implyProven
 import com.eignex.klause.theory.euf.publishAll
+import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongIntMap
@@ -69,8 +71,7 @@ internal class BitVectorDomainComponent(
         val newClauses = ArrayList<IntArray>()
         var alwaysFalse = false
         for (i in bitsA.indices) {
-            ctx.executionControls.cancellation.charge(1L)
-            if (ctx.cancelled()) return null
+            if (ctx.cancelledAfterStep()) return null
             val a = bitsA[i]
             val b = bitsB[i]
             if (a == b) continue
@@ -170,8 +171,9 @@ internal class BitVectorDomainComponent(
         clearSplit()
         val published = try {
             publishAll({ entries.size }) { i ->
-                context.executionControls.cancellation.charge(entries[i].bits.size.toLong())
-                if (context.cancelled()) return ComponentCheck.Indeterminate
+                val work = entries[i].bits.size
+                context.executionControls.cancellation.charge(work.toLong())
+                if (context.executionControls.cancellation.pollStop(work)) return ComponentCheck.Indeterminate
                 arrange(context, entries[i])
             }
         } finally {
