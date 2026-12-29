@@ -32,6 +32,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 class NumericalOpenLocalSearchTest : RuntimeInitializedTest() {
     private val openBounds = SemanticOverrides(
@@ -54,9 +55,7 @@ class NumericalOpenLocalSearchTest : RuntimeInitializedTest() {
         assertEquals(13L, point.intValue(0).toLong() + point.intValue(1).toLong())
     }
 
-    @Test
-    fun `open MPS search should report the cost of the completed mixed point without a proof`() {
-        val source = Mps.parse("""
+    private val mixed get() = Mps.parse("""
             NAME mixed
             ROWS
              N obj
@@ -73,6 +72,26 @@ class NumericalOpenLocalSearchTest : RuntimeInitializedTest() {
              FR bnd y
             ENDATA
         """.trimIndent()).toLinearSourceProblem()
+
+    @Test
+    fun `a zero source LP allowance should prevent completing the first mixed proposal`() {
+        val invocation = prepareSource(assertNotNull(mixed), ExecutionOperation.OPTIMIZE, FiniteEngine.LOCAL_SEARCH)
+        val params = TheoryParams(maxFlips = 1, randomSeed = 17)
+        for (limit in listOf(
+            params.copy(sourceLpWorkLimit = 0),
+            params.copy(sourceLpAllocationLimit = 0),
+            params.copy(sourceLpOperations = 0),
+        )) {
+            val result = SourceSetup.execute(SourceExecutionRequest(invocation, theory = limit))
+
+            val execution = assertIs<OpenTheoryExecution.Optimize>(assertLinear(result))
+            assertNull(assertIs<OpenTheoryOptimum.Bounded>(execution.result).incumbent)
+        }
+    }
+
+    @Test
+    fun `open MPS search should report the cost of the completed mixed point without a proof`() {
+        val source = mixed
         val invocation = prepareSource(assertNotNull(source), ExecutionOperation.OPTIMIZE, FiniteEngine.LOCAL_SEARCH)
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation,
