@@ -10,6 +10,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.Xor
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
@@ -48,6 +49,7 @@ internal class NumericalLinearModel private constructor(
     private val clauses: List<Clause>,
     private val cardinalities: List<Cardinality>,
     private val xors: List<Xor>,
+    val distinct: List<NumericalDistinct>,
     private val columnModel: BooleanColumnModel?,
 ) {
     fun coordinate(integer: Int) = SourceCoordinate(SourceCoordinate.Kind.Integer, integer)
@@ -149,6 +151,7 @@ internal class NumericalLinearModel private constructor(
 
     // FlatZinc integer and Boolean rows are discrete, even when the float rows read a tolerance.
     fun checksDiscreteRows(sample: Sample, stop: ExecutionControl): Boolean {
+        if (!checksDistinct(sample, stop)) return false
         for (family in listOf(clauses, cardinalities, xors)) {
             for (factor in family) if (stop() || factor.booleanTruth(sample) == false) return false
         }
@@ -167,6 +170,9 @@ internal class NumericalLinearModel private constructor(
         }
         return true
     }
+
+    fun checksDistinct(sample: Sample, stop: ExecutionControl): Boolean =
+        distinct.none { it.violation(sample, stop) != null || stop() }
 
     fun integerLower(id: Int, condition: SourceCondition): BigFraction? {
         val declared = columns[problem.numRealVars + id].bounds.lower?.number?.value
@@ -234,6 +240,7 @@ internal class NumericalLinearModel private constructor(
             val clauses = ArrayList<Clause>()
             val cardinalities = ArrayList<Cardinality>()
             val xors = ArrayList<Xor>()
+            val distinct = ArrayList<NumericalDistinct>()
             var booleans = problem.numBoolVars
             val usedBooleans = BooleanArray(booleans)
             val margin = problem.semantics.effective.feasibilityTolerance.strictMargin()
@@ -259,6 +266,13 @@ internal class NumericalLinearModel private constructor(
                 }
                 if (factor is Xor) {
                     xors += factor
+                    continue
+                }
+                if (factor is AllDifferent && factor.isAffine && variables.reals.isEmpty()) {
+                    val global = NumericalDistinct(factor)
+                    funding.charge(global.work)
+                    if (funding.paused) return null
+                    distinct += global
                     continue
                 }
                 val implied = factor is Linear && factor.isImplied && (rangedIndicators || !factor.isRange)
@@ -350,7 +364,7 @@ internal class NumericalLinearModel private constructor(
             val context = SourceProofContext(scope, coordinates, emptyMap(), coefficients, constant,
                 semantics = problem.semantics)
             return NumericalLinearModel(problem, context, costs, constant, columns, groups, clauses, cardinalities,
-                xors, columnModel)
+                xors, distinct, columnModel)
         }
     }
 }
