@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.codec
 
+import com.eignex.klause.factor.scheduling.BoxPacking
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.symmetry.SymmetryHandling
@@ -23,6 +24,14 @@ internal class CumulativePayload(
     val durationVars: IntArray? = null,
     val resourceVars: IntArray? = null,
     val capacityVar: Int? = null,
+)
+
+@Serializable
+internal class BoxPackingPayload(
+    val dimensions: Int,
+    val origins: IntArray,
+    val lengths: IntArray,
+    val nonStrict: Boolean,
 )
 
 @Serializable
@@ -193,6 +202,11 @@ internal fun structureFactorCodecs(): List<FactorCodec<*, *>> = listOf(
                 it.capacityVar ?: -1,
             )
         },
+    ),
+    factorCodec<BoxPacking, BoxPackingPayload>(
+        "boxPacking",
+        { BoxPackingPayload(it.dimensions, it.origins, it.lengths, it.nonStrict) },
+        { BoxPacking(it.dimensions, it.origins, it.lengths, it.nonStrict) },
     ),
     factorCodec<Diffn, DiffnPayload>(
         "diffn",

@@ -91,7 +91,7 @@ mirror domain holes as well as bounds across their variables.
 
 ### Global constraints
 
-The reason for [keeping structure](02-models.md) in the model shows up here. Two examples:
+The reason for [keeping structure](02-models.md) in the model shows up here.
 
 **All-different.** Let `u` and `v` have the values `{1, 2}` and `w` the values `{1, 2,
 3}`. No pair of them is in conflict, so three separate disequalities deduce nothing.
@@ -109,7 +109,13 @@ unit-demand tasks of length 4 cannot all run between 0 and 10 on a resource of c
 since that takes 12 units of work. A third asks which task must come first or last in a
 group that is too crowded for the alternatives.
 
-Propagators for routes, tables, automata, packing and counting follow the same pattern.
+**Box packing.** Three unit cubes in a strip two units long and one unit wide and high
+fit in pairs. Together they need three units of volume where only two are available.
+Keeping the axes of each box together lets the solver compare the minimum occupied
+volume with the enclosing space. For each pair it also checks which axes can still
+separate the boxes. If only one ordering survives, it can tighten the positions and sizes.
+
+Propagators for routes, tables, automata and counting follow the same pattern.
 Not all of them remove every impossible value. They do guarantee that whatever they remove
 is truly impossible, and that the relation is checked in full once all its variables are
 fixed.

@@ -12,6 +12,7 @@ import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.global.Sort
 import com.eignex.klause.factor.global.SymmetricAllDifferent
 import com.eignex.klause.factor.global.ValuePrecede
+import com.eignex.klause.factor.scheduling.BoxPacking
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.table.Regular
@@ -181,6 +182,35 @@ internal fun FlatZincCompiler.hasTableRows(name: String, arity: Int, cells: Int)
     if (cells % arity != 0) failHere("$name: tuples length $cells is not a multiple of arity $arity")
     if (cells == 0) postFalseFactor()
     return cells != 0
+}
+
+internal fun FlatZincCompiler.emitDiffnK(c: FznConstraint, nonStrict: Boolean) {
+    expectArity(c, 3)
+    val dimensions = checkedIntConstant(evalIntConst(c.args[0]))
+    val origins = evalIntVarArray(c.args[1])
+    val sizes = if (dimensions == 2) tryEvalIntConstArrayLong(c.args[2]) else null
+    val lengths = if (sizes == null) evalIntVarArray(c.args[2]) else null
+    val cells = sizes?.size ?: checkNotNull(lengths).size
+    if (dimensions <= 0 || origins.size % dimensions != 0 || origins.size != cells) {
+        failHere("inconsistent box matrices for $dimensions dimensions")
+    }
+    val count = origins.size / dimensions
+    if (count < 2) return
+    if (dimensions == 2) {
+        factors.add(
+            Diffn(
+                xs = IntArray(count) { origins[2 * it] },
+                ys = IntArray(count) { origins[2 * it + 1] },
+                widths = if (sizes == null) emptyLongArray() else LongArray(count) { sizes[2 * it] },
+                heights = if (sizes == null) emptyLongArray() else LongArray(count) { sizes[2 * it + 1] },
+                widthVars = lengths?.let { row -> IntArray(count) { row[2 * it] } },
+                heightVars = lengths?.let { row -> IntArray(count) { row[2 * it + 1] } },
+                nonStrict = nonStrict,
+            ),
+        )
+    } else {
+        factors.add(BoxPacking(dimensions, origins, checkNotNull(lengths), nonStrict))
+    }
 }
 
 internal fun FlatZincCompiler.emitDiffn(c: FznConstraint, nonStrict: Boolean) {
