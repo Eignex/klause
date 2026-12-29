@@ -2,8 +2,11 @@
 
 package com.eignex.klause.theory.qfnia
 
+import com.eignex.klause.arithmetic.ceilRoot
+import com.eignex.klause.arithmetic.floorRoot
 import com.eignex.klause.arithmetic.polynomial.Monomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.arithmetic.powerWithin
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.theory.qfnra.PolynomialAtom
 import com.eignex.klause.theory.qfnra.PolynomialCondition
@@ -31,7 +34,6 @@ import com.eignex.util.numbers.minOf
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.remainderOf
-import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.shr
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.times
@@ -460,7 +462,7 @@ private fun applyEquationDivisibility(
         }
         if (minExp <= 0 || minExp > INTEGER_ROOT_MAX_DEGREE) continue
         // `v^minExp` divides every non-constant term, so `v != 0` and `v^minExp | c`.
-        val maxMag = floorKthRoot(absC, minExp, arithmetic)
+        val maxMag = floorRoot(absC, minExp, arithmetic::step)
         if (tightenVar(v, -maxMag, maxMag) < 0) return false
         if (lo[v]?.isZero() == true && tightenVar(v, BIG_ONE, null) < 0) return false
         if (hi[v]?.isZero() == true && tightenVar(v, null, -BIG_ONE) < 0) return false
@@ -469,7 +471,7 @@ private fun applyEquationDivisibility(
         if (curLo != null && curHi != null) {
             if (curLo == curHi) {
                 if (curLo.isZero()) return false
-                val p = powBounded(curLo.abs(), minExp, absC, arithmetic) ?: return false
+                val p = powerWithin(curLo.abs(), minExp, absC, arithmetic::step) ?: return false
                 if (!absC.remainderOf(p).isZero()) return false
             } else {
                 val span = curHi - curLo
@@ -480,7 +482,7 @@ private fun applyEquationDivisibility(
                     while (d <= curHi) {
                         arithmetic.step()
                         if (!d.isZero()) {
-                            val p = powBounded(d.abs(), minExp, absC, arithmetic)
+                            val p = powerWithin(d.abs(), minExp, absC, arithmetic::step)
                             if (p != null && absC.remainderOf(p).isZero()) {
                                 if (firstValid == null) firstValid = d
                                 lastValid = d
@@ -692,11 +694,11 @@ private fun tightenTermBackward(
         if (even) {
             if (mHi != null) {
                 if (mHi.signum() < 0) return false
-                val r = floorKthRoot(mHi, e, arithmetic)
+                val r = floorRoot(mHi, e, arithmetic::step)
                 if (tightenVar(v, -r, r) < 0) return false
             }
             if (mLo != null && mLo.signum() > 0) {
-                val r = ceilKthRoot(mLo, e, arithmetic)
+                val r = ceilRoot(mLo, e, arithmetic::step)
                 val curLo = lo[v]
                 val curHi = hi[v]
                 if (curLo != null && curLo > -r && tightenVar(v, r, null) < 0) return false
@@ -705,10 +707,10 @@ private fun tightenTermBackward(
             return true
         }
         val nextLo = mLo?.let {
-            if (it.signum() >= 0) ceilKthRoot(it, e, arithmetic) else -floorKthRoot(-it, e, arithmetic)
+            if (it.signum() >= 0) ceilRoot(it, e, arithmetic::step) else -floorRoot(-it, e, arithmetic::step)
         }
         val nextHi = mHi?.let {
-            if (it.signum() >= 0) floorKthRoot(it, e, arithmetic) else -ceilKthRoot(-it, e, arithmetic)
+            if (it.signum() >= 0) floorRoot(it, e, arithmetic::step) else -ceilRoot(-it, e, arithmetic::step)
         }
         return tightenVar(v, nextLo, nextHi) >= 0
     }
@@ -899,47 +901,11 @@ private fun powSignedClamped(base: BigInt, exp: Int, arithmetic: PolynomialArith
     return if (base.signum() < 0 && (exp and 1) != 0) -mag else mag
 }
 
-// Returns `base^exp` when `<= limit`, or null if it exceeds `limit`.
-@Suppress("ReturnCount")
-private fun powBounded(base: BigInt, exp: Int, limit: BigInt, arithmetic: PolynomialArithmetic): BigInt? {
-    if (base.isZero()) return BIG_ZERO
-    if (base == BIG_ONE) return if (BIG_ONE <= limit) BIG_ONE else null
-    if (exp == 1) return if (base <= limit) base else null
-    return powerBySquaring(base, BIG_ONE, exp, arithmetic::step) { a, b ->
-        if (a > limit / b) return null
-        a * b
-    }
-}
-
-private fun floorKthRoot(n: BigInt, k: Int, arithmetic: PolynomialArithmetic): BigInt {
-    if (n.isZero() || k <= 1) return n
-    if (n == BIG_ONE) return BIG_ONE
-    val rootBits = (n.magnitudeBitLength() + k - 1) / k
-    var lo = BIG_ONE
-    var hi = BIG_ONE shl rootBits
-    while (lo + BIG_ONE < hi) {
-        arithmetic.step()
-        val mid = (lo + hi) shr 1
-        if (powBounded(mid, k, n, arithmetic) != null) {
-            lo = mid
-        } else {
-            hi = mid
-        }
-    }
-    return lo
-}
-
 // The integer `r` with `r^k = value`, the nonnegative one of two, or null when there is none.
 private fun exactKthRoot(value: BigInt, k: Int, arithmetic: PolynomialArithmetic): BigInt? {
     if (value.signum() < 0 && (k and 1) == 0) return null
     val magnitude = value.abs()
-    val root = floorKthRoot(magnitude, k, arithmetic)
-    if (powBounded(root, k, magnitude, arithmetic) != magnitude) return null
+    val root = floorRoot(magnitude, k, arithmetic::step)
+    if (powerWithin(root, k, magnitude, arithmetic::step) != magnitude) return null
     return if (value.signum() < 0) -root else root
-}
-
-private fun ceilKthRoot(n: BigInt, k: Int, arithmetic: PolynomialArithmetic): BigInt {
-    val r = floorKthRoot(n, k, arithmetic)
-    val exact = powBounded(r, k, n, arithmetic)
-    return if (exact != null && exact == n) r else r + BIG_ONE
 }
