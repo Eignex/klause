@@ -66,6 +66,10 @@ internal class FlatLearnedClauseStore(
     internal var capUseEpoch = 0L
     internal var capDropped = false
     private var prevReductionEpoch = -1L
+    private var agingBucket = -1
+    private var agingCursor = -1
+    private var demotionPending = false
+    private var agingDue = false
 
     // Incremental 3-phase reclamation state (resumable across bounded reclamation windows).
     private var reclaimPhase = RECLAIM_IDLE
@@ -325,6 +329,11 @@ internal class FlatLearnedClauseStore(
         for (i in denseWatches.indices) denseWatches[i]?.clear()
         sparseWatches?.clear()
         capActive = false
+        agingBucket = -1
+        agingCursor = -1
+        demotionPending = false
+        agingDue = false
+        prevReductionEpoch = -1L
         reclaimPhase = RECLAIM_IDLE
         reclaimDenseLimit = 0
         reclaimWatchListCursor = -1
@@ -341,10 +350,8 @@ internal class FlatLearnedClauseStore(
         onRetired: (Int) -> Unit,
     ) {
         if (!capActive) {
-            if (size <= cap) {
-                ageMidUsed(budget)
-                return
-            }
+            if (agingBucket >= 0 || (size <= cap && agingDue)) ageMidUsed(budget)
+            if (size <= cap) return
             budget.pay(8L, scratchBytes)
             capActive = true
             capBucket = NUM_BUCKETS - 1
@@ -360,6 +367,7 @@ internal class FlatLearnedClauseStore(
                 if (capBucket < 0) {
                     capActive = false
                     prevReductionEpoch = capUseEpoch
+                    agingDue = true
                     return
                 }
                 capCursor = bucketTail[capBucket]
@@ -386,18 +394,29 @@ internal class FlatLearnedClauseStore(
 
     // Demotes stale MID_USED clauses untouched across the prior reduction window back to MID_IDLE or LOCAL.
     private fun ageMidUsed(budget: SharedReclamationBudget) {
-        val cutoff = prevReductionEpoch
-        if (cutoff < 0L) return
-        for (offset in MAX_TRACKED_LBD - 1 downTo 0) {
-            var id = bucketTail[offset]
-            while (id >= 0) {
-                val prev = bucketPrev[id]
-                if (clauseUsedEpoch[id] < cutoff) {
-                    budget.pay(2L, scratchBytes)
-                    val targetTier = if (clauseLbd[id] <= midLbd) TIER_MID_IDLE else TIER_LOCAL
-                    moveBucket(id, targetTier, clauseLbd[id])
-                }
-                id = prev
+        if (prevReductionEpoch < 0L) return
+        if (agingBucket < 0) {
+            agingDue = false
+            agingBucket = MAX_TRACKED_LBD - 1
+            agingCursor = bucketTail[agingBucket]
+        }
+        while (agingBucket >= 0) {
+            if (agingCursor < 0) {
+                agingBucket--
+                if (agingBucket >= 0) agingCursor = bucketTail[agingBucket]
+                continue
+            }
+            val id = agingCursor
+            if (!demotionPending) budget.pay(1L, scratchBytes)
+            // A clause can be used again between paying for inspection and funding the move.
+            if (clauseUsedEpoch[id] < prevReductionEpoch) {
+                demotionPending = true
+                budget.pay(1L, scratchBytes)
+                val target = if (clauseLbd[id] <= midLbd) TIER_MID_IDLE else TIER_LOCAL
+                moveBucket(id, target, clauseLbd[id])
+            } else {
+                demotionPending = false
+                agingCursor = bucketPrev[id]
             }
         }
     }
@@ -920,6 +939,10 @@ internal class FlatLearnedClauseStore(
         if (capActive && capBucket == bucket && capCursor == id) {
             capCursor = prev
         }
+        if (agingCursor == id) {
+            agingCursor = prev
+            demotionPending = false
+        }
         if (prev >= 0) bucketNext[prev] = next else bucketHead[bucket] = next
         if (next >= 0) bucketPrev[next] = prev else bucketTail[bucket] = prev
         bucketPrev[id] = -1
@@ -928,6 +951,7 @@ internal class FlatLearnedClauseStore(
     }
 
     private fun moveBucket(id: Int, nextTier: Byte, lbd: Int) {
+        if (nextTier == TIER_MID_USED) agingDue = true
         val target = bucketIndex(nextTier, lbd)
         clauseTier[id] = nextTier
         if (bucketOfClause[id] == target) return
