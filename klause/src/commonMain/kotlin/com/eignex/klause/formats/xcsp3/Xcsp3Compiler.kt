@@ -106,7 +106,7 @@ internal object Compiler {
         internal val domains get() = problemBuilder.intDomains
         private val divModOperands = HashMap<FExpr, Int>()
         private val divModRelations = com.eignex.klause.lowering.DivModRelationIndex()
-        internal val elementSelections = HashMap<ElementSelectionKey, Int>()
+        internal val elementSelections = HashMap<ElementSelectionKey, ElementSelection>()
         override val factors get() = problemBuilder.factors
         internal val classes = Xcsp3ConstraintClasses(factors)
         internal var objective: LinearObjectiveSpec? = null

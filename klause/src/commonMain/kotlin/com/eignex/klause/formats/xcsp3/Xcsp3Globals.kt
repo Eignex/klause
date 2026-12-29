@@ -86,6 +86,8 @@ internal fun Compiler.Builder.element(e: XmlElement) {
     }
 }
 
+internal class ElementSelection(val result: Int, val factor: Int)
+
 private fun Compiler.Builder.postElementValue(
     idx: Int,
     offset: Int,
@@ -94,18 +96,10 @@ private fun Compiler.Builder.postElementValue(
     result: Int,
     selectionKey: ElementSelectionKey?,
 ) {
-    if (selectionKey != null) {
-        val existing = elementSelections[selectionKey]
-        if (existing != null) {
-            if (existing != result) {
-                factors.add(Linear(intArrayOf(1, -1), intArrayOf(result, existing), LinearOp.EQ, 0))
-            }
-            return
-        }
-        definedVars.add(result)
-        elementSelections[selectionKey] = result
+    val selected = selectElement(selectionKey, idx, offset, arr, arrIsVars) { result }
+    if (selected != result) {
+        factors.add(Linear(intArrayOf(1, -1), intArrayOf(result, selected), LinearOp.EQ, 0))
     }
-    factors.add(Element(idx = idx, result = result, arr = arr, arrIsVars = arrIsVars, indexOffset = offset))
 }
 
 private fun Compiler.Builder.selectElementConditionVar(
@@ -115,26 +109,38 @@ private fun Compiler.Builder.selectElementConditionVar(
     vars: IntArray?,
     arr: LongArray,
     selectionKey: ElementSelectionKey?,
-): Int {
-    val create = {
-        val lo: Long
-        val hi: Long
-        if (constArr != null) {
-            lo = constArr.min()
-            hi = constArr.max()
-        } else {
-            val v = requireNotNull(vars)
-            lo = domainMin(v)
-            hi = domainMin(v) + domainSpan(v) - 1
-        }
-        val fresh = newAuxVar(lo, hi)
-        definedVars.add(fresh)
-        factors.add(
-            Element(idx = idx, result = fresh, arr = arr, arrIsVars = constArr == null, indexOffset = offset),
-        )
-        fresh
+): Int = selectElement(selectionKey, idx, offset, arr, constArr == null) {
+    val fresh = if (constArr != null) {
+        newAuxVar(constArr.min(), constArr.max())
+    } else {
+        val v = requireNotNull(vars)
+        val lo = domainMin(v)
+        newAuxVar(lo, lo + domainSpan(v) - 1)
     }
-    return if (selectionKey != null) elementSelections.getOrPut(selectionKey, create) else create()
+    if (selectionKey == null) definedVars.add(fresh)
+    fresh
+}
+
+private inline fun Compiler.Builder.selectElement(
+    key: ElementSelectionKey?,
+    index: Int,
+    offset: Int,
+    entries: LongArray,
+    variables: Boolean,
+    result: () -> Int,
+): Int {
+    val existing = key?.let { elementSelections[it] }
+    if (existing != null) {
+        classes.useFactor(existing.factor)
+        return existing.result
+    }
+    val output = result()
+    if (key != null) {
+        elementSelections[key] = ElementSelection(output, factors.size)
+        definedVars.add(output)
+    }
+    factors.add(Element(index, output, entries, variables, offset))
+    return output
 }
 
 private data class MatrixIndex(val row: Int, val col: Int, val rowOffset: Int, val colOffset: Int)

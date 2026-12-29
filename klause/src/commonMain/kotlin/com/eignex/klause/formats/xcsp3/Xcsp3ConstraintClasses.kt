@@ -53,6 +53,10 @@ internal class Xcsp3ConstraintClasses(private val factors: List<Factor>) {
 
     fun define(variable: Int, start: Int) = implied.define(variable, start, factors.size, classified)
 
+    fun useFactor(index: Int) {
+        if (!classified) implied.promote(index, index + 1)
+    }
+
     fun mask(count: Int): BooleanArray? = implied.mask(count)
 
     // A group template's attribute value is one string shared by every row, so the last parse is reused.
