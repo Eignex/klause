@@ -125,11 +125,15 @@ class CongruenceClosureComponentUseListTest {
         assertTrue(cc.areEqual(uses.last(), late))
 
         session.popTo(0)
+        val suffix = functions.lastIndex - 1
+        val restored = cc.addApplication(functions[suffix], intArrayOf(b))
         assertIs<ComponentResult.Consistent>(session.propagate())
         assertFalse(cc.areEqual(uses.first(), early))
         assertFalse(cc.areEqual(uses.last(), late))
+        assertFalse(cc.areEqual(uses[suffix], restored))
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(merge)))
         assertTrue(cc.areEqual(uses.first(), early))
         assertTrue(cc.areEqual(uses.last(), late))
+        assertTrue(cc.areEqual(uses[suffix], restored))
     }
 }
