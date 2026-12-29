@@ -318,8 +318,8 @@ internal class BasisReadBuffer(initialCapacity: Int) {
     fun pack(column: BasisColumn): BasisSlice {
         val count = column.count
         if (indices.size < count) {
-            val doubled = (indices.size.toLong() * 2).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-            indices = IntArray(maxOf(count, doubled))
+            val grown = indices.size.toLong() * BASIS_READ_BUFFER_GROWTH_FACTOR
+            indices = IntArray(maxOf(count, grown.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()))
             values = DoubleArray(indices.size)
         }
         copy(column, 0)
@@ -354,9 +354,8 @@ private class BasisOverride(source: BasisColumn) {
 
     fun replace(column: BasisColumn) {
         source = column
-        // Keep at most one spare entry per live entry across a shrinking sequence of edits.
         val capacity = buffer?.capacity ?: 0
-        if (column is BasisSlice || capacity - column.count > column.count) buffer = null
+        if (column is BasisSlice || capacity > column.count.toLong() * BASIS_READ_BUFFER_GROWTH_FACTOR) buffer = null
         view = column as? BasisSlice
     }
 
