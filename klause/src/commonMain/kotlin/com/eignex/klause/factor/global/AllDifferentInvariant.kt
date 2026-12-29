@@ -2,6 +2,7 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.CountedInvariant
 import com.eignex.klause.factor.global.internals.ReginAugmentScratch
+import com.eignex.klause.factor.global.internals.ValueIds
 import com.eignex.klause.factor.global.internals.countPresentOccurrences
 import com.eignex.klause.factor.global.internals.proposeRandomSwaps
 import com.eignex.klause.factor.global.internals.reginTryAugment
@@ -155,8 +156,7 @@ internal class AllDifferentInvariant(
             val value = state.assignment.intValue(v)
             if (value !in exceptValues && !taken.add(value)) return false
         }
-        val values = LongArrayList()
-        val ids = MutableLongIntMap()
+        val ids = ValueIds()
         val m = freeVars.size
         val valuesPerVar = Array(m) { k ->
             val allowed = IntArrayList()
@@ -164,13 +164,7 @@ internal class AllDifferentInvariant(
             var candidate = domain.min
             while (true) {
                 if (candidate !in exceptValues && candidate !in taken) {
-                    var id = ids.getOrDefault(candidate, -1)
-                    if (id < 0) {
-                        id = values.size
-                        values.add(candidate)
-                        ids.put(candidate, id)
-                    }
-                    allowed.add(id)
+                    allowed.add(ids.idFor(candidate))
                 }
                 // A domain retaining m candidates cannot violate Hall for any subset of m free positions.
                 if (allowed.size == m || candidate == domain.max) break
@@ -179,15 +173,15 @@ internal class AllDifferentInvariant(
             allowed.toIntArray()
         }
         val matchVar = IntArray(m) { -1 }
-        val matchVal = IntArray(values.size) { -1 }
-        val scratch = ReginAugmentScratch(m, values.size)
+        val matchVal = IntArray(ids.valueOfId.size) { -1 }
+        val scratch = ReginAugmentScratch(m, ids.valueOfId.size)
         for (k in 0 until m) {
             reginTryAugment(k, valuesPerVar, matchVar, matchVal, scratch, scratch.nextStamp())
         }
         for (k in 0 until m) {
             val v = freeVars[k]
             val id = matchVar[k]
-            val value = if (id >= 0) values[id] else {
+            val value = if (id >= 0) ids.valueOfId[id] else {
                 var fallback: Long? = null
                 exceptValues.forEach { if (fallback == null && it in state.rootDomains[v]) fallback = it }
                 fallback ?: return false

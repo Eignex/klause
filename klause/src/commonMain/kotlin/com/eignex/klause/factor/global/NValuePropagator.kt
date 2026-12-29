@@ -6,6 +6,7 @@ import com.eignex.klause.factor.circuit.internals.CpGate
 import com.eignex.klause.factor.circuit.internals.cpGateShouldSkip
 import com.eignex.klause.factor.global.internals.REGIN_RETAINED_MATCHING_NODES
 import com.eignex.klause.factor.global.internals.ReginReachability
+import com.eignex.klause.factor.global.internals.ValueIds
 import com.eignex.klause.factor.global.internals.hallReason
 import com.eignex.klause.factor.global.internals.reginMaximumMatching
 import com.eignex.klause.factor.global.internals.reginTarjanScc
@@ -24,7 +25,6 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
-import com.eignex.util.collections.MutableLongIntMap
 
 internal class NValuePropagator(
     val intVars: IntArray,
@@ -139,17 +139,7 @@ internal class NValuePropagator(
                     fixedValues.add(domain.min)
                 }
             }
-            val nDom = state.intDomains[n]
-            val tightenMin = mode != NValue.Mode.AtLeast && fixedValues.size.toLong() > nDom.min
-            val tightenMax = mode != NValue.Mode.AtMost && nonAbsent.size.toLong() < nDom.max
-            if (!tightenMin && !tightenMax) return true
-            val boundsAnt = OptionalPresence.withPresencePremises(
-                presents, state, collectHoleAndBoundAntecedents(state, xs),
-            )
-            if (tightenMin && !state.tightenIntMin(n, fixedValues.size.toLong(), boundsAnt)) {
-                return false
-            }
-            return !tightenMax || state.tightenIntMax(n, nonAbsent.size.toLong(), boundsAnt)
+            return tightenCount(state, fixedValues.size.toLong(), nonAbsent.size.toLong())
         }
         val unionValues = LongHashSet()
         for (i in xs.indices) {
@@ -171,14 +161,17 @@ internal class NValuePropagator(
                 d.values.forEach { covered.add(it) }
             }
         }
+        return tightenCount(state, minDistinct.toLong(), maxDistinct.toLong())
+    }
+
+    private fun tightenCount(state: PropagationState, minDistinct: Long, maxDistinct: Long): Boolean {
         val nDom = state.intDomains[n]
-        val tightenMin = mode != NValue.Mode.AtLeast && minDistinct.toLong() > nDom.min
-        val tightenMax = mode != NValue.Mode.AtMost && maxDistinct.toLong() < nDom.max
+        val tightenMin = mode != NValue.Mode.AtLeast && minDistinct > nDom.min
+        val tightenMax = mode != NValue.Mode.AtMost && maxDistinct < nDom.max
         if (!tightenMin && !tightenMax) return true
         val ant = OptionalPresence.withPresencePremises(presents, state, collectHoleAndBoundAntecedents(state, xs))
-        if (tightenMin && !state.tightenIntMin(n, minDistinct.toLong(), ant)) return false
-        if (tightenMax && !state.tightenIntMax(n, maxDistinct.toLong(), ant)) return false
-        return true
+        if (tightenMin && !state.tightenIntMin(n, minDistinct, ant)) return false
+        return !tightenMax || state.tightenIntMax(n, maxDistinct, ant)
     }
 
     private class Matching(
@@ -194,8 +187,7 @@ internal class NValuePropagator(
         val scratch = gate.scratch ?: MatchingScratch(xs.size).also {
             if (xs.size <= REGIN_RETAINED_MATCHING_NODES) gate.scratch = it
         }
-        val valueId = MutableLongIntMap()
-        val values = LongArrayList()
+        val ids = ValueIds()
         val varToVal = scratch.varToVal
         val holders = IntArrayList()
         // Value ids depend on enumeration order. Refill every row and retain only a complete, bounded graph.
@@ -205,23 +197,18 @@ internal class NValuePropagator(
             state.checkFiniteWork()
             varToVal[i] = -1
             val domain = state.intDomains[xs[i]].values
-            val ids = if (adj[i].size == domain.size) adj[i] else IntArray(domain.size).also { adj[i] = it }
+            val row = if (adj[i].size == domain.size) adj[i] else IntArray(domain.size).also { adj[i] = it }
             var filled = 0
             domain.forEachValue { v ->
                 state.checkFiniteWork()
-                var id = valueId.getOrDefault(v, -1)
-                if (id < 0) {
-                    id = values.size
-                    values.add(v)
-                    holders.add(-1)
-                    valueId.put(v, id)
-                }
+                val id = ids.idFor(v)
+                if (id == holders.size) holders.add(-1)
                 // With an empty seed every variable is in layer zero, so the first phase takes only free values.
                 if (varToVal[i] == -1 && holders[id] == -1) {
                     varToVal[i] = id
                     holders[id] = i
                 }
-                ids[filled++] = id
+                row[filled++] = id
             }
         }
         if (retainMatchingRows(xs.size) { adj[it].size }) scratch.rows = adj
@@ -229,7 +216,7 @@ internal class NValuePropagator(
         val matched = reginMaximumMatching(
             xs.size, adj, varToVal, valToVar, scratch.distance, scratch.queue, state, scratch.iter,
         )
-        return Matching(varToVal, valToVar, values.toLongArray(), adj, matched, scratch.distance)
+        return Matching(varToVal, valToVar, ids.valueOfId.toLongArray(), adj, matched, scratch.distance)
     }
 
     // With a mandatory maximum matching, a pair in no maximum matching is removed and a matched pair crossing

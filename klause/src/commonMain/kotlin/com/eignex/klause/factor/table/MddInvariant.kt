@@ -539,23 +539,9 @@ internal class MddInvariant(
             val range = acceptedCostRange(state::checkScoringWork) { state.assignment.intValue(seq[it]) }
             if (range != null) {
                 val costDomain = state.rootDomains[cost]
-                when (range) {
-                    is PathWeightRange.Narrow -> {
-                        if (range.min in costDomain) sink.addChannelingIntSet(state, cost, range.min)
-                        if (range.max != range.min && range.max in costDomain) {
-                            sink.addChannelingIntSet(state, cost, range.max)
-                        }
-                    }
-                    is PathWeightRange.Wide -> {
-                        if (range.min.fitsLong()) {
-                            val lo = range.min.toLongExact()
-                            if (lo in costDomain) sink.addChannelingIntSet(state, cost, lo)
-                        }
-                        if (range.max != range.min && range.max.fitsLong()) {
-                            val hi = range.max.toLongExact()
-                            if (hi in costDomain) sink.addChannelingIntSet(state, cost, hi)
-                        }
-                    }
+                for (bound in setOf(range.wideMin, range.wideMax)) {
+                    val value = if (bound.fitsLong()) bound.toLongExact() else continue
+                    if (value in costDomain) sink.addChannelingIntSet(state, cost, value)
                 }
                 return
             }

@@ -2,7 +2,6 @@ package com.eignex.klause.factor.global.internals
 
 import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.RevInt
@@ -13,7 +12,6 @@ import com.eignex.klause.util.StrongComponentScratch
 import com.eignex.klause.util.labelStrongComponents
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableLongIntMap
@@ -78,9 +76,8 @@ private fun reginFallbackFilter(
     n: Int,
 ): IntArray? {
     // Each except value gets n contiguous capacity-1 copy ids so up to n variables share it.
-    val valueId = MutableLongIntMap()
+    val ids = ValueIds()
     val exceptBase = MutableLongIntMap() // except value → first of its n copy ids
-    val idToValue = LongArrayList()
     val valuesPerVar = Array(n) { i ->
         val d = state.intDomains[filteredVars[i]]
         val list = IntArrayList()
@@ -88,24 +85,18 @@ private fun reginFallbackFilter(
             if (v in exceptSet) {
                 var base = exceptBase.getOrDefault(v, -1)
                 if (base < 0) {
-                    base = idToValue.size
-                    repeat(n) { idToValue.add(v) }
+                    base = ids.valueOfId.size
+                    repeat(n) { ids.valueOfId.add(v) }
                     exceptBase.put(v, base)
                 }
                 for (c in 0 until n) list.add(base + c)
             } else {
-                var id = valueId.getOrDefault(v, -1)
-                if (id < 0) {
-                    idToValue.add(v)
-                    id = idToValue.size - 1
-                    valueId.put(v, id)
-                }
-                list.add(id)
+                list.add(ids.idFor(v))
             }
         }
         list.toIntArray()
     }
-    val numValues = idToValue.size
+    val numValues = ids.valueOfId.size
     if (numValues < n) return filteredVars
 
     val matchVar = IntArray(n) { -1 }
@@ -128,7 +119,7 @@ private fun reginFallbackFilter(
                     }
                 }
             } else {
-                val id = valueId.getOrDefault(prev, -1)
+                val id = ids.find(prev)
                 if (id < 0) continue
                 if (matchVal[id] == -1) {
                     matchVar[i] = id
@@ -158,7 +149,7 @@ private fun reginFallbackFilter(
     for (i in 0 until n) {
         for (vid in valuesPerVar[i]) {
             if (matchVar[i] == vid) continue
-            val value = idToValue[vid]
+            val value = ids.valueOfId[vid]
             if (value in exceptSet) continue
             val valNode = n + vid
             if (sccId[i] == sccId[valNode]) continue
@@ -170,7 +161,7 @@ private fun reginFallbackFilter(
     if (cache != null) {
         cache.matchedValue.clear()
         for (i in 0 until n) {
-            if (matchVar[i] != -1) cache.matchedValue.put(filteredVars[i], idToValue[matchVar[i]])
+            if (matchVar[i] != -1) cache.matchedValue.put(filteredVars[i], ids.valueOfId[matchVar[i]])
         }
         cache.recordFixpoint(state, filteredVars)
     }
@@ -209,15 +200,7 @@ internal class ReginCache {
     fun valuesPerVar(state: PropagationState, vars: IntArray): Array<IntArray> {
         val n = vars.size
         val retain = retainMatchingRows(n) { state.intDomains[vars[it]].values.size }
-        if (!retain) {
-            return Array(n) { i ->
-                val span = state.intDomains[vars[i]].values
-                val ids = IntArray(span.size)
-                var index = 0
-                span.forEachValue { ids[index++] = idFor(it) }
-                ids
-            }
-        }
+        if (!retain) return Array(n) { ids.idsOf(state.intDomains[vars[it]]) }
         val rv = cachedRowVars
         if (rv == null || (rv !== vars && !rv.contentEquals(vars)) || cachedRows.size != n) {
             cachedRowVars = vars.copyOf()
@@ -227,14 +210,7 @@ internal class ReginCache {
         for (i in 0 until n) {
             val dom = state.intDomains[vars[i]]
             if (cachedRowDoms[i] === dom) continue
-            val span = dom.values
-            val ids = if (cachedRows[i].size == span.size) {
-                cachedRows[i]
-            } else {
-                IntArray(span.size).also { cachedRows[i] = it }
-            }
-            var index = 0
-            span.forEachValue { ids[index++] = idFor(it) }
+            cachedRows[i] = ids.idsOf(dom, cachedRows[i])
             cachedRowDoms[i] = dom
         }
         return cachedRows
@@ -242,25 +218,14 @@ internal class ReginCache {
 
     // A grow-only value universe gives values stable node ids across fires, which carrying reversible graph
     // state across fires requires.
-    private val idOfValue = MutableLongIntMap()
-    val valueOfId = LongArrayList()
-
-    fun idFor(value: Long): Int {
-        var id = idOfValue.getOrDefault(value, -1)
-        if (id < 0) {
-            id = valueOfId.size
-            valueOfId.add(value)
-            idOfValue.put(value, id)
-        }
-        return id
-    }
+    val ids = ValueIds()
 
     private var inc: ReginIncrementalState? = null
 
     // Recreated when the variable set changes or the universe outgrows its capacity; a fresh state starts
     // invalid, forcing a rebuild.
     fun incrementalForKnownValues(state: PropagationState, vars: IntArray): ReginIncrementalState {
-        val need = valueOfId.size
+        val need = ids.valueOfId.size
         val cur = inc
         if (cur == null || (cur.vars !== vars && !cur.vars.contentEquals(vars)) || cur.valueCap < need) {
             val cap = maxOf(need, cur?.valueCap ?: 0)
