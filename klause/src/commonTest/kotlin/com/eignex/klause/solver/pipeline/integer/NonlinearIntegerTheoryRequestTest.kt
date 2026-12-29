@@ -215,7 +215,7 @@ class NonlinearIntegerTheoryRequestTest {
 
     @Test
     fun `native work charges should stay cumulative across heuristic callbacks`() {
-        val source = integerModel("(declare-const n Int) (assert (= (* n n) 2))")
+        val source = integerModel("(declare-const n Int) (assert (= (* n n n) 2))")
         var charged = 0L
         val cancellation = ExecutionControl(accounting = WorkMeter { charged += it })
 

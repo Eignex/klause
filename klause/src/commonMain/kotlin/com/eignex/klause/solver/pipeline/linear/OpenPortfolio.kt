@@ -16,8 +16,11 @@ import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.ScoringCapability
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.linearRows
+import com.eignex.klause.localsearch.CandidateCompletion
+import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchEngine
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchParams
@@ -550,20 +553,30 @@ internal class OpenPortfolio(
             return emptyList()
         }
         val wideIntPins = wideIntegerPins(model)
-        val searchProblem = if (wideIntPins.isEmpty()) model else model.withoutWidePinnedFactors(wideIntPins.keys)
-        val searchModel = if (wideIntPins.isEmpty()) {
-            preparedPlan.factorProjections?.forEngineView(model)?.let {
-                LocalSearchModel.open(model, it)
-            } ?: LocalSearchModel.open(model)
+        val modelSelection = preparedPlan.factorProjections?.forEngineView(model)
+        val unscorableIds = if (preparedPlan.componentPlan != null && modelSelection != null) {
+            model.factors.indices.filterTo(HashSet()) { id ->
+                modelSelection.capabilities(id).scoring == ScoringCapability.UNSUPPORTED
+            }
+        } else emptySet()
+        val dropsFactors = wideIntPins.isNotEmpty() || unscorableIds.isNotEmpty()
+        val searchProblem = if (!dropsFactors) model else model.withoutExcludedFactors(wideIntPins.keys, unscorableIds)
+        val searchModel = if (!dropsFactors) {
+            modelSelection?.let { LocalSearchModel.open(model, it) } ?: LocalSearchModel.open(model)
         } else {
-            LocalSearchModel.open(searchProblem)
+            val providers = preparedPlan.factorProjections?.providers
+            if (providers != null) {
+                LocalSearchModel.open(searchProblem, providers.prepare(searchProblem))
+            } else {
+                LocalSearchModel.open(searchProblem)
+            }
         }
         val sourceCondition = sourceObjective?.context?.scope?.condition
         val hasCondition = sourceCondition != null && sourceCondition.coordinateRestrictionCount > 0L
-        val needsCompletion = model.numRealVars > 0 || wideIntPins.isNotEmpty() || hasCondition
+        val needsCompletion = model.numRealVars > 0 || dropsFactors || hasCondition
         if (!localSearchSupports(searchModel, completes = needsCompletion)) return emptyList()
         val lazySeed = lazy {
-            if (wideIntPins.isNotEmpty()) return@lazy null
+            if (dropsFactors) return@lazy null
             val seedStop = if (cancellation.workScheduled()) cancellation else cancellation or
                 ExecutionControl.after(OPEN_SEED_BUDGET)
             model.lpSeed(searchModel.domains, seedStop, tuning.lp)
@@ -594,14 +607,26 @@ internal class OpenPortfolio(
                         ),
                     )
                 } else null
+                var theoryCalls = 0L
+                val theoryMoveLimited = theory != null && local.maxFlips in 1L until Long.MAX_VALUE &&
+                    local.maxInstructions != null
                 val completion = if (theory != null) {
-                    if (!hasCondition && wideIntPins.isEmpty() &&
+                    val base = if (!hasCondition && !dropsFactors &&
                         objective != null && objective.realCoefficientValues.any { it != 0.0 }
                     ) {
                         slot.own(OptimizingCompletion(model, objective, theory))
                     } else {
                         theory
                     }
+                    if (theoryMoveLimited) {
+                        CandidateCompletion { candidate, stop ->
+                            if (theoryCalls >= local.maxFlips) {
+                                Completion.Undecided(work = 0L)
+                            } else {
+                                base.complete(candidate, stop).also { theoryCalls++ }
+                            }
+                        }
+                    } else base
                 } else {
                     null
                 }
@@ -615,11 +640,18 @@ internal class OpenPortfolio(
                 )
                 val declined: () -> Boolean = { theory?.declined == true }
                 val baseStop = local.cancellation or local.timeout
+                val completionStop = if (theoryMoveLimited) {
+                    baseStop or ExecutionControl { declined() || theoryCalls >= local.maxFlips }
+                } else if (theory != null) {
+                    baseStop or ExecutionControl(declined)
+                } else {
+                    baseStop
+                }
                 val params = LocalSearchParams(
                     randomSeed = slot.baseSeed + slot.index - firstArm,
-                    maxFlips = local.maxFlips,
+                    maxFlips = if (theoryMoveLimited) checkNotNull(local.maxInstructions) else local.maxFlips,
                     maxInstructions = local.maxInstructions,
-                    cancellation = if (theory != null) baseStop or ExecutionControl(declined) else baseStop,
+                    cancellation = completionStop,
                     initialAssignment = start,
                     nodeBudget = slot.nodeBudget,
                 )
@@ -890,8 +922,10 @@ private fun wideIntegerPins(model: Problem): Map<Int, BigFraction> {
     return pins
 }
 
-private fun Problem.withoutWidePinnedFactors(wideInts: Set<Int>): Problem {
-    val kept = factors.filter { factor -> factor.intVars.none { it in wideInts } }.toTypedArray()
+private fun Problem.withoutExcludedFactors(wideInts: Set<Int>, excludedIds: Set<Int>): Problem {
+    val kept = factors.indices.filter { id ->
+        id !in excludedIds && factors[id].intVars.none { it in wideInts }
+    }.map { factors[it] }.toTypedArray()
     return Problem(
         numBoolVars = numBoolVars,
         intBounds = intBounds,
