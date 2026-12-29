@@ -49,11 +49,17 @@ internal class SmtIncrementalArithmetic(
         var symbol: SmtFunctionSymbol? = null
     }
 
+    private class IntegerDivision(val name: String) {
+        var symbol: SmtFunctionSymbol? = null
+    }
+
     private val rootFixedConstants = MutableIntObjectMap<BigFraction>()
     private val frames = arrayListOf(CacheFrame())
     private val divByZero = ZeroDivision("div", ".div0", SmtTermSort.Int)
     private val modByZero = ZeroDivision("mod", ".mod0", SmtTermSort.Int)
     private val realDivByZero = ZeroDivision("/", ".rdiv0", SmtTermSort.Real)
+    private val quotients = IntegerDivision(".idiv")
+    private val remainders = IntegerDivision(".imod")
     private var nextAux = 0
 
     fun onPush(count: Int) {
@@ -73,6 +79,8 @@ internal class SmtIncrementalArithmetic(
         divByZero.symbol = null
         modByZero.symbol = null
         realDivByZero.symbol = null
+        quotients.symbol = null
+        remainders.symbol = null
         nextAux = 0
     }
 
@@ -315,8 +323,8 @@ internal class SmtIncrementalArithmetic(
 
         val key = pairKey(a.id, b.id)
         innermost { it.varDivMod[key] }?.let { return it }
-        val q = termSession.declareConst(".idiv.${nextAux++}", SmtTermSort.Int)
-        val r = termSession.declareConst(".imod.${nextAux++}", SmtTermSort.Int)
+        val q = quotients.of(a, b)
+        val r = remainders.of(a, b)
         val prod = termSession.mulNonlinear(b, q)
         val zero = termSession.intConst(BIG_ZERO)
         val bZero = termSession.eq(b, zero)
@@ -343,6 +351,15 @@ internal class SmtIncrementalArithmetic(
     private fun ZeroDivision.of(dividend: SmtTerm): SmtTerm {
         val function = symbol ?: termSession.declareFun(name, listOf(sort), sort).also { symbol = it }
         return termSession.apply(function, listOf(dividend))
+    }
+
+    // Divisions with equal operands have equal results. That follows from their definition only by nonlinear reasoning,
+    // so a recording session, which states the congruence of its functions, takes them for functions.
+    private fun IntegerDivision.of(dividend: SmtTerm, divisor: SmtTerm): SmtTerm {
+        if (!termSession.recordsClauses) return termSession.declareConst("$name.${nextAux++}", SmtTermSort.Int)
+        val function = symbol
+            ?: termSession.declareFun(name, List(2) { SmtTermSort.Int }, SmtTermSort.Int).also { symbol = it }
+        return termSession.apply(function, listOf(dividend, divisor))
     }
 
     private fun ensureReal(term: SmtTerm): SmtTerm = when (term.sort) {
