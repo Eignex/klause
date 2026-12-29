@@ -73,6 +73,41 @@ class CumulativePropagatorProfileTest {
     }
 
     @Test
+    fun `a smaller common window that still holds all energy should spare the edge sweeps`() {
+        val factor = Cumulative(intArrayOf(0, 1, 2), LongArray(3) { 2 }, longArrayOf(2, 2, 3), 3)
+        val state = recordingState(intProblem(Array(3) { IntDomain(0, 10) }, factor))
+        val before = state.work
+        check(state.factorAt(0).propagate(state, 0))
+        val sweep = state.work - before
+        check(state.tightenIntMax(1, 9))
+
+        val wake = state.work
+        assertTrue(state.factorAt(0).propagate(state, 0))
+
+        assertTrue(state.work - wake < sweep)
+    }
+
+    @Test
+    fun `losing common slack should resume forward edge finding without compulsory parts`() {
+        val factor = Cumulative(intArrayOf(0, 1, 2), LongArray(3) { 2 }, longArrayOf(2, 2, 3), 3)
+        val state = recordingState(intProblem(Array(3) { IntDomain(0, 10) }, factor))
+        check(state.factorAt(0).propagate(state, 0))
+        check(state.tightenIntMax(0, 2) && state.tightenIntMax(1, 2))
+
+        repeat(64) {
+            state.workLimit = state.work + 3
+            try {
+                assertTrue(state.factorAt(0).propagate(state, 0))
+            } catch (_: FinitePropagationInterrupted) {
+                return@repeat
+            }
+            assertEquals(3L, state.intDomains[2].min)
+            return
+        }
+        error("The forward sweep never completed")
+    }
+
+    @Test
     fun `a changed start should invalidate the scanned prefix during a pause`() {
         val n = 12
         val factor = Cumulative(IntArray(n) { it }, LongArray(n) { 1 }, LongArray(n) { 2 }, 3)
