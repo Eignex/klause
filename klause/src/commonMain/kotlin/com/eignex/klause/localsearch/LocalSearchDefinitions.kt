@@ -109,13 +109,14 @@ private suspend fun SequenceScope<Unit>.applyIntSetSteps(
 
 private fun LocalSearchState.affectedDefinitions(net: InvariantNetwork): IntArrayList {
     val traversal = definitionTraversal ?: DefinitionTraversal(net).also { definitionTraversal = it }
-    return net.affectedNodes(moveIntSeeds, moveBoolSeeds, assignment, traversal)
+    return net.affectedNodes(moveIntSeeds, moveBoolSeeds, assignment, traversal, probe.takeIf { it.active })
 }
 
 private fun LocalSearchState.collectMoveSeeds(move: Move) {
     moveIntSeeds.clear()
     moveBoolSeeds.clear()
     fun collect(part: Move) {
+        probe.checkWork()
         when (part) {
             is Move.BoolFlip -> moveBoolSeeds.add(part.varId)
             is Move.IntSet -> moveIntSeeds.add(part.varId)
@@ -152,21 +153,22 @@ private inline fun LocalSearchState.forEachPendingDefinition(
     pause: () -> Unit,
 ) {
     if (nodes.size == 0) return
-    val values = definitionValues ?: DefinitionValues(net).also { definitionValues = it }
+    val values = definitionValues ?: DefinitionValues(net, probe).also { definitionValues = it }
     val traversal = checkNotNull(definitionTraversal)
     if (traversal.prefersNodeScan()) {
         for (position in 0 until nodes.size) {
+            probe.checkWork()
             val idx = nodes[position]
             if (values.pending.get(idx)) propagate(values, idx)
             if (position % LOCAL_SEARCH_OPERATION_BATCH == 0) pause()
         }
         return
     }
-    var next = traversal.nextPending(values.pending, 0)
+    var next = traversal.nextPending(values.pending, 0, probe)
     while (next >= 0) {
         val idx = next
         propagate(values, idx)
-        next = traversal.nextPending(values.pending, idx + 1)
+        next = traversal.nextPending(values.pending, idx + 1, probe)
         pause()
     }
 }

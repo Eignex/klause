@@ -123,7 +123,7 @@ internal class LocalSearchProbe(
     }
 
     fun checkWork() {
-        if (cancellable) {
+        if (phase == Phase.PREPARING || cancellable) {
             scoringWork?.charge(1L)
             if (scoringCancellation === ExecutionControl.Never) return
             if (scoringPolling?.due(1) == false) return
@@ -196,6 +196,7 @@ internal class LocalSearchProbe(
         slots.clear()
         val marks = resetSlotMarks()
         fun saveSlot(slot: Int) {
+            checkWork()
             if (marks.add(slot)) slots.add(slot)
         }
         if (move is Move.Compound) {
@@ -214,7 +215,7 @@ internal class LocalSearchProbe(
         val realOps = state.realOperators
         val realDefs = state.realDefinitions
         if (realOps != null) {
-            realOps.forEachAffected(move, net, affected) { realVar ->
+            realOps.forEachAffected(this, move, net, affected) { realVar ->
                 saveSlot(problem.numBoolVars + problem.numIntVars + realVar)
                 realDefs?.forEachAffectedByReal(state, move, realVar) { _, definedReal ->
                     saveSlot(problem.numBoolVars + problem.numIntVars + definedReal)
@@ -227,8 +228,20 @@ internal class LocalSearchProbe(
             }
         }
         if (savedValues.size < slots.size) savedValues = LongArray(slots.size)
-        for (i in 0 until slots.size) savedValues[i] = valueAt(slots[i])
+        for (i in 0 until slots.size) {
+            checkWork()
+            savedValues[i] = valueAt(slots[i])
+        }
         return affected
+    }
+
+    fun moveSetsReal(move: Move, realVar: Int): Boolean = when (move) {
+        is Move.RealSet -> move.varId == realVar
+        is Move.Compound -> move.parts.any {
+            checkWork()
+            it is Move.RealSet && it.varId == realVar
+        }
+        else -> false
     }
 
     private fun valueAt(slot: Int): Long = when {
@@ -348,6 +361,7 @@ internal class LocalSearchProbe(
         objectiveDeltaSum.clear()
         var realDelta = 0.0
         for (i in 0 until slots.size) {
+            checkWork()
             val slot = slots[i]
             val old = savedValues[i]
             if (slot < problem.numBoolVars) {

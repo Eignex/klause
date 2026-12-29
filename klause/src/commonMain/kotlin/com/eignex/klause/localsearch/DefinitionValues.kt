@@ -6,7 +6,7 @@ import com.eignex.util.collections.Bits
 
 // Cached evaluations belong to one state; coordinate writes invalidate direct readers, including on rollback.
 // A producer stays pending after an output write so a later cone visit can repair an inconsistent output.
-internal class DefinitionValues(private val network: InvariantNetwork) {
+internal class DefinitionValues(private val network: InvariantNetwork, private val probe: LocalSearchProbe) {
     private val valid = BooleanArray(network.size)
     private val values = LongArray(network.size)
     val pending = Bits.full(network.size)
@@ -29,6 +29,8 @@ internal class DefinitionValues(private val network: InvariantNetwork) {
     }
 
     private fun invalidate(node: Int) {
+        // Invalidation precedes the coordinate write. A stopped prefix only forces fresh evaluations.
+        probe.checkWork()
         valid[node] = false
         pending.set(node)
     }

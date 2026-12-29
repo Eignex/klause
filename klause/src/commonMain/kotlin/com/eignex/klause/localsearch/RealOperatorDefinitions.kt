@@ -77,17 +77,19 @@ internal class RealOperatorDefinitions private constructor(
     }
 
     fun forEachAffected(
+        probe: LocalSearchProbe,
         move: Move,
         net: InvariantNetwork?,
         affected: IntArrayList?,
         action: (realVar: Int) -> Unit,
     ) {
-        seedCone(move, net, affected)
+        seedCone(probe, move, net, affected)
         while (heapSize > 0) {
+            probe.checkWork()
             val idx = heapPop()
             val r = outputs[idx]
             action(r)
-            enqueueConsumers(realConsumers[r])
+            enqueueConsumers(probe, realConsumers[r])
         }
     }
 
@@ -98,14 +100,16 @@ internal class RealOperatorDefinitions private constructor(
         affected: IntArrayList?,
         onUpdatedReal: ((Int) -> Unit)? = null,
     ) {
-        seedCone(move, net, affected)
+        val probe = state.probe
+        seedCone(probe, move, net, affected)
         val reader = RealReader { state.assignment.realValue(it) }
         val lower = state.problem.realLower
         val upper = state.problem.realUpper
         while (heapSize > 0) {
+            probe.checkWork()
             val idx = heapPop()
             val r = outputs[idx]
-            if (!moveSetsRealVar(move, r)) {
+            if (!probe.moveSetsReal(move, r)) {
                 val comp = computed[idx]
                 val raw = if (comp is LinearRealDefinition) {
                     comp.solveLive(state, factorIds[idx], reader)
@@ -120,7 +124,7 @@ internal class RealOperatorDefinitions private constructor(
                     }
                 }
             }
-            enqueueConsumers(realConsumers[r])
+            enqueueConsumers(probe, realConsumers[r])
         }
     }
 
@@ -268,25 +272,32 @@ internal class RealOperatorDefinitions private constructor(
         }
     }
 
-    private fun seedCone(move: Move, net: InvariantNetwork?, affected: IntArrayList?) {
+    private fun seedCone(
+        probe: LocalSearchProbe,
+        move: Move,
+        net: InvariantNetwork?,
+        affected: IntArrayList?,
+    ) {
         nextStamp()
         heapSize = 0
         fun seedMove(part: Move) {
+            probe.checkWork()
             when (part) {
-                is Move.RealSet -> if (readsRealArr[part.varId]) enqueueConsumers(realConsumers[part.varId])
-                is Move.IntSet -> if (readsIntArr[part.varId]) enqueueConsumers(intConsumers[part.varId])
-                is Move.BoolFlip -> if (readsBoolArr[part.varId]) enqueueConsumers(boolConsumers[part.varId])
+                is Move.RealSet -> if (readsRealArr[part.varId]) enqueueConsumers(probe, realConsumers[part.varId])
+                is Move.IntSet -> if (readsIntArr[part.varId]) enqueueConsumers(probe, intConsumers[part.varId])
+                is Move.BoolFlip -> if (readsBoolArr[part.varId]) enqueueConsumers(probe, boolConsumers[part.varId])
                 is Move.Compound -> for (sub in part.parts) seedMove(sub)
             }
         }
         seedMove(move)
         if (net != null && affected != null) {
             for (pos in 0 until affected.size) {
+                probe.checkWork()
                 val node = net.node(affected[pos])
                 if (node.outIsBool) {
-                    if (readsBoolArr[node.out]) enqueueConsumers(boolConsumers[node.out])
+                    if (readsBoolArr[node.out]) enqueueConsumers(probe, boolConsumers[node.out])
                 } else if (readsIntArr[node.out]) {
-                    enqueueConsumers(intConsumers[node.out])
+                    enqueueConsumers(probe, intConsumers[node.out])
                 }
             }
         }
@@ -300,8 +311,9 @@ internal class RealOperatorDefinitions private constructor(
         }
     }
 
-    private fun enqueueConsumers(consumers: IntArray) {
+    private fun enqueueConsumers(probe: LocalSearchProbe, consumers: IntArray) {
         for (idx in consumers) {
+            probe.checkWork()
             if (nodeStamp[idx] != stamp) {
                 nodeStamp[idx] = stamp
                 heapPush(idx)
@@ -618,10 +630,4 @@ private class LinearRealDefinition(
     }
 
     override fun slope(state: LocalSearchState, k: Int, reals: RealReader): Double = -operandWeights[k] / outWeight
-}
-
-private fun moveSetsRealVar(move: Move, realVar: Int): Boolean = when (move) {
-    is Move.RealSet -> move.varId == realVar
-    is Move.Compound -> move.parts.any { moveSetsRealVar(it, realVar) }
-    else -> false
 }

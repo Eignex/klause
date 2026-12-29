@@ -204,6 +204,7 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
         seedBools: IntArrayList,
         assignment: Assignment?,
         traversal: DefinitionTraversal,
+        probe: LocalSearchProbe? = null,
     ): IntArrayList = findAffectedNodes(
         seedInts.borrowBackingArray(),
         seedInts.size,
@@ -211,6 +212,7 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
         seedBools.size,
         assignment,
         traversal,
+        probe,
     )
 
     private fun findAffectedNodes(
@@ -220,12 +222,16 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
         boolCount: Int,
         assignment: Assignment?,
         traversal: DefinitionTraversal,
+        probe: LocalSearchProbe?,
     ): IntArrayList {
         check(traversal.network === this) { "definition traversal belongs to another network" }
         if (traversal.reuses(seedInts, intCount, seedBools, boolCount)) return traversal.nodes
-        traversal.clear()
+        traversal.clear(probe)
         val work = traversal.nodes
-        fun seed(v: Int, isBool: Boolean) = forEachLiveReader(v, isBool, assignment, traversal::add)
+        fun seed(v: Int, isBool: Boolean) {
+            probe?.checkWork()
+            forEachLiveReader(v, isBool, assignment, probe, traversal::add)
+        }
         for (p in 0 until intCount) seed(seedInts[p], isBool = false)
         for (p in 0 until boolCount) seed(seedBools[p], isBool = true)
         var position = 0
@@ -233,16 +239,23 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
             val n = nodeArr[work[position++]]
             seed(n.out, n.outIsBool)
         }
-        traversal.orderNodes()
+        traversal.orderNodes(probe)
         traversal.remember(seedInts, intCount, seedBools, boolCount)
         return work
     }
 
     // With an assignment, an element definition reads only its index and the cell it selects.
-    private inline fun forEachLiveReader(v: Int, isBool: Boolean, assignment: Assignment?, visit: (Int) -> Unit) {
+    private inline fun forEachLiveReader(
+        v: Int,
+        isBool: Boolean,
+        assignment: Assignment?,
+        probe: LocalSearchProbe? = null,
+        visit: (Int) -> Unit,
+    ) {
         if (v < 0) return
         val cells = if (isBool || !hasDynamicReaders) null else assignment
         for (i in if (isBool) boolReaders[v] else intReaders[v]) {
+            probe?.checkWork()
             if (cells != null && (nodeArr[i] as? ElementResultDefinition)?.reads(v, cells) == false) continue
             visit(i)
         }

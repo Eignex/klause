@@ -30,8 +30,9 @@ internal class RealLinearDefinitions private constructor(
     ) {
         if (!readsRealArr[realVar]) return
         for (fid in state.projection.realOccurrences[realVar]) {
+            state.probe.checkWork()
             val r = definedRealForFactor[fid]
-            if (r >= 0 && !moveSetsReal(move, r)) action(fid, r)
+            if (r >= 0 && !state.probe.moveSetsReal(move, r)) action(fid, r)
         }
     }
 
@@ -44,11 +45,13 @@ internal class RealLinearDefinitions private constructor(
     ) {
         fun visitOccurrences(occurrences: IntArray) {
             for (fid in occurrences) {
+                state.probe.checkWork()
                 val r = definedRealForFactor[fid]
-                if (r >= 0 && !moveSetsReal(move, r)) action(fid, r)
+                if (r >= 0 && !state.probe.moveSetsReal(move, r)) action(fid, r)
             }
         }
         fun visitPart(part: Move) {
+            state.probe.checkWork()
             when (part) {
                 is Move.BoolFlip -> if (readsBoolArr[part.varId]) {
                     visitOccurrences(state.projection.boolOccurrences[part.varId])
@@ -65,6 +68,7 @@ internal class RealLinearDefinitions private constructor(
         visitPart(move)
         if (net != null && affected != null) {
             for (position in 0 until affected.size) {
+                state.probe.checkWork()
                 val node = net.node(affected[position])
                 if (node.outIsBool) {
                     if (readsBoolArr[node.out]) visitOccurrences(state.projection.boolOccurrences[node.out])
@@ -112,10 +116,4 @@ internal class RealLinearDefinitions private constructor(
             return RealLinearDefinitions(definedRealForFactor, factorForReal, readsBool, readsInt, readsReal)
         }
     }
-}
-
-private fun moveSetsReal(move: Move, realVar: Int): Boolean = when (move) {
-    is Move.RealSet -> move.varId == realVar
-    is Move.Compound -> move.parts.any { moveSetsReal(it, realVar) }
-    else -> false
 }
