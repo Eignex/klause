@@ -13,6 +13,10 @@ import kotlin.test.assertTrue
 
 class ClauseMinimizerTest {
 
+    private fun litsOf(vararg lits: Int): IntArrayList = IntArrayList(lits.size).apply {
+        for (lit in lits) add(lit)
+    }
+
     @Test
     fun `redundancy should follow the reason graph of each conflict`() {
         val state = PropagationState(Problem(3, 0, emptyArray(), emptyList()), Assumptions.None)
@@ -212,7 +216,7 @@ class ClauseMinimizerTest {
             }
         }
         val directOut = ClauseMinimizer(state, directGraph)
-            .reduce(IntArrayList(3).apply { add(a); add(b); add(uip) }, 2)
+            .reduce(litsOf(a, b, uip), 2)
             .toIntArray()
         assertEquals(2, directOut.size)
         assertTrue(uip in directOut)
@@ -230,7 +234,7 @@ class ClauseMinimizerTest {
             }
         }
         val threeOut = ClauseMinimizer(state, threeCycleGraph)
-            .reduce(IntArrayList(3).apply { add(a); add(b); add(uip) }, 2)
+            .reduce(litsOf(a, b, uip), 2)
             .toIntArray()
         assertEquals(2, threeOut.size)
         assertTrue(uip in threeOut)
@@ -248,7 +252,7 @@ class ClauseMinimizerTest {
             }
         }
         val staleOut = ClauseMinimizer(state, staleCacheGraph)
-            .reduce(IntArrayList(3).apply { add(a); add(b); add(uip) }, 2)
+            .reduce(litsOf(a, b, uip), 2)
             .toIntArray()
         assertEquals(setOf(a, b, uip), staleOut.toSet())
     }

@@ -26,6 +26,10 @@ class IntAtomSubsumptionTest {
         return if (Lit.isPositive(lit)) raw else !raw
     }
 
+    private fun litsOf(vararg lits: Int): IntArrayList = IntArrayList(lits.size).apply {
+        for (lit in lits) add(lit)
+    }
+
     private fun levelGraph(universe: Int, levels: (Int) -> Int) = object : ReasonGraph {
         override fun universeSize(): Int = universe
         override fun levelOf(v: Int): Int = levels(v)
@@ -109,36 +113,30 @@ class IntAtomSubsumptionTest {
         val graph = levelGraph(state.numBoolVars + state.atoms.intVar.size) { v -> if (v == 0) 2 else 1 }
         val subsumer = IntClauseSubsumer()
 
-        assertNull(subsumer.subsume(IntArrayList(2).apply { add(leMax); add(uip) }, state, graph))
-        assertNull(subsumer.subsume(IntArrayList(2).apply { add(geMin); add(uip) }, state, graph))
+        assertNull(subsumer.subsume(litsOf(leMax, uip), state, graph))
+        assertNull(subsumer.subsume(litsOf(geMin, uip), state, graph))
         assertEquals(
             listOf(uip),
-            assertNotNull(subsumer.subsume(IntArrayList(2).apply { add(notLeMax); add(uip) }, state, graph))
-                .toIntArray().toList(),
+            assertNotNull(subsumer.subsume(litsOf(notLeMax, uip), state, graph)).toIntArray().toList(),
         )
         assertEquals(
             listOf(uip),
-            assertNotNull(subsumer.subsume(IntArrayList(2).apply { add(notGeMin); add(uip) }, state, graph))
-                .toIntArray().toList(),
+            assertNotNull(subsumer.subsume(litsOf(notGeMin, uip), state, graph)).toIntArray().toList(),
         )
         assertEquals(
             2,
-            assertNotNull(subsumer.subsume(IntArrayList(3).apply { add(leMin); add(eqMin); add(uip) }, state, graph))
-                .size,
+            assertNotNull(subsumer.subsume(litsOf(leMin, eqMin, uip), state, graph)).size,
         )
         assertEquals(
             2,
-            assertNotNull(
-                subsumer.subsume(IntArrayList(3).apply { add(leMaxMinus1); add(neMax); add(uip) }, state, graph),
-            ).size,
+            assertNotNull(subsumer.subsume(litsOf(leMaxMinus1, neMax, uip), state, graph)).size,
         )
         assertEquals(
             2,
-            assertNotNull(subsumer.subsume(IntArrayList(3).apply { add(geMax); add(eqMax); add(uip) }, state, graph))
-                .size,
+            assertNotNull(subsumer.subsume(litsOf(geMax, eqMax, uip), state, graph)).size,
         )
-        assertNull(subsumer.subsume(IntArrayList(3).apply { add(leMin); add(geMinPlus1); add(uip) }, state, graph))
-        assertNull(subsumer.subsume(IntArrayList(3).apply { add(leMaxMinus1); add(eqMax); add(uip) }, state, graph))
+        assertNull(subsumer.subsume(litsOf(leMin, geMinPlus1, uip), state, graph))
+        assertNull(subsumer.subsume(litsOf(leMaxMinus1, eqMax, uip), state, graph))
     }
 
     @Test
@@ -153,15 +151,9 @@ class IntAtomSubsumptionTest {
         val graph = levelGraph(state.numBoolVars + state.atoms.intVar.size) { v -> if (v == 0) 2 else 1 }
         val subsumer = IntClauseSubsumer()
 
-        assertNull(
-            subsumer.subsume(IntArrayList(4).apply { add(le5); add(eq6); add(ge7); add(uip) }, state, graph),
-        )
-        assertNull(
-            subsumer.subsume(IntArrayList(5).apply { add(le5); add(eq6); add(eq7); add(ge8); add(uip) }, state, graph),
-        )
-        val incomplete = assertNotNull(
-            subsumer.subsume(IntArrayList(4).apply { add(le5); add(eq6); add(ge8); add(uip) }, state, graph),
-        )
+        assertNull(subsumer.subsume(litsOf(le5, eq6, ge7, uip), state, graph))
+        assertNull(subsumer.subsume(litsOf(le5, eq6, eq7, ge8, uip), state, graph))
+        val incomplete = assertNotNull(subsumer.subsume(litsOf(le5, eq6, ge8, uip), state, graph))
         assertEquals(setOf(le5, eq6, ge8, uip), incomplete.toIntArray().toSet())
     }
 
@@ -184,9 +176,7 @@ class IntAtomSubsumptionTest {
                 else -> 1
             }
         }
-        val normalOut = assertNotNull(
-            subsumer.subsume(IntArrayList(3).apply { add(le5); add(p); add(le10) }, state, normalGraph),
-        )
+        val normalOut = assertNotNull(subsumer.subsume(litsOf(le5, p, le10), state, normalGraph))
         assertEquals(setOf(p, le10), normalOut.toIntArray().toSet())
 
         // Anomalous order: sole level-3 literal is stronger than level-1 literal; keep asserting literal so
@@ -198,15 +188,11 @@ class IntAtomSubsumptionTest {
                 else -> 1
             }
         }
-        val anomalousOut = assertNotNull(
-            subsumer.subsume(IntArrayList(4).apply { add(le5); add(le10); add(p); add(q) }, state, anomalousGraph),
-        )
+        val anomalousOut = assertNotNull(subsumer.subsume(litsOf(le5, le10, p, q), state, anomalousGraph))
         assertTrue(le5 in anomalousOut.toIntArray())
 
         // Equivalent pair where one is the sole asserting literal: keep the asserting literal.
-        val equivOut = assertNotNull(
-            subsumer.subsume(IntArrayList(3).apply { add(le5); add(notGe6); add(p) }, state, anomalousGraph),
-        )
+        val equivOut = assertNotNull(subsumer.subsume(litsOf(le5, notGe6, p), state, anomalousGraph))
         assertEquals(setOf(le5, p), equivOut.toIntArray().toSet())
 
         // Two same-var literals both at highest level: drop the stronger one so the clause becomes asserting.
@@ -216,9 +202,7 @@ class IntAtomSubsumptionTest {
                 else -> 1
             }
         }
-        val tieTopOut = assertNotNull(
-            subsumer.subsume(IntArrayList(3).apply { add(le5); add(le10); add(p) }, state, tieTopGraph),
-        )
+        val tieTopOut = assertNotNull(subsumer.subsume(litsOf(le5, le10, p), state, tieTopGraph))
         assertEquals(setOf(le10, p), tieTopOut.toIntArray().toSet())
     }
 
