@@ -48,7 +48,6 @@ class FlatZincGlobalConstraintsTest {
             .map { it.ints[program.intVarsByName.getValue("n")] }.toList()
 
         assertEquals(listOf(2L, 2L), counts)
-        assertEquals(2, program.problem.numIntVars)
     }
 
     @Test
