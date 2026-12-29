@@ -138,8 +138,10 @@ Read `klause-bench/README.md` before benchmarking. In short:
   on its own line at the top only when the session was created to close that issue.
 - Issues: follow `.github/issue_template.md`. Keep them short, a few plain sentences,
   and link code/PRs instead of pasting.
-- File an issue for every leftover finding unless it is very small. Issues are for real bugs (wrong verdicts,
-  invalid solutions, wrong optima, crashes, nondeterminism); portfolio balance and search quality are not bugs.
+- File an issue for every leftover finding unless it is very small. File bug issues for real bugs (wrong
+  verdicts, invalid solutions, wrong optima, crashes, nondeterminism). For portfolio balance or search
+  quality, file an enhancement issue naming the specific mechanism and why it hurts the problem, never a
+  bare complaint that balance or search quality is poor.
 - Comments and KDoc name no external solver products; describe the mechanism. Keep academic citations.
 
 ## Design policy
