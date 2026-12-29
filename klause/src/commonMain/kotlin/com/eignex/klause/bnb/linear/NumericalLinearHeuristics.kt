@@ -13,6 +13,8 @@ import com.eignex.klause.lp.primal.LpHeuristicSchedule
 import com.eignex.klause.lp.primal.LpPrimalTuning
 import com.eignex.klause.lp.primal.LpRoundingMode
 import com.eignex.klause.lp.primal.hammingBallRow
+import com.eignex.klause.lp.primal.pumpFlips
+import com.eignex.klause.lp.primal.pumpRounds
 import com.eignex.klause.lp.primal.resultBelow
 import com.eignex.klause.lp.primal.rinsAgreementTolerance
 import com.eignex.klause.simplex.exact.ExactRationalInequality
@@ -20,7 +22,6 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -228,22 +229,15 @@ internal class NumericalLinearHeuristics(
         @Suppress("CyclomaticComplexMethod")
         fun runFeasibilityPump(attempt: Long): NumericalLinearWitness? {
             if (tuning.pumpRounds <= 0 || stop()) return null
-            val seen = HashSet<String>()
-            val rng = Random(randomSeed + attempt)
-            var restarts = 0
-            var current = primal
             return inScope { scope ->
-                repeat(tuning.pumpRounds) {
-                    if (stop()) return@inScope null
-                    val targets = roundIntegerTargets(current, box, LpRoundingMode.NEAREST) ?: return@inScope null
-                    if (!seen.add(targets.joinToString(","))) {
-                        if (++restarts > tuning.pumpMaxRestarts) return@inScope null
-                        val minFlipLong = tuning.pumpMinFlip.toLong()
-                        val flips = saturatedAdd(minFlipLong, rng.nextLong(minFlipLong + 1L))
-                            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                pumpRounds(
+                    primal, tuning.pumpRounds, tuning.pumpMaxRestarts, tuning.pumpMinFlip, randomSeed + attempt, stop,
+                    roundedTargets = { _, current -> roundIntegerTargets(current, box, LpRoundingMode.NEAREST) },
+                    keyOf = { it.joinToString(",") },
+                    perturb = { current, targets, flips, rng ->
                         perturbNumericalTargets(current, targets, box, flips, rng)
-                        seen.add(targets.joinToString(","))
-                    }
+                    },
+                ) { current, targets ->
                     // Check if rounded targets yield a feasible solution (directly or via continuous LP completion).
                     offerRounded(current, targets)?.let { return@inScope it }
 
@@ -274,8 +268,8 @@ internal class NumericalLinearHeuristics(
                     if (!anyCost) return@inScope null
                     val next = scope.solveDistanceObjective(distCosts, tuning.rinsMaxSubLpIterations, stop)
                         ?: return@inScope null
-                    current = next.primal
-                    if (isAllIntegral(current)) offer(current)?.let { return@inScope it }
+                    if (isAllIntegral(next.primal)) offer(next.primal)?.let { return@inScope it }
+                    next.primal
                 }
                 null
             }
@@ -402,13 +396,7 @@ internal class NumericalLinearHeuristics(
                 fracVals.add(f)
             }
         }
-        val order = if (fracIds.size == 0) {
-            (0 until liveIds.size).shuffled(rng).map { liveIds[it] }
-        } else {
-            (0 until fracIds.size).sortedByDescending { fracVals[it] }.map { fracIds[it] }
-        }
-        for (rank in 0 until minOf(count, order.size)) {
-            val id = order[rank]
+        for (id in pumpFlips(liveIds, fracIds, fracVals, count, rng)) {
             val cur = targets[id]
             val v = primal.getOrElse(nReal + id) { cur.toDouble() }
             val lo = box.lower[id]?.numeratorLongOrNull()
