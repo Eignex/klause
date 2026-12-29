@@ -2,6 +2,7 @@ package com.eignex.klause.factor.symmetry
 
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.checkFiniteWork
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
 
@@ -193,8 +194,7 @@ internal class SymmetryStabilizerChain(
         // `0 until u` and mapping `u -> v`.
         private val forestEdges = ArrayList<ForestEdge>()
         private val adj = Array(m) { IntArrayList() }
-        private val visitStamp = IntArray(m)
-        private var bfsStamp = 0
+        private val visited = GenerationMarks(m)
         private val bfsQueue = IntArrayList()
         private var bfsHead = 0
         private var bfsEdgeCursor = 0
@@ -332,15 +332,10 @@ internal class SymmetryStabilizerChain(
             }
             siftA = siftScanPos
             siftB = candRef[siftA]
-            if (bfsStamp == Int.MAX_VALUE) {
-                visitStamp.fill(0)
-                bfsStamp = 1
-            } else {
-                bfsStamp++
-            }
+            visited.clear()
             bfsQueue.clear()
             bfsQueue.add(siftA)
-            visitStamp[siftA] = bfsStamp
+            visited.add(siftA)
             bfsHead = 0
             bfsEdgeCursor = 0
             phase = PHASE_SIFT_BFS
@@ -365,8 +360,7 @@ internal class SymmetryStabilizerChain(
         private fun visitForestEdge(u: Int, eIdx: Int): Boolean {
             val e = forestEdges[eIdx]
             val w = if (e.u == u) e.v else e.u
-            if (visitStamp[w] == bfsStamp) return false
-            visitStamp[w] = bfsStamp
+            if (!visited.add(w)) return false
             bfsParentVert[w] = u
             bfsParentEdge[w] = eIdx
             if (w == siftB) {

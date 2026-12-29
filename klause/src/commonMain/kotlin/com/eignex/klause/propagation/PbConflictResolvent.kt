@@ -10,6 +10,7 @@ import com.eignex.klause.factor.bool.PseudoBooleanPropagator
 import com.eignex.klause.factor.bool.loadPseudoBooleanReason
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
@@ -55,8 +56,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
     private var hasCutoffBaseline = false
     private var compactCutoffBaseline = Long.MAX_VALUE
     private var wideCutoffBaseline: BigInt? = null
-    private var levelStamp = IntArray(0)
-    private var levelEpoch = 0
+    private val levelMarks = GenerationMarks(0)
     private var falseWeightAtLevel = LongArray(0)
     private var maxWeightAtLevel = LongArray(0)
     private var maxFalseWeightAtLevel = LongArray(0)
@@ -1094,23 +1094,15 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
     }
 
     private fun distinctLevels(literals: IntArray, maxLevel: Int): IntArray {
-        val cap = maxOf(maxLevel + 1, 1)
-        if (levelStamp.size < cap) levelStamp = IntArray(maxOf(cap, levelStamp.size * 2))
-        if (++levelEpoch == 0) {
-            levelStamp.fill(0)
-            levelEpoch = 1
-        }
-        val epoch = levelEpoch
+        levelMarks.ensureCapacity(maxLevel + 1)
+        levelMarks.clear()
         levelScratch.clear()
         for (lit in literals) {
             budget.spend()
             val lvl = graph.levelOf(Lit.variable(lit))
             if (lvl > 0) {
-                if (lvl >= levelStamp.size) levelStamp = levelStamp.copyOf(maxOf(lvl + 1, levelStamp.size * 2))
-                if (levelStamp[lvl] != epoch) {
-                    levelStamp[lvl] = epoch
-                    levelScratch.add(lvl)
-                }
+                levelMarks.ensureCapacity(lvl + 1)
+                if (levelMarks.add(lvl)) levelScratch.add(lvl)
             }
         }
         val out = levelScratch.toIntArray()

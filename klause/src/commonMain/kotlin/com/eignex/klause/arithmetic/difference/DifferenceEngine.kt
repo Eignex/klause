@@ -1,6 +1,7 @@
 package com.eignex.klause.arithmetic.difference
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.StrongComponentScratch
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.labelStrongComponents
@@ -49,9 +50,8 @@ internal class DifferenceEngine private constructor(
     private val settledNodes = IntArrayList()
     private val bucketNeeded = IntArrayList()
     private val bfsQueue = IntArray(numNodes)
-    private val bfsVisited = IntArray(numNodes)
+    private val bfsVisited = GenerationMarks(numNodes)
     private val bfsPred = IntArray(numNodes)
-    private var bfsStamp = 0
     private var sccValid = false
     private var sccId: IntArray = EMPTY_INT_ARRAY
     private var components: StrongComponentScratch? = null
@@ -122,15 +122,10 @@ internal class DifferenceEngine private constructor(
     fun zeroReducedPath(from: Int, to: Int, stop: ExecutionControl): IntArray? {
         if (from == to) return IntArray(0)
         val accounting = stop.accounting
-        if (bfsStamp == Int.MAX_VALUE) {
-            accounting?.charge(bfsVisited.size.toLong())
-            bfsVisited.fill(0)
-            bfsStamp = 0
-        }
-        val mark = ++bfsStamp
+        bfsVisited.clear()
         var head = 0
         var tail = 0
-        bfsVisited[from] = mark
+        bfsVisited.add(from)
         bfsPred[from] = -1
         bfsQueue[tail++] = from
         while (head < tail) {
@@ -141,8 +136,8 @@ internal class DifferenceEngine private constructor(
                 accounting?.charge(1)
                 if (stop()) return null
                 val y = target[e]
-                if (bfsVisited[y] != mark && lane.isTight(e, x, y, accounting)) {
-                    bfsVisited[y] = mark
+                if (y !in bfsVisited && lane.isTight(e, x, y, accounting)) {
+                    bfsVisited.add(y)
                     bfsPred[y] = e
                     if (y == to) return extractBfsPath(from, to, stop)
                     bfsQueue[tail++] = y

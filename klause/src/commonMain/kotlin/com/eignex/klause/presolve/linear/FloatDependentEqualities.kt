@@ -16,6 +16,7 @@ import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveScan
 import com.eignex.klause.presolve.fitsPresolveWork
 import com.eignex.klause.util.CountBuckets
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.klause.util.NO_SCALING_MIN_MAGNITUDE
@@ -539,8 +540,7 @@ internal object FloatDependentEqualities {
         private val nonDroppableSingletons = IntArrayDeque()
         private val droppableSingletons = IntArrayDeque()
 
-        private val rowVisited = IntArray(numRows)
-        private var visitStamp = 0
+        private val rowVisited = GenerationMarks(numRows)
 
         // The merged row under construction.
         private var scratchCols = IntArray(maxOf(16, rows.maxOf { it.cols.size } + 1))
@@ -745,13 +745,12 @@ internal object FloatDependentEqualities {
             val pCols = pivot.cols
             val pVals = pivot.vals
 
-            val stamp = ++visitStamp
+            rowVisited.clear()
             val list = colRows[c]
             for (idx in 0 until list.size) {
                 val q = list[idx]
                 val row = rows[q]
-                if (!row.isActive || rowVisited[q] == stamp) continue
-                rowVisited[q] = stamp
+                if (!row.isActive || !rowVisited.add(q)) continue
                 val qCols = row.cols
                 val posC = qCols.binarySearchInt(c)
                 if (posC < 0) continue

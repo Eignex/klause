@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -46,8 +47,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
 
     // Reused because a conflict is on the hot path; `finalizeResult` copies it out.
     private val learned = IntArrayList()
-    private var distinctLevelStamp = emptyIntArray()
-    private var distinctLevelEpoch = 0
+    private val distinctLevelMarks = GenerationMarks(0)
     private val distinctLevelScratch = IntArrayList()
 
     // 1UIP terminates when resolving a pivot drops this to zero.
@@ -288,25 +288,15 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
 
     private fun distinctLevelsOf(learned: IntArrayList, denseLevels: IntArray?): IntArray {
         if (learned.size == 0) return emptyIntArray()
-        var stamp = ++distinctLevelEpoch
-        if (stamp == 0) {
-            distinctLevelStamp.fill(0)
-            stamp = 1
-            distinctLevelEpoch = 1
-        }
+        distinctLevelMarks.clear()
         val scratch = distinctLevelScratch
         scratch.clear()
         for (i in 0 until learned.size) {
             val v = Lit.variable(learned[i])
             val lvl = if (denseLevels != null) denseLevels[v] else graph.levelOf(v)
             if (lvl >= 0) {
-                if (lvl >= distinctLevelStamp.size) {
-                    distinctLevelStamp = distinctLevelStamp.copyOf(maxOf(lvl + 1, distinctLevelStamp.size * 2))
-                }
-                if (distinctLevelStamp[lvl] != stamp) {
-                    distinctLevelStamp[lvl] = stamp
-                    scratch.add(lvl)
-                }
+                distinctLevelMarks.ensureCapacity(lvl + 1)
+                if (distinctLevelMarks.add(lvl)) scratch.add(lvl)
             }
         }
         val out = scratch.toIntArray()

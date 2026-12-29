@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.search
 
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
@@ -29,13 +30,11 @@ private fun holdsOneSide(literals: IntArray, literal: Int): Boolean =
 // https://doi.org/10.1109/ICCAD.2001.968634) with recursive self-subsuming clause minimization (Sörensson and Biere,
 // "Minimizing Learned Clauses", SAT 2009, https://doi.org/10.1007/978-3-642-02777-2_23).
 internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
-    private var seenStamps = EMPTY_INT_ARRAY
+    private var seen = GenerationMarks(0)
     private var sparseSeen: IntHashSet? = null
-    private var seenStamp = 0
     private val currentLevelLiterals = IntArrayList()
     private val lowerLevelLiterals = IntArrayList()
-    private var levelStamps = EMPTY_INT_ARRAY
-    private var levelStamp = 0
+    private var levelMarks = GenerationMarks(0)
     private val distinctLevels = IntArrayList()
 
     // Per-conflict minimization memo (0 = unknown, 1 = onPath, 2 = redundant, 3 = poison) plus explicit DFS stacks.
@@ -52,7 +51,6 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
     private var backjump = 0
     private var levelStart = 0
     private var cursor = -1
-    private var activeStamp = 0
 
     sealed interface Outcome {
         data object Invalid : Outcome
@@ -62,11 +60,11 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
     }
 
     fun release() {
-        seenStamps = EMPTY_INT_ARRAY
+        seen = GenerationMarks(0)
         sparseSeen = null
         currentLevelLiterals.clear()
         lowerLevelLiterals.clear()
-        levelStamps = EMPTY_INT_ARRAY
+        levelMarks = GenerationMarks(0)
         distinctLevels.clear()
         minDenseState = EMPTY_BYTE_ARRAY
         minSparseState = null
@@ -111,7 +109,8 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
     }
 
     private fun beginAnalysis(raw: IntArray, initialLevel: Int, trail: SearchTrail, bindingTop: Int) {
-        activeStamp = nextSeenStamp()
+        seen.clear()
+        sparseSeen?.clear()
         currentLevelLiterals.clear()
         lowerLevelLiterals.clear()
         conflictLevel = initialLevel
@@ -381,46 +380,24 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
         clearMinStacks()
     }
 
-    private fun nextSeenStamp(): Int {
-        sparseSeen?.clear()
-        var stamp = ++seenStamp
-        if (stamp == 0) {
-            seenStamps.fill(0)
-            stamp = ++seenStamp
-        }
-        return stamp
+    // Makes room for a variable that is marked densely; false for one that belongs in the sparse set.
+    private fun isDense(variable: Int): Boolean {
+        if (variable !in 0 until TRAIL_DENSE_BOOL_LIMIT) return false
+        seen.ensureCapacity(variable + 1)
+        return true
     }
 
-    private fun contains(variable: Int): Boolean {
-        val stamps = seenStamps
-        if (variable in stamps.indices) return stamps[variable] == activeStamp
-        return sparseSeen?.contains(variable) == true
-    }
+    private fun contains(variable: Int): Boolean =
+        if (isDense(variable)) variable in seen else sparseSeen?.contains(variable) == true
 
     private fun add(variable: Int): Boolean {
-        if (variable in 0 until TRAIL_DENSE_BOOL_LIMIT) {
-            var stamps = seenStamps
-            if (variable >= stamps.size) {
-                val grown = maxOf(variable + 1, stamps.size + (stamps.size ushr 1) + 16)
-                    .coerceAtMost(TRAIL_DENSE_BOOL_LIMIT)
-                stamps = stamps.copyOf(grown)
-                seenStamps = stamps
-            }
-            if (stamps[variable] == activeStamp) return false
-            stamps[variable] = activeStamp
-            return true
-        }
+        if (isDense(variable)) return seen.add(variable)
         val sparse = sparseSeen ?: IntHashSet().also { sparseSeen = it }
         return sparse.add(variable)
     }
 
     private fun remove(variable: Int) {
-        val stamps = seenStamps
-        if (variable in stamps.indices) {
-            stamps[variable] = 0
-        } else {
-            sparseSeen?.remove(variable)
-        }
+        if (isDense(variable)) seen.remove(variable) else sparseSeen?.remove(variable)
     }
 
     private fun materializeClause(): IntArray {
@@ -444,28 +421,15 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
     }
 
     private fun distinctSortedLevels(trail: SearchTrail): IntArray {
-        val required = trail.decisionLevel + 1
-        var stamps = levelStamps
-        if (required > stamps.size) {
-            stamps = IntArray(maxOf(required, stamps.size + (stamps.size ushr 1) + 16))
-            levelStamps = stamps
-            levelStamp = 0
-        }
-        var stamp = ++levelStamp
-        if (stamp == 0) {
-            stamps.fill(0)
-            stamp = ++levelStamp
-        }
+        levelMarks.ensureCapacity(trail.decisionLevel + 1)
+        levelMarks.clear()
         distinctLevels.clear()
-        stamps[conflictLevel] = stamp
+        levelMarks.add(conflictLevel)
         distinctLevels.add(conflictLevel)
         for (i in 0 until lowerLevelLiterals.size) {
             step()
             val level = trail.levelOf(lowerLevelLiterals[i])
-            if (stamps[level] != stamp) {
-                stamps[level] = stamp
-                distinctLevels.add(level)
-            }
+            if (levelMarks.add(level)) distinctLevels.add(level)
         }
         return distinctLevels.toIntArray().apply { sort() }
     }
@@ -475,7 +439,6 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
         const val MIN_ON_PATH = 1
         const val MIN_REDUNDANT = 2
         const val MIN_POISON = 3
-        val EMPTY_INT_ARRAY = IntArray(0)
         val EMPTY_BYTE_ARRAY = ByteArray(0)
         val NO_STEP: () -> Unit = {}
     }

@@ -2,6 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.fitsLong
@@ -42,8 +43,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     private var atomLevelMemo = emptyIntArray()
     private var atomLevelStamp = emptyIntArray()
     private var atomLevelEpoch = 0
-    private var lbdLevelStamp = emptyIntArray()
-    private var lbdEpoch = 0
+    private val lbdLevels = GenerationMarks(0)
     private val seedSlice = ReasonSlice()
     private val pivotSlice = ReasonSlice()
 
@@ -865,16 +865,11 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     }
 
     private fun computeSliceLbd(data: IntArray, start: Int, end: Int, extraLevel: Int): Int {
-        var stamp = ++lbdEpoch
-        if (stamp == 0) {
-            lbdLevelStamp.fill(0)
-            stamp = 1
-            lbdEpoch = 1
-        }
+        lbdLevels.clear()
         var count = 0
         if (extraLevel > 0) {
-            ensureLbdStamp(extraLevel)
-            lbdLevelStamp[extraLevel] = stamp
+            lbdLevels.ensureCapacity(extraLevel + 1)
+            lbdLevels.add(extraLevel)
             count = 1
         }
         val denseLevels = if (state.problem.numIntVars == 0) booleanReasons.denseLevels else null
@@ -882,20 +877,11 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             val v = Lit.variable(data[i])
             val level = if (denseLevels != null) denseLevels[v] else levelOf(v)
             if (level > 0) {
-                ensureLbdStamp(level)
-                if (lbdLevelStamp[level] != stamp) {
-                    lbdLevelStamp[level] = stamp
-                    count++
-                }
+                lbdLevels.ensureCapacity(level + 1)
+                if (lbdLevels.add(level)) count++
             }
         }
         return count
-    }
-
-    private fun ensureLbdStamp(level: Int) {
-        if (level >= lbdLevelStamp.size) {
-            lbdLevelStamp = lbdLevelStamp.copyOf(maxOf(level + 1, lbdLevelStamp.size * 2))
-        }
     }
 
     // Atoms materialized mid-analysis lie past the memo arrays and fall through to the direct call.
