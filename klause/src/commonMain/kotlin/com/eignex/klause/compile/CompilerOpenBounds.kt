@@ -23,8 +23,8 @@ internal fun Lowering.markOpenDivision(a: Int, b: Int, relation: DivModRelation)
     val negative = intDomains[b].min < 0L
     val positive = intDomains[b].max > 0L
     val overflow = Long.MIN_VALUE in intDomains[a] && -1L in intDomains[b]
-    val lower = below && positive || above && negative
-    val upper = above && positive || below && negative || overflow
+    val lower = (below && positive) || (above && negative)
+    val upper = (above && positive) || (below && negative) || overflow
     markOpenInt(relation.quotient, lower, upper)
     if (problemBuilder.isOpen(b)) markOpenInt(relation.remainder, below, above)
 }
@@ -57,12 +57,12 @@ internal fun Lowering.liftOpenProduct(a: Int, b: Int): IntColumn {
 }
 
 private fun Lowering.fallsWithoutBound(x: Int, y: Int): Boolean =
-    problemBuilder.isOpenLower(x) && intDomains[y].max > 0L ||
-        problemBuilder.isOpenUpper(x) && intDomains[y].min < 0L
+    (problemBuilder.isOpenLower(x) && intDomains[y].max > 0L) ||
+        (problemBuilder.isOpenUpper(x) && intDomains[y].min < 0L)
 
 private fun Lowering.growsWithoutBound(x: Int, y: Int): Boolean =
-    problemBuilder.isOpenLower(x) && intDomains[y].min < 0L ||
-        problemBuilder.isOpenUpper(x) && intDomains[y].max > 0L
+    (problemBuilder.isOpenLower(x) && intDomains[y].min < 0L) ||
+        (problemBuilder.isOpenUpper(x) && intDomains[y].max > 0L)
 
 private inline fun Lowering.defineOpen(lo: BigInt?, hi: BigInt?, define: (IntDomain) -> Int): Int {
     val lower = lo?.takeIf { it.fitsLong() }?.toLongExact()
