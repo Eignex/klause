@@ -252,22 +252,12 @@ internal class NonlinearIntegerBnbSearch(
         if (lanes.isEmpty()) return searchStats
         val s = BnbStats()
         for (lane in lanes) s.addFrom(lane.engine.stats)
-        val bnbTelemetry = linkedMapOf(
-            "bnbNodes" to s.nodesProcessed,
-            "bnbNodeLpSolves" to s.nodeLpSolves,
-            "bnbBranchPseudocost" to s.pseudocostDecisions,
-            "bnbBranchFallback" to s.fallbackDecisions,
-            "bnbBranchAdapter" to s.adapterDecisions,
-            "bnbPrunedInfeasible" to s.prunedByInfeasibility,
-            "bnbPrunedPropagation" to s.prunedByPropagation,
-            "bnbPeakOpenNodes" to s.peakOpenNodes,
-        )
         return SolveStats(
             search = SearchStats(
                 nodes = SumResult(s.nodesProcessed.toDouble()),
                 fails = SumResult((s.prunedByInfeasibility + s.prunedByPropagation).toDouble()),
                 peakDepth = MaxResult(s.maxDepth.toDouble()),
-                learning = bnbTelemetry,
+                learning = s.telemetry(rootCutRounds = 0L, rootCutsAdded = 0L),
             ),
         )
     }
