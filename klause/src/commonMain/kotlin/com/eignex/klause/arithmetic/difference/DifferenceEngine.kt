@@ -33,16 +33,22 @@ internal sealed interface DifferenceActivation {
 @Suppress("TooManyFunctions")
 internal class DifferenceEngine private constructor(
     private val system: DifferenceSystem<*>,
-    val source: IntArray,
-    val target: IntArray,
-    val strict: BooleanArray,
+    source: IntArray,
+    target: IntArray,
+    strict: BooleanArray,
     private var lane: DifferenceLane,
 ) {
+    var source: IntArray = source
+        private set
+    var target: IntArray = target
+        private set
+    var strict: BooleanArray = strict
+        private set
     val numNodes: Int = system.numNodes
-    private val active = BooleanArray(source.size)
+    private var active = BooleanArray(source.size)
     private val activeHead = IntArray(numNodes) { -1 }
-    private val activeNext = IntArray(source.size) { -1 }
-    private val activePrev = IntArray(source.size) { -1 }
+    private var activeNext = IntArray(source.size) { -1 }
+    private var activePrev = IntArray(source.size) { -1 }
     private val activeTrail = IntArrayList()
     private val activeLevels = IntArrayList()
 
@@ -56,9 +62,39 @@ internal class DifferenceEngine private constructor(
     private var sccId: IntArray = EMPTY_INT_ARRAY
     private var components: StrongComponentScratch? = null
 
-    val edgeCount: Int get() = source.size
+    var edgeCount: Int = source.size
+        private set
 
     fun isActive(edge: Int): Boolean = active[edge]
+
+    fun appendEdge(sourceNode: Int, targetNode: Int, bound: BigFraction, isStrict: Boolean): Int {
+        val index = edgeCount
+        if (index >= source.size) {
+            val nextSize = maxOf(index + 1, source.size * 2)
+            source = source.copyOf(nextSize)
+            target = target.copyOf(nextSize)
+            strict = strict.copyOf(nextSize)
+            active = active.copyOf(nextSize)
+            val prevNext = activeNext
+            activeNext = IntArray(nextSize) { if (it < prevNext.size) prevNext[it] else -1 }
+            val prevPrev = activePrev
+            activePrev = IntArray(nextSize) { if (it < prevPrev.size) prevPrev[it] else -1 }
+        }
+        source[index] = sourceNode
+        target[index] = targetNode
+        strict[index] = isStrict
+        edgeCount = index + 1
+        if (!lane.appendEdge(index, bound, strict, system.weightRoom)) {
+            lane = checkNotNull(lane.promoted(system, strict))
+        }
+        return index
+    }
+
+    fun appendDisequality(index: Int, bound: BigFraction) {
+        if (!lane.appendDisequality(index, bound, system.weightRoom)) {
+            lane = checkNotNull(lane.promoted(system, strict))
+        }
+    }
 
     fun retractTo(level: Int) {
         while (!activeTrail.isEmpty() && activeLevels.last() > level) {
@@ -161,7 +197,7 @@ internal class DifferenceEngine private constructor(
             stop.charge(1)
             if (stop() || path.size >= numNodes) return null
             val edge = bfsPred[current]
-            if (edge !in source.indices) return null
+            if (edge !in 0 until edgeCount) return null
             path.add(edge)
             current = source[edge]
         }
@@ -284,7 +320,7 @@ internal class DifferenceEngine private constructor(
         lane.clear()
         for (step in path) {
             stop.charge(1)
-            if (stop() || step !in source.indices || !active[step] || target[step] != current) return false
+            if (stop() || step !in 0 until edgeCount || !active[step] || target[step] != current) return false
             if (!lane.addWeight(step, accounting)) return false
             current = source[step]
         }
@@ -354,6 +390,7 @@ internal class DifferenceEngine private constructor(
         diseqTarget: IntArray,
         disequalities: List<RealDifferenceDisequality>,
         stop: ExecutionControl,
+        integralOnly: Boolean = false,
     ): Array<BigFraction>? {
         val base = extractWitness(zeroNode, stop) ?: return null
         if (activeDiseq.isEmpty()) return base
@@ -406,7 +443,12 @@ internal class DifferenceEngine private constructor(
                 }
             }
         }
-        val alpha = chooseDelta(upperBound, BigFraction.ONE)
+        val alpha = if (integralOnly) {
+            if (upperBound != null && upperBound <= BigFraction.ONE) return base
+            BigFraction.ONE
+        } else {
+            chooseDelta(upperBound, BigFraction.ONE)
+        }
         val zeroScc = sccId[zeroNode]
         return Array(numNodes) { i ->
             val shift = sccId[i] - zeroScc

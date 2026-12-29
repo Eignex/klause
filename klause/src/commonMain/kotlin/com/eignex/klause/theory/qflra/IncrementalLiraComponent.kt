@@ -1,5 +1,6 @@
 package com.eignex.klause.theory.qflra
 
+import com.eignex.klause.arithmetic.difference.RealDifferenceEdge
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
@@ -41,6 +42,7 @@ import com.eignex.klause.theory.LateEntry
 import com.eignex.klause.theory.retractLate
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.DynamicBits
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
@@ -134,7 +136,10 @@ class IncrementalLiraComponent : SearchComponent,
 
     private var hasLinearStructure = false
     private var lpInitialized = false
+    internal val lpUsed: Boolean get() = lpDelegate.isInitialized()
     private val differences = IncrementalDifferences()
+    private val registeredTheoryGuards = IntHashSet()
+    private val untrackedAssertionLevels = IntArrayList()
     internal var watchedBooleans: DynamicBits? = null
     private val guardedByBoolVar = MutableIntObjectMap<ArrayList<GuardedRow>>()
 
@@ -150,6 +155,8 @@ class IncrementalLiraComponent : SearchComponent,
     private var retainedFloatPoint: DoubleArray? = null
     private var verifiedPoint: List<BigFraction>? = null
     private var verifiedLpState: LpExactState? = null
+    private var verifiedFromDifference: Boolean = false
+    private var verifiedStructuralCount: Int = -1
     private var verifiedUnconditionalCount: Int = -1
     private var verifiedAssertedCount: Int = -1
     private var verifiedDisequalityCount: Int = -1
@@ -160,8 +167,11 @@ class IncrementalLiraComponent : SearchComponent,
      * Can be called before initialization or mid-search at any decision level; the variable persists
      * across backtracking and restarts.
      */
-    fun addRealVariable(lower: BigFraction? = null, upper: BigFraction? = null): Int =
-        appended { core.addRealVariable(lower, upper) }
+    fun addRealVariable(lower: BigFraction? = null, upper: BigFraction? = null): Int = appended {
+        val variable = core.addRealVariable(lower, upper)
+        differences.registerDeclaredBounds(core.realColumn(variable), lower, upper, context)
+        variable
+    }
 
     /**
      * Allocate a new integer variable with optional exact integer bounds and return its variable id.
@@ -169,8 +179,13 @@ class IncrementalLiraComponent : SearchComponent,
      * Can be called before initialization or mid-search at any decision level; the variable persists
      * across backtracking and restarts.
      */
-    fun addIntVariable(lower: BigInt? = null, upper: BigInt? = null): Int =
-        appended { core.addIntVariable(lower, upper) }
+    fun addIntVariable(lower: BigInt? = null, upper: BigInt? = null): Int = appended {
+        val variable = core.addIntVariable(lower, upper)
+        differences.registerDeclaredBounds(
+            core.intColumn(variable), lower?.asFraction(), upper?.asFraction(), context,
+        )
+        variable
+    }
 
     private inline fun appended(register: () -> Int): Int {
         check(!core.closed) { "incremental linear component is closed" }
@@ -198,7 +213,7 @@ class IncrementalLiraComponent : SearchComponent,
         val normalized = core.normalizeRelation(terms, op, rhs, strict) ?: return false
         reducedOrContradiction(core.reducePureInteger(normalized))?.let {
             core.addUnconditionalRow(it)
-            differences.register(it)
+            differences.register(it, RealDifferenceEdge.ALWAYS, context)
         }
         clearLeafConflict()
         context?.requestPropagation()
@@ -226,8 +241,8 @@ class IncrementalLiraComponent : SearchComponent,
         val currentDepth = context?.decisionLevel ?: 0
         val positive = reducedOrContradiction(core.reducePureInteger(normalized))
         val negative = if (reified) reducedOrContradiction(core.reducePureInteger(normalized.complemented())) else null
-        positive?.let { differences.register(it, literal) }
-        negative?.let { differences.register(it, literal xor 1) }
+        positive?.let { differences.register(it, literal, context) }
+        negative?.let { differences.register(it, literal xor 1, context) }
         val row = GuardedRow(literal, positive, negative, reified, minSeenLevel = currentDepth)
         val variable = literal ushr 1
         val bucket = guardedByBoolVar[variable] ?: ArrayList<GuardedRow>().also {
@@ -265,8 +280,12 @@ class IncrementalLiraComponent : SearchComponent,
         return literal
     }
 
-    internal fun beginQuery(context: SearchContext, stop: ExecutionControl, useDifferences: Boolean): Boolean =
-        differences.beginQuery(context, stop, useDifferences)
+    internal fun beginQuery(context: SearchContext, stop: ExecutionControl, useDifferences: Boolean): Boolean {
+        clearVerifiedLeaf()
+        val structuralCount = if (coreDelegate.isInitialized()) core.structuralCount else 0
+        val marginColumn = if (coreDelegate.isInitialized()) core.marginColumnIndex else -1
+        return differences.beginQuery(context, stop, useDifferences, structuralCount, marginColumn)
+    }
 
     internal fun comparisonValue(literal: Int): Boolean {
         val relation = comparison(literal).positive ?: return true
@@ -388,17 +407,37 @@ class IncrementalLiraComponent : SearchComponent,
 
                     else -> null
                 } ?: return ComponentResult.Consistent
-                enqueueReduced(core.reducePureInteger(normalized), premise, context.decisionLevel)
+                val reduced = reducedOrContradiction(core.reducePureInteger(normalized))
+                if (reduced != null) {
+                    core.enqueueAssertion(reduced, premise, context.decisionLevel)
+                    if (registered != null && context.atomLiteral(decision) == registered.literal) {
+                        val guard = registered.literal
+                        if (guard !in registeredTheoryGuards) {
+                            val lateContext = if (differences.isAssigned(guard)) context else null
+                            if (differences.register(reduced, guard, lateContext)) {
+                                registeredTheoryGuards.add(guard)
+                            }
+                        }
+                        differences.assign(guard, context.decisionLevel)
+                    } else {
+                        untrackedAssertionLevels.add(context.decisionLevel)
+                    }
+                }
                 if (normalized.allInteger) core.recordIntBranch(context.decisionLevel)
             }
 
-            is SearchDecision.IntAtMost ->
+            is SearchDecision.IntAtMost -> {
+                untrackedAssertionLevels.add(context.decisionLevel)
                 enqueueIntegerBound(decision.variable, upper = true, decision.upper, context)
+            }
 
-            is SearchDecision.IntAtLeast ->
+            is SearchDecision.IntAtLeast -> {
+                untrackedAssertionLevels.add(context.decisionLevel)
                 enqueueIntegerBound(decision.variable, upper = false, decision.lower, context)
+            }
 
             is SearchDecision.IntEqual -> {
+                untrackedAssertionLevels.add(context.decisionLevel)
                 enqueueIntegerBound(decision.variable, upper = false, decision.value, context)
                 enqueueIntegerBound(decision.variable, upper = true, decision.value, context)
             }
@@ -418,6 +457,9 @@ class IncrementalLiraComponent : SearchComponent,
     override fun retract(decisionLevel: Int) {
         if (!hasLinearStructure || !coreDelegate.isInitialized() || core.closed) return
         differences.retract(decisionLevel)
+        while (!untrackedAssertionLevels.isEmpty() && untrackedAssertionLevels.last() > decisionLevel) {
+            untrackedAssertionLevels.truncateTo(untrackedAssertionLevels.size - 1)
+        }
         val coreChanged = core.retract(decisionLevel)
         var lateChanged = false
         lateGuardedRows.retractLate(decisionLevel) { row ->
@@ -440,8 +482,13 @@ class IncrementalLiraComponent : SearchComponent,
         if (core.closed || core.declined || context.cancelled()) return ComponentResult.Indeterminate
         this.context = context
         return withinOperation(context) {
-            val propagated = differences.propagate(context, lpStop)
+            if (pendingLateRecheckRows.isNotEmpty()) recheckGuardedAtLevel(context)
+            val propagated = differences.propagate(context, lpStop, core.structuralCount, core.marginColumnIndex)
             if (propagated !is ComponentResult.Consistent) return@withinOperation propagated
+            if (canUseDifferenceModel()) {
+                core.clearFloatCandidate()
+                return@withinOperation settled(null, exactPending = true)
+            }
             val prepared = prepareRelaxation(context)
             if (prepared !is ComponentResult.Consistent) return@withinOperation prepared
             if (!core.dirty && (core.candidatePoint != null || core.hasFloatCandidate || needsExactPoint)) {
@@ -474,6 +521,7 @@ class IncrementalLiraComponent : SearchComponent,
         if (core.closed || core.declined || context.cancelled()) return null
         this.context = context
         if (core.latticeInfeasible || hasPendingLeafConflict) return null
+        if (canUseDifferenceModel() && tryDifferenceBranch(context)) return null
         if (core.hasPendingColumns ||
             (core.candidatePoint == null && !core.hasFloatCandidate && (core.dirty || needsExactPoint))
         ) {
@@ -559,16 +607,9 @@ class IncrementalLiraComponent : SearchComponent,
         if (core.latticeInfeasible) {
             return ComponentCheck.Infeasible(core.explainAllActivePremises(context))
         }
-        val cachedPoint = core.candidatePoint
-        val cachedState = if (lpDelegate.isInitialized()) lp.state else null
-        if (!core.hasPendingColumns && !core.dirty && !needsExactPoint && cachedPoint != null &&
-            cachedPoint === verifiedPoint &&
-            cachedState != null && cachedState === verifiedLpState &&
-            core.unconditionalRowCount == verifiedUnconditionalCount &&
-            core.assertedCount == verifiedAssertedCount &&
-            core.activeDisequalities.size == verifiedDisequalityCount
-        ) {
-            return ComponentCheck.Feasible
+        if (isVerifiedLeafValid()) return ComponentCheck.Feasible
+        if (canUseDifferenceModel()) {
+            tryDifferenceLeafCheck(context)?.let { return it }
         }
         if (core.dirty || needsExactPoint || (core.candidatePoint == null && !core.hasFloatCandidate)) {
             when (val ensured = ensureExactCandidate(context)) {
@@ -588,11 +629,7 @@ class IncrementalLiraComponent : SearchComponent,
             }
         }
         if (!core.verifyPointAgainstAllActive(point)) return ComponentCheck.Indeterminate
-        verifiedPoint = point
-        verifiedLpState = lp.state
-        verifiedUnconditionalCount = core.unconditionalRowCount
-        verifiedAssertedCount = core.assertedCount
-        verifiedDisequalityCount = core.activeDisequalities.size
+        recordVerifiedLeaf(point, fromDifference = false)
         return ComponentCheck.Feasible
     }
 
@@ -636,9 +673,117 @@ class IncrementalLiraComponent : SearchComponent,
     private fun clearVerifiedLeaf() {
         verifiedPoint = null
         verifiedLpState = null
+        verifiedFromDifference = false
+        verifiedStructuralCount = -1
         verifiedUnconditionalCount = -1
         verifiedAssertedCount = -1
         verifiedDisequalityCount = -1
+    }
+
+    private fun recordVerifiedLeaf(point: List<BigFraction>, fromDifference: Boolean) {
+        verifiedPoint = point
+        verifiedLpState = if (fromDifference) null else lp.state
+        verifiedFromDifference = fromDifference
+        verifiedStructuralCount = core.structuralCount
+        verifiedUnconditionalCount = core.unconditionalRowCount
+        verifiedAssertedCount = core.assertedCount
+        verifiedDisequalityCount = core.activeDisequalities.size
+    }
+
+    private fun canUseDifferenceModel(): Boolean =
+        solveContext.certificationPolicy === ProductionLpCertificationPolicy &&
+            differences.active &&
+            !differences.mixed &&
+            untrackedAssertionLevels.isEmpty()
+
+    private fun isVerifiedLeafValid(): Boolean {
+        val cachedPoint = core.candidatePoint
+        if (pendingLateRecheckRows.isNotEmpty() || core.hasPendingColumns || core.dirty || needsExactPoint) {
+            return false
+        }
+        if (cachedPoint == null || cachedPoint !== verifiedPoint) return false
+        if (core.structuralCount != verifiedStructuralCount ||
+            core.unconditionalRowCount != verifiedUnconditionalCount ||
+            core.assertedCount != verifiedAssertedCount
+        ) {
+            return false
+        }
+        return if (verifiedFromDifference) {
+            canUseDifferenceModel() && !differences.hasPendingWork
+        } else {
+            val cachedState = if (lpDelegate.isInitialized()) lp.state else null
+            cachedState != null && cachedState === verifiedLpState &&
+                core.activeDisequalities.size == verifiedDisequalityCount
+        }
+    }
+
+    private fun tryDifferenceBranch(context: SearchContext): Boolean = withinOperation(context) {
+        if (pendingLateRecheckRows.isNotEmpty()) recheckGuardedAtLevel(context)
+        val propagated = differences.propagate(context, lpStop, core.structuralCount, core.marginColumnIndex)
+        when (propagated) {
+            ComponentResult.Consistent -> {
+                val point = differences.extractStructuralPoint(core, integralOnly = true, lpStop)
+                if (point != null && core.mostFractionalInteger(point) < 0 &&
+                    core.verifyPointOrViolatedDisequality(point) !is PointVerificationResult.Invalid
+                ) {
+                    core.clearFloatCandidate()
+                    settled(point, exactPending = false)
+                    true
+                } else {
+                    context.cancelled() || lpStop()
+                }
+            }
+
+            is ComponentResult.Conflict -> {
+                recordLeafConflict(propagated.explanation)
+                true
+            }
+
+            ComponentResult.Indeterminate -> true
+        }
+    }
+
+    private fun tryDifferenceLeafCheck(context: SearchContext): ComponentCheck? = withinOperation(context) {
+        if (pendingLateRecheckRows.isNotEmpty()) recheckGuardedAtLevel(context)
+        val point = if (core.dirty || needsExactPoint || differences.hasPendingWork || core.candidatePoint == null) {
+            val propagated = differences.propagate(context, lpStop, core.structuralCount, core.marginColumnIndex)
+            when (propagated) {
+                ComponentResult.Consistent -> Unit
+                is ComponentResult.Conflict -> return@withinOperation ComponentCheck.Infeasible(propagated.explanation)
+                ComponentResult.Indeterminate -> return@withinOperation ComponentCheck.Indeterminate
+            }
+            val extracted = differences.extractStructuralPoint(
+                core, integralOnly = core.intVarCount > 0, lpStop,
+            )
+            if (extracted == null) {
+                return@withinOperation if (context.cancelled() || lpStop()) ComponentCheck.Indeterminate else null
+            }
+            extracted
+        } else {
+            checkNotNull(core.candidatePoint)
+        }
+        when (val verification = core.verifyPointOrViolatedDisequality(point)) {
+            PointVerificationResult.Valid -> {
+                if (!context.consumeCheck() || context.cancelled() || lpStop()) {
+                    return@withinOperation ComponentCheck.Indeterminate
+                }
+                core.clearFloatCandidate()
+                settled(point, exactPending = false)
+                recordVerifiedLeaf(point, fromDifference = true)
+                ComponentCheck.Feasible
+            }
+
+            is PointVerificationResult.ViolatedDisequality -> {
+                if (!context.consumeCheck() || context.cancelled() || lpStop()) {
+                    return@withinOperation ComponentCheck.Indeterminate
+                }
+                core.clearFloatCandidate()
+                settled(point, exactPending = false)
+                core.splitDisequalityLemma(verification.disequality, context)
+            }
+
+            PointVerificationResult.Invalid -> null
+        }
     }
 
     private fun clearLeafConflict() {
@@ -651,10 +796,6 @@ class IncrementalLiraComponent : SearchComponent,
         hasPendingLeafConflict = true
         pendingLeafConflict = explanation
         clearVerifiedLeaf()
-    }
-
-    private fun enqueueReduced(reduced: ReducedIntegerRelation, premise: SearchAtomPremise, level: Int) {
-        reducedOrContradiction(reduced)?.let { core.enqueueAssertion(it, premise, level) }
     }
 
     private fun ensureExactCandidate(context: SearchContext): ComponentResult = withinOperation(context) {

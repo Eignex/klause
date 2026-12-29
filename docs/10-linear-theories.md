@@ -143,12 +143,14 @@ The two kinds of number differ in what surrounds the engine. Over the integers `
 is `x - y <= c - 1`, so every arrow is an ordinary one and every solution is integral. Over
 the reals a strict inequality carries an infinitesimal shift, which rejects a zero-length
 cycle with a strict arrow in it, and disequalities are resolved by moving the solution
-slightly. In a persistent session the graph also helps when only some rows are
-differences. For linear queries it takes those rows and tracks their guards
-as search proceeds. A path proving `x <= z` can rule out `z < x` before a branch.
-With the graph checking conflicts along the trail, the session can defer further
-LP solves after the root until it needs an integer split or a model. Those solves
-cover the full system, including rows added during the query.
+slightly. In a persistent session the graph tracks difference rows and dynamically created
+interface equalities as search proceeds. When every constraint in the query is a difference
+constraint, the graph refutes conflicts along the trail and supplies the exact leaf model
+directly from its potentials, without building or solving a simplex tableau; disequalities
+that cannot be separated integrally fall back to difference splits within the same graph.
+When only some rows are differences, the graph still rules out contradicted guards and
+checks conflicts along the trail while deferring LP solves after the root until an integer
+split or a leaf model is needed.
 
 A short probe for a nonlinear query makes a different trade-off. The linear relaxation
 can satisfy the bounds on `x`, `y` and `p` while missing `p = x * y`. Deciding the open
