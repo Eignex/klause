@@ -41,6 +41,24 @@ import kotlin.test.assertTrue
 
 class RootBakerTest {
     @Test
+    fun `SAC should order equal degrees by inclusive width across the signed long range`() {
+        val problem = intProblem(
+            arrayOf(
+                IntDomain(Long.MIN_VALUE, Long.MAX_VALUE),
+                IntDomain(0, Long.MAX_VALUE),
+                IntDomain(0, 2),
+                IntDomain(Long.MAX_VALUE - 1, Long.MAX_VALUE),
+            ),
+            Linear(longArrayOf(1, 1, 1, 1), intArrayOf(0, 1, 2, 3), LinearOp.GE, 0L),
+        ).bake()
+        val base = assertIs<PropagationResult.Implied>(problem.baked)
+
+        val order = RootBaker.sacProbeOrder(problem, base, doubleArrayOf(1.0), Random(42L))
+
+        assertEquals(listOf(3, 2, 1, 0), order.toList())
+    }
+
+    @Test
     fun `SAC ordering should read live memberships once and skip incidence when all columns are fixed`() {
         for (size in listOf(1, 4, 16, 64)) {
             for (fixed in listOf(false, true)) {

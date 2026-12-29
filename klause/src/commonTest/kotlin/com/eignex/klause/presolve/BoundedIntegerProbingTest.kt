@@ -19,6 +19,24 @@ import kotlin.test.assertSame
 
 class BoundedIntegerProbingTest {
     @Test
+    fun `a single probe should tighten a small domain before exploring a wide equality`() {
+        for (lower in listOf(0L, Long.MIN_VALUE)) {
+            val budget = PresolveBudget(Long.MAX_VALUE)
+            val wide = IntDomain(lower, Long.MAX_VALUE)
+            val source = intProblem(
+                arrayOf(wide, wide, IntDomain(0, 3), IntDomain(0, 3)),
+                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+                Linear(intArrayOf(1, -1), intArrayOf(2, 3), LinearOp.EQ, 0),
+                Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.GE, 2),
+            ).bake(budget.orSpent(ExecutionControl.Never))
+
+            val result = RootBaker.reseedBounded(source, BakeConfig(probeTotalBudget = 1))
+
+            assertEquals(listOf(1L, 1L), (2..3).map { result.rootIntDomain(it).min }, "lower=$lower")
+        }
+    }
+
+    @Test
     fun `unfunded probe startup should retain the baked root without rebuild work`() {
         val budget = PresolveBudget(10_000)
         val source = Problem(
