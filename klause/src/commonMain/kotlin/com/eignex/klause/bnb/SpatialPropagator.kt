@@ -1,6 +1,7 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.arithmetic.nonlinear.ExactBox
+import com.eignex.klause.arithmetic.nonlinear.ExactRowActivity
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.OperandBox
@@ -37,6 +38,8 @@ internal object SpatialPropagator {
 
     // Stands for a row in place of an operator index, and for no conflict in place of a column.
     private const val NONE = -1
+
+    private val BOOLEAN_BOX = ExactBox(BigFraction.ZERO, BigFraction.ONE)
 
     fun propagateNumerical(
         graph: SpatialExpressionGraph,
@@ -399,26 +402,6 @@ internal object SpatialPropagator {
             NonlinearFunctionTable.backwardNumerical(function, args, relaxed(op, boxes[op.result])) { stop.charge(1L) }
     }
 
-    // One end of a row's activity, where a null term is infinite.
-    private class ExactRowEnd(size: Int) {
-        private val terms = arrayOfNulls<BigFraction>(size)
-        private var sum = BigFraction.ZERO
-        private var infinite = 0
-
-        val value: BigFraction? get() = sum.takeIf { infinite == 0 }
-
-        fun add(k: Int, term: BigFraction?) {
-            terms[k] = term
-            if (term != null) sum += term else infinite++
-        }
-
-        // The end over every term but [k].
-        fun without(k: Int): BigFraction? {
-            val term = terms[k] ?: return sum.takeIf { infinite == 1 }
-            return if (infinite == 0) sum - term else null
-        }
-    }
-
     // Certified rational propagation. An operator is dirty once another row or operator moved one of its columns.
     private class ExactPropagation(
         graph: SpatialExpressionGraph,
@@ -433,8 +416,7 @@ internal object SpatialPropagator {
 
         // The loaded row.
         private var coeffs = emptyArray<BigFraction>()
-        private var least = ExactRowEnd(0)
-        private var greatest = ExactRowEnd(0)
+        private var activity = ExactRowActivity(0)
 
         override fun admit(col: Int, box: ExactBox): ExactBox = tightenDiscreteExact(graph.columns[col].kind, box)
 
@@ -450,38 +432,20 @@ internal object SpatialPropagator {
         override fun loadRow(row: SpatialLinearRow): Boolean {
             val m = row.columns.size
             coeffs = Array(m) { row.exactCoeff(it) }
-            least = ExactRowEnd(m)
-            greatest = ExactRowEnd(m)
+            activity = ExactRowActivity(m)
             for (k in 0 until m) {
-                val a = coeffs[k]
-                if (a.isZero) continue
-                val b = boxes[row.columns[k]]
-                least.add(k, (if (a.signum() > 0) b.lower else b.upper)?.times(a))
-                greatest.add(k, (if (a.signum() > 0) b.upper else b.lower)?.times(a))
+                if (!coeffs[k].isZero) activity.add(k, boxes[row.columns[k]].scaledBy(coeffs[k]))
             }
-            val lo = row.exactLower
-            val hi = row.exactUpper
-            val most = greatest.value
-            val fewest = least.value
-            val belowLower = lo != null && most != null && (most < lo || (row.strictLower && most == lo))
-            val aboveUpper = hi != null && fewest != null && (fewest > hi || (row.strictUpper && fewest == hi))
-            return !belowLower && !aboveUpper
+            return activity.reaches(row.exactLower, row.exactUpper, row.strictLower, row.strictUpper)
         }
 
         override fun tightenTerm(row: SpatialLinearRow, k: Int): Boolean {
             val a = coeffs[k]
             if (a.isZero) return true
-            val rhsLo = row.exactLower?.let { lo -> greatest.without(k)?.let { lo - it } }
-            val rhsHi = row.exactUpper?.let { hi -> least.without(k)?.let { hi - it } }
-            if (rhsLo == null && rhsHi == null) return true
-            val invA = a.reciprocal()
-            val implied = if (a.signum() > 0) {
-                ExactBox(rhsLo?.times(invA), rhsHi?.times(invA))
-            } else {
-                ExactBox(rhsHi?.times(invA), rhsLo?.times(invA))
-            }
+            val image = activity.remainder(k, row.exactLower, row.exactUpper)
+            if (image.lower == null && image.upper == null) return true
             val col = row.columns[k]
-            return moveTo(col, admit(col, boxes[col].intersect(implied)), NONE)
+            return moveTo(col, admit(col, boxes[col].intersect(image.scaledBy(a.reciprocal()))), NONE)
         }
 
         private fun skipsSeries(function: NonlinearOperator): Boolean =
@@ -649,13 +613,8 @@ internal object SpatialPropagator {
 
     private fun tightenDiscreteExact(kind: BnbColumnKind, box: ExactBox): ExactBox {
         if (box.isEmpty || kind == BnbColumnKind.REAL) return box
-        var lo = box.lower?.ceil()
-        var hi = box.upper?.floor()
-        if (kind == BnbColumnKind.BOOLEAN) {
-            lo = if (lo == null || lo < BigFraction.ZERO) BigFraction.ZERO else lo
-            hi = if (hi == null || hi > BigFraction.ONE) BigFraction.ONE else hi
-        }
-        return ExactBox(lo, hi)
+        val integers = box.integers()
+        return if (kind == BnbColumnKind.BOOLEAN) integers.intersect(BOOLEAN_BOX) else integers
     }
 
     // A bound that leaves zero counts at any size: an operand kept off zero bounds what it divides, and a large operand
