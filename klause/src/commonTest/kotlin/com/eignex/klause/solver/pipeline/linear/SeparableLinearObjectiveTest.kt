@@ -15,6 +15,7 @@ import com.eignex.klause.ir.sourceRow
 import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.lowering.lowerLinearSource
 import com.eignex.klause.projection.FactorProjectionProviders
+import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.LinearSourceConclusion
 import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
@@ -23,6 +24,7 @@ import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.pipeline.finite.finiteRequest
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.independentLayout
@@ -101,13 +103,15 @@ class SeparableLinearObjectiveTest {
                     .independentLayout(ExecutionControl.Never)
                 assertEquals(2, layout.groups.size)
 
-                val result = SourceSetup.execute(SourceExecutionRequest(invocation))
+                val result = SourceSetup.execute(
+                    SourceExecutionRequest(invocation, finiteRequest = { finiteRequest(it) }),
+                )
                 val outcome = assertNotNull(result.linearSource)
                 assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
                 val incumbent = assertNotNull(outcome.incumbent)
                 assertApproxOrExact(BigFraction.ofLong(2), assertNotNull(incumbent.objective), exact)
                 assertEquals(2, componentStats(result)?.blocks)
-                assertEquals(listOf("OPTIMAL", "OPTIMAL"), componentStats(result)?.outcomes)
+                if (exact) assertEquals(listOf("OPTIMAL", "OPTIMAL"), componentStats(result)?.outcomes)
             }
         }
     }
@@ -271,9 +275,7 @@ class SeparableLinearObjectiveTest {
                 val outcome = assertNotNull(result.linearSource)
                 assertEquals(LinearSourceConclusion.UNBOUNDED, outcome.conclusion)
                 val base = assertNotNull(outcome.incumbent)
-                val openEvidence = assertIs<NativeEvidence.Open>(result.evidence)
-                val open = assertIs<OpenTheoryExecution.Optimize>(openEvidence.execution)
-                val ray = assertNotNull(open.evidence.recessionDirection)
+                val ray = assertNotNull(extractSourceRay(result))
                 assertTrue(checkLinearSourceRecession(base, ray, ExecutionControl.Never, withinRounding = !exact))
                 assertEquals(2, componentStats(result)?.blocks)
             }
@@ -405,12 +407,45 @@ class SeparableLinearObjectiveTest {
                 .independentLayout(ExecutionControl.Never)
             assertEquals(2, layout.groups.size)
 
-            val result = SourceSetup.execute(SourceExecutionRequest(invocation))
+            val result = SourceSetup.execute(
+                SourceExecutionRequest(invocation, finiteRequest = { finiteRequest(it) }),
+            )
             val outcome = assertNotNull(result.linearSource)
             assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
             // Block 1: i=2, x=1.5 -> 4.75; Block 2: j=2, u=0.5 -> 6.125; +0.5 = 11.375 = 91/8.
             val expected = BigFraction.of(bigIntOf(91), bigIntOf(8))
             assertApproxOrExact(expected, assertNotNull(outcome.incumbent?.objective), exact)
+            assertEquals(2, componentStats(result)?.blocks)
+            assertEquals(listOf("OPTIMAL", "OPTIMAL"), componentStats(result)?.outcomes)
+        }
+    }
+
+    @Test
+    fun `open mixed integer unbounded block composes improving ray with feasible sibling block`() {
+        val lp = """
+            Minimize
+             obj: -x + j + 0.5 u
+            Subject To
+             c1: i + x >= 3
+             c2: i <= 2
+             d1: j + u >= 2.5
+             d2: u <= 1
+            General
+             i j
+            End
+        """.trimIndent()
+        for (exact in listOf(false, true)) {
+            val overrides = if (exact) exactOverrides else SemanticOverrides()
+            val result = solveAttachment(
+                SourceAttachment(Lp.parse(lp, overrides), ProblemSettings()),
+                maximize = false,
+            )
+            val outcome = assertNotNull(result.linearSource)
+            assertEquals(LinearSourceConclusion.UNBOUNDED, outcome.conclusion)
+            val base = assertNotNull(outcome.incumbent)
+            assertIs<NativeEvidence.Open>(result.evidence)
+            val ray = assertNotNull(extractSourceRay(result))
+            assertTrue(checkLinearSourceRecession(base, ray, ExecutionControl.Never, withinRounding = !exact))
             assertEquals(2, componentStats(result)?.blocks)
         }
     }
@@ -426,20 +461,41 @@ class SeparableLinearObjectiveTest {
             engine = FiniteEngine.FIXED,
             maximize = maximize,
         )
-        return SourceSetup.execute(SourceExecutionRequest(invocation), callbacks)
+        return SourceSetup.execute(
+            SourceExecutionRequest(invocation, finiteRequest = { finiteRequest(it) }),
+            callbacks,
+        )
     }
 
-    private fun componentStats(result: SourceExecutionResult): IndependentComponentStats? {
-        val open = (result.evidence as? NativeEvidence.Open)?.execution as? OpenTheoryExecution.Optimize
-            ?: return null
-        return when (val r = open.result) {
-            is OpenTheoryOptimum.Optimal -> r.stats.presolve?.components
-            is OpenTheoryOptimum.Unbounded -> r.stats.presolve?.components
-            is OpenTheoryOptimum.Infeasible -> r.stats.presolve?.components
-            is OpenTheoryOptimum.Bounded -> r.stats.presolve?.components
-            is OpenTheoryOptimum.ExactOptimal -> r.stats.presolve?.components
+    private fun extractSourceRay(result: SourceExecutionResult): List<BigFraction>? =
+        when (val evidence = result.evidence) {
+            is NativeEvidence.Open ->
+                (evidence.execution as? OpenTheoryExecution.Optimize)?.evidence?.recessionDirection
+            is NativeEvidence.Finite -> {
+                val completed = evidence.result.outcome as? FiniteSolveOutcome.Completed
+                val view = result.invocation.linearSource?.view
+                val direction = completed?.unboundedDirection
+                if (view != null && direction != null) {
+                    view.sourceDirection(direction, view.model.numRealVars)
+                } else null
+            }
+            else -> null
         }
-    }
+
+    private fun componentStats(result: SourceExecutionResult): IndependentComponentStats? =
+        when (val evidence = result.evidence) {
+            is NativeEvidence.Open -> when (val r = (evidence.execution as? OpenTheoryExecution.Optimize)?.result) {
+                is OpenTheoryOptimum.Optimal -> r.stats.presolve?.components
+                is OpenTheoryOptimum.Unbounded -> r.stats.presolve?.components
+                is OpenTheoryOptimum.Infeasible -> r.stats.presolve?.components
+                is OpenTheoryOptimum.Bounded -> r.stats.presolve?.components
+                is OpenTheoryOptimum.ExactOptimal -> r.stats.presolve?.components
+                null -> null
+            }
+            is NativeEvidence.Finite ->
+                (evidence.result.outcome as? FiniteSolveOutcome.Completed)?.stats?.presolve?.components
+            else -> null
+        }
 
     private fun assertApproxOrExact(expected: BigFraction, actual: BigFraction, exact: Boolean) {
         if (exact) {

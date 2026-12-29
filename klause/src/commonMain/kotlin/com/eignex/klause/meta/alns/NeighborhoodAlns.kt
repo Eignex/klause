@@ -127,8 +127,7 @@ internal class NeighborhoodAlns(
     private val coordinateCount: Int = centers.size + boolCount,
     private val releaseFirst: Boolean = false,
     private val acceptWitness: ((Sample) -> Boolean)? = null,
-    private val stopOnFirstWitness: Boolean = acceptWitness == null &&
-        (objective == null || objective.isConstant),
+    private val stopOnFirstWitness: Boolean = (objective == null && acceptWitness == null),
     private val completionExhausted: () -> Boolean = { false },
     private val centerPreparationPending: () -> Boolean = { false },
     private val onProposalOperator: ((Int, Long) -> Unit)? = null,

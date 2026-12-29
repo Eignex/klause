@@ -53,7 +53,6 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     // An objective whose sum can pass the 64-bit range is scored from snapshots, which sum it exactly; the live
     // assignment's Long evaluation would wrap.
     val wideObjective = objective is LinearObjective && objective.isWideOver(state.rootDomains)
-    val constantLinearObjective = scorer == null && objective is LinearObjective && objective.isConstant
 
     var bestObj = Double.POSITIVE_INFINITY
     var bestSample: Sample? = null
@@ -355,7 +354,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                     pooled.publish(solution, solved)
                     reportProgress()
                     yield(MinimizeResult.BestFound(solution, solved, TerminationReason.BudgetExhausted))
-                    if (unboundedEmpty || constantLinearObjective) break
+                    if (unboundedEmpty) break
                     if (scorer == null && objective is LinearObjective && completer is LeafRealCompletion &&
                         completer.repeatsLinearLeaf(objective)
                     ) break

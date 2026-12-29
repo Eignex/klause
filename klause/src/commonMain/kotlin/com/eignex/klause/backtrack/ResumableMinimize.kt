@@ -252,7 +252,6 @@ internal class ResumableMinimize(
     private val bestObj: Double get() = incumbents.current()?.objective?.pruningBound ?: Double.POSITIVE_INFINITY
     private var singleObj: SingleIntObjective? = null
     private var discreteObjective = true
-    private var constantObjective = false
     private var objVarBest: Long? = null
     private var sharedObjVarVersion = 0L
     private var sharedObjVarBest: Long? = null
@@ -407,7 +406,6 @@ internal class ResumableMinimize(
             discreteObjective = discreteObjective && objective.realCoefficientValues[v] == 0.0
             if ((v + 1) % 256 == 0) yield(Unit)
         }
-        constantObjective = discreteObjective && !boolWeighted && !intWeighted
         if (!boolWeighted && discreteObjective && single >= 0 && !multiple) {
             singleObj = SingleIntObjective(single, objective.intCoefficientValues[single] > 0L)
         }
@@ -1011,17 +1009,8 @@ internal class ResumableMinimize(
         return unproved(reason, sink.snapshot())
     }
 
-    private fun constantObjectiveExhausted(): Boolean {
-        if (!constantObjective || sawIndeterminateLeaf || unattainedFloor != null) return false
-        if (incumbents.current() != null) return true
-        val cutoff = externalCutoff()
-        return cutoff.isFinite() &&
-            !beatsExternalCutoff(BigFraction.ofLong(objective.constant), objective.constant.toDouble())
-    }
-
     // Exhausted iff the bound empties the root, proving the incumbent optimal.
     private fun assertObjectiveBoundAtRoot(): SearchRunDisposition {
-        if (constantObjectiveExhausted()) return SearchRunDisposition.Exhausted
         if (singleObj == null && cutoffRow) return tightenCutoffRowAtRoot()
         return assertObjectiveVarBoundAtRoot()
     }

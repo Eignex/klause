@@ -172,7 +172,14 @@ private fun decomposeNumericalOpenBlocks(
     val semantics = invocation.source.semantics
     val hasPositiveTolerance = semantics.effective.feasibilityTolerance?.isExact == false
     val blockRowScales = if (hasPositiveTolerance) {
-        buildBlockRowScales(blocks, workingModel, prepared, linear, stop) ?: return null
+        val scales = buildBlockRowScales(blocks, workingModel, prepared, linear, stop) ?: return null
+        // Simplex equilibration reads each block's own matrix; split only when every block keeps the parent's exponents.
+        val scalesMatch = blocks.indices.all { i ->
+            val own = blocks[i].selection.problem.toleranceRowScale(stop)
+            own != null && scales[i].sameExponents(own)
+        }
+        if (!scalesMatch) return null
+        scales
     } else null
     val wholeTolerance = linear?.workingGapTolerance() ?: request.gapTolerance
     val weightedCount = if (workingObjective != null) blocks.count(::hasObjective) else 0
