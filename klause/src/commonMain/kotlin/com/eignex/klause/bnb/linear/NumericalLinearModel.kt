@@ -269,10 +269,7 @@ internal class NumericalLinearModel private constructor(
                     continue
                 }
                 if (factor is AllDifferent && factor.isAffine && variables.reals.isEmpty()) {
-                    val global = NumericalDistinct(factor)
-                    funding.charge(global.work)
-                    if (funding.paused) return null
-                    distinct += global
+                    distinct += NumericalDistinct.capture(factor, funding, stop) ?: return null
                     continue
                 }
                 val implied = factor is Linear && factor.isImplied && (rangedIndicators || !factor.isRange)
