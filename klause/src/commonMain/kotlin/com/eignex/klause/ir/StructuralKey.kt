@@ -114,11 +114,9 @@ internal class StructuralKeyBuilder(expectedWords: Int = 0) {
     private var buf = LongArray(expectedWords.coerceAtLeast(STRUCTURAL_KEY_INITIAL_CAPACITY))
     private var size = 0
 
-    private fun reserve(extra: Int) {
-        if (size + extra <= buf.size) return
-        var capacity = buf.size * 2
-        while (capacity < size + extra) capacity *= 2
-        buf = buf.copyOf(capacity)
+    private fun reserve(entries: Int, wordsPerEntry: Int = 1) {
+        val capacity = structuralKeyCapacity(buf.size, size, entries, wordsPerEntry)
+        if (capacity > buf.size) buf = buf.copyOf(capacity)
     }
 
     private fun append(word: Long) {
@@ -149,15 +147,15 @@ internal class StructuralKeyBuilder(expectedWords: Int = 0) {
 
     fun sortedInts(xs: IntArray) {
         append(xs.size.toLong())
+        reserve(xs.size)
         val sorted = xs.copyOf()
         sorted.sort()
-        reserve(sorted.size)
         for (x in sorted) buf[size++] = x.toLong()
     }
 
     fun pairsByKey(keys: IntArray, valueOf: (Int) -> Long) {
         append(keys.size.toLong())
-        reserve(keys.size * 2)
+        reserve(keys.size, wordsPerEntry = 2)
         var firstInversion = 1
         while (firstInversion < keys.size && keys[firstInversion - 1] <= keys[firstInversion]) firstInversion++
         if (firstInversion >= keys.size) {
@@ -204,4 +202,13 @@ private fun sortIndicesByKey(order: IntArray, keys: IntArray) {
         }
         order[j + 1] = cur
     }
+}
+
+internal fun structuralKeyCapacity(capacity: Int, size: Int, entries: Int, wordsPerEntry: Int = 1): Int {
+    val required = size + entries.toLong() * wordsPerEntry
+    if (required <= capacity) return capacity
+    check(required <= Int.MAX_VALUE) { "Structural key requires $required words" }
+    // Keep room for later appends without requesting an array of Int.MAX_VALUE elements.
+    val growth = minOf(capacity, (Int.MAX_VALUE - capacity) / 2)
+    return maxOf(required.toInt(), capacity + growth)
 }
