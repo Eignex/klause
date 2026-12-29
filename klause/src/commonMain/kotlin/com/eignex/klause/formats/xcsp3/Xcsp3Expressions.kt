@@ -256,9 +256,7 @@ internal fun Compiler.Builder.intension(node: FExpr) {
     }
     // n-ary eq posts its consecutive pairwise equalities as top-level factors rather than reifying them.
     if (node is FExpr.Call && node.fn == "eq" && node.args.size > 2) {
-        for (i in 0 until node.args.size - 1) {
-            postRel(relationParts(node.args[i], node.args[i + 1], LinearOp.EQ, 0))
-        }
+        forEachEquality(node.args) { postRel(it) }
         return
     }
     if (node is FExpr.Call && node.fn in REL && node.args.size == 2) {
@@ -582,14 +580,21 @@ private fun setIntervals(node: FExpr): List<IntRange>? = when {
     else -> null
 }
 
+// Lowering a middle operand twice duplicates its entire subtree when equalities nest.
+private inline fun Compiler.Builder.forEachEquality(args: List<FExpr>, emit: (RelParts) -> Unit) {
+    var left = linear(args.first())
+    for (i in 1 until args.size) {
+        val right = linear(args[i])
+        emit(RelParts(intCombDiff(left, right, 0L), LinearOp.EQ))
+        left = right
+    }
+}
+
 internal fun Compiler.Builder.reifyRel(node: FExpr.Call): Int {
-    // n-ary eq reifies to the conjunction of its consecutive pairwise equalities.
     if (node.fn == "eq" && node.args.size > 2) {
-        return tseitinAnd(
-            (0 until node.args.size - 1).map {
-                reifyRelationFactor(relationParts(node.args[it], node.args[it + 1], LinearOp.EQ, 0))
-            },
-        )
+        val equalities = ArrayList<Int>(node.args.size - 1)
+        forEachEquality(node.args) { equalities.add(reifyRelationFactor(it)) }
+        return tseitinAnd(equalities)
     }
     return reifyRelationFactor(relationParts(node))
 }
