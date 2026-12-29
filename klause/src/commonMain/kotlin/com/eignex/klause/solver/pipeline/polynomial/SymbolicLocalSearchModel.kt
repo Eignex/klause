@@ -135,7 +135,7 @@ internal fun buildNonlinearIntegerLocalSearchModel(
     quadraticObjective: QuadraticObjectiveSpec? = null,
     sense: ObjectiveSense = ObjectiveSense.MINIMIZE,
     guideStop: ExecutionControl = ExecutionControl.Never,
-    guideWork: WorkMeter? = guideStop.accounting,
+    guideWork: WorkMeter? = null,
 ): SymbolicLocalSearchModel {
     val intCount = source.integerCoordinates.size
     val realCount = source.realCoordinates.size
@@ -145,7 +145,7 @@ internal fun buildNonlinearIntegerLocalSearchModel(
     val intUppers = columns.intUppers
     val factors = ArrayList<Factor>()
     val auxSteps = ArrayList<(Sample, DoubleArray) -> Unit>()
-    val guide = PolynomialGuide(source, columns, factors, auxSteps)
+    val guide = PolynomialGuide(source, columns, factors, auxSteps, guideStop, guideWork ?: guideStop.accounting)
     // Only the source checker can choose the continuous coordinates once every discrete choice is fixed.
     // Proxies for Boolean connectives would make the walk wait for a zero floating-point cost first.
     val fixedSource = realCount > 0 && (0 until source.boolCount).all { it in condition.bools } &&

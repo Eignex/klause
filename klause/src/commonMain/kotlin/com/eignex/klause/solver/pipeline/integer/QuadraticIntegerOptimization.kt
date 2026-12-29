@@ -594,7 +594,7 @@ internal class QuadraticIntegerOptimization(
         val worker = controls.strategy.localSearch
         val stop = neighborhoodStop()
         val seeds = integerCenters(stop)
-        val built = buildNonlinearIntegerLocalSearchModel(source, root, seeds, objective, sense)
+        val built = buildNonlinearIntegerLocalSearchModel(source, root, seeds, objective, sense, guideStop = stop)
         val guideObjective = built.linearObjective ?: objective.localSearchObjective(sense)
         val totalReals = built.model.problem.numRealVars
         var completionMoves = 0L
