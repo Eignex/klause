@@ -475,4 +475,16 @@ class OpbDecoderTest {
         assertTrue(sample.boolValue(9_999))
         assertEquals(-7L, objective.evaluateLong(sample))
     }
+
+    @Test
+    fun `a dense copy of a sparse witness should retain its objective value`() {
+        val document = Opb.parse("min: -7 x5;")
+        val invocation = prepareSource(SourceAttachment(document), ExecutionOperation.OPTIMIZE)
+        val solved = assertFinite(SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions())))
+        val sample = assertNotNull(assertIs<FiniteSolveOutcome.Completed>(solved.outcome).bestSample)
+
+        val copy = sample.copy(bools = sample.bools)
+
+        assertEquals(-7L, assertNotNull(invocation.sourceObjective).evaluateLong(copy))
+    }
 }

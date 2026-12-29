@@ -4,17 +4,22 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.count.ExactCountConfig
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.WeightedClauseSource
+import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.evidence.sourceProofContext
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveRequest
@@ -45,6 +50,7 @@ import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DimacsTest {
@@ -562,5 +568,37 @@ class DimacsTest {
 
         assertEquals(-2.0, result.objective)
         assertEquals(result.objective, objective.evaluate(result.sample))
+    }
+
+    @Test
+    fun `an incumbent callback should see the original Boolean coordinates`() {
+        val solver = BacktrackSolver(prepareCnf("p cnf 5 1\n1 5 0\n").bake())
+        val objective = LinearObjective(longArrayOf(1, 0, 0, 0, 1))
+        val points = mutableListOf<Sample>()
+        val params = BacktrackParams(improvedSolutionSink = { point, _ -> points += point })
+
+        val result = assertIs<MinimizeResult.Optimal>(solver.minimize(objective, params))
+
+        assertEquals(result.sample, points.last())
+    }
+
+    @Test
+    fun `a sparse model should not certify compact premises as source premises`() {
+        val problem = prepareCnf("p cnf 5 1\n5 0\n")
+        val scope = SourceScope(SourceRevision("sparse-cnf", "klause-ir-exact-v1"))
+
+        assertNull(problem.sourceProofContext(scope))
+    }
+
+    @Test
+    fun `a local search of an added objective variable should own the solver`() {
+        val solver = LocalSearchSolver(prepareCnf("p cnf 3 1\n3 0\n").bake())
+        val params = LocalSearchParams(maxInstructions = 10L)
+        val objective = LinearObjective(longArrayOf(-1))
+
+        solver.resumable(objective, params).use {
+            assertFailsWith<IllegalStateException> { solver.resumableSolve(params).close() }
+        }
+        solver.resumableSolve(params).close()
     }
 }
