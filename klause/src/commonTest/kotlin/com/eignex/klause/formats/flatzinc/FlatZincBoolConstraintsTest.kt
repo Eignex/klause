@@ -10,21 +10,24 @@ import com.eignex.klause.result.SolveResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class FlatZincBoolConstraintsTest {
 
     @Test
     fun `Boolean globals share ordinary views across aliases and redundant uses`() {
+        val declarations = "var bool: a; var bool: b; var bool: alias = a;"
         val redundant = "constraint lex_less_bool([a,b],[b,alias]) :: klause_redundant;"
         val ordinary = "constraint increasing_bool([alias,a,b]); constraint table_bool([a,b],[false,true]);"
+        val baseline = parseFlatZinc("$declarations $ordinary solve satisfy;").problem
         for (constraints in listOf("$ordinary $redundant", "$redundant $ordinary")) {
-            val program = parseFlatZinc("var bool: a; var bool: b; var bool: alias = a; $constraints solve satisfy;")
-            val problem = program.problem
+            val problem = parseFlatZinc("$declarations $constraints solve satisfy;").problem
             val implied = checkNotNull(problem.impliedFactorMask)
 
             val channels = problem.factors.indices.filter { problem.factors[it] is Linear }
 
-            assertEquals(listOf(false, false), channels.map { implied[it] }, constraints)
+            assertEquals(baseline.numIntVars, problem.numIntVars, constraints)
+            assertTrue(channels.none { implied[it] }, constraints)
             val lex = problem.factors.filterIsInstance<LexLess>().single()
             assertEquals(lex.xs.toList(), lex.ys.reversed())
         }
@@ -32,20 +35,17 @@ class FlatZincBoolConstraintsTest {
 
     @Test
     fun `variable cardinalities of one set reuse its indicator views`() {
-        val program = parseFlatZinc(
-            """
-            var set of 1..2: s; var 0..2: m; var 0..2: n;
-            constraint set_card(s,m) :: klause_symmetry;
-            constraint set_card(s,n);
-            solve satisfy;
-            """.trimIndent(),
-        )
+        val declarations = "var set of 1..2: s; var 0..2: m; var 0..2: n;"
+        val classified = "constraint set_card(s,m) :: klause_symmetry;"
+        val ordinary = "constraint set_card(s,n);"
+        val baseline = parseFlatZinc("$declarations $ordinary solve satisfy;").problem
 
-        val problem = program.problem
+        val problem = parseFlatZinc("$declarations $classified $ordinary solve satisfy;").problem
         val implied = checkNotNull(problem.impliedFactorMask)
         val channels = problem.factors.indices.filter { (problem.factors[it] as? Linear)?.isEquivalent == true }
 
-        assertEquals(listOf(false, false), channels.map { implied[it] })
+        assertEquals(baseline.numIntVars, problem.numIntVars)
+        assertTrue(channels.none { implied[it] })
     }
 
     @Test

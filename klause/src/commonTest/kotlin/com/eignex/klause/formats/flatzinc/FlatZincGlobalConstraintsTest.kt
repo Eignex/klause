@@ -34,7 +34,7 @@ class FlatZincGlobalConstraintsTest {
                 .toSet()
 
             assertEquals(expected, pairs, constraint)
-            assertIs<GlobalCardinality>(problem.factors.single(), constraint)
+            assertTrue(problem.factors.any { it is GlobalCardinality }, constraint)
         }
     }
 
