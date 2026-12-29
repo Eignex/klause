@@ -121,17 +121,17 @@ internal fun composeOpenBlocks(
     val stop = params.cancellation.includingStop(params.timeout)
     val objective = request.minimizedObjective
     val budget = SharedTheoryBudget(params)
-    val blockSignatures = ArrayList<String?>(blocks.size)
+    val blockSignatures = arrayOfNulls<String>(blocks.size)
     var presolve: PresolveStats? = null
     var ray = false
     var direction: List<BigFraction>? = null
     fun report() = composer.stats().copy(
         presolve = (presolve ?: PresolveStats()).copy(
-            modelSignature = composeBlockModelSignatures(blockSignatures),
+            modelSignature = composeBlockModelSignatures(blockSignatures.asList()),
             components = layout.stats.copy(outcomes = composer.outcomes),
         ),
     )
-    val refuted = composer.pass(halted = { stop() }) { index, remaining ->
+    val refuted = composer.passes(halted = { stop() }) { index, remaining ->
         val controls = budget.nextShare(remaining)
             .shortenDeadline(1.0 / remaining, OPEN_BLOCK_MIN_DEADLINE)
             .copy(nodeBudget = params.nodeBudget?.trackedChild())
@@ -147,7 +147,7 @@ internal fun composeOpenBlocks(
         }
         budget.debit(controls, turn.stats)
         presolve = mergeBlockPresolve(presolve, turn.stats.presolve)
-        blockSignatures.add(turn.stats.presolve?.modelSignature)
+        blockSignatures[index] = turn.stats.presolve?.modelSignature
         turn
     }
     if (refuted) return refutedOpenExecution(objective, report())

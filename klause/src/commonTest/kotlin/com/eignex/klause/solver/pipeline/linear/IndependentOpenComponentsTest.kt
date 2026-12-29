@@ -376,6 +376,29 @@ class IndependentOpenComponentsTest {
     }
 
     @Test
+    fun `a block that used up its share should get the time the other blocks leave`() {
+        val source = Problem(0, 3, Array(3) { IntDomain(0, 1) }, List(3) { id ->
+            Linear(intArrayOf(1), intArrayOf(id), LinearOp.GE, 1)
+        }, openIntHi = BooleanArray(3) { true })
+        val clock = TestTimeSource()
+        val params = TheoryParams(timeout = ExecutionControl.until(clock.markNow() + 9.seconds))
+
+        val execution = composeBlocks(OpenTheoryRequest(source), params) { index, controls ->
+            var left = if (index == 0) 5 else 0
+            while (left > 0 && !controls.timeout()) {
+                clock += 1.seconds
+                left--
+            }
+            OpenTheoryExecution.Satisfy(
+                if (left == 0) OpenTheoryResult.Sat(blockPoint(1L), SolveStats.EMPTY)
+                else OpenTheoryResult.Unknown(TerminationReason.Timeout, SolveStats.EMPTY),
+            )
+        }
+
+        assertIs<OpenTheoryResult.Sat>(assertIs<OpenTheoryExecution.Satisfy>(execution).result)
+    }
+
+    @Test
     fun `shared block budget avoids zero truncation while debiting spent usage against the ceiling`() {
         val params = TheoryParams(
             maxLeaves = 5L,

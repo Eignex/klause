@@ -200,10 +200,7 @@ internal fun solveIndependentBlocks(
         if (execution.result is OpenTheoryResult.Unknown) resource = execution.resource ?: resource
         return execution.result.blockTurn()
     }
-    // The first pass gives each block a fair share, so that an easy refutation comes early. The second donates what
-    // quickly solved blocks left over to the blocks that used up their share.
-    val refuted = composer.pass(budget::exhausted, turn = ::turn) || (composer.outcomes.size == blocks.size &&
-        composer.pass(budget::exhausted, composer.undecided, ::turn))
+    val refuted = composer.passes(budget::exhausted, ::turn)
     if (refuted) return PolynomialTheoryExecution(OpenTheoryResult.Unsat(report()), polynomial)
     if (composer.undecided.isEmpty() && !budget.stop()) {
         val joined = joinIndependentWitnesses(model, composer.points, ExecutionControl { budget.stop() })
