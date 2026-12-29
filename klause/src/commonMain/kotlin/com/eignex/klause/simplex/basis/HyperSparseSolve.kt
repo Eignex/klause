@@ -2,7 +2,7 @@ package com.eignex.klause.simplex.basis
 
 import com.eignex.klause.util.SparseSlices
 import com.eignex.util.arrays.binarySearchInt
-import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.linalg.SparseMatrix
 
 internal data class TriangularSolveWork(
@@ -295,13 +295,42 @@ internal class BasisSlice(
     val count: Int = indices.size,
 )
 
+private const val PAGE_SIZE = 1 shl BASIS_OVERRIDE_PAGE_SHIFT
+private const val PAGE_MASK = PAGE_SIZE - 1
+
+private class BasisOverrides(private val size: Int) {
+    private val pages =
+        arrayOfNulls<Array<BasisSlice?>>(((size.toLong() + PAGE_MASK) ushr BASIS_OVERRIDE_PAGE_SHIFT).toInt())
+    private val edited = IntArrayList()
+
+    operator fun get(j: Int): BasisSlice? = pages[j ushr BASIS_OVERRIDE_PAGE_SHIFT]?.get(j and PAGE_MASK)
+
+    operator fun set(j: Int, slice: BasisSlice) {
+        val index = j ushr BASIS_OVERRIDE_PAGE_SHIFT
+        val page = pages[index] ?: arrayOfNulls<BasisSlice>(PAGE_SIZE).also { pages[index] = it }
+        val slot = j and PAGE_MASK
+        if (page[slot] == null) edited.add(j)
+        page[slot] = slice
+    }
+
+    fun fork(cancelled: () -> Boolean): BasisOverrides? {
+        val copy = BasisOverrides(size)
+        for (i in 0 until edited.size) {
+            if (i % 128 == 0 && cancelled()) return null
+            val j = edited[i]
+            copy[j] = checkNotNull(get(j))
+        }
+        return copy
+    }
+}
+
 // Reads immutable base CSC directly and allocates column overrides and custom orders only on Forrest-Tomlin edits.
 internal class BasisTriangularMatrix private constructor(
     val size: Int,
     private val basePointers: IntArray,
     val baseIndices: IntArray,
     val baseValues: DoubleArray,
-    private var overrides: MutableIntObjectMap<BasisSlice>?,
+    private var overrides: BasisOverrides?,
     private var customOrder: IntArray?,
 ) {
     constructor(matrix: SparseMatrix) : this(
@@ -340,8 +369,8 @@ internal class BasisTriangularMatrix private constructor(
     }
 
     operator fun set(j: Int, slice: BasisSlice) {
-        val map = overrides ?: MutableIntObjectMap<BasisSlice>(4).also { overrides = it }
-        map.put(j, slice)
+        val edits = overrides ?: BasisOverrides(size).also { overrides = it }
+        edits[j] = slice
     }
 
     fun orderAt(k: Int): Int = customOrder?.get(k) ?: k
@@ -372,19 +401,7 @@ internal class BasisTriangularMatrix private constructor(
 
     fun fork(cancelled: () -> Boolean, copiedOrder: IntArray?): BasisTriangularMatrix? {
         val source = overrides
-        var copiedOverrides: MutableIntObjectMap<BasisSlice>? = null
-        if (source != null && !source.isEmpty()) {
-            val target = MutableIntObjectMap<BasisSlice>(source.size)
-            var seen = 0
-            var stopped = false
-            source.forEach { key, value ->
-                if (!stopped) {
-                    if (seen++ % 128 == 0 && cancelled()) stopped = true else target.put(key, value)
-                }
-            }
-            if (stopped) return null
-            copiedOverrides = target
-        }
+        val copiedOverrides = if (source == null) null else source.fork(cancelled) ?: return null
         return BasisTriangularMatrix(size, basePointers, baseIndices, baseValues, copiedOverrides, copiedOrder)
     }
 }

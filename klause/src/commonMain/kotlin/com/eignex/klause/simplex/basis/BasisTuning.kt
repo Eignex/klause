@@ -28,3 +28,7 @@ internal const val MAX_REUSED_ORDER_COLUMN_CHANGES: Int = 4
 // Prevents quadratic O(L^2) linear scans in `PackedLuIncidence.removeRowFromColumn` when dense columns
 // intersect thousands of unit/singleton rows, while preserving LIFO singleton bucket order on sparse bases.
 internal const val BATCH_COLUMN_SINGLETON_MIN_COL_LEN: Int = 64
+
+// One directory slot per 64 columns bounds the directory at 1/64 of a dense table while an
+// isolated edit needs only 64 slice references.
+internal const val BASIS_OVERRIDE_PAGE_SHIFT = 6
