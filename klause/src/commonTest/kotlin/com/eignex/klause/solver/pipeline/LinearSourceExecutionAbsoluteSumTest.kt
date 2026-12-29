@@ -1,9 +1,9 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.formats.mps.mpsSemantics
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
-import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.sourceTerms
 import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.solver.execution.LinearSourceConclusion
@@ -22,7 +22,7 @@ class LinearSourceExecutionAbsoluteSumTest {
             listOf(sourceVariable("x", false, 1, 3), sourceVariable("y", false, -3, -1),
                 sourceVariable("w", false, 0, 20)),
             emptyList(), LinearSourceObjective(sourceTerms(2 to -1L)),
-            mpsSemantics(SourceTolerance(absolute = oneOver(10_000_000))), emptySet(),
+            mpsSemantics.resolve(), emptySet(),
             listOf(LinearSourceExtension.AbsoluteSum(2, listOf(0, 1))),
         )
         val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
