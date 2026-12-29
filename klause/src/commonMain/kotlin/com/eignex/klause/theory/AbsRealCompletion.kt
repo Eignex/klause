@@ -13,7 +13,6 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveCursor
-import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.solution.Sample
@@ -64,7 +63,7 @@ internal class AbsRealCompletion(
         }
         val search = encoding(sample, counted)?.let { prepareSearch(sample, it, counted) }
         val found = search?.openSearch(null, counted, controls ?: SearchExecutionControlAdapter(counted), solveContext)
-            ?.use { cursor -> (cursor.advance() as LpSolveStep.Completed).value } ?: Result.Undecided
+            ?.complete() ?: Result.Undecided
         return Completed(if (counted()) Result.Undecided else found, work)
     }
 
