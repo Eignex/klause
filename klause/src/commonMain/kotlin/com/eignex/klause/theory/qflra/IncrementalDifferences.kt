@@ -198,7 +198,7 @@ internal class IncrementalDifferences {
         // In a difference system, activating an edge already catches negative cycles. In a mixed
         // system, implications can also prune branches that would need a full LP certificate.
         val sweep = mixed || context.decisionLevel == 0
-        return current.propagate(
+        return current.propagateWithLate(
             trail,
             values,
             levels,

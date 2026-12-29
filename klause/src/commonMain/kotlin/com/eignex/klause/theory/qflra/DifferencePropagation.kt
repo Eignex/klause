@@ -160,7 +160,7 @@ internal class DifferencePropagation private constructor(
         guards?.retract()
     }
 
-    @Suppress("ReturnCount", "LongParameterList")
+    @Suppress("LongParameterList")
     fun propagate(
         boolTrail: IntArrayList,
         bools: IntArray,
@@ -168,7 +168,17 @@ internal class DifferencePropagation private constructor(
         context: SearchContext,
         stop: ExecutionControl,
         imply: ((Int, SearchExplanation) -> ComponentResult)?,
-        activateLate: ((ExecutionControl) -> ComponentResult?)? = null,
+    ): ComponentResult = propagateWithLate(boolTrail, bools, boolLevels, context, stop, imply, activateLate = null)
+
+    @Suppress("ReturnCount", "LongParameterList")
+    fun propagateWithLate(
+        boolTrail: IntArrayList,
+        bools: IntArray,
+        boolLevels: IntArray,
+        context: SearchContext,
+        stop: ExecutionControl,
+        imply: ((Int, SearchExplanation) -> ComponentResult)?,
+        activateLate: ((ExecutionControl) -> ComponentResult?)?,
     ): ComponentResult {
         val localStop = DifferenceGuardStop(context, stop)
         if (localStop.forcePoll()) return ComponentResult.Indeterminate
