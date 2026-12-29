@@ -17,6 +17,7 @@ import com.eignex.klause.theory.qflra.IncrementalLiraComponent
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.withBoundedPolling
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
@@ -197,6 +198,23 @@ class ArrayTheoryComponentTest {
         val completed = SearchSession(listOf(cc, arrays), cancellation = generous, atoms = SearchAtomRegistry(0))
         assertIs<ComponentResult.Consistent>(completed.initialize())
         assertIs<SearchResult.Satisfied>(completed.solve(0))
+    }
+
+    @Test
+    fun `a pass over many reads should not read the clock for each of them`() {
+        val a = cc.addConstant(ARRAY_SORT)
+        arrays.addStore(a, cc.addConstant(INDEX_SORT), cc.addConstant(VALUE_SORT))
+        val reads = 1_000
+        repeat(reads) { arrays.addSelect(a, cc.addConstant(INDEX_SORT)) }
+        var observations = 0
+        val stop = ExecutionControl(Cancellation { ++observations < 0 }).withBoundedPolling()
+        val session = SearchSession(listOf(cc, arrays), cancellation = stop, atoms = SearchAtomRegistry(0))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        observations = 0
+
+        arrays.check(session)
+
+        assertTrue(observations < reads)
     }
 
     @Test
