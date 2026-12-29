@@ -206,6 +206,12 @@ can be explained by the two low input bits alone. Guessed inputs stay in the res
 clause so search can change them. The equality check and the returned model use the
 same completed words.
 
+Looking at a completed model is expensive, so one look reports everything of a kind that it
+finds wrong: every read that disagrees with a write, every deferred word with a wrong bit,
+and every group of equal words that the equality side still keeps apart. The search then
+propagates once. A question that only a split can settle is asked alone, and only when there
+was nothing to report.
+
 A persistent term session sits directly above these components and unifies `push`/`pop`,
 named assertions and temporary query assumptions around activation Booleans. Popping a
 scope permanently disables its guard at root while Tseitin definitions, theory atoms, pure
