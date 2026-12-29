@@ -1,13 +1,18 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.lowering.ClauseRecorder
+import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.theory.smt.SmtArraySelectEntry
 import com.eignex.klause.theory.smt.SmtArrayStoreEntry
+import com.eignex.klause.theory.smt.SmtCheckCounts
 import com.eignex.klause.theory.smt.SmtDatatypeConstructor
 import com.eignex.klause.theory.smt.SmtDatatypeDeclaration
 import com.eignex.klause.theory.smt.SmtDatatypeField
+import com.eignex.klause.theory.smt.SmtDescentEnd
 import com.eignex.klause.theory.smt.SmtFunctionSymbol
 import com.eignex.klause.theory.smt.SmtIncrementalQueryControls
+import com.eignex.klause.theory.smt.SmtObjectiveDescent
 import com.eignex.klause.theory.smt.SmtProbeLimits
 import com.eignex.klause.theory.smt.SmtTerm
 import com.eignex.klause.theory.smt.SmtTermCheckResult
@@ -16,15 +21,22 @@ import com.eignex.klause.theory.smt.SmtTermSession
 import com.eignex.klause.theory.smt.SmtTermSort
 import com.eignex.klause.theory.smt.SmtTermValue
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.IdentityKey
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import kotlin.coroutines.cancellation.CancellationException
 
+// Commands that neither declare nor constrain anything, so the lowered problem holds nothing of them either.
+internal val SMT_CONTROL_COMMANDS =
+    setOf("set-info", "set-option", "check-sat", "get-model", "get-objectives", "exit")
+
 internal data class IncrementalCheckOutcome(
     val result: SmtSessionResult,
     val unsatCoreNames: List<String>? = null,
     val unsatAssumptionIndices: List<Int>? = null,
+    // Whether the session gave an unproven objective up to the fallback, whose answer replaces this one if it has any.
+    val provisional: Boolean = false,
 )
 
 /**
@@ -37,9 +49,13 @@ internal data class IncrementalCheckOutcome(
  */
 internal class SmtLibIncrementalBackend(
     private val cancellation: ExecutionControl,
-    private val nonlinearLimits: SmtProbeLimits,
+    private val handoffLimits: SmtProbeLimits = SmtProbeLimits.None,
+    // Takes the clauses of the session, which then only lowers.
+    recorder: ClauseRecorder? = null,
+    // Whether the fallback takes over every check left open here. Otherwise only the nonlinear ones have limits.
+    private val leads: Boolean = false,
 ) : AutoCloseable {
-    private val termSession = SmtTermSession(cancellation)
+    private val termSession = SmtTermSession(cancellation, recorder)
     private var activeQueryStop: ExecutionControl = ExecutionControl.Never
     private val bitVectors = SmtIncrementalBitVectors(
         termSession = termSession,
@@ -59,6 +75,9 @@ internal class SmtLibIncrementalBackend(
     private var logicalDepth = 0
     private var disabledAtDepth = Int.MAX_VALUE
 
+    // The global declarations a disabled scope left out, which outlive it.
+    private val skippedGlobals = ArrayList<SExpr.SList>()
+
     private class Bailout : RuntimeException()
 
     private class QueryInterrupted : RuntimeException()
@@ -75,7 +94,7 @@ internal class SmtLibIncrementalBackend(
 
     private sealed interface ConvertWork {
         class Visit(val value: SmtTermValue, val sort: SmtSort) : ConvertWork
-        class Build(val constructor: String, val arity: Int) : ConvertWork
+        class Build(val source: IdentityKey, val constructor: String, val arity: Int) : ConvertWork
     }
 
     private data class SortAlias(val params: List<String>, val body: SExpr)
@@ -107,9 +126,17 @@ internal class SmtLibIncrementalBackend(
         val definitions: MutableMap<String, FunDefinition> = LinkedHashMap(),
         val datatypeNames: MutableList<String> = ArrayList(),
         val datatypeEpochs: MutableMap<String, Int> = LinkedHashMap(),
+        var objective: SmtSessionObjective? = null,
     )
 
     internal fun isActive(): Boolean = logicalDepth < disabledAtDepth
+
+    // The session holding every command so far, or null once one fell outside the live fragment.
+    val activeSession: SmtTermSession? get() = termSession.takeIf { isActive() }
+
+    val hasObjective: Boolean get() = frames.any { it.objective != null }
+
+    fun constantTerm(name: String): SmtTerm? = findConstant(smtSymbol(name))?.term
 
     private fun disableCurrentScope() {
         if (logicalDepth < disabledAtDepth) {
@@ -126,12 +153,7 @@ internal class SmtLibIncrementalBackend(
     }
 
     fun onSetLogic(logicName: String) {
-        val symbol = smtSymbol(logicName)
-        declaredLogic = symbol
-        if (!isActive()) return
-        if (symbol !in SUPPORTED_LOGICS) {
-            disableCurrentScope()
-        }
+        declaredLogic = smtSymbol(logicName)
     }
 
     fun onPush(count: Int) {
@@ -144,21 +166,18 @@ internal class SmtLibIncrementalBackend(
         logicalDepth += count
     }
 
-    fun onPop(count: Int, globalDeclarations: Boolean) {
+    fun onPop(count: Int) {
         if (count <= 0) return
         logicalDepth -= count
         if (logicalDepth < disabledAtDepth) {
             if (disabledAtDepth != Int.MAX_VALUE) {
-                if (globalDeclarations) {
-                    // Declarations added while disabled at deeper scopes may be global; stay disabled until reset.
-                    disabledAtDepth = 0
-                    releaseRootState()
-                    return
-                }
                 val termPop = termSession.scopeDepth - logicalDepth
                 if (termPop > 0) termSession.pop(termPop)
                 while (frames.size > logicalDepth + 1) popFrame()
                 disabledAtDepth = Int.MAX_VALUE
+                val skipped = skippedGlobals.toList()
+                skippedGlobals.clear()
+                for (command in skipped) onCommand(command, global = true, assertionName = null)
             } else {
                 termSession.pop(count)
                 repeat(count) { popFrame() }
@@ -174,14 +193,11 @@ internal class SmtLibIncrementalBackend(
         }
     }
 
-    fun onResetAssertions(globalDeclarations: Boolean) {
-        if (globalDeclarations) {
-            logicalDepth = 0
-            disabledAtDepth = 0
-            releaseRootState()
-        } else {
-            onReset()
-        }
+    // Keeps the logic. The caller sends the declarations that outlive the assertions again.
+    fun onResetAssertions() {
+        val logic = declaredLogic
+        onReset()
+        declaredLogic = logic
     }
 
     fun onReset() {
@@ -192,13 +208,29 @@ internal class SmtLibIncrementalBackend(
         termSortToSmtSort.clear()
         frames.clear()
         frames.add(Frame())
+        skippedGlobals.clear()
         declaredLogic = null
         logicalDepth = 0
         disabledAtDepth = Int.MAX_VALUE
     }
 
+    // Takes a command of a normalized script. Answers false when the session cannot hold it.
+    fun onSourceCommand(command: SExpr): Boolean {
+        val list = command as? SExpr.SList ?: return false
+        val head = list.headText?.let(::smtSymbol) ?: return false
+        when (head) {
+            in SMT_CONTROL_COMMANDS -> Unit
+            "set-logic" -> onSetLogic((list.items[1] as SExpr.Atom).text)
+            else -> onCommand(list, global = false, assertionName = null)
+        }
+        return isActive()
+    }
+
     fun onCommand(command: SExpr.SList, global: Boolean, assertionName: String?) {
-        if (!isActive()) return
+        if (!isActive()) {
+            if (global) skippedGlobals.add(command)
+            return
+        }
         try {
             val head = (command.items.firstOrNull() as? SExpr.Atom)?.text?.let(::smtSymbol) ?: bail()
             val targetFrame = if (global) frames.first() else frames.last()
@@ -293,9 +325,18 @@ internal class SmtLibIncrementalBackend(
                     }
                 }
 
+                "minimize", "maximize" -> {
+                    val term = lowerExpr(command.items[1])
+                    if (term.sort != SmtTermSort.Int && term.sort != SmtTermSort.Real) bail()
+                    val maximize = head == "maximize"
+                    val cost = if (maximize) termSession.neg(term) else term
+                    targetFrame.objective = SmtSessionObjective(command.items[1], cost, maximize)
+                }
+
                 else -> bail()
             }
         } catch (_: Bailout) {
+            if (global) skippedGlobals.add(command)
             disableCurrentScope()
         }
     }
@@ -314,6 +355,7 @@ internal class SmtLibIncrementalBackend(
         assumptions: List<SExpr>,
         extraDefinitions: List<SExpr.SList>,
         globalDefinitions: Boolean,
+        assertions: () -> List<SExpr>,
         modelCommands: () -> List<SExpr.SList>,
         reproducibleResourceLimit: Long,
         minimizeCore: Boolean,
@@ -348,7 +390,7 @@ internal class SmtLibIncrementalBackend(
                 result = SmtSessionResult(
                     "unknown",
                     reasonUnknown = "interrupted",
-                    statistics = buildCheckStatistics(),
+                    statistics = buildCheckStatistics(SmtCheckCounts()),
                 ),
             )
         } catch (error: CancellationException) {
@@ -369,55 +411,91 @@ internal class SmtLibIncrementalBackend(
         } else {
             controls.maxDecisions
         }
-        val allowNonlinearProbeFallback = reproducibleResourceLimit == 0L &&
+        val handsOver = reproducibleResourceLimit == 0L &&
             controls.workLimit == 0L &&
-            (declaredLogic in NONLINEAR_FALLBACK_LOGICS || termSession.hasNonlinearProducts())
+            (leads || declaredLogic in NONLINEAR_LOGICS || termSession.hasNonlinearProducts())
         val effectiveControls = SmtIncrementalQueryControls(
             cancellation = controls.cancellation,
             nodeBudget = controls.nodeBudget,
             maxDecisions = maxDecisions,
             workLimit = workLimit,
         )
-        val probe = if (allowNonlinearProbeFallback) nonlinearLimits else SmtProbeLimits.None
-        val verdict = termSession.checkSatWithProbe(
+        val probe = if (handsOver) handoffLimits else SmtProbeLimits.None
+        val asserted by lazy(assertions)
+        val objective = frames.firstNotNullOfOrNull { it.objective }
+        var model: LazySessionModel? = null
+        var refutation = ""
+        fun admit(found: SmtTermModel, formulas: List<SExpr>): Boolean {
+            val candidate = LazySessionModel(found, modelCommands)
+            val refuting = candidate.refutingTerm(formulas, controls.cancellation)
+            if (refuting == null) {
+                model = candidate
+                return true
+            }
+            refutation = when {
+                refuting < asserted.size -> "the model violates assertion ${refuting + 1}"
+                refuting < asserted.size + assumptions.size ->
+                    "the model violates assumption ${refuting - asserted.size + 1}"
+                else -> "the model gives the objective another value"
+            }
+            return false
+        }
+        val descent = objective?.let {
+            SmtObjectiveDescent(termSession, it.cost, assumptionTerms, effectiveControls, probe) { found, cost ->
+                admit(found, asserted + assumptions + it.reaches(cost))
+            }
+        }
+        val verdict = descent?.run(minimizeCore) ?: termSession.checkSatWithProbe(
             assumptions = assumptionTerms,
             controls = effectiveControls,
             minimizeCore = minimizeCore,
             probe = probe,
         )
-        if (verdict is SmtTermCheckResult.Unknown && allowNonlinearProbeFallback &&
-            termSession.lastCheckProbeExhausted
-        ) {
+        if (descent == null && verdict is SmtTermCheckResult.Satisfiable) admit(verdict.model, asserted + assumptions)
+        val found = model
+        val status = when {
+            found != null -> "sat"
+            verdict is SmtTermCheckResult.Unsatisfiable -> "unsat"
+            else -> "unknown"
+        }
+        val undecided = status == "unknown" || (found != null && descent?.end == SmtDescentEnd.Stopped)
+        val leftOpen = leads && undecided && !cancellation() && !controls.cancellation()
+        val handedOver = handsOver && (termSession.lastCheckProbeExhausted || leftOpen)
+        if (handedOver) {
             rollbackExtraDefinitions()
-            return null
-        }
-        val stats = buildCheckStatistics()
-        return when (verdict) {
-            is SmtTermCheckResult.Satisfiable -> {
-                val model = lazySessionModel(verdict.model, modelCommands)
-                IncrementalCheckOutcome(SmtSessionResult("sat", model = model, statistics = stats))
+            if (found == null) {
+                // No later check needs the clauses, and the fallback needs the memory.
+                if (leads) disableCurrentScope()
+                return null
             }
-
-            is SmtTermCheckResult.Unsatisfiable -> {
-                IncrementalCheckOutcome(
-                    result = SmtSessionResult("unsat", statistics = stats),
-                    unsatCoreNames = verdict.unsatCore,
-                    unsatAssumptionIndices = verdict.unsatAssumptionIndices,
-                )
-            }
-
-            is SmtTermCheckResult.Unknown ->
-                IncrementalCheckOutcome(SmtSessionResult("unknown", reasonUnknown = verdict.reason, statistics = stats))
         }
+        val unsat = verdict as? SmtTermCheckResult.Unsatisfiable
+        return IncrementalCheckOutcome(
+            result = SmtSessionResult(
+                status,
+                model = found,
+                reasonUnknown = when {
+                    status != "unknown" -> null
+                    verdict is SmtTermCheckResult.Unknown -> verdict.reason
+                    else -> refutation
+                },
+                observations = descent?.let { objective.observations(status, it) }.orEmpty(),
+                statistics = buildCheckStatistics(descent?.counts ?: SmtCheckCounts(termSession)),
+                objectiveValue = descent?.let { objective.unboundedValue(it) },
+            ),
+            unsatCoreNames = unsat?.unsatCore,
+            unsatAssumptionIndices = unsat?.unsatAssumptionIndices,
+            provisional = handedOver,
+        )
     }
 
-    private fun buildCheckStatistics(): List<Pair<String, String>> = listOf(
+    private fun buildCheckStatistics(counts: SmtCheckCounts): List<Pair<String, String>> = listOf(
         "solvePipeline" to "smt-incremental",
         "reportedBackend" to "smt-term-session",
-        "nodes" to termSession.lastCheckDecisions.toString(),
-        "failures" to termSession.lastCheckConflicts.toString(),
-        "restarts" to termSession.lastCheckRestarts.toString(),
-        "learned" to termSession.lastCheckLearned.toString(),
+        "nodes" to counts.decisions.toString(),
+        "failures" to counts.conflicts.toString(),
+        "restarts" to counts.restarts.toString(),
+        "learned" to counts.learned.toString(),
         "learned-clauses" to termSession.learnedClauseCount.toString(),
     )
 
@@ -753,6 +831,7 @@ internal class SmtLibIncrementalBackend(
         locals: HashMap<String, ArrayDeque<SmtTerm>>,
     ) {
         val disjuncts = ArrayList<SmtTerm>()
+        val equalities = ArrayList<Pair<SmtTerm, SmtTerm>>()
         val stack = ArrayDeque<Pair<SExpr, Boolean>>()
         stack.addLast(root to rootNegated)
         while (stack.isNotEmpty()) {
@@ -776,10 +855,26 @@ internal class SmtLibIncrementalBackend(
                 unshadowed && negated && rawHead == "and" -> {
                     for (i in list.items.lastIndex downTo 1) stack.addLast(list.items[i] to true)
                 }
+                unshadowed && !negated && rawHead == "=" && list.items.size == 3 -> {
+                    val left = lowerExpr(list.items[1], initialLocals = locals)
+                    val right = lowerExpr(list.items[2], initialLocals = locals)
+                    if (left.sort is SmtTermSort.BitVector) {
+                        equalities.add(left to right)
+                    } else {
+                        val (alignedLeft, alignedRight) = alignArithmeticPair(left, right)
+                        disjuncts.add(termSession.eq(alignedLeft, alignedRight))
+                    }
+                }
                 else -> disjuncts.add(lowerFormula(expr, locals, negated))
             }
         }
-        termSession.assertRootClause(disjuncts)
+        val only = equalities.singleOrNull()
+        if (only != null) {
+            termSession.assertRootBitVectorEqualUnless(disjuncts, only.first, only.second)
+        } else {
+            equalities.mapTo(disjuncts) { (left, right) -> bitVectors.equal(left, right) }
+            termSession.assertRootClause(disjuncts)
+        }
     }
 
     private fun assertRootLinearComparison(op: String, left: SmtTerm, right: SmtTerm) {
@@ -875,9 +970,10 @@ internal class SmtLibIncrementalBackend(
         }
 
         private fun atom(raw: String, target: SmtTermSort?) {
+            val name = smtSymbol(raw)
             when {
-                raw == "true" -> push(termSession.boolConst(true))
-                raw == "false" -> push(termSession.boolConst(false))
+                name == "true" -> push(termSession.boolConst(true))
+                name == "false" -> push(termSession.boolConst(false))
                 raw.startsWith("#b") -> push(bitVectors.parseBinaryLiteral(raw))
                 raw.startsWith("#x") -> push(bitVectors.parseHexLiteral(raw))
                 isSmtNumeral(raw) -> {
@@ -888,7 +984,7 @@ internal class SmtLibIncrementalBackend(
                     )
                 }
                 isSmtDecimal(raw) -> push(termSession.realConst(checkNotNull(parseRealLiteral(raw))))
-                else -> symbol(smtSymbol(raw), target)
+                else -> symbol(name, target)
             }
         }
 
@@ -998,6 +1094,9 @@ internal class SmtLibIncrementalBackend(
             }
             return selected
         }
+
+        private fun equality(left: SmtTerm, right: SmtTerm): SmtTerm =
+            if (left.sort is SmtTermSort.BitVector) bitVectors.equal(left, right) else termSession.eq(left, right)
 
         private fun ite(condition: SmtTerm, yes: SmtTerm, no: SmtTerm): SmtTerm =
             if (yes.sort is SmtTermSort.BitVector) bitVectors.ite(condition, yes, no)
@@ -1127,7 +1226,7 @@ internal class SmtLibIncrementalBackend(
                     schedule(args[1], target)
                     schedule(args[0], SmtTermSort.Bool)
                 }
-                "=" -> combine(args, null) { terms -> chain(terms) { left, right -> termSession.eq(left, right) } }
+                "=" -> combine(args, null) { terms -> chain(terms) { left, right -> equality(left, right) } }
                 "distinct" -> combine(args, null) { termSession.distinct(alignArithmeticList(it)) }
                 "+" -> combine(args, target) { termSession.add(alignTo(target, it)) }
                 "-" -> combine(args, target) { terms ->
@@ -1227,22 +1326,36 @@ internal class SmtLibIncrementalBackend(
         val datatypesSnapshot: SmtDatatypes,
     )
 
-    // Defer model materialization until get-model or get-value; render() avoids scope normalization
-    // and ignores the solve deadline so get-model remains available after check-sat emits sat.
-    private fun lazySessionModel(
-        termModel: SmtTermModel,
-        modelCommands: () -> List<SExpr.SList>,
-    ): SmtSessionModel = object : SmtSessionModel {
+    // render() avoids scope normalization and ignores the solve deadline so get-model remains available after
+    // check-sat emits sat.
+    private inner class LazySessionModel(
+        private val termModel: SmtTermModel,
+        private val modelCommands: () -> List<SExpr.SList>,
+    ) : SmtSessionModel {
         private val parts by lazy { buildSessionModelParts(termModel) }
         private val sourceModel by lazy { SmtSourceModel(parts.declarations) }
-        private val fixed by lazy {
-            val retained = SmtRetainedValues(
-                parts.captured,
-                parts.freeSorts,
-                parts.datatypesSnapshot,
-                cancellation,
-            )
-            SmtFixedModel(modelCommands(), sourceModel, retained, cancellation)
+        private val fixed by lazy { interpretation(cancellation) }
+
+        private fun interpretation(control: ExecutionControl): SmtFixedModel {
+            val retained = SmtRetainedValues(parts.captured, parts.freeSorts, parts.datatypesSnapshot, control)
+            return SmtFixedModel(modelCommands(), sourceModel, retained, control)
+        }
+
+        // The position of the first of these closed terms that the model makes false, so that a mistake in lowering,
+        // search or model reconstruction cannot pass as `sat`. A term the model gives no value and an interrupted
+        // evaluation refute nothing.
+        fun refutingTerm(terms: List<SExpr>, stop: ExecutionControl): Int? = try {
+            val checked = interpretation(cancellation or stop)
+            terms.indices.firstOrNull { checked.truth(terms[it]) == false }
+        } catch (_: Bailout) {
+            null
+        } catch (_: PolynomialSourceInterrupted) {
+            null
+        } catch (_: UnsupportedSmtException) {
+            null
+        } catch (_: IllegalStateException) {
+            // An interruption, or a term the captured assignment gives no value.
+            null
         }
 
         override fun render(): String = SExprReader(sourceModel.toSmtLib()).readAll().single().smtText()
@@ -1347,6 +1460,8 @@ internal class SmtLibIncrementalBackend(
             return result
         }
 
+        // Datatype values share their fields, so each object is converted once.
+        val convertedDatatypes = HashMap<IdentityKey, SmtValue>()
         convertTermValue = { rootValue: SmtTermValue, rootSort: SmtSort ->
             val work = ArrayDeque<ConvertWork>()
             val results = ArrayDeque<SmtValue>()
@@ -1357,7 +1472,9 @@ internal class SmtLibIncrementalBackend(
                         val args = ArrayList<SmtValue>(item.arity)
                         repeat(item.arity) { args.add(results.removeLast()) }
                         args.reverse()
-                        results.addLast(SmtValue.Application(item.constructor, args))
+                        val value = SmtValue.Application(item.constructor, args)
+                        convertedDatatypes[item.source] = value
+                        results.addLast(value)
                     }
 
                     is ConvertWork.Visit -> {
@@ -1373,12 +1490,18 @@ internal class SmtLibIncrementalBackend(
                             is SmtTermValue.Array ->
                                 results.addLast(arrayValueFor(smtSort as SmtSort.Array, tv.representative))
                             is SmtTermValue.Datatype -> {
+                                val source = IdentityKey(tv)
+                                val converted = convertedDatatypes[source]
+                                if (converted != null) {
+                                    results.addLast(converted)
+                                    continue
+                                }
                                 val instance = modelDatatypes.instance(smtSort) ?: bail()
                                 val ctorIndex = instance.constructors.indexOfFirst { it.name == tv.constructor }
                                 if (ctorIndex < 0) bail()
                                 val ctor = instance.constructors[ctorIndex]
                                 val renderedCtor = modelDatatypes.constructorName(instance, ctorIndex)
-                                work.addLast(ConvertWork.Build(renderedCtor, ctor.fields.size))
+                                work.addLast(ConvertWork.Build(source, renderedCtor, ctor.fields.size))
                                 for (f in ctor.fields.lastIndex downTo 0) {
                                     work.addLast(ConvertWork.Visit(tv.arguments[f], ctor.fields[f].sort))
                                 }
@@ -1572,7 +1695,8 @@ internal class SmtLibIncrementalBackend(
     private fun bail(): Nothing = throw Bailout()
 
     companion object {
-        private val NONLINEAR_FALLBACK_LOGICS = setOf(
+        private val NONLINEAR_LOGICS = setOf(
+            "QF_NRA",
             "QF_NIA",
             "QF_NIRA",
             "QF_ANIA",
@@ -1618,6 +1742,7 @@ internal class SmtLibIncrementalBackend(
             "QF_AUFDTBVNIRA",
         )
 
+        // The logics whose theories the session decides. It takes any other name too, and judges the terms alone.
         val SUPPORTED_LOGICS = setOf(
             "ALL",
             "QF_BV",
@@ -1699,6 +1824,6 @@ internal class SmtLibIncrementalBackend(
             "QF_UFLIRA",
             "QF_UFIDL",
             "QF_UFRDL",
-        ) + NONLINEAR_FALLBACK_LOGICS
+        ) + NONLINEAR_LOGICS
     }
 }

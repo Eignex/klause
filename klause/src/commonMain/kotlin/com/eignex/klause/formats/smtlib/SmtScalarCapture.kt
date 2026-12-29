@@ -19,35 +19,18 @@ internal class SmtScalarCapture(
         command
     }
 
-    private val integerNames = declarations(SmtSort.Int)
-    private val booleanNames = declarations(SmtSort.Bool)
-    private val realNames = declarations(SmtSort.Real)
-    val semanticDeclarations = integerNames + realNames
-
-    private fun declarations(sort: SmtSort): Set<String> = buildSet {
-        for (declaration in reduction.declarations) {
-            cancellation.polynomialSourceCheckpoint()
-            if (declaration.parameters.isEmpty() && declaration.result == sort) add(smtSymbol(declaration.name))
-        }
-    }
+    val semanticDeclarations =
+        reduction.constantNames(SmtSort.Int, cancellation) + reduction.constantNames(SmtSort.Real, cancellation)
 
     fun bind(source: SmtLibProblem): SmtLibProblem {
         cancellation.polynomialSourceCheckpoint()
-        val integers = restoreSpellings(source.intVarNames)
-        val booleans = restoreSpellings(source.boolVarNames)
-        val reals = restoreSpellings(source.realVarNames)
-        return source.copy(
-            sourceBindings = reduction.polymorphicModel?.bindings(reduction.bindings) ?: reduction.bindings,
-            privateBindings = defaultSmtArithmeticInterpretations() + reduction.privateBindings,
-            originalSource = reduction.original?.let { SmtSourceSnapshot(it, reduction.polymorphicModel) },
-            sourceChecks = reduction.checks,
-            intVarNames = integers.filterKeys { smtSymbol(it) in integerNames },
-            boolVarNames = booleans.filterKeys { smtSymbol(it) in booleanNames },
-            realVarNames = reals.filterKeys { smtSymbol(it) in realNames },
-            encodingIntVarNames = integers,
-            encodingBoolVarNames = booleans,
-            encodingRealVarNames = reals,
-        ).withSourceWitnessValidation()
+        return source.boundTo(
+            reduction,
+            integers = restoreSpellings(source.intVarNames),
+            booleans = restoreSpellings(source.boolVarNames),
+            reals = restoreSpellings(source.realVarNames),
+            cancellation = cancellation,
+        )
     }
 
     private fun restoreSpellings(names: Map<String, Int>): Map<String, Int> = buildMap {
@@ -55,5 +38,39 @@ internal class SmtScalarCapture(
             cancellation.polynomialSourceCheckpoint()
             put(spellings.getValue(smtSymbol(name)), id)
         }
+    }
+}
+
+// Ties a lowered problem to the source [reduction] holds. The columns are named as the lowering spells them, its own
+// among them.
+internal fun SmtLibProblem.boundTo(
+    reduction: SmtReduction,
+    integers: Map<String, Int>,
+    booleans: Map<String, Int>,
+    reals: Map<String, Int>,
+    cancellation: ExecutionControl,
+): SmtLibProblem {
+    fun declared(columns: Map<String, Int>, sort: SmtSort): Map<String, Int> {
+        val names = reduction.constantNames(sort, cancellation)
+        return columns.filterKeys { smtSymbol(it) in names }
+    }
+    return copy(
+        sourceBindings = reduction.polymorphicModel?.bindings(reduction.bindings) ?: reduction.bindings,
+        privateBindings = defaultSmtArithmeticInterpretations() + reduction.privateBindings,
+        originalSource = reduction.original?.let { SmtSourceSnapshot(it, reduction.polymorphicModel) },
+        sourceChecks = reduction.checks,
+        intVarNames = declared(integers, SmtSort.Int),
+        boolVarNames = declared(booleans, SmtSort.Bool),
+        realVarNames = declared(reals, SmtSort.Real),
+        encodingIntVarNames = integers,
+        encodingBoolVarNames = booleans,
+        encodingRealVarNames = reals,
+    ).withSourceWitnessValidation()
+}
+
+private fun SmtReduction.constantNames(sort: SmtSort, cancellation: ExecutionControl): Set<String> = buildSet {
+    for (declaration in declarations) {
+        cancellation.polynomialSourceCheckpoint()
+        if (declaration.parameters.isEmpty() && declaration.result == sort) add(smtSymbol(declaration.name))
     }
 }

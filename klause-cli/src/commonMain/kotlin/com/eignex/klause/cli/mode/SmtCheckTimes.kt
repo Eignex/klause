@@ -19,7 +19,13 @@ internal class SmtCheckTimes(private var clock: RunClock, private val comments: 
     }
 
     // A check that the incremental solver declines is read again from its source, which then ends the parse.
-    fun lowered() = clock.sourceRead()
+    fun lowered() {
+        if (awaitingSource) clock.sourceRead()
+    }
+
+    fun solvedIncrementally() {
+        awaitingSource = false
+    }
 
     fun sourceRead() {
         if (awaitingSource) clock.sourceRead()

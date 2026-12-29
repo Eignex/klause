@@ -139,12 +139,13 @@ internal fun smtBitVectorWordBit(words: LongArray, bitIndex: Int): Boolean {
 // The numeral as a word of [width] bits, the most significant bit first, or null when it does not fit.
 internal fun smtBitVectorNumeralBits(digits: String, width: Int, poll: () -> Unit): String? {
     val words = smtBitVectorMagnitudeWords(digits, width, poll) ?: return null
-    val bits = CharArray(width)
-    for (bit in 0 until width) {
-        poll()
-        bits[width - 1 - bit] = if (smtBitVectorWordBit(words, bit)) '1' else '0'
+    // Grows with the digits it holds, so that a stop ends a very wide word before its storage exists.
+    return buildString {
+        for (bit in width - 1 downTo 0) {
+            poll()
+            append(if (smtBitVectorWordBit(words, bit)) '1' else '0')
+        }
     }
-    return bits.concatToString()
 }
 
 internal inline fun smtHexadecimalBits(digits: String, poll: () -> Unit): String = buildString {

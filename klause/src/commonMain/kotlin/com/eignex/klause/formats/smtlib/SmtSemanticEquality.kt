@@ -21,6 +21,15 @@ internal fun smtExactArithmetic(cancellation: ExecutionControl): ExactRealArithm
 internal fun smtValuesEqual(values: SmtModelValues, left: SmtValue, right: SmtValue): Boolean? =
     smtEqualityAttempt { SmtValueComparison(values).equal(left, right) }
 
+// A key that two values of one sort share exactly when they are equal, or null when only a comparison can tell.
+internal fun SmtModelValues.equalityKey(value: SmtValue): Any? = when (value) {
+    is SmtValue.Boolean, is SmtValue.BitVector, is SmtValue.Uninterpreted -> value
+    is SmtValue.Integer -> BigFraction.ofInteger(parseBigInt(value.value))
+    is SmtValue.Real -> exactReal(value)?.rational
+    is SmtValue.Application -> value.takeIf { it.arguments.isEmpty() }
+    is SmtValue.Array, is SmtValue.Function -> null
+}
+
 private class SmtValueComparison(private val values: SmtModelValues) {
     private val arithmetic by lazy { smtExactArithmetic(values.cancellation) }
 
@@ -32,6 +41,7 @@ private class SmtValueComparison(private val values: SmtModelValues) {
             values.checkpoint()
             val (a, b) = work.removeLast()
             val same: Boolean? = when {
+                a === b -> true
                 a is SmtValue.Boolean && b is SmtValue.Boolean -> a.value == b.value
                 a is SmtValue.Integer && b is SmtValue.Integer -> parseBigInt(a.value) == parseBigInt(b.value)
                 a is SmtValue.BitVector && b is SmtValue.BitVector -> a.bits == b.bits

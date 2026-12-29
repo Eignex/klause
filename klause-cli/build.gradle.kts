@@ -185,6 +185,9 @@ val smtTrainingCases = listOf(
     listOf("smtlib/lra-rational.smt2"),
     listOf("smtlib/idl-relative-wheel.smt2"),
     listOf("smtlib/lia-disjunction.smt2"),
+    // Named engines skip the session, so these train the portfolio that follows one.
+    listOf("smtlib/lia-disjunction.smt2", "-e", "cp"),
+    listOf("smtlib/lra-rational.smt2", "-e", "cp"),
     listOf("smtlib/lia-opt.smt2"),
     listOf("smtlib/lira-strict-chain.smt2"),
     listOf("smtlib/real-function-congruence.smt2"),

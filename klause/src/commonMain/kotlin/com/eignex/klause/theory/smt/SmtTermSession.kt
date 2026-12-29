@@ -4,7 +4,10 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.holds
+import com.eignex.klause.lowering.ClauseRecorder
 import com.eignex.klause.lowering.GateClauses
+import com.eignex.klause.lp.BranchCell
+import com.eignex.klause.propagation.PseudoBooleanComponent
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.AssumptionSearchResult
 import com.eignex.klause.solver.search.ComponentCheck
@@ -45,6 +48,8 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.collections.toSortedIntArray
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -68,17 +73,18 @@ import kotlin.random.Random
  * and base-level learned clauses survive `pop`.
  *
  * @param cancellation Session-wide cancellation and work-accounting control.
+ * @param recorder Takes the Booleans and clauses of the session in place of its search. Such a session only lowers
+ *   terms over Booleans and words, states every word operation in full, and answers no query.
+ * @param eagerWordClauses The clauses that may state words at once. Past them an operation or equality is stated when
+ *   the search needs it.
  */
-class SmtTermSession(
-    private val cancellation: ExecutionControl = ExecutionControl.Never,
+class SmtTermSession internal constructor(
+    private val cancellation: ExecutionControl,
+    private val recorder: ClauseRecorder?,
+    private val eagerWordClauses: Long = SmtTuning.EAGER_BV_CLAUSE_BUDGET,
 ) : AutoCloseable {
-    // How many clauses may state words at once. Past them a word operation or equality is stated when the search
-    // needs it.
-    private var eagerWordClauses = SmtTuning.EAGER_BV_CLAUSE_BUDGET
-
-    internal constructor(cancellation: ExecutionControl, eagerWordClauses: Long) : this(cancellation) {
-        this.eagerWordClauses = eagerWordClauses
-    }
+    /** Open a session with the standard search configuration. */
+    constructor(cancellation: ExecutionControl = ExecutionControl.Never) : this(cancellation, recorder = null)
 
     private var queryStop: ExecutionControl = ExecutionControl.Never
     private var hasQueryStop: Boolean = false
@@ -120,6 +126,7 @@ class SmtTermSession(
 
     private lateinit var cc: CongruenceClosureComponent
     private lateinit var lira: IncrementalLiraComponent
+    private lateinit var indicators: IndicatorComparisons
     private lateinit var sharer: EqualitySharingComponent
     private lateinit var bvDomain: BitVectorDomainComponent
     private lateinit var arrays: ArrayTheoryComponent
@@ -200,6 +207,16 @@ class SmtTermSession(
     internal var lastCheckProbeExhausted: Boolean = false
         private set
 
+    // Work is measured only under a work limit.
+    internal var lastCheckWork: Long = 0L
+        private set
+    internal var lastCheckRefinements: Int = 0
+        private set
+
+    // How far the cost of the last check falls among the points that keep the choices of its model.
+    internal var lastCheckOptimum: BranchCell.Optimum? = null
+        private set
+
     internal fun hasNonlinearProducts(): Boolean = nonlinear.hasProducts
 
     internal fun bothHaveCcNodes(lhs: SmtTerm, rhs: SmtTerm): Boolean =
@@ -212,6 +229,8 @@ class SmtTermSession(
     private fun initEngine() {
         cc = CongruenceClosureComponent()
         lira = IncrementalLiraComponent()
+        val pseudoBoolean = PseudoBooleanComponent()
+        indicators = IndicatorComparisons(pseudoBoolean, ::allocateBoolLit, ::addPermanentClause)
         sharer = EqualitySharingComponent(cc, lira)
         boolDomain = BoolDomainComponent(cc)
         nonlinear = IncrementalNonlinearComponent(lira, ::syncAllocatedBools)
@@ -248,10 +267,11 @@ class SmtTermSession(
         focusedBranching = HeuristicBooleanBranching(relevant, 0, Random(0), ByteArray(0), atoms)
         probeBranching = HeuristicBooleanBranching(atoms = atoms, prioritizeSourceBools = false)
         search = SearchComponentSet(
-            listOf(cc, lira, sharer, lazyBv, bvDomain, arrays, datatypes, boolDomain, nonlinear),
+            listOf(cc, pseudoBoolean, lira, sharer, lazyBv, bvDomain, arrays, datatypes, boolDomain, nonlinear),
         ).session(cancellation = combinedControl, atoms = atoms)
-        val watches = search.indexBooleanWatches(cc, lira, datatypes)
+        val watches = search.indexBooleanWatches(cc, pseudoBoolean, lira, datatypes)
         cc.watchedBooleans = watches
+        pseudoBoolean.watchedBooleans = watches
         lira.watchedBooleans = watches
         datatypes.watchedBooleans = watches
         when (search.initialize()) {
@@ -358,8 +378,10 @@ class SmtTermSession(
             }
 
             is SmtTermSort.BitVector -> {
-                val bits = IntArray(sort.width) { allocateBoolLit() }
-                registerTerm(sort, bits = bits)
+                // Grows with the bits it holds, so that a stop ends a very wide word before its storage exists.
+                val bits = IntArrayList()
+                repeat(sort.width) { bits.add(allocateBoolLit()) }
+                registerTerm(sort, bits = bits.toIntArray())
             }
 
             is SmtTermSort.Uninterpreted, is SmtTermSort.Array -> {
@@ -441,7 +463,11 @@ class SmtTermSession(
     internal val falseLiteral: Int get() = trueLit xor 1
     internal fun isRootUnsat(): Boolean = rootUnsat
 
-    internal fun resolveRootLiteral(literal: Int): Int = search.rootLiteral(literal, trueLit)
+    // Whether the clauses go to a recorder, which has no search to blast a deferred word operation later.
+    internal val recordsClauses: Boolean get() = recorder != null
+
+    internal fun resolveRootLiteral(literal: Int): Int =
+        if (recorder != null) recorder.resolve(literal, trueLit) else search.rootLiteral(literal, trueLit)
 
     internal fun boolLiteralOf(term: SmtTerm): Int {
         checkOpen()
@@ -477,6 +503,7 @@ class SmtTermSession(
         condLit: Int = -1,
     ): IntArray {
         checkOpen()
+        check(!recordsClauses) { "a recording session defers no word operation" }
         when {
             kind.unary -> require(lhs.isNotEmpty() && rhs.isEmpty() && condLit < 0) {
                 "unary lazy bitvector op expects non-empty lhs, empty rhs, and no condition"
@@ -684,6 +711,36 @@ class SmtTermSession(
         }
     }
 
+    // Asserts that two words agree unless one of [alternatives] holds, without the gates of a truth value for that.
+    internal fun assertRootBitVectorEqualUnless(alternatives: List<SmtTerm>, lhs: SmtTerm, rhs: SmtTerm) {
+        checkOpen()
+        require(lhs.sort is SmtTermSort.BitVector && lhs.sort == rhs.sort) {
+            "assertRootBitVectorEqualUnless expects matching BitVector sorts"
+        }
+        require(scopeDepth == 0) { "assertRootBitVectorEqualUnless requires root scope" }
+        if (lhs.id == rhs.id || rootUnsat) return
+        if (bothHaveCcNodes(lhs, rhs)) return assertRootClause(alternatives + eq(lhs, rhs))
+        val exempt = resolveRootLiteral(termBoolLit[or(alternatives).id])
+        if (exempt == trueLit) return
+        if (exempt == (trueLit xor 1)) return assertRootBitVectorEqual(lhs, rhs)
+        val bitsA = requireNotNull(termBits[lhs.id])
+        val bitsB = requireNotNull(termBits[rhs.id])
+        for (i in bitsA.indices) {
+            if (rootUnsat) return
+            val a = resolveRootLiteral(bitsA[i])
+            val b = resolveRootLiteral(bitsB[i])
+            if (a == b) continue
+            if (a == (b xor 1)) return addPermanentClause(intArrayOf(exempt))
+            val equal = equalityWithConstant(trueLit, a, b)
+            if (equal != Lit.NONE) {
+                addPermanentClause(intArrayOf(exempt, equal))
+            } else {
+                addPermanentClause(intArrayOf(exempt, a xor 1, b))
+                addPermanentClause(intArrayOf(exempt, a, b xor 1))
+            }
+        }
+    }
+
     /** Apply uninterpreted function [symbol] to [args]. */
     fun apply(symbol: SmtFunctionSymbol, args: List<SmtTerm>): SmtTerm {
         checkOpen()
@@ -813,9 +870,7 @@ class SmtTermSession(
                     diffBits++
                 }
             }
-            if (diffBits > 0 && permanentClauseCount + diffBits.toLong() * SmtTuning.BV_ITE_CLAUSES >
-                eagerWordClauses
-            ) {
+            if (diffBits > 0 && defersClauses(diffBits.toLong() * SmtTuning.BV_ITE_CLAUSES)) {
                 val outBits = registerLazyBvOp(LazyBvOpKind.ITE, resolvedT, resolvedE, condLit = resolvedC)
                 return registerTerm(thenBranch.sort, bits = outBits)
             }
@@ -824,12 +879,50 @@ class SmtTermSession(
             }
             return registerTerm(thenBranch.sort, bits = outBits)
         }
+        if (thenBranch.sort == SmtTermSort.Int) {
+            val whenTrue = requireNotNull(termAffine[thenBranch.id])
+            val whenFalse = requireNotNull(termAffine[elseBranch.id])
+            if (whenTrue.terms.isEmpty() && whenFalse.terms.isEmpty()) {
+                return choiceOfConstants(c, whenTrue.constant, whenFalse.constant)
+            }
+        }
         val result = declareConst(".ite.${termSorts.size}", thenBranch.sort)
         val eqThen = termBoolLit[eq(result, thenBranch).id]
         val eqElse = termBoolLit[eq(result, elseBranch).id]
         addPermanentClause(intArrayOf(c xor 1, eqThen))
         addPermanentClause(intArrayOf(c, eqElse))
         return result
+    }
+
+    // The choice as an affine form of the 0/1 column of its condition, which a comparison can read as a Boolean.
+    private fun choiceOfConstants(condition: Int, whenTrue: BigFraction, whenFalse: BigFraction): SmtTerm {
+        val literal = resolveRootLiteral(condition)
+        val constant = when {
+            literal == trueLit || whenTrue == whenFalse -> whenTrue
+            literal == (trueLit xor 1) -> whenFalse
+            else -> null
+        }
+        if (constant != null) return linearTerm(SmtTermSort.Int, AffineForm.constant(constant, isReal = false))
+        val one = if (Lit.isPositive(literal)) whenTrue else whenFalse
+        val zero = if (Lit.isPositive(literal)) whenFalse else whenTrue
+        val chosen = AffineForm.singleInt(indicatorColumn(Lit.variable(literal))).scale(one - zero)
+        return linearTerm(SmtTermSort.Int, chosen + AffineForm.constant(zero, isReal = false))
+    }
+
+    // The two clauses leave no leaf where the Boolean is open, so the column and the Boolean agree in every model.
+    private fun indicatorColumn(variable: Int): Int {
+        val known = indicators.columnOf(variable)
+        if (known >= 0) return known
+        val column = lira.addIntVariable(BIG_ZERO, BIG_ONE)
+        val value = linearTerm(SmtTermSort.Int, AffineForm.singleInt(column))
+        val isOne = termBoolLit[eq(value, intConst(BIG_ONE)).id]
+        val isZero = termBoolLit[eq(value, intConst(BIG_ZERO)).id]
+        val literal = Lit.make(variable, true)
+        addPermanentClause(intArrayOf(literal xor 1, isOne))
+        addPermanentClause(intArrayOf(literal, isZero))
+        // Registered last, so that no row is stated for the two equalities that define the column.
+        indicators.register(column, variable)
+        return column
     }
 
     /** Polymorphic equality `lhs = rhs`. */
@@ -843,15 +936,18 @@ class SmtTermSession(
             SmtTermSort.Int, SmtTermSort.Real -> {
                 val ccA = termCcNode[lhs.id]
                 val ccB = termCcNode[rhs.id]
-                if (ccA >= 0 && ccB >= 0) {
+                val shared = ccA >= 0 && ccB >= 0
+                val diff = requireNotNull(termAffine[lhs.id]) - requireNotNull(termAffine[rhs.id])
+                if (!shared && diff.terms.isEmpty()) return boolConst(diff.constant == BigFraction.ZERO)
+                val equal = if (shared) {
                     sharer.equalityLiteral(search, ccA, ccB)
                         ?: failed("failed to allocate shared arithmetic equality literal")
                 } else {
-                    val diff = requireNotNull(termAffine[lhs.id]) - requireNotNull(termAffine[rhs.id])
-                    if (diff.terms.isEmpty()) return boolConst(diff.constant == BigFraction.ZERO)
                     lira.equalityLiteral(search, diff.toBoundTerms(), diff.constant.negated())
                         ?: failed("failed to allocate linear equality literal")
                 }
+                indicators.stateEquality(equal, diff.toBoundTerms(), diff.constant.negated(), search)
+                equal
             }
 
             is SmtTermSort.BitVector -> {
@@ -1208,13 +1304,16 @@ class SmtTermSession(
         probe = SmtProbeLimits.None,
     )
 
+    // An arithmetic [cost] changes no verdict and asks for [lastCheckOptimum].
     internal fun checkSatWithProbe(
         assumptions: List<SmtTerm> = emptyList(),
         controls: SmtIncrementalQueryControls = SmtIncrementalQueryControls(),
         minimizeCore: Boolean = true,
         probe: SmtProbeLimits = SmtProbeLimits.None,
+        cost: SmtTerm? = null,
     ): SmtTermCheckResult {
         checkOpen()
+        check(!recordsClauses) { "a recording session answers no query" }
         for (assumption in assumptions) {
             require(assumption.sort == SmtTermSort.Bool) { "assumption expects Bool, got ${assumption.sort}" }
         }
@@ -1223,6 +1322,9 @@ class SmtTermSession(
         lastCheckRestarts = 0L
         lastCheckLearned = 0L
         lastCheckProbeExhausted = false
+        lastCheckWork = 0L
+        lastCheckRefinements = 0
+        lastCheckOptimum = null
         if (rootUnsat) {
             return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
         }
@@ -1266,7 +1368,7 @@ class SmtTermSession(
             }
             // Product refinement depends on the relaxation point. Decide comparisons and check
             // the full relaxation along the trail before spending the probe on spurious points.
-            val probing = probe != SmtProbeLimits.None
+            val probing = probe != SmtProbeLimits.None && nonlinear.hasProducts
             val branching = if (probing) probeBranching else focusedBranching
             if (!lira.beginQuery(search, combinedControl, useDifferences = !probing)) {
                 return unknownWithProbeStatus(controls, probe)
@@ -1290,6 +1392,7 @@ class SmtTermSession(
             }
 
             var capturedModel: SmtTermModel? = null
+            var capturedCell: BranchCell? = null
             val observer = object : SearchRunObserver {
                 override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
                     lastCheckDecisions++
@@ -1313,6 +1416,8 @@ class SmtTermSession(
                 override fun onModel(model: AssembledSearchModel) {
                     // An accepted leaf keeps its model even when the query is stopped now.
                     val boolVals = lazyBv.completedValues ?: checkNotNull(completeBooleans { false })
+                    // The snapshot may add arithmetic columns, which the point does not cover.
+                    capturedCell = cost?.let { captureCell(it, boolVals) }
                     capturedModel = captureModelSnapshot(boolVals)
                 }
             }
@@ -1345,6 +1450,9 @@ class SmtTermSession(
                         unknownWithProbeStatus(controls, probe)
                     } else {
                         val model = capturedModel ?: error("model observer did not capture satisfying leaf")
+                        lastCheckOptimum = capturedCell?.optimum(combinedControl) { spent ->
+                            combinedControl.charge(spent.preparationWork + spent.floatWork + spent.continuationWork)
+                        }
                         SmtTermCheckResult.Satisfiable(model)
                     }
                 }
@@ -1381,6 +1489,8 @@ class SmtTermSession(
                 AssumptionSearchResult.Indeterminate -> unknownWithProbeStatus(controls, probe)
             }
         } finally {
+            lastCheckWork = queryWorkUsed
+            lastCheckRefinements = nonlinear.queryRefinements
             nonlinear.endQuery()
             queryStop = ExecutionControl.Never
             hasQueryStop = false
@@ -1477,6 +1587,9 @@ class SmtTermSession(
         return sharer.equalityLiteral(ctx, a, b)
     }
 
+    private fun defersClauses(estimate: Long): Boolean =
+        !recordsClauses && permanentClauseCount + estimate > eagerWordClauses
+
     private fun bvBitsEqualTerm(bitsA: IntArray, bitsB: IntArray): SmtTerm {
         val resolvedA = IntArray(bitsA.size) { resolveRootLiteral(bitsA[it]) }
         val resolvedB = IntArray(bitsB.size) { resolveRootLiteral(bitsB[it]) }
@@ -1492,7 +1605,7 @@ class SmtTermSession(
         }
         val estimatedClauses = nonTrivial.toLong() * SmtTuning.BV_XOR_CLAUSES +
             if (diffCount > 1) diffCount.toLong() + 1L else 0L
-        if (estimatedClauses > 0L && permanentClauseCount + estimatedClauses > eagerWordClauses) {
+        if (estimatedClauses > 0L && defersClauses(estimatedClauses)) {
             return boolTerm(registerLazyBvOp(LazyBvOpKind.COMP, resolvedA, resolvedB)[0])
         }
         val eqLits = IntArrayList(resolvedA.size)
@@ -1585,6 +1698,7 @@ class SmtTermSession(
     }
 
     private fun allocateBoolLit(): Int {
+        if (recorder != null) return recorder.allocate()
         val variable = search.allocateBoolean() ?: failed("failed to allocate dynamic Boolean variable")
         if (variable + 1 > allocatedBoolCount) allocatedBoolCount = variable + 1
         return variable shl 1
@@ -1618,6 +1732,10 @@ class SmtTermSession(
     private fun addPermanentClause(literals: IntArray) {
         if (rootUnsat) return
         emittedPermanentClauses++
+        if (recorder != null) {
+            if (!recorder.add(literals)) rootUnsat = true
+            return
+        }
         if (pendingPermanentClauses.isNotEmpty()) {
             pendingPermanentClauses.add(literals.copyOf())
             return
@@ -1649,6 +1767,9 @@ class SmtTermSession(
         affine: AffineForm? = null,
         bits: IntArray? = null,
     ): SmtTerm {
+        check(!recordsClauses || (affine == null && (ccNode < 0 || ccNode == ccTrue || ccNode == ccFalse))) {
+            "a recording session holds only Booleans and words"
+        }
         val id = termSorts.size
         termSorts.add(sort)
         termBoolLit.add(boolLit)
@@ -1885,6 +2006,7 @@ class SmtTermSession(
         )
         check(added) { "failed to register guarded linear inequality" }
         arithmeticVariables.add(lit ushr 1)
+        indicators.stateBound(lit, diff.toBoundTerms(), diff.constant.negated(), strict, search)
         return boolTerm(lit)
     }
 
@@ -1913,6 +2035,18 @@ class SmtTermSession(
         val value = search.boolValue(variable)
             ?: (variable in arithmeticVariables && lira.comparisonValue(variable shl 1))
         return value == Lit.isPositive(literal)
+    }
+
+    // The arithmetic freedom around the point of the current leaf. Each peer theory keeps the choices it reads off
+    // that point, so every point of the cell completes to a model with the same assignment and the same classes.
+    private fun captureCell(cost: SmtTerm, boolVals: BooleanArray): BranchCell? {
+        val affine = requireNotNull(termAffine[cost.id])
+        val cell = lira.modelCell { boolVals.truth(it) } ?: return null
+        val activity = HashMap<Int, BigFraction>()
+        for ((key, coefficient) in affine.terms) activity[cell.column(key.varId, key.isReal)] = coefficient
+        sharer.arrange(cell)
+        nonlinear.linearize(cell, activity.keys)
+        return cell.toBranchCell(activity, affine.constant)
     }
 
     private fun captureModelSnapshot(boolVals: BooleanArray): SmtTermModel {

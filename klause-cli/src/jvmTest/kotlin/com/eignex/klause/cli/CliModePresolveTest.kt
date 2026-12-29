@@ -75,7 +75,8 @@ class CliModePresolveTest {
             "(set-logic QF_LIA)\n(declare-const x Int)\n(declare-const y Int)\n" +
                 "(assert (>= x 0))\n(assert (>= y 0))\n" +
                 "(assert (<= (+ (* 2 x) (* 4 y)) 7))\n(check-sat)\n",
-            "-s",
+            // Names the default, so that the portfolio presolves the script instead of following a session.
+            "-s", "--param", "open-bound-proof=true",
         )
 
         assertTrue("presolvePasses=" in out, out)

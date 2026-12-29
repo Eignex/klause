@@ -204,6 +204,14 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
         })
     }
 
+    // The sort a constructor builds when its name alone determines it, which parameters of the datatype prevent.
+    fun monomorphicSort(constructor: String): SmtSort? {
+        val definition = definitions.values.firstOrNull { definition ->
+            definition.constructors.any { smtSymbol(it.name) == constructor }
+        }
+        return definition?.takeIf { it.parameters.isEmpty() }?.let { SmtSort.Uninterpreted(it.name) }
+    }
+
     fun hasOperator(name: String): Boolean = definitions.values.any { definition ->
         definition.constructors.any { constructor ->
             smtSymbol(constructor.name) == name || constructor.fields.any { smtSymbol(it.name) == name }

@@ -57,7 +57,8 @@ class SmtLibSession private constructor(
     private val incrementalQueryControls: (() -> SmtIncrementalQueryControls)?,
     private val onIncrementalResult: ((SmtSessionResult) -> Unit)?,
     private val checks: SmtCheckObserver,
-    private val solve: (List<SExpr.SList>) -> SmtSessionResult,
+    private val enumerates: Boolean,
+    private val solve: (SmtLibSession, List<SExpr.SList>) -> SmtSessionResult,
 ) : AutoCloseable {
     /** Supply each active assertion snapshot to a text-based solver. */
     constructor(
@@ -73,8 +74,8 @@ class SmtLibSession private constructor(
         validate: (List<SExpr>, ExecutionControl) -> Unit = defaultSessionValidate,
     ) : this(
         respond, cancellation, diagnostic, openAppend, version, authors, validate, null, null, null,
-        SmtCheckObserver.None,
-        { commands -> solve(commands.joinToString("\n") { it.smtText() }) },
+        SmtCheckObserver.None, enumerates = false,
+        { _, commands -> solve(commands.joinToString("\n") { it.smtText() }) },
     )
 
     private data class Entry(
@@ -106,6 +107,9 @@ class SmtLibSession private constructor(
 
     // The query definitions over abstract values, which mean something in the current model only.
     private val modelDefinitions = ArrayList<SExpr.SList>()
+
+    // Whether a check now asks for every solution. With an objective it asks for the improving ones.
+    private val enumeratesModels: Boolean get() = enumerates && objectiveSource == null
 
     /** Configured random seed, or null when `:random-seed` has not been set in this session. */
     val randomSeed: Long? get() = options[":random-seed"]?.let { (it as SExpr.Atom).text.toLong() }
@@ -223,7 +227,7 @@ class SmtLibSession private constructor(
                             clearObjective()
                             if (globalDeclarations) sessionScope.clearObjectiveSeen()
                         }
-                        incremental?.onPop(count, globalDeclarations)
+                        incremental?.onPop(count)
                         invalidate()
                     }
                     success()
@@ -238,8 +242,9 @@ class SmtLibSession private constructor(
                     scopes += Scope(retained.toMutableList())
                     clearObjective()
                     if (globalDeclarations) sessionScope.clearObjectiveSeen() else sessionScope = newSessionScope()
-                    incremental?.onResetAssertions(globalDeclarations)
                     invalidate()
+                    incremental?.onResetAssertions()
+                    for (entry in retained) incremental?.onCommand(entry.command, global = true, assertionName = null)
                     success()
                 }
                 "reset" -> {
@@ -332,6 +337,9 @@ class SmtLibSession private constructor(
                 if (head != "assert" && head != "minimize" && head != "maximize") add(entry.command)
             }
         }
+    }
+    private fun assertedTerms(): List<SExpr> = scopes.flatMap { scope ->
+        scope.entries.filter { it.command.headText == "assert" }.map { it.command.items[1] }
     }
     private fun commands(limit: Int = scopes.size): List<SExpr.SList> = buildList {
         logic?.let(::add)
@@ -450,23 +458,23 @@ class SmtLibSession private constructor(
             if (prepared != null && prepared.definitions.isNotEmpty()) {
                 target.entries += prepared.definitions.map { Entry(it, global, named = true) }
             }
-            val incrementalOutcome = if (incremental != null && incremental.isActive() &&
-                objectiveSource == null && isDefaultValidator()
+            val incrementalOutcome = if (incremental != null && incremental.isActive() && isDefaultValidator() &&
+                !enumeratesModels
             ) {
-                val controls = incrementalQueryControls?.invoke() ?: SmtIncrementalQueryControls()
                 incremental.checkSat(
                     assumptions = prepared?.terms.orEmpty(),
                     extraDefinitions = prepared?.definitions.orEmpty(),
                     globalDefinitions = global,
+                    assertions = ::assertedTerms,
                     modelCommands = ::modelCommands,
                     reproducibleResourceLimit = reproducibleResourceLimit,
                     minimizeCore = enabled(":produce-unsat-cores") || enabled(":produce-unsat-assumptions"),
-                    controls = controls,
+                    controls = queryControls(),
                 )
             } else {
                 null
             }
-            if (incrementalOutcome != null) {
+            if (incrementalOutcome != null && !incrementalOutcome.provisional) {
                 committed = true
                 onIncrementalResult?.invoke(incrementalOutcome.result)
                 incrementalOutcome
@@ -477,14 +485,14 @@ class SmtLibSession private constructor(
                     commands() + prepared.terms.map { assertion(it) }
                 }
                 if (!isDefaultValidator()) validate(source, cancellation)
-                val fallback = solve(source + smtForm("check-sat"))
-                    .also { committed = true }
+                val settled = settle(incrementalOutcome) { solve(this, source + smtForm("check-sat")) }
+                committed = true
                 if (prepared != null && prepared.definitions.isNotEmpty()) {
                     for (definition in prepared.definitions) {
                         incremental?.onCommand(definition, global, assertionName = null)
                     }
                 }
-                IncrementalCheckOutcome(fallback)
+                settled
             }
         } finally {
             if (!committed) {
@@ -506,6 +514,56 @@ class SmtLibSession private constructor(
             // Printing a model the check already holds needs no solving time.
             expired = true
             exited = solved.result.model == null
+        }
+    }
+
+    private fun queryControls(): SmtIncrementalQueryControls =
+        incrementalQueryControls?.invoke() ?: SmtIncrementalQueryControls()
+
+    // The answer of the session, or of [fallback] when the session declined. For an objective the session gave up on,
+    // the fallback answers if it can.
+    private fun settle(native: IncrementalCheckOutcome?, fallback: () -> SmtSessionResult): IncrementalCheckOutcome {
+        if (native == null) return IncrementalCheckOutcome(fallback())
+        if (native.provisional) answerOf(fallback)?.let { return IncrementalCheckOutcome(it) }
+        onIncrementalResult?.invoke(native.result)
+        return native
+    }
+
+    private fun answerOf(fallback: () -> SmtSessionResult): SmtSessionResult? = try {
+        fallback().takeIf { it.status != "unknown" }
+    } catch (_: UnsupportedSmtException) {
+        null
+    } catch (_: PolynomialSourceRepresentationDeclined) {
+        null
+    } catch (_: PolynomialSourceInterrupted) {
+        null
+    } catch (_: CancellationException) {
+        null
+    }
+
+    // Decides one snapshot in a session of its own, or answers null when that session declines it.
+    private fun solveInSession(
+        snapshot: SmtSessionSnapshot,
+        handoffLimits: SmtProbeLimits,
+        leads: Boolean,
+    ): IncrementalCheckOutcome? {
+        return SmtLibIncrementalBackend(cancellation, handoffLimits, leads = leads).use { backend ->
+            val commands = normalizeSmtSourceCommands(snapshot.commands, SmtLibScope(cancellation), cancellation)
+                .map { it as SExpr.SList }
+            if (!commands.all(backend::onSourceCommand)) return null
+            val asserted = commands.filter { it.headText == "assert" }
+            val context = commands.filter { it.headText !in setOf("assert", "minimize", "maximize") }
+            val controls = queryControls()
+            backend.checkSat(
+                assumptions = emptyList(),
+                extraDefinitions = emptyList(),
+                globalDefinitions = false,
+                assertions = { asserted.map { it.items[1] } },
+                modelCommands = { context },
+                reproducibleResourceLimit = reproducibleResourceLimit,
+                minimizeCore = false,
+                controls = controls.copy(nodeBudget = snapshot.nodeBudget(controls.nodeBudget)),
+            )
         }
     }
 
@@ -561,6 +619,7 @@ class SmtLibSession private constructor(
     private fun addQueryDefinitions(definitions: List<SExpr.SList>) {
         val global = enabled(":global-declarations")
         declarationScope(global).entries += definitions.map { Entry(it, global, named = true) }
+        for (definition in definitions) incremental?.onCommand(definition, global, assertionName = null)
     }
 
     private fun getAssignment(command: SExpr.SList) {
@@ -646,7 +705,7 @@ class SmtLibSession private constructor(
         return quickXplainUnsatCore(
             candidates = candidates,
             isUnsat = { subset ->
-                solve(constraints(entries, subset.toHashSet()) + activeAssumptions + smtForm("check-sat"))
+                solve(this, constraints(entries, subset.toHashSet()) + activeAssumptions + smtForm("check-sat"))
                     .status == "unsat"
             },
             checkpoint = ::checkpoint,
@@ -658,7 +717,7 @@ class SmtLibSession private constructor(
         return quickXplainUnsatCore(
             candidates = assumptions.indices.toList(),
             isUnsat = { subset ->
-                solve(base + subset.map { assertion(assumptions[it].second) } + smtForm("check-sat"))
+                solve(this, base + subset.map { assertion(assumptions[it].second) } + smtForm("check-sat"))
                     .status == "unsat"
             },
             checkpoint = ::checkpoint,
@@ -741,7 +800,7 @@ class SmtLibSession private constructor(
 
     /** Session entry points for solvers that consume the parsed source directly. */
     companion object {
-        /** Declared logics that [forIncremental] can answer without its fallback solver. */
+        /** Declared logics whose theories [forIncremental] decides without its fallback solver. */
         val incrementalLogics: Set<String> get() = SmtLibIncrementalBackend.SUPPORTED_LOGICS
 
         /** Pass parsed snapshots to [solve], including the independent checks of recursive definitions. */
@@ -758,16 +817,20 @@ class SmtLibSession private constructor(
             checks: SmtCheckObserver = SmtCheckObserver.None,
         ): SmtLibSession = SmtLibSession(
             respond, cancellation, diagnostic, openAppend, version, authors, defaultSessionValidate, null, null, null,
-            checks,
-        ) { commands ->
+            checks, enumerates = false,
+        ) { _, commands ->
             solveSmtRecursiveCommands(commands, solve, cancellation)
         }
 
         /**
          * Run commands incrementally on a persistent [com.eignex.klause.theory.smt.SmtTermSession]
          * via the solver pipeline for supported ground EUF, linear arithmetic, and extensional array
-         * scripts, falling back to [fallbackSolve] for unsupported logics, optimization, nonlinear,
-         * or recursive scripts.
+         * scripts, objectives included, falling back to [fallbackSolve] for transcendental functions and products
+         * the session cannot settle.
+         *
+         * With [leads] the script holds a single query. The session then spends limited effort on it, whatever its
+         * theory, and leaves anything still open to [fallbackSolve]. With [enumerates] a check without an objective
+         * asks for all solutions, which only [fallbackSolve] goes through.
          */
         fun forIncremental(
             fallbackSolve: (SmtSessionSnapshot) -> SmtSessionResult,
@@ -782,13 +845,15 @@ class SmtLibSession private constructor(
             queryControls: (() -> SmtIncrementalQueryControls)? = null,
             onIncrementalResult: ((SmtSessionResult) -> Unit)? = null,
             checks: SmtCheckObserver = SmtCheckObserver.None,
+            leads: Boolean = false,
+            enumerates: Boolean = false,
         ): SmtLibSession = forIncremental(
-            SmtProbeLimits.Nonlinear, fallbackSolve, respond, cancellation, diagnostic, openAppend, version, authors,
-            queryControls, onIncrementalResult, checks,
+            SmtProbeLimits.Handoff, fallbackSolve, respond, cancellation, diagnostic, openAppend, version, authors,
+            queryControls, onIncrementalResult, checks, leads, enumerates,
         )
 
         internal fun forIncremental(
-            nonlinearLimits: SmtProbeLimits,
+            handoffLimits: SmtProbeLimits,
             fallbackSolve: (SmtSessionSnapshot) -> SmtSessionResult,
             respond: (String) -> Unit,
             cancellation: ExecutionControl = ExecutionControl.Never,
@@ -801,6 +866,8 @@ class SmtLibSession private constructor(
             queryControls: (() -> SmtIncrementalQueryControls)? = null,
             onIncrementalResult: ((SmtSessionResult) -> Unit)? = null,
             checks: SmtCheckObserver = SmtCheckObserver.None,
+            leads: Boolean = false,
+            enumerates: Boolean = false,
         ): SmtLibSession = SmtLibSession(
             respond,
             cancellation,
@@ -809,12 +876,18 @@ class SmtLibSession private constructor(
             version,
             authors,
             defaultSessionValidate,
-            SmtLibIncrementalBackend(cancellation, nonlinearLimits),
+            SmtLibIncrementalBackend(cancellation, handoffLimits, leads = leads),
             queryControls,
             onIncrementalResult,
             checks,
-        ) { commands ->
-            solveSmtRecursiveCommands(commands, fallbackSolve, cancellation)
+            enumerates,
+        ) { session, commands ->
+            // The session declined these very commands. The queries about a recursive definition are new to it.
+            solveSmtRecursiveCommands(commands, { snapshot ->
+                val native = if (snapshot.commands === commands || session.enumeratesModels) null
+                else session.solveInSession(snapshot, handoffLimits, leads)
+                session.settle(native) { fallbackSolve(snapshot) }.result
+            }, cancellation)
         }
 
         private val START_OPTIONS = setOf(":produce-models", ":produce-assertions", ":produce-assignments",

@@ -23,28 +23,31 @@ internal object SmtTuning {
      * query before handing off to the snapshot solver (`open-theory` / `nonlinear-integer-theory`
      * / `polynomial-theory`). Measured on combined `QF_UFNIA` / `QF_UFNIRA` / `QF_UFNRA`
      * benchmarks where incremental linearization solves within ~100 refinement rounds while
-     * stalling integer nonlinear instances spin past 160 refinements. Exceeding this limit
+     * stalling integer nonlinear instances spin past 160 refinements. Like the two limits below it
+     * also bounds the session that leads a single-query script, where the same values were measured
+     * on 432 scripts of seven linear and word logics: 255 decided against 253 by the snapshot solver
+     * alone, and 555 s against 628 s on those that both decide. Exceeding this limit
      * delegates the query to the snapshot pipeline on the remaining solve budget rather than
      * ending the solve.
      */
-    const val NONLINEAR_FALLBACK_REFINEMENT_LIMIT: Int = 160
+    const val HANDOFF_REFINEMENT_LIMIT: Int = 160
 
     /**
-     * Maximum search decisions spent in an incremental SMT probe for nonlinear-logic queries
-     * before handing off to the snapshot solver. Incremental nonlinear wins complete within ~6,000
+     * Maximum search decisions spent in an incremental SMT probe, of a nonlinear query or of a
+     * single-query script, before handing off to the snapshot solver. Incremental nonlinear wins complete within ~6,000
      * decisions, while stalling `QF_UFNIA` instances churn 25,000+ decisions without refuting.
      * Exceeding this limit hands off to the snapshot solver rather than terminating the solve.
      */
-    const val NONLINEAR_FALLBACK_DECISION_LIMIT: Long = 10_000L
+    const val HANDOFF_DECISION_LIMIT: Long = 10_000L
 
     /**
      * Maximum logical work units (LP solves, array checks, congruence closure, and search work)
-     * spent in an incremental SMT probe for nonlinear-logic queries before handing off to the
-     * snapshot solver. Catches low-decision-rate LP/array stalls (~400-1,500 decisions in 10 s on
+     * spent in an incremental SMT probe, of a nonlinear query or of a single-query script, before
+     * handing off to the snapshot solver. Catches low-decision-rate LP/array stalls (~400-1,500 decisions in 10 s on
      * `QF_ANIA` and `QF_AUFNIA`) while letting sub-second incremental wins finish without fallback.
      * Exceeding this limit hands off to the snapshot solver rather than terminating the solve.
      */
-    const val NONLINEAR_FALLBACK_WORK_LIMIT: Long = 50_000_000L
+    const val HANDOFF_WORK_LIMIT: Long = 50_000_000L
 
     /**
      * Maximum product of non-zero input bit counts (`nonZero(lhs) * nonZero(rhs)`) for eagerly
@@ -121,13 +124,27 @@ internal data class SmtProbeLimits(
     val workLimit: Long = 0L,
     val maxRefinements: Int = Int.MAX_VALUE,
 ) {
+    // What a check of [session] left of these limits for the next check of the same query.
+    fun afterCheck(session: SmtTermSession): SmtProbeLimits = SmtProbeLimits(
+        maxDecisions = decisionsLeft(maxDecisions, session.lastCheckDecisions),
+        workLimit = workLeft(workLimit, session.lastCheckWork),
+        maxRefinements = if (maxRefinements == Int.MAX_VALUE) maxRefinements
+        else (maxRefinements - session.lastCheckRefinements).coerceAtLeast(0),
+    )
+
     companion object {
         val None = SmtProbeLimits()
 
-        val Nonlinear = SmtProbeLimits(
-            maxDecisions = SmtTuning.NONLINEAR_FALLBACK_DECISION_LIMIT,
-            workLimit = SmtTuning.NONLINEAR_FALLBACK_WORK_LIMIT,
-            maxRefinements = SmtTuning.NONLINEAR_FALLBACK_REFINEMENT_LIMIT,
+        val Handoff = SmtProbeLimits(
+            maxDecisions = SmtTuning.HANDOFF_DECISION_LIMIT,
+            workLimit = SmtTuning.HANDOFF_WORK_LIMIT,
+            maxRefinements = SmtTuning.HANDOFF_REFINEMENT_LIMIT,
         )
     }
 }
+
+internal fun decisionsLeft(limit: Long, used: Long): Long =
+    if (limit == Long.MAX_VALUE) limit else (limit - used).coerceAtLeast(0L)
+
+// Zero is no limit, so a limit that is used up leaves one unit.
+internal fun workLeft(limit: Long, used: Long): Long = if (limit == 0L) 0L else (limit - used).coerceAtLeast(1L)

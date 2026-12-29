@@ -10,7 +10,7 @@ class BitVectorDomainComponentTest {
 
     @Test
     fun `an equality past the clause budget should cost no clause`() {
-        SmtTermSession(ExecutionControl.Never, eagerWordClauses = 0L).use { s ->
+        SmtTermSession(ExecutionControl.Never, recorder = null, eagerWordClauses = 0L).use { s ->
             val f = s.declareFun("f", listOf(word), SmtTermSort.Uninterpreted("U"))
             val (x, y) = List(2) { s.declareConst("x$it", word) }.onEach { s.apply(f, listOf(it)) }
             val before = s.permanentClauseCount
@@ -23,7 +23,7 @@ class BitVectorDomainComponentTest {
 
     @Test
     fun `equal words past the clause budget should not differ in a bit`() {
-        SmtTermSession(ExecutionControl.Never, eagerWordClauses = 0L).use { s ->
+        SmtTermSession(ExecutionControl.Never, recorder = null, eagerWordClauses = 0L).use { s ->
             val f = s.declareFun("f", listOf(word), SmtTermSort.Uninterpreted("U"))
             val (x, y) = List(2) { s.declareConst("x$it", word) }.onEach { s.apply(f, listOf(it)) }
             s.assertFormula(s.eq(x, y))
@@ -36,7 +36,7 @@ class BitVectorDomainComponentTest {
 
     @Test
     fun `different words past the clause budget should not agree in every bit`() {
-        SmtTermSession(ExecutionControl.Never, eagerWordClauses = 0L).use { s ->
+        SmtTermSession(ExecutionControl.Never, recorder = null, eagerWordClauses = 0L).use { s ->
             val f = s.declareFun("f", listOf(word), SmtTermSort.Uninterpreted("U"))
             val (x, y) = List(2) { s.declareConst("x$it", word) }.onEach { s.apply(f, listOf(it)) }
             s.assertFormula(s.not(s.eq(x, y)))

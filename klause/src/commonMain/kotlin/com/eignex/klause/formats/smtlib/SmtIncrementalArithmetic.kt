@@ -6,6 +6,7 @@ import com.eignex.klause.theory.smt.SmtTerm
 import com.eignex.klause.theory.smt.SmtTermModel
 import com.eignex.klause.theory.smt.SmtTermSession
 import com.eignex.klause.theory.smt.SmtTermSort
+import com.eignex.klause.util.powerBySquaring
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -20,6 +21,7 @@ import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.remainderOf
+import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
 /**
@@ -252,25 +254,13 @@ internal class SmtIncrementalArithmetic(
                 termSession.ite(termSession.eq(alignedBase, minusOne), negUnit, zero),
             )
         }
-        if (exponent == BIG_ZERO) {
-            return if (isReal) termSession.realConst(BigFraction.ONE) else termSession.intConst(BIG_ONE)
-        }
-        if (exponent == BIG_ONE) return alignedBase
-        if (exponent > MAX_POWER_EXPONENT) bail()
-        var e = exponent
-        var curBase = alignedBase
-        var acc: SmtTerm? = null
-        while (e > BIG_ZERO) {
-            poll()
-            if (!e.remainderOf(BIG_TWO).isZero()) {
-                acc = if (acc == null) curBase else multiply(listOf(acc, curBase), alignedBase.sort)
-            }
-            e /= BIG_TWO
-            if (e > BIG_ZERO) {
-                curBase = multiply(listOf(curBase, curBase), alignedBase.sort)
-            }
-        }
-        return checkNotNull(acc)
+        if (exponent > bigIntOf(Int.MAX_VALUE)) bail()
+        val count = exponent.toLongExact().toInt()
+        val constant = resolveRootConstant(alignedBase)
+        // A number of more than Int.MAX_VALUE bits has no representation.
+        if (constant != null && (constant.maxBitLength() - 1L) * count >= Int.MAX_VALUE) bail()
+        val one = if (isReal) termSession.realConst(BigFraction.ONE) else termSession.intConst(BIG_ONE)
+        return powerBySquaring(alignedBase, one, count, poll) { a, b -> multiply(listOf(a, b), alignedBase.sort) }
     }
 
     fun recordOperationInterpretations(
@@ -371,10 +361,6 @@ internal class SmtIncrementalArithmetic(
 
     private companion object {
         val BIG_TWO: BigInt = bigIntOf(2L)
-
-        // Larger constant exponents are delegated to snapshot polynomial lowering so exact
-        // integer constant folding cannot blow up memory during incremental lowering.
-        val MAX_POWER_EXPONENT: BigInt = bigIntOf(64L)
         const val LOW_INT_MASK = 0xFFFF_FFFFL
     }
 }

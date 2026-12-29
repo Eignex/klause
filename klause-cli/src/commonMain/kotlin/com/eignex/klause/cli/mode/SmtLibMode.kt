@@ -3,6 +3,7 @@ package com.eignex.klause.cli.mode
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.cli.BuildInfo
 import com.eignex.klause.cli.cliLogger
+import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.config.SourceOptions
 import com.eignex.klause.cli.driver.Solvable
@@ -74,12 +75,7 @@ internal object SmtLibMode : CliMode {
                 } else {
                     null
                 }
-                val useIncremental = if (prescan != null) {
-                    prescan.kind == SmtScriptSessionKind.INCREMENTAL
-                } else {
-                    canUseIncrementalSession(context)
-                }
-                session = createSession(path, context, useIncremental, stop, checks) { session }
+                session = createSession(path, context, sessionUse(context, prescan), stop, checks) { session }
                 initialized = true
                 context.withDiagnostic(session::diagnose) {
                     executeWithPrescan(session, reader, prescan) {
@@ -147,7 +143,7 @@ internal object SmtLibMode : CliMode {
         private fun createSession(
             path: String,
             context: RunContext,
-            useIncremental: Boolean,
+            use: SmtSessionUse,
             stop: ExecutionControl,
             checks: SmtCheckTimes,
             sessionRef: () -> SmtLibSession,
@@ -155,7 +151,7 @@ internal object SmtLibMode : CliMode {
             val snapshotSolver: (SmtSessionSnapshot) -> SmtSessionResult = { snapshot ->
                 solveSnapshot(path, context, sessionRef(), snapshot)
             }
-            return if (useIncremental) {
+            return if (use != SmtSessionUse.NONE) {
                 var lastWasIncremental = false
                 var lastIncrementalBudget: NodeBudget? = null
                 val incrementalChecks = object : SmtCheckObserver {
@@ -188,7 +184,10 @@ internal object SmtLibMode : CliMode {
                     }
                 }
                 SmtLibSession.forIncremental(
-                    fallbackSolve = snapshotSolver,
+                    fallbackSolve = { snapshot ->
+                        lastWasIncremental = false
+                        snapshotSolver(snapshot)
+                    },
                     respond = ::respondLine,
                     cancellation = stop,
                     diagnostic = context.diagnostic,
@@ -215,12 +214,15 @@ internal object SmtLibMode : CliMode {
                     },
                     onIncrementalResult = { incrementalResult ->
                         lastWasIncremental = true
+                        checks.solvedIncrementally()
                         val current = sessionRef()
                         val verbose = current.verbosity?.let { it > 0L } ?: context.options.verbose
                         cliLogger(verbose, current::diagnose, context.commentPrefix).v {
                             "parsed ${fileName(path)}: incremental ${incrementalResult.status}"
                         }
                     },
+                    leads = use == SmtSessionUse.LEAD,
+                    enumerates = context.options.allSolutions,
                 )
             } else {
                 SmtLibSession.forSnapshots(
@@ -362,9 +364,25 @@ internal object SmtLibMode : CliMode {
     )
 }
 
+// What the commands of a script ask of a session.
 internal enum class SmtScriptSessionKind {
+    // More than one check, an unsat core, or theories that the session decides lazily.
     INCREMENTAL,
-    SINGLE_QUERY_SNAPSHOT,
+
+    // At most one check, over terms that the portfolio can decide too.
+    LED_SINGLE_QUERY,
+}
+
+// The part of a run that a persistent session takes.
+internal enum class SmtSessionUse {
+    // The portfolio answers every check.
+    NONE,
+
+    // The session tries the only check under limits, and the portfolio follows.
+    LEAD,
+
+    // The session answers every check but those it cannot hold and those whose products it cannot settle.
+    PERSIST,
 }
 
 internal data class SmtScriptPrescan(
@@ -372,7 +390,16 @@ internal data class SmtScriptPrescan(
     val buffered: List<SExpr>,
     val reachedEnd: Boolean,
     val parseError: Boolean = false,
-)
+) {
+    // Whether the commands read so far state an objective.
+    val optimizes: Boolean get() = buffered.any { command ->
+        ((command as? SExpr.SList)?.items?.firstOrNull() as? SExpr.Atom)?.text in OBJECTIVE_COMMANDS
+    }
+
+    private companion object {
+        val OBJECTIVE_COMMANDS = setOf("minimize", "maximize")
+    }
+}
 
 internal fun canUseIncrementalSession(context: RunContext): Boolean {
     val opts = context.options
@@ -381,7 +408,6 @@ internal fun canUseIncrementalSession(context: RunContext): Boolean {
     val reinterpreted = opts.semanticOverrides != SemanticOverrides() || opts.sourceOptions != SourceOptions()
     val disallowed = reinterpreted ||
         opts.presolve != null ||
-        opts.allSolutions ||
         opts.tuningOverrides.isNotEmpty() ||
         (parallel && (context.resolvedEngine() == FiniteEngine.FIXED || context.reproducible))
     return !disallowed && opts.engineParams.all { entry ->
@@ -393,6 +419,19 @@ internal fun canUseIncrementalSession(context: RunContext): Boolean {
             else -> false
         }
     }
+}
+
+private val CliOptions.choosesSearch: Boolean get() = engine != null || freeSearch || lp != null
+
+// A script without a prescan may still ask anything, so its session persists.
+internal fun sessionUse(context: RunContext, prescan: SmtScriptPrescan?): SmtSessionUse = when {
+    !canUseIncrementalSession(context) -> SmtSessionUse.NONE
+    prescan == null || prescan.kind == SmtScriptSessionKind.INCREMENTAL -> SmtSessionUse.PERSIST
+    // A caller who shapes the search wants that search.
+    context.options.choosesSearch -> SmtSessionUse.NONE
+    // Only the portfolio enumerates the solutions of a satisfaction query.
+    context.options.enumerate && !prescan.optimizes -> SmtSessionUse.NONE
+    else -> SmtSessionUse.LEAD
 }
 
 // Stdin cannot be pre-scanned without blocking interactive or piped multi-query sessions.
@@ -422,7 +461,7 @@ internal fun prescanSession(
         }
         if (expr == null) {
             result = SmtScriptPrescan(
-                kind = SmtScriptSessionKind.SINGLE_QUERY_SNAPSHOT,
+                kind = SmtScriptSessionKind.LED_SINGLE_QUERY,
                 buffered = buffered,
                 reachedEnd = true,
             )
@@ -433,7 +472,7 @@ internal fun prescanSession(
                 result = SmtScriptPrescan(
                     kind = decision,
                     buffered = buffered,
-                    reachedEnd = decision == SmtScriptSessionKind.SINGLE_QUERY_SNAPSHOT,
+                    reachedEnd = decision == SmtScriptSessionKind.LED_SINGLE_QUERY,
                 )
             }
         }
@@ -458,7 +497,7 @@ private class SmtPrescanState {
             head == "set-option" -> observeSetOption(command)
             head == "set-logic" -> observeSetLogic(command)
             head in START_MODE_ENDING_COMMANDS -> observeStartCommand(head, command)
-            head == "exit" && command.items.size == 1 -> SmtScriptSessionKind.SINGLE_QUERY_SNAPSHOT
+            head == "exit" && command.items.size == 1 -> SmtScriptSessionKind.LED_SINGLE_QUERY
             else -> null
         }
     }
@@ -547,12 +586,12 @@ private class SmtPrescanState {
         private val INCREMENTAL_COMMANDS = setOf("push", "pop", "reset", "reset-assertions")
         private val PURE_LINEAR_LOGICS = setOf(
             "ALL", "QF_LRA", "QF_LIA", "QF_LIRA", "QF_IDL", "QF_RDL",
-            "QF_NIA", "QF_NIRA",
+            "QF_NIA", "QF_NRA", "QF_NIRA",
             "QF_BV", "QF_BVLIA", "QF_BVLRA", "QF_BVLIRA", "QF_BVIDL", "QF_BVRDL",
             "QF_BVNIA", "QF_BVNIRA",
         )
 
-        // A single-query QF_ABV script is answered from its snapshot.
+        // Arrays of words reduce to circuits, so the portfolio can follow a single query over them.
         private val PRESCAN_LOGICS = SmtLibSession.incrementalLogics - "QF_ABV"
         private val LAZY_THEORY_LOGICS = PRESCAN_LOGICS - PURE_LINEAR_LOGICS
         private val START_MODE_ENDING_COMMANDS = setOf(

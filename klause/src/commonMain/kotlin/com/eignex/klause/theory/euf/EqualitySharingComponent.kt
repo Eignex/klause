@@ -12,6 +12,7 @@ import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.solver.search.toCheck
 import com.eignex.klause.theory.qflra.IncrementalLiraComponent
+import com.eignex.klause.theory.qflra.LiraModelCell
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.BigFraction
@@ -125,6 +126,12 @@ class EqualitySharingComponent(
             valueOf = { lira.currentRealValue(it) },
         )?.let { return it }
         return ComponentCheck.Feasible
+    }
+
+    // Keeps which shared terms are equal, which is all that congruence closure reads off the arithmetic point.
+    internal fun arrange(cell: LiraModelCell) {
+        cell.arrange(IntArray(sharedInts.size) { cell.column(sharedInts[it].liraVar, isReal = false) })
+        cell.arrange(IntArray(sharedReals.size) { cell.column(sharedReals[it].liraVar, isReal = true) })
     }
 
     override fun onRestart(context: SearchContext) {

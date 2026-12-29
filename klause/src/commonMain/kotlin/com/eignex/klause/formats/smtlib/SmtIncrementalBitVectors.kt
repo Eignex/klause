@@ -48,7 +48,7 @@ internal class SmtIncrementalBitVectors(
     }
 
     private fun canEagerlyBlast(estimatedClauses: Long): Boolean {
-        if (estimatedClauses <= 0L) return true
+        if (termSession.recordsClauses || estimatedClauses <= 0L) return true
         return termSession.permanentClauseCount + estimatedClauses <= eagerClauseBudget
     }
 
@@ -172,6 +172,18 @@ internal class SmtIncrementalBitVectors(
         return term
     }
 
+    // The truth of an equality between two words, which every occurrence of the pair shares.
+    fun equal(left: SmtTerm, right: SmtTerm): SmtTerm {
+        if (left.id == right.id || termSession.bothHaveCcNodes(left, right)) return termSession.eq(left, right)
+        val operands = listOf(resolvedBits(left), resolvedBits(right))
+        val key = WordOpKey("=", canonicalWords(commutative = true, operands) { a, b -> a.compareTo(b) })
+        wordOpCache[key]?.let { cached ->
+            poll()
+            return cached
+        }
+        return termSession.eq(left, right).also { wordOpCache[key] = it }
+    }
+
     private fun wordBits(kind: LazyBvOpKind, left: List<Int>, right: List<Int>): List<Int> = when (kind) {
         LazyBvOpKind.AND, LazyBvOpKind.OR, LazyBvOpKind.XOR -> bitwiseBits(kind, left, right)
         LazyBvOpKind.ADD -> addBits(left, right)
@@ -253,8 +265,8 @@ internal class SmtIncrementalBitVectors(
         }
 
     // Whether a circuit whose cells grow with the product of two bit counts is small enough to build at once.
-    private fun fitsEagerProduct(cells: Long, clausesPerCell: Long): Boolean =
-        cells <= SmtTuning.EAGER_BV_NONLINEAR_BIT_PRODUCT_LIMIT.toLong() && canEagerlyBlast(cells * clausesPerCell)
+    private fun fitsEagerProduct(cells: Long, clausesPerCell: Long): Boolean = termSession.recordsClauses ||
+        (cells <= SmtTuning.EAGER_BV_NONLINEAR_BIT_PRODUCT_LIMIT.toLong() && canEagerlyBlast(cells * clausesPerCell))
 
     // The bits of a kind over two constant words, or null when an operand is not constant.
     private fun foldedBits(kind: LazyBvOpKind, left: List<Int>, right: List<Int>): List<Int>? {
@@ -464,8 +476,8 @@ internal class SmtIncrementalBitVectors(
         }
         val leftNonZero = countNonZeroBits(left)
         val bitProduct = width.toLong() * width.toLong()
-        val eager = (leftNonZero == 0 || bitProduct <= SmtTuning.EAGER_BV_NONLINEAR_BIT_PRODUCT_LIMIT.toLong()) &&
-            canEagerlyBlast(bitProduct * kind.clausesPerCell)
+        val eager = if (leftNonZero == 0) canEagerlyBlast(bitProduct * kind.clausesPerCell)
+        else fitsEagerProduct(bitProduct, kind.clausesPerCell)
         return circuitOrDeferred(kind, left, right, eager)
     }
 

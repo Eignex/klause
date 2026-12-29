@@ -43,6 +43,19 @@ internal data class SmtReduction(
     val datatypes: SmtDatatypeReduction? = null,
 )
 
+// The reduction with its words read back from the Boolean columns [bitNames] lists for each constant, the least
+// significant bit first.
+internal fun SmtReduction.withWordRecipes(bitNames: Map<String, List<String>>): SmtReduction {
+    val recipes = bitNames.entries.associate { (name, bits) -> smtSymbol(name) to SmtReconstruction.Bits(bits) }
+    return copy(
+        bindings = bindings.map { binding ->
+            val recipe = recipes[smtSymbol(binding.key)]
+            if (recipe == null) binding else binding.copy(reconstruction = recipe)
+        },
+        privateBindings = privateBindings + recipes,
+    )
+}
+
 internal fun captureSmtSource(commands: List<SExpr>, cancellation: ExecutionControl): SmtReduction {
     val retainTerms = commands.any { it.headText == "declare-sort-parameter" }
     val scope = SmtLibScope(cancellation, retainTerms = retainTerms, retainDeclarations = true)

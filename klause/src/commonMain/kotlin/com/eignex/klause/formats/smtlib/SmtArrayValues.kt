@@ -15,6 +15,16 @@ internal fun smtArraySelect(array: SmtValue.Array, index: SmtValue, values: SmtM
 internal fun smtArraysEqual(left: SmtValue.Array, right: SmtValue.Array, values: SmtModelValues): Boolean? {
     values.checkpoint()
     if (left.sort != right.sort) return false
+    val leftKeys = KeyedArray.of(left, values)
+    val rightKeys = if (leftKeys == null) null else KeyedArray.of(right, values)
+    if (leftKeys != null && rightKeys != null) {
+        val keys = leftKeys.elements.keys union rightKeys.elements.keys
+        for (index in keys) {
+            values.checkpoint()
+            if (leftKeys[index] != rightKeys[index]) return false
+        }
+        return smtDefaultsEqual(left, right, keys.size, false, values)
+    }
     val indexes = ArrayList<SmtValue>()
     var unavailable = false
     for ((index, _) in left.entries + right.entries) {
@@ -40,13 +50,41 @@ internal fun smtArraysEqual(left: SmtValue.Array, right: SmtValue.Array, values:
         }
         if (!present) indexes += index
     }
-    val covered = arrayIndexCardinality(left.sort.index, indexes.size + 1, values)?.let { it <= indexes.size } == true
+    return smtDefaultsEqual(left, right, indexes.size, unavailable, values)
+}
+
+// Equality of two arrays that agree on [indexes] distinct indexes, where [unavailable] marks an undecided comparison.
+private fun smtDefaultsEqual(
+    left: SmtValue.Array,
+    right: SmtValue.Array,
+    indexes: Int,
+    unavailable: Boolean,
+    values: SmtModelValues,
+): Boolean? {
+    val covered = arrayIndexCardinality(left.sort.index, indexes + 1, values)?.let { it <= indexes } == true
     if (covered) return if (unavailable) null else true
     return when (values.equal(left.default, right.default)) {
         true -> if (unavailable) null else true
-        false -> if (unavailable || arrayIndexCardinality(left.sort.index, indexes.size + 1, values) == null) null
+        false -> if (unavailable || arrayIndexCardinality(left.sort.index, indexes + 1, values) == null) null
         else false
         null -> null
+    }
+}
+
+// An array by the equality keys of its indexes and elements, so that a comparison looks each index up once.
+private class KeyedArray(val elements: Map<Any, Any>, private val default: Any) {
+    operator fun get(index: Any): Any = elements[index] ?: default
+
+    companion object {
+        fun of(array: SmtValue.Array, values: SmtModelValues): KeyedArray? {
+            val default = values.equalityKey(array.default) ?: return null
+            val elements = HashMap<Any, Any>()
+            for ((index, element) in array.entries) {
+                values.checkpoint()
+                elements[values.equalityKey(index) ?: return null] = values.equalityKey(element) ?: return null
+            }
+            return KeyedArray(elements, default)
+        }
     }
 }
 

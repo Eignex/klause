@@ -176,9 +176,10 @@ Incremental SMT sessions — both from Kotlin directly and from the
 persistent shared search alongside incremental linear arithmetic, sharing the same exact
 linear-integer core (including Gomory cuts, mixed-point completion and lattice reduction)
 used by standalone linear theories. Snapshot reductions expand functions and arrays into
-ordinary constraints when a script uses features outside this live ground fragment, or
-when a single-query SMT-LIB file runs with multiple cores without unsat-core extraction
-or a deterministic resource limit so the parallel portfolio can attack it.
+ordinary constraints when a script uses features outside this live ground fragment, or when
+a session has spent its limited effort on a question and leaves it to the portfolio. What is
+then left of a script over bit-vectors is lowered by the same kind of session, which hands its
+clauses over instead of searching them.
 
 Some reasoning needs no arithmetic. If `x = y`, then `f(x) = f(y)` for any function `f`,
 even when nothing else is known about `f`. *Congruence closure* keeps terms in classes of
@@ -202,6 +203,12 @@ When arithmetic is involved as well, the two sides must agree on which shared te
 equal. The equality side reports each equality it derives. If arithmetic happens to give
 two shared terms the same value, and equality has not settled whether they are the same,
 the question is put to search as a split.
+
+The number a word stands for is a sum of its bits, each weighted by a power of two. A
+comparison over nothing but such sums is therefore a
+[pseudo-Boolean row](06-learning.md#pseudo-boolean-rows), and the session states it as one
+beside the arithmetic. From `4a + 2b + c >= 5` the row concludes `a` at once, where the
+arithmetic alone would first have to see a wrong choice fail.
 
 A clause needs just one true literal. Once every permanent clause has one, the session
 can try completing the model without deciding every remaining bit. It reads unassigned
