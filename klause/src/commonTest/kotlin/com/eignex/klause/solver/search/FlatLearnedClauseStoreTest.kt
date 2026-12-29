@@ -452,4 +452,23 @@ class FlatLearnedClauseStoreTest {
         assertFalse(store.reclaimActive)
         assertEquals(0, store.unitCount)
     }
+
+    @Test
+    fun `a stopped insertion during signature growth should be safe to retry`() {
+        var remaining = Int.MAX_VALUE
+        val store = FlatLearnedClauseStore(0, WorkMeter {
+            if (--remaining < 0) throw SharedReclamationBudget.Stopped()
+        })
+        val threshold = LEARNED_INITIAL_SIG_CAPACITY * 3 / 4
+        repeat(threshold) { store.add(intArrayOf(2 * it), 1) }
+        val pending = intArrayOf(2 * threshold)
+
+        remaining = 3
+        assertFailsWith<SharedReclamationBudget.Stopped> { store.add(pending, 1) }
+        remaining = Int.MAX_VALUE
+
+        assertEquals(threshold, store.size)
+        assertEquals(threshold, store.add(pending, 1))
+        for (i in 0..threshold) assertEquals(-1, store.add(intArrayOf(2 * i), 1))
+    }
 }

@@ -29,7 +29,10 @@ internal class FlatLearnedClauseStore(
     private var clauseHash = IntArray(LEARNED_INITIAL_CLAUSE_CAPACITY)
 
     // Order-independent signature hash table for clause deduplication.
-    private var sigHead = IntArray(LEARNED_INITIAL_SIG_CAPACITY) { -1 }
+    // Heads encode id + 1 so growing the table needs no eager fill pass.
+    private var sigHead = IntArray(LEARNED_INITIAL_SIG_CAPACITY)
+    private var migratingHead: IntArray? = null
+    private var migratingSlot = 0
     private var sigNext = IntArray(LEARNED_INITIAL_CLAUSE_CAPACITY) { -1 }
     private var sigCount = 0
 
@@ -192,17 +195,17 @@ internal class FlatLearnedClauseStore(
             hash += mix(literal)
         }
         hash = hash * 31 + literals.size
-        val mask = sigHead.size - 1
-        var existing = sigHead[hash and mask]
-        while (existing >= 0) {
-            meter?.charge(1L)
-            if (!isRetired(existing) && clauseHash[existing] == hash && sameLiterals(existing, literals, meter)) {
-                if (permanent && !isPermanent(existing)) promoteToPermanent(existing)
-                return existing or EXISTING_BIT
-            }
-            existing = sigNext[existing]
+        var existing = findSignature(sigHead, hash, literals, meter)
+        val old = migratingHead
+        if (existing < 0 && old != null) existing = findSignature(old, hash, literals, meter)
+        if (existing >= 0) {
+            if (permanent && !isPermanent(existing)) promoteToPermanent(existing)
+            return existing or EXISTING_BIT
         }
 
+        // All interruptible work precedes reserving the id or publishing any part of the insertion.
+        advanceSignatures(meter)
+        meter?.charge(literals.size.toLong() + 16L)
         val id = if (reclaimPhase == RECLAIM_IDLE && freeClauseIds.size > 0) {
             val popped = freeClauseIds[freeClauseIds.size - 1]
             freeClauseIds.truncateTo(freeClauseIds.size - 1)
@@ -212,7 +215,6 @@ internal class FlatLearnedClauseStore(
         }
         ensureClauseCapacity(id + 1)
         ensureLiteralCapacity(literalSize + literals.size + LITERAL_HEADER_INTS)
-        meter?.charge(literals.size.toLong() + 16L)
         literalPool[literalSize] = literals.size
         literalPool[literalSize + 1] = id
         val start = literalSize + LITERAL_HEADER_INTS
@@ -316,7 +318,8 @@ internal class FlatLearnedClauseStore(
         nextClauseId = 0
         retiredSlots = 0
         sigCount = 0
-        sigHead.fill(-1)
+        sigHead.fill(0)
+        migratingHead = null
         bucketHead.fill(-1)
         bucketTail.fill(-1)
         unitClauses.clear()
@@ -872,45 +875,69 @@ internal class FlatLearnedClauseStore(
         }
     }
 
+    private fun findSignature(head: IntArray, hash: Int, literals: IntArray, meter: WorkMeter?): Int {
+        var id = head[hash and (head.size - 1)] - 1
+        while (id >= 0) {
+            meter?.charge(1L)
+            if (clauseHash[id] == hash && sameLiterals(id, literals, meter)) return id
+            id = sigNext[id]
+        }
+        return -1
+    }
+
     private fun linkSignature(id: Int, hash: Int) {
-        if (sigCount * 4 >= sigHead.size * 3) rehashSignatures()
-        val slot = hash and (sigHead.size - 1)
-        sigNext[id] = sigHead[slot]
-        sigHead[slot] = id
+        prependSignature(id, hash)
         sigCount++
     }
 
+    private fun prependSignature(id: Int, hash: Int) {
+        val slot = hash and (sigHead.size - 1)
+        sigNext[id] = sigHead[slot] - 1
+        sigHead[slot] = id + 1
+    }
+
     private fun unlinkSignature(id: Int) {
-        val slot = clauseHash[id] and (sigHead.size - 1)
+        check(unlinkSignature(sigHead, id) || migratingHead?.let { unlinkSignature(it, id) } == true)
+        sigCount--
+    }
+
+    private fun unlinkSignature(head: IntArray, id: Int): Boolean {
+        val slot = clauseHash[id] and (head.size - 1)
         var prev = -1
-        var cur = sigHead[slot]
+        var cur = head[slot] - 1
         while (cur >= 0) {
             if (cur == id) {
-                if (prev < 0) sigHead[slot] = sigNext[cur] else sigNext[prev] = sigNext[cur]
+                if (prev < 0) head[slot] = sigNext[cur] + 1 else sigNext[prev] = sigNext[cur]
                 sigNext[cur] = -1
-                sigCount--
-                return
+                return true
             }
             prev = cur
             cur = sigNext[cur]
         }
+        return false
     }
 
-    private fun rehashSignatures() {
-        val nextCap = sigHead.size * 2
-        val nextHead = IntArray(nextCap) { -1 }
-        val mask = nextCap - 1
-        for (oldSlot in sigHead.indices) {
-            var cur = sigHead[oldSlot]
-            while (cur >= 0) {
-                val next = sigNext[cur]
-                val slot = clauseHash[cur] and mask
-                sigNext[cur] = nextHead[slot]
-                nextHead[slot] = cur
-                cur = next
+    private fun advanceSignatures(meter: WorkMeter?) {
+        if (migratingHead == null && sigCount >= sigHead.size - sigHead.size / 4) {
+            val next = IntArray(sigHead.size * 2)
+            migratingHead = sigHead
+            migratingSlot = 0
+            sigHead = next
+        }
+        val old = migratingHead ?: return
+        // N slots and at most 3N/4 links must move before the next 3N/4 insertions. Three steps
+        // per insertion suffice even when every signature collides in a single bucket.
+        repeat(3) {
+            meter?.charge(1L)
+            val id = old[migratingSlot] - 1
+            if (id >= 0) {
+                old[migratingSlot] = sigNext[id] + 1
+                prependSignature(id, clauseHash[id])
+            } else if (++migratingSlot == old.size) {
+                migratingHead = null
+                return
             }
         }
-        sigHead = nextHead
     }
 
     private fun bucketIndex(tier: Byte, lbd: Int): Int {
