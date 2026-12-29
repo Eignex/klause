@@ -81,6 +81,21 @@ class SymbolicLocalSearchModelTest {
     }
 
     @Test
+    fun `a repeated integer factor should propose its root directly from zero`() {
+        val source = SmtLibPolynomial.parse("(declare-const x Int) (assert (= (* x x x) 27))").integerSource()
+        val built = buildNonlinearIntegerLocalSearchModel(source, PolynomialCondition(), listOf(BigFraction.ZERO))
+        val state = LocalSearchState(built.model, Random(17))
+        state.initialAssignmentSteps(built.initialAssignment).forEach { }
+        state.recompute()
+
+        for (id in state.factors.indices) {
+            if (state.factorDegree[id] > 0) state.factors[id].proposeRepairMoves(state, id, state.moveSink)
+        }
+
+        assertTrue(Move.IntSet(0, 3L) in state.moveSink.list)
+    }
+
+    @Test
     fun `a metered power should follow a move of its integer input`() {
         val source = SmtLibPolynomial.parse("(declare-const x Int) (assert (> (^ x 2) 3))").integerSource()
         val built = buildNonlinearIntegerLocalSearchModel(
