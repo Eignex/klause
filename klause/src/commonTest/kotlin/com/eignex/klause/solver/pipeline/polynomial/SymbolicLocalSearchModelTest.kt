@@ -5,6 +5,7 @@ import com.eignex.klause.formats.smtlib.integerSource
 import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.meta.alns.NeighborhoodResult
+import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.util.ExecutionControl
@@ -55,6 +56,8 @@ class SymbolicLocalSearchModelTest {
         state.recompute()
 
         assertEquals(0L, state.cost)
+        state.apply(Move.IntSet(0, 3L))
+        assertTrue(state.cost > 0L)
     }
 
     @Test

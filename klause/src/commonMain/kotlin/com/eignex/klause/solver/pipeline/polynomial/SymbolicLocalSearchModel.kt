@@ -11,9 +11,6 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.PolynomialExpression
-import com.eignex.klause.ir.PolynomialRealFormula
-import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticVariable
@@ -29,9 +26,7 @@ import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.mulExactOrNull
 import com.eignex.util.numbers.toLongExact
 
 internal data class SymbolicLocalSearchModel(
@@ -77,7 +72,7 @@ internal fun QuadraticObjectiveSpec.localSearchObjective(sense: ObjectiveSense):
 
 // The columns of a search over a source: its integers, then its reals, bounded by `condition`. An integer whose pin or
 // seed is beyond a machine word stays open, and `wideIntPins` holds its value.
-private class SourceColumns(
+internal class SourceColumns(
     integers: List<Int>,
     reals: List<Int>,
     condition: PolynomialCondition,
@@ -140,30 +135,23 @@ internal fun buildNonlinearIntegerLocalSearchModel(
 ): SymbolicLocalSearchModel {
     val intCount = source.integerCoordinates.size
     val realCount = source.realCoordinates.size
-    val coordToInt = HashMap<Int, Int>(intCount)
-    source.integerCoordinates.forEachIndexed { id, coord -> coordToInt[coord] = id }
-    val coordToReal = HashMap<Int, Int>(realCount)
-    source.realCoordinates.forEachIndexed { id, coord -> coordToReal[coord] = id }
-
     val columns = SourceColumns(source.integerCoordinates, source.realCoordinates, condition) { seeds.getOrNull(it) }
     val wideIntPins = columns.wideIntPins
     val intLowers = columns.intLowers
     val intUppers = columns.intUppers
     val factors = ArrayList<Factor>()
-    lowerPolynomialGuideFactors(
-        source.formula, coordToInt, coordToReal, wideIntPins.keys, intLowers, intUppers, factors,
-    )
-
     val auxSteps = ArrayList<(Sample, DoubleArray) -> Unit>()
+    val guide = PolynomialGuide(source, columns, factors, auxSteps)
+    guide.lower()
     val linearObjective = quadraticObjective?.let { spec ->
         lowerQuadraticObjectiveToRealEpigraph(
             spec, sense, wideIntPins.keys, columns.realLowers, columns.realUppers, factors, auxSteps,
         )
     }
 
-    val problem = columns.problem(source.boolCount, factors, source.semantics)
+    val problem = columns.problem(guide.boolCount, factors, source.semantics)
     val lsModel = LocalSearchModel.open(problem)
-    val initBools = BooleanArray(source.boolCount) { id -> condition.bools[id] ?: false }
+    val initBools = BooleanArray(guide.boolCount) { id -> condition.bools[id] ?: false }
     val initInts = LongArray(intLowers.size) { id ->
         val raw = if (id < intCount) {
             val coord = source.integerCoordinates[id]
@@ -174,6 +162,7 @@ internal fun buildNonlinearIntegerLocalSearchModel(
         }
         lsModel.domains[id].clamp(raw)
     }
+    guide.initialize(initInts)
     val initReals = DoubleArray(columns.realLowers.size) { id ->
         val lo = columns.realLowers[id]
         val hi = columns.realUppers[id]
@@ -183,6 +172,10 @@ internal fun buildNonlinearIntegerLocalSearchModel(
             hi.isFinite() -> hi
             else -> 0.0
         }
+    }
+    if (auxSteps.isNotEmpty()) {
+        val seed = Sample(initBools, initInts, initReals)
+        for (step in auxSteps) step(seed, initReals)
     }
     return SymbolicLocalSearchModel(
         model = lsModel,
@@ -322,190 +315,10 @@ private fun TranscendentalFormula.literal(): Int? = when (this) {
     else -> null
 }
 
-private fun PolynomialRealFormula.literal(): Int? = when (this) {
-    is PolynomialRealFormula.BooleanVariable -> Lit.make(id.index, true)
-    is PolynomialRealFormula.Not -> (operand as? PolynomialRealFormula.BooleanVariable)?.let {
-        Lit.make(it.id.index, false)
-    }
-    else -> null
-}
-
 private fun lowerTranscendentalBooleanClauses(formula: TranscendentalFormula, out: MutableList<Factor>) {
     when (formula) {
         is TranscendentalFormula.And -> for (op in formula.operands) lowerTranscendentalBooleanClauses(op, out)
         is TranscendentalFormula.Or -> literalClause(formula.operands.map { it.literal() })?.let(out::add)
         else -> literalClause(listOf(formula.literal()))?.let(out::add)
     }
-}
-
-private fun lowerPolynomialGuideFactors(
-    formula: PolynomialRealFormula,
-    coordToInt: Map<Int, Int>,
-    coordToReal: Map<Int, Int>,
-    wideInts: Set<Int>,
-    intLowers: MutableList<Long?>,
-    intUppers: MutableList<Long?>,
-    out: MutableList<Factor>,
-) {
-    when (formula) {
-        is PolynomialRealFormula.And -> for (op in formula.operands) {
-            lowerPolynomialGuideFactors(op, coordToInt, coordToReal, wideInts, intLowers, intUppers, out)
-        }
-        is PolynomialRealFormula.Or -> literalClause(formula.operands.map { it.literal() })?.let(out::add)
-        is PolynomialRealFormula.Atom -> lowerPolynomialAtom(
-            formula, coordToInt, coordToReal, wideInts, intLowers, intUppers, out,
-        )
-        else -> literalClause(listOf(formula.literal()))?.let(out::add)
-    }
-}
-
-private fun lowerPolynomialAtom(
-    atom: PolynomialRealFormula.Atom,
-    coordToInt: Map<Int, Int>,
-    coordToReal: Map<Int, Int>,
-    wideInts: Set<Int>,
-    intLowers: MutableList<Long?>,
-    intUppers: MutableList<Long?>,
-    out: MutableList<Factor>,
-) {
-    val op = when (atom.relation) {
-        PolynomialRelation.EQ -> LinearOp.EQ
-        PolynomialRelation.LE, PolynomialRelation.LT -> LinearOp.LE
-        PolynomialRelation.GE, PolynomialRelation.GT -> LinearOp.GE
-        PolynomialRelation.NE -> return
-    }
-    // Lower pure-integer quadratic/product equalities `a * b = c` directly so CBLS can repair them in one move.
-    if (atom.relation == PolynomialRelation.EQ) {
-        val pair = matchIntProductEqualsConst(atom.left, atom.right, coordToInt, wideInts)
-            ?: matchIntProductEqualsConst(atom.right, atom.left, coordToInt, wideInts)
-        if (pair != null) {
-            val (a, b, rhs) = pair
-            val aux = intLowers.size
-            intLowers += rhs
-            intUppers += rhs
-            out += Product(a, b, aux)
-            return
-        }
-    }
-    // Lower linear integer/real constraints.
-    val intCoeffs = LinkedHashMap<Int, Long>()
-    val realCoeffs = LinkedHashMap<Int, Double>()
-    var rhs = 0.0
-    var intOnly = true
-    var intRhs = 0L
-    fun accumulate(expr: PolynomialExpression, sign: Long): Boolean = when (expr) {
-        is PolynomialExpression.Constant -> {
-            val frac = expr.fraction()
-            val scaled = frac.toDouble() * sign
-            if (!scaled.isFinite()) false else {
-                rhs -= scaled
-                if (intOnly) {
-                    val exact = frac.takeIf { it.isInteger }?.num?.takeIf(BigInt::fitsLong)?.toLongExact()
-                    val delta = exact?.let { mulExactOrNull(it, sign) }
-                    val next = delta?.let { addExactOrNull(intRhs, -it) }
-                    if (next != null) intRhs = next else intOnly = false
-                }
-                true
-            }
-        }
-        is PolynomialExpression.Variable -> {
-            val intId = coordToInt[expr.id.index]
-            if (intId != null) {
-                if (intId in wideInts) return false
-                val cur = intCoeffs[intId] ?: 0L
-                val next = addExactOrNull(cur, sign) ?: return false
-                intCoeffs[intId] = next
-                true
-            } else {
-                val realId = coordToReal[expr.id.index] ?: return false
-                intOnly = false
-                realCoeffs[realId] = (realCoeffs[realId] ?: 0.0) + sign
-                true
-            }
-        }
-        is PolynomialExpression.Sum -> expr.operands.all { accumulate(it, sign) }
-        is PolynomialExpression.Product -> {
-            if (expr.operands.size == 2) {
-                val c = expr.operands[0] as? PolynomialExpression.Constant
-                    ?: expr.operands[1] as? PolynomialExpression.Constant
-                val v = expr.operands[0] as? PolynomialExpression.Variable
-                    ?: expr.operands[1] as? PolynomialExpression.Variable
-                if (c != null && v != null) {
-                    val frac = c.fraction()
-                    val intId = coordToInt[v.id.index]
-                    if (intId != null) {
-                        if (intId in wideInts) return false
-                        val exact = frac.takeIf { it.isInteger }?.num?.takeIf(BigInt::fitsLong)?.toLongExact()
-                        val term = exact?.let { mulExactOrNull(it, sign) }
-                        val next = term?.let { addExactOrNull(intCoeffs[intId] ?: 0L, it) }
-                        if (next != null) {
-                            intCoeffs[intId] = next
-                            true
-                        } else false
-                    } else {
-                        val realId = coordToReal[v.id.index] ?: return false
-                        val value = frac.toDouble() * sign
-                        if (!value.isFinite()) return false
-                        intOnly = false
-                        realCoeffs[realId] = (realCoeffs[realId] ?: 0.0) + value
-                        true
-                    }
-                } else false
-            } else false
-        }
-        else -> false
-    }
-    if (!accumulate(atom.left, 1L) || !accumulate(atom.right, -1L)) return
-    val nonZeroInts = intCoeffs.entries.filter { it.value != 0L }
-    val nonZeroReals = realCoeffs.entries.filter { it.value != 0.0 }
-    if (nonZeroInts.isEmpty() && nonZeroReals.isEmpty()) return
-    if (intOnly && nonZeroReals.isEmpty()) {
-        val adj = when (atom.relation) {
-            PolynomialRelation.LT -> addExactOrNull(intRhs, -1L) ?: return
-            PolynomialRelation.GT -> addExactOrNull(intRhs, 1L) ?: return
-            else -> intRhs
-        }
-        out += Linear(
-            LongArray(nonZeroInts.size) { nonZeroInts[it].value },
-            IntArray(nonZeroInts.size) { nonZeroInts[it].key },
-            op,
-            adj,
-        )
-    } else if (rhs.isFinite()) {
-        out += Linear(
-            IntArray(nonZeroInts.size) { nonZeroInts[it].key },
-            DoubleArray(nonZeroInts.size) { nonZeroInts[it].value.toDouble() },
-            IntArray(nonZeroReals.size) { nonZeroReals[it].key },
-            DoubleArray(nonZeroReals.size) { nonZeroReals[it].value },
-            op,
-            rhs,
-        )
-    }
-}
-
-private data class IntProductEq(val a: Int, val b: Int, val rhs: Long)
-
-private fun matchIntProductEqualsConst(
-    lhs: PolynomialExpression,
-    rhs: PolynomialExpression,
-    coordToInt: Map<Int, Int>,
-    wideInts: Set<Int>,
-): IntProductEq? {
-    val constant = (rhs as? PolynomialExpression.Constant)?.fraction()
-        ?.takeIf { it.isInteger }?.num?.takeIf(BigInt::fitsLong)?.toLongExact() ?: return null
-    val vars = when (lhs) {
-        is PolynomialExpression.Product -> if (lhs.operands.size == 2) {
-            val a = (lhs.operands[0] as? PolynomialExpression.Variable)?.id?.index ?: return null
-            val b = (lhs.operands[1] as? PolynomialExpression.Variable)?.id?.index ?: return null
-            a to b
-        } else return null
-        is PolynomialExpression.Power -> if (lhs.exponent == 2) {
-            val a = (lhs.base as? PolynomialExpression.Variable)?.id?.index ?: return null
-            a to a
-        } else return null
-        else -> return null
-    }
-    val intA = coordToInt[vars.first]?.takeUnless { it in wideInts } ?: return null
-    val intB = coordToInt[vars.second]?.takeUnless { it in wideInts } ?: return null
-    return IntProductEq(intA, intB, constant)
 }

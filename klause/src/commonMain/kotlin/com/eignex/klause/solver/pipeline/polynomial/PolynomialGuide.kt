@@ -1,0 +1,341 @@
+package com.eignex.klause.solver.pipeline.polynomial
+
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Power
+import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.arithmetic.saturatedIntegerPower
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.NonlinearIntegerProblem
+import com.eignex.klause.ir.PolynomialDistinct
+import com.eignex.klause.ir.PolynomialExpression
+import com.eignex.klause.ir.PolynomialRealFormula
+import com.eignex.klause.ir.PolynomialRelation
+import com.eignex.klause.ir.PolynomialSelection
+import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.children
+import com.eignex.klause.ir.holds
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.util.postOrder
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.saturatedMul
+import com.eignex.util.numbers.toLongExact
+import kotlin.math.pow
+
+// Keep sums affine until a product or power needs them as operands. Every introduced coordinate follows its
+// inputs in the seed and stays private to the guide. Only the original coordinates enter the source check.
+internal class PolynomialGuide(
+    private val source: NonlinearIntegerProblem,
+    private val columns: SourceColumns,
+    private val factors: MutableList<Factor>,
+    private val realSteps: MutableList<(Sample, DoubleArray) -> Unit>,
+) {
+    private val variables = HashMap<Int, GuideForm>()
+    private val expressions = HashMap<PolynomialExpression, GuideForm>()
+    private val literals = HashMap<PolynomialRealFormula, Int>()
+    private val integerSteps = ArrayList<(LongArray) -> Unit>()
+    var boolCount = source.boolCount
+        private set
+
+    init {
+        source.integerCoordinates.forEachIndexed { id, coordinate ->
+            variables[coordinate] = columns.wideIntPins[id]?.let { GuideForm(it) } ?: column(Term.ofIntVar(id))
+        }
+        source.realCoordinates.forEachIndexed { id, coordinate -> variables[coordinate] = column(Term.ofRealVar(id)) }
+    }
+
+    fun initialize(integers: LongArray) {
+        for (step in integerSteps) step(integers)
+    }
+
+    fun lower() {
+        val pending = ArrayDeque<PolynomialRealFormula>()
+        val seen = HashSet<PolynomialRealFormula>()
+        pending.addLast(source.formula)
+        while (pending.isNotEmpty()) {
+            val formula = pending.removeLast()
+            if (!seen.add(formula)) continue
+            when (formula) {
+                is PolynomialRealFormula.And -> pending.addAll(formula.operands.asReversed())
+                is PolynomialRealFormula.Atom -> assertAtom(formula, formula.relation)
+                is PolynomialRealFormula.Not -> {
+                    val child = formula.operand
+                    if (child is PolynomialRealFormula.Atom) assertAtom(child, child.relation.complement())
+                    else assertLiteral(literal(formula))
+                }
+                is PolynomialRealFormula.Or -> {
+                    val clause = formula.operands.map(::literal)
+                    if (clause.isNotEmpty()) factors += Clause(clause.toIntArray())
+                }
+                is PolynomialDistinct -> {
+                    val operands = formula.operands.map(::expression)
+                    for (i in operands.indices) for (j in 0 until i) {
+                        compare(operands[i], operands[j], PolynomialRelation.NE)
+                    }
+                }
+                is PolynomialRealFormula.Constant -> Unit
+                else -> assertLiteral(literal(formula))
+            }
+        }
+    }
+
+    private fun assertAtom(atom: PolynomialRealFormula.Atom, relation: PolynomialRelation) {
+        if (relation == PolynomialRelation.EQ &&
+            (directProduct(atom.left, atom.right) || directProduct(atom.right, atom.left))
+        ) return
+        compare(expression(atom.left), expression(atom.right), relation)
+    }
+
+    // A named or fixed integer output lets a single product repair either operand directly.
+    private fun directProduct(left: PolynomialExpression, right: PolynomialExpression): Boolean {
+        fun integer(expr: PolynomialExpression): Int? {
+            val id = (expr as? PolynomialExpression.Variable)?.id?.index ?: return null
+            return variables[id]?.reference?.takeIf(Term::isInt)?.let(Term::intVar)
+        }
+        val operands = when (left) {
+            is PolynomialExpression.Product -> left.operands.takeIf { it.size == 2 } ?: return false
+            is PolynomialExpression.Power -> listOf(left.base)
+            else -> return false
+        }
+        val a = integer(operands.first()) ?: return false
+        val b = integer(operands.last()) ?: return false
+        val output = integer(right) ?: run {
+            val value = (right as? PolynomialExpression.Constant)?.fraction()?.asLong() ?: return false
+            val id = columns.intLowers.size
+            columns.intLowers += value
+            columns.intUppers += value
+            id
+        }
+        factors += if (left is PolynomialExpression.Power) Power(a, left.exponent, output) else Product(a, b, output)
+        return true
+    }
+
+    private fun newLiteral(): Int = Lit.make(boolCount++, true)
+
+    private fun assertLiteral(lit: Int) {
+        factors += Clause(intArrayOf(lit))
+    }
+
+    private fun constant(value: Boolean): Int = newLiteral().also {
+        assertLiteral(if (value) it else Lit.negate(it))
+    }
+
+    private fun literal(root: PolynomialRealFormula): Int = literals.postOrder(root, {}, { it.children() }, ::combine)
+
+    private fun combine(node: PolynomialRealFormula, args: List<Int>): Int =
+        when (node) {
+            is PolynomialRealFormula.Constant -> constant(node.value)
+            is PolynomialRealFormula.BooleanVariable -> Lit.make(node.id.index, true)
+            is PolynomialRealFormula.Not -> Lit.negate(args.single())
+            is PolynomialRealFormula.And -> conjunction(args)
+            is PolynomialRealFormula.Or -> Lit.negate(conjunction(args.map(Lit::negate)))
+            is PolynomialRealFormula.Atom -> comparisonLiteral(expression(node.left), expression(node.right),
+                node.relation)
+            is PolynomialDistinct -> {
+                val terms = node.operands.map(::expression)
+                conjunction(buildList {
+                    for (i in terms.indices) for (j in 0 until i) {
+                        add(comparisonLiteral(terms[i], terms[j], PolynomialRelation.NE))
+                    }
+                })
+            }
+            is PolynomialSelection -> {
+                val output = variable(node.result.index)
+                val yes = comparisonLiteral(output, expression(node.whenTrue), PolynomialRelation.EQ)
+                val no = comparisonLiteral(output, expression(node.whenFalse), PolynomialRelation.EQ)
+                val condition = args.single()
+                Lit.negate(conjunction(listOf(
+                    Lit.negate(conjunction(listOf(condition, yes))),
+                    Lit.negate(conjunction(listOf(Lit.negate(condition), no))),
+                )))
+            }
+        }
+
+    private fun conjunction(inputs: List<Int>): Int {
+        if (inputs.isEmpty()) return constant(true)
+        if (inputs.size == 1) return inputs.single()
+        val result = newLiteral()
+        for (input in inputs) factors += Clause(intArrayOf(Lit.negate(result), input))
+        factors += Clause(IntArray(inputs.size + 1) { if (it == inputs.size) result else Lit.negate(inputs[it]) })
+        return result
+    }
+
+    private fun comparisonLiteral(left: GuideForm, right: GuideForm, relation: PolynomialRelation): Int =
+        newLiteral().also { compare(left, right, relation, it) }
+
+    private fun compare(left: GuideForm, right: GuideForm, relation: PolynomialRelation, lit: Int = Lit.NONE) {
+        val difference = sum(listOf(left, right.scaled(BigFraction.MINUS_ONE)))
+        if (difference.terms.isEmpty()) {
+            if (lit != Lit.NONE) {
+                assertLiteral(if (relation.holds(difference.offset.compareTo(BigFraction.ZERO))) lit else Lit.negate(lit))
+            }
+            return
+        }
+        val op = when (relation) {
+            PolynomialRelation.EQ -> LinearOp.EQ
+            PolynomialRelation.NE -> LinearOp.NE
+            PolynomialRelation.GE, PolynomialRelation.GT -> LinearOp.GE
+            PolynomialRelation.LE, PolynomialRelation.LT -> LinearOp.LE
+        }
+        factors += Linear.exact(
+            difference.terms.keys.toIntArray(), difference.terms.values.toList(), op, difference.offset.negated(),
+            strict = relation == PolynomialRelation.LT || relation == PolynomialRelation.GT,
+            reification = if (lit == Lit.NONE) Linear.Reification.NONE else Linear.Reification.EQUIVALENT,
+            activatorLit = lit,
+        )
+    }
+
+    private fun variable(coordinate: Int): GuideForm =
+        variables.getOrPut(coordinate) { column(newReal()) }
+
+    private fun expression(root: PolynomialExpression): GuideForm =
+        expressions.postOrder(root, {}, { it.children() }) { expr, args ->
+            when (expr) {
+                is PolynomialExpression.Variable -> variable(expr.id.index)
+                is PolynomialExpression.Constant -> GuideForm(expr.fraction())
+                is PolynomialExpression.Sum -> sum(args)
+                is PolynomialExpression.Product -> product(args)
+                is PolynomialExpression.Power -> power(args.single(), expr.exponent)
+            }
+        }
+
+    private fun newReal(): Int {
+        val id = columns.realLowers.size
+        columns.realLowers += Double.NEGATIVE_INFINITY
+        columns.realUppers += Double.POSITIVE_INFINITY
+        return Term.ofRealVar(id)
+    }
+
+    private fun integer(value: (LongArray) -> Long): Int {
+        val id = columns.intLowers.size
+        columns.intLowers += null
+        columns.intUppers += null
+        integerSteps += { values -> values[id] = value(values) }
+        return Term.ofIntVar(id)
+    }
+
+    private fun real(value: (Sample, DoubleArray) -> Double): Int {
+        val ref = newReal()
+        realSteps += { sample, values ->
+            values[Term.realVar(ref)] = value(sample, values).takeIf(Double::isFinite) ?: 0.0
+        }
+        return ref
+    }
+
+    private fun materialize(form: GuideForm): Int {
+        form.reference?.let { return it }
+        val ref = if (form.integral) {
+            integer { values ->
+                var value = form.offset
+                for ((term, coefficient) in form.terms) {
+                    value += coefficient * BigFraction.ofLong(values[Term.intVar(term)])
+                }
+                value.asLong() ?: value.toDouble().toLong()
+            }
+        } else {
+            real { sample, values ->
+                var value = form.offset.toDouble()
+                for ((term, coefficient) in form.terms) value += coefficient.toDouble() * read(term, sample, values)
+                value
+            }
+        }
+        compare(form, column(ref), PolynomialRelation.EQ)
+        form.reference = ref
+        return ref
+    }
+
+    private fun product(args: List<GuideForm>): GuideForm {
+        var scale = BigFraction.ONE
+        var accumulated: GuideForm? = null
+        for (arg in args) {
+            if (arg.terms.isEmpty()) {
+                scale *= arg.offset
+            } else {
+                val previous = accumulated
+                accumulated = if (previous == null) arg else {
+                    column(multiply(materialize(previous), materialize(arg)))
+                }
+            }
+        }
+        return accumulated?.scaled(scale) ?: GuideForm(scale)
+    }
+
+    private fun multiply(a: Int, b: Int): Int {
+        if (Term.isInt(a) && Term.isInt(b)) {
+            val x = Term.intVar(a)
+            val y = Term.intVar(b)
+            val output = integer { saturatedMul(it[x], it[y]) }
+            factors += Product(x, y, Term.intVar(output))
+            return output
+        }
+        val output = real { sample, values -> read(a, sample, values) * read(b, sample, values) }
+        val z = Term.realVar(output)
+        factors += when {
+            Term.isInt(a) -> Product.mixed(Term.intVar(a), Term.realVar(b), z)
+            Term.isInt(b) -> Product.mixed(Term.intVar(b), Term.realVar(a), z)
+            else -> Product.real(Term.realVar(a), Term.realVar(b), z)
+        }
+        return output
+    }
+
+    private fun power(form: GuideForm, exponent: Int): GuideForm {
+        if (exponent == 0) return GuideForm(BigFraction.ONE)
+        if (exponent == 1) return form
+        val base = materialize(form)
+        if (Term.isInt(base)) {
+            val x = Term.intVar(base)
+            val output = integer { saturatedIntegerPower(it[x], exponent) }
+            factors += Power(x, exponent, Term.intVar(output))
+            return column(output)
+        }
+        val x = Term.realVar(base)
+        val output = real { _, values -> values[x].pow(exponent) }
+        factors += Power(Power.Coordinate.Real(SourceRealId(x)), exponent,
+            Power.Coordinate.Real(SourceRealId(Term.realVar(output))))
+        return column(output)
+    }
+}
+
+private fun read(ref: Int, sample: Sample, reals: DoubleArray): Double =
+    if (Term.isInt(ref)) sample.intValue(Term.intVar(ref)).toDouble() else reals[Term.realVar(ref)]
+
+private class GuideForm(val offset: BigFraction, val terms: Map<Int, BigFraction> = emptyMap()) {
+    var reference: Int? = null
+    val integral: Boolean get() = offset.isInteger && terms.all { Term.isInt(it.key) && it.value.isInteger }
+
+    fun scaled(scale: BigFraction): GuideForm = when (scale) {
+        BigFraction.ONE -> this
+        BigFraction.ZERO -> GuideForm(BigFraction.ZERO)
+        else -> GuideForm(offset * scale, terms.mapValues { it.value * scale })
+    }
+}
+
+private fun column(ref: Int) = GuideForm(BigFraction.ZERO, mapOf(ref to BigFraction.ONE)).also { it.reference = ref }
+
+private fun sum(forms: List<GuideForm>): GuideForm {
+    var offset = BigFraction.ZERO
+    val terms = LinkedHashMap<Int, BigFraction>()
+    for (form in forms) {
+        offset += form.offset
+        for ((term, coefficient) in form.terms) {
+            val value = (terms[term] ?: BigFraction.ZERO) + coefficient
+            if (value.isZero) terms.remove(term) else terms[term] = value
+        }
+    }
+    return GuideForm(offset, terms)
+}
+
+private fun BigFraction.asLong(): Long? = if (isInteger && num.fitsLong()) num.toLongExact() else null
+
+private fun PolynomialRelation.complement(): PolynomialRelation = when (this) {
+    PolynomialRelation.EQ -> PolynomialRelation.NE
+    PolynomialRelation.NE -> PolynomialRelation.EQ
+    PolynomialRelation.GE -> PolynomialRelation.LT
+    PolynomialRelation.GT -> PolynomialRelation.LE
+    PolynomialRelation.LE -> PolynomialRelation.GT
+    PolynomialRelation.LT -> PolynomialRelation.GE
+}
