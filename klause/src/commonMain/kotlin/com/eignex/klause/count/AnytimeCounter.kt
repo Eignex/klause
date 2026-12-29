@@ -142,7 +142,7 @@ internal object AnytimeCounter {
             is SolveResult.Sat -> if (depth == 0) {
                 mass.lower = BIG_ONE
             } else {
-                mass.addOpenSubtrees(subtreeDepth = 1, count = domainSizeBig(problem, boolVars, intVars, 0))
+                mass.addOpenSubtrees(subtreeDepth = 1, count = domainSize(problem, boolVars, intVars, 0))
                 stack.addLast(newFrame(0, Assumptions.None))
             }
 
@@ -184,7 +184,7 @@ internal object AnytimeCounter {
                 } else {
                     mass.addOpenSubtrees(
                         subtreeDepth = childDepth + 1,
-                        count = domainSizeBig(problem, boolVars, intVars, childDepth),
+                        count = domainSize(problem, boolVars, intVars, childDepth),
                     )
                     stack.addLast(newFrame(childDepth, childAssumptions))
                 }
@@ -215,10 +215,10 @@ internal object AnytimeCounter {
         val reversedTail = LongArrayList()
         reversedTail.add(1L)
         for (d in depth - 1 downTo 0) {
-            val sizeLong = domainSizeLongOrNull(problem, boolVars, intVars, d)
-            if (sizeLong == null || (sizeLong > 1L && tailProduct > Long.MAX_VALUE / sizeLong)) {
-                break
-            }
+            val size = domainSize(problem, boolVars, intVars, d)
+            if (!size.fitsLong()) break
+            val sizeLong = size.toLongExact()
+            if (sizeLong > 1L && tailProduct > Long.MAX_VALUE / sizeLong) break
             tailProduct *= sizeLong
             reversedTail.add(tailProduct)
             exactFromDepth = d
@@ -227,22 +227,7 @@ internal object AnytimeCounter {
         return exactFromDepth to suffixTail
     }
 
-    private fun domainSizeLongOrNull(
-        problem: BakedProblem,
-        boolVars: IntArray,
-        intVars: IntArray,
-        d: Int,
-    ): Long? {
-        if (d < boolVars.size) return 2L
-        val domain = problem.rootIntDomain(intVars[d - boolVars.size])
-        domain.spanOrNull()?.let { return it.size.toLong() }
-        val span = domain.max - domain.min
-        if (span >= 0L && span < Long.MAX_VALUE) return span + 1L - domain.holeCount
-        val exact = bigIntOf(domain.max) - bigIntOf(domain.min) + BIG_ONE - bigIntOf(domain.holeCount)
-        return if (exact.fitsLong()) exact.toLongExact() else null
-    }
-
-    private fun domainSizeBig(
+    private fun domainSize(
         problem: BakedProblem,
         boolVars: IntArray,
         intVars: IntArray,
