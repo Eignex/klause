@@ -52,7 +52,10 @@ internal fun LinearSourceExtension.AbsoluteSum.signs(
     }
 }
 
-internal fun LinearSourceExtension.auxiliaryReals(tolerance: LinearExtensionTolerance, choices: Int): Int = when (this) {
+internal fun LinearSourceExtension.auxiliaryReals(
+    tolerance: LinearExtensionTolerance,
+    choices: Int,
+): Int = when (this) {
     is LinearSourceExtension.AbsoluteSum -> when {
         tolerance.unrestrictedValue -> 0
         tolerance.relative.isZero -> choices
@@ -107,7 +110,8 @@ internal fun LinearSourceExtension.lower(
         lowerAbsoluteSum(columns, checkNotNull(signs), factors, nextBoolean, nextReal, tolerance, stop)
     is LinearSourceExtension.NonzeroCount -> lowerNonzeroCount(columns, factors, nextReal, nextBoolean, tolerance, stop)
     is LinearSourceExtension.BooleanFold -> lowerBooleanFold(columns, factors, stop)
-    is LinearSourceExtension.Piecewise -> lowerPiecewise(columns, factors, nextBoolean, nextReal, tolerance, stop)
+    is LinearSourceExtension.Piecewise ->
+        lowerPiecewise(source, columns, factors, nextBoolean, nextReal, tolerance, stop)
     is LinearSourceExtension.Complementarity -> lowerComplementarity(columns, factors, nextBoolean, tolerance, stop)
     is LinearSourceExtension.Logical -> lower(columns, factors, nextBoolean, stop)
 
