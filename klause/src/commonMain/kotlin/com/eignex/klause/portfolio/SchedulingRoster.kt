@@ -34,6 +34,7 @@ internal class ArmSnapshot(
     val hasResumableSearch: Boolean = false,
     val canResumeDecisions: Boolean = false,
     val coreContinuationGrants: Long = 0L,
+    val hasResumableHandle: Boolean = hasResumableSearch,
 )
 
 // The coordinator owns all three arrays. Policies only see the last published handle state.

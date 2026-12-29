@@ -1369,6 +1369,7 @@ class Portfolio(
                 preparationPending = failed || search?.preparationPending != false,
                 bootstrapPending = (handle as? IncumbentBootstrapSearch)?.bootstrapPending == true,
                 hasResumableSearch = search != null,
+                hasResumableHandle = handle != null,
                 canResumeDecisions = !failed && claim.continuationCeiling > 0L &&
                     search is SlicePausableSearch && !search.isDone,
                 coreContinuationGrants = liveStats[arm]?.coreGuided?.continuationGrants ?: 0L,
