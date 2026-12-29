@@ -28,7 +28,7 @@ internal inline fun forEachRepairIndex(state: LocalSearchState, size: Int, actio
 }
 
 internal inline fun forEachLinearRepairPair(n: Int, rng: Random, tryPair: (Int, Int) -> Unit) {
-    if (n * (n - 1) / 2 <= LINEAR_PAIR_SAMPLE_CAP) {
+    if (n.toLong() * (n - 1) / 2 <= LINEAR_PAIR_SAMPLE_CAP) {
         for (a in 0 until n) for (b in a + 1 until n) tryPair(a, b)
     } else {
         repeat(LINEAR_PAIR_SAMPLE_CAP) {
