@@ -11,6 +11,7 @@ import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * What every pause/resume handle reports about its search, whichever question the search answers. A handle is
@@ -89,6 +90,10 @@ internal class SliceAllowance(
 ) {
     // The limit of a handle that counts one unit for nodes and instructions alike.
     val units: Long get() = (instructions ?: nodes).let { if (it < 0L) Long.MAX_VALUE else it }
+
+    // Fires when the slice has used its time, which starts here.
+    fun deadline(): ExecutionControl =
+        if (millis == Long.MAX_VALUE) ExecutionControl.Never else ExecutionControl.after(millis.milliseconds)
 }
 
 internal interface AllowanceSearch : ResumableSearch {
