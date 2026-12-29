@@ -55,21 +55,10 @@ class ObjectiveSeed : MoveSource {
         proposeRotating(state, sink, size) { index ->
             if (index < boolVars.size) {
                 val v = boolVars[index]
-                val w = boolWeights[v]
-                val cur = state.assignment.boolValue(v)
-                if ((w > 0L && cur) || (w < 0L && !cur)) {
-                    sink.addChannelingBoolFlip(state, v)
-                }
+                sink.addLoweringFlip(state, v, boolWeights[v])
             } else {
                 val v = intVars[index - boolVars.size]
-                val c = intCoefficients[v]
-                val cur = state.assignment.intValue(v)
-                val d = state.rootDomains[v]
-                if (c > 0L && cur > d.min) {
-                    sink.addChannelingIntSet(state, v, d.lower(cur))
-                } else if (c < 0L && cur < d.max) {
-                    sink.addChannelingIntSet(state, v, d.higher(cur))
-                }
+                sink.addLoweringStep(state, v, intCoefficients[v])
             }
         }
     }

@@ -173,18 +173,8 @@ private fun proposeLoweringSteps(
     intCoeffs: LongArray,
     sink: MoveSink,
 ) {
-    for (i in boolVars.indices) {
-        val cur = state.assignment.boolValue(boolVars[i])
-        if (boolWeights[i] > 0L && cur) sink.addChannelingBoolFlip(state, boolVars[i])
-        if (boolWeights[i] < 0L && !cur) sink.addChannelingBoolFlip(state, boolVars[i])
-    }
-    for (i in intVars.indices) {
-        val v = intVars[i]
-        val cur = state.assignment.intValue(v)
-        val d = state.rootDomains[v]
-        if (intCoeffs[i] > 0L && cur > d.min) sink.addChannelingIntSet(state, v, d.lower(cur))
-        if (intCoeffs[i] < 0L && cur < d.max) sink.addChannelingIntSet(state, v, d.higher(cur))
-    }
+    for (i in boolVars.indices) sink.addLoweringFlip(state, boolVars[i], boolWeights[i])
+    for (i in intVars.indices) sink.addLoweringStep(state, intVars[i], intCoeffs[i])
 }
 
 // For sums a `Long` cannot carry exactly. The ratchet only steers search and every incumbent is evaluated from its

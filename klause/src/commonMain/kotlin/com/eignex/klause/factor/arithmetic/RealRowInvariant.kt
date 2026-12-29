@@ -174,7 +174,7 @@ internal class FloatLinearInvariant private constructor(
         val acc = sumOf(state, factorId)
         val cur = state.assignment.realValue(realVar)
         if (acc.sum.overflowed || !cur.isFinite() || !twoSumIntoCandidate(acc, -(c * cur), 0.0)) {
-            freshSumIntoCandidate(state, acc, changedReal = realVar, realValue = 0.0)
+            freshSum(state, acc.candidate, changedReal = realVar, realValue = 0.0)
         }
         val residual = acc.candidate.negatedResidual(bound)
         return if (residual.isFinite()) residual / c else Double.NaN
@@ -218,36 +218,35 @@ internal class FloatLinearInvariant private constructor(
         if (!acc.sum.overflowed && oldTerm.isFinite() && newTerm.isFinite()) {
             if (twoSumIntoCandidate(acc, -oldTerm, newTerm)) return
         }
-        freshSumIntoCandidate(state, acc, changedInt, intValue, changedReal, realValue, flippedBool)
+        freshSum(state, acc.candidate, changedInt, intValue, changedReal, realValue, flippedBool)
     }
 
-    private fun freshSumIntoCandidate(
+    private fun freshSum(
         state: LocalSearchState,
-        acc: FloatSum,
+        target: CompensatedDoubleSum,
         changedInt: Int = -1,
         intValue: Long = 0L,
         changedReal: Int = -1,
         realValue: Double = 0.0,
         flippedBool: Int = -1,
     ) {
-        val cand = acc.candidate
-        cand.clear()
+        target.clear()
         for (k in boolLits.indices) {
             val lit = boolLits[k]
             val v = Lit.variable(lit)
             val cur = state.assignment.boolValue(v)
             val truth = if (v == flippedBool) !cur else cur
-            if (Lit.evaluate(lit, truth) && !cand.add(boolCoeffs[k])) return
+            if (Lit.evaluate(lit, truth) && !target.add(boolCoeffs[k])) return
         }
         for (i in intVars.indices) {
             val v = intVars[i]
             val value = if (v == changedInt) intValue else state.assignment.intValue(v)
-            if (!cand.add(intCoeffs[i] * value.toDouble())) return
+            if (!target.add(intCoeffs[i] * value.toDouble())) return
         }
         for (i in realVars.indices) {
             val r = realVars[i]
             val value = if (r == changedReal) realValue else state.assignment.realValue(r)
-            if (!cand.add(realCoeffs[i] * value)) return
+            if (!target.add(realCoeffs[i] * value)) return
         }
     }
 
@@ -301,14 +300,7 @@ internal class FloatLinearInvariant private constructor(
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
         val acc = sumOf(state, factorId)
-        val sum = acc.sum
-        sum.clear()
-        for (k in boolLits.indices) {
-            val lit = boolLits[k]
-            if (Lit.evaluate(lit, state.assignment.boolValue(Lit.variable(lit)))) sum.add(boolCoeffs[k])
-        }
-        for (i in intVars.indices) sum.add(intCoeffs[i] * state.assignment.intValue(intVars[i]).toDouble())
-        for (i in realVars.indices) sum.add(realCoeffs[i] * state.assignment.realValue(realVars[i]))
+        freshSum(state, acc.sum)
         acc.writePayload(state, factorId)
     }
 
