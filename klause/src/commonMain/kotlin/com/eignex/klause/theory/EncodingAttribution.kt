@@ -3,6 +3,7 @@ package com.eignex.klause.theory
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.numbers.BigInt
 import kotlin.jvm.JvmInline
 
@@ -58,8 +59,8 @@ class EncodingAttribution internal constructor(
     private val boolIds = booleans.toList()
     private val intIds = integers.toList()
     private val realIds = reals.toList()
-    private val intMap = integerEmbeddings.toMap()
-    private val realMap = realEmbeddings.toMap()
+    private val intPairs = integerEmbeddings.snapshotEmbeddings { it.index }
+    private val realPairs = realEmbeddings.snapshotEmbeddings { it.index }
     private val auxiliaryIds = auxiliaries.toList()
     private val affineDefinitions = affineAuxiliaries.toList()
     private val guardDefinitions = linearGuards.toList()
@@ -80,10 +81,10 @@ class EncodingAttribution internal constructor(
     val reals: List<SourceRealId> get() = realIds.toList()
 
     /** Exact integer embeddings retaining their declared domains and source conditions. */
-    val integerEmbeddings: Map<SourceIntId, TheoryRealId> get() = intMap.toMap()
+    val integerEmbeddings: Map<SourceIntId, TheoryRealId> get() = intPairs.embeddings(::SourceIntId)
 
     /** Original real coordinates represented in the private theory namespace. */
-    val realEmbeddings: Map<SourceRealId, TheoryRealId> get() = realMap.toMap()
+    val realEmbeddings: Map<SourceRealId, TheoryRealId> get() = realPairs.embeddings(::SourceRealId)
 
     /** Private defining coordinates omitted from source witness publication. */
     val auxiliaries: List<TheoryRealId> get() = auxiliaryIds.toList()
@@ -95,7 +96,26 @@ class EncodingAttribution internal constructor(
     val booleanConditions: Map<SourceBoolId, Boolean> get() = conditions.booleans()
 
     internal fun atFactorIndex(index: Int): EncodingAttribution = EncodingAttribution(
-        index, boolIds, intIds, realIds, intMap, realMap, auxiliaryIds,
+        index, boolIds, intIds, realIds, integerEmbeddings, realEmbeddings, auxiliaryIds,
         affineAuxiliaries = affineDefinitions, linearGuards = guardDefinitions, conditions = conditions,
     )
+}
+
+// Each factor keeps its own attribution, but few consumers need a lookup table. Both ids are nonnegative
+// Ints, so one word retains each pair in the encoder's iteration order.
+private inline fun <K> Map<K, TheoryRealId>.snapshotEmbeddings(indexOf: (K) -> Int): LongArray {
+    if (isEmpty()) return emptyLongArray()
+    val pairs = LongArray(size)
+    var position = 0
+    for ((source, target) in this) {
+        pairs[position++] = (indexOf(source).toLong() shl Int.SIZE_BITS) or target.index.toLong()
+    }
+    return pairs
+}
+
+private inline fun <K> LongArray.embeddings(sourceId: (Int) -> K): Map<K, TheoryRealId> {
+    if (isEmpty()) return emptyMap()
+    val result = LinkedHashMap<K, TheoryRealId>(size)
+    for (pair in this) result[sourceId((pair ushr Int.SIZE_BITS).toInt())] = TheoryRealId(pair.toInt())
+    return result
 }
