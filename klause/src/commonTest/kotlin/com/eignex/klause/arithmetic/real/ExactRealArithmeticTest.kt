@@ -132,6 +132,17 @@ class ExactRealArithmeticTest {
     }
 
     @Test
+    fun `a constant multiple of a sum should equal the sum of the multiples`() {
+        val arithmetic = arithmetic()
+        val value = arithmetic.function(ExactRealFunction.EXP, arithmetic.rational(q(1)))
+        val two = arithmetic.rational(q(2))
+        val product = arithmetic.multiply(listOf(two, arithmetic.add(listOf(value, arithmetic.rational(q(1))))))
+        val sum = arithmetic.add(listOf(arithmetic.multiply(listOf(two, value)), two))
+
+        assertEquals(0, arithmetic.compare(product, sum, maximumTerms = 4))
+    }
+
+    @Test
     fun `rational multiples of pi should retain exact special values`() {
         val arithmetic = arithmetic()
         val halfPi = arithmetic.multiply(listOf(arithmetic.rational(q(1) * q(2).reciprocal()), arithmetic.pi()))
