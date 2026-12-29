@@ -37,27 +37,15 @@ class GeneralWatchReclamationTest {
         assertEquals(generation, session.learnedRetirementGeneration)
     }
 
-    private fun addGeneralWatchClause(
-        session: PropagationSession,
-        literals: IntArray,
-        lbd: Int,
-        permanent: Boolean = false,
-    ) {
-        val state = session.explanationState
-        val fid = state.addLearnedClause(
-            ClausePropagator(literals.litVars(), IntArray(0), literals.copyOf()),
-            lbd,
-            permanent,
-        )
-        state.runToFixpoint(allFactors = false, initialFactor = fid)
-    }
-
     @Test
     fun `cancelled cleanup should resume from the same watcher generation`() {
         val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = false)
-        repeat(64) { addGeneralWatchClause(session, intArrayOf(0, 2), 9) }
-        session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
         val state = session.explanationState
+        repeat(64) {
+            val lits = intArrayOf(0, 2)
+            state.addLearnedClause(ClausePropagator(lits.litVars(), IntArray(0), lits), 9)
+        }
+        session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
         val before = state.watches.byLit[0].size
         val stopAt = session.work + 4L
 
@@ -71,8 +59,13 @@ class GeneralWatchReclamationTest {
     @Test
     fun `a moved live watch should not hide retired entries in the scanned prefix`() {
         val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = false)
-        addGeneralWatchClause(session, intArrayOf(0, 2, 4), 2, permanent = true)
-        repeat(64) { addGeneralWatchClause(session, intArrayOf(0, 2), 9) }
+        val state = session.explanationState
+        val survivor = intArrayOf(0, 2, 4)
+        state.addLearnedClause(ClausePropagator(survivor.litVars(), IntArray(0), survivor), 2, permanent = true)
+        repeat(64) {
+            val lits = intArrayOf(0, 2)
+            state.addLearnedClause(ClausePropagator(lits.litVars(), IntArray(0), lits), 9)
+        }
         session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
         session.compactLearnedClauses(32L, 256L, { false }) { _, _ -> true }
 
@@ -87,24 +80,30 @@ class GeneralWatchReclamationTest {
     @Test
     fun `bound atom postings should release retired factors under small grants`() {
         val session = PropagationSession(Problem(0, 1, arrayOf(IntDomain(0, 10)), emptyArray()), nativeSat = false)
+        val state = session.explanationState
         val ge = session.boundGeLit(0, 5, positive = true)
         val le = session.boundLeLit(0, 7, positive = true)
-        repeat(32) { addGeneralWatchClause(session, intArrayOf(ge, le), 9) }
+        repeat(32) {
+            val lits = intArrayOf(ge, le)
+            state.addLearnedClause(ClausePropagator(lits.litVars(), IntArray(0), lits), 9)
+        }
         repeat(8) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false } }
         assertEquals(0, session.activeLearnedClauseCount)
 
         repeat(64) { session.compactLearnedClauses(256L, 256L, { false }) { _, _ -> true } }
 
-        for (posting in session.explanationState.atoms.watchersByLit) assertEquals(0, posting?.size ?: 0)
+        for (posting in state.atoms.watchersByLit) assertEquals(0, posting?.size ?: 0)
     }
 
     @Test
     fun `a missing live back pointer should leave full compaction available`() {
         val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = false)
-        addGeneralWatchClause(session, intArrayOf(0, 2), 9)
-        addGeneralWatchClause(session, intArrayOf(0, 2, 4), 2, permanent = true)
-        session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
         val state = session.explanationState
+        val retired = intArrayOf(0, 2)
+        state.addLearnedClause(ClausePropagator(retired.litVars(), IntArray(0), retired), 9)
+        val kept = intArrayOf(0, 2, 4)
+        state.addLearnedClause(ClausePropagator(kept.litVars(), IntArray(0), kept), 2, permanent = true)
+        session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
         state.watches.pos.remove(packWatch(session.problem.numFactors + 1, 0))
 
         session.forgetLearnedClauses { _, _ -> true }
@@ -119,8 +118,13 @@ class GeneralWatchReclamationTest {
     fun `large surviving postings should trim independently within default grants`() {
         val base = intArrayOf(0, 2)
         val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = false)
-        repeat(20_000) { addGeneralWatchClause(session, base, 2, permanent = true) }
-        repeat(1024) { addGeneralWatchClause(session, base, 9) }
+        val state = session.explanationState
+        repeat(20_000) {
+            state.addLearnedClause(ClausePropagator(base.litVars(), IntArray(0), base.copyOf()), 2, permanent = true)
+        }
+        repeat(1024) {
+            state.addLearnedClause(ClausePropagator(base.litVars(), IntArray(0), base.copyOf()), 9)
+        }
         repeat(8) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false } }
         val watches = session.explanationState.watches
         val before = watches.byLit[0].borrowBackingArray().size

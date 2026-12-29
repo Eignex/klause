@@ -27,8 +27,8 @@ class GeneralLearnedClausesTest {
         val session = PropagationSession(problem, nativeSat = false)
         val xLe3 = session.boundLeLit(0, 3, positive = true)
         val yGe6 = session.boundGeLit(1, 6, positive = true)
-        val zNe4 = session.eqLit(2, 4, positive = false)
-        val zEq7 = session.eqLit(2, 7, positive = true)
+        val zNe4 = session.equalityLit(2, 4, positive = false)
+        val zEq7 = session.equalityLit(2, 7, positive = true)
         // b0 -> x <= 3, x <= 3 -> y >= 6, y >= 6 -> z != 4, (b1 \/ z != 4 -> z == 7)
         session.addLearnedClause(Clause(intArrayOf(Lit.make(0, false), xLe3)), lbd = 2)
         session.addLearnedClause(Clause(intArrayOf(Lit.negate(xLe3), yGe6)), lbd = 2)
@@ -86,7 +86,7 @@ class GeneralLearnedClausesTest {
     fun `interior value exclusion wakes equality atom watches and backtracks cleanly`() {
         val problem = Problem(1, 2, arrayOf(IntDomain(0, 10), IntDomain(0, 10)), emptyArray())
         val session = PropagationSession(problem, nativeSat = false)
-        val xEq5 = session.eqLit(0, 5, positive = true)
+        val xEq5 = session.equalityLit(0, 5, positive = true)
         val yGe8 = session.boundGeLit(1, 8, positive = true)
         // x == 5 \/ y >= 8  (so excluding 5 from x forces y >= 8)
         session.addLearnedClause(Clause(intArrayOf(xEq5, yGe8)), lbd = 2)
@@ -337,7 +337,4 @@ class GeneralLearnedClausesTest {
         assertTrue(values[3] - values[0] >= 2L)
         assertTrue(values[4] + values[5] <= 7L)
     }
-
-    private fun PropagationSession.eqLit(intVar: Int, value: Long, positive: Boolean): Int =
-        Lit.make(explanationState.atomVarEq(intVar, value), positive)
 }
