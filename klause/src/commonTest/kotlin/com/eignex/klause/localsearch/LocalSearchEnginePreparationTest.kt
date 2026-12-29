@@ -17,7 +17,7 @@ class LocalSearchEnginePreparationTest {
         val variables = IntArray(64) { it }
         val row = Linear(IntArray(variables.size) { 1 }, variables, LinearOp.GE, 1024)
         val work = listOf(1L, 15L).map { upper ->
-            val problem = intProblem(Array(variables.size) { IntDomain(0, upper) }, *Array(64) { row })
+            val problem = intProblem(Array(variables.size) { IntDomain(0, upper) }, *Array(256) { row })
             val engine = LocalSearchEngine(LocalSearchModel.open(problem))
             var visits = 0L
             val checkpoint = object : LocalSearchCheckpoint {
@@ -27,14 +27,13 @@ class LocalSearchEnginePreparationTest {
                 }
             }
 
-            sequence<LocalSearchState?> {
+            val params = LocalSearchParams(randomSeed = 7L)
+            sequence<Long?> {
                 with(engine) {
-                    yield(newMinimizeState(
-                        LinearObjective(), LocalSearchParams(randomSeed = 7L), Assumptions.None, null, checkpoint,
-                    ))
+                    newMinimizeState(LinearObjective(), params, Assumptions.None, null, checkpoint)
+                    yield(visits)
                 }
             }.filterNotNull().first()
-            visits
         }
 
         assertTrue(work.last() < 2 * work.first())
@@ -44,11 +43,12 @@ class LocalSearchEnginePreparationTest {
     fun `resuming initial repair should preserve its assignment score and next random draw`() {
         val variables = IntArray(64) { it }
         val row = Linear(IntArray(variables.size) { 1 }, variables, LinearOp.GE, 1024)
-        val problem = intProblem(row, *Array(variables.size) { IntDomain(0, 15) })
+        val problem = intProblem(Array(variables.size) { IntDomain(0, 15) }, *Array(256) { row })
         val starts = listOf(false, true).map { sliced ->
             val engine = LocalSearchEngine(LocalSearchModel.open(problem))
             var polls = 0
-            val params = LocalSearchParams(randomSeed = 7L, cancellation = ExecutionControl { sliced && ++polls % 3 == 0 })
+            val stop = ExecutionControl { sliced && ++polls % 3 == 0 }
+            val params = LocalSearchParams(randomSeed = 7L, cancellation = stop)
             val checkpoint = LocalSearchCheckpoint { false }
 
             val state = sequence<LocalSearchState?> {
