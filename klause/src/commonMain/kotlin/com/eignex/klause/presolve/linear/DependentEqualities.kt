@@ -55,7 +55,8 @@ internal object DependentEqualities {
         if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
         if (cursor.hasVisitedSlots) {
             if (!matrix.changeLog.hasPendingSlots(cursor)) return MatrixPassResult.UNCHANGED
-            val touched = matrix.drainChangedSlots(cursor, control)
+            val saved = cursor.copy()
+            val touched = matrix.drainChangedSlots(cursor, control) ?: return MatrixPassResult.INTERRUPTED
             val relaxed = matrix.columns.relaxesRows
             var anyNewEq = false
             for (slot in touched) {
@@ -82,6 +83,7 @@ internal object DependentEqualities {
                 matrix.syncCursor(cursor)
                 return MatrixPassResult.UNCHANGED
             }
+            cursor.restoreFrom(saved)
         }
         return PresolveScan(control).use { scan -> dropImpliedWithin(matrix, cursor, scan) }
     }

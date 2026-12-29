@@ -95,8 +95,8 @@ internal class MatrixParallelRows {
             }
 
             val firstVisit = !cursor.hasVisitedSlots
+            val changedSlots = matrix.drainChangedSlotIds(cursor, scan) ?: return MatrixPassResult.INTERRUPTED
             val txResult = matrix.runTransaction(scan) {
-                val changedSlots = matrix.drainChangedSlotIds(cursor, scan)
                 for (slot in changedSlots) {
                     if (scan.poll()) return@runTransaction null
                     if (!firstVisit) {

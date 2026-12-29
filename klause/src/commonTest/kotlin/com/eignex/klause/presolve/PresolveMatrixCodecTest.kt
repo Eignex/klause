@@ -276,7 +276,7 @@ class PresolveMatrixCodecTest {
             budget.observe("matrix-test", PresolveLane.SOURCE, { PresolveSizeStats(10, 0, 2) }, null) {
                 val loaded = assertNotNull(PresolveMatrixCodec.load(problem, control = control))
                 val cursor = loaded.newCursor()
-                for (slot in loaded.drainChangedSlots(cursor, control)) {
+                for (slot in assertNotNull(loaded.drainChangedSlots(cursor, control))) {
                     assertNotNull(loaded.readRow(slot, control))
                 }
                 loaded
