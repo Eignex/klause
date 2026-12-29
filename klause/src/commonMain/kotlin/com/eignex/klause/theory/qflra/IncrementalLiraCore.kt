@@ -1732,8 +1732,9 @@ internal class IncrementalLiraCore(
         return structural
     }
 
-    // Run double-bounded lattice reduction over all active inequalities in this core.
-    fun tryLatticeReduction(context: SearchContext, stop: ExecutionControl): LatticeReductionOutcome {
+    // Run double-bounded lattice reduction over all active inequalities in this core. Without [splits], a reduction
+    // that neither refutes them nor finds a point registers no split.
+    fun tryLatticeReduction(context: SearchContext, splits: Boolean, stop: ExecutionControl): LatticeReductionOutcome {
         if (intVarCount == 0) return LatticeReductionOutcome.Unavailable
         val rows = collectActiveCompactInequalities()
         if (rows.isEmpty()) return LatticeReductionOutcome.Unavailable
@@ -1741,8 +1742,11 @@ internal class IncrementalLiraCore(
             ExactLiraReduction.Infeasible -> LatticeReductionOutcome.Infeasible(explainAllActivePremises(context))
             ExactLiraReduction.Interrupted -> LatticeReductionOutcome.Unavailable
             is ExactLiraReduction.Bounded -> try {
-                val outcome = latticeOutcome(reduction.solver.solve(SearchNode(), stop), reduction.system, context) {
-                    explainAllActivePremises(context)
+                val solved = reduction.solver.solve(SearchNode(), stop)
+                val outcome = if (solved is ExactReducedSearchResult.Split && !splits) {
+                    LatticeReductionOutcome.Unavailable
+                } else {
+                    latticeOutcome(solved, reduction.system, context) { explainAllActivePremises(context) }
                 }
                 if (outcome is LatticeReductionOutcome.FoundPoint) {
                     val structural = compactToStructural(outcome.point)

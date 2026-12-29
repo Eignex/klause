@@ -449,23 +449,22 @@ class IncrementalLiraComponent : SearchComponent,
 
             null -> Unit
         }
-        if (core.intBranchDepth >= LATTICE_REDUCTION_THRESHOLD) {
-            val reduced = withinOperation(context) { core.tryLatticeReduction(context, lpStop) }
-            when (reduced) {
-                is LatticeReductionOutcome.Infeasible -> {
-                    core.latticeInfeasible = true
-                    recordLeafConflict(reduced.explanation)
-                    return null
-                }
-
-                is LatticeReductionOutcome.FoundPoint -> {
-                    core.candidatePoint = reduced.point
-                    return null
-                }
-
-                is LatticeReductionOutcome.Split -> return reduced.alternatives
-                LatticeReductionOutcome.Unavailable -> Unit
+        val splits = core.intBranchDepth >= LATTICE_SPLIT_DEPTH
+        val reduced = withinOperation(context) { core.tryLatticeReduction(context, splits, lpStop) }
+        when (reduced) {
+            is LatticeReductionOutcome.Infeasible -> {
+                core.latticeInfeasible = true
+                recordLeafConflict(reduced.explanation)
+                return null
             }
+
+            is LatticeReductionOutcome.FoundPoint -> {
+                core.candidatePoint = reduced.point
+                return null
+            }
+
+            is LatticeReductionOutcome.Split -> return reduced.alternatives
+            LatticeReductionOutcome.Unavailable -> Unit
         }
         return core.splitInteger(fractional, point[core.intColumn(fractional)], context)
     }
