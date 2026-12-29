@@ -33,7 +33,6 @@ internal const val MOVE_DELTAS_INITIAL_ENTRIES: Int = 16
 internal const val CHANNELING_SINK_INITIAL_PARTS: Int = 4
 internal const val REAL_MOVE_INITIAL_PARTNERS: Int = 4
 internal const val REAL_POLISH_INITIAL_ENTRIES: Int = 64
-internal const val REAL_POLISH_INITIAL_ROWS: Int = 16
 
 // Sparse Jacobian entries per work-charge step inside continuous polish CG iterations.
 internal const val REAL_POLISH_ENTRIES_PER_CHARGE: Int = 64
@@ -127,7 +126,7 @@ internal data class LocalSearchTuning(
     //   single-variable repair steps while still firing immediately on entering feasibility; skipped picks rely
     //   on the walk's ordinary move sources.
     // - `continuousPolishMaxRounds` (12, matching `realEquationNewtonRounds` and spatial leaf polish) gives
-    //   quadratic Newton convergence enough rounds to reach `REAL_POLISH_SETTLED` from O(1) residuals; exceeding
+    //   quadratic Newton convergence enough rounds to reach `POLISH_SETTLED` from O(1) residuals; exceeding
     //   returns the best improved point reached so far.
     // - `continuousPolishMaxIterations` (64, matching `OBJECTIVE_SEED_MAX_PROPOSALS`) bounds per-round CG work
     //   for repeated local-search triggers well below B&B's single-leaf cap; exceeding uses the accumulated step.

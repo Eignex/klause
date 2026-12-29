@@ -26,14 +26,7 @@ internal const val REAL_STEP_BLOCKED: Double = 1e-12
 internal const val REAL_RATE_PARALLEL: Double = 1e-12
 internal const val REAL_BOUND_ROUNDING: Double = 1e-12
 
-// Continuous polish Newton projection and active-constraint nullspace objective descent margins:
-// settled error (~9 * UNIT_ROUNDOFF, binary64 precision floor), fallback central-difference width
-// (~cbrt(UNIT_ROUNDOFF)), CG relative gradient exit, Armijo damped decrease slope, minimum relative
-// objective drop along flat manifolds, and strict-inequality / feasibility floors.
-internal const val REAL_POLISH_SETTLED: Double = 1e-15
-internal const val REAL_POLISH_SLOPE_WIDTH: Double = 1e-6
-internal const val REAL_POLISH_GRADIENT_DECREASE: Double = 1e-8
-internal const val REAL_POLISH_DAMPED_DECREASE_FRACTION: Double = 0.1
-internal const val REAL_POLISH_OBJECTIVE_IMPROVE_TOL: Double = 1e-9
+// Continuous polish strict-inequality margin and feasibility floors; the margins of its steps are in
+// `NonlinearMargins.kt`.
 internal const val REAL_POLISH_STRICT_MARGIN_FLOOR: Double = 1e-9
 internal const val REAL_POLISH_FEASIBLE_ERROR_FLOOR: Double = 1e-9
