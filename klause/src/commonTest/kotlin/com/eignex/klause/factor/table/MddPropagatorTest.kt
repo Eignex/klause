@@ -12,9 +12,11 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.excludeIntValues
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.holeReasonFor
 import com.eignex.klause.propagation.mark
+import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.rootPropagatedState
 import com.eignex.klause.propagation.undoTo
@@ -43,6 +45,40 @@ class MddPropagatorTest {
         accepting = intArrayOf(0),
         recordStride = 3,
     )
+
+    @Test
+    fun `dead interval edges should share one interruptible history scan`() {
+        val edges = 64
+        val transitions = LongArray(3 * (edges + 3))
+        for (i in 0 until edges) transitions[3 * i + 1] = 1L
+        longArrayOf(0, 0, 1, 0, 1, 0, 1, 0, 0).copyInto(transitions, 3 * edges)
+        val diagram = Mdd(
+            seq = intArrayOf(0, 1),
+            numStatesPerLayer = intArrayOf(1, 2, 1),
+            layerStarts = intArrayOf(0, 3 * (edges + 1), transitions.size),
+            transitions = transitions,
+            initial = 0,
+            accepting = intArrayOf(0),
+            recordStride = 3,
+            symbolHi = LongArray(edges) { 2L } + longArrayOf(1025, 1, 0),
+        )
+        val state = rootPropagatedState(intProblem(diagram, IntDomain(0, 1025), IntDomain(0, 1)))
+        state.currentLevel = 1
+        check(state.excludeIntValues(0, LongArray(512) { it + 1L }, null))
+        assertNull(state.runToFixpoint(allFactors = false))
+        val marker = assertNotNull(state.intMaxAntecedents[1])
+        state.workLimit = state.work + 400
+
+        assertNull(state.reasonOf(marker))
+
+        assertTrue(state.runCancelled)
+        state.runCancelled = false
+        state.workLimit = state.work + 16_384
+        assertEquals(
+            listOf(Triple(0, AtomKind.EQ, 1L), Triple(0, AtomKind.EQ, 2L)),
+            state.citedAtoms(marker),
+        )
+    }
 
     @Test
     fun `interrupted incremental mdd filtering should resume and restore sibling reachability`() {
