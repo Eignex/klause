@@ -2,6 +2,7 @@ package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Xor
+import com.eignex.klause.factor.global.LexLess
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationSession
@@ -11,6 +12,41 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class FlatZincBoolConstraintsTest {
+
+    @Test
+    fun `Boolean globals share ordinary views across aliases and redundant uses`() {
+        val redundant = "constraint lex_less_bool([a,b],[b,alias]) :: klause_redundant;"
+        val ordinary = "constraint increasing_bool([alias,a,b]); constraint table_bool([a,b],[false,true]);"
+        for (constraints in listOf("$ordinary $redundant", "$redundant $ordinary")) {
+            val program = parseFlatZinc("var bool: a; var bool: b; var bool: alias = a; $constraints solve satisfy;")
+            val problem = program.problem
+            val implied = checkNotNull(problem.impliedFactorMask)
+
+            val channels = problem.factors.indices.filter { problem.factors[it] is Linear }
+
+            assertEquals(listOf(false, false), channels.map { implied[it] }, constraints)
+            val lex = problem.factors.filterIsInstance<LexLess>().single()
+            assertEquals(lex.xs.toList(), lex.ys.reversed())
+        }
+    }
+
+    @Test
+    fun `variable cardinalities of one set reuse its indicator views`() {
+        val program = parseFlatZinc(
+            """
+            var set of 1..2: s; var 0..2: m; var 0..2: n;
+            constraint set_card(s,m) :: klause_symmetry;
+            constraint set_card(s,n);
+            solve satisfy;
+            """.trimIndent(),
+        )
+
+        val problem = program.problem
+        val implied = checkNotNull(problem.impliedFactorMask)
+        val channels = problem.factors.indices.filter { (problem.factors[it] as? Linear)?.isEquivalent == true }
+
+        assertEquals(listOf(false, false), channels.map { implied[it] })
+    }
 
     @Test
     fun `each bool_xor constraint should lower to one plain Xor factor`() {

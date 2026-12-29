@@ -3,6 +3,7 @@ package com.eignex.klause.formats.flatzinc
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.global.GlobalCardinality
 import com.eignex.klause.ir.BoundOverride
 import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.SemanticOverrides
@@ -18,6 +19,56 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class FlatZincGlobalConstraintsTest {
+    @Test
+    fun `bounded occurrences count aliased positions in one global`() {
+        for ((constraint, expected) in listOf(
+            "exactly_int(1,[x,x,y],1)" to setOf(0L to 1L),
+            "at_least_int(2,[x,x,y],1)" to setOf(1L to 0L, 1L to 1L),
+            "at_most_int(1,[x,x,y],1)" to setOf(0L to 0L, 0L to 1L),
+        )) {
+            val program = parseFlatZinc("var 0..1: x; var 0..1: y; constraint $constraint; solve satisfy;")
+            val problem = program.problem
+
+            val pairs = BacktrackSolver(problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+                .map { it.ints[program.intVarsByName.getValue("x")] to it.ints[program.intVarsByName.getValue("y")] }
+                .toSet()
+
+            assertEquals(expected, pairs, constraint)
+            assertIs<GlobalCardinality>(problem.factors.single(), constraint)
+        }
+    }
+
+    @Test
+    fun `among counts covered positions without expanding the signed integer range`() {
+        val program = parseFlatZinc(
+            "var 0..1: x; var 0..2: n; constraint fzn_among(n,[x,x],-2147483648..2147483647); solve satisfy;",
+        )
+
+        val counts = BacktrackSolver(program.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.ints[program.intVarsByName.getValue("n")] }.toList()
+
+        assertEquals(listOf(2L, 2L), counts)
+        assertEquals(2, program.problem.numIntVars)
+    }
+
+    @Test
+    fun `among counts each occurrence of a partial match across disjoint runs`() {
+        val program = parseFlatZinc(
+            """
+            array [1..1] of set of int: sets = [{-2,-1,1,4294967296}];
+            var -2..2: x; var 0..4: n;
+            constraint among(n,[x,1,x,0],sets[1]);
+            solve satisfy;
+            """.trimIndent(),
+        )
+
+        val pairs = BacktrackSolver(program.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.ints[program.intVarsByName.getValue("x")] to it.ints[program.intVarsByName.getValue("n")] }
+            .toSet()
+
+        assertEquals(setOf(-2L to 3L, -1L to 3L, 0L to 1L, 1L to 3L, 2L to 1L), pairs)
+    }
+
     @Test
     fun `an empty counted array should admit a zero count`() {
         val program = parseFlatZinc("constraint count_eq([],1,0); solve satisfy;", exactFloats = true)
