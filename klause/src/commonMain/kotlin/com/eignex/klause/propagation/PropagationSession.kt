@@ -733,9 +733,8 @@ class PropagationSession private constructor(
         get() = state.learned.pendingAttach.size + (state.generalLearnedClauses?.pendingAttachmentCount ?: 0)
 
     internal val hasPendingUnits: Boolean
-        get() = state.nativeEngine?.hasPendingUnits ?: (
-            state.learned.unitsPending || state.generalLearnedClauses?.hasPendingUnits == true
-        )
+        get() = state.nativeEngine?.hasPendingUnits
+            ?: (state.learned.unitsPending || state.generalLearnedClauses?.hasPendingUnits == true)
 
     internal fun abandonRestartClauseFixpoint() {
         state.deferUnfiredAttachments()
@@ -1775,14 +1774,14 @@ class PropagationSession private constructor(
     // Fails loudly on a non-clause learned constraint, naming the clause-only pass that needs a filter.
     internal fun learnedClauseAt(learnedIndex: Int): ClausePropagator =
         when (val prop = state.learnedClauses[learnedIndex]) {
-        is ClausePropagator -> prop
-        FlatLearnedClausePropagator -> ClausePropagator(
-            null, emptyIntArray(), checkNotNull(state.generalLearnedClauses).literalsCopy(learnedIndex),
-        )
-        else -> error(
-            "learned constraint at $learnedIndex is not a clause; vivification and glue export are clause-only",
-        )
-    }
+            is ClausePropagator -> prop
+            FlatLearnedClausePropagator -> ClausePropagator(
+                null, emptyIntArray(), checkNotNull(state.generalLearnedClauses).literalsCopy(learnedIndex),
+            )
+            else -> error(
+                "learned constraint at $learnedIndex is not a clause; vivification and glue export are clause-only",
+            )
+        }
 
     internal fun learnedClauseLiterals(learnedIndex: Int): IntArray {
         state.nativeEngine?.let { return it.literalsOf(learnedIndex) }

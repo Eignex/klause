@@ -1196,10 +1196,12 @@ class PropagationState private constructor(
         try {
             val flatClauses = generalLearnedClauses
             if (flatClauses != null && flatClauses.hasWork && !runCancelled) {
-                val conflict = flatClauses.propagate(cancellation, 0)
+                val conflict = flatClauses.propagate(
+                    cancellation, 0, cancelIsPause = true, maxSteps = PROPAGATION_PREPARATION_BATCH_SIZE,
+                )
                 if (conflict != null) return conflict
-                if (runCancelled) return null
                 drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
+                if (flatClauses.hasWork) return null
             }
             val native = nativeBaseClauses
             if (native != null && mixedRootWakesPending) {

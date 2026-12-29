@@ -48,6 +48,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
     private val learnedUnits = IntArrayList()
     private var unitsPending = false
     private var hasNonRootUnits = false
+    private var unitCursor = 0
 
     // Trail of active integer-atom pins made by flat clauses: `atomReasonPinPos[k]` packs `(pinPos shl 1) | lazyBit`
     // and `atomReasonIndex[k]` holds `learnedIndex`. Keeps `GeneralLearnedRows.BOOL_REASONS` exact for both Boolean
@@ -61,6 +62,9 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
     private var resumeLit: Int = Lit.NONE
     private var resumeIndex: Int = 0
     private var watchVisits: Int = 0
+    private var paused: Boolean = false
+    private var cancelIsPauseMode: Boolean = false
+    private var stepBudget: Int = Int.MAX_VALUE
 
     // Incremental watch-cleanup cursor for `sweepRetired`.
     private var retiredCount = 0
@@ -238,6 +242,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
             learnedUnits.add(learnedIndex)
             unitsPending = true
             hasNonRootUnits = true
+            unitCursor = 0
         } else {
             pendingAttach.add(learnedIndex)
         }
@@ -250,6 +255,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         if (len <= 1) {
             unitsPending = true
             hasNonRootUnits = true
+            unitCursor = 0
             return
         }
         val stages = state.learned.store[learnedIndex, GeneralLearnedRows.STAGES]
@@ -282,6 +288,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         if (learnedUnits.size > 0) {
             hasNonRootUnits = true
             unitsPending = true
+            unitCursor = 0
         }
         val index = fid - state.baseFactorCount
         if (!isFlatClause(index)) return
@@ -311,7 +318,10 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         if (bcpHead > newTrailSize) bcpHead = newTrailSize
         resumeLit = Lit.NONE
         resumeIndex = 0
-        if (hasNonRootUnits) unitsPending = true
+        if (hasNonRootUnits) {
+            unitsPending = true
+            unitCursor = 0
+        }
         while (atomReasonPinPos.size > 0) {
             val last = atomReasonPinPos.size - 1
             val packed = atomReasonPinPos[last]
@@ -360,6 +370,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         learnedUnits.truncateTo(kept)
         hasNonRootUnits = learnedUnits.size > 0
         unitsPending = hasNonRootUnits
+        unitCursor = 0
 
         var pending = 0
         for (i in pendingAttachHead until pendingAttach.size) {
@@ -378,33 +389,56 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         recheckHead = 0
     }
 
-    fun propagate(cancellation: ExecutionControl, floor: Int = PROPAGATION_CANCEL_FLOOR): IntArray? {
+    fun propagate(
+        cancellation: ExecutionControl,
+        floor: Int = PROPAGATION_CANCEL_FLOOR,
+        cancelIsPause: Boolean = false,
+        maxSteps: Int = Int.MAX_VALUE,
+    ): IntArray? {
         val pollable = cancellation !== ExecutionControl.Never
+        paused = false
+        cancelIsPauseMode = cancelIsPause
+        stepBudget = maxSteps
         if (pollable && floor == 0 && cancellation()) {
-            state.runCancelled = true
+            paused = true
+            if (!cancelIsPause) state.runCancelled = true
             return null
         }
         watchVisits = 0
         return try {
             runPropagate(cancellation, pollable)
         } catch (_: FinitePropagationInterrupted) {
-            state.runCancelled = true
+            paused = true
+            if (!cancelIsPause) state.runCancelled = true
             null
         }
+    }
+
+    private fun shouldPause(cancellation: ExecutionControl, pollable: Boolean, polling: StopPolling?): Boolean {
+        val hit = when {
+            stepBudget <= 0 -> true
+            pollable && watchPollDue(polling) && cancellation() -> {
+                if (!cancelIsPauseMode) state.runCancelled = true
+                true
+            }
+            else -> false
+        }
+        if (hit) paused = true
+        return hit
     }
 
     private fun runPropagate(cancellation: ExecutionControl, pollable: Boolean): IntArray? {
         val ready = (!unitsPending || propagateUnits(cancellation, pollable)) &&
             (pendingAttachHead >= pendingAttach.size || attachPending(cancellation, pollable)) &&
             (recheckHead >= rechecks.size || drainRechecks(cancellation, pollable))
-        if (!ready) return if (state.runCancelled) null else state.conflictLevels
+        if (!ready) return if (paused || state.runCancelled) null else state.conflictLevels
         if (resumeLit != Lit.NONE) {
             val lit = resumeLit
             val start = resumeIndex
             resumeLit = Lit.NONE
             resumeIndex = 0
             val ok = propagateFalse(lit, cancellation, startIndex = start)
-            if (state.runCancelled) return null
+            if (paused || state.runCancelled) return null
             bcpHead++
             if (!ok) return state.conflictLevels
         }
@@ -418,10 +452,8 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         val numBools = state.problem.numBoolVars
         val polling = cancellation.stopPolling
         while (bcpHead < trail.size) {
-            if (pollable && watchPollDue(polling) && cancellation()) {
-                state.runCancelled = true
-                return null
-            }
+            if (shouldPause(cancellation, pollable, polling)) return null
+            if (stepBudget != Int.MAX_VALUE) stepBudget--
             val v = trail[bcpHead]
             val falseLit = if (v < numBools) {
                 if (!assignments.assignedAt(v)) {
@@ -438,7 +470,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
                 (v shl 1) or (if (t == 1) 1 else 0)
             }
             val ok = propagateFalse(falseLit, cancellation, startIndex = 0)
-            if (state.runCancelled) return null
+            if (paused || state.runCancelled) return null
             bcpHead++
             if (!ok) return state.conflictLevels
         }
@@ -449,19 +481,20 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         unitsPending = false
         val polling = cancellation.stopPolling
         val curLevel = state.levelToDecisionVar.size
-        var nonRoot = false
-        for (i in 0 until learnedUnits.size) {
-            if (pollable && watchPollDue(polling) && cancellation()) {
+        var nonRoot = unitCursor > 0 && hasNonRootUnits
+        while (unitCursor < learnedUnits.size) {
+            if (shouldPause(cancellation, pollable, polling)) {
                 unitsPending = true
                 hasNonRootUnits = true
-                state.runCancelled = true
                 return false
             }
-            val learnedIndex = learnedUnits[i]
+            if (stepBudget != Int.MAX_VALUE) stepBudget--
+            val learnedIndex = learnedUnits[unitCursor++]
             if (state.learned.retiredOf(learnedIndex)) continue
             val fid = state.baseFactorCount + learnedIndex
             state.noteLearnedAssertion(fid)
             if (literalCountOf(learnedIndex) == 0) {
+                unitCursor = 0
                 recordConflict(learnedIndex)
                 return false
             }
@@ -469,6 +502,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
             state.work += litWork(unitLit)
             when (evalLit(unitLit)) {
                 LIT_FALSE -> {
+                    unitCursor = 0
                     unitsPending = true
                     hasNonRootUnits = true
                     recordConflict(learnedIndex)
@@ -478,6 +512,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
                     // A unit learned clause holds unconditionally at root (or binding top), so its effective level
                     // is 0; if asserted at a deeper level, `nonRoot` ensures retraction re-asserts it at root.
                     if (!pinUnitRaw(learnedIndex, unitLit, antecedents = null, falseLevel = 0, curLevel = curLevel)) {
+                        unitCursor = 0
                         unitsPending = true
                         hasNonRootUnits = true
                         return false
@@ -489,6 +524,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
                 }
             }
         }
+        unitCursor = 0
         hasNonRootUnits = nonRoot
         return true
     }
@@ -496,10 +532,8 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
     private fun attachPending(cancellation: ExecutionControl, pollable: Boolean): Boolean {
         val polling = cancellation.stopPolling
         while (pendingAttachHead < pendingAttach.size) {
-            if (pollable && watchPollDue(polling) && cancellation()) {
-                state.runCancelled = true
-                return false
-            }
+            if (shouldPause(cancellation, pollable, polling)) return false
+            if (stepBudget != Int.MAX_VALUE) stepBudget--
             val learnedIndex = pendingAttach[pendingAttachHead++]
             if (state.learned.retiredOf(learnedIndex)) continue
             val stages = state.learned.store[learnedIndex, GeneralLearnedRows.STAGES]
@@ -565,10 +599,8 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         val polling = cancellation.stopPolling
         val curLevel = state.levelToDecisionVar.size
         while (recheckHead < rechecks.size) {
-            if (pollable && watchPollDue(polling) && cancellation()) {
-                state.runCancelled = true
-                return false
-            }
+            if (shouldPause(cancellation, pollable, polling)) return false
+            if (stepBudget != Int.MAX_VALUE) stepBudget--
             val learnedIndex = rechecks[recheckHead]
             if (state.learned.retiredOf(learnedIndex)) {
                 recheckHead++
@@ -642,18 +674,20 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         var wi = startIndex
         var localWork = 0L
         while (wi < size) {
-            if (pollable && watchPollDue(polling)) {
+            if (stepBudget <= 0 || (pollable && watchPollDue(polling))) {
                 state.work += localWork
                 localWork = 0L
-                if (cancellation()) {
+                if (stepBudget <= 0 || cancellation()) {
                     watchSizes[falseLit] = size
                     if (falseLit == watchCleanupLit) watchCleanupIndex = 0
                     resumeLit = falseLit
                     resumeIndex = wi
-                    state.runCancelled = true
+                    paused = true
+                    if (!cancelIsPauseMode && stepBudget > 0) state.runCancelled = true
                     return false
                 }
             }
+            if (stepBudget != Int.MAX_VALUE) stepBudget--
             val entry = list[wi]
             val raw = entry.toInt()
             val learnedIndex = raw and Int.MAX_VALUE
@@ -1130,6 +1164,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
             }
         }
         hasNonRootUnits = learnedUnits.size > 0
+        unitCursor = 0
 
         for (i in 0 until atomReasonIndex.size) {
             state.work++

@@ -10,6 +10,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.result.SolveResult
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -224,6 +225,32 @@ class GeneralLearnedClausesTest {
 
         assertIs<PropagationResult.Implied>(consumer.pinBool(0, true))
         assertEquals(4L, consumer.intDomain(0).max)
+    }
+
+    @Test
+    fun `paused restart fixpoint resumes flat integer atom clauses without setting runCancelled`() {
+        val problem = Problem(1, 3, Array(3) { IntDomain(0, 10) }, emptyArray())
+        var paused = false
+        val session = PropagationSession(problem, ExecutionControl { paused }, nativeSat = false)
+        val xGe4 = session.boundGeLit(0, 4, positive = true)
+        val yGe6 = session.boundGeLit(1, 6, positive = true)
+        val zLe3 = session.boundLeLit(2, 3, positive = true)
+        assertIs<PropagationResult.Implied>(session.addLearnedClause(Clause(intArrayOf(Lit.negate(xGe4), yGe6)), 2))
+        assertIs<PropagationResult.Implied>(session.addLearnedClause(Clause(intArrayOf(Lit.negate(yGe6), zLe3)), 2))
+        assertIs<PropagationResult.Implied>(session.pinBool(0, true))
+        assertIs<PropagationResult.Implied>(session.addLearnedClause(Clause(intArrayOf(xGe4)), 1))
+        session.popLast()
+
+        val restart = session.prepareRestartClauseFixpoint()
+        paused = true
+        assertNull(restart.next())
+        assertEquals(10L, session.intDomain(2).max)
+        paused = false
+        assertIs<PropagationResult.Implied>(restart.asSequence().filterNotNull().last())
+        assertFalse(session.fixpointCancelled)
+        assertEquals(4L, session.intDomain(0).min)
+        assertEquals(6L, session.intDomain(1).min)
+        assertEquals(3L, session.intDomain(2).max)
     }
 
     @Test
