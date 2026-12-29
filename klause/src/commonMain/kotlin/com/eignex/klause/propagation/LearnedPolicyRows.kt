@@ -25,12 +25,12 @@ internal open class LearnedPolicyRows(
     private var primary: Page? = Page(LEARNED_POLICY_INITIAL_ROWS, columns, objectColumns)
 
     // Every installed page after the first is reachable by its index, so a read never walks the directory.
-    // The first chunk is the fixed reservation; a later chunk exists while one of its pages does and is the
-    // shared empty chunk otherwise. Every read takes the same path, whatever the store has grown to.
+    // Preparation reserves the first chunk, but a store using only the primary page can share the empty
+    // chunk. Later chunks exist only while one of their pages does.
     private val chunkShift = if (objectColumns) GENERAL_CHUNK_SHIFT else NATIVE_CHUNK_SHIFT
     private val chunkSize = 1 shl chunkShift
     private val emptyChunk = if (objectColumns) GENERAL_EMPTY_CHUNK else NATIVE_EMPTY_CHUNK
-    private var chunks: Array<Array<Page?>> = arrayOf(arrayOfNulls(chunkSize))
+    private var chunks: Array<Array<Page?>> = arrayOf(emptyChunk)
     private var chunkPages = IntArray(1)
     private var retiredHead: Page? = null
     private var retiredTail: Page? = null
@@ -67,6 +67,7 @@ internal open class LearnedPolicyRows(
 
     private fun tableInstallWork(index: Int): Long {
         val chunk = index ushr chunkShift
+        if (chunk == 0) return 0L
         // Growth prepays the copy that trims the chunk directory after its last chunks empty.
         val directoryWork = if (chunk < chunks.size) 0L else chunkCapacity(chunk) * 4L
         val chunkWork =
@@ -84,9 +85,11 @@ internal open class LearnedPolicyRows(
         }
         if (chunks[chunk] === emptyChunk) {
             chunks[chunk] = arrayOfNulls(chunkSize)
-            val order = chunkOrder(chunk)
-            chunksByOrder[order]++
-            occupiedOrders = occupiedOrders or (1 shl order)
+            if (chunk != 0) {
+                val order = chunkOrder(chunk)
+                chunksByOrder[order]++
+                occupiedOrders = occupiedOrders or (1 shl order)
+            }
         }
         chunks[chunk][index and (chunkSize - 1)] = page
         chunkPages[chunk]++

@@ -88,15 +88,23 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
         }
     }
 
+    private class PageCache {
+        val indices = IntArray(NATIVE_PAYLOAD_CACHE_SIZE)
+        val pages = arrayOfNulls<Page>(NATIVE_PAYLOAD_CACHE_SIZE)
+    }
+
     private val directory = MutableIntObjectIndex<Page>()
     private var primary: Page? = null
-    private val cachedIndices = IntArray(NATIVE_PAYLOAD_CACHE_SIZE)
-    private val cachedPages = arrayOfNulls<Page>(NATIVE_PAYLOAD_CACHE_SIZE)
+    private var cache: PageCache? = null
     private val emptied = EmptyPages(::unlink)
     private var budget: ReclamationPreparation? = null
     var size = 0
         private set
-    val preparationWork: Long get() = 46L + cachedIndices.size * 2L + cachedPages.size * 2L
+
+    // Reserve both arrays at preparation even when no lookup goes beyond the primary page.
+    val preparationWork: Long get() = 46L + NATIVE_PAYLOAD_CACHE_SIZE * 4L
+
+    private fun pageCache(): PageCache = cache ?: PageCache().also { cache = it }
 
     fun <T> usingBudget(active: ReclamationPreparation, operation: () -> T): T {
         val previous = budget
@@ -110,18 +118,20 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
 
     private inline fun locate(index: Int, visit: (Long) -> Unit): Page? {
         if (index == 0) return primary
+        val table = pageCache()
         val cacheSlot = index and CACHE_MASK
-        if (cachedIndices[cacheSlot] == index) return cachedPages[cacheSlot]
+        if (table.indices[cacheSlot] == index) return table.pages[cacheSlot]
         val page = directory.lookup(index, visit)
-        cachedIndices[cacheSlot] = index
-        cachedPages[cacheSlot] = page
+        table.indices[cacheSlot] = index
+        table.pages[cacheSlot] = page
         return page
     }
 
     private fun pageAt(index: Int): Page? {
         if (index == 0) return primary
+        val table = pageCache()
         val cacheSlot = index and CACHE_MASK
-        if (cachedIndices[cacheSlot] == index) return cachedPages[cacheSlot]
+        if (table.indices[cacheSlot] == index) return table.pages[cacheSlot]
         return locate(index) { units ->
             val active = budget
             if (active != null) active.visit(units) else state?.let { it.work += units }
@@ -157,9 +167,10 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
         if (index == 0) primary = page else {
             page.slot = directory.getOrPutSlot(index) { page }
             insertionWork(directory.lastWork)
+            val table = pageCache()
             val cacheSlot = index and CACHE_MASK
-            cachedIndices[cacheSlot] = index
-            cachedPages[cacheSlot] = page
+            table.indices[cacheSlot] = index
+            table.pages[cacheSlot] = page
         }
     }
 
@@ -211,16 +222,17 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
 
     private fun unlink(page: Page) {
         val slot = page.slot
-        val cacheSlot = slot?.let { it.key and CACHE_MASK } ?: -1
         if (slot == null) {
             check(primary === page)
             primary = null
         } else {
             check(directory.remove(slot, {}, {}))
-        }
-        if (cacheSlot >= 0 && cachedPages[cacheSlot] === page) {
-            cachedIndices[cacheSlot] = 0
-            cachedPages[cacheSlot] = null
+            val table = checkNotNull(cache)
+            val cacheSlot = slot.key and CACHE_MASK
+            if (table.pages[cacheSlot] === page) {
+                table.indices[cacheSlot] = 0
+                table.pages[cacheSlot] = null
+            }
         }
     }
 
