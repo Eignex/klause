@@ -1,0 +1,59 @@
+package com.eignex.klause.propagation
+
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.withBoundedPolling
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class NativeSatStateCancellationTest {
+    @Test
+    fun `a paused blocker scan should reach the final clause and the same pins PB row`() {
+        val clauses = List(2500) { Clause(intArrayOf(1, 2, 8 + 2 * it)) } + Clause(intArrayOf(1, 4))
+        val session = PropagationSession(Problem(2504, 0, emptyArray(), clauses), nativeSat = true, pbLearning = true)
+        session.addLearnedPb(longArrayOf(1, 1), intArrayOf(1, 6), 1L, 2)
+        session.pinBool(1, true)
+        val state = session.explanationState
+        assertTrue(state.pinLit(0))
+        var paused = 0
+
+        do {
+            var polls = 0
+            state.runCancelled = false
+            val stop = ExecutionControl { ++polls == 2 }.withBoundedPolling()
+            assertNull(state.runToFixpoint(false, cancellation = stop))
+            if (state.runCancelled) {
+                if (paused++ == 0) {
+                    assertNull(session.boolValue(2))
+                    assertNull(session.boolValue(3))
+                }
+            }
+        } while (state.runCancelled && paused < 8)
+
+        assertTrue(paused > 0)
+        assertFalse(state.runCancelled)
+        assertEquals(true, session.boolValue(2))
+        assertEquals(true, session.boolValue(3))
+    }
+
+    @Test
+    fun `a pause while moving watches should resume at the swapped posting`() {
+        val clauses = List(1500) { Clause(intArrayOf(1, 2, 4 + 2 * it)) }
+        val session = PropagationSession(Problem(1502, 0, emptyArray(), clauses), nativeSat = true)
+        val state = session.explanationState
+        assertTrue(state.pinLit(0))
+        var polls = 0
+
+        assertNull(state.runToFixpoint(false, cancellation = ExecutionControl { ++polls == 2 }.withBoundedPolling()))
+        assertTrue(state.runCancelled)
+        state.runCancelled = false
+        assertNull(state.runToFixpoint(false))
+        session.pinBool(1, false)
+
+        for (v in 2 until 1502) assertEquals(true, session.boolValue(v))
+    }
+}
