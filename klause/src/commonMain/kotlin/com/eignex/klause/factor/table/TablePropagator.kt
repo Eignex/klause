@@ -468,17 +468,11 @@ internal class TablePropagator(
             val ok = propagateBitset(state, s)
             if (ok) {
                 s.commit()
-                // Under full contiguous bounds the sweep pruned nothing iff every column still spans its bounds.
-                if (contiguous && gc.noopMins == null) {
-                    var noPrune = true
-                    for (col in 0 until arity) {
+                if (contiguous) {
+                    gc.recordIfUnchanged(mins, maxs) { col ->
                         state.checkFiniteWork()
-                        if (state.intDomains[xs[col]].holeCount != 0L) {
-                            noPrune = false
-                            break
-                        }
+                        state.intDomains[xs[col]]
                     }
-                    if (noPrune) gc.setNoop(mins, maxs)
                 }
             }
             return ok
