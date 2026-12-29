@@ -14,6 +14,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
 
     // Reads through the shared ReasonGraph so its atom-level memo is reused.
     private val minimizer = ClauseMinimizer(state, graph)
+    private val intSubsumer = IntClauseSubsumer()
 
     // Scratch is grown once; loops bound by `universe` because a buffer may exceed it after a deeper earlier
     // conflict. Per-variable state: 0 = unseen, 1 = live frontier at currentLevel, 2 = closed (either resolved out
@@ -225,7 +226,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
     }
 
     override fun finalizeResult(currentLevel: Int): ConflictAnalyzer.AnalysisResult =
-        minimizedLearned(learned, currentLevel)
+        minimizedLearned(learned, currentLevel) ?: ConflictAnalyzer.AnalysisResult.NotApplicable
 
     // A clause another resolvent derived, finished as this one finishes its own. The minimizer needs only that the
     // clause is implied and every literal is false on the frozen path, with a level and antecedents from the shared
@@ -244,17 +245,22 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
         return minimizedLearned(clause, currentLevel)
     }
 
-    private fun minimizedLearned(clause: IntArrayList, currentLevel: Int): ConflictAnalyzer.AnalysisResult.Learned {
+    private fun minimizedLearned(clause: IntArrayList, currentLevel: Int): ConflictAnalyzer.AnalysisResult.Learned? {
         val denseLevels = graph.denseLevels
+        val subsumed = if (state.problem.numIntVars > 0 && clause.size > 0) {
+            intSubsumer.subsume(clause, state, graph) ?: return null
+        } else {
+            clause
+        }
         // Protect the clause's own highest level rather than only `currentLevel`: when every literal sits below
         // `currentLevel`, that highest literal is the asserting one and must survive minimization.
         var highest = 0
-        for (i in 0 until clause.size) {
-            val v = Lit.variable(clause[i])
+        for (i in 0 until subsumed.size) {
+            val v = Lit.variable(subsumed[i])
             val lvl = if (denseLevels != null) denseLevels[v] else graph.levelOf(v)
             if (lvl > highest) highest = lvl
         }
-        val minimized = minimizer.reduce(clause, if (highest > 0) highest else currentLevel)
+        val minimized = minimizer.reduce(subsumed, if (highest > 0) highest else currentLevel)
         val levels = distinctLevelsOf(minimized, denseLevels)
         // A proper 1UIP clause carries exactly one literal at the conflict level; that lone literal becomes the
         // unit-asserting literal after the backjump. A clause whose literals all sit below the conflict level
