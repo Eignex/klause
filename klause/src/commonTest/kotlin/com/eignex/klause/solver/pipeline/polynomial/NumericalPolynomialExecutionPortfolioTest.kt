@@ -265,7 +265,14 @@ class NumericalPolynomialExecutionPortfolioTest {
             }
         }.joinToString(" ")
         val vars = (0 until n).joinToString(" ") { "x$it" }
-        val lp = "Minimize\n obj: $linear + [ $quad ] / 2\nSubject To\nBinary\n $vars\nEnd\n"
+        val lp = """
+            Minimize
+             obj: $linear + [ $quad ] / 2
+            Subject To
+            Binary
+             $vars
+            End
+        """.trimIndent()
         val parsed = Lp.parse(lp)
         val invocation = prepareSource(
             SourceAttachment(parsed, ProblemSettings()),
