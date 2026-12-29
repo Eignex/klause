@@ -97,7 +97,8 @@ class SearchSession(
     // True from a retraction in which a component asked for propagation until that propagation is complete. Whatever it
     // derives holds at the level returned to, so it is recorded there and not at the next decision, whose own
     // retraction would undo it for good.
-    private var unsettled = false
+    internal var owesPropagation = false
+        private set
     private var retracting = false
     private var settledConflict: ComponentResult.Conflict? = null
     private var unassignListener: TrailUnassignListener? = null
@@ -201,7 +202,7 @@ class SearchSession(
 
     override fun requestPropagation() {
         selfPublicationsPending = true
-        if (retracting) unsettled = true
+        if (retracting) owesPropagation = true
         if (inLeafCheck) leafStateChanged = true
     }
 
@@ -486,7 +487,7 @@ class SearchSession(
     fun push(decision: SearchDecision): ComponentResult {
         checkBindingCurrent()
         lastPushCreatedLevel = false
-        if (!unsettled) return recordAndDispatch(decision)
+        if (!owesPropagation) return recordAndDispatch(decision)
         val settled = settleRetraction()
         if (settled !is ComponentResult.Consistent) return settled
         val result = recordAndDispatch(decision)
@@ -595,7 +596,7 @@ class SearchSession(
         if (bindingTop > 0 && decisionLevel < bindingTop) bindingStale = true
         trail.retractTo(decisionLevel, if (learning.hasReasons) learnedUnassignments else unassignListener)
         learning.onRetraction(trail.boolTrail.size, decisionLevel)
-        unsettled = false
+        owesPropagation = false
         settledConflict = null
         retracting = true
         try {
@@ -643,7 +644,7 @@ class SearchSession(
             val result = runComponents(components, stopOnPublication = true) { it.propagate(this) }
             if (result !is ComponentResult.Consistent) return result
             if (trail.pendingAssertions.isEmpty() && !selfPublicationsPending) {
-                unsettled = false
+                owesPropagation = false
                 return ComponentResult.Consistent
             }
         }

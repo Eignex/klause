@@ -505,7 +505,8 @@ class SearchRun internal constructor(
     }
 
     private fun enterDecision(decision: SearchDecision, level: Int): TrailAdvance? {
-        if (!decision.tightens(session)) return null
+        // Owed work can decide the alternative and then be interrupted, so the push settles it before any is skipped.
+        if (!session.owesPropagation && !decision.tightens(session)) return null
         if (!session.executionControls.canCommitDecision()) return TrailAdvance.Budget
         branchObserver?.onAttempt(decision, session)
         when (val result = session.push(decision)) {
