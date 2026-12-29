@@ -9,6 +9,7 @@ import com.eignex.klause.lp.cut.CircuitArcModel
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.CutAuxiliaryDefinition
 import com.eignex.klause.lp.engine.FloatLpRecession
+import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpLayoutRemap
 import com.eignex.klause.lp.engine.LpModel
@@ -289,44 +290,62 @@ internal fun leafRealFeasibility(
     val relaxation = CpToLpRelaxation(problem, objective, projections = null).build(SampleDomains(sample))
     // A single leaf LP on a continuous-heavy model can outlast the budget, so the solve honors cancellation;
     // a solve cut short returns INDETERMINATE, never an unsound verdict.
+    return relaxation.solveLeaf(
+        problem, objective, sample, encoded, cancellation, toleranceCheck, context, sink,
+        solve = { floatAccept ->
+            solveAndCertify(
+                relaxation.model,
+                cancellation = cancellation,
+                observer = sink?.certificationObserver(LpRoute.STANDALONE),
+                context = context,
+                pricing = pricing,
+                floatAccept = floatAccept,
+                floatOffset = relaxation.objectiveConstant.toDouble(),
+                claim = if (objective == null) LpClaim.FEASIBLE_COMPLETION else LpClaim.ATTAINED_OPTIMUM,
+                acceptFloatInfeasibility = toleranceCheck.permitsToleranceOptimum(),
+            )
+        },
+        retryInfeasible = {
+            toleranceCheck.openLeafToleranceSolve({ sample }, cancellation, context, pricing, sink)
+                ?.use { return (it.advance() as LpSolveStep.Completed).value }
+        },
+        polish = { retryRefusedFloatLeaf(relaxation, problem, sample, it, cancellation, context, pricing, sink) },
+    ).also { it.observeConsumption(sink) }
+}
+
+// Reads one leaf solve under the source acceptance. [retryInfeasible] leaves the caller when the source tolerance
+// decides a refutation, and [polish] re-solves for a point the given acceptance takes.
+@Suppress("LongParameterList")
+internal inline fun LpRelaxation.solveLeaf(
+    problem: Problem,
+    objective: LinearObjective?,
+    sample: Sample,
+    encoded: Problem,
+    cancellation: ExecutionControl,
+    noinline toleranceCheck: ((Sample) -> Boolean)?,
+    context: LpSolveContext,
+    sink: LpStatsSink?,
+    solve: (((FloatLpResult) -> Boolean)?) -> CertifiedLpResult,
+    retryInfeasible: () -> Unit,
+    polish: ((Sample) -> Boolean) -> LeafRealResult?,
+): LeafRealResult {
     val accept = toleranceCheck.floatingOptimumAcceptance()
     val unscaled = toleranceCheck.unscaledOptimumAcceptance()
     var refused = false
-    val certified = solveAndCertify(
-        relaxation.model,
-        cancellation = cancellation,
-        observer = sink?.certificationObserver(LpRoute.STANDALONE),
-        context = context,
-        pricing = pricing,
-        floatAccept = accept?.let { check ->
+    val certified = solve(
+        accept?.let { check ->
             { result ->
-                check(sample.copy(reals = relaxation.floatReals(result.primal, problem)))
-                    .also { if (!it) refused = true }
+                check(sample.copy(reals = floatReals(result.primal, problem))).also { if (!it) refused = true }
             }
         },
-        floatOffset = relaxation.objectiveConstant.toDouble(),
-        claim = if (objective == null) LpClaim.FEASIBLE_COMPLETION else LpClaim.ATTAINED_OPTIMUM,
-        acceptFloatInfeasibility = toleranceCheck.permitsToleranceOptimum(),
     )
-    if (certified.verdict == LpVerdict.INFEASIBLE) {
-        val retry = toleranceCheck.openLeafToleranceSolve(
-            { sample }, cancellation, context, pricing, sink,
-        )
-        retry?.use { return (it.advance() as LpSolveStep.Completed).value }
-    }
-    val polishTarget = retryTargetForFloatLeaf(
-        certified, relaxation, problem, sample, accept, unscaled, refused, context.numericalDeductions,
+    if (certified.verdict == LpVerdict.INFEASIBLE) retryInfeasible()
+    val target = retryTargetForFloatLeaf(
+        certified, this, problem, sample, accept, unscaled, refused, context.numericalDeductions,
     )
-    if (polishTarget != null && !cancellation()) {
-        retryRefusedFloatLeaf(
-            relaxation, problem, sample, polishTarget, cancellation, context, pricing, sink,
-        )?.let { retried ->
-            return retried.checkedEncoding(encoded, sample, cancellation).also { it.observeConsumption(sink) }
-        }
-    }
-    return relaxation.leafResult(certified, problem, objective, sample, sink)
+    val polished = if (target != null && !cancellation()) polish(target) else null
+    return (polished ?: leafResult(certified, problem, objective, sample, sink))
         .checkedEncoding(encoded, sample, cancellation)
-        .also { it.observeConsumption(sink) }
 }
 
 internal fun LpRelaxation.leafResult(

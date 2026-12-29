@@ -43,17 +43,8 @@ internal fun Regular.emitLpRelaxation(builder: RelaxationBuilder) {
     flow.emit(builder, seq, reach, q0)
 }
 
-internal suspend fun SequenceScope<Unit>.prepareLpHull(factor: Regular, boxes: RootBoxes): LpSizeEstimate? {
-    val seq = factor.seq
-
-    if (!prepareStatesBothBounds(boxes.problem, seq)) return null
-    val reach = prepareForwardReach(
-        factor,
-        boxes::domain,
-        boxes.tuning.relaxation.hullExpandedMaxColumns,
-    ) ?: return null
-    return LpSizeEstimate(cols = reach.arcCount, rows = reach.arcCount + seq.size + 2L)
-}
+internal suspend fun SequenceScope<Unit>.prepareLpHull(factor: Regular, boxes: RootBoxes): LpSizeEstimate? =
+    prepareLayeredHull(factor.seq, boxes, 2L) { domainOf, maxArcs -> prepareForwardReach(factor, domainOf, maxArcs) }
 
 private fun Regular.forwardReach(domainOf: (Int) -> IntDomain, maxArcs: Int): LayeredReach? =
     runLayeredReach { prepareForwardReach(this@forwardReach, domainOf, maxArcs) }

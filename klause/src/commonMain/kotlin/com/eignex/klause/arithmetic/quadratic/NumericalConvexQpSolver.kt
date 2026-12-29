@@ -1106,6 +1106,23 @@ internal object NumericalConvexQpSolver {
         return totalPenalty.takeIf { it.isFinite() }
     }
 
+    // Whether a vector touches an absorbed column and no other free one.
+    private fun canAbsorb(
+        problem: NumericalQpProblem,
+        absorbedPos: IntArray,
+        columns: IntArray,
+        coefficients: DoubleArray,
+    ): Boolean {
+        var touchesAbsorbed = false
+        for (k in columns.indices) {
+            if (coefficients[k] == 0.0) continue
+            val col = columns[k]
+            if (absorbedPos[col] >= 0) touchesAbsorbed = true
+            else if (!problem.varLower[col].isFinite() && !problem.varUpper[col].isFinite()) return false
+        }
+        return touchesAbsorbed
+    }
+
     // General pure-binary64 Neumann-series absorption across PSD rank factors and equality rows (handles
     // singular PSD blocks with free variables such as HS51/HS52). Selects s independent columns forming C
     // (s x s), computes R ~= C^{-1}, verifies ||I - C R||_inf <= QP_DUAL_ABSORB_MAX_DEFECT < 1 to prove
@@ -1139,18 +1156,7 @@ internal object NumericalConvexQpSolver {
             val block = psd.blocks[compIdx]
             for (p in 0 until block.rank) {
                 val lp = block.factors[p]
-                var touchesAbsorbed = false
-                var touchesUnabsorbedFree = false
-                for (local in nodes.indices) {
-                    if (lp[local] == 0.0) continue
-                    val col = nodes[local]
-                    if (absorbedPos[col] >= 0) {
-                        touchesAbsorbed = true
-                    } else if (!problem.varLower[col].isFinite() && !problem.varUpper[col].isFinite()) {
-                        touchesUnabsorbedFree = true
-                    }
-                }
-                if (!touchesAbsorbed || touchesUnabsorbedFree) continue
+                if (!canAbsorb(problem, absorbedPos, nodes, lp)) continue
                 val vec = DoubleArray(s)
                 for (local in nodes.indices) {
                     val pos = absorbedPos[nodes[local]]
@@ -1167,18 +1173,7 @@ internal object NumericalConvexQpSolver {
             val row = problem.rows[i]
             if (!row.lower.isFinite() || row.lower != row.upper) continue
             if (!row.rowSlack.isFinite() || row.rowSlack < 0.0) continue
-            var touchesAbsorbed = false
-            var touchesUnabsorbedFree = false
-            for (k in row.columns.indices) {
-                if (row.coefficients[k] == 0.0) continue
-                val col = row.columns[k]
-                if (absorbedPos[col] >= 0) {
-                    touchesAbsorbed = true
-                } else if (!problem.varLower[col].isFinite() && !problem.varUpper[col].isFinite()) {
-                    touchesUnabsorbedFree = true
-                }
-            }
-            if (!touchesAbsorbed || touchesUnabsorbedFree) continue
+            if (!canAbsorb(problem, absorbedPos, row.columns, row.coefficients)) continue
             val vec = DoubleArray(s)
             var errVec: DoubleArray? = null
             val cErrs = row.coeffSourceErr
