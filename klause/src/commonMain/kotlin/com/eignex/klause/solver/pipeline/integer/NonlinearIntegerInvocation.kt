@@ -30,7 +30,6 @@ import com.eignex.klause.solver.open.PolynomialTheoryExecution
 import com.eignex.klause.solver.open.PolynomialTheoryResource
 import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.solver.open.SourceIncumbentPublication
-import com.eignex.klause.solver.open.incompleteOpenExecution
 import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.open.withStats
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
@@ -104,11 +103,12 @@ internal fun OpenTheoryPipeline.execute(
     val projection = (request.preparedPlan.execution as? PreparedExecution.NonlinearInteger)?.projection
     if (arithmetic == SourceArithmetic.NUMERICAL) {
         val numerical = request.numericalProjection
-        val result = if (numerical != null && !engine.pureLocalSearch) {
-            executeNumericalNonlinearInteger(numerical, params, tuning)
-        } else {
-            PolynomialTheoryExecution(OpenTheoryResult.Unknown(TerminationReason.Unsupported, SolveStats.EMPTY),
-                PolynomialTheoryStats())
+        val result = when {
+            numerical == null -> PolynomialTheoryExecution(
+                OpenTheoryResult.Unknown(TerminationReason.Unsupported, SolveStats.EMPTY), PolynomialTheoryStats(),
+            )
+            engine.pureLocalSearch -> NumericalIntegerLocalSearch(numerical, params, tuning).satisfy()
+            else -> executeNumericalNonlinearInteger(numerical, params, tuning)
         }
         return result.withSourceSemantics(request.preparedPlan.sourceSemantics)
     }
@@ -137,8 +137,8 @@ internal fun NonlinearIntegerTheoryRequest.optimizeNumerically(
     factorQuadratic: PreparedFactorQuadratic? = null,
     tuning: EngineTuning = EngineTuning.DEFAULT,
 ): OpenTheoryExecution = if (engine.pureLocalSearch) {
-    incompleteOpenExecution(objective, TerminationReason.Unsupported)
-        .withSourceSemantics(preparedPlan.sourceSemantics)
+    NumericalIntegerLocalSearch(projection, params, tuning, factorQuadratic)
+        .optimize(objective, maximize, onAccepted)
 } else {
     optimizeNumericalNonlinearInteger(
         projection, params, objective, maximize, onAccepted, factorQuadratic, tuning,
