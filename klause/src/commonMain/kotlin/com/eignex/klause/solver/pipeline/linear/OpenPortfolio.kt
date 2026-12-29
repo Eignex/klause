@@ -64,6 +64,7 @@ import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceKind
+import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.incumbent.VerifiedIncumbent
@@ -256,8 +257,8 @@ internal class OpenPortfolio(
             integral?.let { source ->
                 add(
                     PortfolioArmFactory(preparedPlan, 0, ArmFamily.Backtrack) { slot ->
-                        descentWorker(source, slot) {
-                            val value = incumbents.exchange.current()?.objective?.execution
+                        descentWorker(source, slot) { pooled ->
+                            val value = pooled.current()?.let { objective.evaluateExact(it.assignment) }
                             value?.takeIf { it.isInteger }?.num
                         }.bindEvidence(ModelIdentity.of(sourceModel, objective))
                     },
@@ -513,14 +514,12 @@ internal class OpenPortfolio(
     private fun descentWorker(
         minimizer: OpenTheoryMinimizer,
         slot: PortfolioWorkerSlot,
-        readBound: () -> BigInt?,
+        readBound: (IncumbentSource<Sample, *>) -> BigInt?,
     ): PortfolioWorker {
         lateinit var worker: PortfolioWorker
-        worker = PortfolioWorker.ofMinimize(
-            "theory/${minimizer.theoryPipeline.name.lowercase()}",
-            0,
-            resumable = { descentSlices(minimizer, workerParams(slot), readBound) { worker.evidenceInvocation } },
-        ) { _, _, _, _ -> error("the descent runs only by slice") }
+        worker = PortfolioWorker.ofIncumbents("theory/${minimizer.theoryPipeline.name.lowercase()}", 0) { incumbents ->
+            descentSlices(minimizer, workerParams(slot), { readBound(incumbents) }) { worker.evidenceInvocation }
+        }
         return worker
     }
 
