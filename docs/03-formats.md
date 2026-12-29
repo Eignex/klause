@@ -231,15 +231,16 @@ extensions for one objective and for `exp`, `log`, `sin` and `cos`.
 **Bitvectors become circuits.** A 32-bit word is lowered to 32 Booleans, and addition to
 the same carry chain a hardware adder uses. The search then sees ordinary Boolean
 structure and can learn about single bits, at the price of large encodings for
-multiplication and division. A script over words and Booleans gets its circuits from the
-incremental session, whose clauses become the constraints of the model. A session that
+multiplication and division. A script that holds words gets its model from the incremental
+session: the clauses of its circuits, and beside them a linear row for every comparison of
+integers or reals and a product for every multiplication of two unknowns. A session that
 searches puts large operations off until they matter. One that only produces a model writes
 every operation out, since the engines of the portfolio know nothing of what was put off.
-Conversions between words and integers stay exact. Turning an unbounded integer into an
-8-bit word introduces a quotient `k` with `x = word + 256k`, and neither `x` nor `k`
-receives an invented bound. A script with such conversions, or with any other numbers beside
-its words, writes its circuits as source terms instead, because the arithmetic that reads
-them is still source text.
+Conversions between words and integers stay exact. A word read as an integer is a weighted sum
+of its bits. Turning an unbounded integer into an 8-bit word introduces a quotient `k` with
+`x = word + 256k`, and neither `x` nor `k` receives an invented bound. A few scripts hold
+something that no row or product can say, such as a logarithm or a division by a term that may
+be zero. Those write their circuits as source terms, which the arithmetic front ends then read.
 
 **Arrays and functions are reduced to the terms that occur.** A function symbol without a
 definition may be any function, as long as equal arguments give equal results. Only
@@ -263,7 +264,7 @@ consistency, and includes the chosen interpretation when it reports the model.
 
 A solution of the reduced problem is not yet a solution of the formula. Words, arrays,
 datatypes and functions are rebuilt from the private variables, and the original
-operations, or the assertions of a script over words, are evaluated on them before `sat` is
+operations, or the assertions of a script that holds words, are evaluated on them before `sat` is
 reported. A session evaluates every active assertion and assumption, exactly as written, on
 the values it rebuilt. If one of them is false, something between the script and its search
 went wrong, and the answer is `unknown` instead of `sat`. An assertion whose value a session
