@@ -23,6 +23,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.theory.qfnra.PolynomialCondition
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -132,6 +133,7 @@ internal fun buildNonlinearIntegerLocalSearchModel(
     seeds: List<BigFraction>,
     quadraticObjective: QuadraticObjectiveSpec? = null,
     sense: ObjectiveSense = ObjectiveSense.MINIMIZE,
+    guideWork: WorkMeter? = null,
 ): SymbolicLocalSearchModel {
     val intCount = source.integerCoordinates.size
     val realCount = source.realCoordinates.size
@@ -150,7 +152,7 @@ internal fun buildNonlinearIntegerLocalSearchModel(
     }
 
     val problem = columns.problem(guide.boolCount, factors, source.semantics)
-    val lsModel = LocalSearchModel.open(problem)
+    val lsModel = if (guideWork == null) LocalSearchModel.open(problem) else problem.meteredPolynomialGuide(guideWork)
     val initBools = BooleanArray(guide.boolCount) { id -> condition.bools[id] ?: false }
     val initInts = LongArray(intLowers.size) { id ->
         val raw = if (id < intCount) {

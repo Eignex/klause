@@ -70,6 +70,7 @@ import com.eignex.klause.theory.qfnra.QfNraStats
 import com.eignex.klause.theory.qfnra.followedBy
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.concurrent.executionScope
 import com.eignex.util.numbers.BigFraction
@@ -175,10 +176,12 @@ internal class NonlinearIntegerInvocation(
     var resource: PolynomialTheoryResource? = null
         private set
     private var searchStats = SolveStats.EMPTY
-    val nativeStats: QfNraStats get() = native
+    private var guideWork = 0L
+    private val spent: Long get() = saturatedAdd(native.workSpent, guideWork)
+    val nativeStats: QfNraStats get() = native.copy(workSpent = spent)
     private val external = polynomial.timeout.withAccounting(polynomial.cancellation) or polynomial.cancellation
     private val stop = external or ExecutionControl {
-        polynomial.maximumWork?.let { native.workSpent >= it } == true || resource != null ||
+        polynomial.maximumWork?.let { spent >= it } == true || resource != null ||
             nodeBudget?.allowance?.exhausted() == true
     }
     private val pins: PolynomialCondition = assumptions()
@@ -250,7 +253,7 @@ internal class NonlinearIntegerInvocation(
             PolynomialTheoryStats(
                 native.projectedPolynomials,
                 native.liftedCells,
-                native.workSpent,
+                spent,
                 native.dyadicAttempts,
                 native.dyadicBases,
                 native.coupledWorkDeclines,
@@ -310,7 +313,11 @@ internal class NonlinearIntegerInvocation(
         maximumMoves: Long,
         instructions: Long? = null,
     ): SymbolicSatisfaction {
-        val built = buildNonlinearIntegerLocalSearchModel(source, pins, integerCenters())
+        val meter = if (polynomial.maximumWork == null && external.accounting == null) null else WorkMeter { units ->
+            guideWork = saturatedAdd(guideWork, units)
+            external.charge(units)
+        }
+        val built = buildNonlinearIntegerLocalSearchModel(source, pins, integerCenters(), guideWork = meter)
         val completion = built.sourceCompletion(source.boolCount, { it }, { neighborhoodQueries }) { condition, slice ->
             checkCondition(condition, slice, shared)
         }
@@ -415,7 +422,7 @@ internal class NonlinearIntegerInvocation(
         cancellation: ExecutionControl = ExecutionControl.Never,
         sharedState: NonlinearIntegerSharedState? = null,
     ): QfNraResult {
-        val remaining = polynomial.maximumWork?.let { (it - native.workSpent).coerceAtLeast(0) }
+        val remaining = polynomial.maximumWork?.let { (it - spent).coerceAtLeast(0) }
         val execution = solveNonlinearIntegers(
             source,
             NonlinearIntegerParams(
