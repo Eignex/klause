@@ -9,14 +9,12 @@ import com.eignex.klause.presolve.linear.RealLinearElimination
 import com.eignex.klause.presolve.linear.SingletonInequalityProjection
 import com.eignex.klause.presolve.linear.isAffineDefinition
 import com.eignex.klause.presolve.structural.ComparisonClauseFold
-import com.eignex.klause.presolve.structural.DuplicateColumnMerges
 import com.eignex.klause.presolve.structural.DuplicateColumns
 import com.eignex.klause.presolve.structural.IntegerStructure
 import com.eignex.klause.presolve.structural.RedundantConstraints
 import com.eignex.klause.presolve.structural.StructuralReduction
 import com.eignex.klause.presolve.structural.SubsetDomination
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 
 internal class MatrixPassResult(
@@ -78,9 +76,6 @@ internal class MatrixPassState(
     val probeRealResume = PassResume()
     val symmetryCursor = MatrixChangeCursor()
     val objSymmetryCursor = MatrixChangeCursor()
-
-    // Non-rebuild sample lifts (finite duplicate-column aggregate splits) composed with matrix rebuilds.
-    val finiteReconstructs = ArrayList<(Sample) -> Sample>()
 
     fun hasAffineWork(matrix: PresolveMatrix?, control: ExecutionControl): Boolean {
         val m = matrix ?: return true
@@ -467,17 +462,13 @@ enum class PresolvePass(
         )
 
         MERGE_DUPLICATE_COLUMNS -> {
-            val r = DuplicateColumns.mergeOnMatrix(
+            DuplicateColumns.mergeOnMatrix(
                 matrix,
                 state.dupColumnsCursor,
                 ctx.objectiveIntVars,
                 isFinite = state.isFinite,
                 control = control,
             )
-            if (r.changed && state.isFinite && r.finiteBatches.isNotEmpty()) {
-                state.finiteReconstructs.add(DuplicateColumnMerges(r.finiteBatches)::reconstruct)
-            }
-            MatrixPassResult(r.changed, infeasible = false, interrupted = r.interrupted)
         }
 
         PROJECT_SINGLETON_INEQUALITIES -> {
