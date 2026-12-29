@@ -149,6 +149,48 @@ class SmtBitVectorExportArithmeticTest {
         assertEquals(SmtValue.BitVector("0011"), parsed.modelValues().getValue("w"))
     }
 
+    @Test
+    fun `an exponent should have the value that later assertions give it`() {
+        val parsed = export(
+            "(declare-const w (_ BitVec 4)) (declare-const m Int) (declare-const n Int) " +
+                "(assert (= (^ (ubv_to_int w) n) 9)) (assert (= n m)) (assert (= m 2))",
+        )
+
+        assertEquals(SmtValue.BitVector("0011"), parsed.modelValues().getValue("w"))
+    }
+
+    @Test
+    fun `a power with an exponent past machine range should keep its sign`() {
+        val parsed = export(
+            "(declare-const w (_ BitVec 4)) (assert (= (ubv_to_int w) (- 3 (^ (- 1) 4294967297))))",
+        )
+
+        assertEquals(SmtValue.BitVector("0100"), parsed.modelValues().getValue("w"))
+    }
+
+    @Test
+    fun `an objective should keep a coefficient that no double holds`() {
+        val parsed = export(
+            "(declare-fun f (Int) Int) (declare-const r Real) (assert (<= r (to_real (f 1)))) (maximize (/ r 3))",
+        )
+
+        val coefficient = assertNotNull(parsed.quadraticObjective).terms.single().coefficient
+
+        assertEquals("1/3", "${coefficient.numerator}/${coefficient.denominator}")
+    }
+
+    @Test
+    fun `an objective should keep a coefficient past the machine range`() {
+        val parsed = export(
+            "(declare-const w (_ BitVec 2)) (declare-const n Int) (assert (= n (ubv_to_int w))) " +
+                "(minimize (* 100000000000000000000 n))",
+        )
+
+        val coefficient = assertNotNull(parsed.quadraticObjective).terms.single().coefficient
+
+        assertEquals("100000000000000000000", coefficient.numerator.toString())
+    }
+
     private fun SmtLibProblem.modelValues(): Map<String, SmtValue> =
         reconstructModel(satisfyingAssignment()).values.associate { it.first.name to it.second }
 
