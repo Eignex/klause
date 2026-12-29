@@ -1,12 +1,21 @@
 package com.eignex.klause.backtrack.lp
 
+import com.eignex.klause.intColumns
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.lp.bounding.LpEngine
+import com.eignex.klause.lp.bounding.LpParams
+import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.engine.LpBuilder
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.VarRef
+import com.eignex.klause.stats.SolveStatsSink
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class LpHintsTest {
     private fun recordedHints(lpValue: Double): LpHints {
@@ -18,6 +27,36 @@ class LpHintsTest {
         val hints = LpHints(numIntVars = 1, numBoolVars = 0)
         hints.record(relaxation, doubleArrayOf(lpValue), DoubleArray(relaxation.model.m))
         return hints
+    }
+
+    @Test
+    fun `empty hints skip branch guidance work with bounding off`() {
+        val problem = intColumns(IntDomain(0, 10))
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L))
+        val params = LpParams(lpPlan = LpPlan(bounding = false, branching = true))
+        val session = PropagationSession(problem)
+        val cleared = recordedHints(3.7).apply { clear() }
+        LpEngine(problem, objective, params, SolveStatsSink("branch-guidance")).use { engine ->
+            for (hints in listOf(LpHints(1, 0), cleared)) {
+                val before = engine.totalSolveWork()
+
+                assertNull(engine.lpBranchPick(session, hints))
+
+                assertEquals(before, engine.totalSolveWork())
+            }
+        }
+    }
+
+    @Test
+    fun `the latest fractional point guides branching across nodes`() {
+        val problem = intColumns(IntDomain(0, 10))
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L))
+        val hints = recordedHints(3.7)
+        hints.beginNode(depth = 1, bound = 0.0)
+
+        LpEngine(problem, objective, LpParams(), SolveStatsSink("branch-guidance")).use { engine ->
+            assertEquals(VarRef.IntVar(0), engine.lpBranchPick(PropagationSession(problem), hints))
+        }
     }
 
     @Test
