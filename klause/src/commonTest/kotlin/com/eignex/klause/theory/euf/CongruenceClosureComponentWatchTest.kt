@@ -67,15 +67,21 @@ class CongruenceClosureComponentWatchTest {
             assertTrue(cc.addEqualityLiteral(Lit.make(i + 4, true), a, cc.addConstant()))
         }
         var polls = 0
-        val control = ExecutionControl(cancellationPredicate = { cc.areEqual(a, b) && ++polls >= 3 })
+        var remaining = Long.MAX_VALUE
+        val control = ExecutionControl(
+            cancellationPredicate = { remaining <= 0 || (cc.areEqual(a, b) && ++polls >= 3) },
+            accounting = WorkMeter { remaining -= it },
+        )
         val session = SearchSession(listOf(cc), cancellation = control, atoms = SearchAtomRegistry(count + 4))
         assertIs<ComponentResult.Consistent>(session.initialize())
 
         assertIs<ComponentResult.Indeterminate>(session.push(SearchDecision.Bool(Lit.make(0, true))))
         session.popTo(0)
+        remaining = 100L
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
         assertFalse(cc.areEqual(a, c))
         session.popTo(0)
+        remaining = Long.MAX_VALUE
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
         assertEquals(true, session.boolValue(3))
     }
