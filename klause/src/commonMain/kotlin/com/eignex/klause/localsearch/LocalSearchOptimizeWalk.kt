@@ -18,6 +18,7 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
 
 // Per restart attempt the strategy fights to feasibility, then descends per its FeasibleDescent mode; the best
@@ -114,6 +115,8 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     var completionMisses = 0
     val window = CancellationWindow(sink)
     var nextMoveCompletion = 0L
+    var bestCompletionCost = Long.MAX_VALUE
+    var completionDelay = 0L
     val unboundedEmpty = problem.numBoolVars == 0 && problem.numIntVars == 0 && problem.numRealVars == 0 &&
         maxFlips == Long.MAX_VALUE && checkpoint == null
     val completesStarts = completer != null && problem.numRealVars > 0
@@ -209,7 +212,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 if (params.nodeBudget?.allowance?.movesLeft() == 0L) continue
                 val before = totalFlips
                 val decided = decide(state, candidate, params.cancellation, sink.ls, startCompleter) { work ->
-                    totalFlips += work
+                    totalFlips = saturatedAdd(totalFlips, work)
                     progress.charge(totalFlips)
                 }
                 if (decided is Completion.Witness) {
@@ -224,7 +227,12 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 lastInitialCompletion = candidate.takeUnless { decided is Completion.Witness }
                 if (decided !is Completion.Witness) {
                     val work = totalFlips - before
-                    nextMoveCompletion = totalFlips + minOf(work, Long.MAX_VALUE - totalFlips)
+                    // Double the repair interval on a plateau. A better residual earns the ordinary retry cost.
+                    completionDelay = if (state.cost < bestCompletionCost) {
+                        bestCompletionCost = state.cost
+                        work
+                    } else maxOf(work, saturatedAdd(completionDelay, completionDelay))
+                    nextMoveCompletion = saturatedAdd(totalFlips, completionDelay)
                 }
                 if (liveCompletion == null && totalFlips >= maxFlips) continue
             }
