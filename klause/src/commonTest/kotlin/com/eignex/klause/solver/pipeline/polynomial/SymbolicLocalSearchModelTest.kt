@@ -9,6 +9,7 @@ import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.theory.qfnra.PolynomialCondition
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -19,6 +20,23 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class SymbolicLocalSearchModelTest {
+    @Test
+    fun `a work limit should interrupt pair expansion of distinct squares`() {
+        val ids = 0 until 48
+        val declarations = ids.joinToString(" ") { "(declare-const x$it Int)" }
+        val terms = ids.joinToString(" ") { "(^ x$it 2)" }
+        val source = SmtLibPolynomial.parse("$declarations (assert (distinct $terms))").integerSource()
+        var work = 0L
+        val stop = ExecutionControl(Cancellation { work >= 600 }, WorkMeter {
+            assertTrue(work < 600)
+            work += it
+        })
+
+        buildNonlinearIntegerLocalSearchModel(source, PolynomialCondition(), emptyList(), guideStop = stop)
+
+        assertTrue(stop())
+    }
+
     @Test
     fun `a violated polynomial should give the walk a repair cost before completion`() {
         val atoms = listOf(
