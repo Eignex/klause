@@ -118,6 +118,27 @@ class KnapsackCoverSeparatorTest {
     }
 
     @Test
+    fun `an unfunded width check stops separation before the next cover`() {
+        val n = 128
+        val weights = LongArray(n) { 2L }.apply { this[lastIndex] = Long.MAX_VALUE }
+        val p = boolProblem(
+            n,
+            PseudoBoolean(weights, posLits(n), PbOp.LE, Long.MAX_VALUE),
+            PseudoBoolean(longArrayOf(2, 2), posLits(2), PbOp.LE, 3L),
+        )
+        val session = PropagationSession(p)
+        val r = CpToLpRelaxation(p, LinearObjective(boolWeights = LongArray(n) { -1L })).build(session)
+        val point = DoubleArray(r.model.n) { 0.75 }
+        val separator = KnapsackCoverSeparator()
+
+        val stopped = separator.separate(CutContext(p, r, point, session, workLimit = n / 2L))
+        val funded = separator.separate(CutContext(p, r, point, session))
+
+        assertTrue(stopped.isEmpty())
+        assertEquals(setOf(0, 1), coverVarsOf(r, funded.single()))
+    }
+
+    @Test
     fun `separator should stop early when cancellation poll trips mid separation`() {
         val n = 24
         val lits = posLits(n)
