@@ -94,9 +94,8 @@ internal const val PB_CSP_DEFAULT_ARMS: Int = 4
 internal const val CLAUSAL_COP_DEFAULT_ARMS: Int = 4
 internal const val LINEAR_MIP_COP_DEFAULT_ARMS: Int = 5
 
-// Whole-run minimum schedule shares for primary proof arms on curated single-core mixed optimization models:
-// core-guided search on clausal optimization and LP branch-and-bound on linear MIPs, each retaining a 50%
-// proof floor before and after incumbent discovery while leaving 50% for incumbent search and improvement.
+// Reserve half for the primary proof worker and leave half for finding and improving solutions.
+// Before feasibility a slow, unproductive LP can lend its reservation to another complete search.
 internal const val MAXSAT_CORE_SHARE: Double = 0.5
 internal const val LINEAR_MIP_LP_SHARE: Double = 0.5
 

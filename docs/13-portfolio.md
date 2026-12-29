@@ -59,8 +59,10 @@ The order counts too. For a satisfaction problem, local search goes first becaus
 first solution ends the run. For clausal optimization, the core worker goes first and retains
 half of the single-core schedule alongside conflict-driven search, Boolean local search, and
 neighborhood improvement. For linear mixed-integer optimization, the LP-bounded complete worker
-goes first without selector-diversity or duplicate non-LP clause-learning peers and retains
-half the schedule both before and after an incumbent arrives. For other optimization models,
+goes first and normally keeps half the schedule. Before the first solution, if an LP solve
+costs more than an initial turn on average and produces no cuts, fixings, pruning or reward,
+a complete worker without LP takes that reservation. The LP worker still gets regular
+turns and can regain the reservation as soon as it helps. For other optimization models,
 conflict-driven and LP-bounded complete workers go before local search so easy optima settle
 without waiting on heuristic walks and the relaxation can publish a root point and dual bound
 early; neighborhood search joins once an incumbent exists. On a single core, workers are built

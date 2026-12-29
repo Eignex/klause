@@ -1,6 +1,8 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.backtrack.LP_WORK_PER_NODE
 import com.eignex.klause.engine.PortfolioEvent
+import com.eignex.klause.stats.LpStats
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
 
@@ -14,6 +16,12 @@ internal class CoveragePolicy(
     private val initialProbeWork = settings.slices.probeWork
     private val minShares = settings.minShares
     private val preIncumbentShares = settings.preIncumbentShares
+    private val reservedLp = minShares.indices.singleOrNull { minShares[it] > 0.0 }?.takeIf {
+        settings.lanes == 1 && preIncumbentShares.isEmpty() && workers[it].backtrackArm == BacktrackArm.LpDefault
+    }
+    private var slowLp = false
+    private var lending = false
+    private var waivedDeficit = 0.0
     private val armNanos = LongArray(workers.size)
     private val activeSince = arrayOfNulls<TimeMark>(workers.size)
     private val armWork = DoubleArray(workers.size)
@@ -104,10 +112,39 @@ internal class CoveragePolicy(
         }
     }
 
+    fun observeLp(arm: Int, lp: LpStats?, reward: Double) {
+        if (arm != reservedLp || lp == null) return
+        // A solve that costs more than a probe can crowd out the entire first descent of a cheaper peer.
+        val probeCost = initialProbeWork.toDouble() * LP_WORK_PER_NODE
+        slowLp = reward == 0.0 && lp.pruned.sum == 0.0 && lp.fixed.sum == 0.0 && lp.cuts.sum == 0.0 &&
+            lp.workOps.sum + lp.overheadOps.sum > probeCost * lp.solves.sum.coerceAtLeast(1.0)
+    }
+
+    private fun shortfall(arm: Int, share: Double): Double = when {
+        workScheduled -> share * chargedWork - armWork[arm]
+        armNodeCharges != null -> share * totalNodeCharges - armNodeCharges[arm]
+        else -> share * totalNanos - armNanos[arm]
+    }
+
+    private fun lpSubstitute(eligibleArms: List<Int>, improving: Boolean): Int? {
+        val lp = reservedLp ?: return null
+        val peer = if (slowLp && !improving && lp in eligibleArms && roster.free(lp)) {
+            eligibleArms.filter {
+                roster.free(it) && isCoreCoverageWorker(it) && workers[it].permitsSourceProofs &&
+                    workers[it].backtrackArm?.role != ArmRole.LpBounding
+            }.minByOrNull { elapsedNanos(it) }
+        } else null
+        // Resume the reservation without charging the LP for turns given to its peer.
+        if (lending && peer == null) waivedDeficit = maxOf(waivedDeficit, shortfall(lp, minShares[lp]))
+        lending = peer != null
+        return peer
+    }
+
     fun owedArm(eligibleArms: List<Int>, improving: Boolean): Int? {
         val activeMain = minShares.isNotEmpty() && !(improving && settings.reserveBeforeIncumbentOnly)
         val activePre = preIncumbentShares.isNotEmpty() && !improving
         if (!activeMain && !activePre) return null
+        val substitute = lpSubstitute(eligibleArms, improving)
         var owed: Int? = null
         var deficit = 0.0
         for (arm in eligibleArms) {
@@ -115,13 +152,10 @@ internal class CoveragePolicy(
             val share = (if (activeMain) minShares[arm] else 0.0) +
                 (if (activePre) preIncumbentShares[arm] else 0.0)
             if (share <= 0.0) continue
-            val short = when {
-                workScheduled -> share * chargedWork - armWork[arm]
-                armNodeCharges != null -> share * totalNodeCharges - armNodeCharges[arm]
-                else -> share * totalNanos - armNanos[arm]
-            }
+            val target = if (arm == reservedLp && substitute != null) substitute else arm
+            val short = shortfall(target, share) - if (target == reservedLp) waivedDeficit else 0.0
             if (short > deficit) {
-                owed = arm
+                owed = target
                 deficit = short
             }
         }
