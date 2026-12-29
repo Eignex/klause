@@ -230,6 +230,25 @@ class WatchedLiteralPoolTest {
     }
 
     @Test
+    fun `bounded polling should interrupt short watch lists and resume without repeating implications`() {
+        val learning = SearchLearning(SearchLearnedDbParams())
+        val host = TrailWatchHost()
+        val count = CANCELLATION_POLL_MAX_INTERVAL / 2 + 1
+        repeat(count) { learning.learn(intArrayOf(4 * it + 1, 4 * it + 2), host) }
+        assertIs<ComponentResult.Consistent>(learning.propagate(host, host.trail))
+        repeat(count) { host.assignLiteral(4 * it) }
+        var polls = 0
+
+        assertIs<ComponentResult.Indeterminate>(
+            learning.propagate(host, host.trail, boundedPolling = true) { ++polls > 1 },
+        )
+        assertTrue(host.impliedLiterals.size in 2 until count)
+        assertIs<ComponentResult.Consistent>(learning.propagate(host, host.trail, boundedPolling = true))
+
+        assertEquals(List(count) { 4 * it + 2 }, host.impliedLiterals)
+    }
+
+    @Test
     fun `a stopped Boolean trail should leave later assignments pending`() {
         val learning = SearchLearning(SearchLearnedDbParams())
         val host = TrailWatchHost()
