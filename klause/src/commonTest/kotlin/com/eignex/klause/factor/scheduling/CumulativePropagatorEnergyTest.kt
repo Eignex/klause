@@ -10,6 +10,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
@@ -27,6 +28,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -34,6 +36,84 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CumulativePropagatorEnergyTest {
+    @Test
+    fun `exhausting the slice on task selection should leave start domains unread`() {
+        val n = 16
+        val factor = Cumulative(IntArray(n) { it }, LongArray(n) { 1 }, LongArray(n) { 1 }, 2)
+        val state = recordingState(intProblem(Array(n) { IntDomain(0, (n - it).toLong()) }, factor))
+        val start = state.intDomains[0]
+        var read = false
+        state.intDomains[0] = object : IntDomain by start {
+            override val min: Long get() {
+                read = true
+                return start.min
+            }
+        }
+        state.workLimit = state.work + n
+
+        assertFailsWith<FinitePropagationInterrupted> { state.factorAt(0).propagate(state, 0) }
+
+        assertFalse(read)
+    }
+
+    @Test
+    fun `cancellation while ordering completions should precede the first height cut`() {
+        val n = 256
+        val factor = Cumulative(
+            IntArray(n) { it }, LongArray(n) { 1 }, LongArray(n) { 3 }, 2, resourceVars = IntArray(n) { n },
+        )
+        val state = recordingState(intProblem(Array(n + 1) {
+            if (it == n) IntDomain(2, 3) else IntDomain(0, maxOf(0, n - it - 2).toLong())
+        }, factor))
+        val last = state.intDomains[n - 1]
+        var snapshotRead = false
+        state.intDomains[n - 1] = object : IntDomain by last {
+            override val max: Long get() {
+                snapshotRead = true
+                return last.max
+            }
+        }
+        state.finiteWork.cancellation = ExecutionControl { snapshotRead }
+
+        assertFailsWith<FinitePropagationInterrupted> { state.factorAt(0).propagate(state, 0) }
+
+        assertEquals(3L, state.intDomains[n].max)
+        state.finiteWork.cancellation = ExecutionControl.Never
+        assertFalse(state.factorAt(0).propagate(state, 0))
+    }
+
+    @Test
+    fun `small grants should reach the overload at the end of an energetic prefix`() {
+        val n = 32
+        val factor = Cumulative(IntArray(n) { it }, LongArray(n) { 1 }, LongArray(n) { 2 }, 2)
+        val state = recordingState(intProblem(Array(n) { IntDomain(0, n - 2L) }, factor))
+        state.beginRootFixpoint().forEach { }
+
+        repeat(128) {
+            state.workLimit = state.work + 8
+            if (state.advanceRootFixpoint(ExecutionControl.Never) != null) return
+            assertTrue(state.rootFixpointPending)
+        }
+        error("The overloaded prefix never completed")
+    }
+
+    @Test
+    fun `undo should discard the interrupted completion order before a feasible sibling`() {
+        val n = 16
+        val factor = Cumulative(IntArray(n) { it }, LongArray(n) { 1 }, LongArray(n) { 2 }, 2)
+        val state = recordingState(intProblem(Array(n) { IntDomain(0, n - 1L) }, factor), level = 1)
+        val root = state.mark()
+        for (i in 0 until n) check(state.tightenIntMax(i, n - 2L))
+        state.workLimit = state.work + 2 * n + 2
+        assertFailsWith<FinitePropagationInterrupted> { state.factorAt(0).propagate(state, 0) }
+
+        state.undoTo(root)
+        state.workLimit = Long.MAX_VALUE
+        for (i in 0 until n) check(state.setInt(i, i.toLong()))
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+    }
+
     @Test
     fun `a high demand subset should conflict without compulsory parts`() {
         val problem = Problem(0, 4, arrayOf(
