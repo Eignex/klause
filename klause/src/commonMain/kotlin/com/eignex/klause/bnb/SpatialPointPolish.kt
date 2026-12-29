@@ -2,6 +2,7 @@ package com.eignex.klause.bnb
 
 import com.eignex.klause.arithmetic.nonlinear.LinearizedSystem
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
+import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.POLISH_SETTLED
 import com.eignex.klause.arithmetic.nonlinear.PointPolish
 import com.eignex.klause.arithmetic.nonlinear.PointPolishLimits
@@ -44,6 +45,19 @@ internal class SpatialPointPolish(
         graph.columns[it].kind == BnbColumnKind.REAL && lower[it] < upper[it]
     }
 
+    // A terminal product in a row can be differentiated in place. Its own coordinate would let the
+    // step close the row by moving an auxiliary value independently of the factors that define it.
+    private val products = arrayOfNulls<SpatialOpNode>(graph.numColumns).also { outputs ->
+        for (op in graph.ops) {
+            val result = op.result
+            if (op.operator != NonlinearOperator.Product && op.operator != NonlinearOperator.Square) continue
+            if (!movable[result] || graph.isNonlinearArgument[result] || graph.opsByColumn[result].size != 1) continue
+            if (graph.rowsByColumn[result].isEmpty()) continue
+            if ((graph.objective?.coefficients?.getOrNull(result) ?: 0.0) != 0.0) continue
+            outputs[result] = op
+        }
+    }
+
     private var lastStart: DoubleArray? = null
 
     // The point the steps end at, or null when they do not approach one. A child often keeps its parent's LP point, and
@@ -81,6 +95,7 @@ internal class SpatialPointPolish(
         override fun linearize(point: DoubleArray): LinearizedSystem? {
             if (point.any { !it.isFinite() }) return null
             val system = LinearizedSystem(point, movable, POLISH_INITIAL_ENTRIES)
+            if (!substituteProducts(system)) return null
             for (row in graph.linearRows) {
                 if (stop()) return null
                 addRow(system, row)
@@ -91,9 +106,28 @@ internal class SpatialPointPolish(
             }
             for (op in graph.ops) {
                 if (stop()) return null
-                if (!addOperator(system, op)) return null
+                if (products[op.result] == null && !addOperator(system, op)) return null
             }
             return system
+        }
+
+        private fun substituteProducts(system: LinearizedSystem): Boolean {
+            val point = system.point
+            for (op in graph.ops) {
+                val result = op.result
+                if (products[result] == null) continue
+                stop.charge(1L)
+                if (stop()) return false
+                val value = point[op.arguments.first()] * point[op.arguments.last()]
+                if (!value.isFinite()) return false
+                point[result] = value
+                if (value < lower[result] || value > upper[result]) {
+                    addProduct(system, op, 1.0)
+                    system.mergeRepeatedColumns()
+                    finish(system, value.coerceIn(lower[result], upper[result]) - value)
+                }
+            }
+            return true
         }
 
         private fun addRow(system: LinearizedSystem, row: SpatialLinearRow) {
@@ -104,8 +138,25 @@ internal class SpatialPointPolish(
             val high = row.upper - if (row.strictUpper) tolerance else 0.0
             // An equality that holds stays in the system, or the step that closes another gap would break it.
             val target = if (sum < low || low == high) low else if (sum > high) high else return
-            for (k in row.columns.indices) system.entry(row.columns[k], row.coefficients[k])
+            var expanded = false
+            for (k in row.columns.indices) {
+                val product = products[row.columns[k]]
+                if (product == null) {
+                    system.entry(row.columns[k], row.coefficients[k])
+                } else {
+                    addProduct(system, product, row.coefficients[k])
+                    expanded = true
+                }
+            }
+            if (expanded) system.mergeRepeatedColumns()
             finish(system, target - sum)
+        }
+
+        private fun addProduct(system: LinearizedSystem, op: SpatialOpNode, weight: Double) {
+            val left = op.arguments.first()
+            val right = op.arguments.last()
+            system.entry(left, weight * system.point[right])
+            system.entry(right, weight * system.point[left])
         }
 
         private fun addOperator(system: LinearizedSystem, op: SpatialOpNode): Boolean {
