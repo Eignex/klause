@@ -48,14 +48,19 @@ internal class SpatialPointPolish(
 
     // A terminal product in a row can be differentiated in place. Its own coordinate would let the
     // step close the row by moving an auxiliary value independently of the factors that define it.
-    private val products = arrayOfNulls<SpatialOpNode>(graph.numColumns).also { outputs ->
+    private val products = arrayOfNulls<SpatialOpNode>(graph.numColumns)
+    private val substitutions = buildList {
+        // With rounded discrete choices the auxiliary variables let a step distribute inconsistent
+        // residuals across the graph while finding a feasible continuous completion.
+        if (graph.columns.any { it.kind != BnbColumnKind.REAL }) return@buildList
         for (op in graph.ops) {
             val result = op.result
             if (op.operator != NonlinearOperator.Product && op.operator != NonlinearOperator.Square) continue
             if (!movable[result] || graph.isNonlinearArgument[result] || graph.opsByColumn[result].size != 1) continue
             if (graph.rowsByColumn[result].isEmpty()) continue
             if ((graph.objective?.coefficients?.getOrNull(result) ?: 0.0) != 0.0) continue
-            outputs[result] = op
+            products[result] = op
+            add(op)
         }
     }
 
@@ -122,9 +127,8 @@ internal class SpatialPointPolish(
 
         private fun substituteProducts(system: LinearizedSystem): Boolean {
             val point = system.point
-            for (op in graph.ops) {
+            for (op in substitutions) {
                 val result = op.result
-                if (products[result] == null) continue
                 stop.charge(1L)
                 if (stop()) return false
                 val value = point[op.arguments.first()] * point[op.arguments.last()]
