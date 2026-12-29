@@ -154,6 +154,8 @@ A short probe for a nonlinear query makes a different trade-off. The linear rela
 can satisfy the bounds on `x`, `y` and `p` while missing `p = x * y`. Deciding the open
 comparisons and checking the full relaxation as the search proceeds can pin down the
 factors before the probe spends its budget refining such points.
+Once every comparison is decided, fixing one of two real factors makes their product linear,
+so the session looks for a model there before it refines at all.
 
 ## Mixed problems
 
