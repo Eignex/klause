@@ -115,7 +115,8 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     var completionMisses = 0
     val window = CancellationWindow(sink)
     var nextMoveCompletion = 0L
-    var bestCompletionCost = Long.MAX_VALUE
+    var lastCompletionCost = Long.MAX_VALUE
+    var lastViolations = IntArray(0)
     var completionDelay = 0L
     val unboundedEmpty = problem.numBoolVars == 0 && problem.numIntVars == 0 && problem.numRealVars == 0 &&
         maxFlips == Long.MAX_VALUE && checkpoint == null
@@ -234,11 +235,14 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 }
                 if (decided !is Completion.Witness) {
                     val work = totalFlips - before
-                    // Double the repair interval on a plateau. A better residual earns the ordinary retry cost.
-                    completionDelay = if (state.cost < bestCompletionCost) {
-                        bestCompletionCost = state.cost
-                        work
-                    } else maxOf(work, saturatedAdd(completionDelay, completionDelay))
+                    // Repeated failures on the same rows earn more repair time. A different set may admit a point.
+                    val violated = state.violated
+                    val sameRows = lastViolations.size == violated.size && lastViolations.all { violated.contains(it) }
+                    completionDelay = if (sameRows && state.cost >= lastCompletionCost) {
+                        maxOf(work, saturatedAdd(completionDelay, completionDelay))
+                    } else work
+                    if (!sameRows) lastViolations = IntArray(violated.size) { violated[it] }
+                    lastCompletionCost = state.cost
                     nextMoveCompletion = saturatedAdd(totalFlips, completionDelay)
                 }
                 if (liveCompletion == null && totalFlips >= maxFlips) continue
