@@ -149,7 +149,7 @@ class SearchSession(
     internal inline fun allocateBooleanOrElse(unavailable: () -> Nothing): Int {
         if (cancelled()) unavailable()
         val registry = atoms ?: unavailable()
-        return registry.allocateBoolean(::admitDynamicAllocation, unavailable)
+        return registry.allocateBoolean({ admitDynamicAllocation() }, unavailable)
     }
 
     private fun admitDynamicAllocation(): Boolean {

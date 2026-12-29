@@ -1,5 +1,7 @@
 package com.eignex.klause.solver.search
 
+private const val MAX_BOOLEAN_COUNT = 1 shl 30
+
 /**
  * Stable Boolean names for complementary immutable payloads in one source-root search session.
  *
@@ -83,10 +85,6 @@ class SearchAtomRegistry(
             ?.takeIf { it.owner === this }?.literal
 
         else -> SearchIntegerBound.of(decision)?.let { names[it]?.literal }
-    }
-
-    private companion object {
-        const val MAX_BOOLEAN_COUNT = 1 shl 30
     }
 }
 
