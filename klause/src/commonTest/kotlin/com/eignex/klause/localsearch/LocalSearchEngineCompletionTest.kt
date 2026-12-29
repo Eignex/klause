@@ -320,6 +320,21 @@ class LocalSearchEngineCompletionTest {
     }
 
     @Test
+    fun `a continuous walk should return unused budget after publishing its only linear completion`() {
+        val problem = tripledColumn(LinearOp.GE)
+        val search = LocalSearchEngine(LocalSearchModel.open(problem), greedyRepairOnRestart = false,
+            completion = LeafRealCompletion(problem, realObjective))
+        val budget = NodeBudget(100)
+        val params = LocalSearchParams(randomSeed = 7L, nodeBudget = budget)
+
+        val result = search.improvements(realObjective, params).last()
+
+        val point = assertIs<MinimizeResult.BestFound>(result).sample
+        assertEquals(listOf(BigFraction.ofLong(3).reciprocal()), point.exactReals)
+        assertFalse(budget.exhausted())
+    }
+
+    @Test
     fun `generated mixed optimization starts should receive charged real completion`() {
         val problem = Problem(
             0, 1, arrayOf(IntDomain(1, 1)),
