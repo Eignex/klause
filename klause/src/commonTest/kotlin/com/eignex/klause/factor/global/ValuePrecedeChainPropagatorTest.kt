@@ -17,8 +17,11 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.holeReasonFor
+import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.rootPropagatedState
+import com.eignex.klause.propagation.setIntAsDecision
+import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.Cancellation
