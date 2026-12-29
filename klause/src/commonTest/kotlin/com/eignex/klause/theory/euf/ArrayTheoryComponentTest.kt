@@ -80,6 +80,42 @@ class ArrayTheoryComponentTest {
     }
 
     @Test
+    fun `one check should settle the reads of every violated store`() {
+        val i = cc.addConstant(INDEX_SORT)
+        val j = cc.addConstant(INDEX_SORT)
+        cc.separate(i, j)
+        val bases = List(3) { cc.addConstant(ARRAY_SORT) }
+        val reads = bases.map { arrays.addSelect(arrays.addStore(it, i, cc.addConstant(VALUE_SORT)), j) }
+        val session = startedSession(0, cc, arrays)
+
+        assertIs<ComponentCheck.Feasible>(arrays.check(session))
+
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertTrue(bases.indices.all { cc.areEqual(reads[it], arrays.addSelect(bases[it], j)) })
+    }
+
+    @Test
+    fun `a conflict among several violated reads should leave the others in force`() {
+        val i = cc.addConstant(INDEX_SORT)
+        val j = cc.addConstant(INDEX_SORT)
+        cc.separate(i, j)
+        val reads = List(3) {
+            val base = cc.addConstant(ARRAY_SORT)
+            val stored = arrays.addStore(base, i, cc.addConstant(VALUE_SORT))
+            arrays.addSelect(stored, j) to arrays.addSelect(base, j)
+        }
+        val session = startedSession(0, cc, arrays)
+        val equal = assertNotNull(cc.equalityLiteral(session, reads[1].first, reads[1].second))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(equal xor 1)))
+
+        assertIs<ComponentCheck.Infeasible>(arrays.check(session))
+
+        session.popTo(0)
+        assertIs<SearchResult.Satisfied>(session.solve(0))
+        assertTrue(reads.all { (stored, base) -> cc.areEqual(stored, base) })
+    }
+
+    @Test
     fun `extensionality should refute non-explicit array separation under uninterpreted function`() {
         val f = cc.addFunctionSymbol()
         val a = cc.addConstant(ARRAY_SORT)
