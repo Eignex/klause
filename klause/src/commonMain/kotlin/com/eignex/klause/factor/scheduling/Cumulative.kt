@@ -230,21 +230,25 @@ internal fun Cumulative.distinctIntScope(): IntArray {
     val pages = arrayOfNulls<Bits>(pageSize)
     val capacityRole = if (capacityVar >= 0) intArrayOf(capacityVar) else emptyIntArray()
     val roles = arrayOf(starts, durationVars, resourceVars, capacityRole)
-    for (role in roles) for (id in role) {
-        val page = id ushr Short.SIZE_BITS
-        val bits = pages[page] ?: Bits(pageSize).also { pages[page] = it }
-        bits.set(id and (pageSize - 1))
+    for (role in roles) {
+        for (id in role) {
+            val page = id ushr Short.SIZE_BITS
+            val bits = pages[page] ?: Bits(pageSize).also { pages[page] = it }
+            bits.set(id and (pageSize - 1))
+        }
     }
     val count = pages.sumOf { it?.cardinality()?.toLong() ?: 0L }
     require(count <= MAX_SCOPE_SLOTS) { "Cumulative scope has $count distinct integer variables" }
     val scope = IntArray(count.toInt())
     var index = 0
-    for (role in roles) for (id in role) {
-        val bits = checkNotNull(pages[id ushr Short.SIZE_BITS])
-        val offset = id and (pageSize - 1)
-        if (bits[offset]) {
-            scope[index++] = id
-            bits.clear(offset)
+    for (role in roles) {
+        for (id in role) {
+            val bits = checkNotNull(pages[id ushr Short.SIZE_BITS])
+            val offset = id and (pageSize - 1)
+            if (bits[offset]) {
+                scope[index++] = id
+                bits.clear(offset)
+            }
         }
     }
     return scope
