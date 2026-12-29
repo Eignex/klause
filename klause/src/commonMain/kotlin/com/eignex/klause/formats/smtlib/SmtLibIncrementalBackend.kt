@@ -156,6 +156,15 @@ internal class SmtLibIncrementalBackend(
     private fun SmtTermModel.numberOf(term: SmtTerm): BigFraction =
         if (term.sort == SmtTermSort.Int) BigFraction.ofInteger(intValue(term)) else realValue(term)
 
+    val hasOpenPowers: Boolean get() = arithmetic.hasOpenPowers
+
+    // States the powers whose exponent has a value by [numberOf], and answers whether that was possible for any.
+    fun statePowers(numberOf: (SmtTerm) -> BigFraction?): Boolean = try {
+        arithmetic.statePowers(numberOf)
+    } catch (_: Bailout) {
+        false
+    }
+
     fun equality(left: SmtTerm, right: SmtTerm): SmtTerm =
         if (left.sort is SmtTermSort.BitVector) bitVectors.equal(left, right) else termSession.eq(left, right)
 

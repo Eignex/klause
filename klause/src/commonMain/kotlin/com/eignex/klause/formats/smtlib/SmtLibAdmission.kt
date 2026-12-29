@@ -52,7 +52,7 @@ internal fun prepareSmtDocument(
         val needsExposure = needsSmtGroundExposure(polymorphic, cancellation)
         val lowered = exportSmtBitVectors(polymorphic, settings, cancellation, semantics) ?: run {
             if (captured.original?.hasConstantArray == true) {
-                smtUnsupported("constant arrays need a script without real functions")
+                smtUnsupported("constant arrays need a script without real functions and unknown exponents")
             }
             val datatypes = exposeSmtGroundDatatypes(polymorphic, cancellation)
             cancellation.polynomialSourceCheckpoint(1)

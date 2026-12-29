@@ -2,17 +2,23 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.QuadraticObjectiveSpec
+import com.eignex.klause.ir.QuadraticObjectiveTerm
+import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SourceIntDomains
+import com.eignex.klause.ir.SourceIntId
+import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.lowering.ProblemRecorder
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.lowering.postContradiction
+import com.eignex.klause.solver.objective.affineObjectiveOrNull
 import com.eignex.klause.theory.smt.SmtApplication
 import com.eignex.klause.theory.smt.SmtLinearForm
 import com.eignex.klause.theory.smt.SmtModelReals
@@ -21,7 +27,6 @@ import com.eignex.klause.theory.smt.SmtTermSession
 import com.eignex.klause.theory.smt.SmtTermSort
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.toDoubleExactOrNull
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
@@ -41,8 +46,7 @@ private val PARTIAL_OPERATIONS = listOf("@operation:div", "@operation:mod", "@op
 // theories of its functions, arrays and datatypes stated by [SmtCongruenceExport]. Null when the script holds none of
 // these, or something else that no factor of a problem stands for:
 //  - a real function, whose domain is a condition on the source term;
-//  - a power whose exponent is not a constant within machine range;
-//  - an objective with a coefficient past the exact range of a linear objective.
+//  - a power whose exponent has no single value, which takes such functions to state.
 // The ground reductions and [eliminateSmtWords] take those scripts.
 internal fun exportSmtBitVectors(
     ground: SmtReduction,
@@ -58,11 +62,15 @@ internal fun exportSmtBitVectors(
     val constants = ExportedConstants(cancellation)
     var refuted = false
     var sessionValues: SessionValues? = null
-    var objective: LinearObjectiveSpec? = null
+    var objective: QuadraticObjectiveSpec? = null
     var maximize = false
     SmtLibIncrementalBackend(cancellation, recorder = recorder).use { backend ->
         if (!commands.all(backend::onSourceCommand)) return null
         val session = backend.activeSession ?: return null
+        // Any assertion can fix an exponent, and a power with a value can be the exponent of another.
+        while (backend.hasOpenPowers) {
+            if (!backend.statePowers(SmtRootFacts(session, recorder, cancellation)::numberOf)) return null
+        }
         val terms = LinkedHashMap<String, SmtTerm>()
         for (command in commands) {
             val name = declaredConstant(command) ?: continue
@@ -90,9 +98,7 @@ internal fun exportSmtBitVectors(
         }
         backend.objective?.let {
             maximize = it.maximize
-            objective = linearObjective(
-                session.recordedForm(it.cost), it.maximize, recorder.integerCount, recorder.realCount,
-            ) ?: return null
+            objective = exactObjective(session.recordedForm(it.cost), it.maximize)
         }
         refuted = session.isRootUnsat()
     }
@@ -115,12 +121,15 @@ internal fun exportSmtBitVectors(
         semantics = semantics,
         skipFactorValidation = true,
     )
+    val affine = objective?.affineObjectiveOrNull(0, recorder.integerCount, recorder.realCount)
     recorder.release()
     val sense = if (maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
     val reduction = ground.withWordRecipes(constants.bitNames).withRecipes(sessionValues?.recipes.orEmpty())
     val truths = SmtAssertionTruths(commands, constants.recipes + sessionValues?.declared.orEmpty())
     val check = SmtSourceCheck { values -> truths.on(values).all { it ?: throw SmtSourceCheckingUnavailable() } }
-    return SmtLibProblem(problem, objective, sense = sense).boundTo(
+    val source = SmtLibProblem(problem, affine, sense = sense)
+        .copy(quadraticObjective = objective.takeIf { affine == null })
+    return source.boundTo(
         reduction.copy(checks = reduction.checks + check),
         integers = constants.integers,
         booleans = constants.booleans,
@@ -353,28 +362,16 @@ private fun recordDeclarationBounds(
     }
 }
 
-// The objective whose least value is that of [cost], in the direction the source asks for, or null when it has no exact
-// spelling.
-private fun linearObjective(
-    cost: SmtLinearForm,
-    maximize: Boolean,
-    integerCount: Int,
-    realCount: Int,
-): LinearObjectiveSpec? {
-    fun sourceValue(value: BigFraction) = if (maximize) value.negated() else value
-    val integerCoefficients = LongArray(integerCount)
-    val realCoefficients = DoubleArray(realCount)
-    for ((index, column) in cost.columns.withIndex()) {
-        val coefficient = sourceValue(cost.coefficients[index])
-        if (Term.isInt(column)) {
-            integerCoefficients[Term.intVar(column)] = coefficient.toExactLongOrNull() ?: return null
+// The objective whose least value is that of [cost], in the direction the source asks for.
+private fun exactObjective(cost: SmtLinearForm, maximize: Boolean): QuadraticObjectiveSpec {
+    fun sourceValue(value: BigFraction) = (if (maximize) value.negated() else value).semantic()
+    val terms = cost.columns.mapIndexed { index, column ->
+        val variable = if (Term.isInt(column)) {
+            QuadraticVariable.Int(SourceIntId(Term.intVar(column)))
         } else {
-            realCoefficients[Term.realVar(column)] = coefficient.toDoubleExactOrNull() ?: return null
+            QuadraticVariable.Real(SourceRealId(Term.realVar(column)))
         }
+        QuadraticObjectiveTerm(sourceValue(cost.coefficients[index]), variable)
     }
-    return LinearObjectiveSpec(
-        intCoefficients = integerCoefficients,
-        constant = sourceValue(cost.constant).toExactLongOrNull() ?: return null,
-        realCoefficients = realCoefficients,
-    )
+    return QuadraticObjectiveSpec(terms, sourceValue(cost.constant))
 }

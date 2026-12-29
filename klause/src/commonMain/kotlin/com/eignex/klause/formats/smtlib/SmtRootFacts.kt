@@ -60,6 +60,10 @@ internal class SmtRootFacts(
         else -> null
     }
 
+    // The number that a term of a number sort is in every model, or null when that is open.
+    fun numberOf(term: SmtTerm): BigFraction? =
+        (valueOf(term) as? Form)?.takeIf { it.terms.isEmpty() }?.constant
+
     fun isConstant(value: Any): Boolean = when (value) {
         is Form -> value.terms.isEmpty()
         is SmtArrayNode -> false
