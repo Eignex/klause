@@ -35,7 +35,8 @@ class AllDifferentTuplesInvariantTest {
     fun `interrupting a shared variable probe should preserve earlier tuple counts`() {
         val size = 512
         val rows = List(size) { intArrayOf(0, it + 1) } + listOf(intArrayOf(size + 1, 1))
-        val problem = Problem(0, size + 2, Array(size + 2) { IntDomain(0, size.toLong()) }, arrayOf(AllDifferentTuples(rows)))
+        val domains = Array(size + 2) { IntDomain(0, size.toLong()) }
+        val problem = Problem(0, domains.size, domains, arrayOf(AllDifferentTuples(rows)))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
         state.assignAndRecompute(*LongArray(size + 2) { if (it > size) 1L else it.toLong() })
         var polls = 0
