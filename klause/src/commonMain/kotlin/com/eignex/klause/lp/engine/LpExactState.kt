@@ -6,7 +6,6 @@ import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
-import com.eignex.util.collections.LongHashSet
 
 private val EMPTY_INT_ARRAY = intArrayOf()
 
@@ -103,6 +102,7 @@ internal class LpExactState private constructor(
     sharedPrefixHint: Int,
     validateScopeMarks: Boolean,
     validateChangedColumns: Boolean,
+    hidingRows: ExecutionControl? = null,
 ) {
     internal constructor(
         baseModel: ExactLpModel,
@@ -175,7 +175,11 @@ internal class LpExactState private constructor(
     val trailStorageUnits: Long
 
     // Compatible descendants can retain an upper bound after popping, so only greater witnesses skip lookup.
-    val assertionWitnessCeiling: Long
+    val assertionWitnessCeiling: Long get() = witnesses.ceiling
+    private val witnesses: LpWitnessIndex
+
+    internal fun containsWitness(witness: Long): Boolean =
+        witness <= assertionWitnessCeiling && witnesses.contains(activeAssertions, witness)
 
     internal fun scopeMark(depth: Int): Int = scopeMarks[depth]
 
@@ -210,6 +214,25 @@ internal class LpExactState private constructor(
         validateChangedColumns = false,
     ).also { if (matrixRevision == this.matrixRevision) it.inheritProjection(this) }
 
+    internal fun withHiddenRows(rows: LpScopedRows, columns: IntArray, token: ExecutionControl): LpExactState =
+        LpExactState(
+            baseModel = baseModel,
+            activeAssertions = activeAssertions,
+            scopeMarks = scopeMarks,
+            matrixRevision = matrixRevision,
+            boundRevision = boundRevision + 1L,
+            objectiveRevision = objectiveRevision,
+            popRevision = popRevision,
+            changed = columns,
+            rows = rows,
+            rowRevision = rowRevision + 1L,
+            previous = this,
+            sharedPrefixHint = activeAssertions.size,
+            validateScopeMarks = false,
+            validateChangedColumns = false,
+            hidingRows = token,
+        ).also { it.inheritProjection(this) }
+
     init {
         require(
             matrixRevision >= 0L && boundRevision >= 0L && objectiveRevision >= 0L &&
@@ -231,13 +254,37 @@ internal class LpExactState private constructor(
         }
         val source = previous?.takeIf { it.baseModel.sharesRegion(baseModel) && it.rows === rows }
         boundPredecessor = source?.scalarIdentity
-        if (source == null) {
+        if (hidingRows != null) {
+            // The trail excludes priced and asserted logicals before hiding their rows. No surviving
+            // assertion changes column or strength, and an unbounded logical cannot remain in conflict.
+            val prior = requireNotNull(previous)
+            changedBounds = EMPTY_INT_ARRAY
+            trailStorageUnits = prior.trailStorageUnits
+            witnesses = prior.witnesses.withLiveCeiling(activeAssertions)
+            var lo = prior.lower
+            var hi = prior.upper
+            var tree = prior.cachedColumnTree ?: LpColumnArray.build(baseModel.numVars) {
+                hidingRows.pollRowEdit()
+                prior.model.column(it)
+            }
+            for (column in changed) {
+                hidingRows.pollRowEdit()
+                lo = lo.with(column, null)
+                hi = hi.with(column, null)
+                tree = tree.with(column, buildColumn(column, null, null))
+            }
+            lower = lo
+            upper = hi
+            cachedColumnTree = tree
+            model = prior.model.withHiddenRows(tree, changed, hidingRows)
+            inconsistentColumns = prior.remainingConflicts(rows, hidingRows)
+        } else if (source == null) {
             changedBounds = EMPTY_INT_ARRAY
             var storage = scopeMarks.size.toLong()
             for (i in 0 until activeAssertions.size) storage += activeAssertions[i].storageUnits()
             trailStorageUnits = storage
             validateRows()
-            assertionWitnessCeiling = validateAssertions(0, -1L)
+            witnesses = validateAssertions(0, null)
             val numVars = baseModel.numVars
             val lowerBuf = arrayOfNulls<LpBoundNode?>(numVars)
             val upperBuf = arrayOfNulls<LpBoundNode?>(numVars)
@@ -269,11 +316,7 @@ internal class LpExactState private constructor(
             }
             for (index in shared until activeAssertions.size) storage += activeAssertions[index].storageUnits()
             trailStorageUnits = storage
-            assertionWitnessCeiling = if (activeAssertions.isEmpty()) {
-                -1L
-            } else {
-                validateAssertions(shared, source.assertionWitnessCeiling)
-            }
+            witnesses = validateAssertions(shared, source)
             val removedCount = source.activeAssertions.size - shared
             val addedCount = activeAssertions.size - shared
             if (removedCount == 0 && addedCount == 0) {
@@ -391,6 +434,16 @@ internal class LpExactState private constructor(
         }
     }
 
+    private fun remainingConflicts(rows: LpScopedRows, token: ExecutionControl): IntArray {
+        if (inconsistentColumns.isEmpty()) return EMPTY_INT_ARRAY
+        val remaining = IntArrayList()
+        for (column in inconsistentColumns) {
+            token.pollRowEdit()
+            if (column < baseModel.n || rows.row(column - baseModel.n).active) remaining.add(column)
+        }
+        return remaining.toIntArray()
+    }
+
     private fun withBaseObjective(region: ExactLpModel): ExactLpModel =
         if (region.objective === baseModel.objective) region else region.withObjective(baseModel.objective)
 
@@ -410,31 +463,14 @@ internal class LpExactState private constructor(
     }
 
     // Checks the assertions from `from` on; the ones before it were checked when the state that shares them was built.
-    private fun validateAssertions(from: Int, prefixWitnessCeiling: Long): Long {
-        val total = activeAssertions.size
-        if (from >= total) return prefixWitnessCeiling
-        if (total == from + 1) {
-            val assertion = activeAssertions[from]
-            validateAssertionEntry(assertion, from)
-            if (assertion.witness <= prefixWitnessCeiling) {
-                for (index in 0 until from) require(activeAssertions[index].witness != assertion.witness)
-            }
-            return maxOf(prefixWitnessCeiling, assertion.witness)
+    private fun validateAssertions(from: Int, source: LpExactState?): LpWitnessIndex {
+        var index = source?.witnesses?.truncate(source.activeAssertions, from) ?: LpWitnessIndex.EMPTY
+        for (position in from until activeAssertions.size) {
+            val assertion = activeAssertions[position]
+            validateAssertionEntry(assertion, position)
+            index = index.append(activeAssertions, position, assertion.witness)
         }
-        val witnesses = LongHashSet()
-        var ceiling = prefixWitnessCeiling
-        var overlapsPrefix = false
-        for (index in from until total) {
-            val assertion = activeAssertions[index]
-            validateAssertionEntry(assertion, index)
-            require(witnesses.add(assertion.witness))
-            ceiling = maxOf(ceiling, assertion.witness)
-            overlapsPrefix = overlapsPrefix || assertion.witness <= prefixWitnessCeiling
-        }
-        if (overlapsPrefix) {
-            for (index in 0 until from) require(activeAssertions[index].witness !in witnesses)
-        }
-        return ceiling
+        return index
     }
 
     private fun validateAssertionEntry(assertion: LpBoundAssertion, index: Int) {
@@ -866,6 +902,106 @@ internal class LpExactState private constructor(
         val constant = model.objective.projectConstant() ?: return null
         meter.poll()
         return constant
+    }
+}
+
+// Increasing IDs are already indexed by the trail. Only the suffix starting at the first inversion
+// needs separate storage. Both parts include weaker assertions that never reached a bound stack.
+private class LpWitnessIndex(
+    val ceiling: Long,
+    private val ordered: Int,
+    private val suffix: WitnessBranch?,
+) {
+    fun contains(trail: LpAssertionTrail, id: Long): Boolean {
+        var low = 0
+        var high = ordered
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            val current = trail[mid].witness
+            if (id == current) return true
+            if (id < current) high = mid else low = mid + 1
+        }
+        return suffix?.contains(id) == true
+    }
+
+    fun append(trail: LpAssertionTrail, position: Int, id: Long): LpWitnessIndex {
+        if (position == ordered && (ordered == 0 || id > trail[ordered - 1].witness)) {
+            return LpWitnessIndex(maxOf(ceiling, id), ordered + 1, null)
+        }
+        require(id > ceiling || !contains(trail, id))
+        return LpWitnessIndex(maxOf(ceiling, id), ordered, suffix?.add(id) ?: WitnessBranch(id))
+    }
+
+    fun truncate(trail: LpAssertionTrail, retained: Int): LpWitnessIndex {
+        if (retained == trail.size) return this
+        if (retained == 0) return EMPTY
+        if (retained <= ordered) return LpWitnessIndex(ceiling, retained, null)
+        var remaining = suffix
+        for (i in retained until trail.size) remaining = checkNotNull(remaining).remove(trail[i].witness)
+        return LpWitnessIndex(ceiling, ordered, remaining)
+    }
+
+    fun withLiveCeiling(trail: LpAssertionTrail): LpWitnessIndex {
+        if (ordered == 0) return EMPTY
+        val maximum = maxOf(trail[ordered - 1].witness, suffix?.maximum() ?: -1L)
+        return if (maximum == ceiling) this else LpWitnessIndex(maximum, ordered, suffix)
+    }
+
+    companion object {
+        val EMPTY = LpWitnessIndex(-1L, 0, null)
+    }
+}
+
+// A persistent binary radix tree branches only at differing bits, so even adversarial Long IDs
+// copy at most one path of decreasing bit positions. Retained replay snapshots share the rest.
+private class WitnessBranch private constructor(
+    private val key: Long,
+    private val bit: Long,
+    private val zero: WitnessBranch?,
+    private val one: WitnessBranch?,
+) {
+    constructor(id: Long) : this(id, 0L, null, null)
+
+    private constructor(bit: Long, zero: WitnessBranch, one: WitnessBranch) : this(zero.key, bit, zero, one)
+
+    fun maximum(): Long = one?.maximum() ?: key
+
+    fun contains(id: Long): Boolean = when {
+        bit == 0L -> key == id
+        id and bit == 0L -> checkNotNull(zero).contains(id)
+        else -> checkNotNull(one).contains(id)
+    }
+
+    fun add(id: Long): WitnessBranch {
+        val split = (key xor id).takeHighestOneBit()
+        if (split > bit) {
+            return if (id and split == 0L) {
+                WitnessBranch(split, WitnessBranch(id), this)
+            } else {
+                WitnessBranch(split, this, WitnessBranch(id))
+            }
+        }
+        val left = checkNotNull(zero)
+        val right = checkNotNull(one)
+        return if (id and bit == 0L) {
+            WitnessBranch(bit, left.add(id), right)
+        } else {
+            WitnessBranch(bit, left, right.add(id))
+        }
+    }
+
+    fun remove(id: Long): WitnessBranch? {
+        if (bit == 0L) {
+            check(key == id)
+            return null
+        }
+        val left = checkNotNull(zero)
+        val right = checkNotNull(one)
+        return if (id and bit == 0L) {
+            WitnessBranch(bit, left.remove(id) ?: return right, right)
+        } else {
+            WitnessBranch(bit, left, right.remove(id) ?: return left)
+        }
     }
 }
 

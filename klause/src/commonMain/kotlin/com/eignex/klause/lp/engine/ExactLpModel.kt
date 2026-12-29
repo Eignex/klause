@@ -2,6 +2,7 @@
 
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -284,6 +285,29 @@ internal class ExactLpModel private constructor(
         ).also {
             it.storageCache = layoutStorage
         }
+    }
+
+    // Hiding logicals can clear strictness but leaves every coefficient and premise in place.
+    fun withHiddenRows(
+        columns: LpColumnArray<ExactLpColumn>,
+        changed: IntArray,
+        token: ExecutionControl,
+    ): ExactLpModel {
+        var metadata: LpColumnArray<ExactLpRow>? = null
+        for (column in changed) {
+            token.pollRowEdit()
+            val index = column - n
+            val row = rows[index]
+            if (!row.strict) continue
+            val current = metadata ?: LpColumnArray.build(m) {
+                token.pollRowEdit()
+                rows[it]
+            }
+            metadata = current.with(index, row.copy(strict = false))
+        }
+        return ExactLpModel(
+            matrix, rightHandSide, columns, metadata ?: rows, objective, false, matrixCache, appendLineage = null,
+        ).also { it.storageCache = storageCache }
     }
 
     fun withObjective(objective: ExactLpObjective): ExactLpModel {

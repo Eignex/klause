@@ -1,5 +1,18 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.pollStop
+
+internal class LpRowEditStop : RuntimeException()
+
+internal fun interface LpRowSelection {
+    fun selected(index: Int): Boolean
+}
+
+internal fun ExecutionControl.pollRowEdit() {
+    if (pollStop() || admission?.exhausted == true) throw LpRowEditStop()
+}
+
 internal data class LpRowIdentity(
     val id: Long,
     val depth: Int?,
@@ -28,13 +41,12 @@ internal class RowAppendToken(
 }
 
 internal class LpScopedRows private constructor(
-    entries: List<LpRowIdentity>,
+    private val identities: List<LpRowIdentity>,
     val lastId: Long,
     private val appendLineage: RowAppendToken,
+    token: ExecutionControl = ExecutionControl.Never,
 ) {
-    constructor(entries: List<LpRowIdentity>, lastId: Long) : this(entries, lastId, RowAppendToken(null, 0))
-    private val identities = entries.toList()
-    private val indices by lazy { identities.withIndex().associate { it.value.id to it.index } }
+    constructor(entries: List<LpRowIdentity>, lastId: Long) : this(entries.toList(), lastId, RowAppendToken(null, 0))
     private val deepestRetraction: Int
     private var weightedStorage: LpLayoutStorage? = null
     private var layoutWeight: LpLayoutWeight? = null
@@ -52,6 +64,7 @@ internal class LpScopedRows private constructor(
         var active = 0
         var retained = 0
         for (row in identities) {
+            token.pollRowEdit()
             val depth = row.depth ?: 0
             val suspendedAt = row.suspendedAt
             require(row.id > previousId && row.id <= lastId && depth >= 0)
@@ -72,7 +85,18 @@ internal class LpScopedRows private constructor(
     }
 
     fun row(index: Int): LpRowIdentity = identities[index]
-    fun index(id: Long): Int = indices[id] ?: -1
+    fun index(id: Long): Int {
+        var low = 0
+        var high = size
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            val current = identities[mid].id
+            if (id == current) return mid
+            if (id < current) high = mid else low = mid + 1
+        }
+        return -1
+    }
+
     fun entries(): List<LpRowIdentity> = identities.toList()
     fun sameIdentities(other: LpScopedRows): Boolean {
         if (this === other) return true
@@ -104,24 +128,19 @@ internal class LpScopedRows private constructor(
     internal fun isAppendDescendantOf(other: LpScopedRows): Boolean =
         appendLineage.isDescendantOf(other.appendLineage)
 
-    fun deactivate(indices: Set<Int>): LpScopedRows = LpScopedRows(
-        identities.mapIndexed { index, row ->
-            if (index in indices) row.copy(active = false, suspendedAt = null) else row
-        },
-        lastId,
-    )
+    fun deactivate(indices: Set<Int>): LpScopedRows = hide(null, ExecutionControl.Never) { it in indices }
 
-    fun suspend(indices: Set<Int>, depth: Int): LpScopedRows = LpScopedRows(
-        identities.mapIndexed { index, row ->
-            if (index in indices && row.active) {
-                // A row created in this scope cannot reappear after the scope ends.
-                row.copy(active = false, suspendedAt = depth.takeUnless { row.depth == it })
-            } else {
-                row
-            }
-        },
-        lastId,
-    )
+    fun suspend(indices: Set<Int>, depth: Int): LpScopedRows = hide(depth, ExecutionControl.Never) { it in indices }
+
+    fun hide(depth: Int?, token: ExecutionControl, selection: LpRowSelection): LpScopedRows {
+        val next = identities.mapIndexed { index, row ->
+            token.pollRowEdit()
+            if (!selection.selected(index) || (depth != null && !row.active)) return@mapIndexed row
+            // A row created in this scope cannot reappear after the scope ends.
+            row.copy(active = false, suspendedAt = depth?.takeUnless { row.depth == it })
+        }
+        return LpScopedRows(next, lastId, RowAppendToken(null, 0), token)
+    }
 
     fun popped(targetDepth: Int): LpScopedRows {
         if (targetDepth >= deepestRetraction) return this
