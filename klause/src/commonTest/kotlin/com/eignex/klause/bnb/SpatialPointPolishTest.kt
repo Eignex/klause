@@ -24,6 +24,26 @@ class SpatialPointPolishTest {
     )
 
     @Test
+    fun `a partial Newton step keeps product coordinates consistent with their operands`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                column(BnbColumnKind.REAL, 0.0, 4.0),
+                column(BnbColumnKind.REAL, 0.0, 4.0),
+                column(BnbColumnKind.REAL, 0.0, 16.0),
+            ),
+            linearRows = listOf(SpatialLinearRow(intArrayOf(2), doubleArrayOf(1.0), lower = 1.0, upper = 1.0)),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Product, intArrayOf(0, 1), 2)),
+            objective = null,
+        )
+        val polish = SpatialPointPolish(graph, 1e-7, BnbTuning(polishMaxRounds = 1))
+
+        val point = assertNotNull(polish.polish(doubleArrayOf(2.0, 2.0, 4.0), ExecutionControl.Never))
+
+        assertTrue(abs(point[2] - 1.0) < 3.0)
+        assertEquals(point[0] * point[1], point[2], 1e-12)
+    }
+
+    @Test
     fun `moves a nearby point onto its rows and operators together`() {
         val point = assertNotNull(squareRoot(2.0).polish(doubleArrayOf(1.3, 2.0), ExecutionControl.Never))
 
