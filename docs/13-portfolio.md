@@ -90,7 +90,11 @@ run even with equal numbers of turns. The scheduler uses each walk’s latest co
 per move to estimate how long the fastest active walk needs for the next work
 allowance. A stalled walk gets at most the time the least-served walk has had
 in total, with room for a short probe. A walk that made progress can use a
-fraction of the remaining allowance proportional to its last reward.
+fraction of the remaining allowance proportional to its last reward. Before
+the first solution, a walk can also earn a longer next turn by reducing its
+own best violation, even if a peer is ahead. The fraction it removes earns
+the same fraction of the remaining turn, up to the time the fastest walk has
+already had. Only a new team record earns shared credit for violation.
 
 Choosing who goes next is a bandit problem: spend turns on what has worked, but keep
 checking whether something else has started to work better. Klause uses Thompson sampling

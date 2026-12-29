@@ -69,7 +69,10 @@ internal class PortfolioScheduler(
         }
     }
 
-    fun handleClosed(arm: Int) = continuations.releaseDecisions(arm)
+    fun handleClosed(arm: Int) {
+        continuations.releaseDecisions(arm)
+        ladder.handleClosed(arm)
+    }
 
     fun reseedAllowed(arm: Int): Boolean = !roster.retired(arm) &&
         !(feasibilityComplete && workers[arm].firstWitnessOnly) && !(improving && trials.awaiting(arm))
@@ -206,7 +209,9 @@ internal class PortfolioScheduler(
         val trial = trials.settle(claim, progress, charge)
         val ordinary = trial == TrialSettlement.Ordinary && !workers[arm].auxiliaryProof
         if (ordinary) rewards.update(claim, progress, paidWork, reward, initializationCancelled)
-        if (ordinary && !claim.turnCapped && !turnInterrupted && !initializationCancelled) ladder.observe(progress)
+        if (ordinary && !claim.turnCapped && !turnInterrupted && !initializationCancelled) {
+            ladder.observe(progress, if (improving) null else stats?.ls?.incumbentViolation)
+        }
         rewards.settleIdle(claim, progress, phase) { idle ->
             publish(idle)
             if (idle.ordinaryReward > 0.0) trials.credit(idle.arm)
