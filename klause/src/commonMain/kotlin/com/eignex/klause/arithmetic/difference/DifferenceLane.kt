@@ -242,6 +242,12 @@ internal class ExactDifferenceLane(
     private val potential: Array<BigFraction>,
 ) : DifferenceLane(strict, potentialEps) {
     private val weights = Array(system.edges.size) { system.exactBound(it) }
+
+    // Each edge has a fixed weight. Shifts replace immutable potentials, so their identities
+    // validate the rational part across path searches even when the eps parts change.
+    private val reducedFrom = arrayOfNulls<BigFraction>(weights.size)
+    private val reducedTo = arrayOfNulls<BigFraction>(weights.size)
+    private val reducedWeights = Array(weights.size) { BigFraction.ZERO }
     private var reduced = BigFraction.ZERO
     private var sum = BigFraction.ZERO
     private var limit = BigFraction.ZERO
@@ -273,8 +279,15 @@ internal class ExactDifferenceLane(
 
     override fun reduceValue(edge: Int, from: Int, to: Int, accounting: WorkMeter?): Boolean {
         val weight = weights[edge]
-        accounting?.charge(exactWorkUnits(potential[from], weight) + exactWorkUnits(weight, potential[to]))
-        reduced = potential[from] + weight - potential[to]
+        val source = potential[from]
+        val target = potential[to]
+        accounting?.charge(exactWorkUnits(source, weight) + exactWorkUnits(weight, target))
+        if (reducedFrom[edge] !== source || reducedTo[edge] !== target) {
+            reducedWeights[edge] = source + weight - target
+            reducedFrom[edge] = source
+            reducedTo[edge] = target
+        }
+        reduced = reducedWeights[edge]
         return true
     }
 
