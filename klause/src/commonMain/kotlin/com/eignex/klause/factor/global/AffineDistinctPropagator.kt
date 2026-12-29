@@ -21,6 +21,7 @@ import com.eignex.klause.propagation.exclusionLiteral
 import com.eignex.klause.propagation.inDomainAt
 import com.eignex.klause.propagation.lazyReasonSlots
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -224,9 +225,11 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
         if (cache.fixpointHolds(state, vars)) return true
         val domains = Array(n) { state.intDomains[vars[it]] }
         if (domains.all { it.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) != null }) {
-            if (cache.needsFixedPass(state, vars)) {
+            val singles = cache.newlyFixed(state, vars)
+            if (!singles.isEmpty()) {
                 if (wordOffsets != null && translationsFit(domains, wordOffsets)) {
-                    if (!filterFixedWords(state, domains, wordOffsets)) return false
+                    if (!filterFixedWords(state, singles, wordOffsets)) return false
+                    if (singles.size == n) return true
                 } else {
                     val lo = List(n) { bigIntOf(domains[it].min) + offsets[it] }
                     val hi = List(n) { bigIntOf(domains[it].max) + offsets[it] }
@@ -243,29 +246,34 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
         return bounds(state, lo, hi, origin, (ceiling - origin).fitsLong())
     }
 
-    private fun filterFixedWords(state: PropagationState, domains: Array<IntDomain>, shifts: LongArray): Boolean {
-        val scratch = state.affineMatchingScratch ?: AffineMatchingScratch().also { state.affineMatchingScratch = it }
-        val owners = scratch.owners
-        owners.clear()
-        for (i in vars.indices) {
-            if (!domains[i].isFixed) continue
-            val value = domains[i].min + shifts[i]
-            val previous = owners.getOrDefault(value, -1)
-            if (previous >= 0) return fail(state, intArrayOf(previous, i), hall = true)
-            owners.put(value, i)
+    private fun filterFixedWords(state: PropagationState, singles: IntArrayList, shifts: LongArray): Boolean {
+        if (singles.size == vars.size) {
+            val scratch = state.affineMatchingScratch
+                ?: AffineMatchingScratch().also { state.affineMatchingScratch = it }
+            val owners = scratch.owners
+            owners.clear()
+            for (i in vars.indices) {
+                val value = state.intDomains[vars[i]].min + shifts[i]
+                val previous = owners.getOrDefault(value, -1)
+                if (previous >= 0) return fail(state, intArrayOf(previous, i), hall = true)
+                owners.put(value, i)
+            }
+            return true
         }
-        for (i in vars.indices) {
-            if (domains[i].isFixed) continue
-            var clash = -1
-            owners.forEach { value, owner ->
-                val source = subExactOrNull(value, shifts[i])
-                if (clash < 0 && source != null && source in state.intDomains[vars[i]] &&
+        for (k in 0 until singles.size) {
+            val owner = singles[k]
+            val value = state.intDomains[vars[owner]].min + shifts[owner]
+            for (i in vars.indices) {
+                if (i == owner) continue
+                val source = subExactOrNull(value, shifts[i]) ?: continue
+                val domain = state.intDomains[vars[i]]
+                if (source !in domain) continue
+                if (domain.isFixed ||
                     !state.excludeIntValue(vars[i], source, reason(state, intArrayOf(owner), hall = true))
                 ) {
-                    clash = owner
+                    return fail(state, intArrayOf(owner, i), hall = true)
                 }
             }
-            if (clash >= 0) return fail(state, intArrayOf(clash, i))
         }
         return true
     }
