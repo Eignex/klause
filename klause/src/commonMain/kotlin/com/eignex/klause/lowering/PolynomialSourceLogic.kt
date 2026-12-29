@@ -18,12 +18,7 @@ internal fun List<PolynomialRealFormula>.liftLogicalSource(
     capture: (PolynomialExpression) -> PolynomialQuadraticLifting.Affine,
     isRealColumn: (Int) -> Boolean,
     stop: ExecutionControl,
-): List<LinearSourceExtension.Logical> {
-    val lifted = map { it.liftLogicalRow(capture, isRealColumn, stop) }
-    if (lifted.none { it.hasRealComparison(isRealColumn) }) return lifted
-    // The strict real lane needs every logical atom to have a linear projection.
-    return lifted.map { it.withLinearDistinct(stop) }
-}
+): List<LinearSourceExtension.Logical> = map { it.liftLogicalRow(capture, isRealColumn, stop) }
 
 private fun PolynomialRealFormula.liftLogicalRow(
     capture: (PolynomialExpression) -> PolynomialQuadraticLifting.Affine,
@@ -59,27 +54,6 @@ private fun PolynomialRealFormula.liftLogicalRow(
 
 private fun PolynomialQuadraticLifting.Affine.logicalOperand(stop: ExecutionControl): LinearSourcePredicate.Affine =
     LinearSourcePredicate.Affine(terms(stop), constant)
-
-internal fun LinearSourceExtension.Logical.withLinearDistinct(stop: ExecutionControl): LinearSourceExtension.Logical {
-    if (nodes.none { it is LinearSourcePredicate.Distinct }) return this
-    val result = ArrayList<LinearSourcePredicate>(nodes.size)
-    val mapped = IntArray(nodes.size)
-    for ((index, node) in nodes.withIndex()) {
-        stop.polynomialSourceCheckpoint(1L)
-        val replacement = when (node) {
-            is LinearSourcePredicate.Not -> LinearSourcePredicate.Not(mapped[node.operand])
-            is LinearSourcePredicate.Junction -> {
-                stop.polynomialSourceCheckpoint(node.operands.size.toLong())
-                LinearSourcePredicate.Junction(node.operands.map { mapped[it] }, node.conjunction)
-            }
-            is LinearSourcePredicate.Distinct -> linearDistinct(node.operands, result, stop)
-            else -> node
-        }
-        mapped[index] = result.size
-        result += replacement
-    }
-    return LinearSourceExtension.Logical(result, mapped[root])
-}
 
 internal fun QuadraticSourceDefinition.Selection.logicalLink(): LinearSourceExtension.Logical {
     val nodes = condition.nodes.toMutableList()

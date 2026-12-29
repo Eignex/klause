@@ -14,6 +14,7 @@ import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
+import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.BnbProbeResult
@@ -249,6 +250,13 @@ internal class NumericalLinearSearch(
             }
         }
         if (box.empty) return BnbNodeLpResult.Infeasible(exactCertified = false)
+        for (global in source.distinct) {
+            when (global.rejects(condition.bools, box, stop)) {
+                true -> return BnbNodeLpResult.Infeasible(exactCertified = false)
+                null -> return bnbDeclined()
+                false -> Unit
+            }
+        }
         val offset = booleanObjectiveOffset(condition)
         val solved = lp.solve(rows, box.sides, stop, warm = warm)
         if (solved is NumericalLinearLpResult.Unbounded && rows.any { it.strict } &&
@@ -413,6 +421,9 @@ internal class NumericalLinearSearch(
             return BnbIncumbentCheck.NeedsBranching(null)
         }
         if (stop()) return BnbIncumbentCheck.Indeterminate(TerminationReason.Cancelled)
+        distinctSplit(point, condition, ctx.box, stop)?.let {
+            return BnbIncumbentCheck.NeedsBranching(splitToBnbBranch(condition, it))
+        }
         // Integral point did not satisfy strict rows or boundary tolerance: consult interior.
         val bound = result.exactBound
         if (ctx.rows.any { it.strict }) {
@@ -511,7 +522,7 @@ internal class NumericalLinearSearch(
         stop: ExecutionControl,
     ): BnbBranch? {
         val box = box(condition, stop) ?: return null
-        val step = split(result.primal, box) as? NumericalLinearStep.Split ?: return null
+        val step = split(result.primal, condition, box, stop) as? NumericalLinearStep.Split ?: return null
         return splitToBnbBranch(condition, step)
     }
 
@@ -688,11 +699,14 @@ internal class NumericalLinearSearch(
         }
         val sample = sample(point, condition, frame.box)
             ?: return NumericalRepairStep.Finished(NumericalRepairExit.SAMPLE_DECLINED)
+        distinctSplit(sample, frame.box, checking)?.let {
+            return NumericalRepairStep.Branch(it.coordinate, it.threshold, upperFirst = false)
+        }
         val value = source.context.linearValue(sample, checking)
         val freshOfferPossible =
             largerPreparationOfferPossible || (budget.funding?.availableWork ?: quantum) < quantum
         val withinCutoff = value != null && (cutoff == null || value < cutoff)
-        val checked = withinCutoff && !checking() && accept(sample, checking)
+        val checked = withinCutoff && !checking() && source.checksDistinct(sample, checking) && accept(sample, checking)
         return when {
             checked && !checking() -> NumericalRepairStep.Witness(sample)
             checking() || (budget.paused && freshOfferPossible) -> NumericalRepairStep.Paused
@@ -836,7 +850,7 @@ internal class NumericalLinearSearch(
             if (result is NumericalLinearLpResult.Optimal && result.bound < 0.0) {
                 offer(result.point, condition, box, rows, stop)
                 if (best?.let { closes(bound, it.second) } == true) return retire(bound)
-                split(result.point, box)?.let { return it }
+                split(result.point, condition, box, stop)?.let { return it }
             }
         }
         return when (val result = lp.margin(rows, box.sides, stop)) {
@@ -851,7 +865,7 @@ internal class NumericalLinearSearch(
                     point != null && solved is NumericalLinearLpResult.Unbounded &&
                         confirmRay(point, solved.direction, stop) -> NumericalLinearStep.Closed
                     best?.let { closes(bound, it.second) } == true -> retire(bound)
-                    else -> split(result.point, box)
+                    else -> split(result.point, condition, box, stop)
                 }
             }
             NumericalLinearLpResult.Paused, is NumericalLinearLpResult.Unbounded -> null
@@ -866,7 +880,9 @@ internal class NumericalLinearSearch(
         stop: ExecutionControl,
     ): NumericalLinearWitness? {
         val proposal = sample(point, condition, box) ?: return null
-        if (stop() || !checksStrictRows(rows, proposal, stop) || !accept(proposal, stop)) return null
+        if (stop() || !source.checksDistinct(proposal, stop) ||
+            !checksStrictRows(rows, proposal, stop) || !accept(proposal, stop)
+        ) return null
         val value = source.context.linearValue(proposal, stop)
         if (value == null || stop()) return null
         val witness = NumericalLinearWitness(proposal, value)
@@ -944,7 +960,12 @@ internal class NumericalLinearSearch(
         return true
     }
 
-    private fun split(point: DoubleArray, box: BranchBox): NumericalLinearStep? {
+    private fun split(
+        point: DoubleArray,
+        condition: SourceCondition,
+        box: BranchBox,
+        stop: ExecutionControl,
+    ): NumericalLinearStep? {
         val model = source.problem
         for (id in 0 until model.numIntVars) {
             val value = point[model.numRealVars + id]
@@ -955,6 +976,43 @@ internal class NumericalLinearSearch(
             if (!box.splitsAt(id, threshold)) continue
             if (threshold.toDouble() >= (threshold + BigFraction.ONE).toDouble()) return declined()
             return NumericalLinearStep.Split(source.coordinate(id), threshold)
+        }
+        return distinctSplit(point, condition, box, stop)
+    }
+
+    private fun distinctSplit(
+        point: DoubleArray,
+        condition: SourceCondition,
+        box: BranchBox,
+        stop: ExecutionControl,
+    ): NumericalLinearStep.Split? {
+        if (source.distinct.isEmpty()) return null
+        return distinctSplit(sample(point, condition, box) ?: return null, box, stop)
+    }
+
+    private fun distinctSplit(
+        sample: Sample,
+        box: BranchBox,
+        stop: ExecutionControl,
+    ): NumericalLinearStep.Split? {
+        for (global in source.distinct) {
+            val operands = global.violation(sample, stop) ?: continue
+            for (operand in operands) {
+                if (stop()) return null
+                for (ref in operand.references) {
+                    if (!Term.isInt(ref)) continue
+                    val id = Term.intVar(ref)
+                    val lower = box.lower[id]
+                    val upper = box.upper[id]
+                    val threshold = if (lower != null && upper != null) {
+                        ((lower + upper) * BigFraction.of(1L, 2L)).floor()
+                    } else {
+                        val value = BigFraction.ofInteger(sample.exactIntValue(id))
+                        if (upper == value) value - BigFraction.ONE else value
+                    }
+                    if (box.splitsAt(id, threshold)) return NumericalLinearStep.Split(source.coordinate(id), threshold)
+                }
+            }
         }
         return null
     }
