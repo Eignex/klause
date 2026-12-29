@@ -26,6 +26,22 @@ class BasePbRowsTest {
     private fun pos(vararg vars: Int) = IntArray(vars.size) { Lit.make(vars[it], true) }
 
     @Test
+    fun `weights across the signed word boundary should force the right terms after backtracking`() {
+        val wide = Int.MAX_VALUE + 1L
+        val row = PseudoBoolean(longArrayOf(wide + 1, wide, wide - 1, 2), pos(0, 1, 2, 3), PbOp.GE, wide + 2)
+        val session = PropagationSession(boolProblem(4, row), nativeSat = false)
+
+        assertIs<PropagationResult.Implied>(session.pinBool(1, false))
+        assertEquals(listOf(true, false, null, null), (0..3).map(session::boolValue))
+        assertIs<PropagationResult.Implied>(session.pinBool(2, false))
+        assertEquals(true, session.boolValue(3))
+
+        session.popToLevel(0)
+        assertIs<PropagationResult.Implied>(session.pinBool(0, false))
+        assertEquals(listOf(false, true, null, null), (0..3).map(session::boolValue))
+    }
+
+    @Test
     fun `backtracking should restore wide slack across a narrow forced prefix`() {
         val wide = 1L shl 34
         val row = PseudoBoolean(longArrayOf(wide, wide, 3, 2), pos(0, 1, 2, 3), PbOp.GE, wide + 1)
