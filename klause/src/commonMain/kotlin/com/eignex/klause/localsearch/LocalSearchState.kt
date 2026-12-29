@@ -1,12 +1,16 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.DEFAULT_VIOLATION_SOFT_CAP
+import com.eignex.klause.factor.arithmetic.DivModInvariant
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearInvariant
+import com.eignex.klause.factor.arithmetic.WideDivModInvariant
 import com.eignex.klause.factor.arithmetic.realResidualSolveTolerance
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AffineDistinctInvariant
 import com.eignex.klause.factor.global.AllDifferentInvariant
+import com.eignex.klause.factor.scheduling.CumulativeInvariant
+import com.eignex.klause.factor.scheduling.DiffnInvariant
 import com.eignex.klause.factor.table.SparseRegularInvariant
 import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.DomainStorageSettings
@@ -635,6 +639,7 @@ class LocalSearchState private constructor(
         // The first contributor claims its partner, so keep occurrence order and all custom invariants.
         fun contributes(fid: Int): Boolean = when (val invariant = factors[fid]) {
             is AllDifferentInvariant, is AffineDistinctInvariant -> false
+            is CumulativeInvariant, is DiffnInvariant, is DivModInvariant, is WideDivModInvariant -> false
             is LinearInvariant -> invariant.canContributeChanneling
             else -> true
         }
