@@ -15,6 +15,7 @@ import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.VariableJumpInvariant
 import com.eignex.klause.solution.Move.BoolFlip
 import com.eignex.klause.solution.Move.IntSet
+import kotlin.random.Random
 
 // A wide row is sampled afresh each pick: enumerating it floods one pick with more candidates than the
 // deadline can score, while successive samples still cover different slices of the row.
@@ -23,6 +24,18 @@ internal inline fun forEachRepairIndex(state: LocalSearchState, size: Int, actio
         for (i in 0 until size) action(i)
     } else {
         repeat(LINEAR_REPAIR_SAMPLE_CAP) { action(state.rng.nextInt(size)) }
+    }
+}
+
+internal inline fun forEachLinearRepairPair(n: Int, rng: Random, tryPair: (Int, Int) -> Unit) {
+    if (n * (n - 1) / 2 <= LINEAR_PAIR_SAMPLE_CAP) {
+        for (a in 0 until n) for (b in a + 1 until n) tryPair(a, b)
+    } else {
+        repeat(LINEAR_PAIR_SAMPLE_CAP) {
+            val a = rng.nextInt(n)
+            val b = rng.nextInt(n)
+            if (a != b) tryPair(a, b)
+        }
     }
 }
 
@@ -302,8 +315,7 @@ internal class LinearInvariant(
     }
 
     private fun proposeEqPairShifts(state: LocalSearchState, sink: MoveSink) {
-        val n = vars.size
-        val tryPair = { a: Int, b: Int ->
+        forEachLinearRepairPair(vars.size, state.rng) { a, b ->
             val ca = coeffs[a]
             val cb = coeffs[b]
             if (ca != 0L && cb != 0L) {
@@ -321,18 +333,6 @@ internal class LinearInvariant(
                     if (newA !in domA || newB !in domB) continue
                     sink.addCompound(listOf(IntSet(vars[a], newA), IntSet(vars[b], newB)))
                 }
-            }
-        }
-        if (n * (n - 1) / 2 <= LINEAR_PAIR_SAMPLE_CAP) {
-            for (a in 0 until n) for (b in a + 1 until n) tryPair(a, b)
-        } else {
-            val rng = state.rng
-            var tried = 0
-            while (tried < LINEAR_PAIR_SAMPLE_CAP) {
-                val a = rng.nextInt(n)
-                val b = rng.nextInt(n)
-                if (a != b) tryPair(a, b)
-                tried++
             }
         }
     }

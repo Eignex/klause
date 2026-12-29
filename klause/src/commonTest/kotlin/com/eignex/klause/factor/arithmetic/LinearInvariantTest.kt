@@ -18,6 +18,18 @@ import kotlin.test.assertTrue
 class LinearInvariantTest {
 
     @Test
+    fun `wide equalities should sample repair pairs within the proposal budget`() {
+        var visited = 0
+
+        forEachLinearRepairPair(50_000, Random(0)) { a, b ->
+            assertTrue(a != b)
+            assertTrue(++visited <= LINEAR_PAIR_SAMPLE_CAP)
+        }
+
+        assertTrue(visited > 0)
+    }
+
+    @Test
     fun `inequality repairs should retain partial interior targets before full repairs`() {
         for (op in listOf(LinearOp.LE, LinearOp.GE)) {
             for (coefficient in listOf(-1, 1)) {
