@@ -18,13 +18,32 @@ import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
+import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ElementInvariantTest {
+    @Test
+    fun `a late matching element repair should respect the scoring budget`() {
+        val cells = LongArray(4096).also { it[it.lastIndex] = 1 }
+        val problem = intProblem(Element(0, 1, cells, false, 0), IntDomain(0, 4095), IntDomain(1, 1))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
+        state.assignAndRecompute(0, 1)
+        assertEquals(listOf(4095L), state.proposedIntValues(0))
+        state.moveSink.clear()
+        var polls = 0
+
+        val result = state.probe.scoringUnder(ExecutionControl { ++polls > 1 }) {
+            state.proposedIntValues(0)
+        }
+
+        assertNull(result)
+    }
+
     private fun LocalSearchState.assignWithSweep(factors: Array<Factor>, defined: Int, vararg ints: Long) {
         val sweep = assertNotNull(DefinitionalSweep.infer(factors, ints.size, intArrayOf(defined)))
         invariants = sweep.network(ints.size, problem.numBoolVars)
