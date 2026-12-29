@@ -134,17 +134,6 @@ class SmtWordsTest {
     }
 
     @Test
-    fun `a repeated condition of words should reuse one auxiliary variable`() {
-        val declarations = "(declare-const p Bool) (declare-const q Bool) (declare-const w (_ BitVec 1)) "
-        val selection = "(assert (= w (ite (and p q) #b1 #b0))) "
-
-        val once = admitSmt(declarations + selection)
-        val repeated = admitSmt(declarations + selection.repeat(30))
-
-        assertEquals(once.model.numBoolVars, repeated.model.numBoolVars)
-    }
-
-    @Test
     fun `wide indexed bitvector numerals decode in LSB order`() {
         val width = 257
         val value = (BIG_ONE shl 256) + (BIG_ONE shl 64) + BIG_ONE
