@@ -125,6 +125,20 @@ class RefactorPolicyTest {
     }
 
     @Test
+    fun `a tall basis should rebuild after a sustained run within one solve`() {
+        val policy = RefactorPolicy()
+        policy.startSolve(rows = 200, columns = 100)
+        policy.recordFactorization(factorNnz = 200, buildWork = 10_000L, pivotSpread = 0.5)
+        repeat(32) { policy.recordAcceptedUpdate(10L) }
+        policy.startSolve(rows = 200, columns = 100)
+        repeat(63) { policy.recordAcceptedUpdate(10L) }
+
+        assertNull(policy.chooseAtSafePoint(95, factorNnz = 400))
+        policy.recordAcceptedUpdate(10L)
+        assertEquals(EngineRefactorTrigger.HARD_UPDATE_CAP, policy.chooseAtSafePoint(96, factorNnz = 400))
+    }
+
+    @Test
     fun `a high column ratio with few nonbasic columns should keep the full interval`() {
         val policy = RefactorPolicy()
         policy.startSolve(rows = 100, columns = 611)
