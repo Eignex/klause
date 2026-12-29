@@ -14,7 +14,8 @@ internal class RewardSettlement(
 ) {
     private val workers = roster.workers
     private val diagnostics = settings.diagnostics
-    private val workScheduled = settings.workScheduled
+    // Pool rates must compare like units even when a walk and a proof worker share a signal.
+    private val timedWalks = !settings.workScheduled && workers.count { it.family == ArmFamily.LocalSearch } > 1
     private val phaseRetention = settings.phaseRetention
     private val recorded = BooleanArray(workers.size)
     var improving = false
@@ -89,7 +90,7 @@ internal class RewardSettlement(
         val account = ledgerFor(arm)
         val credit = account.pendingCreditOf(arm)
         val nanos = claim.started.elapsedNow().inWholeNanoseconds
-        val earned = account.settle(arm, if (workScheduled) paidWork else nanos)
+        val earned = account.settle(arm, if (timedWalks) nanos else paidWork)
         val settled = PortfolioProgress(arm,
             if (claim.closedProof) PortfolioPhase.PROOF_CLOSURE else claim.selectedPhase,
             work, nanos, claim.verificationWork,
@@ -116,20 +117,20 @@ internal class RewardSettlement(
         initializationCancelled: Boolean,
     ) {
         val arm = claim.arm
-        val full = if (workScheduled) claim.fullSliceWork else claim.fullSliceMillis.milliseconds.inWholeNanoseconds
-        val spent = if (workScheduled) paidWork else progress.nanos
+        val timed = timedWalks && workers[arm].family == ArmFamily.LocalSearch
+        val full = if (timed) claim.fullSliceMillis.milliseconds.inWholeNanoseconds else claim.fullSliceWork
+        val spent = if (timed) progress.nanos else paidWork
         // An atomic overshoot must not wipe peer history or bury this arm in failures.
         val weight = if (progress.failed) 1.0 else (spent.toDouble() / full.coerceAtLeast(1L)).coerceIn(0.0, 1.0)
         updateArm(arm, reward, weight)
         val family = policyFamily(arm)
         val unstartedObservable = family.observable && (claim.preparing || initializationCancelled)
-        if (!unstartedObservable && (reward > 0.0 || !claim.turnCapped || spent >= full)) {
+        if (!unstartedObservable && (reward > 0.0 || !claim.turnCapped || paidWork >= claim.fullSliceWork)) {
             families.record(
                 family,
                 progressed = reward > 0.0,
                 plateau = improving,
                 reward = if (family.observable) reward else null,
-                weight = if (workScheduled) 1.0 else weight,
             )
         }
     }
@@ -145,7 +146,7 @@ internal class RewardSettlement(
         phase: PortfolioPhase,
         publish: (PortfolioProgress) -> Unit,
     ) {
-        val exposure = if (workScheduled) claim.sliceWork else active.nanos
+        val exposure = if (timedWalks) active.nanos else claim.sliceWork
         // Pay out credit from peers using what an idle arm shared, even if it is never picked again.
         for (other in workers.indices) {
             val account = ledgerFor(other)
