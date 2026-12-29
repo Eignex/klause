@@ -79,10 +79,8 @@ from *sources*, each with an idea about what might help.
   repairing them each time.
 - **Objective moves.** Once everything is satisfied, push cost variables in the direction
   that pays.
-- **Continuous polish and manifold moves.** On models with real variables, project coupled
-  linear and nonlinear constraints together with damped Newton steps, slide along the
-  tangent nullspace of active constraints to lower a continuous objective, and follow
-  feasible ridges across equation-coupled real columns.
+- **Continuous moves.** Project coupled real equations together with damped Newton steps,
+  and slide along feasible ridges to lower a continuous objective.
 - **Escapes.** When progress stops, look also at variables next to the violated
   constraints, and at exchanges between pairs of variables that no single change can
   imitate.
@@ -168,33 +166,15 @@ descent is available then, comparing feasible candidates by their score.
 
 ## Real variables
 
-A walk carries floating-point values for real variables and scores continuous linear rows,
-nonlinear operators, elementary functions and finite real domains directly. When an acyclic
-nonlinear operator or linear equality defines a real variable from others, the walk treats
-it as a maintained output—recomputing it in topological order after every change and
-translating repair requests backward to its searched inputs—just like discrete definitions.
+A walk carries floating-point values for real variables, scoring linear rows and nonlinear
+relations directly and maintaining acyclic real definitions like discrete ones. Changing
+one coordinate at a time stalls on coupled equations, so coordinated moves project active
+constraints together with Newton steps and slide along feasible ridges to lower the cost.
 
-Changing one real coordinate at a time still stalls on coupled equations and curved
-surfaces. Two coordinated move sources handle continuous coupling inside the same walk:
-
-- **Continuous polish.** Periodically, and immediately on reaching feasibility, the walk
-  linearizes every active real linear row and nonlinear operator at the current discrete
-  assignment and solves the normalized sparse least-squares Newton step by conjugate
-  gradients with bound-constrained fallback and damped backtracking. Once constraint
-  residuals are small, it projects the negative objective gradient onto the tangent
-  nullspace of active constraints and backtracks with nonlinear re-projection to descend
-  the continuous objective.
-- **Manifold descent.** At feasibility, free real columns move together with the columns
-  determined by active linear equations and nonlinear relations, sliding along ridges and
-  stopping at variable bounds or inequality faces.
-
-Every real move is only a proposal scored by the walk. Before any solution is published, it
-passes through the route's completion and final validation: on linear mixed models, an LP
-completes the real coordinates from the walk's discrete choices under the model's arithmetic
-mode (floating point under a tolerance or [exact](08-numbers.md)); on nonlinear and
-caller-scored models, the candidate's real coordinates are kept and checked directly against
-the source constraints and tolerance. If completion or validation rejects the candidate, it
-is dropped and the walk continues without claiming anything about other assignments.
+Every real move is only a proposal. Linear mixed models complete the reals with an LP in
+the model's arithmetic mode (floating point under a tolerance or [exact](08-numbers.md));
+nonlinear and caller-scored models check the walk's real coordinates directly against the
+source. A rejected candidate is dropped and rules out nothing about other assignments.
 
 ## Large neighborhoods
 

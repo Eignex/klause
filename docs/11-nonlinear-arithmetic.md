@@ -142,16 +142,12 @@ simply checked, and a failed guess rules out nothing beyond that guess.
 In numerical mode, open nonlinear integer models — including quadratic objectives over
 factor models — use the box search of the previous section, where the final check still
 computes the integer part exactly. That route also optimizes linear and quadratic
-objectives, with the bounds and gap of that search. When mixed search is selected on a
-numerical model with discrete decisions, the local search engine ([chapter 7](07-local-search.md))
-runs alongside box search in the portfolio using continuous-polish recipes: discrete moves
-and real-operator propagation explore assignments while continuous polish repairs active
-equalities and descends the objective, every candidate is checked against the source model
-under source tolerances, and accepted incumbents flow to box search while all optimality and
-infeasibility proofs remain with box search. On purely continuous models mixed search stays
-on box search alone, and explicit backtracking always runs without local search; requesting
-local search directly runs the continuous-polish recipes on their own without claiming
-proofs.
+objectives, with the bounds and gap of that search. When mixed search runs on a numerical
+model with discrete decisions, [local search](07-local-search.md) runs alongside box
+search with continuous-polish recipes, checking every candidate under source tolerances
+and feeding incumbents to box search while leaving all proofs to it. Purely continuous
+models and explicit backtracking run without local search; requesting local search
+directly runs those recipes alone without claiming proofs.
 
 ## Polynomial reals
 
