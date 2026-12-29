@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.objective
 
 import com.eignex.klause.boolProblem
+import com.eignex.klause.factor.arithmetic.LINEAR_REPAIR_SAMPLE_CAP
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.intProblem
@@ -12,6 +13,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.localsearch.DefinitionalSweep
+import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.assignAndRecompute
@@ -162,5 +164,35 @@ class ObjectiveBoundFactorTest {
 
         val xTargets = sink.list.filterIsInstance<Move.IntSet>().filter { it.varId == 0 }.map { it.newValue }
         assertEquals(listOf(4L), xTargets)
+    }
+
+    @Test
+    fun `objective repairs should share a sample across all term types and enumerate small objectives`() {
+        for (size in listOf(2, LINEAR_REPAIR_SAMPLE_CAP)) {
+            for (reals in listOf(0, size)) {
+                val problem = Problem(
+                    size, size, Array(size) { IntDomain(0, 1) }, emptyList(),
+                    numRealVars = reals, realLower = DoubleArray(reals), realUpper = DoubleArray(reals) { 1.0 },
+                )
+                val objective = LinearObjective(
+                    boolWeights = LongArray(size) { -1L },
+                    intCoefficients = LongArray(size) { -1L },
+                    realCoefficients = DoubleArray(reals) { -1.0 },
+                )
+                val (overlay, bound) = assertNotNull(objectiveBoundOverlay(problem, objective))
+                val state = LocalSearchState(LocalSearchModel.open(overlay), Random(0))
+                bound.tightenBelow(0.0)
+                state.recompute()
+                val sink = MoveSink()
+
+                state.factors[0].proposeRepairMoves(state, 0, sink)
+
+                val moves = sink.list
+                assertTrue(moves.any { it is Move.BoolFlip })
+                assertTrue(moves.any { it is Move.IntSet })
+                assertEquals(reals > 0, moves.any { it is Move.RealSet })
+                assertEquals(minOf(2 * size + reals, LINEAR_REPAIR_SAMPLE_CAP), moves.size)
+            }
+        }
     }
 }
