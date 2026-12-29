@@ -1,8 +1,8 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.lowering.ClauseRecorder
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
+import com.eignex.klause.lowering.ProblemRecorder
 import com.eignex.klause.theory.smt.SmtArraySelectEntry
 import com.eignex.klause.theory.smt.SmtArrayStoreEntry
 import com.eignex.klause.theory.smt.SmtCheckCounts
@@ -51,7 +51,7 @@ internal class SmtLibIncrementalBackend(
     private val cancellation: ExecutionControl,
     private val handoffLimits: SmtProbeLimits = SmtProbeLimits.None,
     // Takes the clauses of the session, which then only lowers.
-    recorder: ClauseRecorder? = null,
+    recorder: ProblemRecorder? = null,
     // Whether the fallback takes over every check left open here. Otherwise only the nonlinear ones have limits.
     private val leads: Boolean = false,
 ) : AutoCloseable {

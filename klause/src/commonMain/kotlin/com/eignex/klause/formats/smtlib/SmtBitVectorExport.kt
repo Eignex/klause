@@ -5,7 +5,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.lowering.ClauseRecorder
+import com.eignex.klause.lowering.ProblemRecorder
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.lowering.postContradiction
 import com.eignex.klause.theory.smt.SmtTermSort
@@ -29,7 +29,7 @@ internal fun exportSmtBitVectors(
 ): SmtLibProblem? {
     if (!holdsOnlyBooleansAndWords(ground.commands, cancellation)) return null
     val commands = withAssumptionsAsserted(ground.commands)
-    val recorder = ClauseRecorder(cancellation)
+    val recorder = ProblemRecorder(cancellation)
     val columns = LinkedHashMap<String, Int>()
     val bitNames = LinkedHashMap<String, List<String>>()
     var refuted = false
