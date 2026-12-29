@@ -231,7 +231,7 @@ extensions for one objective and for `exp`, `log`, `sin` and `cos`.
 **Bitvectors become circuits.** A 32-bit word is lowered to 32 Booleans, and addition to
 the same carry chain a hardware adder uses. The search then sees ordinary Boolean
 structure and can learn about single bits, at the price of large encodings for
-multiplication and division. A script that holds words or functions gets its model from the
+multiplication and division. A script that holds words, functions or arrays gets its model from the
 incremental session: the clauses of its circuits, and beside them a linear row for every comparison
 of integers or reals and a product for every multiplication of two unknowns. A session that
 searches puts large operations off until they matter. One that only produces a model writes
@@ -252,8 +252,18 @@ variable and to enforce that rule between them. If `f(a)` and `f(b)` occur, one 
 no clause, and a function over a handful of listed values becomes a table that every application
 looks its result up in. The values of a sort the script leaves open are told apart by a small
 integer. A sort needs no more of them than the formula has terms of that sort, so its integers
-are bounded without losing a model. Arrays follow the same idea with rules for reading after
-writing.
+are bounded without losing a model.
+
+An array needs no variable of its own either, only the elements that are read from it. A read of
+an array that was written at `i` gives the written value when its index equals `i`, and otherwise
+passes on to the array underneath. An array with nothing underneath behaves like a function of its
+index. Two arrays that differ only by writes are compared at the written indices. For any other
+comparison, equal arrays have to agree at every index in play, and different ones have to differ at
+some index that the encoding names. An array that holds one value everywhere also says something
+about the indices nobody mentions. With more possible indices than named ones, some index is left
+over, and there the two sides of an equality have to agree as well. With no more than that, as
+when both entries of an array over Booleans are overwritten, all indices are named instead. For a
+sort the script leaves open neither is certain, so such a comparison is refused.
 
 **Algebraic datatypes model inductive trees.** A datatype declaration introduces mutually
 distinct constructors, testers, selectors and pattern matching over well-founded, possibly
@@ -271,7 +281,7 @@ includes the chosen interpretation when it reports the model.
 
 A solution of the reduced problem is not yet a solution of the formula. Words, arrays,
 datatypes and functions are rebuilt from the private variables, and the original
-operations, or the assertions of a script that holds words or functions, are evaluated on them
+operations, or the assertions of a script that holds words, functions or arrays, are evaluated on them
 before `sat` is reported. A session evaluates every active assertion and assumption, exactly as
 written, on the values it rebuilt. If one of them is false, something between the script and its search
 went wrong, and the answer is `unknown` instead of `sat`. An assertion whose value a session
