@@ -118,8 +118,7 @@ internal class BoolWatchPositionIndex(private val baseLimit: Int = 0, private va
                 lastWork = 0L
                 dropRow(reservationStart.toInt())
             } else {
-                budget.visit()
-                budget.visit(0L)
+                budget.fund()
             }
             reservationStart++
             budget.advanced()

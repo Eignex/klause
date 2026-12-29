@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.source
 
-import com.eignex.klause.backtrack.BacktrackParamOverrides
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.config.PipelineConfigException
@@ -16,11 +16,13 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class EngineTuningTest {
     @Test
-    fun `parsing every bnb tuning key should update only the overridden fields`() {
+    fun `parsing bnb tuning keys should update only the overridden fields`() {
         val parsed = EngineTuning.parse(
             listOf(
                 "bnb.aggressive-root-cut-rounds=0",
@@ -79,7 +81,6 @@ class EngineTuningTest {
         assertEquals(expected, parsed.bnb)
         assertEquals(24, parsed.bnb.spatialExactCutAnchorMaxBits)
         assertEquals(48, parsed.bnb.spatialExactBoundMaxBits)
-        assertEquals(24, BNB_TUNING_SCHEMA.keys.size)
         assertFalse(parsed.isDefault)
     }
 
@@ -115,7 +116,6 @@ class EngineTuningTest {
             compactExpansionTableCap = 1024L,
         )
         assertEquals(expected, parsed.presolve)
-        assertEquals(23, PRESOLVE_TUNING_SCHEMA.keys.size)
         assertEquals(8L, parsed.presolve.residueDomainSpanCap)
         assertEquals(1024L, PresolveTuning.DEFAULT.residueDomainSpanCap)
         assertEquals(BnbTuning.DEFAULT, parsed.bnb)
@@ -185,15 +185,18 @@ class EngineTuningTest {
             pumpRounds = 10,
             regressionPropSquash = 8.0,
             regressionActivityDecay = 0.9,
-            paramOverrides = BacktrackParamOverrides(
+        )
+        val arm = BacktrackParams()
+        assertEquals(expected, parsed.backtrack.copy(paramEdits = emptyMap()))
+        assertEquals(
+            arm.copy(
                 learnedMemoryWork = 1024L,
                 vivifyBatch = 64,
                 inprocessingWork = 5000L,
                 arithmeticLearningWork = 16_384L,
             ),
+            parsed.backtrack.applyParamEdits(arm),
         )
-        assertEquals(expected, parsed.backtrack)
-        assertEquals(51, BACKTRACK_TUNING_SCHEMA.keys.size)
         assertEquals(BnbTuning.DEFAULT, parsed.bnb)
         assertEquals(PresolveTuning.DEFAULT, parsed.presolve)
         assertEquals(LocalSearchTuning.DEFAULT, parsed.localSearch)
@@ -225,7 +228,6 @@ class EngineTuningTest {
             ),
             parsed.portfolio,
         )
-        assertEquals(6, PORTFOLIO_TUNING_SCHEMA.keys.size)
         assertFalse(parsed.isDefault)
     }
 
@@ -357,8 +359,33 @@ class EngineTuningTest {
         assertEquals(1024, parsed.lp.bounding.maxQueryDelay)
         assertEquals(0.9, parsed.lp.cut.modelCutMaxCosine, 1e-12)
         assertEquals(LpEngineTuning.DEFAULT, parsed.lpEngine)
-        assertEquals(122, LP_TUNING_SCHEMA.keys.size)
         assertFalse(parsed.isDefault)
+    }
+
+    @Test
+    fun `each tuning key should change a setting of its own`() {
+        assertKeysChangeOwnSetting(BNB_TUNING_SCHEMA, BnbTuning.DEFAULT)
+        assertKeysChangeOwnSetting(PRESOLVE_TUNING_SCHEMA, PresolveTuning.DEFAULT)
+        assertKeysChangeOwnSetting(LOCALSEARCH_TUNING_SCHEMA, LocalSearchTuning.DEFAULT)
+        assertKeysChangeOwnSetting(BACKTRACK_TUNING_SCHEMA, BacktrackTuning.DEFAULT)
+        assertKeysChangeOwnSetting(TuningSchema("backtrack", BACKTRACK_PARAM_FIELDS), BacktrackParams())
+        assertKeysChangeOwnSetting(LP_TUNING_SCHEMA, LpTuning.DEFAULT)
+        assertKeysChangeOwnSetting(PORTFOLIO_TUNING_SCHEMA, PortfolioTuning.DEFAULT)
+    }
+
+    private fun <T> assertKeysChangeOwnSetting(schema: TuningSchema<T>, default: T) {
+        val keysBySettings = HashMap<T, String>()
+        for (key in schema.keys) {
+            val changed = listOf("1", "2", "0.5", "0.25", "true", "false").firstNotNullOfOrNull { raw ->
+                try {
+                    schema.apply(default, key, raw).takeIf { it != default }
+                } catch (_: PipelineConfigException) {
+                    null
+                }
+            }
+            assertNotNull(changed, "${schema.engine}.$key changes nothing")
+            assertNull(keysBySettings.put(changed, key), "${schema.engine}.$key changes the setting of another key")
+        }
     }
 
     @Test

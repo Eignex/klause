@@ -27,6 +27,9 @@ import com.eignex.util.numbers.bigIntOf
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
+internal val symConfig = PresolveConfig.parse("off,+symmetry").withEffort(maxRounds = 1)
+internal val objSymConfig = PresolveConfig.parse("off,+objective-symmetry").withEffort(maxRounds = 1)
+
 internal fun pos(v: Int) = Lit.make(v, true)
 
 internal fun neg(v: Int) = Lit.make(v, false)

@@ -48,9 +48,8 @@ class ExecutionSemanticsTest {
         val results = listOf(
             OpenTheoryPipeline.execute(request, params),
             OpenTheoryPipeline.execute(request, params, FiniteEngine.BACKTRACK),
-            OpenTheoryPipeline.executePortfolio(request, params),
-            OpenTheoryPipeline.searchWithoutTheory(source, params, objective),
-            OpenTheoryPipeline.searchWithoutTheory(source, params, objective, FiniteEngine.LOCAL_SEARCH),
+            OpenTheoryPipeline.execute(request, params, FiniteEngine.MIXED),
+            OpenTheoryPipeline.searchWithoutTheory(request.preparedPlan, params, objective, FiniteEngine.MIXED),
             OpenTheoryPipeline.searchWithoutTheory(request.preparedPlan, params, objective, FiniteEngine.LOCAL_SEARCH),
         )
 
@@ -136,7 +135,7 @@ class ExecutionSemanticsTest {
     fun `qualifying an open optimum should preserve its point and checked linear result`() {
         val semantics = SourceSemantics(SourceFormat.IR).resolve()
         val point = Sample(booleanArrayOf(), longArrayOf(2))
-        val assignment = OpenTheoryAssignment.Difference(point)
+        val assignment = OpenTheoryAssignment.Sampled(point)
         val scope = SourceScope(SourceRevision("retained-context", "klause-ir-exact-v1"))
         val linear = LinearOptimizationResult(scope, null, null, point, BigFraction.ofLong(2),
             TerminationReason.BudgetExhausted, SolveStats.EMPTY, semantics)

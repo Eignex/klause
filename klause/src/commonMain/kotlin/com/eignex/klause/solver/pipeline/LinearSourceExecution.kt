@@ -233,7 +233,7 @@ private fun PreparedLinearSource.provedBound(
 ): LinearSourceBound? {
     val open = (result.evidence as? NativeEvidence.Open)?.execution as? OpenTheoryExecution.Optimize
     val finite = (result.evidence as? NativeEvidence.Finite)?.result
-    val composed = open?.evidence?.componentBound ?: finite?.componentBound
+    val composed = open?.evidence?.componentBound ?: finite?.evidence?.componentBound
     val objective = view.source.objective
     if (composed != null && unrestricted && (view.exact || acceptedModelExact) && objective != null) {
         val value = if (objective.sense == ObjectiveSense.MAXIMIZE) composed.negated() else composed
@@ -241,7 +241,7 @@ private fun PreparedLinearSource.provedBound(
             toleranceEnvelope = acceptedModelExact)
     }
     return open?.result?.linearResult?.bound?.let { qualifyBound(it, unrestricted) }
-        ?: finite?.nativeObjectiveBound?.let { qualifyBound(it.evidence, unrestricted, it) }
+        ?: finite?.evidence?.nativeObjectiveBound?.let { qualifyBound(it.evidence, unrestricted, it) }
 }
 
 // Whether `point` attains the proved optimal value, both in source units and direction. A numerical solve reads both
@@ -275,12 +275,12 @@ private fun PreparedLinearSource.attains(
         stop.charge(1L)
         if (stop()) return false
         val coordinate = point.evaluatedCoordinate(term.column) ?: return false
-        terms += (BigFraction.of(term.coefficient.numerator, term.coefficient.denominator) * coordinate).magnitude()
+        terms += (term.coefficient.fraction() * coordinate).abs()
     }
     if (samePoint) return withinOptimalityGap(semantics.optimalityTolerance, value, proved, terms) && !stop()
-    val constant = BigFraction.of(objective.constant.numerator, objective.constant.denominator).magnitude()
-    val difference = (value - proved).magnitude()
-    return difference <= capturedSourceSlack(feasibility, proved, proved.magnitude() + constant + terms) && !stop()
+    val constant = objective.constant.fraction().abs()
+    val difference = (value - proved).abs()
+    return difference <= capturedSourceSlack(feasibility, proved, proved.abs() + constant + terms) && !stop()
 }
 
 // A ray over the working reals in source declaration order; integer backings never move along it.
@@ -302,8 +302,6 @@ private fun PreparedLinearSource.sourceRay(claim: SourceClaim.Ray): List<BigFrac
         direction[coordinate] ?: BigFraction.ZERO
     }
 }
-
-private fun BigFraction.magnitude(): BigFraction = if (signum() < 0) negated() else this
 
 internal fun PreparedLinearSource.qualifyBound(
     evidence: SourceEvidence?,

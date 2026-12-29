@@ -4,14 +4,12 @@ internal fun PropagationState.sweepRetiredGeneralMetadata(budget: ReclamationPre
     if (nativeEngine != null) return
     val rows = learned.initializedStore ?: return
     if (rows.hasEmptyReservation) {
-        budget.visit(12L, 16L)
-        budget.visit(0L)
+        budget.fund(12L, 16L)
         rows.releaseEmptyReservation()
         budget.advanced()
     }
     while (rows.hasRetiredRows) {
-        budget.visit(32L, 16L)
-        budget.visit(0L)
+        budget.fund(32L, 16L)
         learned.releaseRetiredMetadata()
         budget.advanced()
     }

@@ -18,10 +18,9 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
-import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
 import com.eignex.klause.lp.cut.CutExchange
-import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.ClauseExchange
+import com.eignex.klause.propagation.ConditionedClauseExchange
 import com.eignex.klause.propagation.PROPAGATION_CANCEL_FLOOR
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
@@ -372,9 +371,12 @@ data class BacktrackParams(
         }
     }
 
+    // The decisions a run may take when it charges one instruction per decision.
+    internal val decisionLimit: Long get() = minOf(maxDecisions, maxInstructions ?: Long.MAX_VALUE)
+
     override fun withAssumptions(assumptions: Assumptions): BacktrackParams =
         if (assumptions.isEmpty && assumptions.deductions.isEmpty) this
-        else copy(assumptions = merge(this.assumptions, assumptions))
+        else copy(assumptions = this.assumptions.mergedWith(assumptions))
 
     override fun withCancellation(cancellation: ExecutionControl): BacktrackParams =
         copy(cancellation = this.cancellation.forInvocation(cancellation))
@@ -394,18 +396,11 @@ data class BacktrackParams(
         return LpParams(lpPlan, lpConfig, cancellation, solveBudgetMillis, randomSeed)
             .withComponentReuseWorkHorizon(horizon)
     }
-
-    private companion object {
-        private fun merge(a: Assumptions, b: Assumptions): Assumptions = a.mergedWith(b)
-    }
 }
 
-// Additional native scheduling bounds can disrupt LP branch guidance.
-internal val BacktrackParams.useCumulativeUnarySubsets: Boolean
-    get() = lpPlan.copy(branching = true, rootCutHarvest = true).hasDefaultNumericalSettings() &&
-        lpConfig.let { config ->
-            config == null || (config.emphasis == LpEmphasis.OFF && config.overrides.values.none { it })
-        }
-
-internal fun BacktrackParams.effectiveIntegerRowLearning(problem: BakedProblem): Boolean =
-    integerRowLearning ?: (problem.numIntVars > 0)
+// No hook of the caller reaches the search except clauses the condition implies.
+internal fun BacktrackParams.exchangesOnlyConditionedClauses(): Boolean = componentFactory == null &&
+    objectiveBoundSupplier == null && objectiveLowerBoundSupplier == null && sharedIncumbents == null &&
+    globalVarLowerSupplier == null && globalVarUpperSupplier == null && toleranceCheck == null &&
+    cutExchange == null && (clauseExchange == null || clauseExchange is ConditionedClauseExchange) &&
+    improvedSolutionSink == null && pooledIncumbents == null

@@ -195,8 +195,6 @@ internal class PendingRootSolve(
     override fun close() = runAll(cursor::close, solver::close)
 }
 
-internal enum class LpRounding { NEAREST, UP, DOWN }
-
 internal enum class RootRoundingStage { NEAREST, SEED, UP, DOWN }
 
 // Per-node relaxation-bounding runtime for branch-and-bound: owns the relaxer, cut separators and pool,
@@ -1009,24 +1007,15 @@ internal class LpEngine(
 
     private fun publishSharedRootLpPoint(relaxation: LpRelaxation, primal: DoubleArray) {
         val target = sharedRootLpPoint ?: return
-        val boolValues = DoubleArray(problem.numBoolVars)
+        fun valuesOf(columnOf: IntArray, known: BooleanArray) = DoubleArray(known.size) { id ->
+            val col = columnOf.getOrElse(id) { -1 }
+            known[id] = col in primal.indices && primal[col].isFinite()
+            if (known[id]) primal[col] else 0.0
+        }
         val boolKnown = BooleanArray(problem.numBoolVars)
-        for (b in 0 until minOf(problem.numBoolVars, relaxation.boolColOf.size)) {
-            val col = relaxation.boolColOf[b]
-            if (col in primal.indices && primal[col].isFinite()) {
-                boolValues[b] = primal[col]
-                boolKnown[b] = true
-            }
-        }
-        val intValues = DoubleArray(problem.numIntVars)
+        val boolValues = valuesOf(relaxation.boolColOf, boolKnown)
         val intKnown = BooleanArray(problem.numIntVars)
-        for (v in 0 until minOf(problem.numIntVars, relaxation.intColOf.size)) {
-            val col = relaxation.intColOf[v]
-            if (col in primal.indices && primal[col].isFinite()) {
-                intValues[v] = primal[col]
-                intKnown[v] = true
-            }
-        }
+        val intValues = valuesOf(relaxation.intColOf, intKnown)
         val realValues = DoubleArray(problem.numRealVars)
         val realKnown = BooleanArray(problem.numRealVars)
         for (col in relaxation.colRealId.indices) {

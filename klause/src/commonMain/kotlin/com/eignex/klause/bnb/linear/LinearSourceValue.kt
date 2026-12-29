@@ -4,7 +4,6 @@ import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 internal fun SourceProofContext.linearValue(sample: Sample, cancellation: ExecutionControl): BigFraction? {
@@ -19,7 +18,7 @@ internal fun SourceProofContext.linearValue(sample: Sample, cancellation: Execut
             }
             SourceCoordinate.Kind.Integer -> {
                 if (coordinate.id !in 0 until sample.numIntVars) return null
-                BigFraction.of(sample.exactIntValue(coordinate.id), BIG_ONE)
+                BigFraction.ofInteger(sample.exactIntValue(coordinate.id))
             }
             SourceCoordinate.Kind.Real -> sample.exactReals?.getOrNull(coordinate.id) ?: return null
         }

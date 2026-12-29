@@ -257,7 +257,7 @@ internal object CliProfile {
             methods.any { it.contains("SearchSession.propagate") } -> "shared propagation"
             methods.any { it.contains("PreparedSearchRegistrations.open") } -> "shared session opening"
             methods.any {
-                it.contains("SearchRun.next") || it.contains("SearchRun.advanceFrame") ||
+                it.contains("SearchRun.next") || it.contains("SearchRun.advanceFrontier") ||
                     it.contains("SearchRun.backtrack")
             } -> "shared search"
             else -> "other or unclassified"

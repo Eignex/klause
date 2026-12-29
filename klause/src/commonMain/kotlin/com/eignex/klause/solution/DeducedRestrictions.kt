@@ -5,7 +5,6 @@ import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
-import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableIntObjectMap
@@ -159,28 +158,6 @@ class DeducedRestrictions internal constructor(
         return if (present) index else -index - 1
     }
 
-    // Mins take the max, maxes the min, holes union, set-restrictions take `other` on overlap; deductions on a
-    // var in `pinned` are dropped because the exact pin subsumes them.
-    internal fun mergedWith(other: DeducedRestrictions, pinned: IntHashSet): DeducedRestrictions {
-        val minMap = MutableIntLongMap()
-        forEachIntMin { k, v -> if (k !in pinned) minMap.put(k, v) }
-        other.forEachIntMin { k, v ->
-            if (k !in pinned) minMap.put(k, maxOf(minMap.getOrDefault(k, Long.MIN_VALUE), v))
-        }
-        val maxMap = MutableIntLongMap()
-        forEachIntMax { k, v -> if (k !in pinned) maxMap.put(k, v) }
-        other.forEachIntMax { k, v ->
-            if (k !in pinned) maxMap.put(k, minOf(maxMap.getOrDefault(k, Long.MAX_VALUE), v))
-        }
-        val holeMap = MutableIntObjectMap<LongHashSet>()
-        forEachIntHole { id, v -> if (id !in pinned) holeMap.getOrPut(id) { LongHashSet() }.add(v) }
-        other.forEachIntHole { id, v -> if (id !in pinned) holeMap.getOrPut(id) { LongHashSet() }.add(v) }
-        val setMap = MutableIntObjectMap<LongArray>()
-        forEachIntSet { id, sv -> if (id !in pinned) setMap.put(id, sv) }
-        other.forEachIntSet { id, sv -> if (id !in pinned) setMap.put(id, sv) }
-        return build(minMap, maxMap, holeMap, setMap)
-    }
-
     override fun equals(other: Any?): Boolean {
         if (other !is DeducedRestrictions) return false
         return intMinKeys.contentEquals(other.intMinKeys) &&
@@ -211,6 +188,29 @@ class DeducedRestrictions internal constructor(
     companion object {
         /** No bound tightenings, holes, or set-restrictions. */
         val None: DeducedRestrictions = DeducedRestrictions()
+
+        // Mins take the max, maxes the min, holes union, set-restrictions take the last scope on overlap; deductions
+        // on a pinned var are dropped because the exact pin subsumes them.
+        internal inline fun merge(scopes: Iterable<Assumptions>, pinned: (id: Int) -> Boolean): DeducedRestrictions {
+            val minMap = MutableIntLongMap()
+            val maxMap = MutableIntLongMap()
+            val holeMap = MutableIntObjectMap<LongHashSet>()
+            val setMap = MutableIntObjectMap<LongArray>()
+            for (scope in scopes) {
+                val restrictions = scope.deductions
+                restrictions.forEachIntMin { id, value ->
+                    if (!pinned(id)) minMap.put(id, maxOf(minMap.getOrDefault(id, Long.MIN_VALUE), value))
+                }
+                restrictions.forEachIntMax { id, value ->
+                    if (!pinned(id)) maxMap.put(id, minOf(maxMap.getOrDefault(id, Long.MAX_VALUE), value))
+                }
+                restrictions.forEachIntHole { id, value ->
+                    if (!pinned(id)) holeMap.getOrPut(id) { LongHashSet() }.add(value)
+                }
+                restrictions.forEachIntSet { id, survivors -> if (!pinned(id)) setMap.put(id, survivors) }
+            }
+            return build(minMap, maxMap, holeMap, setMap)
+        }
 
         // [sets] holds ascending survivors.
         internal fun build(

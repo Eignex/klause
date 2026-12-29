@@ -32,7 +32,7 @@ class LpRejectionPairingTest {
 
     @Test
     fun `wide verification should report the completed lane rejection`() {
-        val huge = BigFraction.of(BIG_ONE shl 140, BIG_ONE)
+        val huge = BigFraction.ofInteger(BIG_ONE shl 140)
         val zero = ExactLpNumber.of(0L)
         val source = exactModel(
             listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(huge), strict = true)))),

@@ -8,6 +8,7 @@ import com.eignex.klause.util.isExactSum
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntDoubleMap
+import com.eignex.util.collections.sortedKeys
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -44,7 +45,6 @@ internal class NumericalQpProblem(
 internal class NumericalQpPsdDecomposition(
     val components: List<IntArray>,
     val blocks: List<PsdBlockResult.PositiveSemidefinite>,
-    val allGershgorinCertified: Boolean,
 )
 
 internal sealed interface NumericalQpPsdCheck {
@@ -85,7 +85,6 @@ internal object NumericalConvexQpSolver {
         val blocks = ArrayList<PsdBlockResult.PositiveSemidefinite>(components.size)
         val globalToLocal = IntArray(hessian.dimension) { -1 }
         val coalesceErr = hessian.coalesceRowErrors
-        var allCertified = true
         for (comp in components) {
             if (stop()) return NumericalQpPsdCheck.Declined
             if (comp.size > maxComponentDim) return NumericalQpPsdCheck.Declined
@@ -105,12 +104,11 @@ internal object NumericalConvexQpSolver {
                 PsdBlockResult.Indefinite -> return NumericalQpPsdCheck.Indefinite
                 PsdBlockResult.Stopped -> return NumericalQpPsdCheck.Declined
                 is PsdBlockResult.PositiveSemidefinite -> {
-                    if (!psd.gershgorinCertifiedPsd || !psd.sourceErrorsAbsorbed) allCertified = false
                     blocks.add(psd)
                 }
             }
         }
-        return NumericalQpPsdCheck.Convex(NumericalQpPsdDecomposition(components, blocks, allCertified))
+        return NumericalQpPsdCheck.Convex(NumericalQpPsdDecomposition(components, blocks))
     }
 
     private class IpmRawSolution(
@@ -307,10 +305,7 @@ internal object NumericalConvexQpSolver {
                 val r = rs[k]
                 colAccum.put(r, colAccum.getOrDefault(r, 0.0) + vs[k])
             }
-            val sortedR = IntArray(colAccum.size)
-            var out = 0
-            colAccum.forEach { r, _ -> sortedR[out++] = r }
-            sortedR.sort()
+            val sortedR = colAccum.sortedKeys()
             val sortedV = DoubleArray(sortedR.size) { colAccum.getOrDefault(sortedR[it], 0.0) }
             coalescedRows[c] = sortedR
             coalescedVals[c] = sortedV
@@ -655,6 +650,19 @@ internal object NumericalConvexQpSolver {
         return Double.fromBits(biasedExp.toLong() shl 52)
     }
 
+    private fun scalesExactly(value: Double, powerOfTwo: Double): Boolean {
+        if (value == 0.0) return true
+        val scaled = value * powerOfTwo
+        return scaled.isFinite() && abs(scaled) >= MIN_NORMAL
+    }
+
+    // An error that would leave the normal range is raised to its least value, which still bounds it.
+    private fun scaledError(error: Double, powerOfTwo: Double): Double =
+        if (error <= 0.0 || !error.isFinite()) error else {
+            val scaled = error * powerOfTwo
+            if (scaled < MIN_NORMAL) MIN_NORMAL else scaled
+        }
+
     @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
     private fun equilibrateRowsPowerOfTwo(
         problem: NumericalQpProblem,
@@ -674,34 +682,11 @@ internal object NumericalConvexQpSolver {
             }
             val scale = powerOfTwoScale(maxCoeff)
             val invScale = if (scale != 1.0) 1.0 / scale else 1.0
-            var canScale = scale != 1.0 && invScale.isFinite() && invScale > 0.0 && invScale * scale == 1.0
-            if (canScale && scaledDuals != null) {
-                val yi = scaledDuals[i]
-                if (yi != 0.0) {
-                    val sy = yi * scale
-                    if (!sy.isFinite() || abs(sy) < MIN_NORMAL) canScale = false
-                }
-            }
-            if (canScale) {
-                if (row.lower.isFinite() && row.lower != 0.0) {
-                    val sl = row.lower * invScale
-                    if (!sl.isFinite() || abs(sl) < MIN_NORMAL) canScale = false
-                }
-                if (canScale && row.upper.isFinite() && row.upper != 0.0) {
-                    val su = row.upper * invScale
-                    if (!su.isFinite() || abs(su) < MIN_NORMAL) canScale = false
-                }
-            }
-            if (canScale) {
-                for (c in row.coefficients) {
-                    if (c == 0.0) continue
-                    val sc = c * invScale
-                    if (!sc.isFinite() || abs(sc) < MIN_NORMAL) {
-                        canScale = false
-                        break
-                    }
-                }
-            }
+            val canScale = scale != 1.0 && invScale.isFinite() && invScale > 0.0 && invScale * scale == 1.0 &&
+                (scaledDuals == null || scalesExactly(scaledDuals[i], scale)) &&
+                (!row.lower.isFinite() || scalesExactly(row.lower, invScale)) &&
+                (!row.upper.isFinite() || scalesExactly(row.upper, invScale)) &&
+                row.coefficients.all { scalesExactly(it, invScale) }
             if (!canScale) {
                 newRows.add(row)
                 continue
@@ -712,25 +697,8 @@ internal object NumericalConvexQpSolver {
             val newCoeffs = DoubleArray(row.coefficients.size) { k -> row.coefficients[k] * invScale }
             val newLo = if (row.lower.isFinite()) row.lower * invScale else row.lower
             val newHi = if (row.upper.isFinite()) row.upper * invScale else row.upper
-            val newSlack = when {
-                row.rowSlack <= 0.0 || !row.rowSlack.isFinite() -> row.rowSlack
-                else -> {
-                    val v = row.rowSlack * invScale
-                    if (v < MIN_NORMAL) MIN_NORMAL else v
-                }
-            }
-            val newErrs = row.coeffSourceErr?.let { errs ->
-                DoubleArray(errs.size) { k ->
-                    val e = errs[k]
-                    when {
-                        e <= 0.0 || !e.isFinite() -> e
-                        else -> {
-                            val v = e * invScale
-                            if (v < MIN_NORMAL) MIN_NORMAL else v
-                        }
-                    }
-                }
-            }
+            val newSlack = scaledError(row.rowSlack, invScale)
+            val newErrs = row.coeffSourceErr?.let { errs -> DoubleArray(errs.size) { scaledError(errs[it], invScale) } }
             newRows.add(NumericalQpLinearRow(row.columns, newCoeffs, newLo, newHi, newSlack, newErrs))
         }
         val outProblem = if (!anyScaled) {
@@ -1111,6 +1079,23 @@ internal object NumericalConvexQpSolver {
         return totalPenalty.takeIf { it.isFinite() }
     }
 
+    // Whether a vector touches an absorbed column and no other free one.
+    private fun canAbsorb(
+        problem: NumericalQpProblem,
+        absorbedPos: IntArray,
+        columns: IntArray,
+        coefficients: DoubleArray,
+    ): Boolean {
+        var touchesAbsorbed = false
+        for (k in columns.indices) {
+            if (coefficients[k] == 0.0) continue
+            val col = columns[k]
+            if (absorbedPos[col] >= 0) touchesAbsorbed = true
+            else if (!problem.varLower[col].isFinite() && !problem.varUpper[col].isFinite()) return false
+        }
+        return touchesAbsorbed
+    }
+
     // General pure-binary64 Neumann-series absorption across PSD rank factors and equality rows (handles
     // singular PSD blocks with free variables such as HS51/HS52). Selects s independent columns forming C
     // (s x s), computes R ~= C^{-1}, verifies ||I - C R||_inf <= QP_DUAL_ABSORB_MAX_DEFECT < 1 to prove
@@ -1144,18 +1129,7 @@ internal object NumericalConvexQpSolver {
             val block = psd.blocks[compIdx]
             for (p in 0 until block.rank) {
                 val lp = block.factors[p]
-                var touchesAbsorbed = false
-                var touchesUnabsorbedFree = false
-                for (local in nodes.indices) {
-                    if (lp[local] == 0.0) continue
-                    val col = nodes[local]
-                    if (absorbedPos[col] >= 0) {
-                        touchesAbsorbed = true
-                    } else if (!problem.varLower[col].isFinite() && !problem.varUpper[col].isFinite()) {
-                        touchesUnabsorbedFree = true
-                    }
-                }
-                if (!touchesAbsorbed || touchesUnabsorbedFree) continue
+                if (!canAbsorb(problem, absorbedPos, nodes, lp)) continue
                 val vec = DoubleArray(s)
                 for (local in nodes.indices) {
                     val pos = absorbedPos[nodes[local]]
@@ -1172,18 +1146,7 @@ internal object NumericalConvexQpSolver {
             val row = problem.rows[i]
             if (!row.lower.isFinite() || row.lower != row.upper) continue
             if (!row.rowSlack.isFinite() || row.rowSlack < 0.0) continue
-            var touchesAbsorbed = false
-            var touchesUnabsorbedFree = false
-            for (k in row.columns.indices) {
-                if (row.coefficients[k] == 0.0) continue
-                val col = row.columns[k]
-                if (absorbedPos[col] >= 0) {
-                    touchesAbsorbed = true
-                } else if (!problem.varLower[col].isFinite() && !problem.varUpper[col].isFinite()) {
-                    touchesUnabsorbedFree = true
-                }
-            }
-            if (!touchesAbsorbed || touchesUnabsorbedFree) continue
+            if (!canAbsorb(problem, absorbedPos, row.columns, row.coefficients)) continue
             val vec = DoubleArray(s)
             var errVec: DoubleArray? = null
             val cErrs = row.coeffSourceErr
@@ -1603,30 +1566,13 @@ internal object NumericalConvexQpSolver {
                 val row = problem.rows[origRow]
                 val yi = work.values[origRow]
                 val shiftBound = -yi / scale
-                when {
-                    row.lower.isFinite() && row.lower == row.upper -> {
-                        varLo[p] = Double.NEGATIVE_INFINITY
-                        varHi[p] = Double.POSITIVE_INFINITY
-                    }
-                    row.lower.isFinite() && !row.upper.isFinite() -> {
+                varLo[p] = Double.NEGATIVE_INFINITY
+                varHi[p] = Double.POSITIVE_INFINITY
+                if (row.lower != row.upper) {
+                    if (row.lower.isFinite() && (!row.upper.isFinite() || yi > 0.0)) {
                         varLo[p] = max(shiftBound, -QP_DUAL_REPAIR_BOUND_CLAMP)
-                        varHi[p] = Double.POSITIVE_INFINITY
-                    }
-                    !row.lower.isFinite() && row.upper.isFinite() -> {
-                        varLo[p] = Double.NEGATIVE_INFINITY
+                    } else if (row.upper.isFinite() && (!row.lower.isFinite() || yi < 0.0)) {
                         varHi[p] = min(shiftBound, QP_DUAL_REPAIR_BOUND_CLAMP)
-                    }
-                    yi > 0.0 -> {
-                        varLo[p] = max(shiftBound, -QP_DUAL_REPAIR_BOUND_CLAMP)
-                        varHi[p] = Double.POSITIVE_INFINITY
-                    }
-                    yi < 0.0 -> {
-                        varLo[p] = Double.NEGATIVE_INFINITY
-                        varHi[p] = min(shiftBound, QP_DUAL_REPAIR_BOUND_CLAMP)
-                    }
-                    else -> {
-                        varLo[p] = Double.NEGATIVE_INFINITY
-                        varHi[p] = Double.POSITIVE_INFINITY
                     }
                 }
                 diagH[p] = rowWeights[p]

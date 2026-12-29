@@ -9,6 +9,7 @@ import com.eignex.klause.engine.ResumableOptimizer
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.ResumableSolver
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.SlicePausableSearch
 import com.eignex.klause.engine.Solver
 import com.eignex.klause.factor.bool.Cardinality
@@ -16,6 +17,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
@@ -85,13 +87,10 @@ internal abstract class PausableSlicedSearch : SlicedSearch(), SlicePausableSear
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? = super<SlicedSearch>.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
 
-    override fun runSliceWithPause(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceNodes: Long,
-        pause: Cancellation,
+    override fun runSlice(
+        allowance: SliceAllowance,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? = count(Slice(global, sliceMillis, sliceNodes, pause, onIncumbent))
+    ): MinimizeResult? = count(Slice(allowance.global, allowance.millis, allowance.nodes, allowance.pause, onIncumbent))
 }
 
 // Accepts only instruction slices. The work of a slice is then its instruction allowance.
@@ -103,12 +102,13 @@ internal abstract class InstructionOnlySearch : SlicedSearch(), InstructionSlice
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? = error("instruction slice required")
 
-    override fun runInstructionSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceInstructions: Long,
+    override fun runSlice(
+        allowance: SliceAllowance,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? = count(Slice(global, sliceMillis, sliceInstructions, Cancellation.Never, onIncumbent))
+    ): MinimizeResult? {
+        val instructions = checkNotNull(allowance.instructions) { "instruction slice required" }
+        return count(Slice(allowance.global, allowance.millis, instructions, Cancellation.Never, onIncumbent))
+    }
 }
 
 internal class TrackingResumableSearch(
@@ -352,3 +352,6 @@ internal class TickingTimeSource(private val tick: Duration = 1.milliseconds) :
         return nanos
     }
 }
+
+internal fun sharedPoolTestClause(id: Int, lbd: Int, len: Int = 2): SharedClause =
+    SharedClause(IntArray(len) { (id + it) * 2 }, LongArray(0), lbd = lbd)

@@ -16,12 +16,11 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.evidence.checkIntegerDomains
 import com.eignex.klause.solver.evidence.sourceProofContext
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
-import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.toLongExact
 import kotlin.uuid.Uuid
 
 internal fun OpenTheoryRequest.linearAuthorityContext(cancellation: ExecutionControl): SourceProofContext? {
@@ -81,19 +80,7 @@ private class BoundLinearSourceChecker(
 
     override fun witness(sample: Sample, scope: SourceScope, cancellation: ExecutionControl): SourceEvidenceCheck {
         val checked = affine.witness(sample, scope, cancellation)
-        return if (checked == SourceEvidenceCheck.Checked) integerDomains(sample, cancellation) else checked
-    }
-
-    private fun integerDomains(sample: Sample, cancellation: ExecutionControl): SourceEvidenceCheck {
-        for (id in 0 until source.numIntVars) {
-            if (cancellation()) return SourceEvidenceCheck.Unavailable("affine source check cancelled")
-            val domain = source.intDomainOrNull(id) ?: continue
-            val value = sample.exactIntValue(id)
-            if (!value.fitsLong() || value.toLongExact() !in domain) {
-                return SourceEvidenceCheck.Rejected("integer value is outside its original declared set")
-            }
-        }
-        return SourceEvidenceCheck.Checked
+        return if (checked == SourceEvidenceCheck.Checked) source.checkIntegerDomains(sample, cancellation) else checked
     }
 
     override fun objectiveEquals(

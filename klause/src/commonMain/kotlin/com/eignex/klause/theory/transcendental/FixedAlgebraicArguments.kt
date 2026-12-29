@@ -35,7 +35,7 @@ internal class FixedAlgebraicArguments(
         polynomial.execution.operation {
             val rational = fixed.entries.associate { (id, value) ->
                 polynomial.step()
-                id.index to BigFraction.of(value.numerator, value.denominator)
+                id.index to value.fraction()
             }
             PolynomialFormula.normalize(sourceAtoms, polynomial, rational, sharePredicates = false).atoms
         }

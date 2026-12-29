@@ -4,7 +4,6 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.RationalInterval
 import com.eignex.klause.util.RationalPolynomial
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.times
@@ -36,9 +35,9 @@ class SmtExactValueTest {
         val root = parseBigInt("1" + "0".repeat(400))
         val square = root * root
         val value = AlgebraicReal(
-            RationalPolynomial(listOf(BigFraction.of(-square, BIG_ONE), BigFraction.ZERO, BigFraction.ONE)),
+            RationalPolynomial(listOf(BigFraction.ofInteger(-square), BigFraction.ZERO, BigFraction.ONE)),
             2,
-            RationalInterval(BigFraction.ZERO, BigFraction.of(square, BIG_ONE)),
+            RationalInterval(BigFraction.ZERO, BigFraction.ofInteger(square)),
         )
 
         val term = smtAlgebraicTerm(value)

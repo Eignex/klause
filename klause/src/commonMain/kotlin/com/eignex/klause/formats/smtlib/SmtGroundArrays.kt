@@ -9,7 +9,6 @@ import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.parseBigInt
@@ -120,7 +119,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
     private val captures = HashMap<Int, Term>()
     private val guardCaptures = HashMap<SExpr, Term>()
     private val defaults = LinkedHashMap<SmtSort, Term>()
-    private val sourceBindings = input.bindings.associateByTo(LinkedHashMap()) { polynomialSymbol(it.key) }
+    private val sourceBindings = input.bindings.associateByTo(LinkedHashMap()) { smtSymbol(it.key) }
     private val privateBindings = input.privateBindings.toMutableMap()
     private val usedNames = HashSet<String>()
     private var nextTerm = 0
@@ -225,7 +224,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
             else -> SmtArrayOperationReconstruction(operation)
         }
         privateBindings[name] = recipe
-        val key = polynomialSymbol(name)
+        val key = smtSymbol(name)
         sourceBindings[key]?.let { sourceBindings[key] = it.copy(reconstruction = recipe) }
     }
 
@@ -411,8 +410,8 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
             step()
             val frame = work.removeLast()
             when (val expression = frame.expression) {
-                is SExpr.Atom -> values.addLast(if (arrayLexicalLiteral(expression.text)) literal(expression)
-                else symbols[polynomialSymbol(expression.text)] ?: literal(expression))
+                is SExpr.Atom -> values.addLast(if (isSmtLexicalLiteral(expression.text)) literal(expression)
+                else symbols[smtSymbol(expression.text)] ?: literal(expression))
                 is SExpr.SList -> if (frame.combine) {
                     val args = List(expression.items.size - 1) { values.removeLast() }.reversed()
                     val result = combine(expression.items[0], args)
@@ -983,8 +982,8 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
 
     private fun captureGuard(guard: SExpr): Term {
         val atom = guard as? SExpr.Atom
-        if (atom != null && !arrayLexicalLiteral(atom.text)) {
-            symbols[polynomialSymbol(atom.text)]?.let { return it }
+        if (atom != null && !isSmtLexicalLiteral(atom.text)) {
+            symbols[smtSymbol(atom.text)]?.let { return it }
         }
         return guardCaptures.getOrPut(guard) {
             fresh(SmtSort.Bool).also { captured ->
@@ -1009,7 +1008,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
     private fun capture(term: Term): Term {
         if (term.sort is SmtSort.Array) return term
         val atom = term.expression as? SExpr.Atom
-        if (atom != null && !arrayLexicalLiteral(atom.text) && polynomialSymbol(atom.text) in symbols) return term
+        if (atom != null && !isSmtLexicalLiteral(atom.text) && smtSymbol(atom.text) in symbols) return term
         return captures.getOrPut(term.id) {
             fresh(term.sort).also { captured ->
                 capturedOrigin.put(captured.id, canonicalId(term))
@@ -1032,18 +1031,13 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
             queryPosition = queryPosition?.plus(1)
             privateBindings[name] = SmtReconstruction.Scalar(name, sort)
         }
-        symbols[polynomialSymbol(name)] = term
+        symbols[smtSymbol(name)] = term
         return term
     }
 
     private fun literal(expression: SExpr.Atom): Term {
         val text = expression.text
-        val sort = smtBitVectorLiteralSort(text) ?: when {
-            text in setOf("true", "false") -> SmtSort.Bool
-            text == "pi" || '.' in text -> SmtSort.Real
-            text.all { it in '0'..'9' } -> SmtSort.Int
-            else -> smtUnsupported("unbound array-lowering symbol '$text'")
-        }
+        val sort = smtConstantSort(text) ?: smtUnsupported("unbound array-lowering symbol '$text'")
         val term = atom(text, sort)
         if (term.id !in offsets) {
             literalOffset(text, sort)?.let { offsets[term.id] = it }
@@ -1170,19 +1164,15 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
     }
 
     private fun literalOffset(text: String, sort: SmtSort): OffsetKey? = when (sort) {
-        SmtSort.Bool -> when (text) {
-            "true" -> OffsetKey(CONSTANT_BASE, BIG_ONE, BOOL_WIDTH)
-            "false" -> OffsetKey(CONSTANT_BASE, BIG_ZERO, BOOL_WIDTH)
-            else -> null
-        }
+        SmtSort.Bool -> OffsetKey(CONSTANT_BASE, if (text == "true") BIG_ONE else BIG_ZERO, BOOL_WIDTH)
         SmtSort.Int -> if (text.isNotEmpty() && text.all { it in '0'..'9' }) {
             OffsetKey(CONSTANT_BASE, parseBigInt(text), 0)
         } else null
         is SmtSort.BitVector -> {
             if (sort.width > ARRAY_MAX_OFFSET_WIDTH) return null
             val parsed = when {
-                text.startsWith("#b") -> parseRadixBits(text.drop(2), 1)
-                text.startsWith("#x") -> parseRadixBits(text.drop(2), 4)
+                text.startsWith("#b") -> parseUnsignedBase(text.drop(2), 2)
+                text.startsWith("#x") -> parseUnsignedBase(text.drop(2), 16)
                 else -> null
             }
             parsed?.let { OffsetKey(CONSTANT_BASE, it, sort.width) }
@@ -1293,7 +1283,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
     private fun atom(name: String, sort: SmtSort): Term {
         sort.checkpointStructure(cancellation)
         return atoms.getOrPut(
-            (if (arrayLexicalLiteral(name)) "literal:$name" else "symbol:${polynomialSymbol(name)}") to sort,
+            (if (isSmtLexicalLiteral(name)) "literal:$name" else "symbol:${smtSymbol(name)}") to sort,
         ) { raw(SExpr.Atom(name), sort) }
     }
     private fun raw(expression: SExpr, sort: SmtSort): Term = Term(nextTerm++, sort, expression)
@@ -1323,7 +1313,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         while (work.isNotEmpty()) {
             step()
             when (val node = work.removeLast()) {
-                is SExpr.Atom -> usedNames += polynomialSymbol(node.text)
+                is SExpr.Atom -> usedNames += smtSymbol(node.text)
                 is SExpr.SList -> if (seen.add(IdentityKey(node))) node.items.forEach(work::addLast)
             }
         }
@@ -1437,31 +1427,10 @@ private data class SmtArrayOperationCheck(val result: String, val operation: Smt
     }
 }
 
-private fun parseRadixBits(digits: String, bitsPerDigit: Int): BigInt? {
-    var total = BIG_ZERO
-    for (ch in digits) {
-        val digit = when {
-            bitsPerDigit == 1 && (ch == '0' || ch == '1') -> ch - '0'
-            bitsPerDigit == 4 && ch in '0'..'9' -> ch - '0'
-            bitsPerDigit == 4 && ch in 'a'..'f' -> ch - 'a' + 10
-            bitsPerDigit == 4 && ch in 'A'..'F' -> ch - 'A' + 10
-            else -> return null
-        }
-        total = (total shl bitsPerDigit) + bigIntOf(digit)
-    }
-    return total
-}
-
 private fun wrapBitVec(value: BigInt, width: Int): BigInt {
     val modulus = BIG_ONE shl width
     val rem = value.remainderOf(modulus)
     return if (rem.signum() < 0) rem + modulus else rem
-}
-
-private fun arrayLexicalLiteral(text: String): Boolean {
-    if (text in setOf("true", "false")) return true
-    if (text.startsWith('#')) return true
-    return text.isNotEmpty() && text[0] in '0'..'9'
 }
 
 private val ATOM_ASSERT = SExpr.Atom("assert")

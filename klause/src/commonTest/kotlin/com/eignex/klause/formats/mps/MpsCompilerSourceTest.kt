@@ -2,7 +2,6 @@ package com.eignex.klause.formats.mps
 
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
@@ -31,7 +30,7 @@ class MpsCompilerSourceTest {
             "ROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1\n" +
                 " M1 'MARKER' 'INTEND'\nBOUNDS\n FR B I\nENDATA",
         ).toLinearSourceProblem())
-        val value = BigFraction.of(parseBigInt("10000000000000000000"), BIG_ONE)
+        val value = BigFraction.ofInteger(parseBigInt("10000000000000000000"))
 
         val witness = assertNotNull(source.checkMpsWitness(listOf(value)))
 
@@ -188,7 +187,7 @@ class MpsCompilerSourceTest {
         assertTrue(compiled.sourceExact)
         assertNull(compiled.sourceDifference)
         assertNull(assertNotNull(parsed.toLinearSourceProblem(exact))
-            .checkMpsWitness(listOf(BigFraction.of(parseBigInt("10000000000000000001"), BIG_ONE))))
+            .checkMpsWitness(listOf(BigFraction.ofInteger(parseBigInt("10000000000000000001")))))
     }
 
     @Test

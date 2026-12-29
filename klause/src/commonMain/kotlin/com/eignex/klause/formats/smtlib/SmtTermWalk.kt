@@ -212,13 +212,13 @@ internal abstract class SmtTermWalk<T : Any, S>(
         val names = HashSet<String>()
         commands.forEachAtom(::step) {
             if (it.text == "let") hasLet = true
-            names += polynomialSymbol(it.text)
+            names += smtSymbol(it.text)
         }
         return names
     }
 
     private fun atom(node: SExpr.Atom) {
-        val name = polynomialSymbol(node.text)
+        val name = smtSymbol(node.text)
         val value = literal(node) ?: lookup(name)
         if (value != null) return push(value)
         val macro = visible(name)?.macro?.takeIf { it.parameters.isEmpty() }

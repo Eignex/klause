@@ -3,6 +3,7 @@ package com.eignex.klause.schema
 import com.eignex.klause.model.BoolExpr
 import com.eignex.klause.model.ContinuousRealEquality
 import com.eignex.klause.model.ContinuousRealExpr
+import com.eignex.klause.util.toDoubleExactOrNull
 import com.eignex.util.numbers.BigFraction
 
 /** Capture this affine float term as an exact continuous source expression. */
@@ -19,12 +20,8 @@ fun FloatTerm.toContinuousRealExpr(): ContinuousRealExpr {
     )
 }
 
-private fun exactBinary64(value: BigFraction, role: String): Double {
-    val approximate = value.toDouble()
-    require(approximate.isFinite() && BigFraction.ofDouble(approximate) == value) {
-        "Continuous expression $role ($value) is not an exact binary64 value"
-    }
-    return approximate
+private fun exactBinary64(value: BigFraction, role: String): Double = requireNotNull(value.toDoubleExactOrNull()) {
+    "Continuous expression $role ($value) is not an exact binary64 value"
 }
 
 /** Exact continuous product, including squares. */

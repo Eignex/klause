@@ -892,7 +892,7 @@ internal class NumericalLinearSearch(
                 stop.charge(1L)
                 if (stop()) return false
                 val coordinate = if (column < reals.size) reals[column]
-                else BigFraction.of(sample.exactIntValue(column - reals.size), BIG_ONE)
+                else BigFraction.ofInteger(sample.exactIntValue(column - reals.size))
                 value += row.coefficients[index] * coordinate
             }
             if (value >= row.rhs) return false
@@ -927,7 +927,7 @@ internal class NumericalLinearSearch(
             val denominator = direction[index].den
             if (denominator > scale) scale = denominator
         }
-        val step = if (scale == BIG_ONE) direction else direction.map { it * BigFraction.of(scale, BIG_ONE) }
+        val step = if (scale == BIG_ONE) direction else direction.map { it * BigFraction.ofInteger(scale) }
         if (stop()) return false
         val accepted = if (checkRay(witness.sample, step, stop)) step else {
             // Integer rows are read exactly, and a rounded ratio such as 1/3 levels none of them.

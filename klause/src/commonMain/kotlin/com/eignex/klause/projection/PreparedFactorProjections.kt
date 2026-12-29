@@ -210,27 +210,19 @@ class PreparedFactorProjections internal constructor(
         ) {
             return uniformClauses(view, providers, LpPreparationCache())
         }
-        return PreparedFactorProjections(
-            view, providers,
-            view.captureRole(
-                providers.propagation === BuiltInPropagationProjectionProvider,
-                providers.propagation::select, propagation,
-            ),
-            view.captureRole(
-                providers.scoring === BuiltInScoringProjectionProvider,
-                providers.scoring::select, scoring,
-            ),
-            view.captureRole(
-                providers.relaxation === BuiltInRelaxationProjectionProvider,
-                providers.relaxation::select, relaxation,
-            ),
-            encoders.mapValues { (target, selected) ->
-                selected.reselect(view.numFactors) {
-                    if (it < problem.numFactors) selected[it] else providers.encoder.select(view.factors[it], target)
-                }
-            },
-        )
+        return keepingFirst(problem.numFactors, view)
     }
+
+    // The first [kept] selections, with the later factors of [view] selected afresh.
+    private fun keepingFirst(kept: Int, view: Problem): PreparedFactorProjections = PreparedFactorProjections(
+        view, providers,
+        propagation.keepingFirst(kept, view, providers.propagation::select),
+        scoring.keepingFirst(kept, view, providers.scoring::select),
+        relaxation.keepingFirst(kept, view, providers.relaxation::select),
+        encoders.mapValues { (target, selected) ->
+            selected.keepingFirst(kept, view) { providers.encoder.select(it, target) }
+        },
+    )
 
     internal fun requireSource(problem: Problem) {
         require(this.problem === problem) { "projection selection belongs to a different canonical source" }
@@ -245,21 +237,7 @@ class PreparedFactorProjections internal constructor(
 
     internal fun replacedLast(view: Problem): PreparedFactorProjections {
         require(view.numFactors == problem.numFactors && view.numFactors > 0)
-        val last = view.numFactors - 1
-        return PreparedFactorProjections(view, providers,
-            propagation.reselect(view.numFactors) {
-                if (it == last) providers.propagation.select(view.factors[it]) else propagation[it]
-            },
-            scoring.reselect(view.numFactors) {
-                if (it == last) providers.scoring.select(view.factors[it]) else scoring[it]
-            },
-            relaxation.reselect(view.numFactors) {
-                if (it == last) providers.relaxation.select(view.factors[it]) else relaxation[it]
-            }, encoders.mapValues { (target, selected) ->
-                selected.reselect(view.numFactors) {
-                    if (it == last) providers.encoder.select(view.factors[it], target) else selected[it]
-                }
-            })
+        return keepingFirst(view.numFactors - 1, view)
     }
 
     internal fun requiresOriginalScoringCheck(factorId: Int): Boolean = scoring[factorId]?.builtIn == false &&
@@ -349,10 +327,13 @@ class PreparedFactorProjections internal constructor(
 private inline fun <reified T> Problem.captureRole(
     builtIn: Boolean,
     selectFactor: (Factor) -> T?,
-    prefix: ProjectionTable<T?>? = null,
-): ProjectionTable<T?> = ProjectionTable.capture(numFactors, compact = builtIn) { index ->
-    if (prefix != null && index < prefix.size) prefix[index] else selectFactor(factors[index])
-}
+): ProjectionTable<T?> = ProjectionTable.capture(numFactors, compact = builtIn) { selectFactor(factors[it]) }
+
+private inline fun <reified T> ProjectionTable<T>.keepingFirst(
+    kept: Int,
+    view: Problem,
+    select: (Factor) -> T,
+): ProjectionTable<T> = reselect(view.numFactors) { if (it < kept) get(it) else select(view.factors[it]) }
 
 internal fun Problem.selectedFactorProjections(): PreparedFactorProjections =
     (this as? BakedProblem)?.factorProjections ?: FactorProjectionProviders.Default.prepare(this)

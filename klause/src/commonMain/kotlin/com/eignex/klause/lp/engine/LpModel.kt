@@ -1,10 +1,11 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.SparseLongRow
-import com.eignex.klause.util.TWO_POW_63
 import com.eignex.klause.util.columnOrder
+import com.eignex.klause.util.isExactDouble
 import com.eignex.klause.util.mergeColumns
 import com.eignex.klause.util.sortedNonzeroRowColumns
+import com.eignex.klause.util.toLongOrNull
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
@@ -33,6 +34,13 @@ internal class LpRowPremises(
     // Literals the row's validity needs; a learned clause leaning on the row cites their negations.
     val boolLits: IntArray = emptyIntArray(),
 ) {
+    fun snapshot(): LpRowPremises =
+        LpRowPremises(vars.copyOf(), isUpper.copyOf(), thresholds.copyOf(), boolLits.copyOf())
+
+    fun matches(other: LpRowPremises): Boolean = vars.contentEquals(other.vars) &&
+        isUpper.contentEquals(other.isUpper) && thresholds.contentEquals(other.thresholds) &&
+        boolLits.contentEquals(other.boolLits)
+
     fun toExact(): ExactLpPremises = ExactLpPremises(
         vars.indices.map { ExactLpPremise(vars[it], isUpper[it], ExactLpNumber.of(thresholds[it])) },
         boolLits.toList(),
@@ -152,7 +160,7 @@ internal class LpModel(
             cost[cols[k]] = coeffs[k]
             constant = addExact(constant, mulExact(coeffs[k], loShift[cols[k]]))
         }
-        val dv = doubleView?.copyObjective(coeffs.any { it.roundsInBinary64() })
+        val dv = doubleView?.copyObjective(coeffs.any { !it.isExactDouble() })
         if (dv != null) {
             dv.cost.fill(0.0)
             var dc = 0.0
@@ -258,9 +266,7 @@ internal class LpDoubleView(
         shifts.value.lower(j)?.let { exact ->
             return if (outward) exact.floorLongOrNull() else exact.ceilLongOrNull()
         }
-        val rounded = if (outward) floor(lowerD(j)) else ceil(lowerD(j))
-        val inLong = rounded >= Long.MIN_VALUE.toDouble() && rounded < Long.MAX_VALUE.toDouble()
-        return if (inLong) rounded.toLong() else null
+        return (if (outward) floor(lowerD(j)) else ceil(lowerD(j))).toLongOrNull()
     }
 
     // Rounded up when `outward`, else down; null past Long.
@@ -268,9 +274,7 @@ internal class LpDoubleView(
         shifts.value.upper(j)?.let { exact ->
             return if (outward) exact.ceilLongOrNull() else exact.floorLongOrNull()
         }
-        val rounded = if (outward) ceil(upperD(j)) else floor(upperD(j))
-        val inLong = rounded >= Long.MIN_VALUE.toDouble() && rounded < Long.MAX_VALUE.toDouble()
-        return if (inLong) rounded.toLong() else null
+        return (if (outward) ceil(upperD(j)) else floor(upperD(j))).toLongOrNull()
     }
 
     // `objConstant` is its binary64 rounding.
@@ -632,11 +636,11 @@ internal class LpBuilder {
         premises: LpRowPremises? = null,
     ): Boolean {
         require(cols.size == vals.size) { "row columns and coefficients must align" }
-        if (lower > upper || subExactOrNull(upper, lower) == null || lower.roundsInBinary64() ||
-            upper.roundsInBinary64()
+        if (lower > upper || subExactOrNull(upper, lower) == null || !lower.isExactDouble() ||
+            !upper.isExactDouble()
         ) return false
         val terms = SparseLongRow.snapshot(cols, vals)
-        if ((0 until terms.size).any { terms.coefficientAt(it).roundsInBinary64() } ||
+        if ((0 until terms.size).any { !terms.coefficientAt(it).isExactDouble() } ||
             !keepsFloatRange(lower.toDouble(), upper.toDouble())
         ) return false
         appendIntegerRow(terms, Relation.LE, upper, premises == null, premises, cols.size, lower)
@@ -766,9 +770,9 @@ internal class LpBuilder {
             rhsD[i] = if (flip) -rawRhs else rawRhs
             if (row.rhsD == null) {
                 for (k in 0 until row.size) {
-                    if (row.wordAt(k).roundsInBinary64()) roundedSource = true
+                    if (!row.wordAt(k).isExactDouble()) roundedSource = true
                 }
-                if (row.rhs.roundsInBinary64()) roundedRows.add(i)
+                if (!row.rhs.isExactDouble()) roundedRows.add(i)
             }
         }
         val rowMajor = doubleRows()
@@ -785,16 +789,16 @@ internal class LpBuilder {
         val arithmetic = ExactDoubleArithmetic()
         for (j in 0 until n) {
             costD[j] = signed * contCost.getOrDefault(j, this.cost[j].toDouble())
-            if (j !in continuousCols && this.cost[j].roundsInBinary64()) roundedSource = true
+            if (j !in continuousCols && !this.cost[j].isExactDouble()) roundedSource = true
             hasLowerD[j] = j !in openBelowCols
             if (hasLowerD[j]) {
                 lowerD[j] = contLo.getOrDefault(j, lo[j].toDouble())
-                if (j !in continuousCols && lo[j].roundsInBinary64()) roundedLowerCols.add(j)
+                if (j !in continuousCols && !lo[j].isExactDouble()) roundedLowerCols.add(j)
             }
             hasUpperD[j] = j !in openAboveCols
             if (hasUpperD[j]) {
                 upperD[j] = contHi.getOrDefault(j, hi[j].toDouble())
-                if (j !in continuousCols && hi[j].roundsInBinary64()) roundedUpperCols.add(j)
+                if (j !in continuousCols && !hi[j].isExactDouble()) roundedUpperCols.add(j)
             }
         }
         for ((i, row) in rows.withIndex()) {
@@ -811,7 +815,7 @@ internal class LpBuilder {
             row.lower?.let { rowLower ->
                 val width = subExact(row.rhs, rowLower)
                 upperD[slack] = width.toDouble()
-                if (width.roundsInBinary64()) roundedUpperCols.add(slack)
+                if (!width.isExactDouble()) roundedUpperCols.add(slack)
             }
         }
         return LpDoubleView(
@@ -883,9 +887,3 @@ private fun LpDoubleView.copyObjective(roundedCost: Boolean): LpDoubleView = LpD
     colPtr, rowIdx, colVal, rhs, cost.copyOf(), upper, hasUpper, objConstant, loShift,
     inexactCoefficients || roundedCost, shifts, rowMajor, lower, hasLower,
 )
-
-// The saturating Double.toLong would hide 2^63 − 1 rounding up.
-private fun Long.roundsInBinary64(): Boolean {
-    val d = toDouble()
-    return d >= TWO_POW_63 || d.toLong() != this
-}

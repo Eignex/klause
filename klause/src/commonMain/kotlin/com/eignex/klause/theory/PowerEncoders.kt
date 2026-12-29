@@ -3,11 +3,11 @@ package com.eignex.klause.theory
 import com.eignex.klause.factor.arithmetic.ExactSearchRow
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.integerPowerOrNull
+import com.eignex.klause.factor.arithmetic.reference
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
-import com.eignex.klause.ir.Term
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toLongExact
@@ -24,8 +24,8 @@ internal object PowerEncoders {
     }
     private val affine = Encoder(EncoderSupport.EQUIVALENT) { factor, encoding ->
         factor as Power
-        val terms = if (factor.exponent == 0) intArrayOf(factor.result.term()) else
-            intArrayOf(factor.result.term(), factor.base.term())
+        val terms = if (factor.exponent == 0) intArrayOf(factor.result.reference()) else
+            intArrayOf(factor.result.reference(), factor.base.reference())
         encoding.linear(ExactSearchRow.of(terms,
             if (factor.exponent == 0) listOf(BigFraction.ONE) else listOf(BigFraction.ONE, BigFraction.MINUS_ONE),
             LinearOp.EQ, if (factor.exponent == 0) BigFraction.ONE else BigFraction.ZERO).linearForm)
@@ -44,7 +44,7 @@ internal object PowerEncoders {
             if (!base.fitsLong()) return@Encoder EncoderDecline.UNSUPPORTED
             val value = integerPowerOrNull(base.toLongExact(), view.exponent)
                 ?: return@Encoder EncoderDecline.UNSUPPORTED
-            encoding.linear(ExactSearchRow.of(intArrayOf(view.result.term()), listOf(BigFraction.ONE),
+            encoding.linear(ExactSearchRow.of(intArrayOf(view.result.reference()), listOf(BigFraction.ONE),
                 LinearOp.EQ, BigFraction.ofLong(value)).linearForm)
             null
         }
@@ -54,10 +54,5 @@ internal object PowerEncoders {
     private fun TheoryEncoding.coordinate(coordinate: Power.Coordinate): PolynomialExpression = when (coordinate) {
         is Power.Coordinate.Integer -> integer(coordinate.id)
         is Power.Coordinate.Real -> real(coordinate.id)
-    }
-
-    private fun Power.Coordinate.term(): Int = when (this) {
-        is Power.Coordinate.Integer -> Term.ofIntVar(id.index)
-        is Power.Coordinate.Real -> Term.ofRealVar(id.index)
     }
 }

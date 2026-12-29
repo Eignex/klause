@@ -18,9 +18,9 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.intDigitCodes
+import com.eignex.klause.ir.positiveTerm
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 
@@ -77,9 +77,8 @@ class AllDifferent private constructor(
             for (index in references.indices) {
                 val reference = references[index]
                 val coefficient = coefficients[index]
-                val complemented = Term.isBool(reference) && !Lit.isPositive(Term.lit(reference))
-                val normalized = if (complemented) Term.ofLit(Lit.make(Lit.variable(Term.lit(reference)), true))
-                else reference
+                val normalized = positiveTerm(reference)
+                val complemented = normalized != reference
                 if (complemented) offset += coefficient
                 captured[normalized] = (captured[normalized] ?: BigFraction.ZERO) +
                     if (complemented) coefficient.negated() else coefficient
@@ -105,7 +104,7 @@ class AllDifferent private constructor(
             var result = constant
             for ((reference, coefficient) in terms) {
                 val coordinate = when {
-                    Term.isInt(reference) -> BigFraction.of(integer(Term.intVar(reference)), BIG_ONE)
+                    Term.isInt(reference) -> BigFraction.ofInteger(integer(Term.intVar(reference)))
                     Term.isReal(reference) -> real(Term.realVar(reference))
                     else -> if (boolean(Lit.variable(Term.lit(reference)))) BigFraction.ONE else BigFraction.ZERO
                 }

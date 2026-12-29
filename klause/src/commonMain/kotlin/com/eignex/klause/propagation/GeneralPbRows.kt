@@ -135,12 +135,7 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
         val slack = entry.slack
         if (slack < 0L) return recordConflict(entry, -slack - 1L)
         if (entry.size > 0 && entry.maxWeight > slack) {
-            val startUndo = undoRowId.size
-            try {
-                pinHeavierThan(slot, entry, slack, cancellation, floor)
-            } finally {
-                commitUndoFrame(startUndo)
-            }
+            undoFrame { pinHeavierThan(slot, entry, slack, cancellation, floor) }
         }
         return null
     }
@@ -181,8 +176,7 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
                     val excess = weight - slack - 1L
                     val marker = state.lazyReasonSlots(3, fid)
                     marker[LAZY_PAYLOAD] = term
-                    marker[LAZY_PAYLOAD + 1] = excess.toInt()
-                    marker[LAZY_PAYLOAD + 2] = (excess ushr 32).toInt()
+                    putLong(marker, LAZY_PAYLOAD + 1, excess)
                     marker
                 }
                 check(state.pinBool(v, Lit.isPositive(lit), reason))
@@ -210,7 +204,7 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
         val entry = rows[slot]
         val prop = entry.propagator ?: return null
         val excess = if (lastConflictFactor == factorId) lastConflictExcess else 0L
-        return explainRow(state, prop, excludedTerm = -1, excess = excess, atTrail = -1,
+        return explainPbRow(state, prop.literals, prop.weights, excludedTerm = -1, excess = excess, atTrail = -1,
             atLevel = state.levelToDecisionVar.size)
     }
 
@@ -360,23 +354,5 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
             slotByLearned[idx] = slot
         }
         lastConflictFactor = -1
-    }
-
-    internal companion object {
-        fun explainRow(
-            state: PropagationState,
-            prop: WatchedPseudoBooleanPropagator,
-            excludedTerm: Int,
-            excess: Long,
-            atTrail: Int,
-            atLevel: Int,
-        ): IntArray {
-            val weights = prop.weights
-            return explainPbRow(
-                state, prop.literals, excludedTerm, excess, atTrail, atLevel,
-                isFalse = { state.litFalse(it) },
-                weightAt = { weights[it] },
-            )
-        }
     }
 }

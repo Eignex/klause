@@ -39,9 +39,6 @@ internal class ContinuousProductInvariant(
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int =
         score(state, -1, 0.0, flipped = boolVar) - score(state)
 
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int =
-        score(state) - score(state, -1, 0.0, flipped = boolVar)
-
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         val left = state.assignment.realValue(a)
         val right = state.assignment.realValue(b)

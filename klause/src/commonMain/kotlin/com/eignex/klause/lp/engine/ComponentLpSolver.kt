@@ -71,11 +71,7 @@ internal class ComponentLpSolver(
         }
     override val lastPivots: Int get() = lastMetrics.pivots
     override val lastWorkOps: Long get() = lastMetrics.workOps
-    override val lastRefactorizations: Int get() = lastMetrics.let {
-        it.initialRefactorizations + it.warmStartRefactorizations + it.singularRecoveryRefactorizations +
-            it.updateLimitRefactorizations + it.backendRequestedRefactorizations +
-            it.reconcileRecoveryRefactorizations + it.numericalRecoveryRefactorizations + it.primalRefactorizations
-    }
+    override val lastRefactorizations: Int get() = lastMetrics.refactorizations
     override val currentWork: Long get() = metrics.workOps + (activeStaging?.work ?: 0L) +
         when (val child = activeChild) {
             is ResumableLpSolver -> child.currentWork
@@ -824,11 +820,7 @@ internal class ComponentLpSolver(
                 val support = bound.support ?: return null
                 for ((row, _) in support.rows) citedRows.add(part.rows[row])
                 for (side in support.sides) {
-                    val column = part.parentColumn(side.column, model.n)
-                    citedSides += side.copy(
-                        column = column,
-                        witness = state.activeSide(column, side.upper)?.takeIf { it.side == side.side }?.witness,
-                    )
+                    citedSides += state.cite(part.parentColumn(side.column, model.n), side.upper, side.side)
                 }
             }
         }

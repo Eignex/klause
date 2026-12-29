@@ -6,11 +6,12 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.LongConstList
 import com.eignex.klause.ir.LongConsts
 import com.eignex.klause.model.PbOp
-import com.eignex.klause.propagation.GeneralPbRows
 import com.eignex.klause.propagation.LearnedPropagator
 import com.eignex.klause.propagation.PbAccumulator
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
+import com.eignex.klause.propagation.explainPbRow
+import com.eignex.klause.propagation.longAt
 import com.eignex.util.arrays.emptyIntArray
 
 internal open class PseudoBooleanPropagator(
@@ -110,7 +111,7 @@ private fun forcedByGeSide(forcedLit: Int, coefficients: LongConstList, literals
 }
 
 // Learned compact pseudo-Boolean row `Σ weights(k)·literals(k) ≥ bound`, stored in descending weight order.
-// General-lane propagation and static postings are owned by [GeneralPbRows] on the session state.
+// General-lane propagation and static postings are owned by `GeneralPbRows` on the session state.
 internal class WatchedPseudoBooleanPropagator(
     override val boolVars: IntArray,
     internal val weights: LongArray,
@@ -137,7 +138,7 @@ internal class WatchedPseudoBooleanPropagator(
         atLevel: Int,
     ): IntArray {
         val excludedTerm = payload[0]
-        val excess = (payload[1].toLong() and 0xFFFFFFFFL) or (payload[2].toLong() shl 32)
-        return GeneralPbRows.explainRow(state, this, excludedTerm, excess, atTrail, atLevel)
+        val excess = longAt(payload, 1)
+        return explainPbRow(state, literals, weights, excludedTerm, excess, atTrail, atLevel)
     }
 }

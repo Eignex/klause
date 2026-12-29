@@ -2,6 +2,7 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.BakedProblem
@@ -23,6 +24,15 @@ class ParityInprocessingPassTest {
 
     private fun parityProblem(numBoolVars: Int, vararg rows: List<Clause>) =
         Problem(numBoolVars, 0, emptyArray(), rows.flatMap { it }).bake()
+
+    private val forcedGateClauses = listOf(
+        Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(5, false), Lit.make(6, false))),
+        Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(5, false), Lit.make(6, false))),
+        Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(5, true))),
+        Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(6, true))),
+        Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(5, true))),
+        Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(6, true))),
+    )
 
     private fun contradictoryTriple() =
         parityProblem(3, xorClauses(0, 1, 2, rhs = 0), xorClauses(0, 1, 2, rhs = 1))
@@ -48,6 +58,37 @@ class ParityInprocessingPassTest {
         ParityInprocessingPass().run(session, params, null)
 
         assertEquals(false, session.isUnsatAtRoot)
+    }
+
+    @Test
+    fun `plain xor contradiction survives unrelated gate discovery on a mixed root`() {
+        val noise = List(100) { i ->
+            Clause(intArrayOf(
+                Lit.make(3, i % 2 == 0), Lit.make(4, i % 2 != 0), Lit.make(5 + i, true), Lit.make(105 + i, true),
+            ))
+        }
+        val clauses = xorClauses(0, 1, 2, rhs = 0) + xorClauses(0, 1, 2, rhs = 1) + noise
+        val session = PropagationSession(Problem(205, 1, arrayOf(IntDomain(0, 1)), clauses).bake())
+        val pass = ParityInprocessingPass(BacktrackTuning.DEFAULT.copy(parityWorkCap = 2_000L))
+
+        pass.run(session, BacktrackParams(randomSeed = 0L), null)
+
+        assertTrue(session.isUnsatAtRoot)
+    }
+
+    @Test
+    fun `a mixed search recovers the deferred conjunction at a later root without new pins`() {
+        val clauses = forcedGateClauses + xorClauses(0, 1, rhs = 0)
+        val session = PropagationSession(Problem(7, 1, arrayOf(IntDomain(0, 1)), clauses).bake())
+        val params = BacktrackParams(randomSeed = 0L)
+        val loop = checkNotNull(Inprocessing.from(params))
+
+        loop.onRoot(session, params)
+        assertEquals(null, session.boolValue(5))
+        repeat(4) { loop.onRestart(session, params) }
+
+        assertEquals(true, session.boolValue(5))
+        assertEquals(true, session.boolValue(6))
     }
 
     @Test
@@ -291,17 +332,9 @@ class ParityInprocessingPassTest {
     @Test
     fun `camouflaged xor system with forced gate should pin gate inputs at root`() {
         // 0^1^(5&6)==1, 0^1^2==0, and ~2 force (5&6)==1, pinning both 5 and 6 true at root.
-        val row01g1 = listOf(
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(5, false), Lit.make(6, false))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(5, false), Lit.make(6, false))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(5, true))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(6, true))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(5, true))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(6, true))),
-        )
         val problem = parityProblem(
             7,
-            row01g1,
+            forcedGateClauses,
             xorClauses(0, 1, 2, rhs = 0),
             listOf(Clause(intArrayOf(Lit.make(2, false)))),
         )

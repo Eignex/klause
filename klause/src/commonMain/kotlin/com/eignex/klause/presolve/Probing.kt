@@ -20,6 +20,13 @@ import com.eignex.klause.propagation.freeBooleanProbeCandidates
 import com.eignex.klause.propagation.sweepBooleanProbes
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
+import com.eignex.klause.util.RowActivityEnd
+import com.eignex.klause.util.productUp
+import com.eignex.klause.util.sumUp
+import com.eignex.klause.util.termDown
+import com.eignex.klause.util.termUp
+import com.eignex.klause.util.unroundedDown
+import com.eignex.klause.util.unroundedUp
 import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
@@ -185,13 +192,10 @@ internal object Probing {
                     val commit = lifter.commit(matrix, control, startVar, matrix.numBoolVars)
                     if (commit.changed) changed = true
                     val total = matrix.numBoolVars
-                    var resumeAt = stoppedNextVar ?: total
-                    if (lifter.firstInterruptedVar >= 0) {
-                        resumeAt = earlierInSweep(resumeAt, lifter.firstInterruptedVar, startVar, total)
-                    }
-                    if (commit.earliestUncommitted >= 0) {
-                        resumeAt = earlierInSweep(resumeAt, commit.earliestUncommitted, startVar, total)
-                    }
+                    val resumeAt = earliestResumeCandidate(
+                        stoppedNextVar ?: total, lifter.firstInterruptedVar, commit.earliestUncommitted,
+                        startVar, total,
+                    )
                     if (resumeAt < total) stoppedNextVar = resumeAt
                 }
             }
@@ -202,10 +206,8 @@ internal object Probing {
         ) {
             val realRes = probeIntervalOnMatrix(matrix, matrix.newCursor(), control, realResume)
             if (realRes.infeasible) {
-                resume.clear()
                 realResume.clear()
-                matrix.syncCursor(cursor)
-                return MatrixPassResult.REFUTED
+                return refuted(matrix, cursor, resume)
             }
             if (realRes.changed) changed = true
             if (realRes.interrupted) {
@@ -291,13 +293,8 @@ internal fun hasLiveUnfixedBool(matrix: PresolveMatrix): Boolean {
 }
 
 internal fun hasLiveUnfixedBinaryInt(matrix: PresolveMatrix): Boolean {
-    val cols = matrix.columns
     for (v in 0 until matrix.numIntVars) {
-        if (cols.isIntClosed(v) && cols.intLower(v) == 0L && cols.intUpper(v) == 1L &&
-            matrix.occurrences.intDegree(v) > 0
-        ) {
-            return true
-        }
+        if (matrix.columns.isIntBinary(v) && matrix.occurrences.intDegree(v) > 0) return true
     }
     return false
 }
@@ -661,30 +658,16 @@ private class MatrixIntervalProbe(
         val fCoeffs = source.coeffs
         val loBound = source.lower
         val hiBound = source.upper
-        val lowerDivScale = source.lowerDivisor
-        val upperDivScale = source.upperDivisor
-        if (!lowerDivScale.isFinite() || lowerDivScale <= 0.0 || !upperDivScale.isFinite() || upperDivScale <= 0.0) {
-            return
-        }
-        var maxAbsCoeff = 0.0
-        for (k in fCoeffs.indices) {
-            val ac = abs(fCoeffs[k])
-            if (!ac.isFinite() || ac == 0.0) return
-            if (ac > maxAbsCoeff) maxAbsCoeff = ac
-        }
-        val equilScale = maxOf(1.0, 2.0 * maxAbsCoeff)
-        val effLowerScale = maxOf(lowerDivScale, equilScale)
-        val effUpperScale = maxOf(upperDivScale, equilScale)
-        if (!effLowerScale.isFinite() || !effUpperScale.isFinite()) return
+        val scales = source.sideScales() ?: return
         val guard = if (row.isUnconditional) -1 else numInts + row.activator
         recordFloatRowPairs(fCols, fCoeffs, loBound, hiBound, guard, implied)
-        if (hiBound.isFinite()) addFloatHalf(fCoeffs, fCols, hiBound, 1.0, effUpperScale, guard, 1L, relaxed)
-        if (loBound.isFinite()) addFloatHalf(fCoeffs, fCols, loBound, -1.0, effLowerScale, guard, 1L, relaxed)
+        if (hiBound.isFinite()) addFloatHalf(fCoeffs, fCols, hiBound, 1.0, scales.upper, guard, 1L, relaxed)
+        if (loBound.isFinite()) addFloatHalf(fCoeffs, fCols, loBound, -1.0, scales.lower, guard, 1L, relaxed)
         if (guard >= 0 && !row.lowerStrict && !row.upperStrict) {
             if (hiBound.isFinite() && !loBound.isFinite()) {
-                addFloatHalf(fCoeffs, fCols, hiBound, -1.0, effUpperScale, guard, 0L, relaxed)
+                addFloatHalf(fCoeffs, fCols, hiBound, -1.0, scales.upper, guard, 0L, relaxed)
             } else if (loBound.isFinite() && !hiBound.isFinite()) {
-                addFloatHalf(fCoeffs, fCols, loBound, 1.0, effLowerScale, guard, 0L, relaxed)
+                addFloatHalf(fCoeffs, fCols, loBound, 1.0, scales.lower, guard, 0L, relaxed)
             }
         }
     }
@@ -751,16 +734,13 @@ private class MatrixIntervalProbe(
 
     private fun isAmoCliqueHalf(coeffs: LongArray, rCols: IntArray, rhs: Long, sign: Long): Boolean {
         if (rCols.size < 3) return false
-        var minAct = 0L
         for (k in rCols.indices) {
             val c = rCols[k]
             if (loOpen[c] || hiOpen[c] || lo[c] != 0L || hi[c] != 1L) return false
             val a = coeffs[k]
             if (a != 1L && a != -1L) return false
-            if (a * sign < 0L) minAct--
         }
-        val signedRhs = if (sign > 0L) rhs else if (rhs == Long.MIN_VALUE) return false else -rhs
-        return signedRhs == minAct + 1L
+        return isUnitAmoSide(coeffs, rhs, sign)
     }
 
     private fun addLongHalf(
@@ -957,9 +937,8 @@ private class MatrixIntervalProbe(
                     c1 != currentProbeCol && branchStamp[c1] == branchId -> c1
                     else -> return ENTRY_PURE_2CLAUSE
                 }
-                val fromNon2 = (branchLoTag[src] != ENTRY_UNTOUCHED && branchLoTag[src] != ENTRY_PURE_2CLAUSE) ||
-                    (branchHiTag[src] != ENTRY_UNTOUCHED && branchHiTag[src] != ENTRY_PURE_2CLAUSE)
-                return if (fromNon2) ENTRY_INDIRECT else ENTRY_PURE_2CLAUSE
+                val clauseOnly = isClauseOnly(branchLoTag[src]) && isClauseOnly(branchHiTag[src])
+                return if (clauseOnly) ENTRY_PURE_2CLAUSE else ENTRY_INDIRECT
             }
             0 -> {
                 val guard = rowGuard[idx]
@@ -1007,10 +986,7 @@ private class MatrixIntervalProbe(
         if (col == currentProbeCol || branchStamp[col] != branchId) return false
         val l = branchLoTag[col]
         val h = branchHiTag[col]
-        val has2 = l == ENTRY_PURE_2CLAUSE || h == ENTRY_PURE_2CLAUSE
-        val hasNon2 = (l != ENTRY_UNTOUCHED && l != ENTRY_PURE_2CLAUSE) ||
-            (h != ENTRY_UNTOUCHED && h != ENTRY_PURE_2CLAUSE)
-        return has2 && !hasNon2
+        return isClauseOnly(l) && isClauseOnly(h) && (l == ENTRY_PURE_2CLAUSE || h == ENTRY_PURE_2CLAUSE)
     }
 
     private fun processLongHalf(h: Int) {
@@ -1057,7 +1033,7 @@ private class MatrixIntervalProbe(
         val fCols = floatCols[h]
         val fCoeffs = floatCoeffs[h]
         val sign = floatSign[h]
-        val rhs = sign * floatBound[h]
+        val rhs = (sign * floatBound[h]).unroundedUp()
         val effScale = floatScale[h]
         val guard = floatGuard[h]
         val relaxed = floatRelaxed[h]
@@ -1069,9 +1045,8 @@ private class MatrixIntervalProbe(
         if (!guardActive && !guardFree) return
 
         val n = fCols.size
-        val gamma = (n + 2).toDouble() * HIGHAM_U
-        if (gamma >= 0.01) return
-        val least = RowActivityEnd(n)
+        val least = RowActivityEnd(greatest = false, n)
+        val magnitudes = RowActivityEnd(greatest = true, if (relTol > 0.0) n else 0)
         for (k in 0 until n) {
             if (!visit()) return
             val a = sign * fCoeffs[k]
@@ -1079,24 +1054,21 @@ private class MatrixIntervalProbe(
             val cLo: Double
             val cHi: Double
             if (c < numDiscrete) {
-                cLo = if (loOpen[c]) Double.NEGATIVE_INFINITY else lo[c].toDouble()
-                cHi = if (hiOpen[c]) Double.POSITIVE_INFINITY else hi[c].toDouble()
+                cLo = if (loOpen[c]) Double.NEGATIVE_INFINITY else lo[c].toDouble().unroundedDown()
+                cHi = if (hiOpen[c]) Double.POSITIVE_INFINITY else hi[c].toDouble().unroundedUp()
             } else {
                 val r = c - numDiscrete
                 cLo = realLo[r]
                 cHi = realHi[r]
             }
-            val contrib = if (a > 0.0) {
-                if (!cLo.isFinite()) Double.NEGATIVE_INFINITY else a * cLo
-            } else {
-                if (!cHi.isFinite()) Double.NEGATIVE_INFINITY else a * cHi
-            }
-            least.add(k, contrib, boundSlack = 0.0)
+            val end = if (a > 0.0) cLo else cHi
+            least.add(k, termDown(a, end))
+            if (relTol > 0.0) magnitudes.add(k, termUp(abs(a), abs(end)))
             if (least.isOpen) return
         }
-        val baseSlack = if (relaxed) maxOf(absTol * effScale, relTol * abs(rhs)) else 0.0
-        val totalSlack = if (relaxed) baseSlack + relTol * least.magnitude else 0.0
-        if (least.outward(gamma, sign = -1.0) > rhs + totalSlack) {
+        val baseSlack = maxOf(productUp(absTol, effScale), productUp(relTol, abs(rhs)))
+        val relaxedRhs = sumUp(rhs, baseSlack)
+        if (least.value > sumUp(relaxedRhs, productUp(relTol, magnitudes.value))) {
             if (guardFree) {
                 if (floatGuardValue[h] == 1L) setHi(guard, 0L) else setLo(guard, 1L)
             } else {
@@ -1105,25 +1077,21 @@ private class MatrixIntervalProbe(
             return
         }
         if (!guardActive) return
-        val remainder = DoubleArray(4)
         for (k in least.tightenable) {
             if (conflict) return
             val a = sign * fCoeffs[k]
             if (a == 0.0) continue
-            least.remainderWithout(k, remainder)
-            val otherMin = remainder[0]
-            val otherAbs = remainder[1]
-            if (!otherMin.isFinite()) continue
-            val remErr = gamma * (remainder[3] + abs(rhs)) + RELAXED_ROUNDING_ERROR_FLOOR
-            val rhsRaw = ((rhs + baseSlack) - otherMin + relTol * otherAbs + remErr).nextUp()
-            if (!rhsRaw.isFinite()) continue
-            val rem = adjustForRelTol(rhsRaw, relTol)
+            val relative = if (relTol > 0.0) productUp(relTol, magnitudes.without(k)) else 0.0
+            val raw = sumUp(sumUp(relaxedRhs, -least.without(k)), relative)
+            if (!raw.isFinite()) continue
+            val rem = adjustForRelTol(raw, relTol)
             if (!rem.isFinite()) continue
+            // Of the two steps past each quotient, one covers the rounding of its coefficient.
             val c = fCols[k]
             if (c < numDiscrete) {
                 if (c >= numInts) {
                     val ok0 = 0.0 <= rem
-                    val ok1 = a <= rem
+                    val ok1 = a.unroundedDown() <= rem
                     if (!ok0 && !ok1) {
                         conflict = true
                         return
@@ -1133,16 +1101,16 @@ private class MatrixIntervalProbe(
                     val q = rem / a
                     if (!q.isFinite() || abs(q) > SAFE_INT_DOUBLE_LIMIT) continue
                     if (a > 0.0) {
-                        setHi(c, floor(q.nextUp()).toLong())
+                        setHi(c, floor(q.nextUp().nextUp()).toLong())
                     } else {
-                        setLo(c, ceil(q.nextDown()).toLong())
+                        setLo(c, ceil(q.nextDown().nextDown()).toLong())
                     }
                 }
             } else {
                 val r = c - numDiscrete
                 val q = rem / a
                 if (!q.isFinite()) continue
-                if (a > 0.0) setRealHi(r, q.nextUp()) else setRealLo(r, q.nextDown())
+                if (a > 0.0) setRealHi(r, q.nextUp().nextUp()) else setRealLo(r, q.nextDown().nextDown())
             }
         }
     }
@@ -1490,7 +1458,7 @@ private class MatrixIntervalProbe(
     }
 
     private fun isBinaryTagUseful(tag: Int): Boolean = when {
-        tag == ENTRY_UNTOUCHED || tag == ENTRY_PURE_2CLAUSE -> false
+        isClauseOnly(tag) -> false
         tag == ENTRY_INDIRECT -> true
         entryKind[tag] == 0 -> !rowIsAmoClique[entryIdx[tag]]
         else -> true
@@ -1504,7 +1472,7 @@ private class MatrixIntervalProbe(
         isUpper: Boolean,
         branchBound: Long,
     ): Boolean {
-        if (tag == ENTRY_UNTOUCHED || tag == ENTRY_PURE_2CLAUSE) return false
+        if (isClauseOnly(tag)) return false
         if (tag == ENTRY_INDIRECT) return true
         val delta = if (isUpper) subExactOrNull(hi[yCol], branchBound) else subExactOrNull(branchBound, lo[yCol])
         if (delta == null || delta <= 0L) return false
@@ -1528,7 +1496,7 @@ private class MatrixIntervalProbe(
     }
 
     private fun isRealVBoundTagUseful(tag: Int, pCol: Int, yAllCol: Int, delta: Double): Boolean {
-        if (tag == ENTRY_UNTOUCHED || tag == ENTRY_PURE_2CLAUSE) return false
+        if (isClauseOnly(tag)) return false
         if (tag == ENTRY_INDIRECT) return true
         if (entryKind[tag] != 2) return true
         return isFloatDirectCutUseful(entryIdx[tag], pCol, yAllCol, delta)
@@ -1853,7 +1821,7 @@ private class FiniteProbeLifter private constructor(
             if (col >= numInts) {
                 !cols.isBoolPinned(col - numInts)
             } else {
-                cols.isIntClosed(col) && cols.intLower(col) == 0L && cols.intUpper(col) == 1L
+                cols.isIntBinary(col)
             }
 
         @Suppress("ReturnCount")
@@ -1867,9 +1835,7 @@ private class FiniteProbeLifter private constructor(
             val rCols = IntArray(row.size) { k ->
                 val c = termToDiscreteOrNeg(row.refs[k], numInts)
                 if (c < 0) return true
-                if (c < numInts && (!cols.isIntClosed(c) || cols.intLower(c) != 0L || cols.intUpper(c) != 1L)) {
-                    return true
-                }
+                if (c < numInts && !cols.isIntBinary(c)) return true
                 if (row.coeffs[k] != 1L && row.coeffs[k] != -1L) return true
                 c
             }
@@ -1886,21 +1852,22 @@ private class FiniteProbeLifter private constructor(
             return true
         }
 
-        private fun isUnitAmoSide(coeffs: LongArray, rhs: Long, sign: Long): Boolean {
-            var minAct = 0L
-            for (a in coeffs) {
-                if (a * sign < 0L) minAct--
-            }
-            val signedRhs = if (sign > 0L) rhs else if (rhs == Long.MIN_VALUE) return false else -rhs
-            return signedRhs == minAct + 1L
-        }
-
         private fun termToDiscreteOrNeg(ref: Int, numInts: Int): Int = when {
             Term.isInt(ref) -> Term.intVar(ref)
             Term.isBool(ref) -> numInts + Lit.variable(Term.lit(ref))
             else -> -1
         }
     }
+}
+
+// Whether a side over unit coefficients and 0/1 columns lets at most one term rise from its least value.
+private fun isUnitAmoSide(coeffs: LongArray, rhs: Long, sign: Long): Boolean {
+    var minAct = 0L
+    for (a in coeffs) {
+        if (a * sign < 0L) minAct--
+    }
+    val signedRhs = if (sign > 0L) rhs else if (rhs == Long.MIN_VALUE) return false else -rhs
+    return signedRhs == minAct + 1L
 }
 
 private fun earliestResumeCandidate(

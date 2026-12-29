@@ -8,7 +8,9 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchExplanation
+import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
@@ -59,8 +61,7 @@ internal class DifferencePropagation private constructor(
     private val activeDiseq = IntArrayList()
     private val activeDiseqLevels = IntArrayList()
     private val premises = GuardPremises()
-    private val entailedEdges = IntArray(fragment.edges.size)
-    private var entailedStamp = 1
+    private val entailedEdges = GenerationMarks(fragment.edges.size)
 
     val hasGuards: Boolean get() = guards != null
 
@@ -71,10 +72,7 @@ internal class DifferencePropagation private constructor(
             activeDiseqLevels.truncateTo(activeDiseqLevels.size - 1)
         }
         if (processedTrailPos > newBoolTrailSize) processedTrailPos = newBoolTrailSize
-        if (++entailedStamp == 0) {
-            entailedEdges.fill(0)
-            entailedStamp = 1
-        }
+        entailedEdges.clear()
         activeDiseqChecked = false
         guards?.retract()
     }
@@ -124,7 +122,7 @@ internal class DifferencePropagation private constructor(
         for (edge in registeredEdges) {
             if (localStop.stoppedAfter()) return ComponentResult.Indeterminate
             val guard = fragment.edges[edge].guard
-            if (context.boolValue(Lit.variable(guard)) == Lit.isPositive(guard)) {
+            if (context.litTruth(guard) == true) {
                 activate(edge, context.decisionLevel, localStop)?.let { return it }
             }
         }
@@ -151,7 +149,7 @@ internal class DifferencePropagation private constructor(
 
     // Null once `edge` is active.
     private fun activate(edge: Int, level: Int, stop: ExecutionControl): ComponentResult? {
-        if (!engine.isActive(edge) && entailedEdges[edge] != entailedStamp) changed = true
+        if (!engine.isActive(edge) && edge !in entailedEdges) changed = true
         return when (val result = engine.activateEdge(edge, level, stop)) {
             DifferenceActivation.Consistent -> null
             DifferenceActivation.Abandoned -> ComponentResult.Indeterminate
@@ -163,7 +161,7 @@ internal class DifferencePropagation private constructor(
     }
 
     private fun markEntailedComplement(refutedEdge: Int, negGuard: Int) = edges.forEach(negGuard) { edge ->
-        if (engine.isExactComplement(refutedEdge, edge)) entailedEdges[edge] = entailedStamp
+        if (engine.isExactComplement(refutedEdge, edge)) entailedEdges.add(edge)
     }
 
     private fun markEntailedDiseqComplement(diseqIdx: Int, negGuard: Int) {
@@ -175,7 +173,7 @@ internal class DifferencePropagation private constructor(
             val weight = fragment.exactBound(edge)
             val forward = engine.source[edge] == s && engine.target[edge] == t && weight == bound
             val backward = engine.source[edge] == t && engine.target[edge] == s && weight == bound.negated()
-            if (forward || backward) entailedEdges[edge] = entailedStamp
+            if (forward || backward) entailedEdges.add(edge)
         }
     }
 

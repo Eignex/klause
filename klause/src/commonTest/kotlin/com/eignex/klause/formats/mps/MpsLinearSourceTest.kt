@@ -9,6 +9,7 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.solver.execution.LinearSourceConclusion
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.execute
@@ -147,7 +148,7 @@ class MpsLinearSourceTest {
         assertEquals(NumericAuthority.DECIMAL_LITERALS, decimal.semantics.effective.numericAuthority)
         assertEquals(NumericAuthority.BINARY64_LITERALS, binary.semantics.effective.numericAuthority)
         assertEquals(SemanticRational.of(BIG_ONE, bigIntOf(5)), decimal.rows.single().terms.single().coefficient)
-        assertEquals(SemanticRational.fromFraction(assertNotNull(BigFraction.ofDouble(0.2))),
+        assertEquals(assertNotNull(BigFraction.ofDouble(0.2)).semantic(),
             binary.rows.single().terms.single().coefficient)
     }
 
@@ -174,7 +175,7 @@ class MpsLinearSourceTest {
 
         assertEquals(source.declaredSemantics.numericAuthority, captured.semantics.declared.numericAuthority)
         val coefficient = assertNotNull(captured.objective).terms.single().coefficient
-        assertEquals(BigFraction.ofDouble(0.1), BigFraction.of(coefficient.numerator, coefficient.denominator))
+        assertEquals(BigFraction.ofDouble(0.1), coefficient.fraction())
     }
 
     @Test
@@ -333,7 +334,7 @@ class MpsLinearSourceTest {
         assertEquals(listOf(-0.5, 3.0), model.constraints[1].coeffs.toList())
         assertEquals(listOf(0, 1), source.rows[0].terms.map { it.column })
         assertEquals(SemanticRational.ONE, source.rows[0].terms[0].coefficient)
-        val expectedObj = SemanticRational.fromFraction(assertNotNull(BigFraction.ofDouble(1e308)))
+        val expectedObj = assertNotNull(BigFraction.ofDouble(1e308)).semantic()
         val actualObj = assertNotNull(source.objective).terms[0].coefficient
         assertEquals(expectedObj, actualObj)
         assertEquals(expectedObj.hashCode(), actualObj.hashCode())

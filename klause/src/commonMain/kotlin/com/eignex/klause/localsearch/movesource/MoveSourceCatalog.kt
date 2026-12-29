@@ -17,6 +17,8 @@ object MoveSourceCatalog {
         "stall-swaps" to { StallSwaps.tunedDefault() },
         "pair-swap" to { PairSwap.tunedDefault() },
         "partition-relocations" to { PartitionRelocations },
+        "continuous-polish" to { ContinuousPolish.tunedDefault() },
+        "continuous-manifold" to { ContinuousManifoldDescent.tunedDefault() },
     )
 
     /** Every known source label, in catalog order. */

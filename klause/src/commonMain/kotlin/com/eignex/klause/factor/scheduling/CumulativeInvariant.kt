@@ -16,7 +16,6 @@ import com.eignex.klause.factor.scheduling.internals.simulateCumulativeResDelta
 import com.eignex.klause.factor.scheduling.internals.simulateCumulativeStartDelta
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.randomValue
 import com.eignex.klause.localsearch.ChannelingSink
 import com.eignex.klause.localsearch.ConditionalProductRepair
@@ -138,10 +137,8 @@ internal class CumulativeInvariant(
         return profile.overage(if (capacityVar < 0) capacity else intValue(capacityVar), commitPeak, checkWork)
     }
 
-    private fun refreshEventOverage(state: LocalSearchState, factorId: Int, profile: CumulativeEventProfile): Int {
-        val before = violationDegree(state, factorId)
+    private fun refreshEventOverage(state: LocalSearchState, factorId: Int, profile: CumulativeEventProfile) {
         state.intPayload[factorId] = eventOverage(state, profile, commitPeak = true)
-        return violationDegree(state, factorId) - before
     }
 
     // A wide profile can exceed 32 bits; overage is non-negative, so saturating keeps `> 0` / `== 0` exact.
@@ -205,13 +202,12 @@ internal class CumulativeInvariant(
         return ls.overage + delta
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
         val newValue = state.assignment.intValue(intVar)
-        if (oldValue == newValue) return 0
+        if (oldValue == newValue) return
         val profile = state.refPayload[factorId]
         if (profile is CumulativeEventProfile) return refreshEventOverage(state, factorId, profile)
         val ls = profile as CumulativeLsState
-        val before = ls.overage
         val alias = aliasIndex[intVar]
         when {
             alias >= 0 -> applyAliasedIntSet(state, ls, intVar, oldValue, newValue, aliasPositions[alias])
@@ -226,7 +222,6 @@ internal class CumulativeInvariant(
             )
         }
         state.intPayload[factorId] = clampOverage(ls.overage)
-        return overageDegree(state, ls.overage) - overageDegree(state, before)
     }
 
     // Hands [intVar]'s only role to its callback, with the task's other two values, unless the task adds no load.
@@ -268,21 +263,31 @@ internal class CumulativeInvariant(
     ) {
         // Substitute every role from the same before/after assignment; role precedence would strand aliases.
         for (task in tasks) {
-            if (!OptionalPresence.isPresentInAssignment(presents, task, state)) continue
-            val start = state.assignment.intValue(starts[task])
-            val duration = curDur(state, task)
-            val resource = curRes(state, task)
-            val oldStart = if (starts[task] == intVar) oldValue else start
-            val newStart = if (starts[task] == intVar) newValue else start
-            val changesDuration = durationVars.isNotEmpty() && durationVars[task] == intVar
-            val oldDuration = if (changesDuration) oldValue else duration
-            val newDuration = if (changesDuration) newValue else duration
-            val changesResource = resourceVars.isNotEmpty() && resourceVars[task] == intVar
-            val oldResource = if (changesResource) oldValue else resource
-            val newResource = if (changesResource) newValue else resource
-            applyCumulativeFootprintMove(ls, oldStart, newStart, oldDuration, newDuration, oldResource, newResource)
+            moveFootprint(
+                state, ls, task,
+                before = { if (it == intVar) oldValue else state.assignment.intValue(it) },
+                after = { if (it == intVar) newValue else state.assignment.intValue(it) },
+            )
         }
         if (intVar == capacityVar) applyCumulativeCapacityDelta(ls, newValue)
+    }
+
+    // Moves the load of [task] from the variable values [before] reads to those [after] reads.
+    private inline fun moveFootprint(
+        state: LocalSearchState,
+        ls: CumulativeLsState,
+        task: Int,
+        before: (Int) -> Long,
+        after: (Int) -> Long,
+    ) {
+        if (!OptionalPresence.isPresentInAssignment(presents, task, state)) return
+        applyCumulativeFootprintMove(
+            ls, before(starts[task]), after(starts[task]),
+            oldDuration = if (durationVars.isEmpty()) durations[task] else before(durationVars[task]),
+            newDuration = if (durationVars.isEmpty()) durations[task] else after(durationVars[task]),
+            oldResource = if (resourceVars.isEmpty()) resources[task] else before(resourceVars[task]),
+            newResource = if (resourceVars.isEmpty()) resources[task] else after(resourceVars[task]),
+        )
     }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
@@ -310,24 +315,14 @@ internal class CumulativeInvariant(
                 togglePresenceFootprints(state, ls, boolVar, reverse = true)
             }
         }
-        val cap = ls.cap
-        val usage = ls.usage
         var deltaOv = 0L
         for (i in presents.indices) {
             if (Lit.variable(presents[i]) != boolVar) continue
-            val d = curDur(state, i)
             val r = curRes(state, i)
-            if (d <= 0 || r <= 0) continue
-            val wasP = OptionalPresence.isPresentInAssignment(presents, i, state)
-            val sign = if (wasP) -1 else +1
+            if (r <= 0) continue
+            val old = if (OptionalPresence.isPresentInAssignment(presents, i, state)) r else 0L
             val s = state.assignment.intValue(starts[i])
-            val from = max(0L, s - ls.tLow).toInt()
-            val to = min(ls.usage.size.toLong(), s + d - ls.tLow).toInt()
-            for (t in from until to) {
-                val u = usage[t]
-                val nu = u + sign * r
-                deltaOv += max(0L, nu - cap) - max(0L, u - cap)
-            }
+            deltaOv += simulateCumulativeResDelta(ls, s, curDur(state, i), old, r - old)
         }
         return ls.overage + deltaOv
     }
@@ -353,26 +348,13 @@ internal class CumulativeInvariant(
         }
     }
 
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        if (presents.isEmpty()) return 0
+    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
+        if (presents.isEmpty()) return
         val profile = state.refPayload[factorId]
         if (profile is CumulativeEventProfile) return refreshEventOverage(state, factorId, profile)
         val ls = profile as CumulativeLsState
-        val before = ls.overage
-        for (i in presents.indices) {
-            if (Lit.variable(presents[i]) != boolVar) continue
-            val d = curDur(state, i)
-            val r = curRes(state, i)
-            if (d <= 0 || r <= 0) continue
-            val s = state.assignment.intValue(starts[i])
-            if (OptionalPresence.isPresentInAssignment(presents, i, state)) {
-                applyCumulativeResDelta(ls, s, d, 0L, r)
-            } else {
-                applyCumulativeResDelta(ls, s, d, r, 0L)
-            }
-        }
+        togglePresenceFootprints(state, ls, boolVar, reverse = true)
         state.intPayload[factorId] = clampOverage(ls.overage)
-        return overageDegree(state, ls.overage) - overageDegree(state, before)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
@@ -513,8 +495,7 @@ internal class CumulativeInvariant(
                 if (beforePeak in dom) sink.addChannelingIntSet(state, v, beforePeak)
             }
         }
-        if (cur < dom.max) sink.addChannelingIntSet(state, v, dom.higher(cur))
-        if (cur > dom.min) sink.addChannelingIntSet(state, v, dom.lower(cur))
+        sink.addNeighbourSteps(state, v)
         val maxTargets = CUMULATIVE_START_REPAIR_TARGETS
         val few = dom.spanOrNull(maxTargets.toLong())
         if (few != null) {
@@ -617,31 +598,16 @@ internal class CumulativeInvariant(
     private fun applyStartSwap(state: LocalSearchState, ls: CumulativeLsState, i: Int, j: Int, reverse: Boolean) {
         val iV = starts[i]
         val jV = starts[j]
-        val iCur = state.assignment.intValue(iV)
-        val jCur = state.assignment.intValue(jV)
-        fun swapped(variable: Int, value: Long): Long = when (variable) {
-            iV -> jCur
-            jV -> iCur
-            else -> value
-        }
-        fun applyTask(task: Int) {
-            if (!OptionalPresence.isPresentInAssignment(presents, task, state)) return
-            val start = state.assignment.intValue(starts[task])
-            val duration = curDur(state, task)
-            val resource = curRes(state, task)
-            val swappedStart = swapped(starts[task], start)
-            val swappedDuration = if (durationVars.isEmpty()) duration else swapped(durationVars[task], duration)
-            val swappedResource = if (resourceVars.isEmpty()) resource else swapped(resourceVars[task], resource)
-            val oldStart = if (reverse) swappedStart else start
-            val newStart = if (reverse) start else swappedStart
-            applyCumulativeFootprintMove(
-                ls, oldStart, newStart,
-                oldDuration = if (reverse) swappedDuration else duration,
-                newDuration = if (reverse) duration else swappedDuration,
-                oldResource = if (reverse) swappedResource else resource,
-                newResource = if (reverse) resource else swappedResource,
-            )
-        }
+        fun valueOf(variable: Int, swapped: Boolean): Long = state.assignment.intValue(
+            when {
+                !swapped -> variable
+                variable == iV -> jV
+                variable == jV -> iV
+                else -> variable
+            },
+        )
+        fun applyTask(task: Int) =
+            moveFootprint(state, ls, task, before = { valueOf(it, reverse) }, after = { valueOf(it, !reverse) })
         // Grade every affected footprint against the combined load without copying the timeline.
         val iAlias = aliasIndex[iV]
         if (iAlias < 0) applyTask(i) else for (task in aliasPositions[iAlias]) applyTask(task)
@@ -655,10 +621,7 @@ internal class CumulativeInvariant(
         } else {
             for (task in aliasPositions[jAlias]) applyPartner(task)
         }
-        if (capacityVar == iV || capacityVar == jV) {
-            val cap = curCap(state)
-            applyCumulativeCapacityDelta(ls, if (reverse) cap else swapped(capacityVar, cap))
-        }
+        if (capacityVar == iV || capacityVar == jV) applyCumulativeCapacityDelta(ls, valueOf(capacityVar, !reverse))
     }
 
     private fun emitConditionalChoiceSwaps(
@@ -835,30 +798,14 @@ internal class CumulativeInvariant(
             state.assignment.setInt(startVar, dom.min)
             return true
         }
-        candidates.clear()
-        candidates.add(dom.min)
-        for (p in 0 until placedEnd.size) {
-            val end = placedEnd[p]
-            if (end > dom.min && end <= dom.max) candidates.add(end)
-        }
-        val candOrder = argsortBy(candidates.size) { a, b -> candidates[a].compareTo(candidates[b]) }
-        var lastTried = Long.MIN_VALUE
-        var hasTried = false
-        for (ci in candOrder.indices) {
-            val s = dom.ceilingOrNull(candidates[candOrder[ci]]) ?: continue
-            if (hasTried && s == lastTried) continue
-            hasTried = true
-            lastTried = s
-            val e = saturatedEnd(s, dur)
-            if (intervalFits(s, e, res, cap, placedStart, placedEnd, placedRes, eventTimes, eventLoads)) {
-                state.assignment.setInt(startVar, s)
-                placedStart.add(s)
-                placedEnd.add(e)
-                placedRes.add(res)
-                return true
-            }
-        }
-        return false
+        val s = earliestFit(dom, candidates, placedEnd.size, { placedEnd[it] }) {
+            intervalFits(it, saturatedEnd(it, dur), res, cap, placedStart, placedEnd, placedRes, eventTimes, eventLoads)
+        } ?: return false
+        state.assignment.setInt(startVar, s)
+        placedStart.add(s)
+        placedEnd.add(saturatedEnd(s, dur))
+        placedRes.add(res)
+        return true
     }
 
     private fun saturatedEnd(start: Long, duration: Long): Long =

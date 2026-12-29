@@ -2,6 +2,7 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.DEFAULT_VIOLATION_SOFT_CAP
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.LinearInvariant
 import com.eignex.klause.factor.arithmetic.realResidualSolveTolerance
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AffineDistinctInvariant
@@ -92,8 +93,9 @@ class LocalSearchState private constructor(
             assumptions: Assumptions,
             projection: LocalSearchProblem,
             tuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
+            work: WorkMeter? = null,
         ): Sequence<LocalSearchState?> = sequence {
-            for (buffers in LocalSearchBuffers.preparation(model.problem)) {
+            for (buffers in LocalSearchBuffers.preparation(model.problem, work)) {
                 yield(buffers?.let { LocalSearchState(model, rng, assumptions, projection, it, tuning) })
             }
         }
@@ -124,7 +126,7 @@ class LocalSearchState private constructor(
     val intPayload: IntArray = buffers.intPayload
 
     /** Per-factor `Long` scratch: running sums of weighted-sum [Linear] rows that a 32-bit
-     *  accumulator could wrap, and the two watched-literal indices of a clause. */
+     *  accumulator could wrap, and the XOR of variable ids for a clause's true literals. */
     val longPayload: LongArray = buffers.longPayload
     val refPayload: Array<Any?> = buffers.refPayload
 
@@ -157,12 +159,23 @@ class LocalSearchState private constructor(
 
     /** The problem's invariants, aliased so the hot LS loops read `factors` directly. */
     val factors: Array<out Invariant> = projection.invariants
-    internal val hasSteppedInvariants: Boolean = factors.any { it is SteppedIntInvariant }
+    internal val hasSteppedInvariants: Boolean get() = projection.hasSteppedInvariants
+    private val channelingByVariable by lazy(LazyThreadSafetyMode.NONE) {
+        arrayOfNulls<IntArray>(problem.numIntVars)
+    }
     internal val realDefinitions: RealLinearDefinitions? =
         RealLinearDefinitions.detect(problem, projection, factors)
 
+    internal var realOperators: RealOperatorDefinitions? = null
+    internal var continuousPolishState: Any? = null
+    internal var continuousManifoldState: Any? = null
+
     // The factor whose maintained definition computes real column `r`, or -1 when the walk moves it.
-    internal fun realDefiningFactor(r: Int): Int = realDefinitions?.definingFactor(r) ?: -1
+    internal fun realDefiningFactor(r: Int): Int {
+        val linear = realDefinitions?.definingFactor(r) ?: -1
+        if (linear >= 0) return linear
+        return realOperators?.definingFactor(r) ?: -1
+    }
 
     internal var phaseTimer: LocalSearchPhaseTimer? = null
     internal var inspectionWork: WorkMeter? = null
@@ -253,14 +266,22 @@ class LocalSearchState private constructor(
     }
 
     // Repair keeps payloads and scores current, but its transient activity epoch is discarded.
-    internal fun repairInitialization(repair: () -> Unit) {
+    internal fun repairInitialization(work: WorkMeter?, repair: () -> Unit) {
         val wasInitializing = repairInitializing
+        val oldWork = inspectionWork
+        val oldRefreshes = chargeFactorRefreshes
         repairInitializing = true
+        if (work != null) {
+            inspectionWork = work
+            chargeFactorRefreshes = true
+        }
         try {
             repair()
         } finally {
             repairInitializing = wasInitializing
-            resetStepCounters()
+            inspectionWork = oldWork
+            chargeFactorRefreshes = oldRefreshes
+            if (step != 0L) resetStepCounters()
         }
     }
 
@@ -271,44 +292,42 @@ class LocalSearchState private constructor(
     }
 
     internal fun randomizeAssignment() {
-        assignment.randomize(rng, rootDomains)
-        if (model.anchoredSampling) {
-            for (v in rootDomains.indices) assignment.setInt(v, anchoredValue(rootDomains[v], rootDomains[v].clamp(0L)))
-        }
-        // Overwrite the assumed slots so the assignment starts consistent with the caller's pins.
-        assumptions.forEachBool { id, value ->
-            if (assignment.boolValue(id) != value) assignment.flipBool(id)
-        }
-        assumptions.forEachInt { id, value -> assignment.setInt(id, value) }
-        for (r in 0 until problem.numRealVars) assignment.setReal(r, restartingReal(r))
+        initialAssignmentSteps(null).forEach { }
         resetStepCounters()
     }
 
-    internal fun initialAssignmentSteps(sample: Sample?): Sequence<Unit> = sequence {
+    internal fun initialAssignmentSteps(sample: Sample?, work: WorkMeter? = null): Sequence<Unit> = sequence {
         weightedScoring?.invalidate()
         val carried = sample != null && sample.numBoolVars == problem.numBoolVars &&
             sample.numIntVars == problem.numIntVars
         if (carried) {
             for (b in 0 until problem.numBoolVars) {
                 assignment.setBool(b, checkNotNull(sample).boolValue(b))
+                work?.charge(1L)
                 if ((b + 1) % INITIALIZATION_BATCH == 0) yield(Unit)
             }
             for (v in rootDomains.indices) {
                 assignment.setInt(v, rootDomains[v].clamp(checkNotNull(sample).intValue(v)))
+                work?.charge(1L)
                 if ((v + 1) % INITIALIZATION_BATCH == 0) yield(Unit)
             }
         } else {
+            // A word fill is much faster than a per-var coin flip.
             for (from in 0 until assignment.boolWordCount step INITIALIZATION_BATCH) {
-                assignment.randomizeBoolWords(rng, from, minOf(from + INITIALIZATION_BATCH, assignment.boolWordCount))
+                val end = minOf(from + INITIALIZATION_BATCH, assignment.boolWordCount)
+                assignment.randomizeBoolWords(rng, from, end)
+                work?.charge((end - from).toLong())
                 yield(Unit)
             }
             for (v in rootDomains.indices) {
                 assignment.setInt(v, rootDomains[v].randomValue(rng))
+                work?.charge(1L)
                 if ((v + 1) % INITIALIZATION_BATCH == 0) yield(Unit)
             }
             if (model.anchoredSampling) {
                 for (v in rootDomains.indices) {
                     assignment.setInt(v, anchoredValue(rootDomains[v], rootDomains[v].clamp(0L)))
+                    work?.charge(1L)
                     if ((v + 1) % INITIALIZATION_BATCH == 0) yield(Unit)
                 }
             }
@@ -317,18 +336,29 @@ class LocalSearchState private constructor(
         // Pins are applied after every random draw, including the anchored pass.
         for (i in assumptions.boolKeys.indices) {
             assignment.setBool(assumptions.boolKeys[i], assumptions.boolValues[i])
+            work?.charge(1L)
             if ((i + 1) % INITIALIZATION_BATCH == 0) yield(Unit)
         }
         for (i in assumptions.intKeys.indices) {
             assignment.setInt(assumptions.intKeys[i], assumptions.intValues[i])
+            work?.charge(1L)
             if ((i + 1) % INITIALIZATION_BATCH == 0) yield(Unit)
         }
         val carriedReals = carried && checkNotNull(sample).numRealVars == problem.numRealVars
         for (r in 0 until problem.numRealVars) {
             assignment.setReal(r, if (carriedReals) checkNotNull(sample).approximateRealValue(r) else restartingReal(r))
+            work?.charge(1L)
             if ((r + 1) % INITIALIZATION_BATCH == 0) yield(Unit)
         }
         // A fresh state has an empty activity epoch and configuration flags already set.
+    }
+
+    // Whether a seed may leave [v] at [target]: its root domain holds it and no assumption fixes another value.
+    internal fun admitsSeed(v: Int, target: Long): Boolean =
+        target in rootDomains[v] && (!assumptions.isFrozenInt(v) || assignment.intValue(v) == target)
+
+    internal fun seedInt(v: Int, target: Long) {
+        if (!assumptions.isFrozenInt(v)) assignment.setInt(v, target)
     }
 
     internal fun seedReals(sample: Sample) {
@@ -340,9 +370,13 @@ class LocalSearchState private constructor(
 
     internal fun startingReal(r: Int): Double = 0.0.coerceIn(problem.realLower[r], problem.realUpper[r])
 
-    // Only a walk that grades real coordinates itself needs varied ones, and any other walk keeps its random sequence.
+    // Only walks that grade real coordinates directly or maintain nonlinear real operators diversify reals on restart.
     private fun restartingReal(r: Int): Double =
-        if (scoredGuide == null || realDefiningFactor(r) >= 0) startingReal(r) else randomRealValue(r)
+        if ((scoredGuide == null && realOperators == null) || realDefiningFactor(r) >= 0) {
+            startingReal(r)
+        } else {
+            randomRealValue(r)
+        }
 
     // Redraws real column `r` unless a definition computes it.
     internal fun kickReal(r: Int) {
@@ -436,10 +470,16 @@ class LocalSearchState private constructor(
         }
     }
 
-    internal fun initializeFactors(from: Int = 0, end: Int = problem.numFactors) {
+    private fun initializationWork(id: Int): Long {
+        val factor = problem.factors[id]
+        return if (factor is Clause) 1L + factor.literals.size else 1L + factor.structuralKeyWeight
+    }
+
+    internal fun initializeFactors(from: Int = 0, end: Int = problem.numFactors, work: WorkMeter? = null) {
         for (id in from until end) {
             val factor = factors[id]
             factor.initialize(this, id)
+            work?.charge(initializationWork(id))
             val deg = factor.violationDegree(this, id)
             factorDegree[id] = deg
             if (deg > 0) {
@@ -449,7 +489,7 @@ class LocalSearchState private constructor(
         }
     }
 
-    internal fun initializeFactorSteps(from: Int, end: Int): Sequence<Unit> = sequence {
+    internal fun initializeFactorSteps(from: Int, end: Int, work: WorkMeter): Sequence<Unit> = sequence {
         for (id in from until end) {
             val factor = factors[id]
             if (factor is SteppedIntInvariant) {
@@ -457,6 +497,7 @@ class LocalSearchState private constructor(
             } else {
                 factor.initialize(this@LocalSearchState, id)
             }
+            work.charge(initializationWork(id))
             val deg = factor.violationDegree(this@LocalSearchState, id)
             factorDegree[id] = deg
             if (deg > 0) {
@@ -586,16 +627,36 @@ class LocalSearchState private constructor(
     fun synthesizeChannelingMove(intVar: Int, newValue: Long): Move =
         channelingCompound(intVar, newValue) ?: Move.IntSet(intVar, newValue)
 
+    internal fun channelingFactors(intVar: Int): IntArray {
+        val cache = channelingByVariable
+        cache[intVar]?.let { return it }
+        val occurrences = projection.intOccurrences[intVar]
+
+        // The first contributor claims its partner, so keep occurrence order and all custom invariants.
+        fun contributes(fid: Int): Boolean = when (val invariant = factors[fid]) {
+            is AllDifferentInvariant, is AffineDistinctInvariant -> false
+            is LinearInvariant -> invariant.canContributeChanneling
+            else -> true
+        }
+        val count = occurrences.count { contributes(it) }
+        val contributors = when (count) {
+            0 -> emptyIntArray()
+            occurrences.size -> occurrences
+            else -> IntArray(count).also { ids ->
+                var index = 0
+                for (fid in occurrences) if (contributes(fid)) ids[index++] = fid
+            }
+        }
+        cache[intVar] = contributors
+        return contributors
+    }
+
     internal fun channelingCompound(intVar: Int, newValue: Long): Move.Compound? {
         if (assignment.intValue(intVar) == newValue) return null
-        // Distinct constraints propose swaps but never add siblings to a single-coordinate move.
-        if (projection.intOccurrences[intVar].all { fid ->
-                val invariant = factors[fid]
-                invariant is AllDifferentInvariant || invariant is AffineDistinctInvariant
-            }
-        ) return null
+        val contributors = channelingFactors(intVar)
+        if (contributors.isEmpty()) return null
         val sink = ChannelingSink(intVar, newValue)
-        sink.contribute(this, intVar, newValue)
+        sink.contribute(this, intVar, newValue, contributors)
         sink.carryBinaryChannels(this, moveSink)
         return sink.compoundOrNull()
     }

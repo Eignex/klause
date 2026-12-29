@@ -68,15 +68,8 @@ internal class IteChainTable {
 
     fun openAt(variable: Int): IteChain? = chains[variable]
 
-    fun branchUnder(variable: Int, knownLiteral: Int): LinComb? {
-        val chain = chains[variable] ?: return null
-        val guard = chain.conds.singleOrNull() ?: return null
-        return when (knownLiteral) {
-            guard -> chain.arms.single()
-            Lit.negate(guard) -> chain.default
-            else -> null
-        }
-    }
+    fun branchUnder(variable: Int, knownLiteral: Int): LinComb? =
+        chains[variable]?.let { singleArmUnder(it.conds, it.arms, it.default, knownLiteral) }
 
     fun close(variable: Int): IteChain? = chains.remove(variable)
 
@@ -92,6 +85,16 @@ internal class IteChainTable {
         val variable = fresh(value)
         fixedVars.put(value, variable)
         return variable
+    }
+}
+
+// The branch of a one-arm selection that [knownLiteral] decides, or null when it decides none.
+internal fun singleArmUnder(guards: List<Int>, arms: List<LinComb>, default: LinComb, knownLiteral: Int): LinComb? {
+    val guard = guards.singleOrNull() ?: return null
+    return when (knownLiteral) {
+        guard -> arms.single()
+        Lit.negate(guard) -> default
+        else -> null
     }
 }
 

@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.SearchEvent
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
@@ -278,15 +279,15 @@ class QuadraticOptimizationExecutionTest {
         val objective = squares(realVariable())
         val params = PolynomialTheoryParams()
         val native = QuadraticNativeScope(params)
-        val adapter = minimizingAdapter(request, objective, params, native, FiniteEngine.LOCAL_SEARCH)
+        val adapter = minimizingAdapter(request, objective, params, native, FiniteEngine.ALNS)
         val handle = assertIs<InstructionSlicedSearch>(
-            adapter.worker(ExecutionStrategy.LOCAL_SEARCH).newResumableSearch { Double.POSITIVE_INFINITY },
+            adapter.worker(ExecutionStrategy.ALNS).newResumableSearch { Double.POSITIVE_INFINITY },
         )
 
-        handle.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 0) { }
+        handle.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 0)) { }
         val preparation = handle.chargedInstructions
         val nativePreparation = native.work
-        handle.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 0) { }
+        handle.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 0)) { }
         handle.close()
         adapter.close()
 

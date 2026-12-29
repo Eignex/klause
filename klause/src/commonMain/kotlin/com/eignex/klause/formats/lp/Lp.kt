@@ -19,6 +19,7 @@ import com.eignex.klause.ir.UndeclaredIntegerBounds
 import com.eignex.klause.ir.UndeclaredRealBounds
 import com.eignex.klause.ir.numericalOptimalityTolerance
 import com.eignex.klause.ir.numericalSourceTolerance
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.lowering.QuadraticSourceTerm
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.source.DeferredSource
@@ -111,7 +112,7 @@ class LpModel internal constructor(
             val coefficient = if (!semantics.relaxesFeasibility) sum else BigFraction.ofDouble(sum.toDouble())
                 ?: lpError("a sum of LP terms exceeds the finite numerical range")
             if (!coefficient.isZero) {
-                terms += QuadraticSourceTerm(pair.first, pair.second, SemanticRational.fromFraction(coefficient))
+                terms += QuadraticSourceTerm(pair.first, pair.second, coefficient.semantic())
             }
         }
         return terms

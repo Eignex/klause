@@ -95,41 +95,23 @@ internal class BooleanReasons private constructor(
         nativeFactors?.forEachStoredPage(visit) { _, page -> action(page) } ?: action(checkNotNull(factors))
     }
 
-    inline fun remapNativeFactors(remap: IntArray, baseFactorCount: Int, crossinline visit: () -> Unit) {
-        val dense = denseFactors
-        if (dense != null) {
-            for (i in dense.indices) {
-                visit()
-                val factor = dense[i]
-                if (factor >= baseFactorCount) {
-                    val index = remap.getOrElse(factor - baseFactorCount) { -1 }
-                    dense[i] = if (index >= 0) baseFactorCount + index else -1
-                }
-            }
-            return
-        }
-        val reasons = checkNotNull(nativeFactors)
-        reasons.forEachStoredPage({ visit() }) { start, page ->
-            for (offset in page.indices) {
-                visit()
-                val factor = page[offset]
-                if (factor >= baseFactorCount) {
-                    reasons[start + offset] = remappedFactor(factor, remap, baseFactorCount)
-                }
-            }
+    inline fun remapNativeFactors(remap: IntArray, baseFactorCount: Int, crossinline visit: () -> Unit) =
+        remapFactors(visit) { remappedFactor(it, remap, baseFactorCount) }
+
+    inline fun remapNativePbFactors(remap: IntArray, crossinline visit: () -> Unit) = remapFactors(visit) { factor ->
+        if (NativePbRows.isNativePbFactor(factor)) {
+            val nextId = remap.getOrElse(NativePbRows.rowIdOfFactor(factor)) { -1 }
+            if (nextId >= 0) NativePbRows.NATIVE_PB_FACTOR_BASE - nextId else -1
+        } else {
+            factor
         }
     }
 
-    inline fun remapNativePbFactors(remap: IntArray, crossinline visit: () -> Unit) {
-        val dense = denseFactors
-        if (dense != null) {
+    private inline fun remapFactors(crossinline visit: () -> Unit, crossinline next: (Int) -> Int) {
+        factors?.let { dense ->
             for (i in dense.indices) {
                 visit()
-                val factor = dense[i]
-                if (NativePbRows.isNativePbFactor(factor)) {
-                    val nextId = remap.getOrElse(NativePbRows.rowIdOfFactor(factor)) { -1 }
-                    dense[i] = if (nextId >= 0) NativePbRows.NATIVE_PB_FACTOR_BASE - nextId else -1
-                }
+                dense[i] = next(dense[i])
             }
             return
         }
@@ -138,10 +120,8 @@ internal class BooleanReasons private constructor(
             for (offset in page.indices) {
                 visit()
                 val factor = page[offset]
-                if (NativePbRows.isNativePbFactor(factor)) {
-                    val nextId = remap.getOrElse(NativePbRows.rowIdOfFactor(factor)) { -1 }
-                    reasons[start + offset] = if (nextId >= 0) NativePbRows.NATIVE_PB_FACTOR_BASE - nextId else -1
-                }
+                val moved = next(factor)
+                if (moved != factor) reasons[start + offset] = moved
             }
         }
     }

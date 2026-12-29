@@ -38,18 +38,8 @@ internal class LexLessInvariant(private val xs: IntArray, private val ys: IntArr
         val yV = ys[k]
         val dx = state.rootDomains[xV]
         val dy = state.rootDomains[yV]
-        val needXLE = if (strict) b - 1 else b
-        val needYGE = if (strict) a + 1 else a
-        if (needXLE in dx) {
-            sink.addChannelingIntSet(state, xV, needXLE)
-        } else if (dx.min <= needXLE) {
-            sink.addChannelingIntSet(state, xV, dx.min)
-        }
-        if (needYGE in dy) {
-            sink.addChannelingIntSet(state, yV, needYGE)
-        } else if (dy.max >= needYGE) {
-            sink.addChannelingIntSet(state, yV, dy.max)
-        }
+        sink.proposeWithin(state, xV, limit = if (strict) b - 1 else b, lowering = true)
+        sink.proposeWithin(state, yV, limit = if (strict) a + 1 else a, lowering = false)
         if (xV != yV && b in dx && a in dy) {
             sink.addCompound(listOf(Move.IntSet(xV, b), Move.IntSet(yV, a)))
         }
@@ -102,18 +92,10 @@ internal class LexLessInvariant(private val xs: IntArray, private val ys: IntArr
             state.rootDomains[y0].max
         }
         if (xv >= yv) return false
-        if (!state.assumptions.isFrozenInt(x0)) state.assignment.setInt(x0, xv)
-        if (!state.assumptions.isFrozenInt(y0)) state.assignment.setInt(y0, yv)
-        for (i in 1 until xs.size) {
-            if (xs[i] != x0 && xs[i] != y0 && !state.assumptions.isFrozenInt(xs[i])) {
-                state.assignment.setInt(xs[i], state.rootDomains[xs[i]].min)
-            }
-        }
-        for (i in 1 until ys.size) {
-            if (ys[i] != x0 && ys[i] != y0 && !state.assumptions.isFrozenInt(ys[i])) {
-                state.assignment.setInt(ys[i], state.rootDomains[ys[i]].min)
-            }
-        }
+        state.seedInt(x0, xv)
+        state.seedInt(y0, yv)
+        for (v in xs) if (v != x0 && v != y0) state.seedInt(v, state.rootDomains[v].min)
+        for (v in ys) if (v != x0 && v != y0) state.seedInt(v, state.rootDomains[v].min)
         return true
     }
 

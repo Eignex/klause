@@ -2,7 +2,6 @@ package com.eignex.klause.factor.scheduling
 
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.violationChange
-import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
@@ -104,6 +103,10 @@ internal class DiffnInvariant(
         val newY = ry(state, r, variable, value)
         val newW = rw(state, r, variable, value)
         val newH = rh(state, r, variable, value)
+        if (w == newW && h == newH) {
+            if (y == newY) return axisDelta(state, r, x, newX, w, y, h, horizontal = true)
+            if (x == newX) return axisDelta(state, r, y, newY, h, x, w, horizontal = false)
+        }
         var delta = 0
         for (j in 0 until n) {
             if (j == r) continue
@@ -113,6 +116,36 @@ internal class DiffnInvariant(
             val hj = rh(state, j, -1, 0L)
             if (overlaps(x, y, w, h, xj, yj, wj, hj)) delta--
             if (overlaps(newX, newY, newW, newH, xj, yj, wj, hj)) delta++
+        }
+        return delta
+    }
+
+    // Both positions have the same projection on the perpendicular axis.
+    private fun axisDelta(
+        state: LocalSearchState,
+        r: Int,
+        from: Long,
+        to: Long,
+        size: Long,
+        cross: Long,
+        span: Long,
+        horizontal: Boolean,
+    ): Int {
+        if (from == to || (nonStrict && (size == 0L || span == 0L))) return 0
+        val along = if (horizontal) xs else ys
+        val across = if (horizontal) ys else xs
+        var delta = 0
+        for (j in 0 until n) {
+            if (j == r) continue
+            val otherCross = state.assignment.intValue(across[j])
+            if (!beforeDiffnEnd(otherCross, cross, span)) continue
+            val otherSpan = if (horizontal) rh(state, j, -1, 0L) else rw(state, j, -1, 0L)
+            if (!beforeDiffnEnd(cross, otherCross, otherSpan)) continue
+            val otherSize = if (horizontal) rw(state, j, -1, 0L) else rh(state, j, -1, 0L)
+            if (nonStrict && (otherSize == 0L || otherSpan == 0L)) continue
+            val other = state.assignment.intValue(along[j])
+            if (beforeDiffnEnd(from, other, otherSize) && beforeDiffnEnd(other, from, size)) delta--
+            if (beforeDiffnEnd(to, other, otherSize) && beforeDiffnEnd(other, to, size)) delta++
         }
         return delta
     }
@@ -143,35 +176,34 @@ internal class DiffnInvariant(
         return state.violationChange(before = current, after = after)
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        if (state.assignment.intValue(intVar) == oldValue) return 0
-        val before = state.longPayload[factorId]
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
+        if (state.assignment.intValue(intVar) == oldValue) return
         // The move is already applied, so the after-pairs are read from the current assignment and the
         // before-pairs by overriding the moved variable back to oldValue.
         val r = varToRectOf(intVar)
-        val after = if (r < 0) {
-            countOverlaps(state, ov = -1, nv = 0L)
+        if (r < 0) {
+            state.longPayload[factorId] = countOverlaps(state, ov = -1, nv = 0L)
         } else {
-            before - overlapDelta(state, r, intVar, oldValue)
+            state.longPayload[factorId] -= overlapDelta(state, r, intVar, oldValue)
         }
-        state.longPayload[factorId] = after
-        return state.violationChange(before = before, after = after)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         if (!isViolated(state, factorId) || n < 2) return
         val startOffset = state.rng.nextInt(n)
+        val pairLimit = minOf(state.longPayload[factorId], DIFFN_REPAIR_PAIR_CAP.toLong()).toInt()
         var pairsProcessed = 0
         var compoundsAdded = 0
         for (oi in 0 until n) {
-            if (pairsProcessed >= DIFFN_REPAIR_PAIR_CAP) break
+            if (pairsProcessed >= pairLimit) break
             val i = (startOffset + oi) % n
             val xi = rx(state, i, -1, 0L)
             val yi = ry(state, i, -1, 0L)
             val wi = rw(state, i, -1, 0L)
             val hi = rh(state, i, -1, 0L)
             for (oj in oi + 1 until n) {
-                if (pairsProcessed >= DIFFN_REPAIR_PAIR_CAP) break
+                if (pairsProcessed >= pairLimit) break
+                state.checkScoringWork()
                 val j = (startOffset + oj) % n
                 val xj = rx(state, j, -1, 0L)
                 val yj = ry(state, j, -1, 0L)
@@ -398,8 +430,8 @@ internal class DiffnInvariant(
             placedCount++
         }
         for (i in 0 until n) {
-            if (!state.assumptions.isFrozenInt(xs[i])) state.assignment.setInt(xs[i], outX[i])
-            if (!state.assumptions.isFrozenInt(ys[i])) state.assignment.setInt(ys[i], outY[i])
+            state.seedInt(xs[i], outX[i])
+            state.seedInt(ys[i], outY[i])
         }
         return true
     }
@@ -438,7 +470,6 @@ internal class DiffnInvariant(
             x != null
         } != null
 
-    // The least accepted value of [variable] among its minimum and the far edges of the placed rectangles.
     private inline fun firstEdge(
         state: LocalSearchState,
         variable: Int,
@@ -448,21 +479,7 @@ internal class DiffnInvariant(
         accepts: (Long) -> Boolean,
     ): Long? {
         if (state.assumptions.isFrozenInt(variable)) return state.assignment.intValue(variable).takeIf(accepts)
-        val domain = state.rootDomains[variable]
-        candidates.clear()
-        candidates.add(domain.min)
-        for (p in 0 until placedCount) {
-            val edge = farEdge(p)
-            if (edge > domain.min && edge <= domain.max) candidates.add(edge)
-        }
-        var last: Long? = null
-        for (position in argsortBy(candidates.size) { a, b -> candidates[a].compareTo(candidates[b]) }) {
-            val value = domain.ceilingOrNull(candidates[position]) ?: continue
-            if (value == last) continue
-            last = value
-            if (accepts(value)) return value
-        }
-        return null
+        return earliestFit(state.rootDomains[variable], candidates, placedCount, farEdge, accepts)
     }
 
     @Suppress("LongParameterList")

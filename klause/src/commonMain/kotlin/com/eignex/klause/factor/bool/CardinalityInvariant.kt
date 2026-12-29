@@ -3,6 +3,7 @@ package com.eignex.klause.factor.bool
 import com.eignex.klause.factor.bool.internals.buildSignedWeightByVar
 import com.eignex.klause.factor.bool.internals.nonReifiedBoolUpdateBreakMakeLoop
 import com.eignex.klause.factor.bool.internals.signedFlipDelta
+import com.eignex.klause.factor.bool.internals.weightedTrueSum
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.UnitConsts
@@ -19,14 +20,11 @@ internal class CardinalityInvariant(
     private val max: Int,
 ) : Invariant {
 
-    private val signedByVar: IntLongMap = buildSignedWeightByVar(UnitConsts(literals.size), literals)
+    private val units = UnitConsts(literals.size)
+    private val signedByVar: IntLongMap = buildSignedWeightByVar(units, literals)
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
-        var count = 0L
-        for (lit in literals) {
-            if (Lit.evaluate(lit, state.assignment.boolValue(Lit.variable(lit)))) count++
-        }
-        state.longPayload[factorId] = count
+        state.longPayload[factorId] = weightedTrueSum(state, units, literals)
     }
 
     // Bounds the count change of a single flip, for the early-out in `updateBoolBreakMakeForFlip`.
@@ -60,11 +58,8 @@ internal class CardinalityInvariant(
         return cardDegree(n + change, state.violationSoftCap) - cardDegree(n, state.violationSoftCap)
     }
 
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        val oldN = state.longPayload[factorId]
-        val newN = oldN + signedFlipDelta(state, signedByVar, boolVar, current = false)
-        state.longPayload[factorId] = newN
-        return cardDegree(newN, state.violationSoftCap) - cardDegree(oldN, state.violationSoftCap)
+    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
+        state.longPayload[factorId] += signedFlipDelta(state, signedByVar, boolVar, current = false)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

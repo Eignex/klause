@@ -1,6 +1,7 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.solution.Move
@@ -60,7 +61,7 @@ class ChannelingSink internal constructor(private val intVar: Int, private val n
     private fun carryBinaryChannels(state: LocalSearchState, boolVar: Int, eligibility: MoveSink) {
         val desired = !state.assignment.boolValue(boolVar)
         for (fid in state.projection.boolOccurrences[boolVar]) {
-            val row = (state.problem.factors[fid] as? Linear)?.takeIf { it.isReifiedIntegerRow } ?: continue
+            val row = state.problem.factors[fid].asValueIndicator() ?: continue
             val value = binaryChannelValue(state, row, desired) ?: continue
             if (value !in state.rootDomains[row.vars[0]]) continue
             val variable = row.vars[0]
@@ -71,9 +72,14 @@ class ChannelingSink internal constructor(private val intVar: Int, private val n
         }
     }
 
-    internal fun contribute(state: LocalSearchState, intVar: Int, newValue: Long) {
+    internal fun contribute(
+        state: LocalSearchState,
+        intVar: Int,
+        newValue: Long,
+        contributors: IntArray = state.channelingFactors(intVar),
+    ) {
         val current = state.assignment.intValue(intVar)
-        for (fid in state.projection.intOccurrences[intVar]) {
+        for (fid in contributors) {
             state.factors[fid].contributeChanneling(state, fid, intVar, current, newValue, this)
         }
     }
@@ -110,11 +116,14 @@ internal fun jointParts(
     return joint.toParts()
 }
 
-// The value a 0/1 variable takes when `row`, an equality on it alone, evaluates to `truth`; null for any other row.
+// This factor as a row `indicator <-> x = k` over the one variable `x`; null for any other factor.
+internal fun Factor.asValueIndicator(): Linear? = (this as? Linear)?.takeIf {
+    it.isReifiedIntegerRow && it.op == LinearOp.EQ && it.vars.size == 1 && it.integerConstants?.coeff(0) == 1L
+}
+
+// The value a 0/1 variable takes when its value indicator `row` evaluates to `truth`; null over any other domain.
 internal fun binaryChannelValue(state: LocalSearchState, row: Linear, truth: Boolean): Long? {
-    if (row.op != LinearOp.EQ || row.vars.size != 1) return null
-    val constants = row.integerConstants ?: return null
-    if (constants.coeff(0) != 1L || constants.bound !in 0L..1L) return null
+    val constants = row.integerConstants?.takeIf { it.bound in 0L..1L } ?: return null
     val domain = state.rootDomains[row.vars[0]]
     if (domain.min < 0L || domain.max > 1L) return null
     return if (truth) constants.bound else 1L - constants.bound

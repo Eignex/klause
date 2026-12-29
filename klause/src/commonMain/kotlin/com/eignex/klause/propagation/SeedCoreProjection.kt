@@ -38,11 +38,14 @@ internal fun PropagationSession.projectTreeCore(
     return AssumptionCoreProjection(this, assumptions, assumptions.numBools, cancellation).project(clause)
 }
 
-internal fun PropagationResult.Unsat.booleanConflictClause(): IntArray? = when (val learned = learnedClause) {
-    is ConflictAnalyzer.AnalysisResult.Learned -> learned.literals
-    is ConflictAnalyzer.AnalysisResult.LearnedPb -> learned.fallbackClause?.literals
-    is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> learned.fallbackClause.literals
-    else -> null
+internal fun PropagationResult.Unsat.booleanConflictClause(): IntArray? = learnedClause?.clause()?.literals
+
+// The clause an analysis learned, alone or beside a stronger row.
+internal fun ConflictAnalyzer.AnalysisResult.clause(): ConflictAnalyzer.AnalysisResult.Learned? = when (this) {
+    is ConflictAnalyzer.AnalysisResult.Learned -> this
+    is ConflictAnalyzer.AnalysisResult.LearnedPb -> fallbackClause
+    is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> fallbackClause
+    ConflictAnalyzer.AnalysisResult.NotApplicable -> null
 }
 
 private class AssumptionCoreProjection(

@@ -27,7 +27,8 @@ import kotlin.concurrent.Volatile
 /**
  * Disjunction of Boolean [literals].
  *
- * Local search scores it with two watched literals (Moskewicz et al., "Chaff: engineering an
+ * Local search tracks the count and variable ids of true literals. Propagation uses two
+ * watched literals (Moskewicz et al., "Chaff: engineering an
  * efficient SAT solver", DAC 2001, https://doi.org/10.1145/378239.379017).
  *
  * Repeated literals are folded at construction. A variable occurring with both polarities makes the

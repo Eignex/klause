@@ -24,7 +24,11 @@ internal class LinearCoeffIndex(private val coeffs: LongArray, vars: IntArray) {
         } else {
             null
         }
-        index = if (members == null) IntIntMap.build(vars, IntArray(vars.size) { it }, absent = -1) else null
+        index = if (members == null) {
+            IntIntMap.build(vars, IntArray(vars.size) { it }, absent = -1)
+        } else {
+            null
+        }
     }
 
     fun coeffOf(intVar: Int): Long {

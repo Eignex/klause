@@ -49,7 +49,10 @@ class LinearNeighborhoodInvocationTest {
         val params = TheoryParams(openWorkLimit = 1000, maxFlips = 30, randomSeed = 17)
 
         for (engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS)) {
-            val unrepaired = request.satisfy(params.copy(maxFlips = 1), engine)
+            val unrepaired = request.satisfy(
+                params.copy(maxFlips = if (engine == FiniteEngine.LOCAL_SEARCH) 0 else 1),
+                engine,
+            )
             val result = request.satisfy(params, engine)
 
             assertIs<OpenTheoryResult.Unknown>(unrepaired)

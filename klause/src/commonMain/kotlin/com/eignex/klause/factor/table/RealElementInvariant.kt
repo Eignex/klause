@@ -31,8 +31,7 @@ internal class RealElementInvariant(private val factor: Element) : Invariant {
         val first = factor.indexOffset.toLong()
         val target = domain.clamp(current.coerceIn(first, first + factor.size - 1))
         if (factor.position(target) != null && target != current) sink.addChannelingIntSet(state, factor.idx, target)
-        if (current < domain.max) sink.addChannelingIntSet(state, factor.idx, domain.higher(current))
-        if (current > domain.min) sink.addChannelingIntSet(state, factor.idx, domain.lower(current))
+        sink.addNeighbourSteps(state, factor.idx)
         val position = factor.position(current) ?: return
         val selected = if (factor.arrIsVars) state.assignment.realValue(factor.realEntries[position])
         else factor.realConstants[position]

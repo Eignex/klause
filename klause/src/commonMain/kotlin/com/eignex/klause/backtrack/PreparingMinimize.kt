@@ -2,6 +2,7 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.engine.GapBoundedSearch
 import com.eignex.klause.engine.ReseedGuard
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.SlicePausableSearch
 import com.eignex.klause.engine.SliceWorkAccounting
 import com.eignex.klause.propagation.PropagationPreparation
@@ -12,8 +13,6 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
-import com.eignex.klause.util.Cancellation
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.lifetimeCancellation
 import com.eignex.klause.util.suppressing
@@ -32,11 +31,8 @@ internal class PreparingMinimize(
     private val propagationToken = cancelledWhen({ globalToken.deadline() }, { globalToken.workScheduled() }) {
         globalToken()
     }
-    private var preparation: PropagationPreparation? = PropagationPreparation(
-        solver.problem, propagationToken, params.propagationCancelFloor,
-        params.pbLearning ?: (solver.problem.numIntVars == 0),
-        cumulativeUnarySubsets = solver.problem.numRealVars == 0 && params.useCumulativeUnarySubsets,
-        costAware = params.costAwarePropagation,
+    private var preparation: PropagationPreparation? = params.propagationPreparation(
+        solver.problem, propagationToken,
         sharedIndexes = solver.sharedPropagationIndexes,
     )
     private var search: ResumableMinimize? = null
@@ -68,28 +64,25 @@ internal class PreparingMinimize(
     override val stats: SolveStats get() = search?.stats ?: sink.snapshot()
     override val work: Long get() = search?.work ?: budget.spent()
 
-    override fun runSliceWithPause(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceNodes: Long,
-        pause: Cancellation,
+    override fun runSlice(
+        allowance: SliceAllowance,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? {
         repaidWork = 0L
         terminal?.let { return it }
         val active = search
-        if (active?.isDone == true) {
-            val result = active.runSliceWithPause(global, sliceMillis, sliceNodes, pause, onIncumbent)
-            repaidWork = active.repaidWork
-            return result
+        if (active?.isDone != true) {
+            check(!closed) { "search is closed" }
+            globalToken = params.cancellation.lifetimeCancellation() or allowance.global
         }
-        check(!closed) { "search is closed" }
-        globalToken = params.cancellation.lifetimeCancellation() or global
         if (active != null) {
-            val result = active.runSliceWithPause(global, sliceMillis, sliceNodes, pause, onIncumbent)
+            val result = active.runSlice(allowance, onIncumbent)
             repaidWork = active.repaidWork
             return result
         }
+        val pause = allowance.pause
+        val sliceMillis = allowance.millis
+        val sliceNodes = allowance.nodes
         val admitted = budget.begin(sliceMillis, sliceNodes)
         repaidWork = budget.repaidWork
         if (!admitted) return null
@@ -117,7 +110,8 @@ internal class PreparingMinimize(
                     val nodes = if (sliceNodes < 0L) -1L else {
                         (sliceNodes - (preparedWork - before)).coerceAtLeast(0L)
                     }
-                    return prepared.runSliceWithPause(global, millis, nodes, pause, onIncumbent).also {
+                    val rest = SliceAllowance(allowance.global, millis, nodes, pause = pause)
+                    return prepared.runSlice(rest, onIncumbent).also {
                         repaidWork += minOf(prepared.repaidWork, Long.MAX_VALUE - repaidWork)
                     }
                 }

@@ -51,22 +51,8 @@ internal object ExternalCollections {
         fetch = FetchMethod.SelectiveZip("mps", alwaysInclude = miplib2017MittelmannLarge),
         maxFileMb = 16,
     )
-    val satlibUf20 = ExternalCollection(
-        id = "satlib-uf20-91",
-        url = "https://www.cs.ubc.ca/~hoos/SATLIB/Benchmarks/SAT/RND3SAT/uf20-91.tar.gz",
-        license = "SATLIB (public benchmarks)",
-        reason = "1000-instance set; fetched rather than vendored wholesale",
-        fetch = FetchMethod.Tarball,
-    )
-
-    // 2022-2025 come from the curated main-track aggregates instead of the overlapping per-year archives.
-    private fun xcsp(year: Int, mb: Int) = ExternalCollection(
-        id = "xcsp3-$year",
-        url = "https://www.cril.univ-artois.fr/~lecoutre/compets/instancesXCSP${year % 100}.zip",
-        license = "XCSP3 competition (academic benchmarks)",
-        reason = "${mb}MB competition archive; fetched rather than vendored",
-        fetch = FetchMethod.Zip,
-    )
+    val satlibUf20 =
+        satlibArchive("uf20-91", "RND3SAT/uf20-91.tar.gz", "1000-instance set; fetched rather than vendored wholesale")
 
     private fun xcspAggregate(track: String, count: Int) = ExternalCollection(
         id = "xcsp3-${track.lowercase()}-22to25",
@@ -78,13 +64,6 @@ internal object ExternalCollections {
 
     val xcsp3Cop = xcspAggregate("COP", 1000)
     val xcsp3Csp = xcspAggregate("CSP", 800)
-    val xcsp3Competition = listOf(
-        xcsp(2017, 102),
-        xcsp(2018, 69),
-        xcsp(2019, 136),
-        xcsp3Cop,
-        xcsp3Csp,
-    )
 
     private fun smtlibArchive(
         logic: String,
@@ -144,19 +123,17 @@ internal object ExternalCollections {
         reason = "real difference-logic benchmark set (9.5MB compressed); fetched rather than vendored",
     )
 
-    private fun satlibRnd(name: String) = ExternalCollection(
-        id = "satlib-$name",
-        url = "https://www.cs.ubc.ca/~hoos/SATLIB/Benchmarks/SAT/RND3SAT/$name.tar.gz",
-        license = "SATLIB (public benchmarks)",
-        reason = "1000-instance RND3SAT family; fetched rather than vendored",
-        fetch = FetchMethod.Tarball,
-    )
+    private fun satlibRnd(name: String) =
+        satlibArchive(name, "RND3SAT/$name.tar.gz", "1000-instance RND3SAT family; fetched rather than vendored")
 
-    private fun satlibClassic(id: String, path: String) = ExternalCollection(
+    private fun satlibClassic(id: String, path: String) =
+        satlibArchive(id, path, "small classic structured DIMACS family; fetched rather than vendored")
+
+    private fun satlibArchive(id: String, path: String, reason: String) = ExternalCollection(
         id = "satlib-$id",
         url = "https://www.cs.ubc.ca/~hoos/SATLIB/Benchmarks/SAT/$path",
         license = "SATLIB (public benchmarks)",
-        reason = "small classic structured DIMACS family; fetched rather than vendored",
+        reason = reason,
         fetch = FetchMethod.Tarball,
     )
 

@@ -3,10 +3,10 @@ package com.eignex.klause.solver.open
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.theory.qflra.ExactLiraAssignment
-import com.eignex.klause.theory.qflra.ExactLraAssignment
 import com.eignex.klause.theory.qfnra.ExactNraAssignment
 import com.eignex.klause.util.AlgebraicReal
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.parseBigInt
 
@@ -27,17 +27,6 @@ sealed interface OpenTheoryAssignment {
      */
     fun realValue(id: Int): String
 
-    /** A Long-backed integer witness from the difference theory. */
-    data class Difference(
-        /** Difference-theory witness. */
-        val sample: Sample,
-    ) : OpenTheoryAssignment {
-        override fun boolValue(id: Int): Boolean = sample.boolValue(id)
-        override fun intValue(id: Int): String = sample.exactIntValue(id).toString()
-        override fun realValue(id: Int): String =
-            (if (id < sample.numRealVars) sample.approximateRealValue(id) else 0.0).toString()
-    }
-
     /** An assignment carried by an open search, including any exact source coordinates it supplies. */
     data class Sampled(
         /** Checked witness. */
@@ -49,26 +38,6 @@ sealed interface OpenTheoryAssignment {
             ?: sample.algebraicReals?.get(id)?.let { value ->
                 value.toExactString()
             } ?: sample.exactReals?.get(id)?.toString() ?: sample.approximateRealValue(id).toString()
-    }
-
-    /** A rational real witness from exact QF_LRA. */
-    data class ExactLra(
-        /** Exact QF_LRA witness. */
-        val assignment: ExactLraAssignment,
-    ) : OpenTheoryAssignment {
-        override fun boolValue(id: Int): Boolean = assignment.boolValue(id)
-        override fun intValue(id: Int): String = error("exact LRA has no integer variables: $id")
-        override fun realValue(id: Int): String = assignment.reals[id].toString()
-    }
-
-    /** A mixed arbitrary-precision integer and rational witness from exact QF_LIRA. */
-    data class ExactLira(
-        /** Exact QF_LIRA witness. */
-        val assignment: ExactLiraAssignment,
-    ) : OpenTheoryAssignment {
-        override fun boolValue(id: Int): Boolean = assignment.boolValue(id)
-        override fun intValue(id: Int): String = assignment.intValue(id).toString()
-        override fun realValue(id: Int): String = assignment.reals[id].toString()
     }
 
     /** A rational or irrational real witness from exact polynomial arithmetic. */
@@ -115,16 +84,20 @@ sealed interface OpenTheoryAssignment {
 
 /**
  * Typed exact scalar for a polynomial-real witness, including through source reconstruction.
- * Returns null for routes whose real coordinates keep their rational string form.
+ * Returns null for a coordinate that keeps its rational string form.
  */
 fun OpenTheoryAssignment.algebraicRealValue(id: Int): AlgebraicReal? = when (this) {
     is OpenTheoryAssignment.Sampled -> sample.algebraicReals?.get(id) ?: sample.symbolicReals?.get(id)?.algebraic
-    is OpenTheoryAssignment.Difference -> sample.algebraicReals?.get(id) ?: sample.symbolicReals?.get(id)?.algebraic
     is OpenTheoryAssignment.ExactNra -> assignment.realValue(id)
     is TranscendentalAssignment -> exactRealValue(id).algebraic
     is SourceCoordinateWitness -> real(id).algebraic
     is OpenTheoryAssignment.Rebuilt -> base.algebraicRealValue(id)
-    else -> null
+}
+
+// An exact witness value as a theory prints it: an integer or `numerator/denominator`.
+internal fun exactRational(text: String): BigFraction {
+    val parts = text.split('/')
+    return BigFraction.of(parseBigInt(parts[0]), if (parts.size > 1) parseBigInt(parts[1]) else BIG_ONE)
 }
 
 internal fun SourceMapping.lift(assignment: OpenTheoryAssignment): OpenTheoryAssignment =

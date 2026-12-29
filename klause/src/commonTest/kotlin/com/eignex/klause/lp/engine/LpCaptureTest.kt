@@ -238,7 +238,7 @@ class LpCaptureTest {
 
     @Test
     fun `the exact state key should decline oversized rational bytes below the value budget`() {
-        val large = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 4096, BIG_ONE))
+        val large = ExactLpNumber.of(BigFraction.ofInteger(BIG_ONE shl 4096))
         val model = exactModel(List(40) { ExactLpColumn(ExactLpBounds(), origin = large) })
 
         assertNull(LpExactCapture.stateKey(LpExactState(model)))

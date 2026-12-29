@@ -7,6 +7,9 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.util.IntervalUnion
+import com.eignex.klause.util.mergeIntervals
+import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.addExact
 
 // Pairwise all-different variable groups: plain AllDifferent, SymmetricAllDifferent, and each side of Inverse,
@@ -58,46 +61,34 @@ internal class AllDifferentSeparator : CutSeparator {
     }
 
     private fun distinctSumBounds(vars: IntArray, session: PropagationSession): Pair<Long, Long> {
-        val ranges = vars.map {
-            val d = session.intDomain(it)
-            d.min to d.max
+        val lower = LongArrayList(vars.size)
+        val upper = LongArrayList(vars.size)
+        for (v in vars) {
+            val domain = session.intDomain(v)
+            lower.add(domain.min)
+            upper.add(domain.max)
         }
-            .sortedBy { it.first }
-        val merged = ArrayList<LongArray>()
-        for ((lo, hi) in ranges) {
-            val last = merged.lastOrNull()
-            if (last != null && (last[1] == Long.MAX_VALUE || lo <= last[1] + 1)) {
-                last[1] = maxOf(last[1], hi)
-            } else {
-                merged.add(longArrayOf(lo, hi))
+        val pool = mergeIntervals(lower, upper)
+        return extremeSum(pool, vars.size, largest = false) to extremeSum(pool, vars.size, largest = true)
+    }
+
+    // The sum of the `count` smallest or largest values in `pool`, or of all when it holds fewer.
+    private fun extremeSum(pool: IntervalUnion, count: Int, largest: Boolean): Long {
+        val from = if (largest) pool.hi else pool.lo
+        val to = if (largest) pool.lo else pool.hi
+        val step = if (largest) -1L else 1L
+        var sum = 0L
+        var left = count
+        for (k in 0 until pool.lo.size) {
+            val run = if (largest) pool.lo.size - 1 - k else k
+            var value = from[run]
+            while (left > 0) {
+                sum = addExact(sum, value)
+                left--
+                if (value == to[run]) break
+                value += step
             }
         }
-        val n = vars.size
-        var minSum = 0L
-        var taken = 0
-        for (r in merged) {
-            var v = r[0]
-            while (v <= r[1] && taken < n) {
-                minSum = addExact(minSum, v)
-                taken++
-                if (v == r[1]) break
-                v++
-            }
-            if (taken == n) break
-        }
-        var maxSum = 0L
-        taken = 0
-        for (i in merged.indices.reversed()) {
-            val r = merged[i]
-            var v = r[1]
-            while (v >= r[0] && taken < n) {
-                maxSum = addExact(maxSum, v)
-                taken++
-                if (v == r[0]) break
-                v--
-            }
-            if (taken == n) break
-        }
-        return minSum to maxSum
+        return sum
     }
 }

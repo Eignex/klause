@@ -124,7 +124,7 @@ class MpsCompilerLoweringTest {
         val row = rows.single { it.size == 2 }
         val constants = row.constants as IntegralConstants
         val coefficients = (0 until row.size).map {
-            BigFraction.of(constants.exactCoeff(it), BIG_ONE)
+            BigFraction.ofInteger(constants.exactCoeff(it))
         }
         assertEquals(listOf("9007199254740992", "9007199254740993"), coefficients.map { it.toString() })
         assertEquals(coefficients[0].toDouble(), coefficients[1].toDouble())
@@ -148,7 +148,7 @@ class MpsCompilerLoweringTest {
                 "BOUNDS\n UP B X 99999999999999999999\n UP B Y 100000000000000000000\nENDATA",
             SemanticOverrides(feasibilityTolerance = SourceTolerance()),
         )
-        val edge = BigFraction.of(parseBigInt("99999999999999999999"), BIG_ONE)
+        val edge = BigFraction.ofInteger(parseBigInt("99999999999999999999"))
         val compiled = source.toProblem()
         val linear = assertNotNull(source.toLinearSourceProblem())
 

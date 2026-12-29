@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline.linear
 
-import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.linear.LinearAuthorityInvocation
 import com.eignex.klause.bnb.linear.LinearInvocationResult
 import com.eignex.klause.bnb.linear.linearValue
@@ -20,7 +19,6 @@ import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.BranchOptimum
-import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.objectiveUnboundedBelow
 import com.eignex.klause.lp.optimization.checkWitness
@@ -47,6 +45,7 @@ import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.linearAuthorityContext
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.componentPlan
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.floorDouble
@@ -68,9 +67,8 @@ internal class RationalTheoryDescent(
     private val gapTolerance: OptimalityTolerance? = if (context != null) {
         context.semantics?.effective?.optimalityTolerance
     } else source.semantics.effective.optimalityTolerance,
-    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    private val lpTuning: LpTuning = LpTuning.DEFAULT,
-    private val solveContext: () -> LpSolveContext = { LpSolveContext.Production.copy(tuning = lpTuning.engine) },
+    private val tuning: EngineTuning = EngineTuning.DEFAULT,
+    private val solveContext: () -> LpSolveContext = { LpSolveContext.Production.copy(tuning = tuning.lp.engine) },
     private val external: () -> Pair<Sample, BigFraction>? = { null },
 ) : ResumableSearch {
     init {
@@ -94,8 +92,8 @@ internal class RationalTheoryDescent(
         LinearAuthorityInvocation(it, params, external = { external()?.first }, state = state,
             gapTolerance = gapTolerance,
             solveContext = solveContext,
-            bnbTuning = bnbTuning,
-            lpTuning = lpTuning)
+            bnbTuning = tuning.bnb,
+            lpTuning = tuning.lp)
     }
     private var proofDeclined = false
     private var checkedIncumbent: Sample? = null
@@ -125,13 +123,7 @@ internal class RationalTheoryDescent(
     private var result: MinimizeResult? = null
     private var closed = false
     override val isDone: Boolean get() = result != null
-    override val stats: SolveStats get() = linear?.stats ?: nativeStats.copy(
-        openTheory = state.work.snapshot(),
-        smt = state.smt.snapshot(),
-        openTheoryClauses = round?.clauseStats ?: state.clauseStats(null),
-        openHints = state.hints,
-        search = round?.progress ?: state.progress(null),
-    )
+    override val stats: SolveStats get() = linear?.stats ?: state.stats(round?.session, nativeStats)
     override val work: Long get() = linear?.work ?: state.work.spent
 
     override fun runSlice(
@@ -252,7 +244,7 @@ internal class RationalTheoryDescent(
                 }
                 val engine = OpenTheoryEngine(
                     model, route, PresolveConfig.NONE, true, ExecutionControl.Never, null,
-                    lpTuning = lpTuning,
+                    lpTuning = tuning.lp,
                 )
                 ResumableOpenTheory(
                     engine,
@@ -354,7 +346,7 @@ internal class RationalTheoryDescent(
                 exactWitness,
                 branchStop,
                 state.smt::observeSourceLp,
-                lpTuning,
+                tuning.lp,
             )
             if (ray == true) return finishUnbounded(sample, exact)
             if (ray == false && source.statesOneBranch()) rayRefusedForEveryWitness = true
@@ -366,7 +358,7 @@ internal class RationalTheoryDescent(
                 exactWitness,
                 branchStop,
                 state.smt::observeSourceLp,
-                lpTuning,
+                tuning.lp,
             )
         ) {
             BranchOptimum.Unbounded -> finishUnbounded(sample, exact)

@@ -30,13 +30,8 @@ internal class SparseRegularInvariant(
         return state.violationChange(before = before.toLong(), after = after.toLong())
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        val newValue = state.assignment.intValue(intVar)
-        if (oldValue == newValue) return 0
-        val before = state.intPayload[factorId]
-        val after = computeDistance(state)
-        state.intPayload[factorId] = after
-        return state.violationChange(before = before.toLong(), after = after.toLong())
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
+        if (oldValue != state.assignment.intValue(intVar)) state.intPayload[factorId] = computeDistance(state)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
@@ -47,38 +42,22 @@ internal class SparseRegularInvariant(
             val v = seq[i]
             val value = state.assignment.intValue(v)
             val next = csr.transition(cur, value)
-            if (next == 0) {
-                val dom = state.rootDomains[v]
-                var emitted = 0
-                for (e in csr.outStart[cur] until csr.outStart[cur + 1]) {
-                    state.checkScoringWork()
-                    val sym = csr.outSym[e]
-                    if (sym != value && sym in dom) {
-                        sink.addChannelingIntSet(state, v, sym)
-                        if (++emitted >= SPARSE_REGULAR_MAX_REPAIR_MOVES) break
-                    }
+            if (next != 0 && i < seq.lastIndex) {
+                cur = next
+                continue
+            }
+            // A violated run that never leaves the automaton ends in a non-accepting state.
+            val dom = state.rootDomains[v]
+            var emitted = 0
+            for (e in csr.outStart[cur] until csr.outStart[cur + 1]) {
+                state.checkScoringWork()
+                val sym = csr.outSym[e]
+                if ((next == 0 || csr.isAccepting[csr.outDst[e]]) && sym != value && sym in dom) {
+                    sink.addChannelingIntSet(state, v, sym)
+                    if (++emitted >= SPARSE_REGULAR_MAX_REPAIR_MOVES) break
                 }
-                return
             }
-            cur = next
-        }
-        val lastIdx = seq.lastIndex
-        val v = seq[lastIdx]
-        val value = state.assignment.intValue(v)
-        val dom = state.rootDomains[v]
-        var prev = q0
-        for (i in 0 until lastIdx) {
-            prev = csr.transition(prev, state.assignment.intValue(seq[i]))
-            if (prev == 0) return
-        }
-        var emitted = 0
-        for (e in csr.outStart[prev] until csr.outStart[prev + 1]) {
-            state.checkScoringWork()
-            val sym = csr.outSym[e]
-            if (csr.isAccepting[csr.outDst[e]] && sym != value && sym in dom) {
-                sink.addChannelingIntSet(state, v, sym)
-                if (++emitted >= SPARSE_REGULAR_MAX_REPAIR_MOVES) break
-            }
+            return
         }
     }
 

@@ -7,6 +7,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.KeySink
 import com.eignex.klause.ir.KeyedFactor
 import com.eignex.klause.ir.MixedVars
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.localsearch.Invariant
@@ -27,6 +28,15 @@ internal fun objectiveBoundOverlay(
     val bound = MutableObjectiveBound(objective.constant)
     val factor = ObjectiveBoundFactor.of(objective, bound) ?: return null
     return BakedProblem.withObjectiveBound(problem, factor) to bound
+}
+
+internal fun objectiveBoundOverlay(
+    problem: Problem,
+    objective: LinearObjective,
+): Pair<Problem, MutableObjectiveBound>? {
+    val bound = MutableObjectiveBound(objective.constant)
+    val factor = ObjectiveBoundFactor.of(objective, bound) ?: return null
+    return problem.withFactors(problem.factors.toList() + factor) to bound
 }
 
 // The minimize engine tightens this at each incumbent, so the bound factor turns "beat the incumbent" into
@@ -147,23 +157,15 @@ internal class ObjectiveBoundInvariant(
         return degree(state, newSum) - state.factorDegree[factorId]
     }
 
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
+    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
         val w = boolWeightOf(boolVar)
         // The assignment is already flipped, so the current value is the post-flip one.
         val newVal = if (state.assignment.boolValue(boolVar)) 1 else 0
-        val oldSum = state.longPayload[factorId]
-        val newSum = oldSum + w * (2 * newVal - 1)
-        state.longPayload[factorId] = newSum
-        return degree(state, newSum) - degree(state, oldSum)
+        state.longPayload[factorId] += w * (2 * newVal - 1)
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        val c = intCoeffOf(intVar)
-        val cur = state.assignment.intValue(intVar)
-        val oldSum = state.longPayload[factorId]
-        val newSum = oldSum + c * (cur - oldValue)
-        state.longPayload[factorId] = newSum
-        return degree(state, newSum) - degree(state, oldSum)
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
+        state.longPayload[factorId] += intCoeffOf(intVar) * (state.assignment.intValue(intVar) - oldValue)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
@@ -181,18 +183,8 @@ private fun proposeLoweringSteps(
     intCoeffs: LongArray,
     sink: MoveSink,
 ) {
-    for (i in boolVars.indices) {
-        val cur = state.assignment.boolValue(boolVars[i])
-        if (boolWeights[i] > 0L && cur) sink.addChannelingBoolFlip(state, boolVars[i])
-        if (boolWeights[i] < 0L && !cur) sink.addChannelingBoolFlip(state, boolVars[i])
-    }
-    for (i in intVars.indices) {
-        val v = intVars[i]
-        val cur = state.assignment.intValue(v)
-        val d = state.rootDomains[v]
-        if (intCoeffs[i] > 0L && cur > d.min) sink.addChannelingIntSet(state, v, d.lower(cur))
-        if (intCoeffs[i] < 0L && cur < d.max) sink.addChannelingIntSet(state, v, d.higher(cur))
-    }
+    for (i in boolVars.indices) sink.addLoweringFlip(state, boolVars[i], boolWeights[i])
+    for (i in intVars.indices) sink.addLoweringStep(state, intVars[i], intCoeffs[i])
 }
 
 // For sums a `Long` cannot carry exactly. The ratchet only steers search and every incumbent is evaluated from its
@@ -216,9 +208,7 @@ internal class FloatObjectiveBoundInvariant(
     private fun degree(state: LocalSearchState, sum: Double): Int {
         val overshoot = sum - bound.realLimit
         if (overshoot <= 0.0) return 0
-        val units = ceil(overshoot)
-        val raw = if (units >= Long.MAX_VALUE.toDouble()) Long.MAX_VALUE else units.toLong()
-        return compressViolation(raw, state.violationSoftCap)
+        return compressViolation(ceil(overshoot).toLong(), state.violationSoftCap)
     }
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
@@ -244,13 +234,6 @@ internal class FloatObjectiveBoundInvariant(
 
     private fun realCoeff(realVar: Int): Double = realIndex[realVar].let { if (it < 0) 0.0 else realCoeffs[it] }
 
-    private fun shift(state: LocalSearchState, factorId: Int, step: Double): Int {
-        val holder = cell(state, factorId)
-        val old = holder[0]
-        holder[0] = old + step
-        return degree(state, holder[0]) - degree(state, old)
-    }
-
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int =
         degree(state, cell(state, factorId)[0] + boolStep(boolVar, state.assignment.boolValue(boolVar))) -
             state.factorDegree[factorId]
@@ -266,14 +249,17 @@ internal class FloatObjectiveBoundInvariant(
     }
 
     // The assignment is already flipped, so the pre-flip value is the opposite of the current one.
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int =
-        shift(state, factorId, boolStep(boolVar, !state.assignment.boolValue(boolVar)))
+    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
+        cell(state, factorId)[0] += boolStep(boolVar, !state.assignment.boolValue(boolVar))
+    }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int =
-        shift(state, factorId, intCoeff(intVar) * (state.assignment.intValue(intVar) - oldValue).toDouble())
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
+        cell(state, factorId)[0] += intCoeff(intVar) * (state.assignment.intValue(intVar) - oldValue).toDouble()
+    }
 
-    override fun applyRealSet(state: LocalSearchState, factorId: Int, realVar: Int, oldValue: Double): Int =
-        shift(state, factorId, realCoeff(realVar) * (state.assignment.realValue(realVar) - oldValue))
+    override fun applyRealSet(state: LocalSearchState, factorId: Int, realVar: Int, oldValue: Double) {
+        cell(state, factorId)[0] += realCoeff(realVar) * (state.assignment.realValue(realVar) - oldValue)
+    }
 
     // Each continuous term moves by the whole overshoot.
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

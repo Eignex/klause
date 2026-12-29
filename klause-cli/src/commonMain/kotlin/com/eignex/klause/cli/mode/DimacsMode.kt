@@ -1,11 +1,6 @@
 package com.eignex.klause.cli.mode
 
-import com.eignex.klause.cli.config.RunContext
-import com.eignex.klause.cli.driver.Solvable
-import com.eignex.klause.cli.driver.booleanSourceSolvable
 import com.eignex.klause.cli.output.BufferedBestOutput
-import com.eignex.klause.cli.output.OutputProtocol
-import com.eignex.klause.cli.output.ParsedWitness
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.parseDimacsWitness
 import com.eignex.klause.formats.dimacs.Dimacs
@@ -14,21 +9,14 @@ import com.eignex.klause.formats.dimacs.dimacsSemantics
 internal object DimacsMode : CliMode {
     override val names = listOf("dimacs", "cnf", "sat")
     override val extensions = listOf("cnf")
-    override fun newSession(): ModeSession = Session()
-
-    private class Session : ModeSession {
-        override fun load(path: String, context: RunContext): Solvable {
-            val document = context.readSource(path, dimacsSemantics) { source, overrides ->
-                Dimacs.parse(source, overrides)
-            }
-            val size = "bool=${document.numBoolVars} clauses=${document.clauses.size}"
-            return booleanSourceSolvable(path, document, size, context) { renderDimacsModel(document.numBoolVars, it) }
-        }
-
-        override fun output(context: RunContext): OutputProtocol = DimacsOutput(enumerate = context.options.enumerate)
-
-        override fun parseWitness(rendered: String): ParsedWitness = parseDimacsWitness(rendered)
-    }
+    override fun newSession(): ModeSession = BooleanSourceSession(
+        dimacsSemantics,
+        parse = { source, overrides -> Dimacs.parse(source, overrides) },
+        size = { "bool=${it.numBoolVars} clauses=${it.clauses.size}" },
+        render = { document, value -> renderDimacsModel(document.numBoolVars, value) },
+        protocol = ::DimacsOutput,
+        witness = ::parseDimacsWitness,
+    )
 }
 
 private fun renderDimacsModel(numVars: Int, boolValue: (Int) -> Boolean): String = buildString {

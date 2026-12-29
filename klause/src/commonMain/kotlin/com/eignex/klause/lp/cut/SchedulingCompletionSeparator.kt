@@ -37,21 +37,14 @@ internal class SchedulingCompletionSeparator(
     override fun separate(ctx: CutContext): List<Cut> {
         val sources = ctx.relaxation.sourceMap ?: return emptyList()
         if (sources.model !== ctx.problem) return emptyList()
-        val work = SeparationWork(ctx)
-        val search = CompletionCutSearch(ctx, sources, work, proofTerms)
-        val cuts = ArrayList<Cut>()
-        try {
+        return separateMetered(ctx) { work, cuts ->
+            val search = CompletionCutSearch(ctx, sources, work, proofTerms)
             for (id in resourceIds) {
                 work.checkpoint()
                 val factor = ctx.problem.factors[id] as Cumulative
                 search.separate(id, factor)?.let(cuts::add)
             }
-        } catch (_: SeparationStopped) {
-            // Only completed rows enter the pool.
-        } finally {
-            work.flush()
         }
-        return cuts
     }
 }
 

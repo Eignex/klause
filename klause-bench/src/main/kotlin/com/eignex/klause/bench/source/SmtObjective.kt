@@ -28,7 +28,7 @@ internal object SmtObjective {
                     head = false
                 }
                 else -> if (head && !char.isWhitespace()) {
-                    val command = reader.command(char)
+                    val command = reader.token(char, limit = 20)
                     head = false
                     if (state.onCommand(command, reader)) return@use state.result()
                 }
@@ -75,7 +75,8 @@ internal object SmtObjective {
         }
     }
 
-    private fun PushbackReader.command(first: Char): String {
+    // The token [first] starts, of which at most [limit] characters are kept.
+    private fun PushbackReader.token(first: Char, limit: Int = Int.MAX_VALUE): String {
         val token = StringBuilder().append(first)
         while (true) {
             val next = next()
@@ -85,7 +86,7 @@ internal object SmtObjective {
                 unread(next)
                 break
             }
-            if (token.length < 20) token.append(char)
+            if (token.length < limit) token.append(char)
         }
         return token.toString()
     }
@@ -102,28 +103,13 @@ internal object SmtObjective {
                     unread(next)
                     return 1L
                 }
-                char in '0'..'9' -> return readNumeral(char)
+                char in '0'..'9' -> return token(char).toLongOrNull() ?: Long.MAX_VALUE
                 else -> {
                     unread(next)
                     return 1L
                 }
             }
         }
-    }
-
-    private fun PushbackReader.readNumeral(first: Char): Long {
-        val token = StringBuilder().append(first)
-        while (true) {
-            val next = next()
-            if (next < 0) break
-            val char = next.toChar()
-            if (char.isWhitespace() || char in "();\"|") {
-                unread(next)
-                break
-            }
-            token.append(char)
-        }
-        return token.toString().toLongOrNull() ?: Long.MAX_VALUE
     }
 
     private fun PushbackReader.skipLineComment() {

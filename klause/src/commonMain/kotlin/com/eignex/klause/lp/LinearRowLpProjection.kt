@@ -10,6 +10,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.UnitConsts
 import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.complemented
+import com.eignex.klause.util.toDoubleExactOrNull
 import com.eignex.util.numbers.BigFraction
 
 internal fun LinearRow.emitLpRelaxation(builder: RelaxationBuilder, projection: LinearLpProjection? = null) {
@@ -110,8 +111,7 @@ internal fun LinearRow.emitPinnedLpRelaxation(builder: RelaxationBuilder, premis
             if (complemented) exactRhs -= BigFraction.ofDouble(coefficient) ?: return
         }
     }
-    val rhs = exactRhs.toDouble()
-    if (BigFraction.ofDouble(rhs) != exactRhs) return
+    val rhs = exactRhs.toDoubleExactOrNull() ?: return
     val premise = when {
         activator != LinearRow.ALWAYS -> intArrayOf(Lit.make(activator, truth))
         premiseLit != Lit.NONE -> intArrayOf(premiseLit)

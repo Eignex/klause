@@ -103,7 +103,7 @@ internal fun SmtLibProblem.solveThroughSetup(
                     OpenTheoryAssignment.Sampled(requireNotNull(outcome.bestSample ?: sample)), outcome.stats)
                 FiniteSolveVerdict.UNSAT -> OpenTheoryResult.Unsat(outcome.stats)
                 else -> OpenTheoryResult.Unknown(
-                    (evidence.result.nativeSourceResult as? SolveResult.Unknown)?.reason
+                    (evidence.result.evidence.nativeSourceResult as? SolveResult.Unknown)?.reason
                         ?: TerminationReason.RepresentationDeclined, outcome.stats)
             }
         }

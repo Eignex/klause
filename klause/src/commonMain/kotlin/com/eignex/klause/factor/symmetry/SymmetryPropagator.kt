@@ -4,9 +4,12 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
+import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.checkFiniteWork
-import com.eignex.util.arrays.emptyIntArray
+import com.eignex.klause.propagation.currentBoundLiteral
+import com.eignex.klause.propagation.mergeReasons
+import com.eignex.klause.util.PermutationKey
 import com.eignex.util.collections.IntArrayList
 
 // At every search node enforces the lex-leader predicate `V ≤lex σ(V)` for each generator. The lex-minimum of
@@ -26,15 +29,8 @@ internal class SymmetryPropagator(
     private val supportOrder: IntArray,
 ) : Propagator {
 
-    // Position k compares leftVar(k) against its image rightVar(k), both Boolean when isBool(k).
-    class Generator(val leftVar: IntArray, val rightVar: IntArray, val isBool: BooleanArray)
-
-    private class PermKey(private val images: IntArray) {
-        override fun hashCode(): Int = images.contentHashCode()
-
-        override fun equals(other: Any?): Boolean =
-            this === other || (other is PermKey && images.contentEquals(other.images))
-    }
+    // Position k compares left(k) against its image right(k). Ids are unified: integer v is v, Boolean v is nInt + v.
+    class Generator(val left: IntArray, val right: IntArray)
 
     private class OrbitCache(
         state: PropagationState,
@@ -59,7 +55,7 @@ internal class SymmetryPropagator(
         // prefix-preserving subgroup `K_depth`; remaining entries lie in `A_depth \ K_depth`.
         val activePerms = ArrayList<IntArray>()
         val activeMaxFixedImg = IntArrayList()
-        val seenActive = HashSet<PermKey>()
+        val seenActive = HashSet<PermutationKey>()
 
         // Dynamic subgroup Schreier tree for `Orb_{<K_depth ∪ H_depth>}(depth)`.
         val dynSubgroupGens = ArrayList<IntArray>()
@@ -146,10 +142,8 @@ internal class SymmetryPropagator(
         val hiSnap = cache.parkedHi ?: LongArray(m)
         for (i in 0 until m) {
             val u = supportOrder[i]
-            val isBool = u >= nInt
-            val v = if (isBool) u - nInt else u
-            loSnap[i] = lo(state, v, isBool)
-            hiSnap[i] = hi(state, v, isBool)
+            loSnap[i] = lo(state, u)
+            hiSnap[i] = hi(state, u)
         }
         cache.park(loSnap, hiSnap)
     }
@@ -159,9 +153,7 @@ internal class SymmetryPropagator(
         val hiSnap = cache.parkedHi ?: return false
         for (i in supportOrder.indices) {
             val u = supportOrder[i]
-            val isBool = u >= nInt
-            val v = if (isBool) u - nInt else u
-            if (lo(state, v, isBool) != loSnap[i] || hi(state, v, isBool) != hiSnap[i]) return false
+            if (lo(state, u) != loSnap[i] || hi(state, u) != hiSnap[i]) return false
         }
         return true
     }
@@ -216,13 +208,11 @@ internal class SymmetryPropagator(
         if (depth < cache.chain.emptyFrom) {
             val level = cache.chain.level(state, depth)
             val orbit = level.tree.orbit
-            val kUnified = supportOrder[depth]
-            val kBool = kUnified >= nInt
-            val kVar = if (kBool) kUnified - nInt else kUnified
+            val k = supportOrder[depth]
             while (cache.cursorIdx < orbit.size) {
                 state.checkFiniteWork()
                 val jCompact = orbit[cache.cursorIdx]
-                if (jCompact != depth && !tightenPair(state, kVar, kBool, jCompact, null)) return false
+                if (jCompact != depth && !tightenPair(state, k, jCompact, null)) return false
                 cache.cursorIdx++
             }
         }
@@ -271,22 +261,20 @@ internal class SymmetryPropagator(
 
     private fun stepDynTightenK(state: PropagationState, cache: OrbitCache): Boolean {
         val depth = cache.depth
-        val kUnified = supportOrder[depth]
-        val kBool = kUnified >= nInt
-        val kVar = if (kBool) kUnified - nInt else kUnified
+        val k = supportOrder[depth]
         while (cache.cursorIdx < cache.dynTree.orbit.size) {
             val slot = cache.cursorIdx
             val jCompact = cache.dynTree.orbit[slot]
             if (cache.pendingExtend == null) {
                 state.checkFiniteWork()
-                if (!canTightenPair(state, kVar, kBool, jCompact)) {
+                if (!canTightenPair(state, k, jCompact)) {
                     cache.cursorIdx++
                     continue
                 }
             }
-            val witness = materializeDynWitness(state, cache, slot, null)
+            val witness = materialize(state, cache, cache.dynTree, cache.dynSubgroupGens, slot)
             val prefix = prefixLits(state, witness, depth)
-            if (!tightenPair(state, kVar, kBool, jCompact, prefix)) return false
+            if (!tightenPair(state, k, jCompact, prefix)) return false
             cache.cursorIdx++
         }
         if (cache.aOnlyIndices.isEmpty()) {
@@ -301,9 +289,7 @@ internal class SymmetryPropagator(
 
     private fun stepDynTightenA(state: PropagationState, cache: OrbitCache): Boolean {
         val depth = cache.depth
-        val kUnified = supportOrder[depth]
-        val kBool = kUnified >= nInt
-        val kVar = if (kBool) kUnified - nInt else kUnified
+        val k = supportOrder[depth]
         while (cache.cursorIdx < cache.aOnlyIndices.size) {
             val g = cache.activePerms[cache.aOnlyIndices[cache.cursorIdx]]
             while (cache.innerIdx < cache.dynTree.orbit.size) {
@@ -311,14 +297,16 @@ internal class SymmetryPropagator(
                 val jCompact = g[cache.dynTree.orbit[slot]]
                 if (cache.pendingExtend == null) {
                     state.checkFiniteWork()
-                    if (jCompact == depth || !canTightenPair(state, kVar, kBool, jCompact)) {
+                    if (jCompact == depth || !canTightenPair(state, k, jCompact)) {
                         cache.innerIdx++
                         continue
                     }
                 }
-                val witness = if (slot == 0) g else materializeDynWitness(state, cache, slot, g)
+                val witness = if (slot == 0) g else {
+                    materialize(state, cache, cache.dynTree, cache.dynSubgroupGens, slot, g)
+                }
                 val prefix = prefixLits(state, witness, depth)
-                if (!tightenPair(state, kVar, kBool, jCompact, prefix)) return false
+                if (!tightenPair(state, k, jCompact, prefix)) return false
                 cache.innerIdx++
             }
             cache.innerIdx = 0
@@ -328,21 +316,17 @@ internal class SymmetryPropagator(
         return true
     }
 
-    private fun materializeDynWitness(
+    private fun materialize(
         state: PropagationState,
         cache: OrbitCache,
+        tree: SchreierTree,
+        gens: List<IntArray>,
         slot: Int,
-        postPerm: IntArray?,
+        postPerm: IntArray? = null,
     ): IntArray {
         val ext = cache.pendingExtend
             ?: SymmetryStabilizerChain.PendingExtend(slot, cache.chain.m).also { cache.pendingExtend = it }
-        val built = cache.chain.advanceTreeProduct(
-            state,
-            cache.dynTree,
-            cache.dynSubgroupGens,
-            postPerm,
-            ext,
-        )
+        val built = cache.chain.advanceTreeProduct(state, tree, gens, postPerm, ext)
         cache.pendingExtend = null
         return built
     }
@@ -359,11 +343,9 @@ internal class SymmetryPropagator(
 
     private fun stepFilterActive(state: PropagationState, cache: OrbitCache): Boolean {
         val depth = cache.depth
-        val kUnified = supportOrder[depth]
-        val kBool = kUnified >= nInt
-        val kVar = if (kBool) kUnified - nInt else kUnified
-        val kLo = lo(state, kVar, kBool)
-        val kFixed = kLo == hi(state, kVar, kBool)
+        val k = supportOrder[depth]
+        val kLo = lo(state, k)
+        val kFixed = kLo == hi(state, k)
         while (cache.filterReadIdx < cache.activePerms.size) {
             state.checkFiniteWork()
             val g = cache.activePerms[cache.filterReadIdx]
@@ -377,7 +359,7 @@ internal class SymmetryPropagator(
                 cache.activePerms[w] = g
                 cache.activeMaxFixedImg[w] = newMax
             } else {
-                cache.seenActive.remove(PermKey(g))
+                cache.seenActive.remove(PermutationKey(g))
             }
         }
         while (cache.activePerms.size > cache.filterWriteIdx) {
@@ -396,10 +378,8 @@ internal class SymmetryPropagator(
 
     private fun stepSeedGens(state: PropagationState, cache: OrbitCache): Boolean {
         val depth = cache.depth
-        val kUnified = supportOrder[depth]
-        val kBool = kUnified >= nInt
-        val kVar = if (kBool) kUnified - nInt else kUnified
-        val kLo = lo(state, kVar, kBool)
+        val k = supportOrder[depth]
+        val kLo = lo(state, k)
         val level = cache.chain.level(state, depth)
         val gens = level.gens
         while (cache.seedGenIdx < gens.size) {
@@ -420,10 +400,8 @@ internal class SymmetryPropagator(
     // are already generated by the prefix subgroup `K_depth`.
     private fun stepSeedOrbit(state: PropagationState, cache: OrbitCache): Boolean {
         val depth = cache.depth
-        val kUnified = supportOrder[depth]
-        val kBool = kUnified >= nInt
-        val kVar = if (kBool) kUnified - nInt else kUnified
-        val kLo = lo(state, kVar, kBool)
+        val k = supportOrder[depth]
+        val kLo = lo(state, k)
         val level = cache.chain.level(state, depth)
         while (cache.seedOrbitIdx < level.tree.orbit.size) {
             val slot = cache.seedOrbitIdx
@@ -436,11 +414,7 @@ internal class SymmetryPropagator(
                     continue
                 }
             }
-            val ext = cache.pendingExtend
-                ?: SymmetryStabilizerChain.PendingExtend(slot, cache.chain.m).also { cache.pendingExtend = it }
-            val u = cache.chain.advanceTreeProduct(state, level.tree, level.gens, null, ext)
-            cache.pendingExtend = null
-            addActivePerm(cache, u, gamma)
+            addActivePerm(cache, materialize(state, cache, level.tree, level.gens, slot), gamma)
             cache.seedOrbitIdx++
         }
         cache.depth = depth + 1
@@ -449,63 +423,32 @@ internal class SymmetryPropagator(
     }
 
     private fun addActivePerm(cache: OrbitCache, perm: IntArray, maxFixedImg: Int) {
-        if (!cache.seenActive.add(PermKey(perm))) return
+        if (!cache.seenActive.add(PermutationKey(perm))) return
         cache.activePerms.add(perm)
         cache.activeMaxFixedImg.add(maxFixedImg)
     }
 
     private fun isFixedTo(state: PropagationState, compactIdx: Int, value: Long): Boolean {
-        val unifiedIdx = supportOrder[compactIdx]
-        val isBool = unifiedIdx >= nInt
-        val v = if (isBool) unifiedIdx - nInt else unifiedIdx
-        return lo(state, v, isBool) == value && hi(state, v, isBool) == value
+        val u = supportOrder[compactIdx]
+        return lo(state, u) == value && hi(state, u) == value
     }
 
-    private fun canTightenPair(state: PropagationState, kVar: Int, kBool: Boolean, jCompact: Int): Boolean {
-        val jUnified = supportOrder[jCompact]
-        val jBool = jUnified >= nInt
-        val jVar = if (jBool) jUnified - nInt else jUnified
-        return hi(state, jVar, jBool) < hi(state, kVar, kBool) || lo(state, kVar, kBool) > lo(state, jVar, jBool)
+    private fun canTightenPair(state: PropagationState, k: Int, jCompact: Int): Boolean {
+        val j = supportOrder[jCompact]
+        return hi(state, j) < hi(state, k) || lo(state, k) > lo(state, j)
     }
 
-    @Suppress("ReturnCount")
-    private fun tightenPair(
-        state: PropagationState,
-        kVar: Int,
-        kBool: Boolean,
-        jCompact: Int,
-        prefix: IntArray?,
-    ): Boolean {
-        val jUnified = supportOrder[jCompact]
-        val jBool = jUnified >= nInt
-        val jVar = if (jBool) jUnified - nInt else jUnified
-        val jHi = hi(state, jVar, jBool)
-        if (jHi < hi(state, kVar, kBool)) {
-            if (!tightenHi(
-                    state,
-                    kVar,
-                    kBool,
-                    jHi,
-                    orbitalBoundReason(state, prefix, jVar, jBool, upper = true),
-                )
-            ) {
-                state.propagatorFailures[this] = orbitalConflictReason(state, prefix, kVar, kBool, jVar, jBool)
-                return false
-            }
+    private fun tightenPair(state: PropagationState, k: Int, jCompact: Int, prefix: IntArray?): Boolean {
+        val j = supportOrder[jCompact]
+        val jHi = hi(state, j)
+        if (jHi < hi(state, k) && !tightenHi(state, k, jHi, orbitalBoundReason(state, prefix, j, upper = true))) {
+            state.propagatorFailures[this] = orbitalConflictReason(state, prefix, k, j)
+            return false
         }
-        val kLo = lo(state, kVar, kBool)
-        if (kLo > lo(state, jVar, jBool)) {
-            if (!tightenLo(
-                    state,
-                    jVar,
-                    jBool,
-                    kLo,
-                    orbitalBoundReason(state, prefix, kVar, kBool, upper = false),
-                )
-            ) {
-                state.propagatorFailures[this] = orbitalConflictReason(state, prefix, kVar, kBool, jVar, jBool)
-                return false
-            }
+        val kLo = lo(state, k)
+        if (kLo > lo(state, j) && !tightenLo(state, j, kLo, orbitalBoundReason(state, prefix, k, upper = false))) {
+            state.propagatorFailures[this] = orbitalConflictReason(state, prefix, k, j)
+            return false
         }
         return true
     }
@@ -518,11 +461,9 @@ internal class SymmetryPropagator(
         var hasBool = false
         var prevBool = 0L
         for (k in supportOrder) {
-            val isBool = k >= nInt
-            val v = if (isBool) k - nInt else k
-            val vLo = lo(state, v, isBool)
-            if (vLo != hi(state, v, isBool)) return false
-            if (isBool) {
+            val vLo = lo(state, k)
+            if (vLo != hi(state, k)) return false
+            if (k >= nInt) {
                 if (hasBool && vLo < prevBool) return false
                 prevBool = vLo
                 hasBool = true
@@ -538,87 +479,38 @@ internal class SymmetryPropagator(
     // For each moved prefix position `p = supportOrder(r)` with `r < index`, `x_p >= val` and `x_{perm(p)} <= val`
     // together with `V ≤lex perm(V)` force `x_p == x_{perm(p)}` by induction over `r`.
     private fun prefixLits(state: PropagationState, perm: IntArray, index: Int): IntArray {
-        val out = IntArrayList()
+        val cited = ReasonLiterals()
         for (r in 0 until index) {
             val imgCompact = perm[r]
             if (imgCompact == r) continue
-            val p = supportOrder[r]
-            val img = supportOrder[imgCompact]
-            val pBool = p >= nInt
-            val pVar = if (pBool) p - nInt else p
-            val imgBool = img >= nInt
-            val imgVar = if (imgBool) img - nInt else img
-            addUnique(out, boundLit(state, pVar, pBool, upper = false))
-            addUnique(out, boundLit(state, imgVar, imgBool, upper = true))
+            cited.add(boundLit(state, supportOrder[r], upper = false))
+            cited.add(boundLit(state, supportOrder[imgCompact], upper = true))
         }
-        return if (out.isEmpty()) emptyIntArray() else out.toIntArray()
+        return cited.literals()
     }
 
-    private fun addUnique(out: IntArrayList, lit: Int) {
-        if (lit == Lit.NONE) return
-        for (i in 0 until out.size) if (out[i] == lit) return
-        out.add(lit)
-    }
-
-    private fun boundLit(state: PropagationState, v: Int, isBool: Boolean, upper: Boolean): Int = if (isBool) {
-        val value = state.boolValues[v]
+    private fun boundLit(state: PropagationState, v: Int, upper: Boolean): Int = if (v >= nInt) {
+        val value = state.boolValues[v - nInt]
         when {
-            upper && value == false -> Lit.make(v, true)
-            !upper && value == true -> Lit.make(v, false)
+            upper && value == false -> Lit.make(v - nInt, true)
+            !upper && value == true -> Lit.make(v - nInt, false)
             else -> Lit.NONE
         }
     } else {
-        val d = state.intDomains[v]
-        val root = state.rootDomains[v]
-        when {
-            upper && d.max < root.max -> Lit.make(state.atomVarLe(v, d.max), false)
-            !upper && d.min > root.min -> Lit.make(state.atomVarGe(v, d.min), false)
-            else -> Lit.NONE
-        }
+        state.currentBoundLiteral(v, upper)
     }
 
-    private fun orbitalBoundReason(
-        state: PropagationState,
-        prefix: IntArray?,
-        v: Int,
-        isBool: Boolean,
-        upper: Boolean,
-    ): IntArray? {
-        val lit = boundLit(state, v, isBool, upper)
-        if (prefix == null || prefix.isEmpty()) {
-            return if (lit == Lit.NONE) null else intArrayOf(lit)
-        }
-        if (lit == Lit.NONE || prefix.contains(lit)) return prefix
-        val combined = IntArray(prefix.size + 1)
-        prefix.copyInto(combined)
-        combined[prefix.size] = lit
-        return combined
+    private fun orbitalBoundReason(state: PropagationState, prefix: IntArray?, v: Int, upper: Boolean): IntArray? {
+        val lit = boundLit(state, v, upper)
+        return mergeReasons(prefix, if (lit == Lit.NONE) null else intArrayOf(lit))
     }
 
-    @Suppress("LongParameterList")
-    private fun orbitalConflictReason(
-        state: PropagationState,
-        prefix: IntArray?,
-        kVar: Int,
-        kBool: Boolean,
-        jVar: Int,
-        jBool: Boolean,
-    ): IntArray {
-        val loLit = boundLit(state, kVar, kBool, upper = false)
-        val hiLit = boundLit(state, jVar, jBool, upper = true)
-        if (prefix == null || prefix.isEmpty()) {
-            return when {
-                loLit != Lit.NONE && hiLit != Lit.NONE -> intArrayOf(loLit, hiLit)
-                loLit != Lit.NONE -> intArrayOf(loLit)
-                hiLit != Lit.NONE -> intArrayOf(hiLit)
-                else -> emptyIntArray()
-            }
-        }
-        val out = IntArrayList(prefix.size + 2)
-        for (lit in prefix) out.add(lit)
-        addUnique(out, loLit)
-        addUnique(out, hiLit)
-        return out.toIntArray()
+    private fun orbitalConflictReason(state: PropagationState, prefix: IntArray?, k: Int, j: Int): IntArray {
+        val cited = ReasonLiterals()
+        cited.addAll(prefix)
+        cited.add(boundLit(state, k, upper = false))
+        cited.add(boundLit(state, j, upper = true))
+        return cited.literals()
     }
 
     // Returns a recorded orbital-fixing contradiction when present, otherwise finds the generator whose
@@ -628,10 +520,10 @@ internal class SymmetryPropagator(
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
         state.propagatorFailures[this]?.let { return it }
         for (g in generators) {
-            val len = g.leftVar.size
+            val len = g.left.size
             val a = skipFixedEqual(state, g, 0)
             if (a == len) continue
-            if (hi(state, g.leftVar[a], g.isBool[a]) < lo(state, g.rightVar[a], g.isBool[a])) continue
+            if (hi(state, g.left[a]) < lo(state, g.right[a])) continue
             val i = firstExceeding(state, g, a)
             if (i < len && equalRunStart(state, g, a, i) == a) return reason(state, g, a, i, strictHere = true)
         }
@@ -641,13 +533,9 @@ internal class SymmetryPropagator(
     // The first position from [from] whose sides are not pinned to a common value.
     private fun skipFixedEqual(state: PropagationState, g: Generator, from: Int): Int {
         var a = from
-        while (a < g.leftVar.size) {
-            val low = lo(state, g.leftVar[a], g.isBool[a])
-            if (low != hi(state, g.leftVar[a], g.isBool[a]) || low != lo(state, g.rightVar[a], g.isBool[a]) ||
-                low != hi(state, g.rightVar[a], g.isBool[a])
-            ) {
-                break
-            }
+        while (a < g.left.size) {
+            val low = lo(state, g.left[a])
+            if (low != hi(state, g.left[a]) || low != lo(state, g.right[a]) || low != hi(state, g.right[a])) break
             a++
         }
         return a
@@ -656,25 +544,25 @@ internal class SymmetryPropagator(
     // The first position from [from] whose left side must exceed its right side, or the length when there is none.
     private fun firstExceeding(state: PropagationState, g: Generator, from: Int): Int {
         var i = from
-        while (i < g.leftVar.size && lo(state, g.leftVar[i], g.isBool[i]) <= hi(state, g.rightVar[i], g.isBool[i])) i++
+        while (i < g.left.size && lo(state, g.left[i]) <= hi(state, g.right[i])) i++
         return i
     }
 
     // The most significant position of the run before [end] in which no left side can be below its right side.
     private fun equalRunStart(state: PropagationState, g: Generator, from: Int, end: Int): Int {
         for (b in end - 1 downTo from) {
-            if (lo(state, g.leftVar[b], g.isBool[b]) != hi(state, g.rightVar[b], g.isBool[b])) return b + 1
+            if (lo(state, g.left[b]) != hi(state, g.right[b])) return b + 1
         }
         return from
     }
 
     private fun propagateLexLeader(state: PropagationState, g: Generator): Boolean {
-        val len = g.leftVar.size
+        val len = g.left.size
         var a = 0
         while (true) {
             a = skipFixedEqual(state, g, a)
             if (a == len) return true // whole sequence forced equal: V = σ(V) satisfies ≤lex
-            if (hi(state, g.leftVar[a], g.isBool[a]) < lo(state, g.rightVar[a], g.isBool[a])) return true
+            if (hi(state, g.left[a]) < lo(state, g.right[a])) return true
 
             // β is the most significant index from which the suffix is forced x ≥ y.
             val i = firstExceeding(state, g, a)
@@ -683,50 +571,48 @@ internal class SymmetryPropagator(
             if (b <= a) return false
 
             val strictHere = b == a + 1
-            val laLo = lo(state, g.leftVar[a], g.isBool[a])
-            val raHi = hi(state, g.rightVar[a], g.isBool[a])
+            val laLo = lo(state, g.left[a])
+            val raHi = hi(state, g.right[a])
             val newLeftHi = if (strictHere) raHi - 1 else raHi
             val newRightLo = if (strictHere) laLo + 1 else laLo
             val ant = reason(state, g, a, i, strictHere)
-            if (!tightenHi(state, g.leftVar[a], g.isBool[a], newLeftHi, ant)) return false
-            if (!tightenLo(state, g.rightVar[a], g.isBool[a], newRightLo, ant)) return false
+            if (!tightenHi(state, g.left[a], newLeftHi, ant)) return false
+            if (!tightenLo(state, g.right[a], newRightLo, ant)) return false
 
             // Re-examine α after the tightening.
-            if (hi(state, g.leftVar[a], g.isBool[a]) < lo(state, g.rightVar[a], g.isBool[a])) return true
+            if (hi(state, g.left[a]) < lo(state, g.right[a])) return true
             if (skipFixedEqual(state, g, a) == a) return true
             a++
         }
     }
 
-    private fun lo(state: PropagationState, v: Int, isBool: Boolean): Long =
-        if (isBool) (if (state.boolValues[v] == true) 1L else 0L) else state.intDomains[v].min
+    private fun lo(state: PropagationState, v: Int): Long =
+        if (v >= nInt) (if (state.boolValues[v - nInt] == true) 1L else 0L) else state.intDomains[v].min
 
-    private fun hi(state: PropagationState, v: Int, isBool: Boolean): Long =
-        if (isBool) (if (state.boolValues[v] == false) 0L else 1L) else state.intDomains[v].max
+    private fun hi(state: PropagationState, v: Int): Long =
+        if (v >= nInt) (if (state.boolValues[v - nInt] == false) 0L else 1L) else state.intDomains[v].max
 
-    private fun tightenHi(state: PropagationState, v: Int, isBool: Boolean, newHi: Long, ant: IntArray?): Boolean =
-        if (isBool) (newHi >= 1 || state.pinBool(v, false, ant)) else state.tightenIntMax(v, newHi, ant)
+    private fun tightenHi(state: PropagationState, v: Int, newHi: Long, ant: IntArray?): Boolean =
+        if (v >= nInt) (newHi >= 1 || state.pinBool(v - nInt, false, ant)) else state.tightenIntMax(v, newHi, ant)
 
-    private fun tightenLo(state: PropagationState, v: Int, isBool: Boolean, newLo: Long, ant: IntArray?): Boolean =
-        if (isBool) (newLo <= 0 || state.pinBool(v, true, ant)) else state.tightenIntMin(v, newLo, ant)
+    private fun tightenLo(state: PropagationState, v: Int, newLo: Long, ant: IntArray?): Boolean =
+        if (v >= nInt) (newLo <= 0 || state.pinBool(v - nInt, true, ant)) else state.tightenIntMin(v, newLo, ant)
 
     // The fixed-equal prefix, the α pair and, when strict, the scanned suffix. A superset is sound.
     private fun reason(state: PropagationState, g: Generator, a: Int, scanStop: Int, strictHere: Boolean): IntArray? {
         val intVars = IntArrayList()
         val boolVars = IntArrayList()
         fun add(pos: Int) {
-            if (g.isBool[pos]) {
-                boolVars.add(g.leftVar[pos])
-                boolVars.add(g.rightVar[pos])
-            } else {
-                intVars.add(g.leftVar[pos])
-                intVars.add(g.rightVar[pos])
-            }
+            val isBool = g.left[pos] >= nInt
+            val vars = if (isBool) boolVars else intVars
+            val offset = if (isBool) nInt else 0
+            vars.add(g.left[pos] - offset)
+            vars.add(g.right[pos] - offset)
         }
         for (j in 0 until a) add(j)
         add(a)
         if (strictHere) {
-            val last = minOf(scanStop, g.leftVar.size - 1)
+            val last = minOf(scanStop, g.left.size - 1)
             for (j in a + 1..last) add(j)
         }
         val intPart = state.composeIntVarAtomAntecedents(intVars)

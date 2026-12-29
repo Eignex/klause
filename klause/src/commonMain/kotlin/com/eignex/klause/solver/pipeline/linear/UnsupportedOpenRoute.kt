@@ -1,8 +1,5 @@
 package com.eignex.klause.solver.pipeline.linear
 
-import com.eignex.klause.backtrack.BacktrackTuning
-import com.eignex.klause.localsearch.LocalSearchTuning
-import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
@@ -18,6 +15,7 @@ import com.eignex.klause.solver.open.incompleteOpenExecution
 import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.linearWorkingPlan
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceProblemRoute
@@ -52,9 +50,7 @@ internal object UnsupportedOpenRoute : SourceRouteExecutor<SourceProblemRoute.Un
             request.theory.boundTo(invocation),
             request.cores,
             run.callbacks,
-            request.tuning.localSearch,
-            request.tuning.backtrack,
-            request.tuning.lp,
+            request.tuning,
         )
         return SourceExecutionResult(invocation, result.sourceAnswer(invocation), NativeEvidence.Open(result))
     }
@@ -66,9 +62,7 @@ internal fun executeSourceHeuristic(
     params: TheoryParams,
     cores: Int,
     callbacks: SourceExecutionCallbacks,
-    localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
-    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    lpTuning: LpTuning = LpTuning.DEFAULT,
+    tuning: EngineTuning = EngineTuning.DEFAULT,
 ): OpenTheoryExecution = OpenTheoryPipeline.searchWithoutTheory(
     plan,
     params,
@@ -77,7 +71,5 @@ internal fun executeSourceHeuristic(
     invocation.maximizeSourceObjective,
     cores,
     callbacks.onLinearIncumbent,
-    localSearchTuning,
-    backtrackTuning,
-    lpTuning,
+    tuning,
 )

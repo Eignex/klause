@@ -19,6 +19,7 @@ class SmtLibScopeTest {
         val source = "(declare-const x Int) (assert (<= 0 x 2)) (minimize x) (maximize x) (check-sat)"
 
         assertFailsWith<UnsupportedSmtException> { admitSmt(source) }
+        admitSmt(source.replace("(maximize x) ", ""))
     }
 
     @Test

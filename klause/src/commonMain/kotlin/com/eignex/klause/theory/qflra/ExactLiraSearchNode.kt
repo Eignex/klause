@@ -22,7 +22,9 @@ import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SearchTheoryDecision
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundPredicate
+import com.eignex.klause.solver.search.litTruth
 import com.eignex.util.collections.MutableIntIntMap
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.bigIntOf
@@ -138,7 +140,7 @@ internal data class SearchNode(
         indexGuarded: Map<Int, IndexGuardedDisjunction> = emptyMap(),
         intLowerBound: (Int) -> Long? = { null },
         intUpperBound: (Int) -> Long? = { null },
-        boolGuarded: Map<Int, BoolGuardedDisjunction> = emptyMap(),
+        boolGuarded: MutableIntObjectMap<BoolGuardedDisjunction>? = null,
         bools: IntArray? = null,
     ): Boolean = forEachSelectedRow(
         model, disjunctionAtoms, indexGuarded, intLowerBound, intUpperBound, boolGuarded, bools,
@@ -151,7 +153,7 @@ internal data class SearchNode(
         indexGuarded: Map<Int, IndexGuardedDisjunction> = emptyMap(),
         intLowerBound: (Int) -> Long? = { null },
         intUpperBound: (Int) -> Long? = { null },
-        boolGuarded: Map<Int, BoolGuardedDisjunction> = emptyMap(),
+        boolGuarded: MutableIntObjectMap<BoolGuardedDisjunction>? = null,
         bools: IntArray? = null,
         action: (Int, Int, LinearRow) -> Unit,
     ): Boolean {
@@ -169,7 +171,7 @@ internal data class SearchNode(
                     }
                 }
             }
-            val boolGuard = boolGuarded[index]
+            val boolGuard = boolGuarded?.get(index)
             if (boolGuard != null && bools != null) {
                 if (boolGuard.isSatisfied(bools)) continue
                 if (boolGuard.isActive(bools)) {
@@ -213,7 +215,7 @@ internal data class SearchNode(
         indexGuarded: Map<Int, IndexGuardedDisjunction> = emptyMap(),
         intLowerBound: (Int) -> Long? = { null },
         intUpperBound: (Int) -> Long? = { null },
-        boolGuarded: Map<Int, BoolGuardedDisjunction> = emptyMap(),
+        boolGuarded: MutableIntObjectMap<BoolGuardedDisjunction>? = null,
     ): RowAddress? {
         forEachSelectedRow(
             model, disjunctionAtoms, indexGuarded, intLowerBound, intUpperBound, boolGuarded, bools,
@@ -270,8 +272,7 @@ internal class DisjunctAtom(
     val row = (holds.payload as? SourceBoundPredicate)?.sourceBound
 }
 
-internal fun SearchContext.truth(decision: RegisteredTheoryDecision): Boolean? =
-    boolValue(decision.literal ushr 1)?.let { it == (decision.literal and 1 == 0) }
+internal fun SearchContext.truth(decision: RegisteredTheoryDecision): Boolean? = litTruth(decision.literal)
 
 // The owner fixes the entire source predicate, including its Boolean terms and activator, for this session.
 internal data class NamedPrivateDisequality(val owner: Any, val address: RowAddress, val direction: LinearOp) :

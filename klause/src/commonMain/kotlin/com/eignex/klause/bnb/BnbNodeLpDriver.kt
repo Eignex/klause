@@ -16,6 +16,7 @@ import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.adaptedTo
 import com.eignex.klause.lp.engine.probeColumn
+import com.eignex.klause.lp.primal.LpDiveScope
 import com.eignex.klause.lp.primal.LpDiveStep
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.LpStatsSink
@@ -381,8 +382,7 @@ internal class BnbNodeLpDriver(
         val savedDepth = solver.state.depth
         if (!solver.push(stop)) return null
         pendingFloatNode = null
-        var liveFactors = liveBasisReusable
-        var appendedRow = false
+        val dive = LpDiveScope(solver, parentBasis, liveBasisReusable)
         val scope = object : BnbPrimalLpScope {
             override fun pushScope(stepStop: ExecutionControl): Int {
                 if (stepStop()) return -1
@@ -401,26 +401,14 @@ internal class BnbNodeLpDriver(
                 workLimit: Long,
                 iterationLimit: Int,
                 stepStop: ExecutionControl,
-            ): LpDiveStep {
-                if (stepStop() || iterationLimit <= 0) return LpDiveStep.Stopped
-                if (bounds.isNotEmpty()) {
-                    when (solver.assertBounds(buildBoundAssertions(bounds), stepStop)) {
-                        is LpBoundBatchResult.Declined -> return LpDiveStep.Stopped
-                        is LpBoundBatchResult.Conflict -> return LpDiveStep.Infeasible
-                        is LpBoundBatchResult.Applied -> if (solver.state.conflict != null) return LpDiveStep.Infeasible
-                    }
-                }
-                val warm = if (liveFactors) null else parentBasis?.adaptedTo(solver.state.model)
-                liveFactors = false
-                val attempt = solver.solveRefinementFloat(warm, stepStop, LpFloatAllowance(workLimit, iterationLimit))
-                liveFactors = settleBoundedStep(solver.lastMetrics)
-                return when (solver.lastFloatTermination) {
-                    LpFloatTermination.OPTIMAL_CANDIDATE -> attempt?.second?.let(LpDiveStep::Optimal)
-                        ?: LpDiveStep.Stopped
-                    LpFloatTermination.INFEASIBLE_CANDIDATE -> LpDiveStep.Infeasible
-                    else -> LpDiveStep.Stopped
-                }
-            }
+            ): LpDiveStep = dive.solve(
+                iterationLimit, stepStop,
+                assertions = { buildBoundAssertions(bounds) },
+                workLimit = { workLimit },
+                settle = { settleBoundedStep(solver.lastMetrics) },
+                optimum = { it },
+            )
+
             override fun appendRowAndSolve(
                 row: LpScopedRow,
                 bounds: List<BnbBoundChange>,
@@ -428,13 +416,8 @@ internal class BnbNodeLpDriver(
                 iterationLimit: Int,
                 stepStop: ExecutionControl,
             ): LpDiveStep {
-                if (stepStop() || iterationLimit <= 0) return LpDiveStep.Stopped
-                val stamped = stampRows(listOf(BnbLocalRow(row)))
-                if (!solver.append(emptyList(), stamped, scoped = true, token = stepStop)) {
-                    return LpDiveStep.Stopped
-                }
-                appendedRow = true
-                liveFactors = false
+                val appended = dive.append(iterationLimit, stepStop) { stampRows(listOf(BnbLocalRow(row))) }
+                if (!appended) return LpDiveStep.Stopped
                 return assertBoundsAndSolve(bounds, workLimit, iterationLimit, stepStop)
             }
         }
@@ -444,11 +427,11 @@ internal class BnbNodeLpDriver(
             solver.pop(savedDepth, ExecutionControl.Never)
             val retired = solver.state.rows.retiredCount
             val shouldCompact = retired > 0 &&
-                (appendedRow || retired >= compactRetiredRows || retired * 2 >= solver.state.rows.size)
+                (dive.appendedRow || retired >= compactRetiredRows || retired * 2 >= solver.state.rows.size)
             if (shouldCompact && compactRows(ExecutionControl.Never)) {
-                liveFactors = false
+                dive.liveFactors = false
             }
-            if (!liveFactors) {
+            if (!dive.liveFactors) {
                 forgetLiveBasis()
             }
         }
@@ -523,11 +506,7 @@ internal class BnbNodeLpDriver(
     // Charges one bounded step to `probeLpWork` and answers whether it left factors the next step can start from.
     private fun settleBoundedStep(metrics: LpSolveMetrics): Boolean {
         probeLpWork = saturatedAdd(probeLpWork, saturatedAdd(metrics.workOps, metrics.preparationOps))
-        return when (solver.lastFloatTermination) {
-            LpFloatTermination.OPTIMAL_CANDIDATE, LpFloatTermination.INFEASIBLE_CANDIDATE -> true
-            LpFloatTermination.PIVOTS, LpFloatTermination.WORK -> solver.hasRetainedFactors
-            else -> false
-        }
+        return solver.lastFloatKeptFactors
     }
 
     // Reset tracked synced path after root cuts or model compaction change the base LP layout.

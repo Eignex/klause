@@ -1,7 +1,10 @@
 package com.eignex.klause.arithmetic.difference
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.GenerationMarks
+import com.eignex.klause.util.StrongComponentScratch
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.labelStrongComponents
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIndexedCollection
@@ -47,17 +50,11 @@ internal class DifferenceEngine private constructor(
     private val settledNodes = IntArrayList()
     private val bucketNeeded = IntArrayList()
     private val bfsQueue = IntArray(numNodes)
-    private val bfsVisited = IntArray(numNodes)
+    private val bfsVisited = GenerationMarks(numNodes)
     private val bfsPred = IntArray(numNodes)
-    private var bfsStamp = 0
     private var sccValid = false
     private var sccId: IntArray = EMPTY_INT_ARRAY
-    private var tarjanIndex: IntArray = EMPTY_INT_ARRAY
-    private var tarjanLow: IntArray = EMPTY_INT_ARRAY
-    private var tarjanOnStack: BooleanArray = EMPTY_BOOLEAN_ARRAY
-    private var tarjanStack: IntArray = EMPTY_INT_ARRAY
-    private var dfsNode: IntArray = EMPTY_INT_ARRAY
-    private var dfsEdge: IntArray = EMPTY_INT_ARRAY
+    private var components: StrongComponentScratch? = null
 
     val edgeCount: Int get() = source.size
 
@@ -125,15 +122,10 @@ internal class DifferenceEngine private constructor(
     fun zeroReducedPath(from: Int, to: Int, stop: ExecutionControl): IntArray? {
         if (from == to) return IntArray(0)
         val accounting = stop.accounting
-        if (bfsStamp == Int.MAX_VALUE) {
-            accounting?.charge(bfsVisited.size.toLong())
-            bfsVisited.fill(0)
-            bfsStamp = 0
-        }
-        val mark = ++bfsStamp
+        bfsVisited.clear()
         var head = 0
         var tail = 0
-        bfsVisited[from] = mark
+        bfsVisited.add(from)
         bfsPred[from] = -1
         bfsQueue[tail++] = from
         while (head < tail) {
@@ -144,8 +136,8 @@ internal class DifferenceEngine private constructor(
                 accounting?.charge(1)
                 if (stop()) return null
                 val y = target[e]
-                if (bfsVisited[y] != mark && lane.isTight(e, x, y, accounting)) {
-                    bfsVisited[y] = mark
+                if (y !in bfsVisited && lane.isTight(e, x, y, accounting)) {
+                    bfsVisited.add(y)
                     bfsPred[y] = e
                     if (y == to) return extractBfsPath(from, to, stop)
                     bfsQueue[tail++] = y
@@ -171,90 +163,31 @@ internal class DifferenceEngine private constructor(
         return path.toIntArray()
     }
 
-    private fun ensureTarjanScratch() {
-        if (sccId.size == numNodes) return
-        sccId = IntArray(numNodes)
-        tarjanIndex = IntArray(numNodes)
-        tarjanLow = IntArray(numNodes)
-        tarjanOnStack = BooleanArray(numNodes)
-        tarjanStack = IntArray(numNodes)
-        dfsNode = IntArray(numNodes)
-        dfsEdge = IntArray(numNodes)
-    }
-
-    // Computes strongly connected components of the zero-reduced-weight active subgraph `G_0` via
-    // iterative Tarjan's algorithm. Under feasible potentials, both zero-reduced paths `s -> t` and
-    // `t -> s` exist iff `s` and `t` belong to the same SCC of `G_0`.
+    // Labels the strongly connected components of the zero-reduced-weight active subgraph `G_0`. Under feasible
+    // potentials, both zero-reduced paths `s -> t` and `t -> s` exist iff `s` and `t` belong to the same SCC of `G_0`.
     @Suppress("ReturnCount")
     fun ensureZeroReducedScc(stop: ExecutionControl): Boolean {
         if (sccValid) return true
-        ensureTarjanScratch()
+        val tarjan = components ?: StrongComponentScratch(numNodes).also {
+            components = it
+            sccId = IntArray(numNodes)
+        }
         val accounting = stop.accounting
-        tarjanIndex.fill(-1)
-        var nextIndex = 0
-        var nextScc = 0
-        var stackTop = 0
-        fun abort(): Boolean {
-            while (stackTop > 0) tarjanOnStack[tarjanStack[--stackTop]] = false
-            return false
-        }
-        for (start in 0 until numNodes) {
-            if (tarjanIndex[start] >= 0) continue
-            accounting?.charge(1)
-            if (stop()) return abort()
-            if (activeHead[start] < 0) {
-                tarjanIndex[start] = nextIndex++
-                sccId[start] = nextScc++
-                continue
-            }
-            var dfsTop = 0
-            tarjanIndex[start] = nextIndex
-            tarjanLow[start] = nextIndex
-            nextIndex++
-            tarjanStack[stackTop++] = start
-            tarjanOnStack[start] = true
-            dfsNode[dfsTop] = start
-            dfsEdge[dfsTop] = activeHead[start]
-            dfsTop++
-            while (dfsTop > 0) {
-                val v = dfsNode[dfsTop - 1]
-                val e = dfsEdge[dfsTop - 1]
-                if (e >= 0) {
-                    dfsEdge[dfsTop - 1] = activeNext[e]
-                    accounting?.charge(1)
-                    if (stop()) return abort()
-                    val w = target[e]
-                    if (!lane.isTight(e, v, w, accounting)) continue
-                    if (tarjanIndex[w] < 0) {
-                        tarjanIndex[w] = nextIndex
-                        tarjanLow[w] = nextIndex
-                        nextIndex++
-                        tarjanStack[stackTop++] = w
-                        tarjanOnStack[w] = true
-                        dfsNode[dfsTop] = w
-                        dfsEdge[dfsTop] = activeHead[w]
-                        dfsTop++
-                    } else if (tarjanOnStack[w] && tarjanIndex[w] < tarjanLow[v]) {
-                        tarjanLow[v] = tarjanIndex[w]
-                    }
-                } else {
-                    dfsTop--
-                    if (tarjanLow[v] == tarjanIndex[v]) {
-                        val id = nextScc++
-                        while (true) {
-                            val member = tarjanStack[--stackTop]
-                            tarjanOnStack[member] = false
-                            sccId[member] = id
-                            if (member == v) break
-                        }
-                    }
-                    if (dfsTop > 0) {
-                        val parent = dfsNode[dfsTop - 1]
-                        if (tarjanLow[v] < tarjanLow[parent]) tarjanLow[parent] = tarjanLow[v]
-                    }
-                }
-            }
-        }
+        labelStrongComponents(
+            numNodes, tarjan, sccId,
+            root = {
+                accounting?.charge(1)
+                if (stop()) return false
+            },
+            first = { node -> activeHead[node] },
+            next = { _, edge -> activeNext[edge] },
+            target = { node, edge ->
+                accounting?.charge(1)
+                if (stop()) return false
+                val head = target[edge]
+                if (lane.isTight(edge, node, head, accounting)) head else -1
+            },
+        )
         sccValid = true
         return true
     }
@@ -382,7 +315,7 @@ internal class DifferenceEngine private constructor(
             if (eps[node] == eps[zeroNode]) {
                 value
             } else {
-                value + BigFraction.of(bigIntOf(eps[node]) - bigIntOf(eps[zeroNode]), BIG_ONE) * delta
+                value + BigFraction.ofInteger(bigIntOf(eps[node]) - bigIntOf(eps[zeroNode])) * delta
             }
         }
     }
@@ -510,7 +443,6 @@ internal class DifferenceEngine private constructor(
     internal companion object {
         private val EMPTY_ENDPOINTS = IntArrayList()
         private val EMPTY_INT_ARRAY = IntArray(0)
-        private val EMPTY_BOOLEAN_ARRAY = BooleanArray(0)
 
         // Without an active edge any potentials are feasible. Those of `prior`, an engine over the same nodes, already
         // satisfy the edges active in it.

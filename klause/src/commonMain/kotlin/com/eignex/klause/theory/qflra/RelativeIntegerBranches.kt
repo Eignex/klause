@@ -9,6 +9,7 @@ import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchTheoryAtom
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundTerm
+import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
@@ -42,7 +43,7 @@ internal class RelativeIntegerBranches private constructor(
             for (split in splits[index]) {
                 stop.charge(1)
                 if (stopped(context, stop)) return null
-                when (upperSelected(split.atom, context)) {
+                when (context.litTruth(split.atom.positive.literal)) {
                     true -> upper = minOf(upper, split.threshold)
                     false -> lower = maxOf(lower, split.threshold + 1)
                     null -> Unit
@@ -52,7 +53,7 @@ internal class RelativeIntegerBranches private constructor(
                 val threshold = lower + (upper - lower) / 2
                 val prior = splits[index].firstOrNull { it.threshold == threshold }
                 val atom = prior?.atom ?: registerSplit(index, interval, threshold, context, stop) ?: return null
-                when (upperSelected(atom, context)) {
+                when (context.litTruth(atom.positive.literal)) {
                     true -> upper = threshold
                     false -> lower = threshold + 1
                     null -> return alternatives(atom, threshold, interval.preferred)
@@ -60,11 +61,6 @@ internal class RelativeIntegerBranches private constructor(
             }
         }
         return null
-    }
-
-    private fun upperSelected(atom: SearchTheoryAtom, context: SearchContext): Boolean? {
-        val literal = atom.positive.literal
-        return context.boolValue(Lit.variable(literal))?.let { it == Lit.isPositive(literal) }
     }
 
     private fun registerSplit(

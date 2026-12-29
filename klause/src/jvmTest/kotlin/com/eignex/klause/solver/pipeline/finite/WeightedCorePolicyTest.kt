@@ -116,8 +116,8 @@ class WeightedCorePolicyTest(private val variant: String, private val automatic:
         val selected = weightedCoreDefaultScenario(scenario, problem, objective, options, stop)
 
         if (automatic) {
-            assertEquals(scenario.copy(earlyCoreAdmission = true, coreRefinement = CoreRefinementMode.REASONS),
-                selected)
+            val refinement = if (factor is Clause) CoreRefinementMode.AUTO else CoreRefinementMode.REASONS
+            assertEquals(scenario.copy(earlyCoreAdmission = true, coreRefinement = refinement), selected)
         } else {
             assertSame(scenario, selected)
         }

@@ -76,8 +76,6 @@ internal class BasisWorkspace(val size: Int) {
         }
     }
 
-    fun load(slice: BasisSlice) = load(slice.indices, slice.values, slice.offset, slice.count)
-
     fun load(colIndices: IntArray, colValues: DoubleArray, offset: Int, count: Int) {
         clear()
         // Factor slices are finite by construction; identity scatter only copies them into an empty workspace.
@@ -236,12 +234,7 @@ internal class HyperSparseSolve(
         }
     }
 
-    private fun nextDependency(j: Int, depth: Int): Int {
-        val override = matrix.overrideOrNull(j)
-        val count = override?.count ?: matrix.baseCount(j)
-        val offset = override?.offset ?: matrix.baseOffset(j)
-        val indices = override?.indices ?: matrix.baseIndices
-        val values = override?.values ?: matrix.baseValues
+    private fun nextDependency(j: Int, depth: Int): Int = matrix.readColumn(j) { indices, values, offset, count ->
         val cursor = reachWorkspace.cursor
         while (cursor[depth] < count) {
             val entry = offset + cursor[depth]++
@@ -249,7 +242,7 @@ internal class HyperSparseSolve(
             val i = indices[entry]
             if (i != j && values[entry] != 0.0 && !reachWorkspace.seen[i]) return i
         }
-        return -1
+        -1
     }
 
     private fun findDiagonalIndex(colIndices: IntArray, colOffset: Int, colCount: Int, j: Int): Int {
@@ -300,12 +293,7 @@ internal class BasisSlice(
     val values: DoubleArray,
     val offset: Int = 0,
     val count: Int = indices.size,
-) {
-    operator fun get(index: Int): Double {
-        val found = indices.binarySearchInt(index, offset, offset + count)
-        return if (found < 0) 0.0 else values[found]
-    }
-}
+)
 
 // Reads immutable base CSC directly and allocates column overrides and custom orders only on Forrest-Tomlin edits.
 internal class BasisTriangularMatrix private constructor(
@@ -346,16 +334,10 @@ internal class BasisTriangularMatrix private constructor(
 
     fun columnCount(j: Int): Int = overrides?.get(j)?.count ?: baseCount(j)
 
-    fun entry(j: Int, row: Int): Double {
-        val slice = overrides?.get(j)
-        if (slice != null) return slice[row]
-        val from = basePointers[j]
-        val found = baseIndices.binarySearchInt(row, from, basePointers[j + 1])
-        return if (found < 0) 0.0 else baseValues[found]
+    fun entry(j: Int, row: Int): Double = readColumn(j) { indices, values, offset, count ->
+        val found = indices.binarySearchInt(row, offset, offset + count)
+        if (found < 0) 0.0 else values[found]
     }
-
-    fun slice(j: Int): BasisSlice = overrides?.get(j)
-        ?: BasisSlice(baseIndices, baseValues, basePointers[j], baseCount(j))
 
     operator fun set(j: Int, slice: BasisSlice) {
         val map = overrides ?: MutableIntObjectMap<BasisSlice>(4).also { overrides = it }
@@ -374,10 +356,6 @@ internal class BasisTriangularMatrix private constructor(
         if (a === b) return true
         if (a == null || b == null) return false
         return a.contentEquals(b)
-    }
-
-    fun setOrder(next: IntArray) {
-        customOrder = next
     }
 
     // Mutates the owned permutation in place once initialized; forks receive an independent copy via [orderCopy].

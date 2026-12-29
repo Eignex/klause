@@ -141,13 +141,5 @@ internal object IntBitChannel {
         return out
     }
 
-    private fun bitWidth(span: Long): Int {
-        var width = 0
-        var v = span
-        while (v > 0) {
-            width++
-            v = v shr 1
-        }
-        return width
-    }
+    private fun bitWidth(span: Long): Int = Long.SIZE_BITS - span.countLeadingZeroBits()
 }

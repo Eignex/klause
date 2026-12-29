@@ -24,7 +24,7 @@ internal fun checkNonlinearSource(
     fun evaluate(root: PolynomialExpression): AlgebraicReal =
         expressions.postOrder(root, { arithmetic.step() }, { it.children() }) { node, operands ->
             when (node) {
-                is PolynomialExpression.Constant -> algebraic.rational(BigFraction.of(node.numerator, node.denominator))
+                is PolynomialExpression.Constant -> algebraic.rational(node.fraction())
                 is PolynomialExpression.Variable -> assignment.realValue(node.id.index)
                 is PolynomialExpression.Sum ->
                     operands.fold(algebraic.rational(BigFraction.ZERO), algebraic::add)

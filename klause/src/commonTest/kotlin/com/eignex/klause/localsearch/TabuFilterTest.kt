@@ -7,6 +7,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.util.collections.IntArrayList
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -23,12 +24,23 @@ class TabuFilterTest {
         return state
     }
 
+    private fun TabuFilter.admitted(state: LocalSearchState, moves: List<Move>): List<Move> {
+        val sink = MoveSink()
+        for (move in moves) {
+            if (move is Move.Compound) sink.addCompound(move.parts)
+            else sink.addPrimitive(MoveSink.keyOf(move), MoveSink.operandOf(move))
+        }
+        val output = IntArrayList()
+        filterSink(state, sink, IntArrayList().apply { for (i in moves.indices) add(i) }, output)
+        return List(output.size) { sink.moveAt(output[it]) }
+    }
+
     @Test
     fun `filter should fall back to the full set when every move is tabu`() {
         val state = smallState()
         val filter = TabuFilter(tenure = 10)
         val moves = listOf<Move>(Move.BoolFlip(0))
-        val out = filter.filter(state, moves)
+        val out = filter.admitted(state, moves)
         assertEquals(moves, out)
     }
 
@@ -44,7 +56,7 @@ class TabuFilterTest {
 
         val filter = TabuFilter(tenure = 10, aspiration = AspirationCriterion.OrImproving)
         val moves = listOf<Move>(Move.BoolFlip(0), Move.BoolFlip(1))
-        val out = filter.filter(state, moves)
+        val out = filter.admitted(state, moves)
         assertEquals(2, out.size, "OrImproving should admit the strictly-improving tabu move; got $out")
     }
 
@@ -57,7 +69,7 @@ class TabuFilterTest {
         val filter = TabuFilter(tenure = 10, aspiration = AspirationCriterion.OrImproving)
         val moves = listOf<Move>(Move.BoolFlip(0), Move.BoolFlip(1))
 
-        val out = filter.filter(state, moves)
+        val out = filter.admitted(state, moves)
 
         assertEquals(moves, out)
     }
@@ -69,7 +81,7 @@ class TabuFilterTest {
         val filter = TabuFilter(tenure = 10, aspiration = AspirationCriterion.OrImproving)
         val moves = listOf<Move>(Move.BoolFlip(0), Move.BoolFlip(1))
 
-        val out = filter.filter(state, moves)
+        val out = filter.admitted(state, moves)
 
         assertEquals(listOf<Move>(Move.BoolFlip(1)), out)
     }
@@ -84,7 +96,7 @@ class TabuFilterTest {
             val filter = TabuFilter(tenure = 10, aspiration = AspirationCriterion.OrImproving)
             val moves = listOf<Move>(Move.BoolFlip(0), Move.BoolFlip(1))
 
-            val out = filter.filter(state, moves)
+            val out = filter.admitted(state, moves)
 
             assertEquals(listOf<Move>(Move.BoolFlip(1)), out)
         }
@@ -106,7 +118,7 @@ class TabuFilterTest {
             val filter = TabuFilter(tenure = 10, aspiration = AspirationCriterion.OrImproving)
             val alternative = Move.BoolFlip(0)
 
-            val out = filter.filter(state, listOf(Move.IntSet(0, after), alternative))
+            val out = filter.admitted(state, listOf(Move.IntSet(0, after), alternative))
 
             assertEquals(listOf<Move>(alternative), out)
         }
@@ -123,9 +135,9 @@ class TabuFilterTest {
         state.shaping.objective = LinearObjective(intCoefficients = longArrayOf(1, 1))
         val filter = TabuFilter(tenure = 10, aspiration = AspirationCriterion.OrImproving)
         val improving = Move.Compound(listOf(Move.IntSet(0, half), Move.IntSet(1, -half - 1)))
-        val moves = listOf<Move>(improving, Move.BoolFlip(0))
+        val moves = listOf<Move>(Move.BoolFlip(0), improving)
 
-        val out = filter.filter(state, moves)
+        val out = filter.admitted(state, moves)
 
         assertEquals(moves, out)
         assertEquals(-1.0, state.objectiveDelta(checkNotNull(state.shaping.objective), improving))
@@ -143,7 +155,7 @@ class TabuFilterTest {
         val unchanged = Move.Compound(listOf(Move.BoolFlip(0), Move.BoolFlip(1), Move.BoolFlip(2)))
         val alternative = Move.BoolFlip(3)
 
-        val out = filter.filter(state, listOf(unchanged, alternative))
+        val out = filter.admitted(state, listOf(unchanged, alternative))
 
         assertEquals(listOf<Move>(alternative), out)
     }

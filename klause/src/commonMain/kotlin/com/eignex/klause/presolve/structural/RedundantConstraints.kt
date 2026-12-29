@@ -110,7 +110,7 @@ internal object RedundantConstraints {
 
     // Drops a positive-weight Boolean knapsack sum(w_j * l_j) <= b whose maximal activity, with each
     // at-most-one clique contributing only its largest weight, is already <= b. Only
-    // maximalPersistentAmoCliques (backed by Cardinality / Clause, never a knapsack) are used so a
+    // PersistentAmoCliques (backed by Cardinality / Clause, never a knapsack) are used so a
     // clique implied by a knapsack cannot justify dropping the constraint it rests on.
     private fun dropCliqueImpliedKnapsacksOnMatrix(
         matrix: PresolveMatrix,

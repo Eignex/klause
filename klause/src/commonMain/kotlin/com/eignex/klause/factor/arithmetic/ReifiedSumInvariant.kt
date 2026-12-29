@@ -4,8 +4,8 @@ import com.eignex.klause.factor.bool.internals.buildSignedWeightByVar
 import com.eignex.klause.factor.bool.internals.reifiedDegree
 import com.eignex.klause.factor.bool.internals.signedFlipDelta
 import com.eignex.klause.factor.bool.internals.updateBreakMake
+import com.eignex.klause.factor.bool.internals.weightedTrueSum
 import com.eignex.klause.factor.compressViolation
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.LongConstList
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
@@ -34,11 +34,7 @@ internal abstract class ReifiedSumInvariant(
         reifiedDegree(aux, holds(sum)) { compressViolation(distance(sum), softCap) }
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
-        var sum = 0L
-        for (i in literals.indices) {
-            if (Lit.evaluate(literals[i], state.assignment.boolValue(Lit.variable(literals[i])))) sum += weights.at(i)
-        }
-        state.longPayload[factorId] = sum
+        state.longPayload[factorId] = weightedTrueSum(state, weights, literals)
     }
 
     override fun isViolated(state: LocalSearchState, factorId: Int): Boolean =
@@ -55,13 +51,8 @@ internal abstract class ReifiedSumInvariant(
         return degree(sum + change, aux != (boolVar == auxBoolVar), cap) - degree(sum, aux, cap)
     }
 
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        val oldSum = state.longPayload[factorId]
-        val newSum = oldSum + signedFlipDelta(state, signedByVar, boolVar, current = false)
-        state.longPayload[factorId] = newSum
-        val aux = state.assignment.boolValue(auxBoolVar)
-        val cap = state.violationSoftCap
-        return degree(newSum, aux, cap) - degree(oldSum, aux != (boolVar == auxBoolVar), cap)
+    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
+        state.longPayload[factorId] += signedFlipDelta(state, signedByVar, boolVar, current = false)
     }
 
     override fun updateBoolBreakMakeForFlip(state: LocalSearchState, factorId: Int, flippedVar: Int) {

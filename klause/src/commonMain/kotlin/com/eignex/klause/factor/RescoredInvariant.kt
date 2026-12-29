@@ -22,4 +22,13 @@ internal abstract class RescoredInvariant : Invariant {
             score(state, variable, value) <= maximumScore
         ) addChannelingIntSet(state, variable, value)
     }
+
+    // Proposes [limit] for [variable], or the domain end on its allowed side: below it when [lowering].
+    protected fun MoveSink.proposeWithin(state: LocalSearchState, variable: Int, limit: Long, lowering: Boolean) {
+        val domain = state.rootDomains[variable]
+        val end = if (lowering) domain.min else domain.max
+        val pick = if (limit in domain) limit else end
+        if (if (lowering) pick > limit else pick < limit) return
+        if (pick != state.assignment.intValue(variable)) addChannelingIntSet(state, variable, pick)
+    }
 }

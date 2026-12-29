@@ -8,7 +8,10 @@ import com.eignex.klause.localsearch.attemptMoves
 import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntArrayList
 
-internal class SymmetricAllDifferentInvariant(private val xs: IntArray, indexOffset: Int) : RescoredInvariant() {
+internal class SymmetricAllDifferentInvariant(
+    private val xs: IntArray,
+    private val indexOffset: Int,
+) : RescoredInvariant() {
 
     private val indexRange = indexOffset.toLong()..(indexOffset.toLong() + xs.lastIndex)
 
@@ -71,30 +74,14 @@ internal class SymmetricAllDifferentInvariant(private val xs: IntArray, indexOff
     }
 
     override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean {
-        for (i in xs.indices) {
-            val target = indexRange.first + i
-            if (target !in state.rootDomains[xs[i]]) return false
-            if (state.assumptions.isFrozenInt(xs[i]) && state.assignment.intValue(xs[i]) != target) return false
-        }
-        for (i in xs.indices) {
-            if (!state.assumptions.isFrozenInt(xs[i])) state.assignment.setInt(xs[i], indexRange.first + i)
-        }
+        for (i in xs.indices) if (!state.admitsSeed(xs[i], indexRange.first + i)) return false
+        for (i in xs.indices) state.seedInt(xs[i], indexRange.first + i)
         return true
     }
 
     // The positions whose value is not an index or does not map back.
-    override fun score(state: LocalSearchState, changed: Int, value: Long): Int {
-        var bad = 0
-        for (i in xs.indices) {
-            val v = if (xs[i] == changed) value else state.assignment.intValue(xs[i])
-            if (v !in indexRange) {
-                bad++
-                continue
-            }
-            val target = xs[(v - indexRange.first).toInt()]
-            val backVal = if (target == changed) value else state.assignment.intValue(target)
-            if (backVal != indexRange.first + i) bad++
-        }
-        return compressViolation(bad.toLong(), state.violationSoftCap)
-    }
+    override fun score(state: LocalSearchState, changed: Int, value: Long): Int = compressViolation(
+        brokenPairs(state, xs, xs, indexOffset, indexOffset, changed, value).toLong(),
+        state.violationSoftCap,
+    )
 }

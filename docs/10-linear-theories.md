@@ -143,7 +143,12 @@ The two kinds of number differ in what surrounds the engine. Over the integers `
 is `x - y <= c - 1`, so every arrow is an ordinary one and every solution is integral. Over
 the reals a strict inequality carries an infinitesimal shift, which rejects a zero-length
 cycle with a strict arrow in it, and disequalities are resolved by moving the solution
-slightly. Mixtures with general rows go through the LP.
+slightly. In a persistent session the graph also helps when only some rows are
+differences. At the start of each query it takes those rows and tracks their guards
+as search proceeds. A path proving `x <= z` can rule out `z < x` before a branch.
+With the graph checking conflicts along the trail, the session can defer further
+LP solves after the root until it needs an integer split or a model. Those solves
+cover the full system, including rows added during the query.
 
 ## Mixed problems
 
@@ -192,6 +197,14 @@ When arithmetic is involved as well, the two sides must agree on which shared te
 equal. The equality side reports each equality it derives. If arithmetic happens to give
 two shared terms the same value, and equality has not settled whether they are the same,
 the question is put to search as a split.
+
+A clause needs just one true literal. Once every permanent clause has one, the session
+can try completing the model without deciding every remaining bit. It reads unassigned
+arithmetic comparisons from the exact point and evaluates deferred word operations in
+dependency order. For example, if only the low bit of a sum is constrained, a mismatch
+can be explained by the two low input bits alone. Guessed inputs stay in the resulting
+clause so search can change them. The equality check and the returned model use the
+same completed words.
 
 A persistent term session sits directly above these components and unifies `push`/`pop`,
 named assertions and temporary query assumptions around activation Booleans. Popping a

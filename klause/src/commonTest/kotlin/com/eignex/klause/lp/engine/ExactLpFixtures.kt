@@ -60,3 +60,10 @@ internal fun LpScopedSolver.refine(
     basis = basis,
     witness = witness,
 )
+
+internal fun scopedLowerBoundModel(): ExactLpModel = exactModel(
+    listOf(exactColumn(0L, 10L), exactColumn(0L)),
+    matrix = listOf(exactEntries(-1L)),
+    rhs = longArrayOf(-1L),
+    costs = longArrayOf(1L, 0L),
+)

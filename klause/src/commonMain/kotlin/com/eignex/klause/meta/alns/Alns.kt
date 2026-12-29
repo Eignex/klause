@@ -12,6 +12,7 @@ import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.ResumableSolver
 import com.eignex.klause.engine.SearchInitializationCancelled
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.SliceWorkAccounting
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchParams
@@ -30,6 +31,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScore
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
+import com.eignex.klause.solver.resources.instructionAllowance
 import com.eignex.klause.solver.validation.checkPointRestrictions
 import com.eignex.klause.solver.validation.finiteWitnessVerifier
 import com.eignex.klause.stats.AlnsStats
@@ -669,35 +671,17 @@ internal class Alns(
             }
 
         override fun runSlice(
-            global: ExecutionControl,
-            sliceMillis: Long,
-            sliceNodes: Long,
-            onIncumbent: (MinimizeResult.WithSample) -> Unit,
-        ): MinimizeResult? = runInstructionSlice(
-            global, sliceMillis,
-            if (sliceNodes < 0L) Long.MAX_VALUE else ceil(sliceNodes * LS_INSTRUCTIONS_PER_WORK).toLong(),
-            onIncumbent,
-        )
-
-        override fun runInstructionSlice(
-            global: ExecutionControl,
-            sliceMillis: Long,
-            sliceInstructions: Long,
-            onIncumbent: (MinimizeResult.WithSample) -> Unit,
-        ): MinimizeResult? = runScheduledSlice(
-            global, sliceMillis, sliceInstructions, -1L, LS_INSTRUCTIONS_PER_WORK, onIncumbent,
-        )
-
-        override fun runScheduledSlice(
-            global: ExecutionControl,
-            sliceMillis: Long,
-            sliceInstructions: Long,
-            sliceWork: Long,
-            instructionsPerWork: Double,
+            allowance: SliceAllowance,
             onIncumbent: (MinimizeResult.WithSample) -> Unit,
         ): MinimizeResult? {
             verdict?.let { return it }
             check(!closed) { "the ALNS handle is closed" }
+            val global = allowance.global
+            val sliceMillis = allowance.millis
+            // Instructions priced here from the nodes already carry the whole allowance.
+            val sliceWork = if (allowance.instructions == null) -1L else allowance.nodes
+            val sliceInstructions = allowance.instructions ?: instructionAllowance(allowance.nodes)
+            val instructionsPerWork = allowance.instructionsPerWork ?: LS_INSTRUCTIONS_PER_WORK
             require(sliceInstructions >= 0L) { "slice instructions must be non-negative" }
             val token = if (sliceMillis == Long.MAX_VALUE) {
                 params.cancellation.lifetimeCancellation() or global
@@ -871,7 +855,7 @@ internal class Alns(
                 val handle = lsBootstrap
                 val result = when (handle) {
                     is InstructionSlicedSearch ->
-                        handle.runInstructionSlice(lsToken, Long.MAX_VALUE, sliceInstructions) {
+                        handle.runSlice(SliceAllowance(lsToken, Long.MAX_VALUE, instructions = sliceInstructions)) {
                             acceptBootstrap(it.sample, token, onIncumbent)
                         }
                     null -> {

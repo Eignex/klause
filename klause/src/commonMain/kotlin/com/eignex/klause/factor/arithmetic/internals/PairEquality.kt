@@ -15,6 +15,8 @@ import com.eignex.klause.propagation.currentBoundLiteral
 import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.inDomainAt
 import com.eignex.klause.propagation.lazyReasonSlots
+import com.eignex.klause.propagation.longAt
+import com.eignex.klause.propagation.putLong
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.div
@@ -29,7 +31,7 @@ internal const val PAIR_HOLE_PAYLOAD_SIZE: Int = 4
 internal fun explainPairHole(state: PropagationState, payload: IntArray): IntArray {
     val src = payload[0]
     val cause = payload[1]
-    val srcVal = (payload[2].toLong() shl 32) or (payload[3].toLong() and 0xFFFFFFFFL)
+    val srcVal = longAt(payload, 2)
     return if (srcVal in state.rootDomains[src]) {
         intArrayOf(cause, Lit.make(state.atomVarEq(src, srcVal), true))
     } else {
@@ -47,8 +49,7 @@ private fun pairHoleLazyReason(
     val out = state.lazyReasonSlots(PAIR_HOLE_PAYLOAD_SIZE, factorId)
     out[LAZY_PAYLOAD] = src
     out[LAZY_PAYLOAD + 1] = cause
-    out[LAZY_PAYLOAD + 2] = (srcVal ushr 32).toInt()
-    out[LAZY_PAYLOAD + 3] = srcVal.toInt()
+    putLong(out, LAZY_PAYLOAD + 2, srcVal)
     return out
 }
 

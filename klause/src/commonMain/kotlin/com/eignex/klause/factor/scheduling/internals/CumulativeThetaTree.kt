@@ -1,6 +1,17 @@
 package com.eignex.klause.factor.scheduling.internals
 
 import com.eignex.util.arrays.argsortBy
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.CheckedLongOverflowException
+import com.eignex.util.numbers.addExact
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.maxOf
+import com.eignex.util.numbers.mulExact
+import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.signum
+import com.eignex.util.numbers.times
+import com.eignex.util.numbers.toLong
 
 /**
  * Θ-tree for cumulative scheduling envelope reasoning — the data-structure half of the edge-finding
@@ -11,12 +22,12 @@ import com.eignex.util.arrays.argsortBy
  * active leaves in non-decreasing EST order each node keeps `e(v) = e(L) + e(R)` and
  * `env(v) = max(env(L) + e(R), env(R))`. Internal sweeps pre-order leaves via `setTasksByStart` for
  * O(log n) updates; public callers may activate tasks in any EST order and the tree reorders lazily
- * on query when an activation violates leaf order.
+ * on query when an activation violates leaf order. Only the final maximum is clamped to the [Long] range.
  */
 class CumulativeThetaTree(private val n: Int, capacity: Long) {
 
     init {
-        require(n >= 0) { "task count must be non-negative, got $n" }
+        require(n in 0..MAX_TASKS) { "task count must be in 0..$MAX_TASKS, got $n" }
         require(capacity >= 0) { "capacity must be non-negative, got $capacity" }
     }
 
@@ -24,15 +35,15 @@ class CumulativeThetaTree(private val n: Int, capacity: Long) {
 
     internal fun matches(tasks: Int, capacity: Long): Boolean = tasks == n && capacity == capacityL
 
-    private val leafBase: Int = run {
-        var p = 1
-        while (p < n.coerceAtLeast(1)) p = p shl 1
-        p
-    }
+    private val leafBase: Int = if (n <= 1) 1 else 1 shl (Int.SIZE_BITS - (n - 1).countLeadingZeroBits())
 
     private val treeSize: Int = leafBase * 2
     private val energy = LongArray(treeSize)
     private val env = LongArray(treeSize) { NO_ENV }
+
+    // A wide child can lose the maximum or return to range after a later block adds its energy.
+    private var wide: Array<Block?>? = null
+
     private val active = BooleanArray(treeSize)
     private val minEst = LongArray(treeSize)
     private val maxEst = LongArray(treeSize)
@@ -52,6 +63,7 @@ class CumulativeThetaTree(private val n: Int, capacity: Long) {
 
     /** Deactivates every task. */
     fun clear() {
+        wide = null
         for (k in 0 until treeSize) {
             energy[k] = 0L
             env[k] = NO_ENV
@@ -80,12 +92,21 @@ class CumulativeThetaTree(private val n: Int, capacity: Long) {
         taskEnergyValues[id] = taskEnergy
         if (orderDirty) return
         val k = leafOf[id]
+        setLeaf(k, est, taskEnergy)
+        siftUp(k)
+    }
+
+    private fun setLeaf(k: Int, est: Long, taskEnergy: Long) {
         active[k] = true
-        energy[k] = taskEnergy
-        env[k] = capacityL * est + taskEnergy
         minEst[k] = est
         maxEst[k] = est
-        siftUp(k)
+        energy[k] = taskEnergy
+        try {
+            env[k] = addExact(mulExact(capacityL, est), taskEnergy)
+            wide?.set(k, null)
+        } catch (_: CheckedLongOverflowException) {
+            storeWide(k, taskBlock(est, taskEnergy))
+        }
     }
 
     /** Removes task [id] from Θ. */
@@ -97,6 +118,7 @@ class CumulativeThetaTree(private val n: Int, capacity: Long) {
         if (orderDirty) return
         val k = leafOf[id]
         active[k] = false
+        wide?.set(k, null)
         energy[k] = 0L
         env[k] = NO_ENV
         siftUp(k)
@@ -109,7 +131,7 @@ class CumulativeThetaTree(private val n: Int, capacity: Long) {
     fun envOfTheta(): Long {
         if (activeCount == 0) return NO_ENV
         if (orderDirty) rebuildInStartOrder()
-        return env[1]
+        return wide?.get(1)?.envelope() ?: env[1]
     }
 
     /** Root envelope if [id] were activated with (`est`, [taskEnergy]), without mutating the tree. */
@@ -117,83 +139,86 @@ class CumulativeThetaTree(private val n: Int, capacity: Long) {
         require(id in 0 until n) { "task id $id out of 0..${n - 1}" }
         require(taskEnergy >= 0L) { "task energy must be non-negative, got $taskEnergy" }
         if (orderDirty) rebuildInStartOrder()
+        if (wide?.get(1) != null) return envIfActivatedOrdered(id, est, taskEnergy)
+        return try {
+            envIfActivatedNarrow(id, est, taskEnergy)
+        } catch (_: CheckedLongOverflowException) {
+            envIfActivatedOrdered(id, est, taskEnergy)
+        }
+    }
+
+    private fun envIfActivatedNarrow(id: Int, est: Long, taskEnergy: Long): Long {
         var k = leafOf[id]
         var e = taskEnergy
-        var ev = capacityL * est + taskEnergy
-        var lo = est
-        var hi = est
+        var ev = addExact(mulExact(capacityL, est), taskEnergy)
+        // Existing leaves are already ordered. Only the proposed start can cross a sibling's boundary.
         while (k > 1) {
-            val parent = k ushr 1
-            val left = parent shl 1
-            val right = left or 1
-            if (k == left) {
-                if (active[right]) {
-                    if (hi > minEst[right]) return envIfActivatedOrdered(id, est, taskEnergy)
-                    hi = maxEst[right]
-                    ev = maxOf(ev + energy[right], env[right])
-                    e += energy[right]
+            val sibling = k xor 1
+            if (active[sibling]) {
+                if (k < sibling) {
+                    if (est > minEst[sibling]) return envIfActivatedOrdered(id, est, taskEnergy)
+                    ev = maxOf(addExact(ev, energy[sibling]), env[sibling])
+                } else {
+                    if (maxEst[sibling] > est) return envIfActivatedOrdered(id, est, taskEnergy)
+                    ev = maxOf(addExact(env[sibling], e), ev)
                 }
-            } else if (active[left]) {
-                if (maxEst[left] > lo) return envIfActivatedOrdered(id, est, taskEnergy)
-                lo = minEst[left]
-                ev = maxOf(env[left] + e, ev)
-                e += energy[left]
+                e = addExact(e, energy[sibling])
             }
-            k = parent
+            k = k ushr 1
         }
         return ev
     }
 
-    // Exact O(log n) non-mutating fold when the hypothetical `est` falls out of `leafOf[id]`'s EST slot.
+    // Only the paths to the excluded leaf and the insertion point need to be split.
     private fun envIfActivatedOrdered(id: Int, est: Long, taskEnergy: Long): Long {
         val excludeLeaf = if (taskActive[id]) leafOf[id] else -1
-        val leftBlock = Block()
-        val rightBlock = Block()
+        var left: Block? = null
+        var right: Block? = null
 
         fun visit(k: Int, nodeLo: Int, nodeHi: Int) {
             if (!active[k]) return
-            if (nodeLo == nodeHi) {
-                if (k == excludeLeaf) return
-                val target = if (minEst[k] <= est) leftBlock else rightBlock
-                target.append(energy[k], env[k])
-                return
-            }
             if (excludeLeaf !in nodeLo..nodeHi) {
                 if (maxEst[k] <= est) {
-                    leftBlock.append(energy[k], env[k])
+                    left = left.then(block(k))
                     return
                 }
                 if (minEst[k] > est) {
-                    rightBlock.append(energy[k], env[k])
+                    right = right.then(block(k))
                     return
                 }
             }
+            if (nodeLo == nodeHi) return
             val mid = (nodeLo + nodeHi) ushr 1
             visit(k shl 1, nodeLo, mid)
             visit((k shl 1) or 1, mid + 1, nodeHi)
         }
 
         visit(1, leafBase, treeSize - 1)
-        leftBlock.append(taskEnergy, capacityL * est + taskEnergy)
-        if (rightBlock.active) leftBlock.append(rightBlock.energy, rightBlock.env)
-        return leftBlock.env
+        val prefix = left.then(taskBlock(est, taskEnergy))
+        return (right?.let { prefix.then(it) } ?: prefix).envelope()
     }
 
-    private class Block {
-        var active = false
-        var energy = 0L
-        var env = NO_ENV
-
-        fun append(nodeEnergy: Long, nodeEnv: Long) {
-            if (active) {
-                env = maxOf(env + nodeEnergy, nodeEnv)
-                energy += nodeEnergy
-            } else {
-                active = true
-                energy = nodeEnergy
-                env = nodeEnv
-            }
+    private class Block(val energy: BigInt, val env: BigInt) {
+        fun envelope(): Long = when {
+            env.fitsLong() -> env.toLong()
+            env.signum() < 0 -> Long.MIN_VALUE
+            else -> Long.MAX_VALUE
         }
+    }
+
+    private fun Block?.then(next: Block): Block =
+        if (this == null) next else Block(energy + next.energy, maxOf(env + next.energy, next.env))
+
+    private fun taskBlock(est: Long, taskEnergy: Long): Block {
+        val e = bigIntOf(taskEnergy)
+        return Block(e, bigIntOf(capacityL) * bigIntOf(est) + e)
+    }
+
+    private fun block(k: Int): Block = wide?.get(k) ?: Block(bigIntOf(energy[k]), bigIntOf(env[k]))
+
+    private fun storeWide(k: Int, block: Block) {
+        val blocks = wide ?: arrayOfNulls<Block>(treeSize).also { wide = it }
+        blocks[k] = block
     }
 
     private fun siftUp(start: Int) {
@@ -214,29 +239,34 @@ class CumulativeThetaTree(private val n: Int, capacity: Long) {
         val activeL = active[l]
         val activeR = active[r]
         active[k] = activeL || activeR
-        energy[k] = energy[l] + energy[r]
-        when {
-            activeL && activeR -> {
-                if (maxEst[l] > minEst[r]) return false
-                minEst[k] = minEst[l]
-                maxEst[k] = maxEst[r]
-                env[k] = maxOf(env[l] + energy[r], env[r])
-            }
-            activeL -> {
-                minEst[k] = minEst[l]
-                maxEst[k] = maxEst[l]
-                env[k] = env[l]
-            }
-            activeR -> {
-                minEst[k] = minEst[r]
-                maxEst[k] = maxEst[r]
-                env[k] = env[r]
-            }
-            else -> {
-                env[k] = NO_ENV
-            }
+        if (activeL && activeR) {
+            if (maxEst[l] > minEst[r]) return false
+            minEst[k] = minEst[l]
+            maxEst[k] = maxEst[r]
+            combineBlocks(k, l, r)
+        } else {
+            val child = if (activeL) l else r
+            minEst[k] = minEst[child]
+            maxEst[k] = maxEst[child]
+            energy[k] = energy[child]
+            env[k] = env[child]
+            wide?.let { it[k] = it[child] }
         }
         return true
+    }
+
+    private fun combineBlocks(k: Int, l: Int, r: Int) {
+        if (wide?.get(l) == null && wide?.get(r) == null) {
+            // The right energy is non-negative, so both additions have the same upper bound.
+            val room = Long.MAX_VALUE - energy[r]
+            if (energy[l] <= room && env[l] <= room) {
+                energy[k] = energy[l] + energy[r]
+                env[k] = maxOf(env[l] + energy[r], env[r])
+                wide?.set(k, null)
+                return
+            }
+        }
+        storeWide(k, block(l).then(block(r)))
     }
 
     private fun rebuildInStartOrder() {
@@ -246,6 +276,7 @@ class CumulativeThetaTree(private val n: Int, capacity: Long) {
         val sorted = argsortBy(activeCount, IntArray(activeCount), IntArray(activeCount)) { a, b ->
             taskEst[activeIds[a]].compareTo(taskEst[activeIds[b]])
         }
+        wide = null
         for (k in leafBase until treeSize) {
             active[k] = false
             energy[k] = 0L
@@ -256,13 +287,7 @@ class CumulativeThetaTree(private val n: Int, capacity: Long) {
             val id = activeIds[sorted[pos]]
             val leaf = leafBase + pos
             leafOf[id] = leaf
-            val est = taskEst[id]
-            val e = taskEnergyValues[id]
-            active[leaf] = true
-            energy[leaf] = e
-            env[leaf] = capacityL * est + e
-            minEst[leaf] = est
-            maxEst[leaf] = est
+            setLeaf(leaf, taskEst[id], taskEnergyValues[id])
             pos++
         }
         for (id in 0 until n) {
@@ -276,5 +301,8 @@ class CumulativeThetaTree(private val n: Int, capacity: Long) {
     companion object {
         /** Envelope returned by [envOfTheta] when Θ is empty. */
         const val NO_ENV: Long = Long.MIN_VALUE / 2
+
+        // Backing arrays hold 2 * leafBase entries where leafBase is the next power of two >= n.
+        private const val MAX_TASKS: Int = 1 shl 29
     }
 }

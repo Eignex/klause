@@ -254,6 +254,7 @@ class FlowCoverSeparatorTest {
                 1 -> feasible[col] = 1.5
             }
         }
+        assertTrue(cuts.isNotEmpty())
         for (cut in cuts) {
             val lhs = cut.cols.indices.sumOf { cut.coeffs[it] * feasible[cut.cols[it]] }
             assertTrue(lhs <= cut.rhs + 1e-6)

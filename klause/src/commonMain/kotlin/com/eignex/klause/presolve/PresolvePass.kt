@@ -9,14 +9,12 @@ import com.eignex.klause.presolve.linear.RealLinearElimination
 import com.eignex.klause.presolve.linear.SingletonInequalityProjection
 import com.eignex.klause.presolve.linear.isAffineDefinition
 import com.eignex.klause.presolve.structural.ComparisonClauseFold
-import com.eignex.klause.presolve.structural.DuplicateColumnMerges
 import com.eignex.klause.presolve.structural.DuplicateColumns
 import com.eignex.klause.presolve.structural.IntegerStructure
 import com.eignex.klause.presolve.structural.RedundantConstraints
 import com.eignex.klause.presolve.structural.StructuralReduction
 import com.eignex.klause.presolve.structural.SubsetDomination
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 
 internal class MatrixPassResult(
@@ -78,9 +76,6 @@ internal class MatrixPassState(
     val probeRealResume = PassResume()
     val symmetryCursor = MatrixChangeCursor()
     val objSymmetryCursor = MatrixChangeCursor()
-
-    // Non-rebuild sample lifts (finite duplicate-column aggregate splits) composed with matrix rebuilds.
-    val finiteReconstructs = ArrayList<(Sample) -> Sample>()
 
     fun hasAffineWork(matrix: PresolveMatrix?, control: ExecutionControl): Boolean {
         val m = matrix ?: return true
@@ -420,11 +415,9 @@ enum class PresolvePass(
             } else {
                 MatrixPassResult.UNCHANGED
             }
-            if (intRes.infeasible || matrix.infeasible || intRes.interrupted || control.presolveStopped()) {
-                intRes
-            } else if (ctx.allowRealColumnReductions && matrix.columns.relaxesRows && matrix.numRealVars > 0) {
+            withRealColumns(intRes, matrix, ctx, control) {
                 val activeObjective = matrix.objective ?: ctx.linearObjective
-                val realRes = RealLinearElimination.eliminateOnMatrix(
+                RealLinearElimination.eliminateOnMatrix(
                     matrix = matrix,
                     cursor = state.realAffineCursor,
                     objective = activeObjective,
@@ -432,13 +425,6 @@ enum class PresolvePass(
                     allowObjectiveRewrite = activeObjective != null,
                     control = control,
                 )
-                MatrixPassResult(
-                    changed = intRes.changed || realRes.changed,
-                    infeasible = realRes.infeasible || matrix.infeasible,
-                    interrupted = realRes.interrupted,
-                )
-            } else {
-                intRes
             }
         }
 
@@ -462,7 +448,7 @@ enum class PresolvePass(
             if (!state.isFinite && r.changed && r.clippedDeclarations) {
                 matrix.columns.markIntColumnsModified()
             }
-            MatrixPassResult(r.changed, r.infeasible, r.interrupted)
+            r.pass
         }
 
         FOLD_COMPARISON_CLAUSES -> ComparisonClauseFold.foldOnMatrix(
@@ -476,17 +462,13 @@ enum class PresolvePass(
         )
 
         MERGE_DUPLICATE_COLUMNS -> {
-            val r = DuplicateColumns.mergeOnMatrix(
+            DuplicateColumns.mergeOnMatrix(
                 matrix,
                 state.dupColumnsCursor,
                 ctx.objectiveIntVars,
                 isFinite = state.isFinite,
                 control = control,
             )
-            if (r.changed && state.isFinite && r.finiteBatches.isNotEmpty()) {
-                state.finiteReconstructs.add(DuplicateColumnMerges(r.finiteBatches)::reconstruct)
-            }
-            MatrixPassResult(r.changed, infeasible = false, interrupted = r.interrupted)
         }
 
         PROJECT_SINGLETON_INEQUALITIES -> {
@@ -497,28 +479,19 @@ enum class PresolvePass(
             } else {
                 MatrixPassResult.UNCHANGED
             }
-            if (intRes.infeasible || matrix.infeasible || intRes.interrupted || control.presolveStopped()) {
-                intRes
-            } else if (ctx.allowRealColumnReductions && matrix.columns.relaxesRows && matrix.numRealVars > 0) {
-                val realRes = RealLinearElimination.projectSingletonInequalitiesOnMatrix(
+            withRealColumns(intRes, matrix, ctx, control) {
+                RealLinearElimination.projectSingletonInequalitiesOnMatrix(
                     matrix = matrix,
                     cursor = state.realSingletonCursor,
                     objective = matrix.objective ?: ctx.linearObjective,
                     objectiveRealCoeffs = ctx.objectiveRealCoeffs,
                     control = control,
                 )
-                MatrixPassResult(
-                    changed = intRes.changed || realRes.changed,
-                    infeasible = realRes.infeasible || matrix.infeasible,
-                    interrupted = realRes.interrupted,
-                )
-            } else {
-                intRes
             }
         }
 
         BREAK_OBJECTIVE_SYMMETRIES -> {
-            val r = SymmetryBreaking.breakOnMatrix(
+            SymmetryBreaking.breakOnMatrix(
                 matrix,
                 state.objSymmetryCursor,
                 isFinite = true,
@@ -530,8 +503,7 @@ enum class PresolvePass(
                 solutionSetSensitive = ctx.solutionSetSensitive,
                 modelBreaksSymmetry = ctx.modelBreaksSymmetry,
                 control = control,
-            )
-            MatrixPassResult(r.changed, r.infeasible, r.interrupted)
+            ).pass
         }
 
         BREAK_SYMMETRIES -> {
@@ -549,7 +521,7 @@ enum class PresolvePass(
             if (!state.isFinite && r.changed && r.clippedValueSets.isNotEmpty()) {
                 for ((v, dom) in r.clippedValueSets) matrix.restrictIntDomain(v, dom, control)
             }
-            MatrixPassResult(r.changed, r.infeasible, r.interrupted)
+            r.pass
         }
 
         DUAL_FIX -> DominatedVariables.fixOnMatrix(
@@ -607,6 +579,25 @@ enum class PresolvePass(
             AmoCliqueMerge.mergeOnMatrix(matrix, state.amoCursor, source = !state.isFinite, control = control)
 
         else -> error("$name is a $stage pass and has no Stage.PROBLEM matrix hook")
+    }
+
+    // Continues a pass over the integer columns with its half over the real columns.
+    private inline fun withRealColumns(
+        integers: MatrixPassResult,
+        matrix: PresolveMatrix,
+        ctx: PresolveContext,
+        control: ExecutionControl,
+        reals: () -> MatrixPassResult,
+    ): MatrixPassResult {
+        val ended = integers.infeasible || matrix.infeasible || integers.interrupted || control.presolveStopped()
+        val reducesReals = ctx.allowRealColumnReductions && matrix.columns.relaxesRows && matrix.numRealVars > 0
+        if (ended || !reducesReals) return integers
+        val result = reals()
+        return MatrixPassResult(
+            changed = integers.changed || result.changed,
+            infeasible = result.infeasible || matrix.infeasible,
+            interrupted = result.interrupted,
+        )
     }
 
     /** Where a pass runs. */

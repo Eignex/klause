@@ -41,6 +41,15 @@ internal inline fun <T> certifiedOr(withheld: T, invalid: T, block: () -> T): T 
     invalid
 }
 
+// The value of `block`, or null when a function has none there or its domain has no certificate.
+internal inline fun <T : Any> definedOrNull(block: () -> T?): T? = try {
+    block()
+} catch (_: RealDomainInvalid) {
+    null
+} catch (_: RealCertificationUnavailable) {
+    null
+}
+
 internal class ExactRealArithmetic(
     val transcendental: TranscendentalArithmetic,
     val algebraic: AlgebraicArithmetic,
@@ -439,24 +448,10 @@ internal class ExactRealArithmetic(
         return RationalEnclosure(refined.lowerBound, refined.upperBound)
     }
 
-    // Outward dyadics keep a composed series from raising an earlier series' large denominators to new powers.
-    private fun RationalEnclosure.compactArgument(terms: Int): RationalEnclosure {
-        val precision = 3L * terms + 20L
-        fun round(value: BigFraction, upper: Boolean): BigFraction {
-            val numeratorBits = value.numeratorBitLength()
-            val denominatorBits = value.denominatorBitLength()
-            if (value.isZero || denominatorBits <= precision) return value
-            val shift = precision + denominatorBits - numeratorBits
-            val grid = transcendental.dyadicGrid(shift)
-            val scaled = transcendental.multiply(value, grid)
-            val rounded = if (upper) scaled.ceil() else scaled.floor()
-            return transcendental.divide(rounded, grid)
-        }
-        return try {
-            RationalEnclosure(round(lower, upper = false), round(upper, upper = true))
-        } catch (_: TranscendentalResourceLimit) {
-            this
-        }
+    private fun RationalEnclosure.compactArgument(terms: Int): RationalEnclosure = try {
+        roundedOutward(terms, transcendental)
+    } catch (_: TranscendentalResourceLimit) {
+        this
     }
 
     // The source operator checks this domain before storing an authoritative expression.

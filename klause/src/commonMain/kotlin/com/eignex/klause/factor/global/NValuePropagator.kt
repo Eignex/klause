@@ -2,24 +2,29 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecedents
+import com.eignex.klause.factor.circuit.internals.CpGate
 import com.eignex.klause.factor.circuit.internals.cpGateShouldSkip
+import com.eignex.klause.factor.global.internals.REGIN_RETAINED_MATCHING_NODES
 import com.eignex.klause.factor.global.internals.ReginReachability
+import com.eignex.klause.factor.global.internals.ValueIds
 import com.eignex.klause.factor.global.internals.hallReason
+import com.eignex.klause.factor.global.internals.reginMaximumMatching
 import com.eignex.klause.factor.global.internals.reginTarjanScc
-import com.eignex.klause.factor.global.internals.reginTryAugment
+import com.eignex.klause.factor.global.internals.retainMatchingRows
 import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.IntEvent
+import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.OptionalPresence
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.boundLiteral
+import com.eignex.klause.propagation.checkFiniteWork
+import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
-import com.eignex.util.collections.MutableLongIntMap
 
 internal class NValuePropagator(
     val intVars: IntArray,
@@ -28,7 +33,24 @@ internal class NValuePropagator(
     private val mode: NValue.Mode,
     private val presents: IntArray,
     private val exceptValues: Set<Long>,
-) : Propagator {
+) : InterruptiblePropagator {
+
+    private class NValueGate : CpGate() {
+        var scratch: MatchingScratch? = null
+    }
+
+    private class MatchingScratch(n: Int) {
+        var rows: Array<IntArray>? = null
+        val varToVal = IntArray(n)
+        val distance = IntArray(n)
+        val queue = IntArray(n)
+        val iter = IntArray(n)
+    }
+
+    override fun interrupted(state: PropagationState, factorId: Int) {
+        state.propagatorFailures.remove(this)
+        (state.refPayload[factorId] as? CpGate)?.started = false
+    }
 
     override val initialIntEventWatches: IntArray? =
         if (presents.isEmpty()) IntEvent.allEventWatches(intVars) else null
@@ -60,6 +82,9 @@ internal class NValuePropagator(
         // kernel filtering cannot count every position as a required representative.
         if (presents.isNotEmpty() || exceptValues.isNotEmpty()) return propagateGreedy(state)
 
+        val gate = (state.refPayload[factorId] as? NValueGate) ?: NValueGate().also {
+            state.refPayload[factorId] = it
+        }
         if (state.cpGateShouldSkip(factorId)) return true
 
         // atLeast / eq: the distinct count is at most a maximum var↦value matching (Bessière, Hebrard, Hnich,
@@ -68,22 +93,7 @@ internal class NValuePropagator(
         if (mode != NValue.Mode.AtMost) {
             // The matching enumerates domains; a domain too large to walk falls back to `n ≤ |xs|`.
             if (xs.all { state.intDomains[it].spanOrNull(DEFAULT_DOMAIN_WALK_CAP) != null }) {
-                val matching = buildMatching(state)
-                // No matching is larger: the variables alternating paths reach from unmatched ones are
-                // confined to the values they reach (König's cover), a Hall set.
-                val cover = if (state.currentLevel == 0) {
-                    null
-                } else {
-                    hallReason(state, kingCoverVars(matching), emptyIntArray())
-                }
-                if (matching.size < state.intDomains[n].max &&
-                    !state.tightenIntMax(n, matching.size.toLong(), cover)
-                ) {
-                    return failOn(state, cover, n)
-                }
-                if (state.intDomains[n].min == matching.size.toLong()) {
-                    if (!atLeastGacPrune(state, matching, cover)) return false
-                }
+                if (!propagateMatching(state, buildMatching(state, gate))) return false
             } else if (xs.size < state.intDomains[n].max && !state.tightenIntMax(n, xs.size.toLong(), IntArray(0))) {
                 return failOn(state, IntArray(0), n)
             }
@@ -95,14 +105,24 @@ internal class NValuePropagator(
         return true
     }
 
-    // The variables reachable over alternating paths (unmatched edges var→value, matched value→var) from the
-    // unmatched variables. A maximum matching has no augmenting path, so each search only marks what it reaches.
-    private fun kingCoverVars(m: Matching): IntArray {
-        val reached = BooleanArray(m.valToVar.size)
+    private fun propagateMatching(state: PropagationState, matching: Matching): Boolean {
+        val count = state.intDomains[n]
+        val maximum = matching.size.toLong()
+        if (count.max <= maximum && count.min < maximum) return true
+
+        // Alternating paths from unmatched variables reach a Hall set that certifies the upper bound.
+        val cover = if (state.currentLevel == 0) null else hallReason(state, coverVars(matching), emptyIntArray())
+        if (count.max > maximum && !state.tightenIntMax(n, maximum, cover)) return failOn(state, cover, n)
+        return state.intDomains[n].min != maximum || atLeastGacPrune(state, matching, cover)
+    }
+
+    // The final BFS reaches the Hall set from all unmatched variables. Keep the original variable order.
+    private fun coverVars(m: Matching): IntArray {
+        val cover = IntArrayList()
         for (i in xs.indices) {
-            if (m.varToVal[i] == -1) reginTryAugment(i, m.adj, m.varToVal, m.valToVar, reached)
+            if (m.distance[i] != Int.MAX_VALUE) cover.add(xs[i])
         }
-        return xs.indices.filter { m.varToVal[it] == -1 || reached[m.varToVal[it]] }.map { xs[it] }.toIntArray()
+        return cover.toIntArray()
     }
 
     private fun propagateGreedy(state: PropagationState): Boolean {
@@ -119,17 +139,7 @@ internal class NValuePropagator(
                     fixedValues.add(domain.min)
                 }
             }
-            val nDom = state.intDomains[n]
-            val tightenMin = mode != NValue.Mode.AtLeast && fixedValues.size.toLong() > nDom.min
-            val tightenMax = mode != NValue.Mode.AtMost && nonAbsent.size.toLong() < nDom.max
-            if (!tightenMin && !tightenMax) return true
-            val boundsAnt = OptionalPresence.withPresencePremises(
-                presents, state, collectHoleAndBoundAntecedents(state, xs),
-            )
-            if (tightenMin && !state.tightenIntMin(n, fixedValues.size.toLong(), boundsAnt)) {
-                return false
-            }
-            return !tightenMax || state.tightenIntMax(n, nonAbsent.size.toLong(), boundsAnt)
+            return tightenCount(state, fixedValues.size.toLong(), nonAbsent.size.toLong())
         }
         val unionValues = LongHashSet()
         for (i in xs.indices) {
@@ -151,14 +161,17 @@ internal class NValuePropagator(
                 d.values.forEach { covered.add(it) }
             }
         }
+        return tightenCount(state, minDistinct.toLong(), maxDistinct.toLong())
+    }
+
+    private fun tightenCount(state: PropagationState, minDistinct: Long, maxDistinct: Long): Boolean {
         val nDom = state.intDomains[n]
-        val tightenMin = mode != NValue.Mode.AtLeast && minDistinct.toLong() > nDom.min
-        val tightenMax = mode != NValue.Mode.AtMost && maxDistinct.toLong() < nDom.max
+        val tightenMin = mode != NValue.Mode.AtLeast && minDistinct > nDom.min
+        val tightenMax = mode != NValue.Mode.AtMost && maxDistinct < nDom.max
         if (!tightenMin && !tightenMax) return true
         val ant = OptionalPresence.withPresencePremises(presents, state, collectHoleAndBoundAntecedents(state, xs))
-        if (tightenMin && !state.tightenIntMin(n, minDistinct.toLong(), ant)) return false
-        if (tightenMax && !state.tightenIntMax(n, maxDistinct.toLong(), ant)) return false
-        return true
+        if (tightenMin && !state.tightenIntMin(n, minDistinct, ant)) return false
+        return !tightenMax || state.tightenIntMax(n, maxDistinct, ant)
     }
 
     private class Matching(
@@ -167,36 +180,43 @@ internal class NValuePropagator(
         val values: LongArray,
         val adj: Array<IntArray>,
         val size: Int,
+        val distance: IntArray,
     )
 
-    private fun buildMatching(state: PropagationState): Matching {
-        val valueId = MutableLongIntMap()
-        val values = LongArrayList()
-        val adj = Array(xs.size) { i ->
+    private fun buildMatching(state: PropagationState, gate: NValueGate): Matching {
+        val scratch = gate.scratch ?: MatchingScratch(xs.size).also {
+            if (xs.size <= REGIN_RETAINED_MATCHING_NODES) gate.scratch = it
+        }
+        val ids = ValueIds()
+        val varToVal = scratch.varToVal
+        val holders = IntArrayList()
+        // Value ids depend on enumeration order. Refill every row and retain only a complete, bounded graph.
+        val adj = scratch.rows ?: Array(xs.size) { emptyIntArray() }
+        scratch.rows = null
+        for (i in xs.indices) {
+            state.checkFiniteWork()
+            varToVal[i] = -1
             val domain = state.intDomains[xs[i]].values
-            val ids = IntArray(domain.size)
+            val row = if (adj[i].size == domain.size) adj[i] else IntArray(domain.size).also { adj[i] = it }
             var filled = 0
             domain.forEachValue { v ->
-                var id = valueId.getOrDefault(v, -1)
-                if (id < 0) {
-                    id = values.size
-                    values.add(v)
-                    valueId.put(v, id)
+                state.checkFiniteWork()
+                val id = ids.idFor(v)
+                if (id == holders.size) holders.add(-1)
+                // With an empty seed every variable is in layer zero, so the first phase takes only free values.
+                if (varToVal[i] == -1 && holders[id] == -1) {
+                    varToVal[i] = id
+                    holders[id] = i
                 }
-                ids[filled++] = id
+                row[filled++] = id
             }
-            ids
         }
-        val nVals = values.size
-        val varToVal = IntArray(xs.size) { -1 }
-        val valToVar = IntArray(nVals) { -1 }
-        val seen = BooleanArray(nVals)
-        var matched = 0
-        for (i in xs.indices) {
-            seen.fill(false)
-            if (reginTryAugment(i, adj, varToVal, valToVar, seen)) matched++
-        }
-        return Matching(varToVal, valToVar, values.toLongArray(), adj, matched)
+        if (retainMatchingRows(xs.size) { adj[it].size }) scratch.rows = adj
+        val valToVar = holders.toIntArray()
+        val matched = reginMaximumMatching(
+            xs.size, adj, varToVal, valToVar, scratch.distance, scratch.queue, state, scratch.iter,
+        )
+        return Matching(varToVal, valToVar, ids.valueOfId.toLongArray(), adj, matched, scratch.distance)
     }
 
     // With a mandatory maximum matching, a pair in no maximum matching is removed and a matched pair crossing
@@ -259,7 +279,8 @@ internal class NValuePropagator(
         val nv = xs.size
         val minVal = LongArray(nv)
         val maxVal = LongArray(nv)
-        val order = IntArray(nv)
+        val indices = IntArray(nv)
+        val scratch = IntArray(nv)
         var loop = true
         while (loop) {
             loop = false
@@ -267,10 +288,10 @@ internal class NValuePropagator(
                 minVal[i] = state.intDomains[xs[i]].min
                 maxVal[i] = state.intDomains[xs[i]].max
             }
-            val rLb = kernelPass(state, nv, minVal, maxVal, order, lowerPass = true)
+            val rLb = kernelPass(state, nv, minVal, maxVal, indices, scratch, lowerPass = true)
             if (rLb < 0) return false
             if (rLb > 0) loop = true
-            val rUb = kernelPass(state, nv, minVal, maxVal, order, lowerPass = false)
+            val rUb = kernelPass(state, nv, minVal, maxVal, indices, scratch, lowerPass = false)
             if (rUb < 0) return false
             if (rUb > 0) loop = true
         }
@@ -284,14 +305,16 @@ internal class NValuePropagator(
         nv: Int,
         minVal: LongArray,
         maxVal: LongArray,
-        order: IntArray,
+        indices: IntArray,
+        scratch: IntArray,
         lowerPass: Boolean,
     ): Int {
         // Index tie-break keeps the grouping deterministic across fires. Bounds are compared directly
         // because negating Long.MIN_VALUE cannot reverse its order.
-        val comparator = if (lowerPass) compareBy<Int> { minVal[it] } else compareByDescending<Int> { maxVal[it] }
-        val sorted = (0 until nv).sortedWith(comparator.thenByDescending { it })
-        for (idx in 0 until nv) order[idx] = sorted[idx]
+        val order = argsortBy(nv, indices, scratch) { a, b ->
+            val byBound = if (lowerPass) minVal[a].compareTo(minVal[b]) else maxVal[b].compareTo(maxVal[a])
+            if (byBound != 0) byBound else b.compareTo(a)
+        }
         val kerRep = BooleanArray(nv)
         // Per group: the member whose bound closes its window (its least upper bound in the lower pass), and
         // the window's far edge. These members' ranges are pairwise disjoint.

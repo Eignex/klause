@@ -29,14 +29,7 @@ internal object MpsLpCheckpoint {
     ) {
         val stop = prepareStop()
         val prepared = MpsLpAdmission.rootRelaxation(problem, objective, stop)
-        val sourceModel = requireNotNull(call(prepared, "getModel"))
-        val authority = Class.forName(ENGINE + "LpModelAuthorityKt").methods.single {
-            it.name == "authoritativeModel" && it.parameterCount == 1
-        }.invoke(null, sourceModel)
-        val trail = Class.forName(ENGINE + "LpBoundTrail").constructors.single {
-            it.parameterCount == 1 && it.parameterTypes.single().isInstance(authority)
-        }.newInstance(authority)
-        val state = requireNotNull(call(trail, "getState"))
+        val state = NumericalResidualProfile.exactLpState(requireNotNull(call(prepared, "getModel")))
         val meter = Class.forName(ENGINE + "LpProjectionMeter").getConstructor().newInstance()
         val model = requireNotNull(call(state, "toWorkingModel", meter))
         out.resolve("checkpoint-shape.json").writeText(NumericalResidualProfile.shape(state).toString())

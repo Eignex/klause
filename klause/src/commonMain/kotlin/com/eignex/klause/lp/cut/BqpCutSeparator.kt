@@ -13,13 +13,15 @@ import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.lp.statesBothBounds
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.LocalCoordinates
 import com.eignex.klause.util.SparseLongRow
+import com.eignex.klause.util.siftHeapDown
+import com.eignex.klause.util.siftHeapUp
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.LongHashSet
-import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntLongMap
-import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
@@ -105,24 +107,11 @@ internal class BqpProductGraph(
                 fwdEdges[e.v].add(idx)
             }
         }
-        fwdNeighbors = Array(n) { v ->
-            val count = fwdLists[v].size
-            if (count <= 1) {
-                fwdLists[v].toIntArray()
-            } else {
-                val order = argsortBy(count) { a, b -> fwdLists[v][a].compareTo(fwdLists[v][b]) }
-                IntArray(count) { fwdLists[v][order[it]] }
-            }
+        val fwdOrder = Array(n) { v ->
+            argsortBy(fwdLists[v].size) { a, b -> fwdLists[v][a].compareTo(fwdLists[v][b]) }
         }
-        fwdEdgeIds = Array(n) { v ->
-            val count = fwdLists[v].size
-            if (count <= 1) {
-                fwdEdges[v].toIntArray()
-            } else {
-                val order = argsortBy(count) { a, b -> fwdLists[v][a].compareTo(fwdLists[v][b]) }
-                IntArray(count) { fwdEdges[v][order[it]] }
-            }
-        }
+        fwdNeighbors = Array(n) { v -> IntArray(fwdLists[v].size) { fwdLists[v][fwdOrder[v][it]] } }
+        fwdEdgeIds = Array(n) { v -> IntArray(fwdLists[v].size) { fwdEdges[v][fwdOrder[v][it]] } }
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
@@ -248,6 +237,12 @@ internal class BqpProductGraph(
         val triEdges = IntArray(3)
         val triInF = BooleanArray(3)
         val triThreshold = 2.0 * tol
+        fun considerTriangle(excess: Double, first: Boolean, second: Boolean, third: Boolean) {
+            triInF[0] = first
+            triInF[1] = second
+            triInF[2] = third
+            if (excess > triThreshold) considerCycle(triVerts, triEdges, triInF, 3)
+        }
         outer@ for (u in 0 until numVertices) {
             val uNbrs = fwdNeighbors[u]
             val uEdges = fwdEdgeIds[u]
@@ -279,34 +274,10 @@ internal class BqpProductGraph(
                                 triEdges[0] = euv
                                 triEdges[1] = evw
                                 triEdges[2] = euw
-                                // 1. z_uv + z_vw + z_uw <= 2
-                                if (zuv + zvw + zuw - 2.0 > triThreshold) {
-                                    triInF[0] = true
-                                    triInF[1] = true
-                                    triInF[2] = true
-                                    considerCycle(triVerts, triEdges, triInF, 3)
-                                }
-                                // 2. z_uv - z_vw - z_uw <= 0
-                                if (zuv - zvw - zuw > triThreshold) {
-                                    triInF[0] = true
-                                    triInF[1] = false
-                                    triInF[2] = false
-                                    considerCycle(triVerts, triEdges, triInF, 3)
-                                }
-                                // 3. z_vw - z_uv - z_uw <= 0
-                                if (zvw - zuv - zuw > triThreshold) {
-                                    triInF[0] = false
-                                    triInF[1] = true
-                                    triInF[2] = false
-                                    considerCycle(triVerts, triEdges, triInF, 3)
-                                }
-                                // 4. z_uw - z_uv - z_vw <= 0
-                                if (zuw - zuv - zvw > triThreshold) {
-                                    triInF[0] = false
-                                    triInF[1] = false
-                                    triInF[2] = true
-                                    considerCycle(triVerts, triEdges, triInF, 3)
-                                }
+                                considerTriangle(zuv + zvw + zuw - 2.0, first = true, second = true, third = true)
+                                considerTriangle(zuv - zvw - zuw, first = true, second = false, third = false)
+                                considerTriangle(zvw - zuv - zuw, first = false, second = true, third = false)
+                                considerTriangle(zuw - zuv - zvw, first = false, second = false, third = true)
                                 if (candidates.size >= maxCandidates) break@outer
                             }
                             i++
@@ -545,39 +516,27 @@ private class BqpMinHeap(initialCapacity: Int) {
             nodes = nodes.copyOf(next)
             keys = keys.copyOf(next)
         }
-        var idx = size++
-        while (idx > 0) {
-            val parent = (idx - 1) ushr 1
-            if (keys[parent] <= key) break
-            nodes[idx] = nodes[parent]
-            keys[idx] = keys[parent]
-            idx = parent
-        }
-        nodes[idx] = node
-        keys[idx] = key
+        nodes[size] = node
+        keys[size] = key
+        siftHeapUp(size++, ::precedes, ::swap)
     }
 
     fun pop(): Int {
         val top = nodes[0]
-        val lastIdx = --size
-        if (lastIdx > 0) {
-            val node = nodes[lastIdx]
-            val key = keys[lastIdx]
-            var idx = 0
-            val half = lastIdx ushr 1
-            while (idx < half) {
-                var child = (idx shl 1) + 1
-                val right = child + 1
-                if (right < lastIdx && keys[right] < keys[child]) child = right
-                if (key <= keys[child]) break
-                nodes[idx] = nodes[child]
-                keys[idx] = keys[child]
-                idx = child
-            }
-            nodes[idx] = node
-            keys[idx] = key
-        }
+        swap(0, --size)
+        siftHeapDown(0, size, ::precedes, ::swap)
         return top
+    }
+
+    private fun precedes(a: Int, b: Int): Boolean = keys[a] < keys[b]
+
+    private fun swap(a: Int, b: Int) {
+        val node = nodes[a]
+        nodes[a] = nodes[b]
+        nodes[b] = node
+        val key = keys[a]
+        keys[a] = keys[b]
+        keys[b] = key
     }
 }
 
@@ -626,24 +585,7 @@ internal fun extractFiniteQuadraticProducts(
             productMap = emptyMap(),
         )
     }
-    val parent = IntArray(numCols) { it }
-    fun find(x: Int): Int {
-        var r = x
-        while (parent[r] != r) r = parent[r]
-        var c = x
-        while (c != r) {
-            val n = parent[c]
-            parent[c] = r
-            c = n
-        }
-        return r
-    }
-    fun union(a: Int, b: Int) {
-        val ra = find(a)
-        val rb = find(b)
-        if (ra == rb) return
-        if (ra < rb) parent[rb] = ra else parent[ra] = rb
-    }
+    val equal = IntDisjointSet(numCols)
 
     // 1. Canonicalize exact 2-column equalities (e.g. bool2int channeling `b - i = 0`).
     for (factor in problem.factors) {
@@ -704,10 +646,15 @@ internal fun extractFiniteQuadraticProducts(
         if (ok && idx == 2 && rhs == 0L && a0 != 0L &&
             a0 != Long.MIN_VALUE && a1 != Long.MIN_VALUE && a0 == -a1 && c0 != c1
         ) {
-            union(c0, c1)
+            equal.union(c0, c1)
         }
     }
-    val canonical = IntArray(numCols) { find(it) }
+    val smallestOf = IntArray(numCols) { -1 }
+    val canonical = IntArray(numCols) { col ->
+        val root = equal.find(col)
+        if (smallestOf[root] < 0) smallestOf[root] = col
+        smallestOf[root]
+    }
 
     // 2. Mark globally binary LP columns.
     val isBinary = BooleanArray(numCols)
@@ -813,41 +760,36 @@ internal fun extractFiniteQuadraticProducts(
     }
 
     // 5. Build BQP graph from binary-binary off-diagonal products.
-    val colToVertex = MutableIntIntMap()
-    val vertexCols = IntArrayList()
-    val bqpEdges = ArrayList<BqpEdge>()
-    val edgeSeen = MutableLongIntMap()
+    val bqpGraph = BqpGraphBuilder()
     for (entry in pairMap.values) {
         if (entry.colA == entry.colB) continue
         if (!isBinary[entry.colA] || !isBinary[entry.colB]) continue
-        val u = colToVertex.getOrDefault(entry.colA, -1).let { existing ->
-            if (existing >= 0) existing else vertexCols.size.also {
-                vertexCols.add(entry.colA)
-                colToVertex.put(entry.colA, it)
-            }
-        }
-        val v = colToVertex.getOrDefault(entry.colB, -1).let { existing ->
-            if (existing >= 0) existing else vertexCols.size.also {
-                vertexCols.add(entry.colB)
-                colToVertex.put(entry.colB, it)
-            }
-        }
-        val lo = minOf(u, v)
-        val hi = maxOf(u, v)
-        val key = (lo.toLong() shl 32) or (hi.toLong() and 0xFFFF_FFFFL)
-        if (!edgeSeen.containsKey(key)) {
-            edgeSeen.put(key, bqpEdges.size)
-            val cu = if (u < v) entry.ca else entry.cb
-            val cv = if (u < v) entry.cb else entry.ca
-            bqpEdges.add(BqpEdge(lo, hi, entry.wCol, entry.sign, cu, cv, entry.c0))
-        }
+        bqpGraph.add(entry.colA, entry.colB, entry.wCol, entry.sign, entry.ca, entry.cb, entry.c0)
     }
     return FiniteQuadraticProducts(
         canonicalCol = canonical,
         isBinaryCol = isBinary,
-        bqpGraph = BqpProductGraph(vertexCols.toIntArray(), bqpEdges),
+        bqpGraph = bqpGraph.build(),
         productMap = pairMap,
     )
+}
+
+// Numbers binary columns as vertices in the order they appear and keeps the first product of each pair.
+internal class BqpGraphBuilder {
+    private val vertices = LocalCoordinates()
+    private val edges = ArrayList<BqpEdge>()
+    private val seen = LongHashSet()
+
+    fun add(a: Int, b: Int, wCol: Int, sign: Long = 1L, ca: Long = 0L, cb: Long = 0L, c0: Long = 0L) {
+        val u = vertices.local(a)
+        val v = vertices.local(b)
+        val lo = minOf(u, v)
+        val hi = maxOf(u, v)
+        if (!seen.add((lo.toLong() shl 32) or hi.toLong())) return
+        edges.add(BqpEdge(lo, hi, wCol, sign, if (u < v) ca else cb, if (u < v) cb else ca, c0))
+    }
+
+    fun build(): BqpProductGraph = BqpProductGraph(vertices.coordinates.toIntArray(), edges)
 }
 
 internal class BqpCutSeparator : CutSeparator {

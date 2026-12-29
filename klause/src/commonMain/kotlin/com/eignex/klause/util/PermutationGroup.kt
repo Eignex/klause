@@ -20,46 +20,6 @@ import com.eignex.util.numbers.plus
  */
 object PermutationGroup {
 
-    /** The orbit of [point] under [generators] (the points reachable by repeated application). */
-    fun orbit(generators: List<IntArray>, point: Int): Set<Int> {
-        val seen = HashSet<Int>()
-        val frontier = IntArrayDeque()
-        seen.add(point)
-        frontier.addLast(point)
-        while (frontier.isNotEmpty()) {
-            val p = frontier.removeFirst()
-            for (g in generators) {
-                val q = g[p]
-                if (seen.add(q)) frontier.addLast(q)
-            }
-        }
-        return seen
-    }
-
-    /**
-     * The orbit of [point] under the pointwise stabiliser of [prefix] in `<generators>`: peel each
-     * prefix point off the generating set via Schreier's lemma (bounding the carried set at [cap]),
-     * then take the orbit of [point] under the resulting stabiliser. Every element used is a product
-     * of [generators], so an ordering `x_point ≤ x_j` derived for `j` in this orbit is sound (it
-     * follows from the lex-leader of a group element that fixes the prefix positions). [n] is the
-     * permutation degree.
-     */
-    fun orbitUnderStabilizer(
-        generators: List<IntArray>,
-        prefix: IntArray,
-        point: Int,
-        n: Int,
-        cap: Int = 256,
-    ): Set<Int> {
-        var h: List<IntArray> = dedup(generators)
-        for (p in prefix) {
-            if (h.isEmpty()) break
-            h = dedup(schreierGenerators(h, p, n))
-            if (h.size > cap) h = h.subList(0, cap)
-        }
-        return orbit(h, point)
-    }
-
     /**
      * A strong-ish generating set: the [generators] plus the Schreier generators of the stabiliser
      * chain over [base] (default `0,1,…,n-1`), deduplicated (identity dropped) and capped at [cap].
@@ -148,12 +108,12 @@ object PermutationGroup {
         for (i in p.indices) if (p[i] != i) return false
         return true
     }
+}
 
-    // The sets live only for the traversal, which never mutates a generator.
-    private class PermutationKey(private val images: IntArray) {
-        override fun hashCode(): Int = images.contentHashCode()
+// Compares by content. The images are borrowed, so nobody may change them while a set holds the key.
+internal class PermutationKey(private val images: IntArray) {
+    override fun hashCode(): Int = images.contentHashCode()
 
-        override fun equals(other: Any?): Boolean =
-            this === other || (other is PermutationKey && images.contentEquals(other.images))
-    }
+    override fun equals(other: Any?): Boolean =
+        this === other || (other is PermutationKey && images.contentEquals(other.images))
 }

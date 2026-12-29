@@ -27,8 +27,6 @@ internal class MipModel(private val name: String, private val maximize: Boolean 
         rows += Row(name, sense, rhs, terms)
     }
 
-    val variableCount: Int get() = variables.size
-
     private fun add(variable: Variable): Int {
         variables += variable
         return variables.size - 1

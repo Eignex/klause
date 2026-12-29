@@ -12,8 +12,6 @@ import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.open.withStats
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.polynomial.BlockBudgetShare
-import com.eignex.klause.solver.pipeline.polynomial.activeBacktrackCap
-import com.eignex.klause.solver.pipeline.polynomial.activeLocalSearchCap
 import com.eignex.klause.solver.pipeline.polynomial.execute
 import com.eignex.klause.solver.pipeline.polynomial.forBlock
 import com.eignex.klause.solver.pipeline.polynomial.solveIndependentBlocks
@@ -22,8 +20,6 @@ import com.eignex.klause.solver.pipeline.polynomial.supportsBlockDecomposition
 import com.eignex.klause.solver.pipeline.polynomial.toAlgebraicReal
 import com.eignex.klause.solver.pipeline.polynomial.tryLinearOrFiniteBlock
 import com.eignex.klause.solver.pipeline.polynomial.unsupportedBlock
-import com.eignex.klause.solver.pipeline.polynomial.usesBacktrack
-import com.eignex.klause.solver.pipeline.polynomial.usesLocalSearch
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.IndependentLayout
 import com.eignex.klause.solver.plan.IndependentSourceProjection
@@ -58,8 +54,8 @@ internal fun executeNonlinearIntegerWithBlocks(
         val layout = projection.projections.independentLayout(ExecutionControl { stop() })
         layoutStats = layout.stats
         if (layout.groups.size > 1 &&
-            (engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS || params.maximumCandidates != 0L) &&
-            (engine == FiniteEngine.BACKTRACK || engine == FiniteEngine.FIXED || params.maximumMoves != 0L) &&
+            (engine.isWitnessOnly || params.maximumCandidates != 0L) &&
+            (!engine.usesLocalSearch || params.maximumMoves != 0L) &&
             params.polynomial.maximumWork != 0L &&
             params.polynomial.strategy.supportsBlockDecomposition
         ) {
@@ -69,7 +65,7 @@ internal fun executeNonlinearIntegerWithBlocks(
         }
     }
     val whole = OpenTheoryPipeline.execute(
-        request, params, engine, cores, arithmetic, tuning.bnb, tuning.backtrack, tuning.lp,
+        request, params, engine, cores, arithmetic, tuning,
     )
     if (layoutStats == null) return whole
     return whole.copy(result = whole.result.withStats(whole.result.stats.withComponents(layoutStats)))
@@ -87,17 +83,11 @@ private fun solveNonlinearIntegerBlocks(
         layout,
         polynomial,
         engine,
-        params.nodeBudget ?: polynomial.strategy.backtrack.nodeBudget ?: polynomial.strategy.localSearch.nodeBudget,
-        if (engine.usesBacktrack()) {
-            minOf(params.maximumCandidates, polynomial.activeBacktrackCap(engine))
-        } else {
-            Long.MAX_VALUE
-        },
-        if (engine.usesLocalSearch()) {
-            minOf(params.maximumMoves, polynomial.activeLocalSearchCap(engine))
-        } else {
-            Long.MAX_VALUE
-        },
+        params.nodeBudget ?: polynomial.strategy.nodeBudget,
+        if (engine.isWitnessOnly) Long.MAX_VALUE
+        else minOf(params.maximumCandidates, polynomial.strategy.backtrack.decisionLimit),
+        if (engine.usesLocalSearch) minOf(params.maximumMoves, polynomial.strategy.localSearch.moveLimit)
+        else Long.MAX_VALUE,
         solveBlock = { block, share -> solveNonlinearIntegerBlock(block, params, share, engine, cores, tuning) },
         assembleWitness = { witness, _ ->
             assembleNonlinearIntegerWitness(layout.selection.problem, witness) to PolynomialTheoryStats()
@@ -128,8 +118,7 @@ private fun solveNonlinearIntegerBlock(
         val plan = blockModel.preparePolynomialExecutionPlan(projections = block.selection, cancellation = blockStop)
         if (plan.execution is PreparedExecution.Polynomial) {
             return OpenTheoryPipeline.execute(
-                plan.polynomialRequest(), blockPoly, engine, cores, tuning.bnb, tuning.localSearch, tuning.backtrack,
-                tuning.lpEngine,
+                plan.polynomialRequest(), blockPoly, engine, cores, tuning,
             )
         }
     }
@@ -149,9 +138,7 @@ private fun solveNonlinearIntegerBlock(
             engine,
             cores,
             SourceArithmetic.EXACT,
-            tuning.bnb,
-            tuning.backtrack,
-            tuning.lp,
+            tuning,
         )
 
         is PreparedExecution.Polynomial -> OpenTheoryPipeline.execute(
@@ -159,10 +146,7 @@ private fun solveNonlinearIntegerBlock(
             blockPoly,
             engine,
             cores,
-            tuning.bnb,
-            tuning.localSearch,
-            tuning.backtrack,
-            tuning.lpEngine,
+            tuning,
         )
 
         is PreparedExecution.FiniteLinear -> solveLinearBlock(

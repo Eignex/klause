@@ -6,6 +6,20 @@ import kotlin.test.assertEquals
 
 class TableLsStateTest {
     @Test
+    fun `edits after a full rescan should preserve the closest rows`() {
+        val state = TableLsState(intArrayOf(0, 0, 0, 0, 0), 3)
+        val distances = intArrayOf(1, 2, 1, 3, 1)
+        state.rescan(commit = true) { distances[it] }
+
+        state.setDistance(2, 2)
+        state.setDistance(4, 3)
+        state.setDistance(0, 3)
+
+        assertContentEquals(intArrayOf(1, 2), state.closestRows())
+        assertEquals(2, state.minDist)
+    }
+
+    @Test
     fun `distance buckets should preserve minimum and row order through edits and reversals`() {
         val distances = intArrayOf(3, 1, 2, 1, 0, 3, 2)
         val state = TableLsState(distances.copyOf(), 3)

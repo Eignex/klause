@@ -12,6 +12,7 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.exactRational
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -277,6 +278,6 @@ class OpenTheoryMinimizeTest {
         val result = assertIs<OpenTheoryOptimum.Optimal>(parsed.minimize(LinearObjective(constant = 4L)))
 
         assertEquals("4", result.value.toString())
-        assertTrue(TheoryCompletion.parseRational(result.assignment.realValue(0)) >= BigFraction.ONE)
+        assertTrue(exactRational(result.assignment.realValue(0)) >= BigFraction.ONE)
     }
 }

@@ -33,6 +33,7 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
@@ -40,6 +41,7 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
+import kotlin.math.abs
 
 // Single boundary adapter between immutable Problem factors and session-owned PresolveMatrix.
 // Isolates all linear factor subclass ingestion and materialization in one file.
@@ -132,6 +134,12 @@ internal object PresolveMatrixCodec {
             val outImplied = DynamicBits(matrix.liveSlotCount)
             var anyImplied = false
             val coveredBoolPins = Bits(columns.numBoolVars)
+            fun emit(factor: Factor, implied: Boolean, sourceId: Int) {
+                outFactors.add(factor)
+                outImplied.add(implied)
+                outSourceFactorIds?.add(sourceId)
+                if (implied) anyImplied = true
+            }
 
             for (slot in 0 until matrix.slotCount) {
                 if (!matrix.isLive(slot)) continue
@@ -148,27 +156,15 @@ internal object PresolveMatrixCodec {
                             coveredBoolPins.set(v)
                         }
                     }
-                    outFactors.add(factor)
-                    outImplied.add(isImplied)
-                    outSourceFactorIds?.add(sourceId)
-                    if (isImplied) anyImplied = true
+                    emit(factor, isImplied, sourceId)
                 } else {
                     val origin = if (reuseUnmodifiedOrigins) matrix.originOrNull(slot) else null
                     if (origin != null) {
-                        outFactors.add(origin)
-                        outImplied.add(isImplied)
-                        outSourceFactorIds?.add(sourceId)
-                        if (isImplied) anyImplied = true
+                        emit(origin, isImplied, sourceId)
                     } else {
                         val row = checkNotNull(matrix.rowOrNull(slot))
                         scan.charge(row.size.toLong())
-                        val emitted = materializeRow(row)
-                        for (f in emitted) {
-                            outFactors.add(f)
-                            outImplied.add(isImplied)
-                            outSourceFactorIds?.add(sourceId)
-                            if (isImplied) anyImplied = true
-                        }
+                        for (f in materializeRow(row)) emit(f, isImplied, sourceId)
                     }
                 }
             }
@@ -180,9 +176,7 @@ internal object PresolveMatrixCodec {
                     scan.charge(1L)
                     if (scan.poll()) return null
                     val value = checkNotNull(columns.boolValueOrNull(b))
-                    outFactors.add(Clause(intArrayOf(Lit.make(b, value))))
-                    outImplied.add(false)
-                    outSourceFactorIds?.add(-1)
+                    emit(Clause(intArrayOf(Lit.make(b, value))), implied = false, sourceId = -1)
                 }
             }
 
@@ -190,21 +184,13 @@ internal object PresolveMatrixCodec {
             scan.charge(columns.numIntVars.toLong() + columns.numRealVars)
             if (scan.poll()) return null
             val newIntDomains = columns.buildIntDomains(source.declaredIntDomains)
-            val newRealLower = if (columns.realColumnsModified) columns.copyRealLower() else source.realLower
-            val newRealUpper = if (columns.realColumnsModified) columns.copyRealUpper() else source.realUpper
-            val newMask = if (anyImplied) BooleanArray(outFactors.size) { outImplied[it] } else null
-            Problem(
+            source.copy(
                 numBoolVars = columns.numBoolVars,
-                numIntVars = source.numIntVars,
                 declaredIntDomains = newIntDomains,
                 factors = outFactors.toTypedArray(),
-                impliedFactorMask = newMask,
-                hasSymmetryBreaking = source.hasSymmetryBreaking,
-                numRealVars = source.numRealVars,
-                realLower = newRealLower,
-                realUpper = newRealUpper,
-                settings = source.settings,
-                semantics = source.semantics,
+                impliedFactorMask = if (anyImplied) BooleanArray(outFactors.size) { outImplied[it] } else null,
+                realLower = matrix.currentRealLower(),
+                realUpper = matrix.currentRealUpper(),
             )
         }
     }
@@ -221,12 +207,12 @@ internal object PresolveMatrixCodec {
         sourceFactorId: Int = -1,
     ): Int {
         val columns = matrix.columns
-        fun addSourceRow(row: MatrixRow): Int = matrix.addRow(
+        fun addSourceRow(row: MatrixRow, unchanged: Boolean = true): Int = matrix.addRow(
             row = row,
             implied = isImplied,
-            origin = factor,
+            origin = if (unchanged) factor else null,
             foldSingleVar = foldSingleVar,
-            markAsModified = markAsModified,
+            markAsModified = markAsModified || !unchanged,
             control = scan,
             sourceFactorId = sourceFactorId,
         )
@@ -257,19 +243,7 @@ internal object PresolveMatrixCodec {
                     when {
                         foldSingleVar && pinned != null && pinned == Lit.isPositive(lit) -> {
                             val row = rowFromLinearUnconditionalOrNull(factor, exact = exactRow)
-                            if (row != null) {
-                                matrix.addRow(
-                                    row = row,
-                                    implied = isImplied,
-                                    origin = null,
-                                    foldSingleVar = true,
-                                    markAsModified = true,
-                                    control = scan,
-                                    sourceFactorId = sourceFactorId,
-                                )
-                            } else {
-                                addSourceFactor()
-                            }
+                            if (row != null) addSourceRow(row, unchanged = false) else addSourceFactor()
                         }
                         foldSingleVar && pinned != null && pinned != Lit.isPositive(lit) -> {
                             scan.charge(1L)
@@ -584,9 +558,9 @@ internal object PresolveMatrixCodec {
         activator: Int,
     ): Linear = Linear.exact(
         refs = IntArray(lits.size) { Term.ofLit(lits[it]) },
-        coefficients = List(weights.size) { BigFraction.of(weights[it], BIG_ONE) },
+        coefficients = List(weights.size) { BigFraction.ofInteger(weights[it]) },
         op = op,
-        rhs = BigFraction.of(rhs, BIG_ONE),
+        rhs = BigFraction.ofInteger(rhs),
         reification = reificationOf(activator),
         activatorLit = activatorLitOf(activator),
     )
@@ -594,83 +568,42 @@ internal object PresolveMatrixCodec {
     // Converts negative Boolean weights back to complemented literals with positive weights so
     // Cardinality, ReifiedCardinality, PseudoBoolean and ReifiedPseudoBoolean receive non-negative weights.
     private fun materializeBoolRow(row: MatrixRow): List<Factor> {
-        val n = row.size
-        val lits = IntArray(n)
-        var longOk = row is MatrixRow.LongRow
-        var shift = 0L
-        val longWeights = if (longOk) LongArray(n) else null
-        var allUnit = true
-        if (row is MatrixRow.LongRow && longWeights != null) {
-            for (k in 0 until n) {
-                val v = Lit.variable(Term.lit(row.refs[k]))
-                val c = row.coeffs[k]
-                if (c < 0L) {
-                    if (c == Long.MIN_VALUE) {
-                        longOk = false
-                        break
-                    }
-                    val w = -c
-                    val nextShift = addExactOrNull(shift, w)
-                    if (nextShift == null) {
-                        longOk = false
-                        break
-                    }
-                    shift = nextShift
-                    lits[k] = Lit.make(v, false)
-                    longWeights[k] = w
-                    if (w != 1L) allUnit = false
-                } else {
-                    lits[k] = Lit.make(v, true)
-                    longWeights[k] = c
-                    if (c != 1L) allUnit = false
-                }
-            }
-            if (longOk) {
-                val lo = if (row.hasLower || row.excluded) addExactOrNull(row.lower, shift) else 0L
-                val hi = if (row.hasUpper) addExactOrNull(row.upper, shift) else 0L
-                if (((row.hasLower || row.excluded) && lo == null) || (row.hasUpper && hi == null)) {
-                    longOk = false
-                } else {
-                    return emitBoolLongFactors(
-                        lits = lits,
-                        weights = longWeights,
-                        allUnit = allUnit,
-                        hasLower = row.hasLower,
-                        lower = lo ?: 0L,
-                        hasUpper = row.hasUpper,
-                        upper = hi ?: 0L,
-                        excluded = row.excluded,
-                        activator = row.activator,
-                    )
-                }
-            }
-        }
-
-        // Wide fallback when input is WideRow or Long shift overflows.
+        if (row is MatrixRow.LongRow) materializeLongBoolRowOrNull(row)?.let { return it }
         val wide = if (row is MatrixRow.WideRow) row else (row as MatrixRow.LongRow).toWide()
-        var wideShift = BIG_ZERO
-        val wideWeights = Array(n) { k ->
-            val v = Lit.variable(Term.lit(wide.refs[k]))
-            val c = wide.coeffs[k]
-            if (c.signum() < 0) {
-                val w = -c
-                wideShift += w
-                lits[k] = Lit.make(v, false)
-                w
-            } else {
-                lits[k] = Lit.make(v, true)
-                c
-            }
-        }
-        val lo = wide.lower?.let { it + wideShift }
-        val hi = wide.upper?.let { it + wideShift }
+        val lits = complementedLits(wide) { wide.coeffs[it].signum() < 0 }
+        var shift = BIG_ZERO
+        for (c in wide.coeffs) if (c.signum() < 0) shift += -c
         return emitBoolWideFactors(
             lits = lits,
-            weights = wideWeights,
-            lower = lo,
-            upper = hi,
+            weights = Array(row.size) { wide.coeffs[it].abs() },
+            lower = wide.lower?.let { it + shift },
+            upper = wide.upper?.let { it + shift },
             excluded = wide.excluded,
             activator = wide.activator,
+        )
+    }
+
+    private inline fun complementedLits(row: MatrixRow, negative: (Int) -> Boolean): IntArray =
+        IntArray(row.size) { Lit.make(Lit.variable(Term.lit(row.refs[it])), !negative(it)) }
+
+    // Null when a weight or a shifted side leaves the `Long` range.
+    private fun materializeLongBoolRowOrNull(row: MatrixRow.LongRow): List<Factor>? {
+        var shift = 0L
+        for (c in row.coeffs) {
+            if (c == Long.MIN_VALUE) return null
+            if (c < 0L) shift = addExactOrNull(shift, -c) ?: return null
+        }
+        val weights = LongArray(row.size) { abs(row.coeffs[it]) }
+        return emitBoolLongFactors(
+            lits = complementedLits(row) { row.coeffs[it] < 0L },
+            weights = weights,
+            allUnit = weights.all { it == 1L },
+            hasLower = row.hasLower,
+            lower = if (row.hasLower || row.excluded) addExactOrNull(row.lower, shift) ?: return null else 0L,
+            hasUpper = row.hasUpper,
+            upper = if (row.hasUpper) addExactOrNull(row.upper, shift) ?: return null else 0L,
+            excluded = row.excluded,
+            activator = row.activator,
         )
     }
 
@@ -705,17 +638,10 @@ internal object PresolveMatrixCodec {
             return listOf(ReifiedCardinality(activator, lits, lower.toInt(), upper.toInt()))
         }
         if (activator != LinearRow.ALWAYS) {
-            val activatorInBody = lits.any { Lit.variable(it) == activator }
-            if (!activatorInBody) {
-                if (hasLower && hasUpper && lower == upper) {
-                    return listOf(ReifiedPseudoBoolean(activator, weights, lits, PbOp.EQ, lower))
-                }
-                if (hasLower && !hasUpper) {
-                    return listOf(ReifiedPseudoBoolean(activator, weights, lits, PbOp.GE, lower))
-                }
-                if (hasUpper && !hasLower) {
-                    return listOf(ReifiedPseudoBoolean(activator, weights, lits, PbOp.LE, upper))
-                }
+            val op = singleIntervalOp(hasLower, hasUpper, lower == upper)
+            if (op != null && lits.none { Lit.variable(it) == activator }) {
+                val rhs = if (op == LinearOp.LE) upper else lower
+                return listOf(ReifiedPseudoBoolean(activator, weights, lits, op.toPbOp(), rhs))
             }
             return emitReifiedBoolInterval(
                 activator = activator,

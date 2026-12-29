@@ -296,4 +296,335 @@ class ParityGateFoldingTest {
         assertTrue(tightBudget.stopped())
         assertFalse(session.isUnsatAtRoot)
     }
+
+    private fun unionRequiredRhs0(z: Int, a: Int, b: Int, c: Int, d: Int): List<Clause> = listOf(
+        // z ^ (a & b) ^ (c & d) == 0 where (~z | a | c) and (~z | b | d) require gate-union emission on (a, b)
+        // to recover (~z | +g1 | c | d) and complete (+g1 | +g2 | ~z).
+        Clause(intArrayOf(Lit.make(z, false), Lit.make(a, false), Lit.make(b, false),
+            Lit.make(c, false), Lit.make(d, false))),
+        Clause(intArrayOf(Lit.make(z, true), Lit.make(a, false), Lit.make(b, false), Lit.make(c, true))),
+        Clause(intArrayOf(Lit.make(z, true), Lit.make(a, false), Lit.make(b, false), Lit.make(d, true))),
+        Clause(intArrayOf(Lit.make(z, true), Lit.make(a, true), Lit.make(c, false), Lit.make(d, false))),
+        Clause(intArrayOf(Lit.make(z, true), Lit.make(b, true), Lit.make(c, false), Lit.make(d, false))),
+        Clause(intArrayOf(Lit.make(z, false), Lit.make(a, true), Lit.make(c, true), Lit.make(d, false))),
+        Clause(intArrayOf(Lit.make(z, false), Lit.make(b, true), Lit.make(c, true), Lit.make(d, false))),
+        Clause(intArrayOf(Lit.make(z, false), Lit.make(a, true), Lit.make(c, false), Lit.make(d, true))),
+        Clause(intArrayOf(Lit.make(z, false), Lit.make(b, true), Lit.make(c, false), Lit.make(d, true))),
+        Clause(intArrayOf(Lit.make(z, false), Lit.make(a, true), Lit.make(c, true))),
+        Clause(intArrayOf(Lit.make(z, false), Lit.make(b, true), Lit.make(d, true))),
+    )
+
+    private fun collectCompatiblePairs(
+        index: PartialCoverIndex,
+        masks: ByteArray,
+        polarity: Int,
+        posEmitted: BooleanArray = BooleanArray(masks.size),
+        groups: IntArray = IntArray(masks.size),
+    ): List<Pair<Int, Int>> {
+        val pairs = ArrayList<Pair<Int, Int>>()
+        index.forEachCompatiblePair(masks, masks.size, polarity, posEmitted, { groups[it] }) { i, j ->
+            pairs.add(i to j)
+        }
+        return pairs
+    }
+
+    private class PartialMaskCase(
+        val masks: ByteArray,
+        val polarity: Int,
+        val emittedIndex: Int,
+        val expected: List<Pair<Int, Int>>,
+        val groups: IntArray = IntArray(masks.size),
+    )
+
+    @Test
+    fun `partial cover index should enumerate compatible pairs in ascending order`() {
+        val index = PartialCoverIndex()
+        val cases = listOf(
+            PartialMaskCase(
+                masks = byteArrayOf(0, 7, 8, 15, 3, 1, 5, 4, 6, 3, 1, 2, 11, 13),
+                polarity = 3,
+                emittedIndex = 12,
+                expected = listOf(
+                    4 to 6, 4 to 7, 4 to 8, 4 to 13,
+                    5 to 8,
+                    6 to 8, 6 to 9, 6 to 11,
+                    7 to 9,
+                    8 to 9, 8 to 10, 8 to 13,
+                    9 to 13,
+                    11 to 13,
+                ),
+            ),
+            PartialMaskCase(
+                masks = byteArrayOf(0x2, 0xD, 0x5, 0xA, 0xC, 0x9, 0x1, 0x4),
+                polarity = 1,
+                emittedIndex = -1,
+                expected = listOf(2 to 3, 2 to 4, 2 to 5, 4 to 5, 4 to 6, 5 to 7),
+            ),
+            PartialMaskCase(
+                masks = byteArrayOf(3, 3, 4, 4, 5, 6),
+                polarity = 3,
+                emittedIndex = -1,
+                expected = listOf(0 to 3, 0 to 4, 1 to 2, 1 to 5),
+                groups = intArrayOf(0, 1, 1, 0, 0, 1),
+            ),
+        )
+        for (case in cases) {
+            val emitted = BooleanArray(case.masks.size) { it == case.emittedIndex }
+            val actual = collectCompatiblePairs(index, case.masks, case.polarity, emitted, case.groups)
+            assertEquals(case.expected, actual)
+        }
+    }
+
+    @Test
+    fun `partial cover index should emit no pairs when partial masks are incompatible`() {
+        val index = PartialCoverIndex()
+        for (masks in listOf(byteArrayOf(3, 3, 3, 3), byteArrayOf(1, 2, 4, 8, 1, 2, 4))) {
+            assertEquals(emptyList(), collectCompatiblePairs(index, masks, polarity = 3))
+        }
+    }
+
+    @Test
+    fun `partial cover index should recover cleanly after early abort`() {
+        val index = PartialCoverIndex()
+        val masks = byteArrayOf(3, 4, 5, 2)
+        run {
+            var count = 0
+            index.forEachCompatiblePair(masks, masks.size, 3, BooleanArray(masks.size), { 0 }) { _, _ ->
+                if (++count == 1) return@run
+            }
+        }
+
+        val actual = collectCompatiblePairs(index, masks, polarity = 3)
+
+        assertEquals(listOf(0 to 1, 0 to 2, 2 to 3), actual)
+    }
+
+    @Test
+    fun `distinct non gate literals should leave enough work to prove root unsat`() {
+        val count = 1_000
+        val distractors = ArrayList<Clause>(2 * count + 4)
+        distractors.add(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))))
+        distractors.add(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(3, true))))
+        distractors.add(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(3, true))))
+        distractors.add(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(3, true))))
+        for (i in 0 until count) {
+            distractors.add(Clause(intArrayOf(Lit.make(0, true), Lit.make(4 + i, true))))
+            distractors.add(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(4 + count + i, true))))
+        }
+        val base = 4 + 2 * count
+        val problem = parityProblem(
+            base + 6,
+            distractors,
+            camouflagedRow(base, base + 1, base + 2, base + 3),
+            camouflagedRow(base + 4, base + 5, base + 2, base + 3),
+            xorClauses(base, base + 1, base + 4, base + 5, rhs = 1),
+        )
+        val session = PropagationSession(problem, nativeSat = true)
+
+        ParityInprocessingPass().run(session, BacktrackParams(randomSeed = 0L, inprocessingRootWork = 70_000L), null)
+
+        assertTrue(session.isUnsatAtRoot)
+    }
+
+    @Test
+    fun `large same mask partial covers should prove root unsat within work budget`() {
+        val distractorCount = 1_000
+        val distractorBase = 5
+        val distractorVars = 50
+        val distractors = ArrayList<Clause>(distractorCount + 4)
+        distractors.add(
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true), Lit.make(4, true))),
+        )
+        distractors.add(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(3, true), Lit.make(4, true))))
+        distractors.add(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(3, true), Lit.make(4, true))))
+        distractors.add(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(3, true), Lit.make(4, true))))
+        var u = 0
+        var v = 1
+        while (distractors.size < distractorCount + 4) {
+            distractors.add(
+                Clause(
+                    intArrayOf(
+                        Lit.make(0, true),
+                        Lit.make(1, true),
+                        Lit.make(distractorBase + u, true),
+                        Lit.make(distractorBase + v, true),
+                    ),
+                ),
+            )
+            if (++v >= distractorVars) {
+                u++
+                v = u + 1
+            }
+        }
+        val xorBase = distractorBase + distractorVars
+        val problem = parityProblem(
+            xorBase + 6,
+            distractors,
+            camouflagedRow(xorBase, xorBase + 1, xorBase + 2, xorBase + 3),
+            camouflagedRow(xorBase + 4, xorBase + 5, xorBase + 2, xorBase + 3),
+            xorClauses(xorBase, xorBase + 1, xorBase + 4, xorBase + 5, rhs = 1),
+        )
+        val session = PropagationSession(problem, nativeSat = true)
+
+        ParityInprocessingPass().run(session, BacktrackParams(randomSeed = 0L, inprocessingRootWork = 30_000L), null)
+
+        assertTrue(session.isUnsatAtRoot)
+    }
+
+    @Test
+    fun `same mask distractors with compatible union should emit folded xor row within work budget`() {
+        val distractorCount = 1_000
+        val distractorBase = 5
+        val distractorVars = 50
+        val numVars = distractorBase + distractorVars
+        val clauses = ArrayList<Clause>(distractorCount + 9)
+        var u = 0
+        var v = 1
+        while (clauses.size < distractorCount) {
+            clauses.add(
+                Clause(
+                    intArrayOf(
+                        Lit.make(1, true),
+                        Lit.make(2, true),
+                        Lit.make(distractorBase + u, true),
+                        Lit.make(distractorBase + v, true),
+                    ),
+                ),
+            )
+            if (++v >= distractorVars) {
+                u++
+                v = u + 1
+            }
+        }
+        clauses.addAll(
+            listOf(
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false),
+                    Lit.make(3, false), Lit.make(4, false))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, false), Lit.make(3, true))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, false), Lit.make(4, true))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(3, false), Lit.make(4, false))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true), Lit.make(3, false), Lit.make(4, false))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(3, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(4, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(2, false),
+                    Lit.make(3, false), Lit.make(4, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true),
+                    Lit.make(3, true), Lit.make(4, false))),
+            ),
+        )
+        val problem = parityProblem(numVars, clauses)
+        val session = PropagationSession(problem, nativeSat = true)
+        val params = BacktrackParams(randomSeed = 0L)
+        val fillBudget = InprocessingBudget(session, params, null, InprocessingKind.Parity, Long.MAX_VALUE)
+        val buffer = ParityClauseBuffer()
+        val scratch = IntArray(BacktrackTuning.DEFAULT.parityMaxClauseWidth)
+        for (clause in clauses) {
+            assertTrue(buffer.addSortedGlobalClause(clause.literals, clause.literals.size, scratch, fillBudget))
+        }
+        val folder = ParityGateFolder(buffer, BacktrackTuning.DEFAULT, BacktrackTuning.DEFAULT.parityMaxBytes)
+        val budget = InprocessingBudget(session, params, null, InprocessingKind.Parity, 25_000L)
+        val foldedTable = ParityCubeTable(PARITY_INITIAL_TABLE_CAPACITY, 1 shl 29)
+        val rowsBuilder = ExtractedRowsBuilder(numVars)
+        val directPins = IntArrayList()
+        val zeroGates = IntArrayList()
+
+        val completed = folder.foldPriority(foldedTable, null, rowsBuilder, directPins, zeroGates, budget)
+
+        assertTrue(completed)
+        assertTrue(foldedTable.hasCompleteCube)
+    }
+
+    @Test
+    fun `non complementary single bit partial covers should prove root unsat within work budget`() {
+        val perMask = 350
+        val distractorBase = 5
+        val distractors = ArrayList<Clause>(perMask * 3 + 4)
+        distractors.add(
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true), Lit.make(4, true))),
+        )
+        distractors.add(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(3, true), Lit.make(4, true))))
+        distractors.add(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(3, true), Lit.make(4, true))))
+        distractors.add(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(3, true), Lit.make(4, true))))
+        for (i in 0 until perMask) {
+            val base = distractorBase + i
+            distractors.add(
+                Clause(
+                    intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(base, true), Lit.make(base + 1, true)),
+                ),
+            )
+            distractors.add(
+                Clause(
+                    intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(base, true), Lit.make(base + 2, true)),
+                ),
+            )
+            distractors.add(
+                Clause(
+                    intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(base, true), Lit.make(base + 3, true)),
+                ),
+            )
+        }
+        val xorBase = distractorBase + perMask + 3
+        val problem = parityProblem(
+            xorBase + 6,
+            distractors,
+            camouflagedRow(xorBase, xorBase + 1, xorBase + 2, xorBase + 3),
+            camouflagedRow(xorBase + 4, xorBase + 5, xorBase + 2, xorBase + 3),
+            xorClauses(xorBase, xorBase + 1, xorBase + 4, xorBase + 5, rhs = 1),
+        )
+        val session = PropagationSession(problem, nativeSat = true)
+
+        ParityInprocessingPass().run(session, BacktrackParams(randomSeed = 0L, inprocessingRootWork = 35_000L), null)
+
+        assertTrue(session.isUnsatAtRoot)
+    }
+
+    @Test
+    fun `satisfiable multi gate union with mixed partial covers should find valid witness`() {
+        val distractors = ArrayList<Clause>(40)
+        for (i in 0 until 20) {
+            val v = 5 + i
+            distractors.add(Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true), Lit.make(v, true))))
+            distractors.add(Clause(intArrayOf(Lit.make(1, true), Lit.make(2, false), Lit.make(v + 20, true))))
+        }
+        val problem = parityProblem(45, distractors, unionRequiredRhs0(0, 1, 2, 3, 4))
+
+        for (native in listOf(true, false)) {
+            assertWitness(problem, BacktrackSolver(problem).solve(BacktrackParams(randomSeed = 0L, nativeSat = native)))
+        }
+    }
+
+    @Test
+    fun `tight root work budget during multi gate folding should stop without false unsat`() {
+        val perSide = 350
+        val baseA = 5
+        val baseB = baseA + perSide
+        val numVars = baseB + perSide
+        val cleanClauses = ArrayList<Clause>(perSide * 2 + 11)
+        cleanClauses.addAll(unionRequiredRhs0(0, 1, 2, 3, 4))
+        for (i in 0 until perSide) {
+            cleanClauses.add(Clause(intArrayOf(Lit.make(1, true), Lit.make(baseA + i, true), Lit.make(0, true))))
+            cleanClauses.add(Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true), Lit.make(baseB + i, true))))
+        }
+        val problem = parityProblem(numVars, cleanClauses)
+        val session = PropagationSession(problem, nativeSat = true)
+        val params = BacktrackParams(randomSeed = 0L)
+        val fillBudget = InprocessingBudget(session, params, null, InprocessingKind.Parity, Long.MAX_VALUE)
+        val buffer = ParityClauseBuffer()
+        val scratch = IntArray(BacktrackTuning.DEFAULT.parityMaxClauseWidth)
+        for (clause in cleanClauses) {
+            assertTrue(buffer.addSortedGlobalClause(clause.literals, clause.literals.size, scratch, fillBudget))
+        }
+        val folder = ParityGateFolder(buffer, BacktrackTuning.DEFAULT, BacktrackTuning.DEFAULT.parityMaxBytes)
+        val tightBudget = InprocessingBudget(session, params, null, InprocessingKind.Parity, 5_000L)
+        val foldedTable = ParityCubeTable(PARITY_INITIAL_TABLE_CAPACITY, 1 shl 29)
+        val rowsBuilder = ExtractedRowsBuilder(numVars)
+        val directPins = IntArrayList()
+        val zeroGates = IntArrayList()
+
+        val completed = folder.foldPriority(foldedTable, null, rowsBuilder, directPins, zeroGates, tightBudget)
+
+        assertFalse(completed)
+        assertTrue(tightBudget.stopped())
+        assertFalse(session.isUnsatAtRoot)
+    }
 }

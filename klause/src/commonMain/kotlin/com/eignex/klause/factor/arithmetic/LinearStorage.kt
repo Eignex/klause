@@ -27,6 +27,7 @@ import com.eignex.klause.ir.forEachEqualTermGroup
 import com.eignex.klause.ir.intDigitCodes
 import com.eignex.klause.ir.isRange
 import com.eignex.klause.ir.mapBounds
+import com.eignex.klause.ir.positiveTerm
 import com.eignex.klause.ir.singleBound
 import com.eignex.klause.ir.singleRelation
 import com.eignex.klause.ir.singleStrict
@@ -41,8 +42,8 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.isZero
+import com.eignex.util.numbers.lcm
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.rem
@@ -307,10 +308,10 @@ internal fun buildExactIntervalRow(
     val shiftedLower = lower?.let { it - shift }
     val shiftedUpper = if (excluded) null else upper?.let { it - shift }
 
-    val lowerScale = shiftedLower?.let { lcmBig(norm.denominator, it.den) } ?: BIG_ONE
-    val upperScale = shiftedUpper?.let { lcmBig(norm.denominator, it.den) } ?: BIG_ONE
-    val scale = lcmBig(lowerScale, upperScale)
-    val scaleFrac = BigFraction.of(scale, BIG_ONE)
+    val lowerScale = shiftedLower?.let { norm.denominator.lcm(it.den) } ?: BIG_ONE
+    val upperScale = shiftedUpper?.let { norm.denominator.lcm(it.den) } ?: BIG_ONE
+    val scale = lowerScale.lcm(upperScale)
+    val scaleFrac = BigFraction.ofInteger(scale)
 
     val scaledCoeffs = Array(norm.coefficients.size) { (norm.coefficients[it] * scaleFrac).num }
     var low = shiftedLower?.let { (it * scaleFrac).num }
@@ -586,17 +587,14 @@ private class NormalizedTerms(
 private fun normalizeExactTerms(refs: IntArray, coefficients: List<BigFraction>): NormalizedTerms {
     val n = refs.size
     var shift = BigFraction.ZERO
-    val canonical = IntArray(n)
+    val canonical = IntArray(n) { positiveTerm(refs[it]) }
     val rawCoeffs = ArrayList<BigFraction>(n)
     for (k in 0 until n) {
-        val ref = refs[k]
         val c = coefficients[k]
-        if (Term.isBool(ref) && !Lit.isPositive(Term.lit(ref))) {
-            canonical[k] = Term.ofLit(Lit.make(Lit.variable(Term.lit(ref)), true))
+        if (canonical[k] != refs[k]) {
             rawCoeffs.add(c.negated())
             shift += c
         } else {
-            canonical[k] = ref
             rawCoeffs.add(c)
         }
     }
@@ -617,7 +615,7 @@ private fun normalizeExactTerms(refs: IntArray, coefficients: List<BigFraction>)
                 else -> realOut[realCount++] = Term.realVar(ref)
             }
             terms.add(sum)
-            denominator = lcmBig(denominator, sum.den)
+            denominator = denominator.lcm(sum.den)
         }
     }
     return NormalizedTerms(
@@ -643,8 +641,6 @@ internal fun validateActivation(reification: Linear.Reification, activatorLit: I
 private fun validSourceDivisor(bound: BigInt?, values: Array<BigInt>, divisor: BigInt): Boolean =
     divisor == BIG_ONE || (bound != null && divisor > BIG_ONE &&
         bound % divisor == BIG_ZERO && values.all { it % divisor == BIG_ZERO })
-
-private fun lcmBig(left: BigInt, right: BigInt): BigInt = left / left.gcd(right) * right
 
 // Emits structural key words for unified Linear. Preserves fast zero-allocation hashing for plain Int64 rows.
 internal fun emitLinearKey(
@@ -913,8 +909,8 @@ private fun remapExactStorage(
             accepted = storage.accepted.mapBounds { BigFraction.ofLong(it) }
         }
         is LinearStorage.Wide -> {
-            coeffs = List(total) { BigFraction.of(storage.coefficients.at(it), BIG_ONE) }
-            accepted = storage.accepted.mapBounds { BigFraction.of(it, BIG_ONE) }
+            coeffs = List(total) { BigFraction.ofInteger(storage.coefficients.at(it)) }
+            accepted = storage.accepted.mapBounds { BigFraction.ofInteger(it) }
         }
         is LinearStorage.Float64 -> error("unreachable")
     }

@@ -28,6 +28,12 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
 
     internal val size: Int get() = lane.size + (compounds?.size ?: 0)
 
+    internal inline fun countAdded(add: MoveSink.() -> Unit): Int {
+        val before = size
+        add()
+        return size - before
+    }
+
     // The packed form of a candidate, as keyOf and operandOf give it for a materialized move.
     internal fun keyAt(index: Int): Long = if (index < lane.size) lane[index] else COMPOUND_KEY
     internal fun operandAt(index: Int): Long = if (index < lane.size) valueLane[index] else 0L
@@ -103,6 +109,19 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
         }
         if (assumptions.isFrozenBool(varId)) return
         LiteralChannelRepair(state, this).proposePredicate(varId, !state.assignment.boolValue(varId))
+    }
+
+    // Flips [varId] when that lowers a sum weighing it by [weight].
+    internal fun addLoweringFlip(state: LocalSearchState, varId: Int, weight: Long) {
+        if (weight != 0L && state.assignment.boolValue(varId) == (weight > 0L)) addChannelingBoolFlip(state, varId)
+    }
+
+    // Steps [varId] to the neighbouring value that lowers a sum weighing it by [weight].
+    internal fun addLoweringStep(state: LocalSearchState, varId: Int, weight: Long) {
+        val current = state.assignment.intValue(varId)
+        val domain = state.rootDomains[varId]
+        if (weight > 0L && current > domain.min) addChannelingIntSet(state, varId, domain.lower(current))
+        if (weight < 0L && current < domain.max) addChannelingIntSet(state, varId, domain.higher(current))
     }
 
     /** Queue an int-set move on [varId]. */
@@ -233,6 +252,23 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
         val compound = state.channelingCompound(varId, newValue)
         if (compound == null) addIntSet(varId, newValue) else addCompound(compound.parts)
         addElementPreservingVariant(state) { compound ?: Move.IntSet(varId, newValue) }
+    }
+
+    internal fun addChannelingRealSet(state: LocalSearchState, varId: Int, newValue: Double) {
+        val ops = state.realOperators
+        if (ops != null && ops.isDefined(varId)) {
+            ops.proposeInverseRepairs(state, varId, newValue, this)
+            return
+        }
+        addRealSet(varId, newValue)
+    }
+
+    // Steps [varId] to the next value above and then below its current one.
+    internal fun addNeighbourSteps(state: LocalSearchState, varId: Int) {
+        val current = state.assignment.intValue(varId)
+        val domain = state.rootDomains[varId]
+        if (current < domain.max) addChannelingIntSet(state, varId, domain.higher(current))
+        if (current > domain.min) addChannelingIntSet(state, varId, domain.lower(current))
     }
 
     internal fun addChannelingCompound(state: LocalSearchState, parts: List<Move>) {

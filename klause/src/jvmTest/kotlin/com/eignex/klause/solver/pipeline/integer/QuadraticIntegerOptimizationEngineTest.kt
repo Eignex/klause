@@ -19,7 +19,6 @@ import com.eignex.klause.solver.pipeline.polynomial.realVariable
 import com.eignex.klause.solver.pipeline.polynomial.squares
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import org.junit.runner.RunWith
@@ -53,7 +52,7 @@ class QuadraticIntegerOptimizationEngineTest(private val engine: FiniteEngine) {
         val result = assertIs<QuadraticOptimizationResult.WithIncumbent>(execution.result)
         assertEquals(wide, result.incumbent.sample.exactIntValue(0))
         assertEquals(
-            BigFraction.of(parseBigInt("10000000000000000000000000000000000000000"), BIG_ONE),
+            BigFraction.ofInteger(parseBigInt("10000000000000000000000000000000000000000")),
             result.incumbent.value.rational,
         )
         if (engine == FiniteEngine.BACKTRACK || engine == FiniteEngine.MIXED) {

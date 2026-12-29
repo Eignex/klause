@@ -10,7 +10,6 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.Term
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 internal fun polynomialRow(
@@ -29,14 +28,14 @@ internal fun polynomialRow(
             )
         }
         val coefficient = when (val constants = row.constants) {
-            is IntegralConstants -> BigFraction.of(constants.exactCoeff(index), BIG_ONE)
+            is IntegralConstants -> BigFraction.ofInteger(constants.exactCoeff(index))
             is RealConstants -> requireNotNull(constants.exactCoeff(index))
         }
         if (coefficient == BigFraction.ONE) value
         else PolynomialExpression.Product(listOf(constant(coefficient), value))
     }
     val rhs = when (val constants = row.constants) {
-        is IntegralConstants -> BigFraction.of(constants.exactBound, BIG_ONE)
+        is IntegralConstants -> BigFraction.ofInteger(constants.exactBound)
         is RealConstants -> requireNotNull(BigFraction.ofDouble(constants.bound))
     }
     val relation = when (row.relation) {

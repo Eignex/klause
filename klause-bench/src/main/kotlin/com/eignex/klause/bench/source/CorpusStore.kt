@@ -2,15 +2,11 @@ package com.eignex.klause.bench.source
 
 import java.io.File
 import java.io.IOException
-import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.COPY_ATTRIBUTES
-import java.nio.file.StandardOpenOption.CREATE
-import java.nio.file.StandardOpenOption.WRITE
-import java.util.concurrent.ConcurrentHashMap
 
 internal class CorpusStore(private val root: File, private val workspace: File = root) {
     fun ensure(id: String, fetch: (File) -> Unit): File = locked(id) { cached(id, replace = false, fetch) }
@@ -83,14 +79,7 @@ internal class CorpusStore(private val root: File, private val workspace: File =
 
     private fun <T> locked(id: String, action: () -> T): T {
         require(id.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]*")))
-        val key = File(root.canonicalFile, id).path
-        return synchronized(locks.computeIfAbsent(key) { Any() }) {
-            val lock = File(root, ".locks/$id.lock").toPath()
-            Files.createDirectories(lock.parent)
-            FileChannel.open(lock, CREATE, WRITE).use { channel ->
-                channel.lock().use { action() }
-            }
-        }
+        return CorpusFiles.locked(File(root, ".locks/$id.lock"), action)
     }
 
     private fun cached(id: String, replace: Boolean, fetch: (File) -> Unit): File {
@@ -202,6 +191,5 @@ internal class CorpusStore(private val root: File, private val workspace: File =
 
     companion object {
         const val SELECTIVE = ".selected-members"
-        val locks = ConcurrentHashMap<String, Any>()
     }
 }

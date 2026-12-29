@@ -21,7 +21,7 @@ import kotlin.test.assertTrue
 class PartialLinearImplicationTest {
     @Test
     fun `affine activity should decline when reconstruction exceeds the rational size limit`() {
-        val value = BigFraction.of(BIG_ONE shl 4095, BIG_ONE)
+        val value = BigFraction.ofInteger(BIG_ONE shl 4095)
         val arithmetic = PartialImplicationArithmetic(ExecutionControl.Never)
 
         val activity = arithmetic.affineValue(value, BigFraction.ofLong(2), BigFraction.ZERO)

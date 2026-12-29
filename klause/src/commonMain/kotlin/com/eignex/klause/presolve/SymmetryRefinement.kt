@@ -2,12 +2,15 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearObjectiveCoefficients
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.MutableIntObjectMap
 
 // Marks the focal variable in a port signature; above any dense colour id while fitting inside packed Term and Lit
 // ranges so factors that re-encode ids during remapStructuralHash never overflow.
@@ -15,15 +18,15 @@ private const val WL_FOCAL = 250_000_000
 
 // The leading `RefineKey` word is a space tag so bool, int and real variables never share a colour (bool < int < real);
 // the next word tags the seed or signature shape so distinct shapes never collide.
-internal const val SPACE_BOOL = 0L
-internal const val SPACE_INT = 1L
-internal const val SPACE_REAL = 2L
+private const val SPACE_BOOL = 0L
+private const val SPACE_INT = 1L
+private const val SPACE_REAL = 2L
 private const val SEED_DOMAIN = 0L
 private const val SEED_OBJECTIVE = 1L
 private const val SEED_BOOL = 2L
 private const val SIG_PORT = 4L
 private const val SEED_DOMAIN_SURVIVORS = 5L
-internal const val SEED_OPEN_RANGE = 6L
+private const val SEED_OPEN_RANGE = 6L
 private const val SEED_BOOL_FIXED = 7L
 private const val SEED_REAL_RANGE = 9L
 private const val PROFILE_ROUND_END = -1
@@ -31,64 +34,87 @@ private const val PROFILE_ROUND_END = -1
 internal fun Factor.symmetryKeyWeight(): Long =
     maxOf(structuralKeyWeight.toLong(), intVars.size.toLong() + boolVars.size + variables.reals.size)
 
-// The values each column admits, as far as the lane running the search knows them.
-internal interface SymmetryColumns {
-    fun active(v: Int): Boolean = true
+// The columns that no symmetry may move, because an objective or no live factor reads them.
+internal class HeldColumns(val ints: Set<Int>, val bools: Set<Int>, val reals: Set<Int>)
 
-    // Null when `v` has an open side.
-    fun finite(v: Int): IntDomain?
+// The values the matrix leaves each column that a live factor reads.
+internal class SymmetryColumns(private val matrix: PresolveMatrix) {
+    private val columns = matrix.columns
+    private val readInts = BooleanArray(matrix.numIntVars) { matrix.occurrences.intDegree(it) > 0 }
+    private val readBools = BooleanArray(matrix.numBoolVars) { matrix.occurrences.boolDegree(it) > 0 }
+    private val readReals = BooleanArray(matrix.numRealVars) { matrix.occurrences.realDegree(it) > 0 }
 
-    fun contains(v: Int, value: Long): Boolean
+    fun active(v: Int): Boolean = readInts[v]
 
-    // Equal for two integer columns exactly when they admit the same values.
-    fun seed(v: Int): RefineKey
+    // Null when `v` has an open side or is unread.
+    fun finite(v: Int): IntDomain? = if (readInts[v]) columns.closedIntDomainOrNull(v) else null
 
-    // Equal for two Boolean columns exactly when they admit the same values.
-    fun boolSeed(v: Int): RefineKey
+    fun contains(v: Int, value: Long): Boolean = readInts[v] && !columns.isIntValueExcluded(v, value)
 
-    // Equal for two real columns exactly when they share identical lower and upper bounds.
-    fun realSeed(r: Int): RefineKey
-}
+    fun held(ints: Set<Int>, bools: Set<Int>, reals: Set<Int>): HeldColumns = HeldColumns(
+        ints + readInts.indices.filter { !readInts[it] },
+        bools + readBools.indices.filter { !readBools[it] },
+        reals + readReals.indices.filter { !readReals[it] },
+    )
 
-internal class ActiveSymmetryColumns(
-    private val columns: SymmetryColumns,
-    private val readInts: BooleanArray,
-    private val readBools: BooleanArray,
-    private val readReals: BooleanArray = BooleanArray(0),
-) : SymmetryColumns by columns {
-    override fun active(v: Int): Boolean = readInts[v]
+    // One seed per vertex of [SymmetryIncidence]. Two of them are equal exactly when their columns admit the same
+    // values at the same cost, and a held column shares its seed with no other.
+    fun seeds(held: HeldColumns, objective: LinearObjectiveCoefficients? = null): Array<RefineKey> {
+        val discreteCount = matrix.numIntVars + matrix.numBoolVars
+        return Array(discreteCount + matrix.numRealVars) { g ->
+            when {
+                g < matrix.numIntVars -> if (g in held.ints) objectiveSeed(SPACE_INT, g) else intSeed(g)
+                    .withCoefficient(objective?.intCoefficientValues?.getOrElse(g) { 0L })
+                g < discreteCount -> {
+                    val v = g - matrix.numIntVars
+                    if (v in held.bools) objectiveSeed(SPACE_BOOL, v) else boolSeed(v)
+                        .withCoefficient(objective?.boolWeightValues?.getOrElse(v) { 0L })
+                }
+                else -> {
+                    val r = g - discreteCount
+                    val coefficient = objective?.realCoefficientValues?.getOrElse(r) { 0.0 }
+                    if (r in held.reals || coefficient?.isFinite() == false) {
+                        objectiveSeed(SPACE_REAL, r)
+                    } else {
+                        realSeed(r).withRealCoefficient(coefficient)
+                    }
+                }
+            }
+        }
+    }
 
-    override fun finite(v: Int): IntDomain? = if (readInts[v]) columns.finite(v) else null
+    private fun intSeed(v: Int): RefineKey = columns.closedIntDomainOrNull(v)?.let(::domainSeed) ?: RefineKey(
+        longArrayOf(
+            SPACE_INT,
+            SEED_OPEN_RANGE,
+            if (columns.hasIntLower(v)) 1L else 0L,
+            if (columns.hasIntLower(v)) columns.intLower(v) else 0L,
+            if (columns.hasIntUpper(v)) 1L else 0L,
+            if (columns.hasIntUpper(v)) columns.intUpper(v) else 0L,
+        ),
+    )
 
-    override fun contains(v: Int, value: Long): Boolean = readInts[v] && columns.contains(v, value)
+    // No factor may read a fixed Boolean any more, so only its seed keeps it from being swapped with a free or
+    // oppositely fixed one.
+    private fun boolSeed(v: Int): RefineKey {
+        val value = columns.boolValueOrNull(v) ?: return FREE_BOOL_SEED
+        return RefineKey(longArrayOf(SPACE_BOOL, SEED_BOOL_FIXED, if (value) 1L else 0L))
+    }
 
-    fun heldInts(objective: Set<Int>): Set<Int> = objective + readInts.indices.filter { !readInts[it] }
-
-    fun heldBools(objective: Set<Int>): Set<Int> = objective + readBools.indices.filter { !readBools[it] }
-
-    fun heldReals(objective: Set<Int>): Set<Int> = objective + readReals.indices.filter { !readReals[it] }
+    private fun realSeed(r: Int): RefineKey {
+        val lo = columns.realLower(r)
+        val hi = columns.realUpper(r)
+        if (lo.isNaN() || hi.isNaN()) return objectiveSeed(SPACE_REAL, r)
+        return RefineKey(longArrayOf(SPACE_REAL, SEED_REAL_RANGE, normalizeZeroBits(lo), normalizeZeroBits(hi)))
+    }
 }
 
 private val FREE_BOOL_SEED = RefineKey(longArrayOf(SPACE_BOOL, SEED_BOOL))
 
-// The seed of a Boolean fixed to [value], or of a free one when it is null. No factor may read a fixed Boolean any
-// more, so only its seed keeps it from being swapped with a free or oppositely fixed one.
-internal fun fixedBoolSeed(value: Boolean?): RefineKey =
-    if (value == null) FREE_BOOL_SEED else RefineKey(longArrayOf(SPACE_BOOL, SEED_BOOL_FIXED, if (value) 1L else 0L))
-
-internal fun realRangeSeed(lo: Double, hi: Double): RefineKey = RefineKey(
-    longArrayOf(
-        SPACE_REAL,
-        SEED_REAL_RANGE,
-        normalizeZeroBits(lo),
-        normalizeZeroBits(hi),
-    ),
-)
-
-internal fun normalizeZeroBits(value: Double): Long = (if (value == 0.0) 0.0 else value).toRawBits()
+private fun normalizeZeroBits(value: Double): Long = (if (value == 0.0) 0.0 else value).toRawBits()
 
 // Only variables with the same domain (bounds and holes) can group.
-internal fun domainSeed(d: IntDomain): RefineKey {
+private fun domainSeed(d: IntDomain): RefineKey {
     // Fingerprint by the smaller of holes and survivors, so a wide sparse domain costs
     // O(min(holes, survivors)) rather than O(span). Distinct marker words keep the two forms apart.
     val survivors = d.spanOrNull()
@@ -115,14 +141,7 @@ internal fun domainSeed(d: IntDomain): RefineKey {
 }
 
 // Each protected variable is its own colour.
-internal fun objectiveSeed(space: Long, v: Int): RefineKey =
-    RefineKey(longArrayOf(space, SEED_OBJECTIVE, v.toLong()))
-
-internal class PartitionColours(
-    val ints: IntArray,
-    val bools: IntArray,
-    val reals: IntArray,
-)
+private fun objectiveSeed(space: Long, v: Int): RefineKey = RefineKey(longArrayOf(space, SEED_OBJECTIVE, v.toLong()))
 
 internal class SymmetryComponents(
     val compOf: IntArray,
@@ -130,38 +149,25 @@ internal class SymmetryComponents(
     val compFactorCounts: IntArray,
 )
 
-internal class SymmetryIncidence private constructor(
-    val problem: Problem,
-    val ints: Array<IntArrayList>,
-    val bools: Array<IntArrayList>,
-    val reals: Array<IntArrayList>,
-    val intVisits: LongArray,
-    val boolVisits: LongArray,
-    val realVisits: LongArray,
-    val arcs: Int,
-) {
+// The factors that read each column. A column is one vertex, numbered integers first, then Booleans, then reals.
+internal class SymmetryIncidence private constructor(val problem: Problem) {
     val nInt: Int = problem.numIntVars
     val nBool: Int = problem.numBoolVars
     val nReal: Int = problem.numRealVars
     val discreteCount: Int = nInt + nBool
     val totalVars: Int = discreteCount + nReal
 
-    fun incident(g: Int): IntArrayList = when {
-        g < nInt -> ints[g]
-        g < discreteCount -> bools[g - nInt]
-        else -> reals[g - discreteCount]
-    }
+    val incident = Array(totalVars) { IntArrayList() }
 
-    fun visits(g: Int): Long = when {
-        g < nInt -> intVisits[g]
-        g < discreteCount -> boolVisits[g - nInt]
-        else -> realVisits[g - discreteCount]
-    }
+    // A variable's signature rehashes every incident factor whole, so it costs their summed key weights.
+    val visits = LongArray(totalVars)
+    var arcs = 0
+        private set
 
-    fun spaceOf(g: Int): Long = when {
-        g < nInt -> SPACE_INT
-        g < discreteCount -> SPACE_BOOL
-        else -> SPACE_REAL
+    inline fun forEachVertex(factor: Factor, action: (Int) -> Unit) {
+        for (v in factor.intVars) action(v)
+        for (v in factor.boolVars) action(nInt + v)
+        for (r in factor.variables.reals) action(discreteCount + r)
     }
 
     // Connected components over non-singleton vertices only. Singleton vertices can never split or change colour,
@@ -171,76 +177,72 @@ internal class SymmetryIncidence private constructor(
         val anchors = IntArray(problem.factors.size) { -1 }
         for ((fi, factor) in problem.factors.withIndex()) {
             var anchor = -1
-            fun connect(g: Int) {
-                if (partition.cellLen[partition.cellOf[g]] <= 1) return
-                if (anchor < 0) anchor = g else ds.union(anchor, g)
+            forEachVertex(factor) { g ->
+                if (partition.cellLen[partition.cellOf[g]] > 1) {
+                    if (anchor < 0) anchor = g else ds.union(anchor, g)
+                }
             }
-            for (v in factor.intVars) connect(v)
-            for (v in factor.boolVars) connect(nInt + v)
-            for (r in factor.variables.reals) connect(discreteCount + r)
             anchors[fi] = anchor
         }
-        val rootToComp = IntArray(totalVars) { -1 }
+        val compVars = ds.groups()
         val compOf = IntArray(totalVars)
-        val sizes = IntArrayList()
-        for (g in 0 until totalVars) {
-            val root = ds.find(g)
-            var cid = rootToComp[root]
-            if (cid < 0) {
-                cid = sizes.size
-                rootToComp[root] = cid
-                sizes.add(0)
-            }
-            compOf[g] = cid
-            sizes[cid] = sizes[cid] + 1
-        }
-        val numComps = sizes.size
-        val compVars = Array(numComps) { IntArray(sizes[it]) }
-        val writePos = IntArray(numComps)
-        for (g in 0 until totalVars) {
-            val cid = compOf[g]
-            compVars[cid][writePos[cid]++] = g
-        }
-        val compFactorCounts = IntArray(numComps)
+        for ((cid, members) in compVars.withIndex()) for (g in members) compOf[g] = cid
+        val compFactorCounts = IntArray(compVars.size)
         for (anchor in anchors) if (anchor >= 0) compFactorCounts[compOf[anchor]]++
-        return SymmetryComponents(compOf, compVars, compFactorCounts)
+        return SymmetryComponents(compOf, compVars.toTypedArray(), compFactorCounts)
     }
 
     companion object {
-        fun build(problem: Problem, cancellation: ExecutionControl = ExecutionControl.Never): SymmetryIncidence? {
-            val ints = Array(problem.numIntVars) { IntArrayList() }
-            val bools = Array(problem.numBoolVars) { IntArrayList() }
-            val reals = Array(problem.numRealVars) { IntArrayList() }
-            // A variable's signature rehashes every incident factor whole, so it costs their summed key weights.
-            val intVisits = LongArray(problem.numIntVars)
-            val boolVisits = LongArray(problem.numBoolVars)
-            val realVisits = LongArray(problem.numRealVars)
-            var arcs = 0
+        fun build(problem: Problem, cancellation: ExecutionControl): SymmetryIncidence? {
+            val incidence = SymmetryIncidence(problem)
             for (fi in problem.factors.indices) {
                 if ((fi and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation()) return null
                 val factor = problem.factors[fi]
                 val weight = factor.symmetryKeyWeight()
-                var factorArcs = 0L
-                for (v in factor.intVars.distinct()) {
-                    ints[v].add(fi)
-                    intVisits[v] += weight
-                    factorArcs++
+                var factorArcs = 0
+                incidence.forEachVertex(factor) { g ->
+                    val factors = incidence.incident[g]
+                    if (factors.isEmpty() || factors.last() != fi) {
+                        factors.add(fi)
+                        incidence.visits[g] += weight
+                        factorArcs++
+                    }
                 }
-                for (v in factor.boolVars.distinct()) {
-                    bools[v].add(fi)
-                    boolVisits[v] += weight
-                    factorArcs++
-                }
-                for (r in factor.variables.reals.distinct()) {
-                    reals[r].add(fi)
-                    realVisits[r] += weight
-                    factorArcs++
-                }
-                arcs += factorArcs.toInt()
+                incidence.arcs += factorArcs
                 cancellation.charge(1L + factorArcs)
             }
-            if (cancellation()) return null
-            return SymmetryIncidence(problem, ints, bools, reals, intVisits, boolVisits, realVisits, arcs)
+            return if (cancellation()) null else incidence
+        }
+    }
+}
+
+// A value for every vertex, which [remap] reads as the columns' new ids.
+internal class VertexImages(private val incidence: SymmetryIncidence) {
+    val ints = IntArray(incidence.nInt) { it }
+    val bools = IntArray(incidence.nBool) { it }
+    private val reals = IntArray(incidence.nReal) { it }
+    val remap = VarRemap.borrowed(bools, ints, reals)
+
+    operator fun get(g: Int): Int = when {
+        g < incidence.nInt -> ints[g]
+        g < incidence.discreteCount -> bools[g - incidence.nInt]
+        else -> reals[g - incidence.discreteCount]
+    }
+
+    operator fun set(g: Int, value: Int) {
+        when {
+            g < incidence.nInt -> ints[g] = value
+            g < incidence.discreteCount -> bools[g - incidence.nInt] = value
+            else -> reals[g - incidence.discreteCount] = value
+        }
+    }
+
+    // Sends the column of [from] to the column of [to], a vertex of the same space.
+    fun send(from: Int, to: Int) {
+        this[from] = when {
+            from < incidence.nInt -> to
+            from < incidence.discreteCount -> to - incidence.nInt
+            else -> to - incidence.discreteCount
         }
     }
 }
@@ -282,29 +284,25 @@ internal class SplitProfile private constructor(
 // Ordered canonical partition over bool, int and real coordinates with incremental Hopcroft-style refinement and
 // an undo trail. When a cell splits, the largest subcell keeps its cell id and colour (preferring clean vertices
 // on ties), so unchanged cells never shift colour and each vertex changes colour at most O(log n) times.
-@Suppress("LongParameterList", "TooManyFunctions")
+@Suppress("TooManyFunctions")
 internal class RefinementPartition private constructor(
-    val problem: Problem,
-    val incidence: SymmetryIncidence,
-    val lab: IntArray,
-    val pos: IntArray,
-    val cellOf: IntArray,
-    val cellStart: IntArray,
-    val cellLen: IntArray,
-    val intMap: IntArray,
-    val boolMap: IntArray,
-    val realMap: IntArray,
-    var numCells: Int,
+    private val incidence: SymmetryIncidence,
+    seeds: Array<RefineKey>,
 ) {
-    private val nInt = incidence.nInt
-    private val discreteCount = incidence.discreteCount
+    private val problem = incidence.problem
     private val totalVars = incidence.totalVars
-    private val mapping = VarRemap.borrowed(boolMap, intMap, realMap)
+    private val lab = IntArray(totalVars)
+    private val pos = IntArray(totalVars)
+    private val colours = VertexImages(incidence)
+    val cellOf = IntArray(totalVars)
+    val cellStart = IntArray(totalVars)
+    val cellLen = IntArray(totalVars)
+    var numCells = 0
+        private set
 
-    private var stamp = 0
-    private val factorStamp = IntArray(problem.factors.size)
-    private val vertexStamp = IntArray(totalVars)
-    private val cellStamp = IntArray(totalVars)
+    private val factorMarks = GenerationMarks(problem.factors.size)
+    private val vertexMarks = GenerationMarks(totalVars)
+    private val cellMarks = GenerationMarks(totalVars)
     private val dirtyFactors = IntArrayList()
     private val dirtyCells = IntArrayList()
     private val dirtyCellMembers = arrayOfNulls<IntArrayList>(totalVars)
@@ -315,6 +313,25 @@ internal class RefinementPartition private constructor(
     private val trailOldLen = IntArrayList()
     private val trailFirstNew = IntArrayList()
     private val trailNewCount = IntArrayList()
+
+    init {
+        val grouped = HashMap<RefineKey, IntArrayList>()
+        for (g in 0 until totalVars) grouped.getOrPut(seeds[g]) { IntArrayList() }.add(g)
+        var cursor = 0
+        for (seed in grouped.keys.sorted()) {
+            val members = grouped.getValue(seed)
+            cellStart[numCells] = cursor
+            cellLen[numCells] = members.size
+            for (i in 0 until members.size) {
+                val g = members[i]
+                lab[cursor] = g
+                pos[g] = cursor++
+                cellOf[g] = numCells
+                colours[g] = numCells
+            }
+            numCells++
+        }
+    }
 
     fun checkpoint(): Int = trailOldCid.size
 
@@ -329,7 +346,7 @@ internal class RefinementPartition private constructor(
                 for (k in start until end) {
                     val g = lab[k]
                     cellOf[g] = oldCid
-                    setMap(g, oldCid)
+                    colours[g] = oldCid
                 }
             }
             cellStart[oldCid] = trailOldStart[i]
@@ -356,36 +373,23 @@ internal class RefinementPartition private constructor(
         cellStart[newCid] = endIdx
         cellLen[newCid] = 1
         cellOf[g] = newCid
-        setMap(g, newCid)
+        colours[g] = newCid
         recordSplit(cid, oldStart, len, newCid, 1)
         changedVertices.clear()
         changedVertices.add(g)
         return newCid
     }
 
-    fun refine(
-        cancellation: ExecutionControl,
-        profile: SplitProfile? = null,
-        onlyComp: Int = -1,
-        compOf: IntArray? = null,
-    ): RefineStatus = refineIncremental(
-        cancellation = cancellation,
-        recordTrail = true,
-        profile = profile,
-        onlyComp = onlyComp,
-        compOf = compOf,
-    )
-
-    fun toColours(): PartitionColours {
-        val orderedCells = IntArrayList(numCells)
-        for (cid in 0 until numCells) orderedCells.add(cid)
-        orderedCells.sortByIntKey { cellStart[it] }
-        val denseId = IntArray(numCells)
-        for (rank in 0 until orderedCells.size) denseId[orderedCells[rank]] = rank
-        val ints = IntArray(nInt) { denseId[cellOf[it]] }
-        val bools = IntArray(incidence.nBool) { denseId[cellOf[nInt + it]] }
-        val reals = IntArray(incidence.nReal) { denseId[cellOf[discreteCount + it]] }
-        return PartitionColours(ints, bools, reals)
+    // The cells of two or more free discrete vertices, which alone can hold interchangeable columns.
+    fun discreteCells(held: HeldColumns): List<IntArray> {
+        val cells = MutableIntObjectMap<IntArrayList>()
+        for (g in 0 until incidence.discreteCount) {
+            val free = if (g < incidence.nInt) g !in held.ints else g - incidence.nInt !in held.bools
+            if (free) cells.getOrPut(cellOf[g]) { IntArrayList() }.add(g)
+        }
+        val out = ArrayList<IntArray>()
+        cells.forEach { _, members -> if (members.size >= 2) out.add(members.toIntArray()) }
+        return out
     }
 
     private fun refineInitial(cancellation: ExecutionControl): Boolean {
@@ -401,41 +405,23 @@ internal class RefinementPartition private constructor(
             val len = cellLen[cid]
             val members = IntArrayList(len)
             for (k in start until start + len) members.add(lab[k])
-            val status = splitDirtyCell(
-                cid = cid,
-                dirty = members,
-                allDirty = true,
-                cancellation = cancellation,
-                recordTrail = false,
-                profile = null,
-                onlyComp = -1,
-                compOf = null,
-            )
-            if (status != RefineStatus.EQUITABLE) return false
+            if (splitDirtyCell(cid, members, cancellation) != RefineStatus.EQUITABLE) return false
         }
         commitChangedMaps()
-        return refineIncremental(
-            cancellation = cancellation,
-            recordTrail = false,
-            profile = null,
-            onlyComp = -1,
-            compOf = null,
-        ) == RefineStatus.EQUITABLE
+        return refine(cancellation) == RefineStatus.EQUITABLE
     }
 
     @Suppress("ReturnCount")
-    private fun refineIncremental(
+    fun refine(
         cancellation: ExecutionControl,
-        recordTrail: Boolean,
-        profile: SplitProfile?,
-        onlyComp: Int,
-        compOf: IntArray?,
+        profile: SplitProfile? = null,
+        onlyComp: Int = -1,
+        compOf: IntArray? = null,
     ): RefineStatus {
         while (changedVertices.size > 0) {
             if (cancellation()) return RefineStatus.CANCELLED
-            val roundStamp = nextStamp()
-            if (!collectDirtyFactors(roundStamp, cancellation)) return RefineStatus.CANCELLED
-            if (!collectDirtyCells(roundStamp, cancellation)) return RefineStatus.CANCELLED
+            if (!collectDirtyFactors(cancellation)) return RefineStatus.CANCELLED
+            if (!collectDirtyCells(cancellation)) return RefineStatus.CANCELLED
             changedVertices.clear()
             if (dirtyCells.isEmpty()) break
             dirtyCells.sortByIntKey { cellStart[it] }
@@ -443,17 +429,7 @@ internal class RefinementPartition private constructor(
             // shares the exact previous-round port signature before new subcell colours take effect.
             for (i in 0 until dirtyCells.size) {
                 val cid = dirtyCells[i]
-                val dirty = dirtyCellMembers[cid]!!
-                val status = splitDirtyCell(
-                    cid = cid,
-                    dirty = dirty,
-                    allDirty = dirty.size == cellLen[cid],
-                    cancellation = cancellation,
-                    recordTrail = recordTrail,
-                    profile = profile,
-                    onlyComp = onlyComp,
-                    compOf = compOf,
-                )
+                val status = splitDirtyCell(cid, dirtyCellMembers[cid]!!, cancellation, profile, onlyComp, compOf)
                 if (status != RefineStatus.EQUITABLE) return status
             }
             commitChangedMaps()
@@ -462,45 +438,38 @@ internal class RefinementPartition private constructor(
         return RefineStatus.EQUITABLE
     }
 
-    private fun collectDirtyFactors(roundStamp: Int, cancellation: ExecutionControl): Boolean {
+    private fun collectDirtyFactors(cancellation: ExecutionControl): Boolean {
+        factorMarks.clear()
         dirtyFactors.clear()
         for (i in 0 until changedVertices.size) {
             if ((i and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation()) return false
             val u = changedVertices[i]
-            val inc = incidence.incident(u)
+            val inc = incidence.incident[u]
             cancellation.charge(1L + inc.size.toLong())
             inc.forEach { fi ->
-                if (factorStamp[fi] != roundStamp) {
-                    factorStamp[fi] = roundStamp
-                    dirtyFactors.add(fi)
-                }
+                if (factorMarks.add(fi)) dirtyFactors.add(fi)
             }
         }
         return true
     }
 
-    private fun collectDirtyCells(roundStamp: Int, cancellation: ExecutionControl): Boolean {
+    private fun collectDirtyCells(cancellation: ExecutionControl): Boolean {
+        vertexMarks.clear()
+        cellMarks.clear()
         dirtyCells.clear()
         for (i in 0 until dirtyFactors.size) {
             if ((i and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation()) return false
             val factor = problem.factors[dirtyFactors[i]]
-            val ints = factor.intVars
-            val bools = factor.boolVars
-            val reals = factor.variables.reals
-            cancellation.charge(1L + ints.size + bools.size + reals.size)
-            for (v in ints) markDirtyVertex(v, roundStamp)
-            for (v in bools) markDirtyVertex(nInt + v, roundStamp)
-            for (r in reals) markDirtyVertex(discreteCount + r, roundStamp)
+            cancellation.charge(1L + factor.intVars.size + factor.boolVars.size + factor.variables.reals.size)
+            incidence.forEachVertex(factor) { markDirtyVertex(it) }
         }
         return true
     }
 
-    private fun markDirtyVertex(w: Int, roundStamp: Int) {
+    private fun markDirtyVertex(w: Int) {
         val cid = cellOf[w]
-        if (cellLen[cid] <= 1 || vertexStamp[w] == roundStamp) return
-        vertexStamp[w] = roundStamp
-        if (cellStamp[cid] != roundStamp) {
-            cellStamp[cid] = roundStamp
+        if (cellLen[cid] <= 1 || !vertexMarks.add(w)) return
+        if (cellMarks.add(cid)) {
             dirtyCells.add(cid)
             val list = dirtyCellMembers[cid]
             if (list == null) {
@@ -516,31 +485,30 @@ internal class RefinementPartition private constructor(
     private fun splitDirtyCell(
         cid: Int,
         dirty: IntArrayList,
-        allDirty: Boolean,
         cancellation: ExecutionControl,
-        recordTrail: Boolean,
-        profile: SplitProfile?,
-        onlyComp: Int,
-        compOf: IntArray?,
+        profile: SplitProfile? = null,
+        onlyComp: Int = -1,
+        compOf: IntArray? = null,
     ): RefineStatus {
         val oldStart = cellStart[cid]
         val len = cellLen[cid]
         val d = dirty.size
+        val allDirty = d == len
         val dirtySigs = arrayOfNulls<RefineKey>(d)
         for (i in 0 until d) {
             val w = dirty[i]
-            cancellation.charge(1L + SYMMETRY_KEY_WORK_WEIGHT * incidence.visits(w))
+            cancellation.charge(1L + SYMMETRY_KEY_WORK_WEIGHT * incidence.visits[w])
             if (cancellation()) return RefineStatus.CANCELLED
-            dirtySigs[i] = computePortSignature(w, cid)
+            dirtySigs[i] = portSignature(w, cid)
         }
 
         val cleanSig: RefineKey? = if (allDirty) {
             null
         } else {
             val uClean = findCleanVertex(oldStart, len)
-            cancellation.charge(1L + SYMMETRY_KEY_WORK_WEIGHT * incidence.visits(uClean))
+            cancellation.charge(1L + SYMMETRY_KEY_WORK_WEIGHT * incidence.visits[uClean])
             if (cancellation()) return RefineStatus.CANCELLED
-            val sig = computePortSignature(uClean, cid)
+            val sig = portSignature(uClean, cid)
             var anyDifferent = false
             for (i in 0 until d) {
                 if (dirtySigs[i] != sig) {
@@ -590,7 +558,7 @@ internal class RefinementPartition private constructor(
             val cleanBucket = buckets.getValue(cleanSig)
             for (k in oldStart until oldStart + len) {
                 val g = lab[k]
-                if (vertexStamp[g] != stamp) cleanBucket.add(g)
+                if (g !in vertexMarks) cleanBucket.add(g)
             }
         }
 
@@ -627,42 +595,49 @@ internal class RefinementPartition private constructor(
                 }
             }
         }
-        if (recordTrail) {
-            recordSplit(cid, oldStart, len, firstNew, m - 1)
-        }
+        recordSplit(cid, oldStart, len, firstNew, m - 1)
         return RefineStatus.EQUITABLE
     }
 
     private fun findCleanVertex(start: Int, len: Int): Int {
         for (k in start until start + len) {
             val g = lab[k]
-            if (vertexStamp[g] != stamp) return g
+            if (g !in vertexMarks) return g
         }
         error("Expected at least one clean vertex in partially dirty cell")
     }
 
-    private fun computePortSignature(g: Int, oldColour: Int): RefineKey = when {
-        g < nInt -> portSignature(problem, incidence.ints[g], g, SPACE_INT, intMap, mapping, oldColour)
-        g < discreteCount -> portSignature(
-            problem, incidence.bools[g - nInt], g - nInt, SPACE_BOOL, boolMap, mapping, oldColour,
-        )
-        else -> portSignature(
-            problem, incidence.reals[g - discreteCount], g - discreteCount, SPACE_REAL, realMap, mapping, oldColour,
-        )
+    // `oldColour` plus the sorted incident factor-key hashes with `g` remapped to `WL_FOCAL`. One hash word per
+    // port rather than the full `StructuralKey` keeps large keys (a table's tuples) cheap; a collision only
+    // coarsens the partition, and every candidate is verified, so it never admits a false symmetry.
+    private fun portSignature(g: Int, oldColour: Int): RefineKey {
+        val incident = incidence.incident[g]
+        val portHashes = LongArray(incident.size)
+        val saved = colours[g]
+        colours[g] = WL_FOCAL
+        for (i in portHashes.indices) {
+            portHashes[i] = problem.factors[incident[i]].remapStructuralHash(colours.remap).toLong()
+        }
+        colours[g] = saved
+        portHashes.sort()
+        // space | SIG_PORT | oldColour | port count | each port's key hash, in canonical order.
+        val words = LongArray(4 + portHashes.size)
+        words[0] = when {
+            g < incidence.nInt -> SPACE_INT
+            g < incidence.discreteCount -> SPACE_BOOL
+            else -> SPACE_REAL
+        }
+        words[1] = SIG_PORT
+        words[2] = oldColour.toLong()
+        words[3] = portHashes.size.toLong()
+        portHashes.copyInto(words, 4)
+        return RefineKey(words)
     }
 
     private fun commitChangedMaps() {
         for (i in 0 until changedVertices.size) {
             val g = changedVertices[i]
-            setMap(g, cellOf[g])
-        }
-    }
-
-    private fun setMap(g: Int, colour: Int) {
-        when {
-            g < nInt -> intMap[g] = colour
-            g < discreteCount -> boolMap[g - nInt] = colour
-            else -> realMap[g - discreteCount] = colour
+            colours[g] = cellOf[g]
         }
     }
 
@@ -684,28 +659,15 @@ internal class RefinementPartition private constructor(
         trailNewCount.add(newCount)
     }
 
-    private fun nextStamp(): Int {
-        if (stamp == Int.MAX_VALUE) {
-            factorStamp.fill(0)
-            vertexStamp.fill(0)
-            cellStamp.fill(0)
-            stamp = 0
-        }
-        return ++stamp
-    }
-
     companion object {
-        @Suppress("LongParameterList")
+        // Weisfeiler-Leman refinement of the seeds to an equitable partition over every coordinate, or null when
+        // stopped. Colours are assigned in canonical order.
         fun equitable(
-            problem: Problem,
-            seedInt: Array<RefineKey>,
-            seedBool: Array<RefineKey>,
-            seedReal: Array<RefineKey> = emptyArray(),
-            cancellation: ExecutionControl = ExecutionControl.Never,
-            incidence: SymmetryIncidence = checkNotNull(SymmetryIncidence.build(problem)),
+            incidence: SymmetryIncidence,
+            seeds: Array<RefineKey>,
+            cancellation: ExecutionControl,
         ): RefinementPartition? {
-            require(incidence.problem === problem)
-            val partition = fromSeeds(problem, seedInt, seedBool, seedReal, incidence)
+            val partition = RefinementPartition(incidence, seeds)
             if (partition.totalVars == 0) return partition
             if (partition.numCells == partition.totalVars) {
                 cancellation.charge(partition.totalVars.toLong())
@@ -713,120 +675,7 @@ internal class RefinementPartition private constructor(
             }
             return if (partition.refineInitial(cancellation)) partition else null
         }
-
-        private fun fromSeeds(
-            problem: Problem,
-            seedInt: Array<RefineKey>,
-            seedBool: Array<RefineKey>,
-            seedReal: Array<RefineKey>,
-            incidence: SymmetryIncidence,
-        ): RefinementPartition {
-            val nInt = incidence.nInt
-            val nBool = incidence.nBool
-            val nReal = incidence.nReal
-            val discreteCount = incidence.discreteCount
-            val totalVars = incidence.totalVars
-            val grouped = HashMap<RefineKey, IntArrayList>()
-            for (v in 0 until nInt) grouped.getOrPut(seedInt[v]) { IntArrayList() }.add(v)
-            for (v in 0 until nBool) grouped.getOrPut(seedBool[v]) { IntArrayList() }.add(nInt + v)
-            for (r in 0 until nReal) grouped.getOrPut(seedReal[r]) { IntArrayList() }.add(discreteCount + r)
-
-            val lab = IntArray(totalVars)
-            val pos = IntArray(totalVars)
-            val cellOf = IntArray(totalVars)
-            val cellStart = IntArray(totalVars)
-            val cellLen = IntArray(totalVars)
-            val intMap = IntArray(nInt)
-            val boolMap = IntArray(nBool)
-            val realMap = IntArray(nReal)
-
-            var cellId = 0
-            var cursor = 0
-            for (seed in grouped.keys.sorted()) {
-                val members = grouped.getValue(seed)
-                cellStart[cellId] = cursor
-                cellLen[cellId] = members.size
-                for (i in 0 until members.size) {
-                    val g = members[i]
-                    lab[cursor] = g
-                    pos[g] = cursor
-                    cellOf[g] = cellId
-                    when {
-                        g < nInt -> intMap[g] = cellId
-                        g < discreteCount -> boolMap[g - nInt] = cellId
-                        else -> realMap[g - discreteCount] = cellId
-                    }
-                    cursor++
-                }
-                cellId++
-            }
-            return RefinementPartition(
-                problem = problem,
-                incidence = incidence,
-                lab = lab,
-                pos = pos,
-                cellOf = cellOf,
-                cellStart = cellStart,
-                cellLen = cellLen,
-                intMap = intMap,
-                boolMap = boolMap,
-                realMap = realMap,
-                numCells = cellId,
-            )
-        }
     }
-}
-
-// Weisfeiler–Leman refinement to an equitable partition over bool, int and real coordinates, shared by candidate
-// seeding and the individualization–refinement generator search. Colours are assigned in canonical order.
-@Suppress("LongParameterList")
-internal fun equitablePartition(
-    problem: Problem,
-    seedInt: Array<RefineKey>,
-    seedBool: Array<RefineKey>,
-    seedReal: Array<RefineKey> = emptyArray(),
-    cancellation: ExecutionControl = ExecutionControl.Never,
-    incidence: SymmetryIncidence = checkNotNull(SymmetryIncidence.build(problem)),
-): PartitionColours {
-    val partition = RefinementPartition.equitable(problem, seedInt, seedBool, seedReal, cancellation, incidence)
-    if (partition != null) return partition.toColours()
-    return PartitionColours(
-        IntArray(problem.numIntVars),
-        IntArray(problem.numBoolVars),
-        IntArray(problem.numRealVars),
-    )
-}
-
-// `oldColour` plus the sorted incident factor-key hashes with `v` remapped to `WL_FOCAL`. One hash word per
-// port rather than the full `StructuralKey` keeps large keys (a table's tuples) cheap; a collision only
-// coarsens the partition, and every candidate is verified, so it never admits a false symmetry.
-@Suppress("LongParameterList")
-private fun portSignature(
-    problem: Problem,
-    incident: IntArrayList,
-    v: Int,
-    space: Long,
-    spaceMap: IntArray,
-    mapping: VarRemap,
-    oldColour: Int,
-): RefineKey {
-    val portHashes = LongArray(incident.size)
-    var n = 0
-    incident.forEach { fi ->
-        val saved = spaceMap[v]
-        spaceMap[v] = WL_FOCAL
-        portHashes[n++] = problem.factors[fi].remapStructuralHash(mapping).toLong()
-        spaceMap[v] = saved
-    }
-    portHashes.sort()
-    // space | SIG_PORT | oldColour | port count | each port's key hash, in canonical order.
-    val words = LongArray(4 + portHashes.size)
-    words[0] = space
-    words[1] = SIG_PORT
-    words[2] = oldColour.toLong()
-    words[3] = portHashes.size.toLong()
-    portHashes.copyInto(words, 4)
-    return RefineKey(words)
 }
 
 // `compareTo` is the canonical order colour ids are assigned in.

@@ -31,6 +31,16 @@ internal abstract class TrailedSlackRows(protected val state: PropagationState) 
         }
     }
 
+    // Commits the updates `block` logs as one frame, however it leaves.
+    protected inline fun undoFrame(block: () -> Unit) {
+        val startUndo = undoRowId.size
+        try {
+            block()
+        } finally {
+            commitUndoFrame(startUndo)
+        }
+    }
+
     // Undoes the newest frame, latest update first.
     protected inline fun restoreFrame(restoreSlack: (Int, Long) -> Unit, restorePrefix: (Int, Int) -> Unit) {
         val frameIdx = undoFrameStart.size - 1

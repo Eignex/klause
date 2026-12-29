@@ -3,14 +3,12 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.propagation.CpRestrictionDecision
-import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchDecision
-import com.eignex.klause.solver.search.SearchSession
 import com.eignex.util.collections.IntArrayList
 
-internal fun assumptionsToDecisions(assumptions: Assumptions): List<SearchDecision> {
+private fun assumptionsToDecisions(assumptions: Assumptions): List<SearchDecision> {
     val deductions = assumptions.deductions
     val total = assumptions.numBools + assumptions.numInts +
         deductions.intMinKeys.size + deductions.intMaxKeys.size +
@@ -42,9 +40,16 @@ internal fun assumptionsToDecisions(assumptions: Assumptions): List<SearchDecisi
     return decisions
 }
 
+// The decisions one set of assumptions asserts above the root, and how many of them the trail holds.
+internal class AssumptionBinding(val assumptions: Assumptions, val decisions: List<SearchDecision>, var asserted: Int) {
+    val pending: Boolean get() = asserted < decisions.size
+}
+
 // Rebinds assumptions above a stable root by preserving the longest shared prefix on the search trail. What is learned
 // between [conditionLearning] and the next [prepare] holds only under the binding in place.
-internal class RepairAssumptionBinder {
+internal class RepairAssumptionBinder(private val finite: FiniteTraversal) {
+    private val cp get() = finite.cp
+    private val session get() = finite.session
     private val appliedDecisions = ArrayList<SearchDecision>()
     private val appliedLevels = IntArrayList()
 
@@ -53,21 +58,16 @@ internal class RepairAssumptionBinder {
     private var nativeTop = -1
     val conditionsLearning: Boolean get() = sharedTop >= 0
 
-    // Retracts to the prefix shared with [desired] and returns its length. [withholdsExports] is what the session does
+    // Retracts to the prefix [assumptions] share with the binding in place. [withholdsExports] is what the session does
     // while no binding conditions learning.
-    fun prepare(
-        cp: CpSearchComponent,
-        session: SearchSession,
-        desired: List<SearchDecision>,
-        lpEngine: LpEngine?,
-        withholdsExports: Boolean,
-    ): Int {
+    fun prepare(assumptions: Assumptions, lpEngine: LpEngine?, withholdsExports: Boolean): AssumptionBinding {
+        val desired = assumptionsToDecisions(assumptions)
         var keep = 0
         if (!cp.session.fixpointCancelled) {
             while (keep < appliedDecisions.size && keep < desired.size && appliedDecisions[keep] == desired[keep]) {
                 keep++
             }
-            val ceiling = minOf(session.decisionLevel, keptLevel(cp))
+            val ceiling = minOf(session.decisionLevel, keptLevel())
             while (keep > 0 && appliedLevels[keep - 1] > ceiling) keep--
         }
         val targetLevel = if (keep == 0) 0 else appliedLevels[keep - 1]
@@ -76,13 +76,13 @@ internal class RepairAssumptionBinder {
             appliedDecisions.subList(keep, appliedDecisions.size).clear()
             appliedLevels.truncateTo(keep)
         }
-        endConditioning(cp, session, lpEngine, withholdsExports)
-        return keep
+        endConditioning(lpEngine, withholdsExports)
+        return AssumptionBinding(assumptions, desired, keep)
     }
 
     // The highest shared level whose native level lies below the binding top. Retracting to it removes every fact a
     // row learned under the binding, or a reason that skipped the binding's facts, could have produced.
-    private fun keptLevel(cp: CpSearchComponent): Int {
+    private fun keptLevel(): Int {
         if (sharedTop < 0) return Int.MAX_VALUE
         var level = sharedTop
         while (level > 0 && cp.nativeLevelOf(level) >= nativeTop) level--
@@ -92,7 +92,7 @@ internal class RepairAssumptionBinder {
     // Everything learned from here on holds only under the binding just asserted: analysis drops the binding's facts,
     // and the session withholds its exports until the binding ends. A binding that put no native level above the
     // root conditions nothing, and its learning stays global as it always was.
-    fun conditionLearning(cp: CpSearchComponent, session: SearchSession) {
+    fun conditionLearning() {
         val shared = session.decisionLevel
         if (shared == 0) return
         val native = cp.nativeLevelOf(shared)
@@ -105,14 +105,9 @@ internal class RepairAssumptionBinder {
     }
 
     // The trail has retracted to [keptLevel], so no row learned under the binding is still a reason.
-    private fun endConditioning(
-        cp: CpSearchComponent,
-        session: SearchSession,
-        lpEngine: LpEngine?,
-        withholdsExports: Boolean,
-    ) {
+    private fun endConditioning(lpEngine: LpEngine?, withholdsExports: Boolean) {
         if (sharedTop < 0) return
-        check(session.decisionLevel <= keptLevel(cp))
+        check(session.decisionLevel <= keptLevel())
         sharedTop = -1
         nativeTop = -1
         cp.session.endBindingScope()
@@ -123,12 +118,15 @@ internal class RepairAssumptionBinder {
         cp.session.withholdsExports = withholdsExports
     }
 
-    fun pushOne(session: SearchSession, decision: SearchDecision): ComponentResult {
+    // Asserts the next decision of [binding], or leaves the trail and the binding as they were.
+    fun pushNext(binding: AssumptionBinding): ComponentResult {
+        val decision = binding.decisions[binding.asserted]
         val beforeLevel = session.decisionLevel
         val result = session.push(decision)
         if (result is ComponentResult.Consistent) {
             appliedDecisions.add(decision)
             appliedLevels.add(session.decisionLevel)
+            binding.asserted++
         } else if (session.decisionLevel > beforeLevel) {
             session.popTo(beforeLevel)
         }

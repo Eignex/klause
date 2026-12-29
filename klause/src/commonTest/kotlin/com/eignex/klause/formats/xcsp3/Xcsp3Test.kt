@@ -49,6 +49,7 @@ class Xcsp3Test {
                 undeclaredIntegers = BoundsOverride(lower = BoundOverride.Open),
             ))
         }
+        Xcsp3.parse(xml)
     }
 
     @Test
@@ -199,12 +200,13 @@ class Xcsp3Test {
 
     @Test
     fun `a wide term required as a single power base should be rejected`() {
-        assertFailsWith<UnsupportedXcsp3Exception> {
-            Xcsp3.parse(
-                """<instance><variables><var id="x">4611686018427387904..4611686018427387905</var>
+        fun parse(domain: String) = Xcsp3.parse(
+            """<instance><variables><var id="x">$domain</var>
                     </variables><constraints><intension>eq(pow(mul(2,x),2),4)</intension></constraints></instance>""",
-            )
-        }
+        )
+
+        assertFailsWith<UnsupportedXcsp3Exception> { parse("4611686018427387904..4611686018427387905") }
+        parse("1..2")
     }
 
     @Test

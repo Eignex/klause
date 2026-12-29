@@ -4,6 +4,9 @@ import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.arithmetic.RealFunction
+import com.eignex.klause.factor.arithmetic.derivativeRealFunction
+import com.eignex.klause.factor.arithmetic.evaluateRealFunction
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.util.arrays.emptyIntArray
@@ -19,8 +22,19 @@ internal fun interface RealReader {
 internal abstract class ComputedReal(val result: Int, val operands: IntArray) {
     abstract fun value(state: LocalSearchState, reals: RealReader): Double
 
-    // Derivative of the value in operand position k at the walk's point. An operand listed twice sums its positions.
-    abstract fun slope(state: LocalSearchState, k: Int): Double
+    // Derivative of the value in operand position k at [reals]. An operand listed twice sums its positions.
+    abstract fun slope(state: LocalSearchState, k: Int, reals: RealReader): Double
+
+    fun slope(state: LocalSearchState, k: Int): Double = slope(state, k) { state.assignment.realValue(it) }
+
+    // Visits every operand's derivative at [reals] in index order; operators with shared state (e.g. an
+    // array extremum) compute that shared state once per batch so collecting all derivatives stays O(n).
+    open fun forEachSlope(state: LocalSearchState, reals: RealReader, action: (k: Int, slope: Double) -> Unit) {
+        for (k in operands.indices) action(k, slope(state, k, reals))
+    }
+
+    fun forEachSlope(state: LocalSearchState, action: (k: Int, slope: Double) -> Unit) =
+        forEachSlope(state, RealReader { state.assignment.realValue(it) }, action)
 
     companion object {
         // The function factor states, or null when it states none over reals.
@@ -39,33 +53,53 @@ internal abstract class ComputedReal(val result: Int, val operands: IntArray) {
             is Abs -> if (factor.isReal) AbsoluteReal(factor.operand, factor.result) else null
             is ArrayMinMax -> if (factor.isReal) ExtremeReal(factor) else null
             is Element -> if (factor.isReal) SelectedReal(factor) else null
+            is RealFunction -> ElementaryReal(factor)
             else -> null
         }
     }
 }
 
+private class ElementaryReal(private val factor: RealFunction) :
+    ComputedReal(factor.result, factor.arguments) {
+    override fun value(state: LocalSearchState, reals: RealReader): Double {
+        val a0 = reals.at(operands[0])
+        val a1 = if (operands.size > 1) reals.at(operands[1]) else 0.0
+        return evaluateRealFunction(factor.kind, a0, a1)
+    }
+
+    override fun slope(state: LocalSearchState, k: Int, reals: RealReader): Double {
+        val a0 = reals.at(operands[0])
+        val a1 = if (operands.size > 1) reals.at(operands[1]) else 0.0
+        return derivativeRealFunction(factor.kind, k, a0, a1)
+    }
+}
+
 private class ScaledReal(private val scale: Int, operand: Int, result: Int) :
     ComputedReal(result, intArrayOf(operand)) {
-    override fun value(state: LocalSearchState, reals: RealReader): Double = slope(state, 0) * reals.at(operands[0])
-    override fun slope(state: LocalSearchState, k: Int): Double = state.assignment.intValue(scale).toDouble()
+    override fun value(state: LocalSearchState, reals: RealReader): Double =
+        state.assignment.intValue(scale).toDouble() * reals.at(operands[0])
+
+    override fun slope(state: LocalSearchState, k: Int, reals: RealReader): Double =
+        state.assignment.intValue(scale).toDouble()
 }
 
 private class MultipliedReal(a: Int, b: Int, result: Int) : ComputedReal(result, intArrayOf(a, b)) {
     override fun value(state: LocalSearchState, reals: RealReader): Double =
         reals.at(operands[0]) * reals.at(operands[1])
-    override fun slope(state: LocalSearchState, k: Int): Double = state.assignment.realValue(operands[1 - k])
+
+    override fun slope(state: LocalSearchState, k: Int, reals: RealReader): Double = reals.at(operands[1 - k])
 }
 
 private class RaisedReal(base: Int, private val exponent: Int, result: Int) : ComputedReal(result, intArrayOf(base)) {
     override fun value(state: LocalSearchState, reals: RealReader): Double = reals.at(operands[0]).pow(exponent)
-    override fun slope(state: LocalSearchState, k: Int): Double =
-        if (exponent == 0) 0.0 else exponent * state.assignment.realValue(operands[0]).pow(exponent - 1)
+    override fun slope(state: LocalSearchState, k: Int, reals: RealReader): Double =
+        if (exponent == 0) 0.0 else exponent * reals.at(operands[0]).pow(exponent - 1)
 }
 
 private class AbsoluteReal(operand: Int, result: Int) : ComputedReal(result, intArrayOf(operand)) {
     override fun value(state: LocalSearchState, reals: RealReader): Double = abs(reals.at(operands[0]))
-    override fun slope(state: LocalSearchState, k: Int): Double =
-        if (state.assignment.realValue(operands[0]) < 0.0) -1.0 else 1.0
+    override fun slope(state: LocalSearchState, k: Int, reals: RealReader): Double =
+        if (reals.at(operands[0]) < 0.0) -1.0 else 1.0
 }
 
 private class ExtremeReal(private val factor: ArrayMinMax) : ComputedReal(factor.result, factor.xs) {
@@ -79,11 +113,33 @@ private class ExtremeReal(private val factor: ArrayMinMax) : ComputedReal(factor
     }
 
     // Only the first operand at the extreme counts, so the result moves with one of several tied operands.
-    override fun slope(state: LocalSearchState, k: Int): Double {
-        val result = state.assignment.realValue(result)
-        if (state.assignment.realValue(operands[k]) != result) return 0.0
-        for (earlier in 0 until k) if (state.assignment.realValue(operands[earlier]) == result) return 0.0
+    override fun slope(state: LocalSearchState, k: Int, reals: RealReader): Double {
+        val extreme = value(state, reals)
+        if (reals.at(operands[k]) != extreme) return 0.0
+        for (earlier in 0 until k) if (reals.at(operands[earlier]) == extreme) return 0.0
         return 1.0
+    }
+
+    override fun forEachSlope(state: LocalSearchState, reals: RealReader, action: (k: Int, slope: Double) -> Unit) {
+        val winner = winningOperand(reals)
+        for (k in operands.indices) action(k, if (k == winner) 1.0 else 0.0)
+    }
+
+    private fun winningOperand(reals: RealReader): Int {
+        var best = factor.realConstant ?: if (factor.max) Double.NEGATIVE_INFINITY else Double.POSITIVE_INFINITY
+        var winner = -1
+        for (k in operands.indices) {
+            val v = reals.at(operands[k])
+            if (v.isNaN()) return -1
+            val beats = if (factor.max) v > best else v < best
+            if (beats) {
+                best = v
+                winner = k
+            } else if (winner < 0 && v == best) {
+                winner = k
+            }
+        }
+        return winner
     }
 }
 
@@ -101,5 +157,6 @@ private class SelectedReal(private val factor: Element) :
         }
     }
 
-    override fun slope(state: LocalSearchState, k: Int): Double = if (position(state) == k) 1.0 else 0.0
+    override fun slope(state: LocalSearchState, k: Int, reals: RealReader): Double =
+        if (position(state) == k) 1.0 else 0.0
 }

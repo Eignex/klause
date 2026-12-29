@@ -30,9 +30,9 @@ internal fun FlatZincCompiler.processConstraint(c: FznConstraint) = when (c.name
 
     "bool_xor_reif" -> emitBoolXor(c)
 
-    "bool_le" -> emitBoolCmp(c, lt = false, reified = false)
+    "bool_le" -> emitBoolCmp(c, lt = false)
 
-    "bool_lt" -> emitBoolCmp(c, lt = true, reified = false)
+    "bool_lt" -> emitBoolCmp(c, lt = true)
 
     "bool_eq_reif" -> emitBoolCmpReif(c, BoolCmpOp.EQ)
 
@@ -40,11 +40,11 @@ internal fun FlatZincCompiler.processConstraint(c: FznConstraint) = when (c.name
 
     "bool_lt_reif" -> emitBoolCmpReif(c, BoolCmpOp.LT)
 
-    "int_le", "int_lt", "int_eq", "int_ne", "int_ge", "int_gt" -> emitIntCmp(c)
+    "int_le", "int_lt", "int_eq", "int_ne", "int_ge", "int_gt" -> emitIntCmp(c, reified = false)
 
     "int_eq_reif", "int_ne_reif", "int_le_reif", "int_lt_reif",
     "int_ge_reif", "int_gt_reif",
-    -> emitIntCmpReif(c)
+    -> emitIntCmp(c, reified = true)
 
     "int_lin_le", "int_lin_eq", "int_lin_ne" -> emitIntLinear(c, reified = false)
 

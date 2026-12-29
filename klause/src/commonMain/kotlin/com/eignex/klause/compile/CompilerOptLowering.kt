@@ -143,9 +143,7 @@ internal fun Lowering.reifyNValueOpt(expr: NValueExprOpt): Int {
     val xsIds = IntArray(expr.xs.size) { varIdOfLifted(expr.xs[it]) }
     val nId = varIdOfLifted(expr.n)
     val presentLits = lowerAllBool(expr.presents)
-    val aux = newBoolVar()
-    factors += Reified(aux, NValue(nId, xsIds, expr.mode.toFactorMode(), presentLits))
-    return Lit.make(aux, positive = true)
+    return reifyWith { Reified(it, NValue(nId, xsIds, expr.mode.toFactorMode(), presentLits)) }
 }
 
 // Per cover value: `low(k) ≤ Σ_i 1{p_i ∧ x_i = cover(k)} ≤ high(k)`.
@@ -231,9 +229,7 @@ private fun Lowering.reifyCircuitFactor(succ: List<IntExpr>, valueOffset: Int, s
     } else {
         IntArray(sources.size) { zeroBasedSuccessor(sources[it], valueOffset) }
     }
-    val aux = newBoolVar()
-    factors += Reified(aux, Circuit(succ = ids, subcircuit = sub))
-    return Lit.make(aux, positive = true)
+    return reifyWith { Reified(it, Circuit(succ = ids, subcircuit = sub)) }
 }
 
 // Keeps the full shifted domain: an out-of-range successor falsifies the relation, not the model.
@@ -252,7 +248,5 @@ private fun Lowering.reifyCumulativeFactor(
 ): Int {
     val startIds = IntArray(starts.size) { varIdOfLifted(starts[it]) }
     val presentLits = if (presents == null) emptyIntArray() else lowerAllBool(presents)
-    val aux = newBoolVar()
-    factors += Reified(aux, cumulativeOf(startIds, durations, resources, capacity, presentLits))
-    return Lit.make(aux, positive = true)
+    return reifyWith { Reified(it, cumulativeOf(startIds, durations, resources, capacity, presentLits)) }
 }

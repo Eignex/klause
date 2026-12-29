@@ -7,9 +7,11 @@ import com.eignex.klause.util.isExactProduct
 import com.eignex.klause.util.isExactSum
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.klause.util.sumTail
+import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntDoubleMap
+import com.eignex.util.collections.sortedKeys
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.nextDown
@@ -204,11 +206,7 @@ internal class SparseSymmetricMatrix(
             for (r in 0 until dimension) {
                 val map = perRow[r]
                 if (map.isEmpty()) continue
-                val cs = IntArray(map.size)
-                var pos = 0
-                map.forEach { c, _ -> cs[pos++] = c }
-                cs.sort()
-                for (c in cs) {
+                for (c in map.sortedKeys()) {
                     outR[idx] = r
                     outC[idx] = c
                     outV[idx] = map.getOrDefault(c, 0.0)
@@ -692,7 +690,7 @@ internal class SparseSqdLdlt private constructor(
                 val v = origAx[p]
                 val targetCol = if (pr <= pc) pc else pr
                 val targetRow = if (pr <= pc) pr else pc
-                val pos = binarySearch(ai, ap[targetCol], ap[targetCol + 1], targetRow)
+                val pos = ai.binarySearchInt(targetRow, ap[targetCol], ap[targetCol + 1])
                 if (pos >= 0) ax[pos] += v
             }
         }
@@ -701,7 +699,7 @@ internal class SparseSqdLdlt private constructor(
             val add = diagBarrier[c] + diagReg[c]
             diagRegShift[pc] = diagReg[c]
             if (add != 0.0) {
-                val pos = binarySearch(ai, ap[pc], ap[pc + 1], pc)
+                val pos = ai.binarySearchInt(pc, ap[pc], ap[pc + 1])
                 if (pos >= 0) ax[pos] += add
             }
         }
@@ -985,21 +983,6 @@ internal class SparseSqdLdlt private constructor(
                 }
             }
             return perm
-        }
-
-        private fun binarySearch(arr: IntArray, from: Int, to: Int, target: Int): Int {
-            var lo = from
-            var hi = to - 1
-            while (lo <= hi) {
-                val mid = (lo + hi) ushr 1
-                val v = arr[mid]
-                when {
-                    v < target -> lo = mid + 1
-                    v > target -> hi = mid - 1
-                    else -> return mid
-                }
-            }
-            return -1
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.eignex.klause.lp
 
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -13,6 +14,17 @@ internal fun runLayeredReach(prepare: suspend SequenceScope<Unit>.() -> LayeredR
     var result: LayeredReach? = null
     sequence<Unit> { result = prepare() }.forEach { }
     return result
+}
+
+internal suspend inline fun SequenceScope<Unit>.prepareLayeredHull(
+    seq: IntArray,
+    boxes: RootBoxes,
+    endRows: Long,
+    prepareReach: ((Int) -> IntDomain, Int) -> LayeredReach?,
+): LpSizeEstimate? {
+    if (!prepareStatesBothBounds(boxes.problem, seq)) return null
+    val reach = prepareReach(boxes::domain, boxes.tuning.relaxation.hullExpandedMaxColumns) ?: return null
+    return LpSizeEstimate(cols = reach.arcCount, rows = reach.arcCount + seq.size + endRows)
 }
 
 internal suspend fun SequenceScope<Unit>.emptyLayers(count: Int): Array<IntHashSet> {

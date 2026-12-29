@@ -8,6 +8,7 @@ import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.ProductChoices
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
+import com.eignex.klause.factor.arithmetic.reference
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
@@ -31,7 +32,6 @@ import com.eignex.klause.solver.validation.RealToleranceScope
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.UNIT_ROUNDOFF
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.mulExactOrNull
@@ -93,7 +93,7 @@ internal fun Problem.provesUnboundedWithinTolerance(
     val scope = RealToleranceScope.of(this)
     val base = scope.verify(this, located, SourceTolerance(policy.absolute), cancellation, integerRows = true)
     if (base !is Verification.Accepted) return false
-    val slack = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator)
+    val slack = policy.absolute.fraction()
     return factors.all { factor ->
         when {
             !ray.moves(factor) -> true
@@ -132,7 +132,7 @@ private fun Sample.holds(literal: Int): Boolean = Lit.evaluate(literal, boolValu
 
 private fun Sample.exactValue(reference: Int): BigFraction = when {
     Term.isReal(reference) -> checkNotNull(exactReals)[Term.realVar(reference)]
-    Term.isInt(reference) -> BigFraction.of(exactIntValue(Term.intVar(reference)), BIG_ONE)
+    Term.isInt(reference) -> BigFraction.ofInteger(exactIntValue(Term.intVar(reference)))
     holds(Term.lit(reference)) -> BigFraction.ONE
     else -> BigFraction.ZERO
 }
@@ -230,11 +230,6 @@ private inline fun ProductChoices.admit(point: Sample, matches: (Double) -> Bool
     return admitted
 }
 
-private fun Power.Coordinate.reference(): Int = when (this) {
-    is Power.Coordinate.Integer -> Term.ofIntVar(id.index)
-    is Power.Coordinate.Real -> Term.ofRealVar(id.index)
-}
-
 // Every operand stays on the envelope side within the slack, and one keeps the same slope as the result.
 private fun ArrayMinMax.keepsExtremum(
     valueOf: (Int) -> BigFraction,
@@ -261,10 +256,8 @@ private fun ArrayMinMax.keepsExtremum(
 // binary64 levels a row only to that rounding.
 private fun BigFraction.roundedSign(magnitude: BigFraction, terms: Int): Int {
     val rounding = magnitude * (BigFraction.ofDouble((terms + 4) * UNIT_ROUNDOFF) ?: return signum())
-    return if (magnitude() <= rounding) 0 else signum()
+    return if (abs() <= rounding) 0 else signum()
 }
-
-private fun BigFraction.magnitude(): BigFraction = if (signum() < 0) negated() else this
 
 // Whether the row holds at the point and its movement never leaves it. Only a non-strict row over reals may be read
 // `sided = false`, for its movement alone; strict rows and disequalities always hold exactly.
@@ -281,7 +274,7 @@ private fun LinearRow.keeps(point: Sample, ray: SourceRay, sided: Boolean = true
         val real = Term.isReal(reference)
         val slope = ray.rate(reference)
         val coefficient = when (constants) {
-            is IntegralConstants -> BigFraction.of(constants.exactCoeff(index), BIG_ONE)
+            is IntegralConstants -> BigFraction.ofInteger(constants.exactCoeff(index))
             is RealConstants -> constants.exactCoeff(index) ?: return false
         }
         val rate = coefficient * slope
@@ -289,15 +282,15 @@ private fun LinearRow.keeps(point: Sample, ray: SourceRay, sided: Boolean = true
         movement += rate
         magnitude += if (constants is RealConstants && real) {
             val source = constants.realCoefficients.exactMagnitudeAt(constants.localIndex(index)) ?: return false
-            source * slope.magnitude()
+            source * slope.abs()
         } else {
-            rate.magnitude()
+            rate.abs()
         }
         if ((real && constants is IntegralConstants) || (!real && !rate.isZero)) moving++
         overReals = overReals || real
     }
     val bound = when (constants) {
-        is IntegralConstants -> BigFraction.of(constants.exactBound, BIG_ONE)
+        is IntegralConstants -> BigFraction.ofInteger(constants.exactBound)
 
         is RealConstants -> {
             moving += constants.realCoefficients.sourceSize
@@ -437,7 +430,7 @@ private fun Problem.descendsNumerical(objective: LinearObjective, ray: Numerical
         descent < -(terms + 4) * UNIT_ROUNDOFF * magnitude - terms * Double.MIN_VALUE
 }
 
-private fun Sample.numericalValue(reference: Int): Double = when {
+internal fun Sample.numericalValue(reference: Int): Double = when {
     Term.isReal(reference) -> reals[Term.realVar(reference)]
     Term.isInt(reference) -> intValue(Term.intVar(reference)).toDouble()
     holds(Term.lit(reference)) -> 1.0
@@ -621,12 +614,8 @@ private fun LinearRow.keepsNumerical(
                 termCount = c.sourceSize,
             ) { emit ->
                 for (k in 0 until size) {
-                    val rc = c.coefficientsAt(k)
-                    val local = c.localIndex(k)
-                    val start = rc.sourceStart(local)
-                    val end = if (local + 1 < rc.size) rc.sourceStart(local + 1) else rc.sourceSize
                     val r = ref(k)
-                    for (pos in start until end) emit(r, rc.sourceAt(pos))
+                    c.forEachSource(k) { emit(r, it) }
                 }
             }
         }

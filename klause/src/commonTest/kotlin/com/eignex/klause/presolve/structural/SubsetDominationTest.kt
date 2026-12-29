@@ -179,6 +179,27 @@ class SubsetDominationTest {
     }
 
     @Test
+    fun `short slices should advance through the same normalization batch without shifting its suffix`() {
+        val count = 8
+        val domains = Array(count + 1) { IntDomain(0, 1) }
+        val narrow = List(count) { Linear(intArrayOf(1), intArrayOf(it), LinearOp.LE, 0) }
+        val state = SubsetDomination()
+        val sweeps = Sweeps(Problem(0, domains.size, domains, narrow), state)
+
+        repeat(count - 1) { index ->
+            val offset = state.normalizationOffset
+            // A slice can finish a unary row but stops within a two-term row.
+            assertFalse(sweeps.removeDominated(slice = 100L))
+            assertTrue(state.normalizationOffset > offset)
+            val row = Linear(intArrayOf(2, 1), intArrayOf(index + 1, count), LinearOp.LE, 1)
+            sweeps.matrix.addRow(PresolveMatrixCodec.rowFromLinear(row), origin = row, foldSingleVar = false)
+        }
+
+        assertTrue(sweeps.removeDominated())
+        assertEquals(narrow, assertNotNull(PresolveMatrixCodec.materialize(sweeps.matrix)).factors.toList())
+    }
+
+    @Test
     fun `bounded calls should resume row normalization until the comparison drops its target`() {
         val count = 14
         val small = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)

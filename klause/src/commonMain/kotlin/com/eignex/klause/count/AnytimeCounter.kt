@@ -8,7 +8,6 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.stoppedAfter
-import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_TWO
@@ -21,6 +20,8 @@ import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
+import com.eignex.util.numbers.toLongSaturated
+import com.eignex.util.numbers.unaryMinus
 
 // Anytime exact projected counting. Independent Boolean clause components multiply their intervals; other models
 // use depth-first feasibility search over the whole projection.
@@ -56,46 +57,25 @@ internal object AnytimeCounter {
         }
     }
 
+    // The mass already counted, and that of the subtrees which are still open or stayed undecided.
     private class MassTracker(
         private val exactFromDepth: Int,
         private val suffixTail: LongArray,
     ) {
         var lower: BigInt = BIG_ZERO
-        private var exactOpenMass: BigInt = BIG_ZERO
-        private var overflowOpenCount: BigInt = BIG_ZERO
-        private var exactUndecidedMass: BigInt = BIG_ZERO
-        private var overflowUndecidedCount: BigInt = BIG_ZERO
+        private var exactMass: BigInt = BIG_ZERO
+        private var overflowCount: BigInt = BIG_ZERO
 
-        fun addOpenSubtrees(subtreeDepth: Int, count: BigInt) {
+        fun addSubtrees(subtreeDepth: Int, count: BigInt) {
             if (subtreeDepth < exactFromDepth) {
-                overflowOpenCount += count
+                overflowCount += count
             } else {
-                exactOpenMass += count * bigIntOf(suffixTail[subtreeDepth - exactFromDepth])
-            }
-        }
-
-        fun removeOneOpenSubtree(subtreeDepth: Int) {
-            if (subtreeDepth < exactFromDepth) {
-                overflowOpenCount -= BIG_ONE
-            } else {
-                exactOpenMass -= bigIntOf(suffixTail[subtreeDepth - exactFromDepth])
-            }
-        }
-
-        fun addOneUndecidedSubtree(subtreeDepth: Int) {
-            if (subtreeDepth < exactFromDepth) {
-                overflowUndecidedCount += BIG_ONE
-            } else {
-                exactUndecidedMass += bigIntOf(suffixTail[subtreeDepth - exactFromDepth])
+                exactMass += count * bigIntOf(suffixTail[subtreeDepth - exactFromDepth])
             }
         }
 
         fun snapshot(): ExactCountInterval {
-            val upper = if (!overflowOpenCount.isZero() || !overflowUndecidedCount.isZero()) {
-                ABOVE_LONG_MAX
-            } else {
-                lower + exactOpenMass + exactUndecidedMass
-            }
+            val upper = if (overflowCount.isZero()) lower + exactMass else ABOVE_LONG_MAX
             return ExactCountInterval(lower, upper)
         }
     }
@@ -116,10 +96,7 @@ internal object AnytimeCounter {
         config: ExactCountConfig,
         budget: CountCheckBudget,
     ): Sequence<ExactCountInterval> = sequence {
-        val boolVars = config.samplingSet?.distinct()?.toIntArray()
-            ?: if (config.intSamplingSet == null) problem.allBoolVars() else emptyIntArray()
-        val intVars = config.intSamplingSet?.distinct()?.toIntArray()
-            ?: if (config.samplingSet == null) IntArray(problem.numIntVars) { it } else emptyIntArray()
+        val (boolVars, intVars) = problem.countedVars(config.samplingSet, config.intSamplingSet)
         val depth = boolVars.size + intVars.size
         val (exactFromDepth, suffixTail) = buildSuffixTail(problem, boolVars, intVars, depth)
 
@@ -146,13 +123,13 @@ internal object AnytimeCounter {
             is SolveResult.Sat -> if (depth == 0) {
                 mass.lower = BIG_ONE
             } else {
-                mass.addOpenSubtrees(subtreeDepth = 1, count = domainSizeBig(problem, boolVars, intVars, 0))
+                mass.addSubtrees(subtreeDepth = 1, count = domainSize(problem, boolVars, intVars, 0))
                 stack.addLast(newFrame(0, Assumptions.None))
             }
 
             is SolveResult.Unsat -> { /* count 0 */ }
 
-            is SolveResult.Unknown -> mass.addOneUndecidedSubtree(subtreeDepth = 0)
+            is SolveResult.Unknown -> mass.addSubtrees(subtreeDepth = 0, count = BIG_ONE)
         }
 
         yield(mass.snapshot())
@@ -181,21 +158,21 @@ internal object AnytimeCounter {
             val res = solver.solve(checkParams(config, childAssumptions))
             val childDepth = frame.depth + 1
             // A check replaces only this child's share; unchecked siblings retain their mass.
-            mass.removeOneOpenSubtree(childDepth)
+            mass.addSubtrees(childDepth, -BIG_ONE)
             when (res) {
                 is SolveResult.Sat -> if (childDepth == depth) {
                     mass.lower += BIG_ONE
                 } else {
-                    mass.addOpenSubtrees(
+                    mass.addSubtrees(
                         subtreeDepth = childDepth + 1,
-                        count = domainSizeBig(problem, boolVars, intVars, childDepth),
+                        count = domainSize(problem, boolVars, intVars, childDepth),
                     )
                     stack.addLast(newFrame(childDepth, childAssumptions))
                 }
 
                 is SolveResult.Unsat -> { /* pruned: this value contributes nothing */ }
 
-                is SolveResult.Unknown -> mass.addOneUndecidedSubtree(childDepth)
+                is SolveResult.Unknown -> mass.addSubtrees(childDepth, BIG_ONE)
             }
 
             if (sinceReport >= config.reportEvery) {
@@ -219,10 +196,10 @@ internal object AnytimeCounter {
         val reversedTail = LongArrayList()
         reversedTail.add(1L)
         for (d in depth - 1 downTo 0) {
-            val sizeLong = domainSizeLongOrNull(problem, boolVars, intVars, d)
-            if (sizeLong == null || (sizeLong > 1L && tailProduct > Long.MAX_VALUE / sizeLong)) {
-                break
-            }
+            val size = domainSize(problem, boolVars, intVars, d)
+            if (!size.fitsLong()) break
+            val sizeLong = size.toLongExact()
+            if (sizeLong > 1L && tailProduct > Long.MAX_VALUE / sizeLong) break
             tailProduct *= sizeLong
             reversedTail.add(tailProduct)
             exactFromDepth = d
@@ -231,22 +208,7 @@ internal object AnytimeCounter {
         return exactFromDepth to suffixTail
     }
 
-    private fun domainSizeLongOrNull(
-        problem: BakedProblem,
-        boolVars: IntArray,
-        intVars: IntArray,
-        d: Int,
-    ): Long? {
-        if (d < boolVars.size) return 2L
-        val domain = problem.rootIntDomain(intVars[d - boolVars.size])
-        domain.spanOrNull()?.let { return it.size.toLong() }
-        val span = domain.max - domain.min
-        if (span >= 0L && span < Long.MAX_VALUE) return span + 1L - domain.holeCount
-        val exact = bigIntOf(domain.max) - bigIntOf(domain.min) + BIG_ONE - bigIntOf(domain.holeCount)
-        return if (exact.fitsLong()) exact.toLongExact() else null
-    }
-
-    private fun domainSizeBig(
+    private fun domainSize(
         problem: BakedProblem,
         boolVars: IntArray,
         intVars: IntArray,
@@ -281,8 +243,8 @@ internal data class ExactCountInterval(val lower: BigInt, val upper: BigInt) {
     operator fun times(other: ExactCountInterval) = ExactCountInterval(lower * other.lower, upper * other.upper)
 
     fun snapshot(problem: BakedProblem): Count {
-        val lo = clampToLong(lower)
-        val hi = clampToLong(upper)
+        val lo = lower.toLongSaturated()
+        val hi = upper.toLongSaturated()
         return Count(
             estimate = lo + (hi - lo) / 2,
             lower = lo,
@@ -292,7 +254,4 @@ internal data class ExactCountInterval(val lower: BigInt, val upper: BigInt) {
             semantics = problem.semantics,
         )
     }
-
-    private fun clampToLong(mass: BigInt): Long =
-        if (mass.fitsLong()) mass.toLongExact() else Long.MAX_VALUE
 }

@@ -1,38 +1,31 @@
 package com.eignex.klause.solver.pipeline.finite
 
-import com.eignex.klause.backtrack.PooledGuidanceObservation
+import com.eignex.klause.backtrack.stopReason
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.lp.bounding.LpRootPointObservation
-import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.lp.relaxation.provesUnbounded
 import com.eignex.klause.lp.relaxation.provesUnboundedWithinTolerance
-import com.eignex.klause.portfolio.FiniteObjectiveBound
 import com.eignex.klause.presolve.ObjectiveAdjustment
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.presolve.linear.hasNominalFloatOperands
 import com.eignex.klause.projection.encodingPreparationScope
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.result.MinimizeResult
-import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solution.exactly
 import com.eignex.klause.solver.execution.FinitePipelinePreparation
+import com.eignex.klause.solver.execution.FiniteRunEvidence
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveImprovement
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveRequest
 import com.eignex.klause.solver.execution.FiniteSolveResult
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
+import com.eignex.klause.solver.execution.PortfolioObservers
 import com.eignex.klause.solver.execution.SourceFiniteControls
 import com.eignex.klause.solver.execution.SourceWitnessPublication
-import com.eignex.klause.solver.neighborhood.JointRepairObservation
-import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.ExecutionOperation
@@ -40,6 +33,7 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.remapped
+import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.check
@@ -48,7 +42,6 @@ import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.capturedRealAcceptance
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
-import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.withPresolve
 import com.eignex.klause.util.ExecutionControl
@@ -70,11 +63,7 @@ internal fun FinitePipeline.solve(
     callbacks: FiniteSolveCallbacks,
     lpSolveContext: LpSolveContext,
     numericalCompanions: TheoryParams? = null,
-    onPortfolioLpQuery: ((String, Double?, LpQueryObservation) -> Unit)? = null,
-    onPortfolioGuidance: ((String, PooledGuidanceObservation) -> Unit)? = null,
-    onPortfolioJointRepair: ((String, Long, JointRepairObservation) -> Unit)? = null,
-    onPortfolioSession: ((String, PropagationSession) -> Unit)? = null,
-    onPortfolioRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
+    observers: PortfolioObservers = PortfolioObservers(),
 ): FiniteSolveResult {
     require(request.engine == FiniteEngine.FIXED || lpSolveContext == request.lpSolveContext) {
         "custom LP dependencies require the fixed finite route"
@@ -93,16 +82,9 @@ internal fun FinitePipeline.solve(
         preparation: FinitePipelinePreparation,
         elapsed: Duration,
         outcome: FiniteSolveOutcome,
-        nativeSourceResult: SolveResult? = null,
-        nativeSourceMinimum: MinimizeResult? = null,
-        completeSearchAdmitted: Boolean? = null,
-        nativeObjectiveBound: FiniteObjectiveBound? = null,
+        evidence: FiniteRunEvidence = FiniteRunEvidence(),
     ): FiniteSolveResult =
-        FiniteSolveResult(preparation, elapsed, outcome, nativeSourceResult, nativeSourceMinimum)
-            .also {
-                it.bindCompleteSearchAdmission(completeSearchAdmitted)
-                it.nativeObjectiveBound = nativeObjectiveBound
-            }
+        FiniteSolveResult(preparation, elapsed, outcome, evidence)
             .let { if (nominalOperands) it.withoutExhaustiveClaims() else it }
             .let { validation?.qualify(it) ?: it }
     if (request.shape.sourceInvocation != null && stop()) {
@@ -131,13 +113,9 @@ internal fun FinitePipeline.solve(
         return result(
             preparation,
             preparationElapsed,
-            FiniteExecutionResult.Completed(
-                FiniteExecutionVerdict.UNSAT,
-                SolveStats.EMPTY,
-                0,
-                null,
-                0,
-            ).toSolveOutcome().withPresolve(preparation.presolve),
+            FiniteSolveOutcome.Completed(
+                FiniteSolveVerdict.UNSAT, SolveStats.EMPTY.withPresolve(preparation.presolve), 0, null, 0,
+            ),
         )
     }
     val executionPlan = preparation.executionPlan ?: request.shape.preparedPlan
@@ -257,11 +235,7 @@ internal fun FinitePipeline.solve(
             onPortfolioEvent = request.onPortfolioEvent,
             onPortfolioFault = request.onPortfolioFault,
             lpSolveContext = lpSolveContext,
-            onPortfolioLpQuery = onPortfolioLpQuery,
-            onPortfolioGuidance = onPortfolioGuidance,
-            onPortfolioJointRepair = onPortfolioJointRepair,
-            onPortfolioSession = onPortfolioSession,
-            onPortfolioRootPoint = onPortfolioRootPoint,
+            observers = observers,
             toleranceCheck = sourceCheck?.let { check ->
                 val numerical = lpSolveContext.numericalDeductions && check.permitsToleranceOptimum()
                 val acceptance = check as? FiniteSourceAcceptance
@@ -289,11 +263,8 @@ internal fun FinitePipeline.solve(
                 invocation?.let { sourceOptimalityGap(it, preparation) }
             } else null,
         ),
-        FiniteExecutionCallbacks(
-            onSample = { sample ->
-                val lifted = preparation.reconstruct(sample)
-                publicationCallbacks.onSample(lifted)
-            },
+        FiniteSolveCallbacks(
+            onSample = { sample -> publicationCallbacks.onSample(preparation.reconstruct(sample)) },
             onImprovement = { improvement ->
                 publicationCallbacks.onImprovement(
                     FiniteSolveImprovement(
@@ -306,40 +277,24 @@ internal fun FinitePipeline.solve(
             },
         ),
     )
-    return result(
-        preparation,
-        preparationElapsed,
-        execution.reconstructed(
-            preparation.reconstruct,
-            request.shape.preparedPlan.finiteSourceMapping?.source ?: request.shape.finiteProblem,
-            request.shape.linearObjective,
-            preparation.sourceMapping,
-        )
-            .toSolveOutcome(preparation.sourceMapping?.objectiveAdjustment)
-            .withPresolve(preparation.presolve?.let { stats ->
-                val components = (execution as? FiniteExecutionResult.Completed)?.stats?.presolve?.components
-                if (components == null) stats else stats.copy(components = components)
-            }),
-        (execution as? FiniteExecutionResult.Completed)?.nativeSourceResult,
-        (execution as? FiniteExecutionResult.Completed)?.nativeSourceMinimum,
-        (execution as? FiniteExecutionResult.Completed)?.completeSearchAdmitted,
-        (execution as? FiniteExecutionResult.Completed)?.nativeObjectiveBound,
-    ).also { result ->
-        // A withheld result keeps the last published point, which need not be the one the engine scored.
-        val kept = (result.outcome as? FiniteSolveOutcome.Completed)?.bestSample.takeIf { validation?.failed == true }
-        result.bestScore = if (kept == null) (execution as? FiniteExecutionResult.Completed)?.bestScore
-        else request.shape.callerObjective?.let {
-            sourceScorer(it, mapping = null, frame = invocation?.request?.scoreFrame).evaluate(kept)
-        }
-        val mapping = preparation.sourceMapping
-        if (!nominalOperands &&
-            (mapping == null || (mapping.guarantees.objective && mapping.guarantees.reconstructability))
-        ) {
-            result.componentBound = (execution as? FiniteExecutionResult.Completed)?.componentBound?.let {
+    val qualified = result(
+        preparation, preparationElapsed, execution.outcome.sourceOutcome(request.shape, preparation),
+        execution.evidence,
+    )
+    // A withheld result keeps the last published point, which need not be the one the engine scored.
+    val kept = (qualified.outcome as? FiniteSolveOutcome.Completed)?.bestSample.takeIf { validation?.failed == true }
+    val mapping = preparation.sourceMapping
+    val boundsSource = !nominalOperands &&
+        (mapping == null || (mapping.guarantees.objective && mapping.guarantees.reconstructability))
+    return FiniteSolveResult(qualified.preparation, qualified.preparationElapsed, qualified.outcome,
+        qualified.evidence.copy(
+            bestScore = if (kept == null) execution.evidence.bestScore else request.shape.callerObjective?.let {
+                sourceScorer(it, mapping = null, frame = invocation?.request?.scoreFrame).evaluate(kept)
+            },
+            componentBound = execution.evidence.componentBound?.takeIf { boundsSource }?.let {
                 mapping?.objectiveAdjustment?.sourceValue(it) ?: it
-            }
-        }
-    }
+            },
+        ))
 }
 
 // This result as witness evidence only: the searched view may miss source points, so exhausting or bounding it proves
@@ -349,13 +304,12 @@ private fun FiniteSolveResult.withoutExhaustiveClaims(): FiniteSolveResult {
     val verdict = when (completed.verdict) {
         FiniteSolveVerdict.UNSAT -> FiniteSolveVerdict.UNKNOWN
         FiniteSolveVerdict.OPTIMAL -> FiniteSolveVerdict.BEST_FOUND
-        else -> return also { it.nativeObjectiveBound = null }
+        else -> return FiniteSolveResult(preparation, preparationElapsed, outcome,
+            evidence.copy(nativeObjectiveBound = null))
     }
     return FiniteSolveResult(preparation, preparationElapsed, FiniteSolveOutcome.Completed(
         verdict, completed.stats, completed.solutions, completed.bestSample, completed.elapsedMs,
-    ).withTerminationReason(TerminationReason.RepresentationDeclined)).also {
-        it.bindCompleteSearchAdmission(completeSearchAdmitted)
-    }
+    ).withTerminationReason(TerminationReason.RepresentationDeclined), FiniteRunEvidence(completeSearchAdmitted))
 }
 
 // The source's optimality gap over the prepared objective: a working value reads in source units through the presolve
@@ -405,79 +359,46 @@ private fun FiniteSolveRequest.preparationRequest(
     )
 }
 
-// A working gap bound reads in source-model units through the presolve [adjustment].
-private fun FiniteExecutionResult.toSolveOutcome(adjustment: ObjectiveAdjustment? = null): FiniteSolveOutcome =
-    when (this) {
-        is FiniteExecutionResult.DryRun -> FiniteSolveOutcome.DryRun(heading, lines)
-
-        is FiniteExecutionResult.Completed -> FiniteSolveOutcome.Completed(
-            FiniteSolveVerdict.valueOf(verdict.name),
-            stats,
-            solutions,
-            bestSample,
-            elapsedMs,
-            unboundedDirection,
-            gapBound?.let(BigFraction::ofDouble)?.let { adjustment?.sourceValue(it) ?: it },
-        ).withTerminationReason(terminationReason)
-    }
-
-private fun FiniteSolveOutcome.withPresolve(presolve: PresolveStats?): FiniteSolveOutcome = when (this) {
-    is FiniteSolveOutcome.Completed -> FiniteSolveOutcome.Completed(
-        verdict,
-        stats.withPresolve(presolve),
-        solutions,
-        bestSample,
-        elapsedMs,
-        unboundedDirection,
-        gapBound,
-    ).withTerminationReason(terminationReason)
-
-    else -> this
-}
-
-// This result over the source [problem]. An unbounded verdict stands only if its witness and ray, lifted through
-// [reconstruct], still prove [objective] unbounded over [problem], exactly or within its declared tolerance; otherwise
-// the witness remains a feasible assignment with no optimality proof.
-private fun FiniteExecutionResult.reconstructed(
-    reconstruct: (Sample) -> Sample,
-    problem: Problem,
-    objective: LinearObjective?,
-    mapping: SourceMapping? = null,
-): FiniteExecutionResult = when (this) {
-    is FiniteExecutionResult.DryRun -> this
-
-    is FiniteExecutionResult.Completed -> {
-        val point = bestSample?.let(reconstruct)
-        val direction = if (verdict == FiniteExecutionVerdict.UNBOUNDED && point != null && objective != null) {
-            liftedDirection(reconstruct, point, mapping)?.takeIf { direction ->
-                val policy = problem.semantics.effective.feasibilityTolerance
-                if (policy == null || policy.isExact) problem.provesUnbounded(objective, point, direction)
-                else problem.provesUnboundedWithinTolerance(objective, point, direction, policy)
-            }
-        } else {
-            null
+// This outcome of the prepared model over the source of [shape]. A working gap bound reads in source units through the
+// presolve adjustment. An unbounded verdict stands only if its witness and ray, lifted through the reconstruction,
+// still prove the objective unbounded over the source, exactly or within its declared tolerance; otherwise the witness
+// remains a feasible assignment with no optimality proof.
+private fun FiniteSolveOutcome.sourceOutcome(
+    shape: FiniteSolveShape,
+    preparation: FinitePipelinePreparation,
+): FiniteSolveOutcome {
+    if (this !is FiniteSolveOutcome.Completed) return this
+    val problem = shape.preparedPlan.finiteSourceMapping?.source ?: shape.finiteProblem
+    val objective = shape.linearObjective
+    val mapping = preparation.sourceMapping
+    val point = bestSample?.let(preparation.reconstruct)
+    val direction = if (verdict == FiniteSolveVerdict.UNBOUNDED && point != null && objective != null) {
+        liftedDirection(preparation.reconstruct, point, mapping)?.takeIf { direction ->
+            val policy = problem.semantics.effective.feasibilityTolerance
+            if (policy == null || policy.isExact) problem.provesUnbounded(objective, point, direction)
+            else problem.provesUnboundedWithinTolerance(objective, point, direction, policy)
         }
-        FiniteExecutionResult.Completed(
-            if (verdict == FiniteExecutionVerdict.UNBOUNDED && direction == null) {
-                FiniteExecutionVerdict.BEST_FOUND
-            } else {
-                verdict
-            },
-            stats,
-            solutions,
-            point,
-            elapsedMs,
-            direction,
-            terminationReason = terminationReason,
-            gapBound = gapBound,
-        )
+    } else {
+        null
     }
+    val presolve = preparation.presolve?.let { prepared ->
+        val components = stats.presolve?.components
+        if (components == null) prepared else prepared.copy(components = components)
+    }
+    return revised(
+        verdict = if (verdict == FiniteSolveVerdict.UNBOUNDED && direction == null) FiniteSolveVerdict.BEST_FOUND
+        else verdict,
+        stats = stats.withPresolve(presolve),
+        bestSample = point,
+        unboundedDirection = direction,
+        gapBound = gapBound?.let { mapping?.objectiveAdjustment?.sourceValue(it) ?: it },
+    )
 }
 
 // The difference of the two lifted assignments one step apart. The source check, not this lift, proves it a
 // ray; a lift that moves a discrete value or loses the exact reals yields none. A float origin without exact reals
 // lifts at its binary64 values.
-private fun FiniteExecutionResult.Completed.liftedDirection(
+private fun FiniteSolveOutcome.Completed.liftedDirection(
     reconstruct: (Sample) -> Sample,
     point: Sample,
     mapping: SourceMapping? = null,
@@ -510,13 +431,5 @@ private fun FiniteExecutionResult.Completed.liftedDirection(
     return List(from.size) { to[it] - from[it] }
 }
 
-private fun undecided(reason: TerminationReason): FiniteSolveOutcome =
-    FiniteSolveOutcome.Completed(FiniteSolveVerdict.UNKNOWN, SolveStats.EMPTY, 0L, null, 0L)
-        .withTerminationReason(reason)
-
-private fun FiniteSolveRequest.interruptedReason(): TerminationReason = when {
-    deadlineExceeded() || cancellation.deadline()?.hasPassedNow() == true -> TerminationReason.Timeout
-    nodeBudget?.exhausted() == true -> TerminationReason.BudgetExhausted
-    cancellation() -> TerminationReason.Cancelled
-    else -> TerminationReason.BudgetExhausted
-}
+private fun FiniteSolveRequest.interruptedReason(): TerminationReason =
+    if (deadlineExceeded()) TerminationReason.Timeout else nodeBudget.stopReason(cancellation)

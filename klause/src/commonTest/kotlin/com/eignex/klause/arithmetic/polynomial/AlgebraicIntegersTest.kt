@@ -54,11 +54,11 @@ class AlgebraicIntegersTest {
         val magnitude = parseBigInt("100000000000000000000")
         for (endpoint in listOf(magnitude, -magnitude)) {
             val value = AlgebraicReal(
-                RationalPolynomial(listOf(BigFraction.of(-endpoint, BIG_ONE), BigFraction.ONE)),
+                RationalPolynomial(listOf(BigFraction.ofInteger(-endpoint), BigFraction.ONE)),
                 1,
                 RationalInterval(
-                    BigFraction.of(endpoint - BIG_ONE, BIG_ONE),
-                    BigFraction.of(endpoint + BIG_ONE, BIG_ONE),
+                    BigFraction.ofInteger(endpoint - BIG_ONE),
+                    BigFraction.ofInteger(endpoint + BIG_ONE),
                 ),
             )
 

@@ -32,6 +32,15 @@ internal const val MOVE_SINK_INITIAL_CAPACITY: Int = 16
 internal const val MOVE_DELTAS_INITIAL_ENTRIES: Int = 16
 internal const val CHANNELING_SINK_INITIAL_PARTS: Int = 4
 internal const val REAL_MOVE_INITIAL_PARTNERS: Int = 4
+internal const val REAL_POLISH_INITIAL_ENTRIES: Int = 64
+internal const val REAL_POLISH_INITIAL_ROWS: Int = 16
+
+// Sparse Jacobian entries per work-charge step inside continuous polish CG iterations.
+internal const val REAL_POLISH_ENTRIES_PER_CHARGE: Int = 64
+
+// Intensified polish cadence for the basin-hopping continuous-polish catalog arm (half of the default
+// `continuousPolishCadence = 16`); skipped picks rely on the walk's ordinary move sources.
+internal const val CONTINUOUS_POLISH_BASIN_CADENCE: Int = 8
 
 // Size of a recorded residual: entries beyond these caps are omitted from diagnostics and counted as omitted.
 internal const val RESIDUAL_MAX_FACTORS: Int = 8
@@ -113,6 +122,33 @@ internal data class LocalSearchTuning(
     // Partition relocations offered per call, and the attempts allowed for them; stops proposing once reached.
     val partitionRelocationProposals: Int = 4,
     val partitionRelocationAttempts: Int = 24,
+    // Continuous polish cadence and Newton/CG/objective-descent budgets:
+    // - `continuousPolishCadence` (16, matching `defaultStallSwapCap`) amortizes sparse CG projection across
+    //   single-variable repair steps while still firing immediately on entering feasibility; skipped picks rely
+    //   on the walk's ordinary move sources.
+    // - `continuousPolishMaxRounds` (12, matching `realEquationNewtonRounds` and spatial leaf polish) gives
+    //   quadratic Newton convergence enough rounds to reach `REAL_POLISH_SETTLED` from O(1) residuals; exceeding
+    //   returns the best improved point reached so far.
+    // - `continuousPolishMaxIterations` (64, matching `OBJECTIVE_SEED_MAX_PROPOSALS`) bounds per-round CG work
+    //   for repeated local-search triggers well below B&B's single-leaf cap; exceeding uses the accumulated step.
+    // - `continuousPolishRequiredDecrease` (0.5, matching spatial leaf polish) halves the normalized residual on
+    //   an accepted full Newton step; higher residuals fall back to bound-constrained and damped steps.
+    // - `continuousPolishLineSearchBacktracks` (6) and `continuousPolishObjectiveBacktracks` (6) halve trial
+    //   steps down to 1/64 length on curved nonconvex manifolds before abandoning the advance.
+    // - `continuousPolishObjectiveSteps` (6, matching spatial leaf polish) caps tangent-nullspace descent steps
+    //   per feasible trigger, each allowing up to `continuousPolishObjectiveReprojRounds` (4) Newton
+    //   re-projection rounds to return onto nonlinear equalities; exceeding keeps the best feasible point found.
+    val continuousPolishCadence: Int = 16,
+    val continuousPolishMaxRounds: Int = 12,
+    val continuousPolishMaxIterations: Int = 64,
+    val continuousPolishRequiredDecrease: Double = 0.5,
+    val continuousPolishLineSearchBacktracks: Int = 6,
+    val continuousPolishObjectiveSteps: Int = 6,
+    val continuousPolishObjectiveBacktracks: Int = 6,
+    val continuousPolishObjectiveReprojRounds: Int = 4,
+    // Real columns explored per continuous-manifold descent pick (8, matching `defaultArgminVars` and
+    // `defaultPairSwapCap` to keep per-pick candidate scoring balanced); exceeding rotates the cursor.
+    val continuousManifoldVarsPerPick: Int = 8,
 ) {
     init {
         validateCoreAndRepairs()
@@ -153,6 +189,23 @@ internal data class LocalSearchTuning(
         require(stallSwapAttemptsPerSwap >= 1) { "stallSwapAttemptsPerSwap must be positive" }
         require(partitionRelocationProposals >= 0) { "partitionRelocationProposals must be non-negative" }
         require(partitionRelocationAttempts >= 0) { "partitionRelocationAttempts must be non-negative" }
+        require(continuousPolishCadence >= 1) { "continuousPolishCadence must be positive" }
+        require(continuousPolishMaxRounds >= 1) { "continuousPolishMaxRounds must be positive" }
+        require(continuousPolishMaxIterations >= 1) { "continuousPolishMaxIterations must be positive" }
+        require(continuousPolishRequiredDecrease.isFinite() && continuousPolishRequiredDecrease in 0.0..1.0) {
+            "continuousPolishRequiredDecrease must be in [0, 1]"
+        }
+        require(continuousPolishLineSearchBacktracks >= 0) {
+            "continuousPolishLineSearchBacktracks must be non-negative"
+        }
+        require(continuousPolishObjectiveSteps >= 0) { "continuousPolishObjectiveSteps must be non-negative" }
+        require(continuousPolishObjectiveBacktracks >= 0) {
+            "continuousPolishObjectiveBacktracks must be non-negative"
+        }
+        require(continuousPolishObjectiveReprojRounds >= 0) {
+            "continuousPolishObjectiveReprojRounds must be non-negative"
+        }
+        require(continuousManifoldVarsPerPick >= 1) { "continuousManifoldVarsPerPick must be positive" }
     }
 
     companion object {

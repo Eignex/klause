@@ -7,7 +7,6 @@ import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpNodeOverhead
 import com.eignex.klause.lp.bounding.LpRootPointDisposition
 import com.eignex.klause.lp.bounding.LpRootPointStage
-import com.eignex.klause.lp.bounding.LpRounding
 import com.eignex.klause.lp.bounding.PendingRootSolve
 import com.eignex.klause.lp.bounding.RootComponentRounding
 import com.eignex.klause.lp.bounding.RootRoundingStage
@@ -17,7 +16,9 @@ import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpModel
+import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolveStep
+import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.ResumableLpSolver
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.TableauCutSolver
@@ -26,7 +27,6 @@ import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.primal.LpRoundingMode
 import com.eignex.klause.lp.primal.PumpPinOutcome
 import com.eignex.klause.lp.primal.pinTowardLp
-import com.eignex.klause.lp.primal.pinnedDiscreteLeaf
 import com.eignex.klause.lp.primal.pumpColTarget
 import com.eignex.klause.lp.primal.pumpTargetKey
 import com.eignex.klause.lp.primal.runFeasibilityPump
@@ -34,6 +34,7 @@ import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.lp.relaxation.SessionDomains
+import com.eignex.klause.lp.relaxation.modelUnder
 import com.eignex.klause.lp.relaxation.withModel
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
@@ -44,7 +45,6 @@ import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.CheckedLongOverflowException
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
-import com.eignex.klause.lp.primal.pinIntTowardLp as sharedPinIntTowardLp
 
 internal fun LpEngine.lpRoundingProbe(
     objective: LinearObjective,
@@ -145,29 +145,11 @@ internal fun LpEngine.lpRoundingProbe(
         val seen = HashSet<String>()
         fun completeStage(stage: RootRoundingStage) {
             if (guidance == null) return
-            if (discrete) {
-                if (!directed) {
-                    guidance.roundingComplete = true
-                    return
-                }
-                when (stage) {
-                    RootRoundingStage.NEAREST, RootRoundingStage.SEED -> guidance.stage = RootRoundingStage.UP
-                    RootRoundingStage.UP -> guidance.stage = RootRoundingStage.DOWN
-                    RootRoundingStage.DOWN -> guidance.roundingComplete = true
-                }
-                return
-            }
-            when (stage) {
-                RootRoundingStage.NEAREST -> guidance.stage = RootRoundingStage.SEED
-                RootRoundingStage.SEED -> {
-                    guidance.seedSample = null
-                    guidance.stage = RootRoundingStage.UP
-                }
-                RootRoundingStage.UP -> guidance.stage = RootRoundingStage.DOWN
-                RootRoundingStage.DOWN -> guidance.roundingComplete = true
-            }
+            val next = if (discrete && !directed) null else stage.next(discrete)
+            if (next == null) guidance.roundingComplete = true else guidance.stage = next
+            if (stage == RootRoundingStage.SEED) guidance.seedSample = null
         }
-        fun propose(stage: RootRoundingStage, rounding: LpRounding, seed: Sample? = null): Sample? {
+        fun propose(stage: RootRoundingStage, rounding: LpRoundingMode, seed: Sample? = null): Sample? {
             if (cancellation()) {
                 rootRoundingInterrupted = true
                 return null
@@ -269,9 +251,9 @@ internal fun LpEngine.lpRoundingProbe(
                     target
                 } else null
                 val rounding = when (stage) {
-                    RootRoundingStage.NEAREST, RootRoundingStage.SEED -> LpRounding.NEAREST
-                    RootRoundingStage.UP -> LpRounding.UP
-                    RootRoundingStage.DOWN -> LpRounding.DOWN
+                    RootRoundingStage.NEAREST, RootRoundingStage.SEED -> LpRoundingMode.NEAREST
+                    RootRoundingStage.UP -> LpRoundingMode.UP
+                    RootRoundingStage.DOWN -> LpRoundingMode.DOWN
                 }
                 propose(stage, rounding, activeSeed)?.let { return it }
                 primalPropagationWork += session.work - previousWork
@@ -284,12 +266,7 @@ internal fun LpEngine.lpRoundingProbe(
                 ) {
                     prepareComponentRounding(session, guidance, cancellation)?.let { return proposeComponents(it) }
                 }
-                stage = when (stage) {
-                    RootRoundingStage.NEAREST -> if (discrete) RootRoundingStage.UP else RootRoundingStage.SEED
-                    RootRoundingStage.SEED -> RootRoundingStage.UP
-                    RootRoundingStage.UP -> RootRoundingStage.DOWN
-                    RootRoundingStage.DOWN -> return null
-                }
+                stage = stage.next(discrete) ?: return null
                 guidance?.stage = stage
             }
         }
@@ -317,40 +294,29 @@ internal fun LpEngine.lpRoundingProbe(
     }
 }
 
+// Null after the last stage. A discrete model takes no seeded stage.
+private fun RootRoundingStage.next(discrete: Boolean): RootRoundingStage? = when (this) {
+    RootRoundingStage.NEAREST -> if (discrete) RootRoundingStage.UP else RootRoundingStage.SEED
+    RootRoundingStage.SEED -> RootRoundingStage.UP
+    RootRoundingStage.UP -> RootRoundingStage.DOWN
+    RootRoundingStage.DOWN -> null
+}
+
 // Pins most-confident variables first, each with pinIntTowardLp's two-sided fallback, so a non-null result is
 // a discrete search leaf. Continuous feasibility remains the caller's completion duty.
 internal fun LpEngine.pinToward(
     session: PropagationSession,
     relaxation: LpRelaxation,
-    rounding: LpRounding = LpRounding.NEAREST,
+    rounding: LpRoundingMode = LpRoundingMode.NEAREST,
     targetOf: (col: Int) -> Double?,
 ): Sample? = pinTowardLp(
     problem = problem,
     session = session,
     relaxation = relaxation,
-    rounding = rounding.toPrimalMode(),
+    rounding = rounding,
     integralityTolerance = lpIntegralityTolerance(solveContext.feasibilityTolerance),
     targetOf = targetOf,
 )
-
-internal fun pinnedLeaf(session: PropagationSession): Sample? = pinnedDiscreteLeaf(session)
-
-// A conflicting pin reverts before trying the other side of the LP value; interruption restores the last
-// complete fixpoint and withholds the proposal.
-internal fun pinIntTowardLp(
-    session: PropagationSession,
-    v: Int,
-    lp: Double?,
-    lo: Long,
-    hi: Long,
-    rounding: LpRounding,
-): Boolean = sharedPinIntTowardLp(session, v, lp, lo, hi, rounding.toPrimalMode())
-
-private fun LpRounding.toPrimalMode(): LpRoundingMode = when (this) {
-    LpRounding.NEAREST -> LpRoundingMode.NEAREST
-    LpRounding.UP -> LpRoundingMode.UP
-    LpRounding.DOWN -> LpRoundingMode.DOWN
-}
 
 // Feasibility pump for when root rounding fails: alternate between an LP solution and its rounding,
 // re-solving under an L1-distance objective toward the rounding. The distance is linear only for targets at
@@ -639,18 +605,7 @@ private fun LpEngine.preparePumpObjective(
                 }
             }
         }
-        val columns = IntArray(model.n) { it }
-        val coefficients = LongArray(model.n) { column ->
-            val variable = base.colVarId[column]
-            when {
-                base.colIsBool[column] && base.boolColOf[variable] == column ->
-                    objective.boolWeightValues.getOrElse(variable) { 0L }
-                !base.colIsBool[column] && base.intColOf[variable] == column ->
-                    objective.intCoefficientValues.getOrElse(variable) { 0L }
-                else -> 0L
-            }
-        }
-        val rebound = model.withRowObjective(columns, coefficients)
+        val rebound = base.modelUnder(objective)
         if (cancellation()) {
             outcome = "CANCELLED"
             return null
@@ -710,21 +665,28 @@ private fun LpEngine.solvePrimalRelaxation(
             relaxation, targetObjective, sourceProblem, cancellation, quantum, existing, sameRootScope, observeResult,
         )
     }
-    val workLimit = rootPrimalQueryWorkBudget()?.coerceAtLeast(1L) ?: 0L
     val started = TimeSource.Monotonic.markNow()
-    val simplex = newTableauCutSolver(model, cancellation,
-        workLimit = workLimit, factory = solveContext.tunedEngineFactory, pricing = pricingOptions,
-        feasibilityTolerance = solveContext.feasibilityTolerance,
-        numericalDeductions = solveContext.numericalDeductions)
-    return solveAndCloseRoot(relaxation, simplex, started, primal, sameRootScope, cancellation, observeResult) {
+    val simplex = newRootPrimalSolver(model, cancellation)
+    return finishRootSolve(relaxation, simplex, simplex, simplex::lastMetrics, started, primal, sameRootScope,
+        cancellation, observeResult) {
+        beginRootPointQuery(model)
         if (primal) simplex.solvePrimal(warm) else simplex.solve(warm)
     }
 }
 
+private fun LpEngine.newRootPrimalSolver(model: LpModel, cancellation: ExecutionControl): TableauCutSolver =
+    newTableauCutSolver(model, cancellation, workLimit = rootPrimalQueryWorkBudget()?.coerceAtLeast(1L) ?: 0L,
+        factory = solveContext.tunedEngineFactory, pricing = pricingOptions,
+        feasibilityTolerance = solveContext.feasibilityTolerance,
+        numericalDeductions = solveContext.numericalDeductions)
+
+// Checks, charges and reports the result `solve` ends with, then closes `owner`.
 @Suppress("LongParameterList") // Carries the root scope and telemetry identity of one solve.
-private inline fun LpEngine.solveAndCloseRoot(
+private inline fun LpEngine.finishRootSolve(
     relaxation: LpRelaxation,
-    simplex: TableauCutSolver,
+    solver: LpSolver,
+    owner: AutoCloseable,
+    metrics: () -> LpSolveMetrics,
     started: TimeMark,
     primal: Boolean,
     sameRootScope: Boolean,
@@ -734,24 +696,23 @@ private inline fun LpEngine.solveAndCloseRoot(
 ): FloatLpResult? {
     var outcome = "FAILED"
     try {
-        beginRootPointQuery(relaxation.model)
         val result = solve()
         endRootPointQuery(relaxation.model, result)
         if (sameRootScope && result != null) {
             checkOrdinaryRootBound(relaxation, result, null, cancellation, recordContinued = true)
         }
         outcome = if (result?.optimal == true) "OPTIMAL" else {
-            val reason = simplex.lastTermination?.name ?: "OTHER"
+            val reason = solver.lastTermination?.name ?: "OTHER"
             if (result == null) "NO_POINT_$reason" else "NON_OPTIMAL_$reason"
         }
-        observeResult?.invoke(result, simplex.lastTermination)
+        observeResult?.invoke(result, solver.lastTermination)
         return result?.takeIf { it.optimal }
     } finally {
         try {
-            observeRootSolve(simplex)
+            observeRootWork(metrics())
         } finally {
             try {
-                simplex.close()
+                owner.close()
             } finally {
                 val stage = if (primal) "PRIMAL_LP_PRIMAL" else "PRIMAL_LP_DUAL"
                 sink.lp.observePrimalPhase(stage, outcome, started.elapsedNow().inWholeNanoseconds)
@@ -776,18 +737,17 @@ private fun LpEngine.solveOrdinaryResumablePrimal(
 ): FloatLpResult? {
     val model = relaxation.model
     val started = TimeSource.Monotonic.markNow()
-    var outcome = "FAILED"
     val pending = existing ?: run {
         closePendingRootSolve()
         val invocation = MutableExecutionControl(cancellation)
-        val fallbackLimit = rootPrimalQueryWorkBudget()?.coerceAtLeast(1L) ?: 0L
-        val simplex = newTableauCutSolver(model, invocation,
-            workLimit = fallbackLimit, factory = solveContext.tunedEngineFactory, pricing = pricingOptions,
-            feasibilityTolerance = solveContext.feasibilityTolerance,
-            numericalDeductions = solveContext.numericalDeductions)
-        val resumable = simplex as? ResumableLpSolver ?: return solveAndCloseRoot(
-            relaxation, simplex, started, primal = false, sameRootScope, cancellation, observeResult,
-        ) { simplex.solve(null) }
+        val simplex = newRootPrimalSolver(model, invocation)
+        val resumable = simplex as? ResumableLpSolver ?: return finishRootSolve(
+            relaxation, simplex, simplex, simplex::lastMetrics, started, primal = false, sameRootScope, cancellation,
+            observeResult,
+        ) {
+            beginRootPointQuery(model)
+            simplex.solve(null)
+        }
         openPendingRootSolve(relaxation, sourceProblem, resumable, invocation)
     }
     val solver = pending.solver
@@ -799,7 +759,7 @@ private fun LpEngine.solveOrdinaryResumablePrimal(
         if (delta.workOps > 0L || delta.pivots > 0) observeRootWork(delta, finished = false)
         if (pendingRootSolve === pending) takePendingRootSolve()
         failure.suppressing { pending.close() }
-        sink.lp.observePrimalPhase("PRIMAL_LP_DUAL", outcome, started.elapsedNow().inWholeNanoseconds)
+        sink.lp.observePrimalPhase("PRIMAL_LP_DUAL", "FAILED", started.elapsedNow().inWholeNanoseconds)
         throw failure
     }
     val actual = solver.lastMetrics
@@ -819,35 +779,12 @@ private fun LpEngine.solveOrdinaryResumablePrimal(
             rootRoundingWarmStart = RootRoundingWarmStart(targetObjective, relaxation, sourceProblem = sourceProblem)
         }
         rootRoundingInterrupted = true
-        outcome = "PAUSED"
-        sink.lp.observePrimalPhase("PRIMAL_LP_DUAL", outcome, started.elapsedNow().inWholeNanoseconds)
+        sink.lp.observePrimalPhase("PRIMAL_LP_DUAL", "PAUSED", started.elapsedNow().inWholeNanoseconds)
         return null
     }
     if (pendingRootSolve === pending) takePendingRootSolve()
-    val result = (step as LpSolveStep.Completed<FloatLpResult?>).value
-    val termination = solver.lastTermination
-    try {
-        endRootPointQuery(model, result)
-        if (sameRootScope && result != null) {
-            checkOrdinaryRootBound(relaxation, result, null, cancellation, recordContinued = true)
-        }
-        outcome = if (result?.optimal == true) "OPTIMAL" else {
-            val reason = termination?.name ?: "OTHER"
-            if (result == null) "NO_POINT_$reason" else "NON_OPTIMAL_$reason"
-        }
-        observeResult?.invoke(result, termination)
-        return result?.takeIf { it.optimal }
-    } finally {
-        try {
-            observeRootWork(delta, finished = true)
-        } finally {
-            try {
-                pending.close()
-            } finally {
-                sink.lp.observePrimalPhase("PRIMAL_LP_DUAL", outcome, started.elapsedNow().inWholeNanoseconds)
-            }
-        }
-    }
+    return finishRootSolve(relaxation, solver, pending, { delta }, started, primal = false, sameRootScope,
+        cancellation, observeResult) { (step as LpSolveStep.Completed<FloatLpResult?>).value }
 }
 
 private fun LpEngine.solveRetainedPrimalRelaxation(

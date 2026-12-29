@@ -3,6 +3,7 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.boolProblem
 import com.eignex.klause.engine.InstructionSlicedSolve
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
@@ -28,6 +29,28 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LocalSearchEngineRestartTest {
+    @Test
+    fun `retiring before a restart keeps the incumbent and leaves the restart allowance untouched`() {
+        val problem = intProblem(AllDifferent(intArrayOf(0, 1)), IntDomain(0, 1), IntDomain(0, 1))
+        val strategy = SourceDrivenStrategy(
+            sources = emptyList(),
+            acceptance = AcceptanceRule.GreedyDescent,
+            feasibleDescent = FeasibleDescent.SelfOwned,
+        )
+        val search = LocalSearchEngine(
+            LocalSearchModel.open(problem), strategy = strategy, retireBeforeRestart = { true },
+        )
+        val initial = Sample(booleanArrayOf(), longArrayOf(0L, 1L))
+        val budget = NodeBudget(10)
+        val params = LocalSearchParams(nodeBudget = budget, initialAssignment = initial, randomSeed = 7L)
+
+        search.resumable(LinearObjective(), params).use { handle ->
+            val result = handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE) {}
+            assertEquals(initial, assertIs<MinimizeResult.BestFound>(result).sample)
+            assertEquals(0L, budget.spent)
+        }
+    }
+
     @Test
     fun `a pause during restart preparation should charge completed moves`() {
         val movesBeforeRestart = 2
@@ -145,7 +168,9 @@ class LocalSearchEngineRestartTest {
             if (sliced) {
                 search.resumableSolve(params).use { handle ->
                     val counted = assertIs<InstructionSlicedSolve>(handle)
-                    while (!handle.isDone) counted.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L)
+                    while (!handle.isDone) {
+                        counted.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 1L))
+                    }
                 }
             } else {
                 assertTrue(search.samples(params, warm = null).toList().isEmpty())
@@ -246,7 +271,9 @@ class LocalSearchEngineRestartTest {
 
                 search.resumableSolve(LocalSearchParams(maxFlips = 12L, randomSeed = 7L)).use { handle ->
                     val counted = assertIs<InstructionSlicedSolve>(handle)
-                    while (!handle.isDone) counted.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L)
+                    while (!handle.isDone) {
+                        counted.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 1L))
+                    }
                 }
                 trace
             }

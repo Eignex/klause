@@ -18,6 +18,7 @@ import com.eignex.klause.util.PagedByteColumn
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.awaitResult
+import com.eignex.klause.util.partitionPoint
 import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
@@ -584,16 +585,7 @@ class PropagationSession private constructor(
             if (!state.seeded) state.conflictLevels ?: emptyIntArray()
             else {
                 state.installRetainedRootClauses(retainedRootClauses)
-                var root = state.runToFixpoint(allFactors = true, cancellation = cancellation)
-                if (root == null && !state.runCancelled) {
-                    val installed = state.installBakedRootBools()
-                    if (installed < 0) {
-                        root = state.conflictLevels ?: emptyIntArray()
-                    } else if (installed > 0) {
-                        root = state.runToFixpoint(allFactors = false, cancellation = cancellation)
-                    }
-                }
-                root
+                state.runRootFixpoint(cancellation)
             }
         } else {
             check(
@@ -606,12 +598,7 @@ class PropagationSession private constructor(
             bakedUnsat = if (!state.seeded && state.conflictLevels == null && state.bakedRootUnsat != null) {
                 state.bakedRootUnsat
             } else {
-                PropagationResult.Unsat(
-                    state.extractConflictBools(conflict),
-                    state.extractConflictInts(conflict),
-                    conflict,
-                    state.extractConflictFactors(),
-                )
+                state.unsatFrom(conflict)
             }
         }
         rootWork = state.work
@@ -1173,41 +1160,27 @@ class PropagationSession private constructor(
         }
     }
 
-    // Registers whichever form the analysis learned and propagates it.
-    internal fun addLearned(learned: ConflictAnalyzer.AnalysisResult.LearnedConstraint): PropagationResult =
-        when (learned) {
-            is ConflictAnalyzer.AnalysisResult.Learned -> registerAndPropagate(base = state.undoTop) {
-                state.addLearnedLiterals(learned.literals, learned.lbd)
-            }
-            is ConflictAnalyzer.AnalysisResult.LearnedPb -> learned.compactWeights
-                ?.let { addLearnedPb(it, learned.literals, learned.compactDegree, learned.lbd) }
-                ?: addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd)
-            is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> addLearnedIntegerRow(learned)
-        }
-
-    internal fun addLearnedWithoutImplied(
+    // Registers whichever form the analysis learned and propagates it. Without `reportImplied` a clause or
+    // pseudo-Boolean row that propagates to a consistent state answers with no implied values.
+    internal fun addLearned(
         learned: ConflictAnalyzer.AnalysisResult.LearnedConstraint,
-    ): PropagationResult.Unsat? {
-        val result = when (learned) {
-            is ConflictAnalyzer.AnalysisResult.Learned -> registerAndPropagate(
-                base = state.undoTop,
-                reportImplied = false,
-            ) {
+        reportImplied: Boolean = true,
+    ): PropagationResult = when (learned) {
+        is ConflictAnalyzer.AnalysisResult.Learned ->
+            registerAndPropagate(base = state.undoTop, reportImplied = reportImplied) {
                 state.addLearnedLiterals(learned.literals, learned.lbd)
             }
-            is ConflictAnalyzer.AnalysisResult.LearnedPb -> {
-                val weights = learned.compactWeights
-                registerAndPropagate(base = state.undoTop, reportImplied = false) {
-                    if (weights != null) {
-                        state.addLearnedPb(weights, learned.literals, learned.compactDegree, learned.lbd)
-                    } else {
-                        state.addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd)
-                    }
+        is ConflictAnalyzer.AnalysisResult.LearnedPb -> {
+            val weights = learned.compactWeights
+            registerAndPropagate(base = state.undoTop, reportImplied = reportImplied) {
+                if (weights != null) {
+                    state.addLearnedPb(weights, learned.literals, learned.compactDegree, learned.lbd)
+                } else {
+                    state.addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd)
                 }
             }
-            is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> addLearnedIntegerRow(learned)
         }
-        return result as? PropagationResult.Unsat
+        is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> addLearnedIntegerRow(learned)
     }
 
     internal fun configureArithmeticLearning(workLimit: Long, allocationBytes: Long) {
@@ -1409,7 +1382,10 @@ class PropagationSession private constructor(
 
     private fun implyAtCurrentLevel(apply: () -> Boolean): PropagationResult {
         if (decisionLevel == 0) recordScopedAssertion()
-        bakedUnsat?.let { return it }
+        return bakedUnsat ?: propagateAtCurrentLevel(apply)
+    }
+
+    private inline fun propagateAtCurrentLevel(apply: () -> Boolean): PropagationResult {
         val base = state.undoTop
         state.currentFactor = -1
         state.currentLevel = decisionLevel
@@ -1428,15 +1404,7 @@ class PropagationSession private constructor(
     internal fun propagatePendingUnits(): PropagationResult {
         bakedUnsat?.let { return it }
         val pending = state.nativeEngine?.hasPendingUnits ?: state.learned.unitsPending
-        if (!pending) return PropagationResult.Implied.EMPTY
-        val base = state.undoTop
-        state.currentFactor = -1
-        state.currentLevel = decisionLevel
-        val conflict = state.runToFixpoint(allFactors = false, cancellation = cancellation)
-        if (conflict != null) return revertAndUnsat(conflict)
-        if (state.runCancelled) return PropagationResult.Implied.EMPTY
-        levelStates[levelTop - 1] = state.mark()
-        return impliedSince(base)
+        return if (pending) propagateAtCurrentLevel { true } else PropagationResult.Implied.EMPTY
     }
 
     /** Request a bounded learned-store compaction, preserving permanent, live and historical reasons.
@@ -1940,28 +1908,12 @@ class PropagationSession private constructor(
     private fun firstLearnedIndexAtLeast(minAdmissionKey: Long, count: Int): Int {
         if (minAdmissionKey <= 0L || count == 0) return 0
         if (learnedClauseAdmission(count - 1) < minAdmissionKey) return count
-        var lo = 0
-        var hi = count
-        while (lo < hi) {
-            val mid = (lo + hi) ushr 1
-            if (learnedClauseAdmission(mid) < minAdmissionKey) lo = mid + 1 else hi = mid
-        }
-        return lo
+        return partitionPoint(0, count) { learnedClauseAdmission(it) < minAdmissionKey }
     }
 
     private fun findLearnedIndexByAdmission(admissionKey: Long, endExclusive: Int): Int {
-        var lo = 0
-        var hi = endExclusive - 1
-        while (lo <= hi) {
-            val mid = (lo + hi) ushr 1
-            val key = learnedClauseAdmission(mid)
-            when {
-                key < admissionKey -> lo = mid + 1
-                key > admissionKey -> hi = mid - 1
-                else -> return mid
-            }
-        }
-        return -1
+        val index = partitionPoint(0, endExclusive) { learnedClauseAdmission(it) < admissionKey }
+        return if (index < endExclusive && learnedClauseAdmission(index) == admissionKey) index else -1
     }
 
     private fun exportGlueClauseAt(

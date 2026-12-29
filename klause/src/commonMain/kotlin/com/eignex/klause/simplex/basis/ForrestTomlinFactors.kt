@@ -1,5 +1,7 @@
 package com.eignex.klause.simplex.basis
 
+import com.eignex.klause.util.heapInsert
+import com.eignex.klause.util.heapRemoveLeast
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
@@ -9,6 +11,7 @@ internal data class ForrestTomlinWork(
     val columnProducts: Long,
     val rowProducts: Long,
     val copiedEntries: Long,
+    val clearedSlices: Long,
     val upperEntries: Int,
     val transformEntries: Int,
 )
@@ -136,25 +139,21 @@ internal class ForrestTomlinFactors private constructor(
         columnProducts = 0L
         rowProducts = 0L
         copiedEntries = 0L
-        var published = false
         lastUpdateWork = null
         try {
-            published = prepareAndPublishUpdate(pivot, spike, precomputedColumn, tolerance)
-            return published
+            return prepareAndPublishUpdate(pivot, spike, precomputedColumn, tolerance)
         } catch (_: ArithmeticException) {
             return false
         } finally {
-            if (!published) {
-                lastUpdateWork = ForrestTomlinWork(
-                    columnProducts,
-                    rowProducts,
-                    copiedEntries,
-                    upperEntries,
-                    transformEntries,
-                )
-            }
-            rowEdits.clear()
-            columnEdits.clear()
+            val clearedSlices = rowEdits.clear() + columnEdits.clear()
+            lastUpdateWork = ForrestTomlinWork(
+                columnProducts,
+                rowProducts,
+                copiedEntries,
+                clearedSlices,
+                upperEntries,
+                transformEntries,
+            )
         }
     }
 
@@ -187,13 +186,6 @@ internal class ForrestTomlinFactors private constructor(
         stageColumnsWithSpike(pivot)
         val transform = ForrestTomlinRow(pivot, compact(multipliers))
         val entries = upperEntries + columnEdits.entryChange()
-        val report = ForrestTomlinWork(
-            columnProducts,
-            rowProducts,
-            copiedEntries,
-            entries,
-            transformEntries + transform.entries.count,
-        )
         // Forks share immutable slices and base CSC arrays, and own their override maps and orders.
         transforms.add(transform)
         columnEdits.publish()
@@ -204,8 +196,7 @@ internal class ForrestTomlinFactors private constructor(
         for (k in position until n) positions[nextOrder[k]] = k
         diagonal[pivot] = diag
         upperEntries = entries
-        transformEntries = report.transformEntries
-        lastUpdateWork = report
+        transformEntries += transform.entries.count
         return true
     }
 
@@ -250,10 +241,10 @@ internal class ForrestTomlinFactors private constructor(
         heapSize = 0
         for (k in 0 until row.count) {
             val j = row.indices[k]
-            if (positionAt(j) > position) pushHeap(j)
+            if (positionAt(j) > position) heapInsert(heap, heapSize++, j, ::positionAt)
         }
         while (heapSize > 0) {
-            val j = popHeap()
+            val j = heapRemoveLeast(heap, heapSize--, ::positionAt)
             val value = row.values[j]
             if (value == 0.0) continue
             val multiplier = value / diagonal[j]
@@ -267,45 +258,9 @@ internal class ForrestTomlinFactors private constructor(
             row.set(j, 0.0)
             for (idx in beforeCount until row.count) {
                 val added = row.indices[idx]
-                if (positionAt(added) > position) pushHeap(added)
+                if (positionAt(added) > position) heapInsert(heap, heapSize++, added, ::positionAt)
             }
         }
-    }
-
-    private fun pushHeap(column: Int) {
-        var child = heapSize++
-        val key = positionAt(column)
-        while (child > 0) {
-            val parent = (child - 1) ushr 1
-            val parentCol = heap[parent]
-            if (positionAt(parentCol) <= key) break
-            heap[child] = parentCol
-            child = parent
-        }
-        heap[child] = column
-    }
-
-    private fun popHeap(): Int {
-        val top = heap[0]
-        val last = heap[--heapSize]
-        if (heapSize > 0) {
-            val key = positionAt(last)
-            var parent = 0
-            val half = heapSize ushr 1
-            while (parent < half) {
-                var child = (parent shl 1) + 1
-                val right = child + 1
-                if (right < heapSize && positionAt(heap[right]) < positionAt(heap[child])) {
-                    child = right
-                }
-                val childCol = heap[child]
-                if (key <= positionAt(childCol)) break
-                heap[parent] = childCol
-                parent = child
-            }
-            heap[parent] = last
-        }
-        return top
     }
 
     // The column view with `pivot`'s column replaced by the spike and its row cleared from reached columns.
@@ -361,9 +316,14 @@ internal class ForrestTomlinFactors private constructor(
             }
         }
 
-        fun clear() {
-            replacements.clear()
+        fun clear(): Long {
+            // A dense spike can leave a large table behind for every later sparse pivot.
+            var cleared = 0L
+            for (slot in 0 until touched.size) {
+                if (replacements.remove(touched[slot])) cleared++
+            }
             touched.clear()
+            return cleared
         }
     }
 

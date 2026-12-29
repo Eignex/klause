@@ -112,14 +112,69 @@ class RefactorPolicyTest {
     }
 
     @Test
-    fun `default hard update cap should allow two hundred clean updates before rebuilding`() {
+    fun `a continuous chain of updates should rebuild within a single wide solve`() {
         val policy = RefactorPolicy()
+        policy.startSolve(rows = 300, columns = 812)
+        val limit = SINGLE_SOLVE_REFACTOR_UPDATES
         policy.recordFactorization(factorNnz = 200, buildWork = 10_000L, pivotSpread = 0.5)
-        repeat(199) { policy.recordAcceptedUpdate(10L) }
+        repeat(limit - 1) { policy.recordAcceptedUpdate(10L) }
 
-        assertNull(policy.chooseAtSafePoint(199, factorNnz = 400))
+        assertNull(policy.chooseAtSafePoint(limit - 1, factorNnz = 400))
         policy.recordAcceptedUpdate(10L)
-        assertEquals(EngineRefactorTrigger.HARD_UPDATE_CAP, policy.chooseAtSafePoint(200, factorNnz = 400))
+        assertEquals(EngineRefactorTrigger.HARD_UPDATE_CAP, policy.chooseAtSafePoint(limit, factorNnz = 400))
+    }
+
+    @Test
+    fun `a tall solve should count only its own pivots toward a basis worth of updates`() {
+        val policy = RefactorPolicy()
+        policy.startSolve(rows = 96, columns = 48)
+        policy.recordFactorization(factorNnz = 100, buildWork = 500L, pivotSpread = 0.5)
+        repeat(32) { policy.recordAcceptedUpdate(10L) }
+        policy.startSolve(rows = 96, columns = 48)
+        repeat(95) { policy.recordAcceptedUpdate(10L) }
+
+        assertNull(policy.chooseAtSafePoint(127, factorNnz = 180))
+        policy.recordAcceptedUpdate(10L)
+        assertEquals(EngineRefactorTrigger.SYNTHETIC_WORK, policy.chooseAtSafePoint(128, factorNnz = 180))
+    }
+
+    @Test
+    fun `a sustained tall solve should wait until measured work covers the latest rebuild`() {
+        val policy = RefactorPolicy()
+        policy.startSolve(rows = 96, columns = 40)
+        policy.recordFactorization(factorNnz = 100, buildWork = 500L, pivotSpread = 0.5)
+        repeat(100) { policy.recordAcceptedUpdate(10L) }
+        policy.recordFactorization(factorNnz = 120, buildWork = 800L, pivotSpread = 0.5)
+        repeat(79) { policy.recordAcceptedUpdate(10L) }
+
+        assertNull(policy.chooseAtSafePoint(79, factorNnz = 180))
+        policy.recordAcceptedUpdate(10L)
+        assertEquals(EngineRefactorTrigger.SYNTHETIC_WORK, policy.chooseAtSafePoint(80, factorNnz = 180))
+    }
+
+    @Test
+    fun `a high column ratio with few nonbasic columns should keep the full interval`() {
+        val policy = RefactorPolicy()
+        policy.startSolve(rows = 100, columns = 611)
+        policy.recordFactorization(factorNnz = 200, buildWork = 10_000L, pivotSpread = 0.5)
+        repeat(SINGLE_SOLVE_REFACTOR_UPDATES) { policy.recordAcceptedUpdate(10L) }
+
+        assertNull(policy.chooseAtSafePoint(SINGLE_SOLVE_REFACTOR_UPDATES, factorNnz = 400))
+    }
+
+    @Test
+    fun `a carried basis should keep the hard update cap across solves`() {
+        val cap = LpEngineTuning.DEFAULT.defaultRefactorUpdateLimit
+        val policy = RefactorPolicy()
+        policy.startSolve(rows = 300, columns = 812)
+        policy.recordFactorization(factorNnz = 200, buildWork = 10_000L, pivotSpread = 0.5)
+        repeat(cap / 2) { policy.recordAcceptedUpdate(10L) }
+        policy.startSolve(rows = 300, columns = 812)
+        repeat(cap - cap / 2 - 1) { policy.recordAcceptedUpdate(10L) }
+
+        assertNull(policy.chooseAtSafePoint(cap - 1, factorNnz = 400))
+        policy.recordAcceptedUpdate(10L)
+        assertEquals(EngineRefactorTrigger.HARD_UPDATE_CAP, policy.chooseAtSafePoint(cap, factorNnz = 400))
     }
 
     @Test

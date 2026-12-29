@@ -29,7 +29,6 @@ internal fun linearNeighborhoodInvocation(
     model: Problem,
     params: TheoryParams,
     objective: LinearObjective?,
-    adaptive: Boolean,
     cores: Int,
     preparedSource: PreparedSourcePlan? = null,
     sourceObjective: OpenSourceObjective? = null,
@@ -46,19 +45,18 @@ internal fun linearNeighborhoodInvocation(
     val binding = EngineInvocation(prepared, identity, objective,
         scope = context?.scope, condition = context?.scope?.condition)
     val factories = List(count) { index ->
-        PortfolioArmFactory(prepared, index, if (adaptive) ArmFamily.Lns else ArmFamily.LocalSearch,
+        PortfolioArmFactory(prepared, index, ArmFamily.Lns,
             binding = { SourceWorkerBinding(binding, provesResults = it.permitsSourceProofs) }) { slot ->
             val local = params.within(slot)
             lateinit var worker: PortfolioWorker
             val adapter = slot.own(OpenExactNeighborhood(source, local, objective, prepared, lpTuning,
                 invocation = { worker.evidenceInvocation }))
-            worker = exactNeighborhoodWorker(if (adaptive) "alns/exact-neighborhood" else "ls/exact-neighborhood",
-                index, if (adaptive) ArmFamily.Lns else ArmFamily.LocalSearch,
+            worker = exactNeighborhoodWorker("alns/exact-neighborhood",
+                index, ArmFamily.Lns,
                 objective, stop, timeout = params.timeout, exhausted = { adapter.exhausted },
                 declined = { adapter.declined },
                 open = {
-                    adapter.search(adaptive, slot.seed,
-                        maximumImprovementMoves = if (adaptive) params.alnsIterations.toLong() else null)
+                    adapter.search(slot.seed, maximumImprovementMoves = params.alnsIterations.toLong())
                 })
                 .bindEvidence(identity, provesResults = false)
             worker

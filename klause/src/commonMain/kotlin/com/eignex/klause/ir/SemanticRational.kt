@@ -2,6 +2,7 @@ package com.eignex.klause.ir
 
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.MeasuredReal
+import com.eignex.klause.util.toDoubleExactOrNull
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -44,13 +45,12 @@ class SemanticRational private constructor(
     internal fun fraction(): BigFraction =
         fractionValue ?: checkNotNull(BigFraction.ofDouble(exactDoubleOrNaN)).also { fractionValue = it }
 
+    internal fun negated(): SemanticRational = fraction().negated().semantic()
+
     internal fun toDouble(): Double = if (!exactDoubleOrNaN.isNaN()) exactDoubleOrNaN else fraction().toDouble()
 
-    internal fun projectsExactlyToDouble(): Boolean {
-        if (!exactDoubleOrNaN.isNaN()) return true
-        val value = fraction()
-        return BigFraction.ofDouble(value.toDouble()) == value
-    }
+    internal fun projectsExactlyToDouble(): Boolean =
+        !exactDoubleOrNaN.isNaN() || fraction().toDoubleExactOrNull() != null
 
     // Fixed per value; concurrent readers build equal pairs, so the last write wins harmlessly.
     internal val measured: MeasuredReal
@@ -82,8 +82,8 @@ class SemanticRational private constructor(
             fromFraction(BigFraction.of(numerator, denominator))
 
         internal fun fromFraction(value: BigFraction): SemanticRational = when {
-            value === BigFraction.ZERO -> ZERO
-            value === BigFraction.ONE -> ONE
+            value.isZero -> ZERO
+            value == BigFraction.ONE -> ONE
             else -> SemanticRational(value, Double.NaN)
         }
 
@@ -97,3 +97,5 @@ class SemanticRational private constructor(
         }
     }
 }
+
+internal fun BigFraction.semantic(): SemanticRational = SemanticRational.fromFraction(this)

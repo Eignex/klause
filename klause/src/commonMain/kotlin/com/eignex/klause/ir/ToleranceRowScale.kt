@@ -141,7 +141,7 @@ private class EntryBuffer {
 // `absolute * 2^-p`, the source residual `absolute` admits on a row of exponent `exponent`.
 internal fun absoluteRowSlack(absolute: BigFraction, exponent: Int): BigFraction = when {
     exponent == 0 || absolute.isZero -> absolute
-    exponent < 0 -> absolute * BigFraction.of(BIG_ONE shl -exponent, BIG_ONE)
+    exponent < 0 -> absolute * BigFraction.ofInteger(BIG_ONE shl -exponent)
     else -> absolute * BigFraction.of(BIG_ONE, BIG_ONE shl exponent)
 }
 
@@ -193,13 +193,7 @@ internal fun Problem.equilibratedRowScale(control: ExecutionControl): ToleranceR
             }
             when (constants) {
                 is IntegralConstants -> entry(column, constants.exactCoeff(index).toDouble())
-                is RealConstants -> {
-                    val coefficients = constants.coefficientsAt(index)
-                    val term = constants.localIndex(index)
-                    for (position in coefficients.sourceStart(term) until coefficients.sourceStart(term + 1)) {
-                        entry(column, coefficients.sourceAt(position))
-                    }
-                }
+                is RealConstants -> constants.forEachSource(index) { entry(column, it) }
             }
         }
     }

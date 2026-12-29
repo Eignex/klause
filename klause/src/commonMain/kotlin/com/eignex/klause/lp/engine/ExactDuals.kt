@@ -75,7 +75,7 @@ internal class ExactDuals(
         }
         if (dyadic != null) return dyadic.fraction()
         var sum = BigFraction.of(cost.num * denominator, cost.den)
-        for ((row, value) in column) sum -= value * BigFraction.of(scaled[row], BIG_ONE)
+        for ((row, value) in column) sum -= value * BigFraction.ofInteger(scaled[row])
         return sum.num to sum.den
     }
 }

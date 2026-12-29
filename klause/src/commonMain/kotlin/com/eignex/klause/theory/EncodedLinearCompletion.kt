@@ -14,7 +14,6 @@ import com.eignex.klause.solver.search.SearchComponentSet
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.theory.qflra.prepareExactLiraSource
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 internal fun privateLinearCompletion(encoded: Problem, sample: Sample, cancellation: ExecutionControl): Boolean? {
@@ -63,7 +62,7 @@ internal fun factorsFixing(
         if (cancellation()) return null
         cancellation.charge(1)
         factors += ExactSearchRow.of(intArrayOf(Term.ofIntVar(id)), listOf(BigFraction.ONE), LinearOp.EQ,
-            BigFraction.of(sample.exactIntValue(id), BIG_ONE))
+            BigFraction.ofInteger(sample.exactIntValue(id)))
     }
     return factors
 }

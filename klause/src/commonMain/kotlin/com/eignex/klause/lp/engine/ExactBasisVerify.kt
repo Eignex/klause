@@ -2,6 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.RationalBasisLimits
 import com.eignex.klause.simplex.basis.RationalBasisOrder
+import com.eignex.klause.simplex.basis.isPermutation
 import com.eignex.klause.simplex.exact.BigRationalConflict
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -9,7 +10,7 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
-import com.eignex.util.numbers.gcd
+import com.eignex.util.numbers.lcm
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
@@ -150,7 +151,7 @@ internal class ExactBasisCache(private val propose: ((ExactBasisAuthority) -> Ra
         meter.charge(6L * n, 256L + 18L * n)
         val rows = proposed.rows.copyOf()
         val columns = proposed.columns.copyOf()
-        if (!orderPermutation(rows) || !orderPermutation(columns)) {
+        if (!rows.isPermutation(n) || !columns.isPermutation(n)) {
             meter.orderDecline = ExactBasisOrderDecline.INVALID
             return null
         }
@@ -334,15 +335,6 @@ private fun observeBasisVerification(
     if (rayRow == null) observer?.observe(LpCertifier.RATIONAL, result.bound != null, LpCertifierCost.Reported)
 }
 
-private fun orderPermutation(order: IntArray): Boolean {
-    val seen = BooleanArray(order.size)
-    for (value in order) {
-        if (value !in seen.indices || seen[value]) return false
-        seen[value] = true
-    }
-    return true
-}
-
 private fun verifyBasisCandidates(
     model: LpModel,
     authority: ExactBasisAuthority,
@@ -369,12 +361,12 @@ private fun projectBasisConflict(rows: Int, conflict: BigRationalConflict, meter
     meter.phase = ExactBasisPhase.PROJECTION
     var denominator = BIG_ONE
     for (value in conflict.multipliers) {
-        meter.fraction(BigFraction.of(denominator, BIG_ONE))
+        meter.fraction(BigFraction.ofInteger(denominator))
         meter.fraction(value)
         val bits = denominator.magnitudeBitLength().toLong() + value.denominatorBitLength()
         meter.charge((bits + 63L) / 64L, 1024L + bits * 64L)
-        denominator = denominator / denominator.gcd(value.den) * value.den
-        meter.fraction(BigFraction.of(denominator, BIG_ONE))
+        denominator = denominator.lcm(value.den)
+        meter.fraction(BigFraction.ofInteger(denominator))
     }
     meter.charge(rows.toLong(), rows * 16L)
     val result = LongArray(rows)
@@ -385,7 +377,7 @@ private fun projectBasisConflict(rows: Int, conflict: BigRationalConflict, meter
         val bits = denominator.magnitudeBitLength().toLong() + value.numeratorBitLength()
         meter.charge((bits + 63L) / 64L, 1024L + bits * 64L)
         val scaled = -(denominator / value.den * value.num)
-        meter.fraction(BigFraction.of(scaled, BIG_ONE))
+        meter.fraction(BigFraction.ofInteger(scaled))
         if (scaled < lower || scaled > upper) throw ExactBasisStop(ExactBasisDecline.PROJECTION)
         result[conflict.rows[i]] = scaled.toLongExact()
     }

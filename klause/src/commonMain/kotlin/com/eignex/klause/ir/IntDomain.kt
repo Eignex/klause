@@ -5,6 +5,10 @@ import com.eignex.klause.ir.intdomain.BitsetDomain
 import com.eignex.klause.ir.intdomain.ContiguousDomain
 import com.eignex.klause.ir.intdomain.RunsDomain
 import com.eignex.klause.util.partitionPoint
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.magnitudeBitLength
+import com.eignex.util.numbers.signum
+import com.eignex.util.numbers.toLong
 import kotlin.random.Random
 import kotlin.random.nextULong
 
@@ -176,6 +180,12 @@ internal fun IntDomain.floorOrNull(value: Long): Long? = when {
     value < min -> null
     value in this -> value
     else -> lower(value)
+}
+
+internal fun IntDomain.clampExact(value: BigInt): Long = when {
+    value.magnitudeBitLength() < Long.SIZE_BITS -> clamp(value.toLong())
+    value.signum() > 0 -> max
+    else -> min
 }
 
 internal fun IntDomain.overlapsRange(lo: Long, hi: Long): Boolean {

@@ -8,7 +8,15 @@ internal class ReasonSlice(
     var data: IntArray = emptyIntArray(),
     var start: Int = 0,
     var end: Int = 0,
-)
+) {
+    // Always true, so a provider of slices can end with it.
+    fun cover(literals: IntArray, from: Int = 0, to: Int = literals.size): Boolean {
+        data = literals
+        start = from
+        end = to
+        return true
+    }
+}
 
 // Levels and antecedents are invariant during one analysis because the search path is frozen.
 internal interface ReasonGraph {
@@ -26,13 +34,10 @@ internal interface ReasonGraph {
     // Null for a decision or leaf.
     fun antecedentsOf(v: Int): IntArray?
 
-    // Zero-allocation slice view of the clause or antecedents explaining [v]; callers skip [v] itself.
+    // Zero-allocation slice view of the clause or antecedents explaining [v]; callers skip [v] itself and do not
+    // read `out` when there is none.
     fun reasonSliceOf(v: Int, out: ReasonSlice): Boolean {
-        val ant = antecedentsOf(v) ?: return false
-        out.data = ant
-        out.start = 0
-        out.end = ant.size
-        return true
+        return out.cover(antecedentsOf(v) ?: return false)
     }
 }
 

@@ -20,41 +20,47 @@ internal fun TheoryParams.independentShare(parts: Int): TheoryParams {
     )
 }
 
-// Tracks remaining finite allowances across sequential independent blocks so positive limits smaller than the
-// component count do not truncate to zero while preserving every solve-wide ceiling.
+// A solve-wide limit that independent blocks draw down in turn. A positive rest grants every block at least one unit,
+// so a limit below the number of blocks does not truncate to zero. Long.MAX_VALUE stays unlimited.
+internal class SharedAllowance(limit: Long) {
+    var left: Long = limit
+        private set
+
+    fun share(parts: Int): Long = when {
+        left == Long.MAX_VALUE -> Long.MAX_VALUE
+        left <= 0L -> 0L
+        else -> maxOf(1L, left / parts)
+    }
+
+    fun debit(spent: Long) {
+        if (left != Long.MAX_VALUE) left = (left - spent.coerceAtLeast(0L)).coerceAtLeast(0L)
+    }
+}
+
+// The finite limits of a solve, shared by independent blocks that run one after another.
 internal class SharedTheoryBudget(private val base: TheoryParams) {
-    private var maxLeaves: Long = base.maxLeaves
-    private var openWorkLimit: Long = base.openWorkLimit
-    private var maxDecisions: Long = base.maxDecisions
-    private var maxFlips: Long = base.maxFlips
-    private var alnsIterations: Int = base.alnsIterations
-    private var maxInstructions: Long? = base.maxInstructions
-    private var sourceLpWorkLimit: Long = base.sourceLpWorkLimit
-    private var sourceLpAllocationLimit: Long = base.sourceLpAllocationLimit
-    private var sourceLpOperations: Int = base.sourceLpOperations
+    private val maxLeaves = SharedAllowance(base.maxLeaves)
+    private val openWorkLimit = SharedAllowance(base.openWorkLimit)
+    private val maxDecisions = SharedAllowance(base.maxDecisions)
+    private val maxFlips = SharedAllowance(base.maxFlips)
+    private val alnsIterations = SharedAllowance(base.alnsIterations.widened())
+    private val maxInstructions = base.maxInstructions?.let(::SharedAllowance)
+    private val sourceLpWorkLimit = SharedAllowance(base.sourceLpWorkLimit)
+    private val sourceLpAllocationLimit = SharedAllowance(base.sourceLpAllocationLimit)
+    private val sourceLpOperations = SharedAllowance(base.sourceLpOperations.widened())
 
     fun nextShare(remainingParts: Int): TheoryParams {
         require(remainingParts > 0)
-        fun Long.slice(): Long = when {
-            this == Long.MAX_VALUE -> Long.MAX_VALUE
-            this <= 0L -> 0L
-            else -> maxOf(1L, this / remainingParts)
-        }
-        fun Int.slice(): Int = when {
-            this == Int.MAX_VALUE -> Int.MAX_VALUE
-            this <= 0 -> 0
-            else -> maxOf(1, this / remainingParts)
-        }
         return base.copy(
-            maxLeaves = maxLeaves.slice(),
-            openWorkLimit = openWorkLimit.slice(),
-            maxDecisions = maxDecisions.slice(),
-            maxFlips = maxFlips.slice(),
-            alnsIterations = alnsIterations.slice(),
-            maxInstructions = maxInstructions?.slice(),
-            sourceLpWorkLimit = sourceLpWorkLimit.slice(),
-            sourceLpAllocationLimit = sourceLpAllocationLimit.slice(),
-            sourceLpOperations = sourceLpOperations.slice(),
+            maxLeaves = maxLeaves.share(remainingParts),
+            openWorkLimit = openWorkLimit.share(remainingParts),
+            maxDecisions = maxDecisions.share(remainingParts),
+            maxFlips = maxFlips.share(remainingParts),
+            alnsIterations = alnsIterations.share(remainingParts).narrowed(),
+            maxInstructions = maxInstructions?.share(remainingParts),
+            sourceLpWorkLimit = sourceLpWorkLimit.share(remainingParts),
+            sourceLpAllocationLimit = sourceLpAllocationLimit.share(remainingParts),
+            sourceLpOperations = sourceLpOperations.share(remainingParts).narrowed(),
         )
     }
 
@@ -63,28 +69,20 @@ internal class SharedTheoryBudget(private val base: TheoryParams) {
         val lp = stats.smt.sourceLp
         val openDecisions = open.openBoolDecisions + open.openIntDecisions + open.openTheoryDecisions
         val finiteDecisions = stats.search.nodes.sum.toLong().coerceAtLeast(0L)
-        maxLeaves = debitLong(maxLeaves, open.openTheoryChecks)
-        openWorkLimit = debitLong(openWorkLimit, open.openWork)
-        maxDecisions = debitLong(maxDecisions, openDecisions + finiteDecisions)
-        maxFlips = debitLong(maxFlips, granted.maxFlips)
-        alnsIterations = debitInt(alnsIterations, granted.alnsIterations)
-        maxInstructions = maxInstructions?.let { rem -> debitLong(rem, granted.maxInstructions ?: 0L) }
-        sourceLpWorkLimit = debitLong(sourceLpWorkLimit, maxOf(lp.modeledWork, granted.sourceLpWorkLimit))
-        sourceLpAllocationLimit = debitLong(
-            sourceLpAllocationLimit,
-            maxOf(lp.modeledAllocation, granted.sourceLpAllocationLimit),
-        )
-        sourceLpOperations = debitInt(
-            sourceLpOperations,
-            maxOf(lp.operations.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), granted.sourceLpOperations),
-        )
+        maxLeaves.debit(open.openTheoryChecks)
+        openWorkLimit.debit(open.openWork)
+        maxDecisions.debit(openDecisions + finiteDecisions)
+        maxFlips.debit(granted.maxFlips)
+        alnsIterations.debit(granted.alnsIterations.toLong())
+        maxInstructions?.debit(granted.maxInstructions ?: 0L)
+        sourceLpWorkLimit.debit(maxOf(lp.modeledWork, granted.sourceLpWorkLimit))
+        sourceLpAllocationLimit.debit(maxOf(lp.modeledAllocation, granted.sourceLpAllocationLimit))
+        sourceLpOperations.debit(maxOf(lp.operations, granted.sourceLpOperations.toLong()))
     }
 
-    private fun debitLong(remaining: Long, spent: Long): Long =
-        if (remaining == Long.MAX_VALUE) Long.MAX_VALUE else (remaining - spent.coerceAtLeast(0L)).coerceAtLeast(0L)
+    private fun Int.widened(): Long = if (this == Int.MAX_VALUE) Long.MAX_VALUE else toLong()
 
-    private fun debitInt(remaining: Int, spent: Int): Int =
-        if (remaining == Int.MAX_VALUE) Int.MAX_VALUE else (remaining - spent.coerceAtLeast(0)).coerceAtLeast(0)
+    private fun Long.narrowed(): Int = coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 }
 
 internal fun TheoryParams.shortenDeadline(fraction: Double, minSlice: Duration = Duration.ZERO): TheoryParams =

@@ -10,6 +10,7 @@ import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
@@ -110,3 +111,6 @@ internal fun exactOpenMaximumWithoutLinearResult(): PreparedSourceInvocation {
         maximize = true, boundCancellation = ExecutionControl { true },
     )
 }
+
+internal fun relativeSlack(denominator: Long) =
+    SemanticOverrides(feasibilityTolerance = SourceTolerance(relative = oneOver(denominator)))

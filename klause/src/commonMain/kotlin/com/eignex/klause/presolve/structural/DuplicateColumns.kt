@@ -1,34 +1,21 @@
 package com.eignex.klause.presolve.structural
 
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.DEFAULT_PASS_WORK_WEIGHT
 import com.eignex.klause.presolve.MatrixChangeCursor
 import com.eignex.klause.presolve.MatrixColumns
+import com.eignex.klause.presolve.MatrixPassResult
 import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.presolve.linear.isAffineFoldableRow
-import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.addExactOrNull
-import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.maxOf
-import com.eignex.util.numbers.minOf
-import com.eignex.util.numbers.minus
-import com.eignex.util.numbers.toLongExact
-
-internal class DuplicateColumnsResult(
-    val changed: Boolean,
-    val interrupted: Boolean,
-    val finiteBatches: List<List<ColumnMerge>> = emptyList(),
-)
 
 internal object DuplicateColumns {
 
@@ -49,11 +36,11 @@ internal object DuplicateColumns {
         objectiveIntVars: Set<Int>,
         isFinite: Boolean,
         control: ExecutionControl = ExecutionControl.Never,
-    ): DuplicateColumnsResult {
+    ): MatrixPassResult {
         if (matrix.idleSince(cursor, empty = matrix.infeasible || matrix.numIntVars < 2, ints = true)) {
-            return DuplicateColumnsResult(changed = false, interrupted = false)
+            return MatrixPassResult.UNCHANGED
         }
-        if (control()) return DuplicateColumnsResult(changed = false, interrupted = true)
+        if (control()) return MatrixPassResult.INTERRUPTED
 
         val scan = ScanMeter(control)
         val workWeight = DEFAULT_PASS_WORK_WEIGHT
@@ -66,10 +53,23 @@ internal object DuplicateColumns {
             if (!res.interrupted) matrix.syncCursor(cursor)
             res
         } catch (_: Interrupted) {
-            DuplicateColumnsResult(changed = false, interrupted = true)
+            MatrixPassResult.INTERRUPTED
         } finally {
             scan.flush()
             if (scan.stopped) control()
+        }
+    }
+
+    // The columns one pass merges, with the steps that split each aggregate back into its two originals.
+    private class MergePlan(val keepOf: IntArray) {
+        val drops = IntArrayList()
+        val steps = ArrayList<RebuildStep>()
+
+        fun add(rep: Int, drop: Int, dropValue: RebuildStep) {
+            keepOf[drop] = rep
+            drops.add(drop)
+            steps.add(dropValue)
+            steps.add(RebuildStep.AffineValue(rep, 0L, intArrayOf(rep, drop), longArrayOf(1L, -1L), 1L))
         }
     }
 
@@ -79,74 +79,49 @@ internal object DuplicateColumns {
         scan: ScanMeter,
         workWeight: Long,
         control: ExecutionControl,
-    ): DuplicateColumnsResult {
-        if (!scan.check()) return DuplicateColumnsResult(changed = false, interrupted = true)
-        val n = matrix.numIntVars
+    ): MatrixPassResult {
+        if (!scan.check()) return MatrixPassResult.INTERRUPTED
         val columns = matrix.columns
         val classes = duplicateClassesOnMatrix(matrix, objectiveIntVars, isFinite = true, scan, workWeight, control)
-        var hasMulti = false
-        for (members in classes.values) {
-            visit(scan, workWeight)
-            if (members.size >= 2) {
-                hasMulti = true
-                break
-            }
-        }
-        if (!hasMulti) return DuplicateColumnsResult(changed = false, interrupted = false)
-
-        val keepOf = IntArray(n) {
-            visit(scan, workWeight)
-            it
-        }
-        val runningLo = LongArray(n) {
-            visit(scan, workWeight)
-            if (columns.hasIntLower(it)) columns.intLower(it) else 0L
-        }
-        val runningHi = LongArray(n) {
-            visit(scan, workWeight)
-            if (columns.hasIntUpper(it)) columns.intUpper(it) else 0L
-        }
-        val batches = ArrayList<ArrayList<ColumnMerge>>()
-        val mergedDrops = IntArrayList()
-        val mergedReps = IntArrayList()
+        val plan = MergePlan(identity(matrix.numIntVars, scan, workWeight))
+        val reps = IntArrayList()
+        val lowers = LongArrayList()
+        val uppers = LongArrayList()
         for (members in classes.values) {
             visit(scan, workWeight)
             if (members.size < 2) continue
             val rep = members[0]
-            var batchIndex = 0
+            var lower = columns.intLower(rep)
+            var upper = columns.intUpper(rep)
+            val folded = IntArrayList()
+            val foldedAt = LongArrayList()
             for (k in 1 until members.size) {
                 visit(scan, workWeight)
-                val drop = members[k]
-                val lo = addExactOrNull(runningLo[rep], runningLo[drop]) ?: continue
-                val hi = addExactOrNull(runningHi[rep], runningHi[drop]) ?: continue
-                val keepDom = IntDomain(runningLo[rep], runningHi[rep])
-                val dropDom = IntDomain(runningLo[drop], runningHi[drop])
-                if (batchIndex == batches.size) batches.add(ArrayList())
-                batches[batchIndex++].add(
-                    ColumnMerge(keep = rep, drop = drop, keepDomain = keepDom, dropDomain = dropDom),
-                )
-                keepOf[drop] = rep
-                mergedDrops.add(drop)
-                runningLo[rep] = lo
-                runningHi[rep] = hi
+                val y = members[k]
+                val lo = addExactOrNull(lower, columns.intLower(y)) ?: continue
+                val hi = addExactOrNull(upper, columns.intUpper(y)) ?: continue
+                folded.add(y)
+                foldedAt.add(lower)
+                lower = lo
+                upper = hi
             }
-            if (batchIndex > 0) mergedReps.add(rep)
-        }
-        if (batches.isEmpty()) return DuplicateColumnsResult(changed = false, interrupted = false)
-
-        // Commit column domain widenings and row term drops atomically in a matrix transaction.
-        val committed = matrix.runTransaction(control) {
-            for (i in 0 until mergedReps.size) {
+            if (folded.size == 0) continue
+            // Each merge widened the range the next one started from, so the splits undo in reverse order.
+            for (k in folded.size - 1 downTo 0) {
                 visit(scan, workWeight)
-                val rep = mergedReps[i]
-                matrix.widenIntColumn(rep, runningLo[rep], runningHi[rep], control)
+                val y = folded[k]
+                plan.add(rep, y, remainderStep(y, rep, foldedAt[k], columns.intUpper(y)))
             }
-            rewriteMergedRows(matrix, keepOf, mergedDrops, scan, workWeight, control)
-            if (!scan.check()) throw Interrupted()
-            true
+            reps.add(rep)
+            lowers.add(lower)
+            uppers.add(upper)
         }
-        if (committed != true) return DuplicateColumnsResult(changed = false, interrupted = true)
-        return DuplicateColumnsResult(changed = true, interrupted = false, finiteBatches = batches)
+        return commit(matrix, plan, scan, workWeight, control) {
+            for (i in 0 until reps.size) {
+                visit(scan, workWeight)
+                matrix.widenIntColumn(reps[i], lowers[i], uppers[i], control)
+            }
+        }
     }
 
     private fun mergeSourceOnMatrix(
@@ -155,17 +130,11 @@ internal object DuplicateColumns {
         scan: ScanMeter,
         workWeight: Long,
         control: ExecutionControl,
-    ): DuplicateColumnsResult {
-        if (!scan.check()) return DuplicateColumnsResult(changed = false, interrupted = true)
-        val n = matrix.numIntVars
+    ): MatrixPassResult {
+        if (!scan.check()) return MatrixPassResult.INTERRUPTED
         val columns = matrix.columns
         val classes = duplicateClassesOnMatrix(matrix, objectiveIntVars, isFinite = false, scan, workWeight, control)
-        val keepOf = IntArray(n) {
-            visit(scan, workWeight)
-            it
-        }
-        val steps = ArrayList<RebuildStep>()
-        val mergedDrops = IntArrayList()
+        val plan = MergePlan(identity(matrix.numIntVars, scan, workWeight))
         for (members in classes.values) {
             visit(scan, workWeight)
             if (members.size < 2) continue
@@ -178,23 +147,36 @@ internal object DuplicateColumns {
             }
             for (k in folded.size - 1 downTo 0) {
                 visit(scan, workWeight)
-                val y = folded[k]
-                keepOf[y] = rep
-                mergedDrops.add(y)
-                steps.add(splitStep(rep, y, columns))
-                steps.add(RebuildStep.AffineValue(rep, 0L, intArrayOf(rep, y), longArrayOf(1L, -1L), 1L))
+                plan.add(rep, folded[k], splitStep(rep, folded[k], columns))
             }
         }
-        if (steps.isEmpty()) return DuplicateColumnsResult(changed = false, interrupted = false)
+        return commit(matrix, plan, scan, workWeight, control) {}
+    }
 
+    private fun identity(size: Int, scan: ScanMeter, workWeight: Long) = IntArray(size) {
+        visit(scan, workWeight)
+        it
+    }
+
+    // Widens the representatives, drops the merged terms and records the splits in one matrix transaction.
+    @Suppress("LongParameterList")
+    private inline fun commit(
+        matrix: PresolveMatrix,
+        plan: MergePlan,
+        scan: ScanMeter,
+        workWeight: Long,
+        control: ExecutionControl,
+        crossinline widen: () -> Unit,
+    ): MatrixPassResult {
+        if (plan.steps.isEmpty()) return MatrixPassResult.UNCHANGED
         val committed = matrix.runTransaction(control) {
-            rewriteMergedRows(matrix, keepOf, mergedDrops, scan, workWeight, control)
-            matrix.pushRebuild(SourceRebuilds(steps))
+            widen()
+            rewriteMergedRows(matrix, plan.keepOf, plan.drops, scan, workWeight, control)
+            matrix.pushRebuild(SourceRebuilds(plan.steps))
             if (!scan.check()) throw Interrupted()
             true
         }
-        if (committed != true) return DuplicateColumnsResult(changed = false, interrupted = true)
-        return DuplicateColumnsResult(changed = true, interrupted = false)
+        return if (committed == true) MatrixPassResult(changed = true) else MatrixPassResult.INTERRUPTED
     }
 
     @Suppress("LongParameterList")
@@ -322,21 +304,20 @@ internal object DuplicateColumns {
             (!columns.hasIntUpper(rep) || (columns.hasIntUpper(y) && columns.intUpper(y) == 0L))
 
     private fun splitStep(rep: Int, y: Int, columns: MatrixColumns): RebuildStep = when {
-        columns.hasIntLower(rep) -> RebuildStep.QuotientValue(
-            y,
-            -columns.intLower(rep),
-            intArrayOf(rep),
-            longArrayOf(1L),
-            1L,
-            roundDown = true,
-            clamp = if (columns.hasIntUpper(y)) columns.intUpper(y) else null,
-        )
+        columns.hasIntLower(rep) ->
+            remainderStep(y, rep, columns.intLower(rep), if (columns.hasIntUpper(y)) columns.intUpper(y) else null)
         columns.hasIntUpper(y) -> RebuildStep.AffineValue(y, columns.intUpper(y), IntArray(0), LongArray(0), 1L)
         else -> {
             val atLower = if (columns.hasIntLower(y)) columns.intLower(y) else 0L
             RebuildStep.AffineValue(y, atLower, IntArray(0), LongArray(0), 1L)
         }
     }
+
+    // `y` takes what the representative at its lower end leaves of the aggregate, up to its own upper end. The offset
+    // is stated negated because the negative of a lower end can exceed Long.
+    private fun remainderStep(y: Int, rep: Int, repLower: Long, yUpper: Long?): RebuildStep = RebuildStep.QuotientValue(
+        y, repLower, intArrayOf(rep), longArrayOf(-1L), divisor = -1L, roundDown = true, clamp = yUpper,
+    )
 
     private fun fitsSplit(bound: Long): Boolean = bound > -SPLIT_BOUND_LIMIT && bound < SPLIT_BOUND_LIMIT
 
@@ -350,41 +331,5 @@ internal object DuplicateColumns {
 
         override fun equals(other: Any?): Boolean = other is ColumnSignature &&
             rows.contentEquals(other.rows) && coefficients.contentEquals(other.coefficients)
-    }
-}
-
-internal class ColumnMerge(val keep: Int, val drop: Int, val keepDomain: IntDomain, val dropDomain: IntDomain)
-
-private fun splitColumnMerge(ints: LongArray, m: ColumnMerge) {
-    val z = bigIntOf(ints[m.keep])
-    val lower = maxOf(bigIntOf(m.keepDomain.min), z - bigIntOf(m.dropDomain.max))
-    val upper = minOf(bigIntOf(m.keepDomain.max), z - bigIntOf(m.dropDomain.min))
-    check(lower <= upper) { "Aggregate has no feasible duplicate-column split" }
-    val x = lower.toLongExact()
-    val y = (z - lower).toLongExact()
-    check(y in m.dropDomain.min..m.dropDomain.max) { "Duplicate-column split is outside its domain" }
-    ints[m.keep] = x
-    ints[m.drop] = y
-}
-
-// One batch of duplicate-column aggregations holding the data to split each aggregate back into its two originals.
-internal class DuplicateColumnMerge(private val merges: List<ColumnMerge>) {
-    fun reconstruct(sample: Sample): Sample {
-        if (merges.isEmpty()) return sample
-        val ints = sample.ints
-        for (m in merges) splitColumnMerge(ints, m)
-        return sample.copy(ints = ints)
-    }
-}
-
-// Each batch builds on the previous batch's widened representative domain, so splits undo in reverse order.
-internal class DuplicateColumnMerges(private val batches: List<List<ColumnMerge>>) {
-    fun reconstruct(sample: Sample): Sample {
-        if (batches.all { it.isEmpty() }) return sample
-        val ints = sample.ints
-        for (i in batches.lastIndex downTo 0) {
-            for (m in batches[i]) splitColumnMerge(ints, m)
-        }
-        return sample.copy(ints = ints)
     }
 }

@@ -68,13 +68,8 @@ internal interface KeySink : OrderedKeySink {
 
     fun sortedBoolLits(lits: IntArray)
 
-    // Ordered by remapped key; keys sharing an image stay separate pairs.
-    fun pairsByVarKey(varKeys: IntArray, valueOf: (Int) -> Long)
-
-    fun pairsByLitKey(litKeys: IntArray, valueOf: (Int) -> Long)
-
-    // Sums the values of keys sharing an image, mirroring a factor whose `remap` merges same-variable
-    // terms, so the hash matches `remap().structuralKey()` even when the map collapses two variables.
+    // Ordered by remapped key. Sums the values of keys sharing an image, mirroring a factor whose `remap` merges
+    // same-variable terms, so the hash matches `remap().structuralKey()` even when the map collapses two variables.
     fun pairsByVarKeyCoalescing(varKeys: IntArray, valueOf: (Int) -> Long)
 }
 
@@ -113,9 +108,6 @@ internal class MaterializingKeySink(private val kind: FactorKind, expectedWords:
     override fun boolLit(lit: Int) = b.int(lit)
     override fun boolLits(lits: IntArray) = b.ints(lits)
     override fun sortedBoolLits(lits: IntArray) = b.sortedInts(lits)
-    override fun pairsByVarKey(varKeys: IntArray, valueOf: (Int) -> Long) = b.pairsByKey(varKeys, valueOf)
-    override fun pairsByLitKey(litKeys: IntArray, valueOf: (Int) -> Long) = b.pairsByKey(litKeys, valueOf)
-
     override fun pairsByVarKeyCoalescing(varKeys: IntArray, valueOf: (Int) -> Long) = b.pairsByKey(varKeys, valueOf)
 
     fun toKey(): StructuralKey = b.build(kind)
@@ -230,10 +222,6 @@ internal class HashingKeySink(private val kind: FactorKind, private val mapping:
 
     override fun sortedBoolLits(lits: IntArray) = sortedImages(lits) { mapLit(it) }
 
-    override fun pairsByVarKey(varKeys: IntArray, valueOf: (Int) -> Long) = pairs(varKeys, { mapping.int(it) }, valueOf)
-
-    override fun pairsByLitKey(litKeys: IntArray, valueOf: (Int) -> Long) = pairs(litKeys, { mapLit(it) }, valueOf)
-
     // Mirrors `sortedInts` on the remapped array.
     private inline fun sortedImages(ids: IntArray, image: (Int) -> Int) {
         word(ids.size.toLong())
@@ -242,27 +230,8 @@ internal class HashingKeySink(private val kind: FactorKind, private val mapping:
         for (x in images) word(x.toLong())
     }
 
-    // Mirrors `pairsByKey` on the remapped keys; ties break by original index.
-    private inline fun pairs(keys: IntArray, image: (Int) -> Int, valueOf: (Int) -> Long) {
-        word(keys.size.toLong())
-        val n = keys.size
-        val order = IntArray(n) { it }
-        val images = IntArray(n) { image(keys[it]) }
-        val packed = LongArray(n) { (images[it].toLong() shl Int.SIZE_BITS) or (it.toLong() and LOW_WORD) }
-        packed.sort()
-        for (i in 0 until n) order[i] = (packed[i] and LOW_WORD).toInt()
-        for (i in order) {
-            word(images[i].toLong())
-            word(valueOf(i))
-        }
-    }
-
     override fun pairsByVarKeyCoalescing(varKeys: IntArray, valueOf: (Int) -> Long) =
         coalesceMappedLongPairs(varKeys, mapping::int, valueOf).emitTo(this)
 
     fun hash(): Int = 31 * kind.ordinal + h
-
-    private companion object {
-        const val LOW_WORD = 0xFFFFFFFFL
-    }
 }

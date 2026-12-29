@@ -48,14 +48,11 @@ internal class RegularInvariant(
         return compressViolation(newDist.toLong(), state.violationSoftCap) - state.factorDegree[factorId]
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        if (state.assignment.intValue(intVar) == oldValue) return 0
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
+        if (state.assignment.intValue(intVar) == oldValue) return
         // Apply runs once per accepted move, so it can afford a full forward/backward rebuild (O(n·Q·Σ)); that
         // keeps the per-candidate delta at O(Q·Σ).
-        val before = state.factorDegree[factorId]
-        val st = state.refPayload[factorId] as RegularLsState
-        rebuild(state, st)
-        return compressViolation(st.distance.toLong(), state.violationSoftCap) - before
+        rebuild(state, state.refPayload[factorId] as RegularLsState)
     }
 
     private fun fullDegree(state: LocalSearchState): Int = compressViolation(
@@ -270,9 +267,7 @@ internal class RegularInvariant(
             chosen[i] = fs
             t = fq
         }
-        for (i in 0 until n) {
-            if (!state.assumptions.isFrozenInt(seq[i])) state.assignment.setInt(seq[i], chosen[i].toLong())
-        }
+        for (i in 0 until n) state.seedInt(seq[i], chosen[i].toLong())
         return true
     }
 }

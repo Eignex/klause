@@ -76,7 +76,7 @@ class OpenPortfolioTest {
             preparedPlan = plan,
         )
 
-        val result = satisfied(OpenTheoryPipeline.executePortfolio(request, params(), cores = 4))
+        val result = satisfied(OpenTheoryPipeline.execute(request, params(), FiniteEngine.MIXED, cores = 4))
 
         assertEquals("7", assertIs<OpenTheoryResult.Sat>(result).assignment.intValue(0))
     }
@@ -86,7 +86,7 @@ class OpenPortfolioTest {
         val model = openColumns(1, Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 7))
         val request = OpenTheoryRequest(model, componentPlan = model.componentPlan())
 
-        val result = satisfied(OpenTheoryPipeline.executePortfolio(request, params(), cores = 8))
+        val result = satisfied(OpenTheoryPipeline.execute(request, params(), FiniteEngine.MIXED, cores = 8))
 
         val witness = assertIs<OpenTheoryResult.Sat>(result)
         assertEquals("7", witness.assignment.intValue(0))
@@ -95,9 +95,9 @@ class OpenPortfolioTest {
 
     @Test
     fun `local search should find a witness of an open model no theory decides`() {
-        val model = fixedProduct()
+        val plan = OpenTheoryRequest(fixedProduct()).preparedPlan
 
-        val result = satisfied(OpenTheoryPipeline.searchWithoutTheory(model, params()))
+        val result = satisfied(OpenTheoryPipeline.searchWithoutTheory(plan, params(), null, FiniteEngine.MIXED))
 
         assertEquals("12", assertIs<OpenTheoryResult.Sat>(result).assignment.intValue(2))
     }
@@ -116,7 +116,7 @@ class OpenPortfolioTest {
         val model = openColumns(1, Linear(intArrayOf(2), intArrayOf(0), LinearOp.EQ, 1))
         val request = OpenTheoryRequest(model, componentPlan = model.componentPlan())
         for (cores in listOf(1, 4)) {
-            val result = satisfied(OpenTheoryPipeline.executePortfolio(request, params(), cores))
+            val result = satisfied(OpenTheoryPipeline.execute(request, params(), FiniteEngine.MIXED, cores))
 
             assertIs<OpenTheoryResult.Unsat>(result, "cores=$cores")
         }
@@ -132,7 +132,7 @@ class OpenPortfolioTest {
         )
         val request = OpenTheoryRequest(model, LinearObjective(intCoefficients = longArrayOf(1, 1)))
         for (cores in listOf(1, 4)) {
-            val result = optimum(OpenTheoryPipeline.executePortfolio(request, params(), cores))
+            val result = optimum(OpenTheoryPipeline.execute(request, params(), FiniteEngine.MIXED, cores))
 
             assertEquals(BigFraction.ofLong(12), assertIs<OpenTheoryOptimum.Optimal>(result, "cores=$cores").value)
         }
@@ -152,7 +152,7 @@ class OpenPortfolioTest {
         )
         val request = OpenTheoryRequest(model, componentPlan = model.componentPlan())
 
-        val result = satisfied(OpenTheoryPipeline.executePortfolio(request, params()))
+        val result = satisfied(OpenTheoryPipeline.execute(request, params(), FiniteEngine.MIXED))
 
         val sat = assertIs<OpenTheoryResult.Sat>(result)
         assertEquals(wide.toString(), sat.assignment.intValue(0))
@@ -161,11 +161,11 @@ class OpenPortfolioTest {
 
     @Test
     fun `local search should bound the optimum of an open model no theory decides`() {
-        val model = fixedProduct()
         val objective = LinearObjective(intCoefficients = longArrayOf(0, 0, 1))
+        val plan = OpenTheoryRequest(fixedProduct(), objective).preparedPlan
         val params = TheoryParams(nodeBudget = NodeBudget(2_000))
 
-        val result = optimum(OpenTheoryPipeline.searchWithoutTheory(model, params, objective))
+        val result = optimum(OpenTheoryPipeline.searchWithoutTheory(plan, params, objective, FiniteEngine.MIXED))
 
         assertEquals(BigFraction.ofLong(12), assertIs<OpenTheoryOptimum.Bounded>(result).value)
     }
@@ -188,7 +188,9 @@ class OpenPortfolioTest {
         )
         val request = OpenTheoryRequest(model, componentPlan = model.componentPlan())
 
-        val result = assertIs<OpenTheoryResult.Sat>(satisfied(OpenTheoryPipeline.executePortfolio(request, params())))
+        val result = assertIs<OpenTheoryResult.Sat>(
+            satisfied(OpenTheoryPipeline.execute(request, params(), FiniteEngine.MIXED)),
+        )
 
         val sample = result.assignment.toSample(model)
         val exactReals = assertNotNull(sample.exactReals)
@@ -206,7 +208,7 @@ class OpenPortfolioTest {
         val request = OpenTheoryRequest(model, objective)
 
         val result = assertIs<OpenTheoryOptimum.Optimal>(
-            optimum(OpenTheoryPipeline.executePortfolio(request, params())),
+            optimum(OpenTheoryPipeline.execute(request, params(), FiniteEngine.MIXED)),
         )
 
         assertEquals(BigFraction.ofLong(3), result.value)
@@ -232,9 +234,10 @@ class OpenPortfolioTest {
 
         val result = assertIs<OpenTheoryOptimum.Unbounded>(
             optimum(
-                OpenTheoryPipeline.executePortfolio(
+                OpenTheoryPipeline.execute(
                     request,
                     TheoryParams(nodeBudget = NodeBudget(2_000), maxLeaves = 64, openWorkLimit = 100_000),
+                    FiniteEngine.MIXED,
                 ),
             ),
         )

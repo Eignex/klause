@@ -68,11 +68,10 @@ class SourceIncumbentPublicationTest {
 
         val result = assertIs<OpenTheoryExecution.Optimize>(
             OpenTheoryPipeline.searchWithoutTheory(
-                model,
+                OpenTheoryRequest(model, objective.negated(), maximize = true).preparedPlan,
                 TheoryParams(openWorkLimit = 1000, maxFlips = 12),
                 objective,
                 FiniteEngine.LOCAL_SEARCH,
-                1,
                 maximize = true,
                 onAccepted = observed::add,
             ),
@@ -132,7 +131,7 @@ class SourceIncumbentPublicationTest {
         val failure = CancellationException("publication failed")
 
         val thrown = assertFailsWith<CancellationException> {
-            OpenTheoryPipeline.execute(request, params, FiniteEngine.MIXED, 2) { throw failure }
+            OpenTheoryPipeline.execute(request, params, FiniteEngine.MIXED, 2, onAccepted = { throw failure })
         }
         val later = optimize(request, params, FiniteEngine.MIXED, cores = 2)
 

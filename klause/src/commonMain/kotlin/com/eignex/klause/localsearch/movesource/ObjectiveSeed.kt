@@ -48,27 +48,28 @@ class ObjectiveSeed : MoveSource {
     private fun generateLinearBatch(state: LocalSearchState, sink: MoveSink, obj: LinearObjective) {
         val boolVars = state.shaping.objectiveBoolVars
         val intVars = state.shaping.objectiveIntVars
-        val size = boolVars.size + intVars.size
+        val indirectBools = state.shaping.indirectRealObjectiveBools(state)
+        val indirectInts = state.shaping.indirectRealObjectiveInts(state)
+        val directSize = boolVars.size + intVars.size
+        val size = directSize + indirectBools.size + indirectInts.size
         if (size == 0) return
         val boolWeights = obj.boolWeightValues
         val intCoefficients = obj.intCoefficientValues
         proposeRotating(state, sink, size) { index ->
-            if (index < boolVars.size) {
-                val v = boolVars[index]
-                val w = boolWeights[v]
-                val cur = state.assignment.boolValue(v)
-                if ((w > 0L && cur) || (w < 0L && !cur)) {
-                    sink.addChannelingBoolFlip(state, v)
+            when {
+                index < boolVars.size -> {
+                    val v = boolVars[index]
+                    sink.addLoweringFlip(state, v, boolWeights[v])
                 }
-            } else {
-                val v = intVars[index - boolVars.size]
-                val c = intCoefficients[v]
-                val cur = state.assignment.intValue(v)
-                val d = state.rootDomains[v]
-                if (c > 0L && cur > d.min) {
-                    sink.addChannelingIntSet(state, v, d.lower(cur))
-                } else if (c < 0L && cur < d.max) {
-                    sink.addChannelingIntSet(state, v, d.higher(cur))
+                index < directSize -> {
+                    val v = intVars[index - boolVars.size]
+                    sink.addLoweringStep(state, v, intCoefficients[v])
+                }
+                index < directSize + indirectBools.size -> {
+                    sink.addChannelingBoolFlip(state, indirectBools[index - directSize])
+                }
+                else -> {
+                    addSteps(state, sink, indirectInts[index - directSize - indirectBools.size])
                 }
             }
         }

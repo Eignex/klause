@@ -31,7 +31,7 @@ val kumulantPins = listOf("kumulant", "kumulant-jvm", "kumulant-linuxx64", "kumu
     .associateWith { "0.3.4-ci.50669543317.1-20261220.192743-1" }
 
 val utilPins = listOf("util", "util-jvm", "util-linuxx64", "util-linuxarm64", "util-macosarm64")
-    .associateWith { "0.0.1-ci.52283702635.1-20261228.112117-1" }
+    .associateWith { "0.0.1-ci.52366683443.1-20261228.191711-1" }
 
 if (providers.environmentVariable("LAB_SOURCE_COMMIT").isPresent) {
     // Lab builds retain complete distributions; each fresh tree discards its incremental indexes.
@@ -74,4 +74,29 @@ allprojects {
         // Failure policy must separate cached results created with aggregate-only failure reporting.
         inputs.property("kotlin.tests.individualTaskReports", providers.gradleProperty("kotlin.tests.individualTaskReports"))
     }
+}
+
+// A long test class hides which behaviors are covered and makes concurrent edits collide.
+subprojects {
+    val checkTestFileLength = tasks.register("checkTestFileLength") {
+        group = "verification"
+        description = "Fails on test files over 800 lines."
+        val maxLines = 800
+        val testSources = fileTree("src") { include("*Test/**/*Test.kt", "test/**/*Test.kt") }
+        val projectDirFile = projectDir
+        inputs.files(testSources).withPropertyName("testSources")
+        doLast {
+            val offenders = testSources.files.sorted().mapNotNull { file ->
+                val lines = file.useLines { it.count() }
+                if (lines > maxLines) "${file.relativeTo(projectDirFile)}: $lines lines" else null
+            }
+            if (offenders.isNotEmpty()) {
+                throw GradleException(
+                    "Test file(s) over $maxLines lines; split them by topic:\n" +
+                        offenders.joinToString("\n").prependIndent("  "),
+                )
+            }
+        }
+    }
+    tasks.matching { it.name == "check" }.configureEach { dependsOn(checkTestFileLength) }
 }

@@ -15,6 +15,7 @@ import com.eignex.klause.localsearch.firstCandidate
 import com.eignex.klause.localsearch.randomCandidate
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableLongIntMap
+import com.eignex.util.numbers.saturatedDistance
 
 internal class NValueInvariant(
     private val n: Int,
@@ -67,19 +68,15 @@ internal class NValueInvariant(
         return state.violationChange(before = before, after = nvDegree(newDistinct, newN))
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
         val s = state.refPayload[factorId] as NValueState
         val cur = state.assignment.intValue(intVar)
-        if (cur == oldValue) return 0
-        val nBefore = if (intVar == n) oldValue else state.assignment.intValue(n)
-        val beforeDeg = nvDegree(s.distinctCount, nBefore)
+        if (cur == oldValue) return
         val occurrences = countPresentOccurrences(xs, intVar, state) { st, i -> presentNvInvFn(st, i) }
         if (occurrences > 0) {
             count(s, oldValue, -occurrences)
             count(s, cur, occurrences)
         }
-        val afterDeg = nvDegree(s.distinctCount, state.assignment.intValue(n))
-        return state.violationChange(before = beforeDeg, after = afterDeg)
     }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
@@ -103,17 +100,13 @@ internal class NValueInvariant(
         return state.violationChange(before = before, after = nvDegree(distinct, nVal))
     }
 
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        if (presents.isEmpty()) return 0
+    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
+        if (presents.isEmpty()) return
         val s = state.refPayload[factorId] as NValueState
-        val nVal = state.assignment.intValue(n)
-        val beforeDeg = nvDegree(s.distinctCount, nVal)
         for (i in presents.indices) {
             if (Lit.variable(presents[i]) != boolVar) continue
             count(s, state.assignment.intValue(xs[i]), if (presentNvInvFn(state, i)) 1 else -1)
         }
-        val afterDeg = nvDegree(s.distinctCount, state.assignment.intValue(n))
-        return state.violationChange(before = beforeDeg, after = afterDeg)
     }
 
     override val providesImplicitNeighbourhood: Boolean get() = true
@@ -287,12 +280,7 @@ internal class NValueInvariant(
 internal class NValueState(val counts: MutableLongIntMap, var distinctCount: Int)
 
 private fun nValueDistance(mode: NValue.Mode, distinct: Long, target: Long): Long = when (mode) {
-    NValue.Mode.Eq -> saturatedAbsDiff(distinct, target)
-    NValue.Mode.AtLeast -> if (target > distinct) saturatedAbsDiff(target, distinct) else 0L
-    NValue.Mode.AtMost -> if (distinct > target) saturatedAbsDiff(distinct, target) else 0L
-}
-
-private fun saturatedAbsDiff(a: Long, b: Long): Long {
-    val diff = if (a >= b) (a - b).toULong() else (b - a).toULong()
-    return if (diff >= Long.MAX_VALUE.toULong()) Long.MAX_VALUE else diff.toLong()
+    NValue.Mode.Eq -> saturatedDistance(distinct, target)
+    NValue.Mode.AtLeast -> if (target > distinct) saturatedDistance(target, distinct) else 0L
+    NValue.Mode.AtMost -> if (distinct > target) saturatedDistance(distinct, target) else 0L
 }

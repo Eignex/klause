@@ -51,6 +51,13 @@ internal class WeightedClauseRelaxation private constructor(
         else Sample.fromOwned(values, emptyLongArray()).withSourceSemantics(problem.semantics)
     }
 
+    // A pooled point is either over the source variables or over this relaxation's; any other width is foreign.
+    fun projectPooled(sample: Sample, cancellation: ExecutionControl): Sample? = when {
+        sample.numBoolVars == sourceObjective.source.numOriginalBoolVars -> sample
+        sample.numBoolVars >= problem.numBoolVars -> sourceSample(sample, cancellation)
+        else -> null
+    }
+
     fun sourceResult(result: MinimizeResult, cancellation: ExecutionControl): MinimizeResult {
         if (result is MinimizeResult.Infeasible) return result.copy(core = null, evidence = null)
         if (result !is MinimizeResult.WithSample) return result

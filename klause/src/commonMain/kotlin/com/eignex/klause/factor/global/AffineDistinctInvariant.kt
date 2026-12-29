@@ -1,8 +1,7 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.factor.compressViolation
+import com.eignex.klause.factor.CountedInvariant
 import com.eignex.klause.factor.violationChange
-import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.ValueSample
@@ -21,7 +20,10 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.toLongExact
 import kotlin.random.Random
 
-internal class AffineDistinctInvariant(private val vars: IntArray, private val offsets: List<BigInt>) : Invariant {
+internal class AffineDistinctInvariant(
+    private val vars: IntArray,
+    private val offsets: List<BigInt>,
+) : CountedInvariant() {
     private val positions = MutableIntObjectMap<IntArrayList>()
     private val sources: IntArray
     private val wordOffsets = if (offsets.all { it.fitsLong() }) {
@@ -45,7 +47,6 @@ internal class AffineDistinctInvariant(private val vars: IntArray, private val o
         private val words = MutableLongIntMap()
         private val duplicateWords = LongArrayList()
         private val exact = HashMap<BigInt, Int>()
-        var excess = 0
 
         fun contains(position: Int, source: Long): Boolean {
             val key = word(position, source) ?: return value(position, source) in exact
@@ -95,15 +96,9 @@ internal class AffineDistinctInvariant(private val vars: IntArray, private val o
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
         val counts = Counts()
-        for (i in vars.indices) counts.excess += counts.change(i, state.assignment.intValue(vars[i]), 1)
+        state.intPayload[factorId] = vars.indices.sumOf { counts.change(it, state.assignment.intValue(vars[it]), 1) }
         state.refPayload[factorId] = counts
     }
-
-    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean =
-        (state.refPayload[factorId] as Counts).excess > 0
-
-    override fun violationDegree(state: LocalSearchState, factorId: Int): Int =
-        compressViolation((state.refPayload[factorId] as Counts).excess.toLong(), state.violationSoftCap)
 
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
         val oldValue = state.assignment.intValue(intVar)
@@ -115,23 +110,22 @@ internal class AffineDistinctInvariant(private val vars: IntArray, private val o
         for (k in 0 until affected.size) delta += counts.change(affected[k], newValue, 1)
         for (k in affected.size - 1 downTo 0) counts.change(affected[k], newValue, -1)
         for (k in affected.size - 1 downTo 0) counts.change(affected[k], oldValue, 1)
-        return state.violationChange(before = counts.excess.toLong(), after = (counts.excess + delta).toLong())
+        val excess = state.intPayload[factorId]
+        return state.violationChange(before = excess.toLong(), after = (excess + delta).toLong())
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
         val newValue = state.assignment.intValue(intVar)
-        if (oldValue == newValue) return 0
-        val affected = positions[intVar] ?: return 0
+        if (oldValue == newValue) return
+        val affected = positions[intVar] ?: return
         val counts = state.refPayload[factorId] as Counts
-        val before = counts.excess
-        for (k in 0 until affected.size) counts.excess += counts.change(affected[k], oldValue, -1)
-        for (k in 0 until affected.size) counts.excess += counts.change(affected[k], newValue, 1)
-        return state.violationChange(before = before.toLong(), after = counts.excess.toLong())
+        for (k in 0 until affected.size) state.intPayload[factorId] += counts.change(affected[k], oldValue, -1)
+        for (k in 0 until affected.size) state.intPayload[factorId] += counts.change(affected[k], newValue, 1)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
+        if (!isViolated(state, factorId)) return
         val counts = state.refPayload[factorId] as Counts
-        if (counts.excess == 0) return
         val selected = counts.chooseDuplicate(state.rng)
         val selectedWord = if (wordOffsets != null && selected.fitsLong()) selected.toLongExact() else null
         var occupant = -1
@@ -157,10 +151,7 @@ internal class AffineDistinctInvariant(private val vars: IntArray, private val o
         domain.forEachCandidate(state) { source ->
             if (!counts.contains(occupant, source)) targets.offer(source)
         }
-        if (targets.propose(state, variable, sink)) return
-        val current = state.assignment.intValue(variable)
-        if (current < domain.max) sink.addChannelingIntSet(state, variable, domain.higher(current))
-        if (current > domain.min) sink.addChannelingIntSet(state, variable, domain.lower(current))
+        if (!targets.propose(state, variable, sink)) sink.addNeighbourSteps(state, variable)
     }
 
     private fun proposeSourceSwaps(state: LocalSearchState, variable: Int, sink: MoveSink) {

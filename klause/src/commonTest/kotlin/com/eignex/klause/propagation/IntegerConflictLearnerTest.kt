@@ -1,20 +1,11 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.RuntimeInitializedTest
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.backtrack.selector.IndomainMax
-import com.eignex.klause.backtrack.selector.VariableSelector
-import com.eignex.klause.backtrack.toBacktrackParams
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.table.Table
-import com.eignex.klause.formats.flatzinc.FlatZincProgram
-import com.eignex.klause.formats.flatzinc.linearObjective
-import com.eignex.klause.formats.flatzinc.parseFlatZinc
-import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -22,13 +13,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
-import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.finite.FinitePipeline
-import com.eignex.klause.solver.pipeline.finite.FinitePipelineRequest
-import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchComponent
@@ -37,16 +22,13 @@ import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchLearnedConflictResult
 import com.eignex.klause.solver.search.SearchModelContinuation
-import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.search.SearchRunObserver
 import com.eignex.klause.solver.search.SearchSession
-import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.toLongExact
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -543,105 +525,6 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `prepared optimization should consume a guarded arithmetic consequence`() {
-        val program = guardedDoublingModel("maximize x")
-        val prepared = FinitePipeline.prepare(FinitePipelineRequest(
-            program.problem, FiniteEngine.BACKTRACK, program.linearObjective(), randomSeed = 3L,
-        ))
-        val base = assertNotNull(program.searchHints).toBacktrackParams(
-            prepared.problem.numBoolVars, prepared.problem.numIntVars)
-        val params = base.copy(integerRowLearning = true, pbLearning = false,
-            objectiveGuidedValues = false, randomSeed = 3L, maxDecisions = 1_000)
-
-        val result = BacktrackSolver(assertIs<BakedProblem>(prepared.problem)).minimize(
-            assertNotNull(prepared.objective), params)
-
-        val optimum = assertIs<MinimizeResult.Optimal>(result)
-        val point = prepared.reconstruct(optimum.sample)
-        assertEquals(3L, point.intValue(program.intVarsByName.getValue("x")))
-        assertGuardedDoubling(program, point)
-        assertTrue((result.stats.search.learning["learningIntegerConsumed"] ?: 0L) > 0L)
-    }
-
-    @Test
-    fun `a prepared enumeration should reuse and retire its guarded arithmetic consequence`() {
-        val program = guardedDoublingModel("satisfy")
-        val prepared = FinitePipeline.prepare(FinitePipelineRequest(
-            program.problem, FiniteEngine.BACKTRACK, solutionSetSensitive = true, randomSeed = 3L,
-        ))
-        var native: PropagationSession? = null
-        val trace = ArithmeticLearningTrace(1024, 65536)
-        val uses = mutableMapOf<Pair<LearnedIntegerPropagator, Int>, MutableSet<Long>>()
-        val base = assertNotNull(program.searchHints).toBacktrackParams(
-            prepared.problem.numBoolVars, prepared.problem.numIntVars)
-        fun observing(delegate: VariableSelector): VariableSelector = object : VariableSelector by delegate {
-            override fun fresh(): VariableSelector = observing(delegate.fresh())
-            override fun pick(session: PropagationSession, rng: Random): VarRef? {
-                if (native == null) session.explanationState.arithmeticLearningTrace = trace
-                native = session
-                val state = session.explanationState
-                for (variable in state.intMaxReason.indices) {
-                    val reason = state.intMaxReason[variable]
-                    if (reason < state.baseFactorCount) continue
-                    val row = state.factorAt(reason) as? LearnedIntegerPropagator ?: continue
-                    uses.getOrPut(row to variable) { mutableSetOf() }.add(state.intDomains[variable].max)
-                }
-                return delegate.pick(session, rng)
-            }
-        }
-        val params = base.copy(variableSelector = observing(base.variableSelector),
-            integerRowLearning = true, pbLearning = false, randomSeed = 3L, maxDecisions = 1_000)
-        BacktrackSolver(assertIs<BakedProblem>(prepared.problem)).openEnumerate(params).use { stream ->
-            repeat(20) {
-                assertTrue(stream.hasNext())
-                val point = prepared.reconstruct(stream.next())
-                assertGuardedDoubling(program, point)
-            }
-            val session = assertNotNull(native)
-            val retained = uses.entries.firstOrNull { it.value.size >= 2 }?.key?.first
-            assertNotNull(retained, "prepared=" + ProblemJson().encodeToString(prepared.problem) +
-                "; learning=" + session.learnedLifecycle() + "; uses=" + uses.values +
-                "; declines=" + trace.events.filter { "decline" in it.kind }.groupingBy { it.kind }.eachCount() +
-                "; tail=" + trace.events.takeLast(20).map { it.kind })
-            assertTrue(retained.row.guard != Lit.NONE)
-            session.popToLevel(0)
-            assertIs<PropagationResult.Implied>(session.pinBool(Lit.variable(retained.row.guard),
-                !Lit.isPositive(retained.row.guard)))
-            assertTrue(session.explanationState.forgetLearnedClauses(maxWork = 16_000_000L,
-                maxScratchBytes = 16_000_000L, cancelled = { session.cancelRequested }) { _, _ -> false })
-            assertFalse(session.explanationState.learned.integerRows?.contains(retained) == true)
-        }
-    }
-
-    @Test
-    fun `a consumed guarded row should retire after its historical reason retracts`() {
-        val native = PropagationSession(Problem(2, 3,
-            arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
-                Linear.reified(Lit.make(0, true), intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
-                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-            )), pbLearning = false).apply { enableIntegerRowLearning() }
-        assertIs<PropagationResult.Implied>(native.pinBool(0, true))
-        assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
-        val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
-        native.admitLearnedRow(assertIs(conflict.learnedClause))
-        val state = native.explanationState
-        val retained = assertNotNull(state.learned.integerRows).single()
-        assertSame(retained, state.factorAt(state.intMaxReason[0]))
-        assertTrue(assertNotNull(state.reasonOf(state.intMaxAntecedents[0])).contains(Lit.make(0, false)))
-
-        native.forgetLearnedClauses { _, _ -> false }
-        assertSame(retained, assertNotNull(state.learned.integerRows).single())
-        native.popToLevel(0)
-        assertIs<PropagationResult.Implied>(native.pinBool(1, true))
-        native.forgetLearnedClauses { _, _ -> false }
-
-        assertTrue(state.learned.integerRows.isNullOrEmpty())
-        assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 11))
-        assertIs<PropagationResult.Implied>(native.pinBool(0, true))
-        assertEquals(5L, native.intDomain(0).max)
-    }
-
-    @Test
     fun `a reified source reason should retain its guard in the row and fallback despite an incidental hole`() {
         for (y in listOf(IntDomain(0, 12), IntDomain(0, 12).excludeValue(2))) {
             val native = PropagationSession(Problem(1, 3,
@@ -663,75 +546,6 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `an incidental hole should retain a row across sibling endpoints without filling the domain`() {
-        for (sign in listOf(1, -1)) {
-            val native = PropagationSession(Problem(0, 3, arrayOf(
-                IntDomain(if (sign > 0) 0L else -6L, if (sign > 0) 6L else 0L),
-                IntDomain(if (sign > 0) 0L else -12L, if (sign > 0) 12L else 0L).excludeValue(2L * sign),
-                IntDomain(if (sign > 0) 0L else -24L, if (sign > 0) 24L else 0L),
-            ), arrayOf(
-                Linear(intArrayOf(2 * sign, sign, -sign), intArrayOf(0, 1, 2), LinearOp.LE, 0),
-                Linear(intArrayOf(2 * sign, -sign), intArrayOf(0, 1), LinearOp.LE, 0),
-            )), pbLearning = false).apply { enableIntegerRowLearning() }
-            val cp = CpSearchComponent(native, intArrayOf(4, 7, 9))
-            val shared = startedSession(0, cp, decisions = listOf(
-                if (sign > 0) SearchDecision.IntAtMost(9, 7) else SearchDecision.IntAtLeast(9, -7),
-            ))
-            assertIs<ComponentResult.Conflict>(shared.push(if (sign > 0)
-                SearchDecision.IntAtLeast(4, 2) else SearchDecision.IntAtMost(4, -2)))
-            val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(cp.lastConflict?.learnedClause)
-            assertEquals(4L * sign, learned.row.coefficient(0).toLongExact())
-            assertEquals(-sign.toLong(), learned.row.coefficient(2).toLongExact())
-
-            assertIs<SearchLearnedConflictResult.Resume>(applyLearnedConflict(cp, shared))
-
-            assertEquals(sign.toLong(), if (sign > 0) native.intDomain(0).max else native.intDomain(0).min)
-            for (upper in listOf(11L, 15L, 23L)) {
-                shared.popTo(0)
-                assertFalse(2L * sign in native.intDomain(1))
-                assertIs<ComponentResult.Consistent>(shared.push(if (sign > 0)
-                    SearchDecision.IntAtMost(9, upper) else SearchDecision.IntAtLeast(9, -upper)))
-                assertEquals(sign * (upper / 4),
-                    if (sign > 0) native.intDomain(0).max else native.intDomain(0).min)
-                val state = native.explanationState
-                val reason = if (sign > 0) state.intMaxReason[0] else state.intMinReason[0]
-                assertIs<LearnedIntegerPropagator>(state.factorAt(reason))
-                assertNotNull(state.reasonOf(if (sign > 0) state.intMaxAntecedents[0] else state.intMinAntecedents[0]))
-            }
-            shared.popTo(0)
-            assertFalse(2L * sign in native.intDomain(1))
-            assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntEqual(4, 2L * sign)))
-            assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntEqual(7, 4L * sign)))
-            assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntEqual(9, 8L * sign)))
-        }
-    }
-
-    @Test
-    fun `a retained row reason should keep its historical premises after factor ids move`() {
-        val native = PropagationSession(doublingProblem(numBoolVars = 1)).apply { enableIntegerRowLearning() }
-        assertIs<PropagationResult.Implied>(native.seed(Assumptions.None.withInt(2, 7)))
-        val dummy = native.learnedClauseCount
-        val tautology = Clause(intArrayOf(Lit.make(0, true), Lit.make(0, false)))
-        native.addLearnedClause(tautology, lbd = 3)
-        val cp = CpSearchComponent(native)
-        cp.rebase()
-        val shared = startedSession(1, cp)
-        assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(0, 2)))
-        assertIs<SearchLearnedConflictResult.Resume>(applyLearnedConflict(cp, shared))
-        val state = native.explanationState
-        val row = requireNotNull(state.learned.integerRows).single()
-        val prior = assertNotNull(state.reasonOf(state.intMaxAntecedents[0])).copyOf()
-        assertTrue(prior.isNotEmpty())
-
-        native.forgetLearnedClauses { index, _ -> index != dummy }
-        native.addLearnedClause(tautology, lbd = 3)
-        state.lazyReasonMemo.clear()
-
-        assertSame(row, state.factorAt(state.intMaxReason[0]))
-        assertContentEquals(prior, state.reasonOf(state.intMaxAntecedents[0]))
-    }
-
-    @Test
     fun `cancellation before row analysis should publish no learned result`() {
         val state = recordingState(doublingProblem())
         state.integerRowLearning = true
@@ -745,140 +559,6 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
 
         assertIs<ConflictAnalyzer.AnalysisResult.NotApplicable>(result)
         assertTrue(state.learned.integerRows.isNullOrEmpty())
-    }
-
-    @Test
-    fun `a stored row should wake beside a delta consumer after compaction and late atoms`() {
-        val table = Table(intArrayOf(0, 3), LongArray(14) { (it / 2).toLong() })
-        val native = PropagationSession(
-            doublingProblem(numBoolVars = 1, columns = arrayOf(IntDomain(0, 6)), factors = listOf(table)),
-        ).apply { enableIntegerRowLearning() }
-        assertIs<PropagationResult.Implied>(native.seed(Assumptions.None.withBool(0, true)))
-        native.addLearnedClause(Clause(intArrayOf(Lit.make(0, true), Lit.make(0, false))), lbd = 3)
-        val cp = CpSearchComponent(native)
-        cp.rebase()
-        val shared = startedSession(1, cp, decisions = listOf(SearchDecision.IntAtMost(2, 7)))
-        assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(0, 2)))
-        assertIs<SearchLearnedConflictResult.Resume>(applyLearnedConflict(cp, shared))
-        shared.popTo(0)
-        val state = native.explanationState
-        val row = requireNotNull(state.learned.integerRows).single()
-        native.forgetLearnedClauses { index, _ ->
-            native.learnedClausePermanent(index) || state.learned.store[index] === row
-        }
-        val lateBound = state.atomVarGe(0, 3)
-        val lateEquality = state.atomVarEq(0, 4)
-
-        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(2, 11)))
-
-        assertEquals(2L, native.intDomain(0).max)
-        assertEquals(2L, native.intDomain(3).max)
-        assertEquals(false, state.litTruth(Lit.make(lateBound, true)))
-        assertEquals(false, state.litTruth(Lit.make(lateEquality, true)))
-        assertSame(row, state.factorAt(state.intMaxReason[0]))
-        assertEquals(true, native.boolValue(0))
-    }
-
-    @Test
-    fun `a stored source row should assert and tighten several sibling endpoints`() {
-        for (sign in listOf(1, -1)) {
-            for ((op, orientation) in listOf(LinearOp.LE to 1, LinearOp.EQ to 1, LinearOp.EQ to -1)) {
-                val native = PropagationSession(Problem(0, 3, arrayOf(
-                    IntDomain(if (sign > 0) 0L else -6L, if (sign > 0) 6L else 0L),
-                    IntDomain(if (sign > 0) 0L else -12L, if (sign > 0) 12L else 0L),
-                    IntDomain(if (sign > 0) 0L else -24L, if (sign > 0) 24L else 0L),
-                ), arrayOf(
-                    Linear(intArrayOf(2 * sign * orientation, sign * orientation, -sign * orientation),
-                        intArrayOf(0, 1, 2), op, 0),
-                    Linear(intArrayOf(2 * sign, -sign), intArrayOf(0, 1), LinearOp.LE, 0),
-                )), pbLearning = false).apply { enableIntegerRowLearning() }
-                val cp = CpSearchComponent(native, intArrayOf(4, 7, 9))
-                val shared = startedSession(0, cp, decisions = listOf(
-                    if (sign > 0) SearchDecision.IntAtMost(9, 7) else SearchDecision.IntAtLeast(9, -7),
-                ))
-                assertIs<ComponentResult.Conflict>(shared.push(if (sign > 0)
-                    SearchDecision.IntAtLeast(4, 2) else SearchDecision.IntAtMost(4, -2)))
-                val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(
-                    cp.lastConflict?.learnedClause,
-                )
-                assertEquals(4L * sign, learned.row.coefficient(0).toLongExact())
-                assertEquals(-sign.toLong(), learned.row.coefficient(2).toLongExact())
-
-                assertIs<SearchLearnedConflictResult.Resume>(applyLearnedConflict(cp, shared))
-
-                assertEquals(if (sign > 0) 1L else -1L,
-                    if (sign > 0) native.intDomain(0).max else native.intDomain(0).min)
-                assertFalse(native.learnedConstraintSatisfied(learned))
-                for (upper in listOf(11L, 15L, 23L)) {
-                    shared.popTo(0)
-                    assertIs<ComponentResult.Consistent>(shared.push(if (sign > 0)
-                        SearchDecision.IntAtMost(9, upper) else SearchDecision.IntAtLeast(9, -upper)))
-                    assertEquals(if (sign > 0) upper / 4 else -(upper / 4),
-                        if (sign > 0) native.intDomain(0).max else native.intDomain(0).min)
-                    val reason = if (sign > 0) native.explanationState.intMaxReason[0]
-                    else native.explanationState.intMinReason[0]
-                    assertIs<LearnedIntegerPropagator>(native.explanationState.factorAt(reason))
-                }
-            }
-        }
-    }
-
-    @Test
-    fun `default backtrack minimization should enable integer rows without opting in`() {
-        val problem = doublingProblem().bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(-1L, 0L, 0L))
-        fun runWith(integerRowLearning: Boolean?): Pair<MinimizeResult, Boolean> {
-            var enabled = false
-            val base = BacktrackParams(
-                randomSeed = 0L,
-                pbLearning = false,
-                integerRowLearning = integerRowLearning,
-                valueSelector = IndomainMax,
-                assumptions = Assumptions.None.withInt(2, 7L),
-            )
-            val delegate = base.variableSelector
-            val observer = object : VariableSelector by delegate {
-                override fun fresh(): VariableSelector = this
-                override fun onSessionCreated(session: PropagationSession) {
-                    enabled = session.explanationState.integerRowLearning
-                    delegate.onSessionCreated(session)
-                }
-            }
-            return BacktrackSolver(problem).minimize(objective, base.copy(variableSelector = observer)) to enabled
-        }
-
-        val (defaultResult, defaultEnabled) = runWith(null)
-        val (disabledResult, disabledEnabled) = runWith(false)
-
-        assertEquals(1L, assertIs<MinimizeResult.Optimal>(defaultResult).sample.intValue(0))
-        assertEquals(1L, assertIs<MinimizeResult.Optimal>(disabledResult).sample.intValue(0))
-        assertTrue(defaultEnabled)
-        assertFalse(disabledEnabled)
-    }
-
-    @Test
-    fun `the production traversal should consume an integer row with PB disabled`() {
-        val native = PropagationSession(doublingProblem(), pbLearning = false).apply { enableIntegerRowLearning() }
-        var consumed = false
-        val branching = CpBranching { session, source ->
-            val state = session.explanationState
-            if (state.learned.integerRows.isNullOrEmpty()) {
-                if (session.intDomain(2).max > 7) {
-                    listOf(SearchDecision.IntAtMost(2, 7), SearchDecision.IntAtLeast(2, 8))
-                } else {
-                    listOf(SearchDecision.IntAtLeast(0, 2), SearchDecision.IntAtMost(0, 1))
-                }
-            } else {
-                consumed = consumed || session.intDomain(0).max == 1L
-                CpBranching.Middle.alternatives(session, source)
-            }
-        }
-        val shared = startedSession(0, CpSearchComponent(native, branching = branching))
-
-        assertIs<SearchResult.Satisfied>(shared.solve(0))
-
-        assertTrue(consumed)
-        assertEquals(1, native.explanationState.learned.integerRows?.size)
     }
 
     @Test
@@ -947,12 +627,6 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
 
     private val bothGuards = listOf(SearchDecision.Bool(Lit.make(0, true)), SearchDecision.Bool(Lit.make(1, true)))
 
-    // Jumps back to the level [learned] asserts at and admits its row there.
-    private fun PropagationSession.admitLearnedRow(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow) {
-        popToLevel(learned.backjumpLevel)
-        assertIs<PropagationResult.Implied>(addLearnedIntegerRow(learned.row, learned.lbd))
-    }
-
     private fun PropagationSession.traceLearning() = ArithmeticLearningTrace(1024, 65536).also {
         explanationState.arithmeticLearningTrace = it
     }
@@ -960,28 +634,6 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     private fun assertTerms(variables: IntArray, coefficients: LongArray, row: IntegerConflictRow) {
         assertContentEquals(variables, row.variables)
         assertContentEquals(coefficients, row.coefficients.map { it.toLongExact() }.toLongArray())
-    }
-
-    // `active <-> 2x + y <= z` and `2x <= y`, searched from active and the smallest z towards the largest x.
-    private fun guardedDoublingModel(goal: String) =
-        parseFlatZinc("""
-        var bool: active;
-        var 7..12: z;
-        var 0..3: x;
-        var 0..6: y;
-        constraint int_lin_le_reif([2,1,-1],[x,y,z],0,active);
-        constraint int_lin_le([2,-1],[x,y],0);
-        solve :: seq_search([
-            bool_search([active],input_order,indomain_max,complete),
-            int_search([z],input_order,indomain_min,complete),
-            int_search([x,y],input_order,indomain_max,complete)
-        ]) $goal;
-        """.trimIndent())
-
-    private fun assertGuardedDoubling(program: FlatZincProgram, point: Sample) {
-        val (x, y, z) = listOf("x", "y", "z").map { point.intValue(program.intVarsByName.getValue(it)) }
-        assertEquals(2 * x + y <= z, point.boolValue(program.boolVarsByName.getValue("active")))
-        assertTrue(2 * x <= y)
     }
 
     // `2x <= y_i` for each of [width] columns y_i, whose sum stays within the last column.

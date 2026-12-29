@@ -1,12 +1,12 @@
 package com.eignex.klause.theory.smt
 
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
-import com.eignex.klause.solver.search.NonAssertingBrancher
+import com.eignex.klause.solver.search.LiteralSplitComponent
 import com.eignex.klause.solver.search.SearchBranchKind
 import com.eignex.klause.solver.search.SearchContext
-import com.eignex.klause.solver.search.SearchDecision
-import com.eignex.klause.solver.search.SearchExplanation
+import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.solver.search.toCheck
 import com.eignex.klause.theory.euf.ClassTerms
 import com.eignex.klause.theory.euf.CongruenceClosure
@@ -20,45 +20,27 @@ import com.eignex.util.collections.MutableLongIntMap
 internal class BitVectorDomainComponent(
     private val cc: CongruenceClosureComponent,
     private val onBoolAllocated: (Int) -> Unit,
-) : NonAssertingBrancher() {
-    override val branchKind: SearchBranchKind get() = SearchBranchKind.Finite
-
+    private val completedValues: () -> BooleanArray,
+) : LiteralSplitComponent(SearchBranchKind.Finite) {
     private var trueLit = -1
     private val entries = ArrayList<BvEntry>()
     private val nodeToEntry = MutableIntObjectMap<BvEntry>()
-    private val classNodes = ClassTerms(cc, kinds = 1)
+    private val classNodes = ClassTerms(cc, kinds = 1, owner = this)
     private val sharedEqLiterals = MutableLongIntMap()
     private val pendingClauses = PendingLemmaQueue()
     private val checkByRep = MutableIntObjectMap<Pair<BvEntry, BvKey>>()
     private val checkByValue = HashMap<BvKey, BvEntry>()
-    private var pendingSplit: List<SearchDecision.Bool>? = null
-    private var context: SearchContext? = null
-
-    private var ccListenersAttached = false
-
-    private fun ensureCcListenersAttached() {
-        if (ccListenersAttached) return
-        ccListenersAttached = true
-        cc.addMergeListener { absorbedRep, survivingRep ->
-            classNodes.merge(absorbedRep, survivingRep, context?.decisionLevel ?: 0)
-        }
-        cc.addRetractListener { decisionLevel ->
-            pendingSplit = null
-            classNodes.retract(decisionLevel)
-        }
-    }
 
     fun configure(trueLiteral: Int) {
         trueLit = trueLiteral
     }
 
     fun register(ccNode: Int, sortId: Int, bits: IntArray) {
-        ensureCcListenersAttached()
         if (nodeToEntry[ccNode] != null) return
         val entry = BvEntry(ccNode, sortId, bits)
         entries.add(entry)
         nodeToEntry.put(ccNode, entry)
-        classNodes.register(ccNode, kind = 0, level = context?.decisionLevel ?: 0)
+        classNodes.register(ccNode, kind = 0)
         context?.requestPropagation()
     }
 
@@ -82,7 +64,6 @@ internal class BitVectorDomainComponent(
         onBoolAllocated(eqLit)
         val bitsA = entryA.bits
         val bitsB = entryB.bits
-        val falseLit = trueLit xor 1
         val diffLits = IntArrayList(bitsA.size)
         val newClauses = ArrayList<IntArray>()
         var alwaysFalse = false
@@ -96,23 +77,16 @@ internal class BitVectorDomainComponent(
                 alwaysFalse = true
                 break
             }
-            val d = when {
-                a == trueLit -> b
-                a == falseLit -> b xor 1
-                b == trueLit -> a
-                b == falseLit -> a xor 1
-                else -> {
-                    val v = ctx.allocateBoolean() ?: return null
-                    val lit = v shl 1
-                    onBoolAllocated(lit)
-                    newClauses.add(intArrayOf(lit xor 1, a xor 1, b))
-                    newClauses.add(intArrayOf(lit xor 1, a, b xor 1))
-                    newClauses.add(intArrayOf(lit, a, b))
-                    newClauses.add(intArrayOf(lit, a xor 1, b xor 1))
-                    lit
-                }
+            var equal = equalityWithConstant(trueLit, a, b)
+            if (equal == Lit.NONE) {
+                equal = (ctx.allocateBoolean() ?: return null) shl 1
+                onBoolAllocated(equal)
+                newClauses.add(intArrayOf(equal xor 1, a xor 1, b))
+                newClauses.add(intArrayOf(equal xor 1, a, b xor 1))
+                newClauses.add(intArrayOf(equal, a, b))
+                newClauses.add(intArrayOf(equal, a xor 1, b xor 1))
             }
-            diffLits.add(d)
+            diffLits.add(equal)
         }
         enqueueEqualityClauses(eqLit, alwaysFalse, diffLits, newClauses)
         sharedEqLiterals.put(key, eqLit)
@@ -152,12 +126,12 @@ internal class BitVectorDomainComponent(
 
     override fun retract(decisionLevel: Int) {
         classNodes.pendingLinks.clear()
-        pendingSplit = null
+        clearSplit()
     }
 
     override fun onRestart(context: SearchContext) {
         classNodes.pendingLinks.clear()
-        pendingSplit = null
+        clearSplit()
     }
 
     override fun propagate(context: SearchContext): ComponentResult {
@@ -169,12 +143,6 @@ internal class BitVectorDomainComponent(
         val merged = assertClassEqualities(context)
         if (merged !is ComponentResult.Consistent) return merged
         return flushPendingClauses(context)
-    }
-
-    override fun nextBranch(context: SearchContext): List<SearchDecision>? {
-        val split = pendingSplit ?: return null
-        pendingSplit = null
-        return split.takeIf { context.boolValue(it[0].literal ushr 1) == null }
     }
 
     override fun check(context: SearchContext): ComponentCheck {
@@ -189,25 +157,8 @@ internal class BitVectorDomainComponent(
         if (merged !is ComponentResult.Consistent) return merged.toCheck()
         val linked = flushPendingClauses(context)
         if (linked !is ComponentResult.Consistent) return linked.toCheck()
-        if (entries.isEmpty()) return ComponentCheck.Feasible
-        if (findUnassignedBit(context)) return ComponentCheck.Feasible
         if (entries.size < 2) return ComponentCheck.Feasible
         return checkArrangement(context)
-    }
-
-    private fun findUnassignedBit(context: SearchContext): Boolean {
-        for (i in entries.indices) {
-            val bits = entries[i].bits
-            for (k in bits.indices) {
-                val lit = bits[k]
-                if (context.boolValue(lit ushr 1) == null) {
-                    pendingSplit = listOf(SearchDecision.Bool(lit), SearchDecision.Bool(lit xor 1))
-                    context.requestPropagation()
-                    return true
-                }
-            }
-        }
-        return false
     }
 
     private fun checkArrangement(context: SearchContext): ComponentCheck {
@@ -218,7 +169,7 @@ internal class BitVectorDomainComponent(
                 context.executionControls.cancellation.charge(1L)
                 if (context.cancelled()) return ComponentCheck.Indeterminate
                 val entry = entries[i]
-                val value = evalBvKey(context, entry)
+                val value = evalBvKey(entry)
                 val rep = cc.representative(entry.ccNode)
                 val existingRep = checkByRep[rep]
                 if (existingRep == null) {
@@ -249,14 +200,12 @@ internal class BitVectorDomainComponent(
             ?: return ComponentCheck.Indeterminate
         val flushed = flushPendingClauses(context)
         if (flushed !is ComponentResult.Consistent) return flushed.toCheck()
-        val assigned = context.boolValue(eqLit ushr 1)
-        val positive = (eqLit and 1) == 0
-        if (assigned == positive) {
+        if (context.litTruth(eqLit) == true) {
             context.requestPropagation()
             return ComponentCheck.Feasible
         }
-        val proof = cc.explainEquality(first.ccNode, second.ccNode) ?: return ComponentCheck.Indeterminate
-        return context.implyProven(eqLit, proof, falsified = assigned != null).toCheck()
+        return classNodes.assertEquality(context, eqLit, first.ccNode, second.ccNode)?.toCheck()
+            ?: ComponentCheck.Indeterminate
     }
 
     private fun reconcileSameValueSplit(
@@ -274,20 +223,18 @@ internal class BitVectorDomainComponent(
             context.requestPropagation()
             return ComponentCheck.Feasible
         }
-        val boolVal = context.boolValue(eqLit ushr 1)
-        val positive = (eqLit and 1) == 0
-        if (boolVal == null) {
+        val equal = context.litTruth(eqLit)
+        if (equal == null) {
             if (cc.areDisequal(first.ccNode, second.ccNode)) {
                 val proof = cc.explainDisequality(first.ccNode, second.ccNode)
                     ?: return ComponentCheck.Indeterminate
-                val diseqLit = eqLit xor 1
-                return context.imply(diseqLit, SearchExplanation(proof + diseqLit)).toCheck()
+                return context.implyProven(eqLit xor 1, proof, falsified = false).toCheck()
             }
-            pendingSplit = listOf(SearchDecision.Bool(eqLit), SearchDecision.Bool(eqLit xor 1))
+            splitOn(eqLit)
             context.requestPropagation()
             return ComponentCheck.Feasible
         }
-        if (boolVal == positive) context.requestPropagation()
+        if (equal) context.requestPropagation()
         return ComponentCheck.Feasible
     }
 
@@ -300,24 +247,20 @@ internal class BitVectorDomainComponent(
         }
     }
 
-    private fun evalBvKey(ctx: SearchContext, entry: BvEntry): BvKey {
+    private fun evalBvKey(entry: BvEntry): BvKey {
+        val values = completedValues()
         val bits = entry.bits
         if (bits.size <= Long.SIZE_BITS) {
             var word = 0L
             for (i in bits.indices) {
-                val lit = bits[i]
-                val assigned = ctx.boolValue(lit ushr 1) ?: false
-                val truth = if ((lit and 1) == 0) assigned else !assigned
-                if (truth) word = word or (1L shl i)
+                if (values.truth(bits[i])) word = word or (1L shl i)
             }
             return SmallBvKey(entry.sortId, word)
         }
         val words = LongArray((bits.size + WORD_BITS_MASK) ushr WORD_BITS_SHIFT)
         for (i in bits.indices) {
-            val lit = bits[i]
-            val assigned = ctx.boolValue(lit ushr 1) ?: false
-            val truth = if ((lit and 1) == 0) assigned else !assigned
-            if (truth) words[i ushr WORD_BITS_SHIFT] = words[i ushr WORD_BITS_SHIFT] or (1L shl (i and WORD_BITS_MASK))
+            if (!values.truth(bits[i])) continue
+            words[i ushr WORD_BITS_SHIFT] = words[i ushr WORD_BITS_SHIFT] or (1L shl (i and WORD_BITS_MASK))
         }
         return LargeBvKey(entry.sortId, words)
     }

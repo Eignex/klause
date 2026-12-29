@@ -3,6 +3,7 @@ package com.eignex.klause.bench.lab
 import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.catalog.ProblemSource
+import com.eignex.klause.bench.catalog.untransformed
 import com.eignex.klause.bench.source.CorpusCache
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusFiles
@@ -133,20 +134,13 @@ internal object LabInputs {
         return trees to includedFiles
     }
 
-    private fun isMaterialized(source: ProblemSource): Boolean = when (source) {
-        is ProblemSource.External -> CorpusFetcher.materialized(source.collection, source.relPath) != null
-        is ProblemSource.MpsRelaxation -> isMaterialized(source.source)
-        else -> true
-    }
-
-    private fun unwrapDeferredTransform(source: ProblemSource): ProblemSource = when (source) {
-        is ProblemSource.MpsRelaxation -> unwrapDeferredTransform(source.source)
-        else -> source
+    private fun isMaterialized(source: ProblemSource): Boolean {
+        val raw = source.untransformed() as? ProblemSource.External ?: return true
+        return CorpusFetcher.materialized(raw.collection, raw.relPath) != null
     }
 
     private fun declared(source: ProblemSource, role: String): BenchInput? {
-        val raw = unwrapDeferredTransform(source)
-        if (raw !is ProblemSource.External) return null
+        val raw = source.untransformed() as? ProblemSource.External ?: return null
         val collection = raw.collection
         val index = CorpusFetcher.knownIndex(collection)
         val entry = if (index != null) {
@@ -171,7 +165,7 @@ internal object LabInputs {
         accounting: CorpusCache.Batch?,
     ): List<BenchInput> = buildList {
         fun sourceInput(source: ProblemSource, role: String): Path {
-            val raw = unwrapDeferredTransform(source)
+            val raw = source.untransformed()
             var file = CorpusFetcher.resolve(raw)
             val expected = if (ref.format == Format.MINIZINC) null else indexedContent(raw, file)
             if (expected != null && CorpusFetcher.materializeInputs && raw is ProblemSource.External &&
@@ -283,6 +277,9 @@ internal object LabInputs {
             actual.resolveSibling(CorpusFiles.plainPath(actual.fileName.toString()))
         }
         val relative = root.relativize(logical).invariantPath()
+        fun corpusCache() = if (root != source) accounting?.cache() ?: CorpusFetcher.cache() else null
+        fun benchInput(input: String, sha256: String?) =
+            BenchInput(input, if (root == source) BenchInputRoot.SOURCE else BenchInputRoot.CORPUS, role, sha256)
         fun declare(content: Path): BenchInput {
             val sha256 = if (Files.isRegularFile(content)) hash(content) else null
             if (expected != null) {
@@ -297,26 +294,15 @@ internal object LabInputs {
                 } else {
                     portableCorpusPath(logical.fileName.toString(), sha256)
                 }
-                val cache = if (root != source) accounting?.cache() ?: CorpusFetcher.cache() else null
+                val cache = corpusCache()
                 val staged = stage(root, stagedRelative, content, sha256, packed, cache)
                 if (cache != null) recordStaged(actual.toFile(), staged, cache, accounting)
-                return BenchInput(
-                    root.relativize(staged.path).invariantPath(),
-                    if (root == source) BenchInputRoot.SOURCE else BenchInputRoot.CORPUS,
-                    role,
-                    sha256,
-                )
+                return benchInput(root.relativize(staged.path).invariantPath(), sha256)
             }
             if (packed != null) {
-                val cache = if (root != source) accounting?.cache() ?: CorpusFetcher.cache() else null
-                copyVerified(content, logical, requireNotNull(sha256), cache = cache)
+                copyVerified(content, logical, requireNotNull(sha256), cache = corpusCache())
             }
-            return BenchInput(
-                relative,
-                if (root == source) BenchInputRoot.SOURCE else BenchInputRoot.CORPUS,
-                role,
-                sha256,
-            )
+            return benchInput(relative, sha256)
         }
         return if (packed == null) {
             declare(actual)
@@ -427,7 +413,7 @@ internal object LabInputs {
                     val matches = if (members != null) {
                         Files.isDirectory(file) &&
                             treeSha256(members) == expected &&
-                            actualTreeSha256(file, checksums) == expected
+                            treeSha256(treeMembers(file, checksums)) == expected
                     } else {
                         Files.isRegularFile(file) && checksums.canonicalChecksum(file) == expected
                     }
@@ -481,21 +467,7 @@ internal object LabInputs {
     internal fun treeHash(directory: Path): String = treeHash(directory, WorkspaceChecksums.directory())
 
     internal fun treeHash(directory: Path, cacheDirectory: Path?): String =
-        WorkspaceChecksums(directory, cacheDirectory).use { checksums ->
-            val canonical = directory.toRealPath()
-            val digest = MessageDigest.getInstance("SHA-256")
-            Files.walk(directory).use { files ->
-                files.filter(Files::isRegularFile).sorted().forEach { file ->
-                    val actual = file.toRealPath()
-                    require(actual.startsWith(canonical)) { "Input tree contains an escaping link" }
-                    digest.update(directory.relativize(file).toString().replace('\\', '/').toByteArray())
-                    digest.update(0.toByte())
-                    digest.update(checksums.canonicalChecksum(actual).toByteArray())
-                    digest.update(0.toByte())
-                }
-            }
-            HexFormat.of().formatHex(digest.digest())
-        }
+        WorkspaceChecksums(directory, cacheDirectory).use { treeDigest(treeMembers(directory, it)) }
 
     private fun declaredTreeInputs(inputs: List<BenchInput>): Map<BenchInput, Map<String, String>> {
         val declared = inputs.filter { it.sha256 != null }
@@ -537,7 +509,7 @@ internal object LabInputs {
         }
     }
 
-    private fun actualTreeSha256(directory: Path, checksums: WorkspaceChecksums): String {
+    private fun treeMembers(directory: Path, checksums: WorkspaceChecksums): Map<String, String> {
         val canonical = directory.toRealPath()
         val files = LinkedHashMap<String, String>()
         Files.walk(directory).use { stream ->
@@ -547,11 +519,15 @@ internal object LabInputs {
                 files[directory.relativize(file).toString().replace('\\', '/')] = checksums.canonicalChecksum(actual)
             }
         }
-        return treeSha256(files)
+        return files
     }
 
     internal fun treeSha256(files: Map<String, String>): String {
         require(files.isNotEmpty()) { "A declared tree needs at least one file" }
+        return treeDigest(files)
+    }
+
+    private fun treeDigest(files: Map<String, String>): String {
         val digest = MessageDigest.getInstance("SHA-256")
         for ((path, sha) in files.toSortedMap()) {
             digest.update(path.toByteArray(Charsets.UTF_8))

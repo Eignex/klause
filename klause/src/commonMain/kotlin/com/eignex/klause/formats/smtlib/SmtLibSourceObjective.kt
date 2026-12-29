@@ -1,22 +1,16 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.ir.LinearObjectiveSpec
-import com.eignex.klause.ir.QuadraticObjectiveSpec
-import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
+import com.eignex.klause.solver.objective.affineObjectiveOrNull
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.toLongExact
 
 internal fun SmtLibPolynomialProblem.bindObjective(
     source: SmtLibProblem,
     cancellation: ExecutionControl,
 ): SmtLibProblem {
     fun mapping(names: Map<String, Int>, retained: Map<String, Int>): IntArray {
-        val canonical = retained.mapKeys { polynomialSymbol(it.key) }
+        val canonical = retained.mapKeys { smtSymbol(it.key) }
         return names.keys.map {
             cancellation.polynomialSourceCheckpoint()
             canonical.getValue(it)
@@ -25,7 +19,11 @@ internal fun SmtLibPolynomialProblem.bindObjective(
     val remap = VarRemap(mapping(boolVarNames, source.boolVarNames), mapping(intVarNames, source.intVarNames),
         mapping(realVarNames, source.realVarNames))
     val original = requireNotNull(objective).remap(remap)
-    val affine = original.affineObjective(source, cancellation)
+    val affine = with(source.model) {
+        original.affineObjectiveOrNull(numBoolVars, numIntVars, numRealVars) {
+            cancellation.polynomialSourceCheckpoint(1)
+        }
+    }
     return source.copy(objective = affine, quadraticObjective = if (affine == null) original else null)
 }
 
@@ -40,37 +38,4 @@ internal fun SmtLibProblem.hasDeclaredAffineObjective(): Boolean {
         declared(objective.boolWeightValues, boolVarNames) && objective.realCoefficientValues.indices.all {
             objective.realCoefficientValues[it] == 0.0 || it in reals
         }
-}
-
-private fun QuadraticObjectiveSpec.affineObjective(
-    source: SmtLibProblem,
-    cancellation: ExecutionControl,
-): LinearObjectiveSpec? {
-    if (constant.denominator != BIG_ONE || !constant.numerator.fitsLong()) return null
-    val booleans = LongArray(source.model.numBoolVars)
-    val integers = LongArray(source.model.numIntVars)
-    val reals = DoubleArray(source.model.numRealVars)
-    val coefficients = LinkedHashMap<QuadraticVariable, BigFraction>()
-    for (term in terms) {
-        cancellation.polynomialSourceCheckpoint(1)
-        if (term.second != null) return null
-        val value = term.coefficient.fraction()
-        coefficients[term.first] = (coefficients[term.first] ?: BigFraction.ZERO) + value
-    }
-    for ((variable, coefficient) in coefficients) {
-        cancellation.polynomialSourceCheckpoint(1)
-        when (variable) {
-            is QuadraticVariable.Real -> {
-                val value = coefficient.toDouble()
-                if (BigFraction.ofDouble(value) != coefficient) return null
-                reals[variable.id.index] = value
-            }
-            is QuadraticVariable.Int, is QuadraticVariable.Bool -> {
-                val value = coefficient.toLongExactOrNull() ?: return null
-                if (variable is QuadraticVariable.Int) integers[variable.id.index] = value
-                else booleans[(variable as QuadraticVariable.Bool).id.index] = value
-            }
-        }
-    }
-    return LinearObjectiveSpec(booleans, integers, constant.numerator.toLongExact(), reals)
 }

@@ -14,7 +14,7 @@ import kotlin.test.assertTrue
 class LpExactOptimizationTest {
     @Test
     fun `exact certification should admit a finite endpoint beyond floating range`() {
-        val value = BigFraction.of(BIG_ONE shl 1100, BIG_ONE)
+        val value = BigFraction.ofInteger(BIG_ONE shl 1100)
         val source = model(listOf(ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(value)))), listOf(one))
 
         val result = immediateLpSolve { optimize(source) }

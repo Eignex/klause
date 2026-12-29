@@ -544,27 +544,21 @@ class CpSearchComponent(
         var impliedCount = 0
         val denseTruth = state.assignments.denseTruth
         return try {
-            if (denseTruth != null) {
-                for (i in base until top) {
-                    val variable = state.undoVarAt(i)
-                    if (variable == skippedVariable || session.isDecisionBoolPinned(variable)) continue
+            for (i in base until top) {
+                val variable = state.undoVarAt(i)
+                if (variable == skippedVariable || session.isDecisionBoolPinned(variable)) continue
+                val value = if (denseTruth != null) {
                     val code = denseTruth[variable].toInt()
                     if (code == 0) continue
-                    impliedCount++
-                    checkPublication()
-                    val res = publishBool(Lit.make(variable, code == 2))
-                    if (res !is ComponentResult.Consistent) return res
-                }
-            } else {
-                for (i in base until top) {
-                    val variable = state.undoVarAt(i)
-                    if (variable == skippedVariable || session.isDecisionBoolPinned(variable)) continue
+                    code == 2
+                } else {
                     if (!state.boolAssignedAt(variable)) continue
-                    impliedCount++
-                    checkPublication()
-                    val res = publishBool(Lit.make(variable, state.boolValueAt(variable)))
-                    if (res !is ComponentResult.Consistent) return res
+                    state.boolValueAt(variable)
                 }
+                impliedCount++
+                checkPublication()
+                val res = publishBool(Lit.make(variable, value))
+                if (res !is ComponentResult.Consistent) return res
             }
             propagationCountObserver?.invoke(impliedCount)
             if (session.fixpointCancelled) ComponentResult.Indeterminate else ComponentResult.Consistent
@@ -785,37 +779,36 @@ class CpSearchComponent(
         override val decisionLevels: IntArray get() = learned.decisionLevels
 
         override fun apply(session: SearchSession): SearchLearnedConflictResult {
-            this@CpSearchComponent.session.explanationState.arithmeticLearningTrace?.record(
+            val cp = this@CpSearchComponent.session
+            cp.explanationState.arithmeticLearningTrace?.record(
                 "analysis.mapped-target", learned.backjumpLevel.toLong(), decisionLevel.toLong(),
-                this@CpSearchComponent.session.decisionLevel.toLong())
-            if (this@CpSearchComponent.session.problem.numIntVars == 0 && propagationObserver == null) {
-                val base = this@CpSearchComponent.session.explanationState.undoTop
-                val unsat = this@CpSearchComponent.session.addLearnedWithoutImplied(learned)
-                if (unsat != null) {
-                    lastResult = unsat
-                    cascadeConflictObserver?.invoke(unsat)
-                    if (this@CpSearchComponent.session.fixpointCancelled) session.requestCancellationPoll()
-                    return afterLearned(unsat, session, { it.propagate() }) { CpLearnedConflict(it) }
-                }
-                lastResult = PropagationResult.Implied.EMPTY
-                val imported = publishDirectBools(base, skippedVariable = -1) { lit ->
-                    session.publishBoolFrom(this@CpSearchComponent, lit)
-                }
-                return when (if (imported == ComponentResult.Consistent) session.propagate() else imported) {
-                    ComponentResult.Consistent -> SearchLearnedConflictResult.Resume
-                    is ComponentResult.Conflict -> SearchLearnedConflictResult.Chronological
-                    ComponentResult.Indeterminate -> SearchLearnedConflictResult.Indeterminate
-                }
-            }
-            val result = this@CpSearchComponent.session.addLearned(learned)
+                cp.decisionLevel.toLong())
+            val direct = cp.problem.numIntVars == 0 && propagationObserver == null
+            val base = cp.explanationState.undoTop
+            val result = cp.addLearned(learned, reportImplied = !direct)
             lastResult = result
             if (result is PropagationResult.Unsat) {
                 cascadeConflictObserver?.invoke(result)
-                if (this@CpSearchComponent.session.fixpointCancelled) session.requestCancellationPoll()
+                if (cp.fixpointCancelled) session.requestCancellationPoll()
+            } else if (direct) {
+                val imported = publishDirectBools(base, skippedVariable = -1) { lit ->
+                    session.publishBoolFrom(this@CpSearchComponent, lit)
+                }
+                return resumeAfter(imported) { session.propagate() }
             }
             return afterLearned(result, session, { it.propagate() }) { CpLearnedConflict(it) }
         }
     }
+
+    internal inline fun resumeAfter(
+        imported: ComponentResult,
+        propagate: () -> ComponentResult,
+    ): SearchLearnedConflictResult =
+        when (if (imported == ComponentResult.Consistent) propagate() else imported) {
+            ComponentResult.Consistent -> SearchLearnedConflictResult.Resume
+            is ComponentResult.Conflict -> SearchLearnedConflictResult.Chronological
+            ComponentResult.Indeterminate -> SearchLearnedConflictResult.Indeterminate
+        }
 
     // Carries an implied consequence into the shared search, or maps a further conflict to the next consequence.
     internal inline fun afterLearned(
@@ -827,14 +820,7 @@ class CpSearchComponent(
         // The clause stays in this component's own database. Copying it into the shared one would give the same
         // clause two watch indexes and two reduction policies, and the shared analyzer reaches this component's
         // reasoning through `reasonFor` instead.
-        is PropagationResult.Implied -> {
-            val imported = import(result, session)
-            when (if (imported == ComponentResult.Consistent) propagate(session) else imported) {
-                ComponentResult.Consistent -> SearchLearnedConflictResult.Resume
-                is ComponentResult.Conflict -> SearchLearnedConflictResult.Chronological
-                ComponentResult.Indeterminate -> SearchLearnedConflictResult.Indeterminate
-            }
-        }
+        is PropagationResult.Implied -> resumeAfter(import(result, session)) { propagate(session) }
 
         is PropagationResult.Unsat -> {
             val learned = mappedLearnedConstraint(

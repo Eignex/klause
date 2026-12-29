@@ -10,7 +10,8 @@ import kotlin.random.Random
  * Equivalent to multiplicative decay of every prior activity by [decay] per conflict, but only the
  * increment is mutated. Rescales when `increment` passes `rescaleThreshold`.
  *
- * Picks the unpinned variable with the highest activity. Ties follow the heap order. Activities persist
+ * Picks the highest-activity open variable in the heap. Ties follow the heap order. In single-tier
+ * search a Boolean pick abandoned at restart waits for an unassignment or heap refill. Activities persist
  * across [onRestart] and across dynamic Boolean growth when no integer variables are present. Lower
  * [decay] follows recent conflicts more aggressively.
  */
@@ -86,6 +87,12 @@ class Vsids(
             ?: second.pick(state, keepBooleans = false, allowRefill = false)
             ?: first.pick(state, keepBooleans = false, allowRefill = true)
             ?: second.pick(state, keepBooleans = false, allowRefill = true)
+    }
+
+    override fun onRestart() {
+        // Search can discard a proposed split at restart. Let the retracted trail compete first, except
+        // when deferring a source Boolean could give a secondary atom priority over it.
+        if (!tiered) first?.deferPendingPick()
     }
 
     override fun onUnassign(varRef: VarRef) {

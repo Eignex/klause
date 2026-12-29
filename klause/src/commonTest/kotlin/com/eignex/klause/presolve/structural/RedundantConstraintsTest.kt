@@ -525,8 +525,7 @@ class RedundantConstraintsTest {
         checkPreserved("real-alldiff", problem, expectDrop = false)
     }
 
-    @Test
-    fun `clique implied knapsack check should stop within tight budget and skip unchanged rounds`() {
+    private fun cliqueImpliedKnapsack(): Problem {
         val n = 10
         val factors = ArrayList<Factor>()
         for (i in 0 until n) {
@@ -535,9 +534,12 @@ class RedundantConstraintsTest {
             }
         }
         factors.add(PseudoBoolean(LongArray(n) { 2L }, IntArray(n) { pos(it) }, PbOp.LE, 2L))
-        val problem = Problem(n, 1, arrayOf(IntDomain(0, 10)), factors)
+        return Problem(n, 1, arrayOf(IntDomain(0, 10)), factors)
+    }
 
-        val tightMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+    @Test
+    fun `clique implied knapsack check should stop within tight budget and drop the knapsack once funded`() {
+        val tightMatrix = assertNotNull(PresolveMatrixCodec.load(cliqueImpliedKnapsack(), foldSingleVar = false))
         val tightCliqueCursor = tightMatrix.newCursor()
         // Enough to collect base cliques (~7_342 work) while declining conflict-graph funding (+2_880 work).
         val tightBudget = PresolveBudget(8_500L)
@@ -564,8 +566,11 @@ class RedundantConstraintsTest {
         )
         assertTrue(retryResult.changed)
         assertFalse(retryResult.interrupted)
+    }
 
-        val fullMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+    @Test
+    fun `clique implied knapsack check should skip a round that changed no clique`() {
+        val fullMatrix = assertNotNull(PresolveMatrixCodec.load(cliqueImpliedKnapsack(), foldSingleVar = false))
         val cliqueCursor = fullMatrix.newCursor()
         val subsetCursor = fullMatrix.newCursor()
         val globalCursor = fullMatrix.newCursor()

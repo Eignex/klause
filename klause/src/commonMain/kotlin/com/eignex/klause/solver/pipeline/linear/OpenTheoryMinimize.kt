@@ -7,6 +7,7 @@ import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.ExactWitness
 import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.asFraction
 import com.eignex.klause.lp.objectiveUnboundedBelow
 import com.eignex.klause.lp.statesOneBranch
 import com.eignex.klause.presolve.OpenPresolveResult
@@ -50,8 +51,6 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
-
-internal fun BigInt.asFraction(): BigFraction = BigFraction.of(this, BIG_ONE)
 
 // Keeps a round's outcome but reports the enclosing optimization's wall time.
 internal fun SolveStats.withOptimizationEnvelope(envelope: SolveStats): SolveStats = copy(
@@ -170,14 +169,7 @@ internal class OpenTheoryMinimizer(
         // In `openWork` units.
         val work: Long get() = state.work.spent
 
-        val stats: SolveStats
-            get() = verdict?.stats ?: SolveStats(
-                openTheory = state.work.snapshot(),
-                smt = state.smt.snapshot(),
-                openTheoryClauses = round?.clauseStats ?: state.clauseStats(null),
-                openHints = state.hints,
-                search = round?.progress ?: state.progress(null),
-            )
+        val stats: SolveStats get() = verdict?.stats ?: state.stats(round?.session)
 
         // Advances until a verdict, `global` firing, or the slice ending after `sliceWork` `openWork` units
         // (when non-negative) or `sliceMillis`. Returns null while the descent is paused.
@@ -483,19 +475,13 @@ internal class OpenTheoryMinimizer(
     private fun LinearObjective.valueOf(assignment: OpenTheoryAssignment): BigInt = when (assignment) {
         is SourceCoordinateWitness -> weighted { assignment.integer(it) }
 
-        is OpenTheoryAssignment.Difference -> weighted { bigIntOf(assignment.sample.intValue(it)) }
-
         is OpenTheoryAssignment.Sampled -> weighted { assignment.sample.exactIntValue(it) }
 
         is TranscendentalAssignment -> weighted { assignment.sample.exactIntValue(it) }
 
-        // A mixed model carries continuous columns the objective does not weight, so its value is
-        // still the integer sum; the reals are decided alongside and contribute nothing to it.
-        is OpenTheoryAssignment.ExactLira -> weighted { assignment.assignment.intValue(it) }
-
         // A real-only route has no integer column to read, which only a constant objective may ask of
         // it: every weighted term names one.
-        is OpenTheoryAssignment.ExactLra, is OpenTheoryAssignment.ExactNra -> weighted {
+        is OpenTheoryAssignment.ExactNra -> weighted {
             error("a route with no integer column cannot value an objective weighting one")
         }
 
@@ -536,23 +522,7 @@ internal fun OpenTheoryAssignment.exactWitness(realColumns: Int): ExactWitness? 
         RouteWitness(realColumns, sample::boolValue, values::get, { sample.exactIntValue(it).asFraction() })
     }
 
-    is OpenTheoryAssignment.Difference -> sample.rationalRayWitness(realColumns)
-
     is OpenTheoryAssignment.Sampled -> sample.rationalRayWitness(realColumns)
-
-    is OpenTheoryAssignment.ExactLira -> RouteWitness(
-        realColumns,
-        { assignment.boolValue(it) },
-        { assignment.reals[it] },
-        { assignment.intValue(it).asFraction() },
-    )
-
-    is OpenTheoryAssignment.ExactLra -> RouteWitness(
-        realColumns,
-        { assignment.boolValue(it) },
-        { assignment.reals[it] },
-        { error("a route with no integer column cannot value an objective weighting one") },
-    )
 
     is OpenTheoryAssignment.ExactNra -> null
 

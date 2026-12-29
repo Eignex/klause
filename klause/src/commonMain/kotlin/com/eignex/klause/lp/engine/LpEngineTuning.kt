@@ -48,6 +48,23 @@ internal const val COMPACT_AUTHORITY_SCALAR_RADIUS: Int = 8
 internal const val REFACTOR_RESIDUAL_SAMPLE_INTERVAL: Int = 8
 internal const val REFACTOR_MAX_RESIDUAL_BACKOFF_LEVEL: Int = 3
 
+// Even with a fully structural basis, n - m columns remain to price. In fixed-work comparisons
+// the shorter interval lost proofs with only a few hundred such columns. A floor of 512 keeps
+// the interval on wide relaxations even as cuts add rows and reduce the column-to-row ratio.
+internal const val MIN_NONBASIC_COLUMNS_FOR_SHORT_REFACTOR: Int = 512
+
+// Rebuild after this many consecutive updates in one wide solve. At 160, long root LPs needed
+// fewer pivots while short warm starts could still amortize a rebuild across nodes.
+internal const val SINGLE_SOLVE_REFACTOR_UPDATES: Int = 160
+
+// At two rows per structural column at least half the basis must be unit slacks. Only consider
+// earlier work-based rebuilds on such bases once one solve has made a basis worth of updates.
+internal const val TALL_REFACTOR_ROWS_PER_COLUMN: Int = 2
+
+// A 64-update interval improved active LP throughput over 200 on sustained tall solves. Keep
+// accumulating work past this minimum until it covers the cost of the installed factors.
+internal const val TALL_SOLVE_REFACTOR_UPDATES: Int = 64
+
 // Work-flush and cancellation-poll batch during open-column dual repair in `FloatDeductionCertificate`; matches the
 // 256-step poll cadence used across simplex and retained-line scans.
 internal const val FLOAT_DUAL_REPAIR_POLL_BATCH: Int = 256

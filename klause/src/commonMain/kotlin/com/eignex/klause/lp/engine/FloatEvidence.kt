@@ -6,6 +6,8 @@ import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.PollStride
 import com.eignex.klause.util.UNIT_ROUNDOFF
+import com.eignex.klause.util.isExactDouble
+import com.eignex.klause.util.toLongOrNull
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.addExactOrNull
@@ -270,15 +272,14 @@ private fun exactWrong(
         sum
     }
     val wrong = when {
-        !resting -> if (reduced.signum() < 0) reduced.negated() else reduced
+        !resting -> reduced.abs()
         status == VarStatus.AT_LOWER -> reduced.negated()
         else -> reduced
     }
     return if (wrong.signum() <= 0) 0.0 else magnitudeAbove(wrong)
 }
 
-// Null past the double range. `BigFraction.toDouble` divides two doubles, so a denominator past 2^1024 reads a real
-// magnitude as 0; this scales a 60-bit integer quotient by powers of two instead.
+// A double at or above the magnitude, not always the closest one. Null past the double range.
 private fun magnitudeAbove(value: BigFraction): Double? =
     quotientAbove(if (value.signum() < 0) value.num.negate() else value.num, value.den)
 
@@ -538,11 +539,11 @@ internal class FloatEvidenceModel(val model: LpModel, private val child: FloatCh
         if (source != null) {
             for (entry in source.columnEntries(column)) {
                 val weight = weights[entry.row]
-                if (weight != 0.0) action(weight, entry.number.approximation, entry.number.roundTripsThroughFloat())
+                if (weight != 0.0) action(weight, entry.number.approximation, entry.number.isExactDouble())
             }
         } else if (model.doubleView == null) {
             model.forEachInColumn(column) { row, a ->
-                if (weights[row] != 0.0) action(weights[row], a.toDouble(), a.roundTripsThroughFloat())
+                if (weights[row] != 0.0) action(weights[row], a.toDouble(), a.isExactDouble())
             }
         } else {
             model.forEachInColumnD(column) { row, a -> if (weights[row] != 0.0) action(weights[row], a, a.isFinite()) }
@@ -580,8 +581,8 @@ internal class FloatEvidenceModel(val model: LpModel, private val child: FloatCh
         arithmetic.reset()
         if (source == null && model.doubleView?.inexactCoefficients == true) return false
         val costRepresented = when {
-            source != null -> source.objective.cost(column).roundTripsThroughFloat()
-            model.doubleView == null -> model.cost[column].roundTripsThroughFloat()
+            source != null -> source.objective.cost(column).isExactDouble()
+            model.doubleView == null -> model.cost[column].isExactDouble()
             else -> model.costD(column).isFinite()
         }
         if (!costRepresented) return false
@@ -600,13 +601,7 @@ internal class FloatEvidenceModel(val model: LpModel, private val child: FloatCh
     }
 }
 
-private fun Long.roundTripsThroughFloat(): Boolean {
-    val approx = toDouble()
-    return approx < Long.MAX_VALUE.toDouble() && approx.toLong() == this
-}
-
-private fun ExactLpNumber.roundTripsThroughFloat(): Boolean =
-    ieeeBits != null || exactLong()?.roundTripsThroughFloat() == true
+private fun ExactLpNumber.isExactDouble(): Boolean = ieeeBits != null || exactLong()?.isExactDouble() == true
 
 // Shared by the certificates priced against one node model.
 internal class FloatNodeView(
@@ -667,11 +662,7 @@ internal class FloatDeductionCertificate private constructor(
         duals[row] != 0.0 || checkNotNull(rows) { "certificate citations were not retained" }[row]
     override fun reducedCostSign(col: Int): Int = sign(reduced[col]).toInt()
     override fun objectiveBoundCeil(extraConstant: Long): Long? {
-        val ceiling = ceil(lowerBound)
-        if (!ceiling.isFinite() || ceiling < Long.MIN_VALUE.toDouble() || ceiling >= Long.MAX_VALUE.toDouble()) {
-            return null
-        }
-        return addExactOrNull(ceiling.toLong(), extraConstant)
+        return addExactOrNull(ceil(lowerBound).toLongOrNull() ?: return null, extraConstant)
     }
     override fun improvingGapNonNegative(improvingMax: Long, sourceConstant: Long): Boolean =
         gap(improvingMax.toDouble(), sourceConstant) >= 0.0
@@ -699,18 +690,14 @@ internal class FloatDeductionCertificate private constructor(
     private fun permitsMovementWithinGap(col: Int, steps: Long, gap: Double): Boolean {
         if (!(gap >= 0.0)) return false
         if (steps <= 0L) return true
-        val stepLower = steps.toDouble().let {
-            if (it == Long.MAX_VALUE.toDouble() || it.toLong() > steps) it.nextDown() else it
-        }
-        val lowerProduct = (abs(reduced[col]) * stepLower).nextDown().coerceAtLeast(0.0)
+        val lowerProduct = (abs(reduced[col]) * lowerBoundAsDouble(steps)).nextDown().coerceAtLeast(0.0)
         return lowerProduct <= gap
     }
 
     private fun steps(col: Int, gap: Double): Long? {
         val cost = abs(reduced[col])
         if (cost == 0.0 || !(gap >= 0.0)) return null
-        val steps = floor((gap / cost).nextUp())
-        return if (steps < Long.MAX_VALUE.toDouble()) steps.toLong() else null
+        return floor((gap / cost).nextUp()).toLongOrNull()
     }
 
     internal class ChildBounds(
@@ -857,15 +844,19 @@ internal class FloatDeductionCertificate private constructor(
             onWork: ((Long) -> Unit)?,
             finish: (LpModel, DoubleArray, Double, DoubleArray?, ByteArray?, BooleanArray?, Double, Double) -> T,
         ): T? {
-            fun chargeAndStopped(work: Long): Boolean {
-                if (work > 0L) onWork?.invoke(work)
+            var work = 0L
+            fun stopped(): Boolean {
+                val spent = work
+                work = 0L
+                if (spent > 0L) onWork?.invoke(spent)
                 if (cancellation()) {
                     declined[0] = "CANCELLED"
                     return true
                 }
                 return false
             }
-            if (chargeAndStopped(0L)) return null
+            fun batchStopped(): Boolean = work >= FLOAT_DUAL_REPAIR_POLL_BATCH && stopped()
+            if (stopped()) return null
             val n = view.n
             val m = view.m
             val colPtr = view.model.doubleView?.colPtr ?: view.model.csc.colPtr
@@ -876,7 +867,6 @@ internal class FloatDeductionCertificate private constructor(
             val rowDeg = IntArray(m)
             var anyFailing = false
             var totalOpenEntries = 0
-            var work = 0L
             for (j in 0 until n) {
                 work++
                 val openBelow = !view.lower(j).isFinite()
@@ -911,28 +901,20 @@ internal class FloatDeductionCertificate private constructor(
                             totalOpenEntries++
                         }
                         if (blocking[j]) {
-                            if (openAbove) {
-                                if (a > 0.0) remPos[row]++ else remNeg[row]++
-                            }
-                            if (openBelow) {
-                                if (a < 0.0) remPos[row]++ else remNeg[row]++
-                            }
+                            if (openAbove) (if (a > 0.0) remPos else remNeg)[row]++
+                            if (openBelow) (if (a < 0.0) remPos else remNeg)[row]++
                         }
                     }
                 }
-                if (work >= FLOAT_DUAL_REPAIR_POLL_BATCH) {
-                    if (chargeAndStopped(work)) return null
-                    work = 0L
-                }
+                if (batchStopped()) return null
             }
-            if (chargeAndStopped(work)) return null
+            if (stopped()) return null
             if (!anyFailing || totalOpenEntries == 0) return null
             val rowPtr = IntArray(m + 1)
             for (r in 0 until m) rowPtr[r + 1] = rowPtr[r] + rowDeg[r]
             val cursor = rowPtr.copyOf()
             val rowCols = IntArray(totalOpenEntries)
             val rowVals = DoubleArray(totalOpenEntries)
-            work = 0L
             for (j in 0 until n) {
                 if (openSide[j] != 1.toByte() && openSide[j] != (-1).toByte()) continue
                 view.forEachInColumn(j) { row, a ->
@@ -942,12 +924,9 @@ internal class FloatDeductionCertificate private constructor(
                     rowCols[pos] = j
                     rowVals[pos] = a
                 }
-                if (work >= FLOAT_DUAL_REPAIR_POLL_BATCH) {
-                    if (chargeAndStopped(work)) return null
-                    work = 0L
-                }
+                if (batchStopped()) return null
             }
-            if (chargeAndStopped(work)) return null
+            if (stopped()) return null
 
             fun rowAllowsDir(row: Int, posDir: Boolean): Boolean {
                 val slack = n + row
@@ -981,13 +960,12 @@ internal class FloatDeductionCertificate private constructor(
             }
 
             fun drainQueue(activeOnly: Boolean): Boolean {
-                var bfsWork = 0L
                 while (qHead < qTail) {
                     val slot = queue[qHead++]
                     val row = slot ushr 1
                     val posDir = (slot and 1) != 0
                     for (p in rowPtr[row] until rowPtr[row + 1]) {
-                        bfsWork++
+                        work++
                         val j = rowCols[p]
                         if (settled[j]) continue
                         val a = rowVals[p]
@@ -999,52 +977,34 @@ internal class FloatDeductionCertificate private constructor(
                         escapeCoeff[j] = a
                         escapeOrder[orderSize++] = j
                         view.forEachInColumn(j) { r2, a2 ->
-                            bfsWork++
+                            work++
                             if (a2 == 0.0 || !a2.isFinite()) return@forEachInColumn
-                            if (openAbove) {
-                                if (a2 > 0.0) {
-                                    if (--remPos[r2] == 0) enqueueIfReady(r2, true, activeOnly)
-                                } else {
-                                    if (--remNeg[r2] == 0) enqueueIfReady(r2, false, activeOnly)
-                                }
-                            } else {
-                                if (a2 < 0.0) {
-                                    if (--remPos[r2] == 0) enqueueIfReady(r2, true, activeOnly)
-                                } else {
-                                    if (--remNeg[r2] == 0) enqueueIfReady(r2, false, activeOnly)
-                                }
-                            }
+                            val up = openAbove == (a2 > 0.0)
+                            val remaining = if (up) remPos else remNeg
+                            if (--remaining[r2] == 0) enqueueIfReady(r2, up, activeOnly)
                         }
                     }
-                    if (bfsWork >= FLOAT_DUAL_REPAIR_POLL_BATCH) {
-                        if (chargeAndStopped(bfsWork)) return false
-                        bfsWork = 0L
-                    }
+                    if (batchStopped()) return false
                 }
-                return !chargeAndStopped(bfsWork)
+                return !stopped()
             }
 
             for (activeOnly in booleanArrayOf(true, false)) {
-                var seedWork = 0L
                 for (row in 0 until m) {
-                    seedWork++
+                    work++
                     enqueueIfReady(row, false, activeOnly)
                     enqueueIfReady(row, true, activeOnly)
-                    if (seedWork >= FLOAT_DUAL_REPAIR_POLL_BATCH) {
-                        if (chargeAndStopped(seedWork)) return null
-                        seedWork = 0L
-                    }
+                    if (batchStopped()) return null
                 }
-                if (chargeAndStopped(seedWork)) return null
+                if (stopped()) return null
                 if (!drainQueue(activeOnly)) return null
             }
 
             val nudged = initialDuals.copyOf()
             var changed = false
-            var sweepWork = 0L
             for (idx in orderSize - 1 downTo 0) {
                 val j = escapeOrder[idx]
-                sweepWork += (colPtr[j + 1] - colPtr[j]).toLong() + 1L
+                work += (colPtr[j + 1] - colPtr[j]).toLong() + 1L
                 val openAbove = openSide[j] > 0
                 var d = 0.0
                 var error = 0.0
@@ -1056,10 +1016,7 @@ internal class FloatDeductionCertificate private constructor(
                 if ((openAbove && d > error) || (!openAbove && d < -error) ||
                     rows.value.impliedBy(j, lowSide = !openAbove) != null
                 ) {
-                    if (sweepWork >= FLOAT_DUAL_REPAIR_POLL_BATCH) {
-                        if (chargeAndStopped(sweepWork)) return null
-                        sweepWork = 0L
-                    }
+                    if (batchStopped()) return null
                     continue
                 }
                 val target = maxOf(OPEN_COLUMN_NUDGE_FACTOR * error, OPEN_DUAL_MIN_TARGET)
@@ -1087,12 +1044,9 @@ internal class FloatDeductionCertificate private constructor(
                 if (!feasible) return null
                 nudged[row] = nextY
                 changed = true
-                if (sweepWork >= FLOAT_DUAL_REPAIR_POLL_BATCH) {
-                    if (chargeAndStopped(sweepWork)) return null
-                    sweepWork = 0L
-                }
+                if (batchStopped()) return null
             }
-            if (chargeAndStopped(sweepWork)) return null
+            if (stopped()) return null
             if (!changed) return null
             return buildWithScale(
                 view, rows, nudged, 1.0, scale, declined, retainReduced, retainCitations, feasibilityTolerance, finish,

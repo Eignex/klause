@@ -1,9 +1,9 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.factor.compressViolation
+import com.eignex.klause.factor.CountedInvariant
+import com.eignex.klause.factor.global.internals.ReginAugmentScratch
 import com.eignex.klause.factor.global.internals.reginTryAugment
 import com.eignex.klause.factor.violationChange
-import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.attemptMoves
@@ -17,7 +17,7 @@ internal class InverseInvariant(
     private val g: IntArray,
     private val fOffset: Int,
     private val gOffset: Int,
-) : Invariant {
+) : CountedInvariant() {
 
     // f and g are the same list, so the constraint is the involution `f(f(x)) = x` and the generic
     // channel swap would write the shared variables twice.
@@ -26,30 +26,18 @@ internal class InverseInvariant(
     private fun fValueToGIndex(j: Long): Long = j - gOffset
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
-        state.refPayload[factorId] = InverseState(countBrokenPairs(state))
+        state.intPayload[factorId] = countBrokenPairs(state)
     }
-
-    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean {
-        val s = state.refPayload[factorId] as InverseState
-        return s.violated > 0
-    }
-
-    override fun violationDegree(state: LocalSearchState, factorId: Int): Int =
-        compressViolation((state.refPayload[factorId] as InverseState).violated.toLong(), state.violationSoftCap)
 
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
-        val s = state.refPayload[factorId] as InverseState
         val current = state.assignment.intValue(intVar)
         if (current == newValue) return 0
         val after = simulateViolations(state, intVar, newValue)
-        return state.violationChange(before = s.violated.toLong(), after = after.toLong())
+        return state.violationChange(before = state.intPayload[factorId].toLong(), after = after.toLong())
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        val s = state.refPayload[factorId] as InverseState
-        val before = s.violated
-        s.violated = countBrokenPairs(state)
-        return state.violationChange(before = before.toLong(), after = s.violated.toLong())
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
+        state.intPayload[factorId] = countBrokenPairs(state)
     }
 
     override val providesImplicitNeighbourhood: Boolean get() = true
@@ -179,13 +167,11 @@ internal class InverseInvariant(
             values.put(f[i], fv)
             if (values.getOrDefault(g[i], gv) != gv) return false
             values.put(g[i], gv)
-            if (fv !in state.rootDomains[f[i]] || gv !in state.rootDomains[g[i]]) return false
-            if (state.assumptions.isFrozenInt(f[i]) && state.assignment.intValue(f[i]) != fv) return false
-            if (state.assumptions.isFrozenInt(g[i]) && state.assignment.intValue(g[i]) != gv) return false
+            if (!state.admitsSeed(f[i], fv) || !state.admitsSeed(g[i], gv)) return false
         }
         for (i in 0 until n) {
-            if (!state.assumptions.isFrozenInt(f[i])) state.assignment.setInt(f[i], i.toLong() + gOffset)
-            if (!state.assumptions.isFrozenInt(g[i])) state.assignment.setInt(g[i], i.toLong() + fOffset)
+            state.seedInt(f[i], i.toLong() + gOffset)
+            state.seedInt(g[i], i.toLong() + fOffset)
         }
         return true
     }
@@ -214,10 +200,9 @@ internal class InverseInvariant(
         }
         val matchVar = IntArray(n) { -1 }
         val matchVal = IntArray(n) { -1 }
-        val visited = BooleanArray(n)
+        val scratch = ReginAugmentScratch(n, n)
         for (i in 0 until n) {
-            visited.fill(false)
-            if (!reginTryAugment(i, valuesPerVar, matchVar, matchVal, visited)) return false
+            if (!reginTryAugment(i, valuesPerVar, matchVar, matchVal, scratch, scratch.nextStamp())) return false
         }
         for (i in 0 until n) {
             val vid = matchVar[i]
@@ -232,26 +217,24 @@ internal class InverseInvariant(
     private fun simulateViolations(state: LocalSearchState, intVar: Int, newValue: Long): Int =
         brokenPairs(state, f, g, fOffset, gOffset, intVar, newValue) +
             brokenPairs(state, g, f, gOffset, fOffset, intVar, newValue)
-
-    // The entries of `from` that `to` does not map back, with `intVar` read as `newValue`.
-    private fun brokenPairs(
-        state: LocalSearchState, from: IntArray, to: IntArray, fromOffset: Int, toOffset: Int,
-        intVar: Int, newValue: Long,
-    ): Int {
-        var bad = 0
-        for (i in from.indices) {
-            val j = if (from[i] == intVar) newValue else state.assignment.intValue(from[i])
-            val target = j - toOffset
-            if (target !in to.indices) {
-                bad++
-                continue
-            }
-            val back = to[target.toInt()]
-            val backValue = if (back == intVar) newValue else state.assignment.intValue(back)
-            if (backValue != i.toLong() + fromOffset) bad++
-        }
-        return bad
-    }
 }
 
-internal class InverseState(var violated: Int)
+// The entries of `from` that `to` does not map back, with `intVar` read as `newValue`.
+internal fun brokenPairs(
+    state: LocalSearchState, from: IntArray, to: IntArray, fromOffset: Int, toOffset: Int,
+    intVar: Int, newValue: Long,
+): Int {
+    var bad = 0
+    for (i in from.indices) {
+        val j = if (from[i] == intVar) newValue else state.assignment.intValue(from[i])
+        val target = j - toOffset
+        if (target !in to.indices) {
+            bad++
+            continue
+        }
+        val back = to[target.toInt()]
+        val backValue = if (back == intVar) newValue else state.assignment.intValue(back)
+        if (backValue != i.toLong() + fromOffset) bad++
+    }
+    return bad
+}

@@ -22,12 +22,14 @@ import com.eignex.klause.realProblem
 import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solution.rationalSample
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.OpenTheorySolveState
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.algebraicRealValue
+import com.eignex.klause.solver.open.exactRational
 import com.eignex.klause.solver.open.lift
 import com.eignex.klause.solver.plan.IntVariableOwner
 import com.eignex.klause.solver.plan.ProblemPipeline
@@ -36,9 +38,7 @@ import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.source.sourceRoute
-import com.eignex.klause.theory.qflra.ExactLiraAssignment
 import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
-import com.eignex.klause.theory.qflra.ExactLraAssignment
 import com.eignex.klause.theory.qfnra.ExactNraAssignment
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
@@ -100,8 +100,8 @@ class OpenTheorySolverTest {
 
         val witness = result.assignment
         assertEquals(false, witness.boolValue(0))
-        assertEquals(BigFraction.ZERO, TheoryCompletion.parseRational(witness.realValue(0)))
-        assertEquals(BigFraction.ZERO, TheoryCompletion.parseRational(witness.realValue(1)))
+        assertEquals(BigFraction.ZERO, exactRational(witness.realValue(0)))
+        assertEquals(BigFraction.ZERO, exactRational(witness.realValue(1)))
         assertTrue((result.stats.smt.completeSearchStages?.get("PARTIAL_LINEAR_DEDUCTION") ?: 0L) > 0L)
     }
 
@@ -428,8 +428,8 @@ class OpenTheorySolverTest {
         val result = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA).solve()
 
         val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
-        val x = TheoryCompletion.parseRational(assignment.intValue(0))
-        val y = TheoryCompletion.parseRational(assignment.intValue(1))
+        val x = exactRational(assignment.intValue(0))
+        val y = exactRational(assignment.intValue(1))
         assertTrue(x >= BigFraction.ZERO && y >= BigFraction.ZERO)
         assertTrue(x * BigFraction.ofLong(2) + y <= BigFraction.ofLong(3))
         assertTrue(x + y >= BigFraction.ONE)
@@ -448,7 +448,7 @@ class OpenTheorySolverTest {
         val result = OpenTheoryEngine(model, ProblemPipeline.EXACT_LRA).solve()
 
         val sat = assertIs<OpenTheoryResult.Sat>(result)
-        val y = TheoryCompletion.parseRational(sat.assignment.realValue(0))
+        val y = exactRational(sat.assignment.realValue(0))
         assertTrue(y >= BigFraction.ZERO && y <= BigFraction.ofLong(3))
         assertEquals(y <= BigFraction.ofLong(2), sat.assignment.boolValue(0))
     }
@@ -468,8 +468,8 @@ class OpenTheorySolverTest {
 
         assertEquals(ProblemPipeline.EXACT_LIRA, sourceRoute(parsed.model))
         val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
-        val x = TheoryCompletion.parseRational(assignment.intValue(0))
-        val y = TheoryCompletion.parseRational(assignment.realValue(0))
+        val x = exactRational(assignment.intValue(0))
+        val y = exactRational(assignment.realValue(0))
         assertEquals(x + BigFraction.ofLong(3).reciprocal(), y)
     }
 
@@ -559,7 +559,7 @@ class OpenTheorySolverTest {
     @Test
     fun `linear real witnesses should keep their rational compatibility surface`() {
         val third = BigFraction.ofLong(3).reciprocal()
-        val assignment = OpenTheoryAssignment.ExactLra(ExactLraAssignment(BooleanArray(0), listOf(third)))
+        val assignment = OpenTheoryAssignment.Sampled(rationalSample(BooleanArray(0), emptyList(), listOf(third)))
 
         assertEquals("1/3", assignment.realValue(0))
         assertNull(assignment.algebraicRealValue(0))
@@ -567,7 +567,7 @@ class OpenTheorySolverTest {
 
     @Test
     fun `recovered witness coordinates should resist external mutation`() {
-        val base = OpenTheoryAssignment.Difference(Sample(booleanArrayOf(false), longArrayOf(1)))
+        val base = OpenTheoryAssignment.Sampled(Sample(booleanArrayOf(false), longArrayOf(1)))
         val bools = booleanArrayOf(true)
         val ints = arrayOf(parseBigInt("9223372036854775808"))
         val rebuilt = OpenTheoryAssignment.Rebuilt(base, bools, ints)
@@ -584,7 +584,7 @@ class OpenTheorySolverTest {
     private fun pos(v: Int) = Lit.make(v, true)
 
     private fun witness(bools: BooleanArray, ints: LongArray = longArrayOf()) =
-        OpenTheoryAssignment.Difference(Sample(bools, ints))
+        OpenTheoryAssignment.Sampled(Sample(bools, ints))
 
     @Test
     fun `a rebuild should recover an eliminated column of an open witness`() {
@@ -602,12 +602,8 @@ class OpenTheorySolverTest {
         val rebuild = SourceRebuilds(
             listOf(RebuildStep.AffineValue(0, 1L, intArrayOf(1), longArrayOf(2L), divisor = 1L)),
         )
-        val base = OpenTheoryAssignment.ExactLira(
-            ExactLiraAssignment(
-                bools = booleanArrayOf(),
-                ints = arrayOf(BIG_ZERO, huge),
-                reals = emptyList(),
-            ),
+        val base = OpenTheoryAssignment.Sampled(
+            rationalSample(booleanArrayOf(), listOf(BIG_ZERO, huge), emptyList()),
         )
 
         val lifted = rebuild.lift(base, numBoolVars = 0, numIntVars = 2)

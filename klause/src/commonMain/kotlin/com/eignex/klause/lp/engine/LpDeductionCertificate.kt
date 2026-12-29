@@ -41,14 +41,14 @@ internal interface LpDeductionCertificate {
 
     fun permitsMovementWithin(col: Int, steps: Long, gap: BigFraction): Boolean {
         val reduced = exactReducedCost(col)
-        val cost = if (reduced.signum() < 0) reduced.negated() else reduced
+        val cost = reduced.abs()
         return cost * BigFraction.ofLong(steps) <= gap
     }
 
     fun fixStepsForGap(col: Int, gap: BigFraction): Long? {
         val reduced = exactReducedCost(col)
         if (reduced.isZero) return null
-        val cost = if (reduced.signum() < 0) reduced.negated() else reduced
+        val cost = reduced.abs()
         return (gap * cost.reciprocal()).floorLongOrNull()
     }
 

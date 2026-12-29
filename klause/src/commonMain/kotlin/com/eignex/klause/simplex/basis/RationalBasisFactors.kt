@@ -157,7 +157,7 @@ internal class RationalHintFailure : RuntimeException()
 internal class RationalRank(val rank: Int) : RuntimeException()
 
 internal class RationalMeter(val limits: RationalBasisLimits, private val cancellation: ExecutionControl) {
-    private val start = TimeSource.Monotonic.markNow()
+    private val start = if (limits.time.isFinite()) TimeSource.Monotonic.markNow() else null
     private var work = 0L
     private var allocation = 0L
     private var peakFill = 0
@@ -171,7 +171,7 @@ internal class RationalMeter(val limits: RationalBasisLimits, private val cancel
 
     fun poll() {
         if (cancellation()) throw RationalStop(RationalBasisDecline.CANCELLED)
-        if (start.elapsedNow() >= limits.time) throw RationalStop(RationalBasisDecline.TIME)
+        if (start != null && start.elapsedNow() >= limits.time) throw RationalStop(RationalBasisDecline.TIME)
     }
 
     fun pollResult(result: () -> RationalBasisBuild): RationalBasisBuild = try {
@@ -283,10 +283,10 @@ private class RationalLayout(val n: Int, order: RationalBasisOrder?, meter: Rati
     fun order(): RationalBasisOrder = RationalBasisOrder(rows, columns)
     fun index(i: Int, j: Int): Int = rows[i] * n + columns[j]
 
-    fun pivot(k: Int, proposed: Boolean, meter: RationalMeter, nonzero: (Int) -> Boolean) {
+    fun pivot(k: Int, proposed: Boolean, meter: RationalMeter, values: Array<BigFraction>) {
         meter.step()
         if (proposed) {
-            if (!nonzero(index(k, k))) throw RationalHintFailure()
+            if (values[index(k, k)].isZero) throw RationalHintFailure()
             return
         }
         for (i in k until n) {
@@ -297,7 +297,7 @@ private class RationalLayout(val n: Int, order: RationalBasisOrder?, meter: Rati
         for (i in k until n) {
             for (j in k until n) {
                 meter.step()
-                if (nonzero(index(i, j))) {
+                if (!values[index(i, j)].isZero) {
                     rowCounts[i]++
                     columnCounts[j]++
                 }
@@ -309,7 +309,7 @@ private class RationalLayout(val n: Int, order: RationalBasisOrder?, meter: Rati
         for (i in k until n) {
             for (j in k until n) {
                 meter.step()
-                if (nonzero(index(i, j))) {
+                if (!values[index(i, j)].isZero) {
                     val cost = (rowCounts[i] - 1L) * (columnCounts[j] - 1L)
                     if (cost < bestCost) {
                         bestCost = cost
@@ -371,7 +371,7 @@ private fun buildBig(
         }
         try {
             for (k in 0 until n) {
-                layout.pivot(k, order != null, meter) { !values[it].isZero }
+                layout.pivot(k, order != null, meter, values)
                 val inverse = arithmetic.reciprocal(values[layout.index(k, k)])
                 for (i in k + 1 until n) {
                     meter.step()

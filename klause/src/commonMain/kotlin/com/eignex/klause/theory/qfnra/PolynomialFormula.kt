@@ -35,6 +35,9 @@ internal data class PolynomialAtom(val polynomial: Polynomial, val relation: Pol
     })
 
     fun holds(sign: Int): Boolean = relation.holds(sign)
+
+    // The truth of an atom without variables.
+    fun constantTruth(): Boolean = holds(polynomial.coefficient(Monomial.ONE).signum())
 }
 
 internal class PolynomialFormula private constructor(
@@ -130,6 +133,16 @@ internal class PolynomialFormula private constructor(
         require(replacements.size == atoms.size)
         return PolynomialFormula(nodes, root, replacements.toList(), booleanVariables).sharePredicates(arithmetic)
     }
+
+    // The formula under what [delta] adds to the condition it was prepared for.
+    fun under(
+        delta: PolynomialCondition,
+        boolCount: Int,
+        realCount: Int,
+        arithmetic: PolynomialArithmetic,
+        fixed: Map<Int, BigFraction> = emptyMap(),
+    ): PolynomialFormula =
+        if (delta.isEmpty) this else conjoinCondition(delta, boolCount, realCount, arithmetic, fixed)
 
     @Suppress("LongMethod", "LongParameterList")
     fun conjoinCondition(
@@ -619,7 +632,7 @@ private class PolynomialNormalizer(
         }) { node, operands ->
             when (node) {
                 is PolynomialExpression.Constant -> Polynomial.constant(
-                    BigFraction.of(node.numerator, node.denominator),
+                    node.fraction(),
                 )
                 is PolynomialExpression.Variable -> fixed[node.id.index]?.let(Polynomial::constant)
                     ?: Polynomial.variable(node.id.index)

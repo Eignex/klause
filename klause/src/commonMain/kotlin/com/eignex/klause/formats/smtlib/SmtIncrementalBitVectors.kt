@@ -10,16 +10,13 @@ import com.eignex.klause.theory.smt.SmtTerm
 import com.eignex.klause.theory.smt.SmtTermSession
 import com.eignex.klause.theory.smt.SmtTermSort
 import com.eignex.klause.theory.smt.SmtTuning
+import com.eignex.klause.theory.smt.bitsOf
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.rem
 import com.eignex.util.numbers.shl
-import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
 /**
@@ -107,10 +104,10 @@ internal class SmtIncrementalBitVectors(
             val n = key.whenFalse[i]
             if (y != n && !(y == o && n == z) && !(y == z && n == o)) gateBits++
         }
-        val outBits = if (gateBits == 0 || canEagerlyBlast(gateBits.toLong() * ITE_GATE_CLAUSES)) {
+        val outBits = if (gateBits == 0 || canEagerlyBlast(gateBits * LazyBvOpKind.ITE.clausesPerCell)) {
             circuit.ite(key.condition, key.whenTrue, key.whenFalse)
         } else {
-            registerLazyWordIte(key.condition, key.whenTrue, key.whenFalse)
+            registerLazyWordOp(LazyBvOpKind.ITE, key.whenTrue, key.whenFalse, key.condition)
         }
         val result = bvTerm(outBits)
         wordIteCache[key] = result
@@ -132,122 +129,67 @@ internal class SmtIncrementalBitVectors(
     fun parseHexLiteral(text: String): SmtTerm {
         val digits = text.drop(2)
         if (digits.isEmpty() || digits.any { it !in '0'..'9' && it !in 'a'..'f' && it !in 'A'..'F' }) bail()
-        val width = checkWidth(digits.length.toLong() * HEX_BITS)
-        val chars = CharArray(width)
-        var pos = 0
-        for (ch in digits) {
-            poll()
-            val nibble = ch.digitToInt(HEX_RADIX)
-            for (bit in HEX_BITS - 1 downTo 0) {
-                chars[pos++] = if ((nibble and (1 shl bit)) != 0) '1' else '0'
-            }
-        }
-        return termSession.bvConst(chars.concatToString())
+        checkWidth(digits.length.toLong() * HEX_BITS)
+        return termSession.bvConst(smtHexadecimalBits(digits, poll))
     }
 
     fun parseIndexedLiteral(numeral: String, widthText: String): SmtTerm {
         if (!numeral.startsWith("bv")) bail()
         val digits = numeral.drop(2)
         if (digits.isEmpty() || digits.any { it !in '0'..'9' }) bail()
-        val width = parsePositiveWidth(widthText)
-        val words = smtBitVectorMagnitudeWords(digits, width, poll) ?: bail()
-        val chars = CharArray(width)
-        for (bit in 0 until width) {
-            poll()
-            chars[width - 1 - bit] = if (smtBitVectorWordBit(words, bit)) '1' else '0'
-        }
-        return termSession.bvConst(chars.concatToString())
+        val bits = smtBitVectorNumeralBits(digits, parsePositiveWidth(widthText), poll) ?: bail()
+        return termSession.bvConst(bits)
     }
 
     fun parseSortWidth(widthText: String): Int = parsePositiveWidth(widthText)
 
     fun applyOperator(operator: String, args: List<SmtTerm>): SmtTerm {
-        if (operator in TO_INT_OPS) {
+        if (operator in SMT_WORD_TO_INT_OPERATORS) {
             if (args.size != 1 || args[0].sort !is SmtTermSort.BitVector) bail()
             return bvToInt(termSession.bvLiterals(args[0]), signed = operator == "sbv_to_int")
         }
-        if (args.isEmpty()) bail()
+        val word = SMT_WORD_OPERATORS[operator]
+        if (word == null && operator != "concat") bail()
         for (arg in args) {
             if (arg.sort !is SmtTermSort.BitVector) bail()
         }
-        val unary = operator in UNARY_OPS
-        val associative = operator in ASSOCIATIVE_OPS
-        when {
-            unary -> if (args.size != 1) bail()
-            associative -> if (args.size < 2) bail()
-            else -> if (args.size != 2) bail()
-        }
+        if (!(word?.admits(args.size) ?: (args.size == 2))) bail()
         val operands = args.map(::resolvedBits)
-        val left = operands[0]
-        val right = operands.getOrNull(1) ?: left
-        if (operator != "concat" && operands.any { it.size != left.size }) bail()
-        val cacheKey = WordOpKey(operator, canonicalOperands(operator, operands))
-        wordOpCache[cacheKey]?.let { cached ->
+        if (word != null && operands.any { it.size != operands[0].size }) bail()
+        val key = WordOpKey(operator, canonicalWords(word?.commutative == true, operands) { a, b -> a.compareTo(b) })
+        wordOpCache[key]?.let { cached ->
             poll()
             return cached
         }
-        val term = applyPredicateOperator(operator, left, right)
-            ?: applyWordOperator(operator, operands, left, right)
-        wordOpCache[cacheKey] = term
+        val term = if (word == null) {
+            checkWidth(operands[0].size.toLong() + operands[1].size.toLong())
+            bvTerm(circuit.concat(operands[0], operands[1]))
+        } else {
+            val bits = word.build(operands, circuit::not, ::wordBits)
+            if (word.predicate) termSession.boolTermOf(bits[0]) else bvTerm(bits)
+        }
+        wordOpCache[key] = term
         return term
     }
 
-    private fun applyWordOperator(
-        operator: String,
-        operands: List<List<Int>>,
-        left: List<Int>,
-        right: List<Int>,
-    ): SmtTerm = when (operator) {
-        "concat" -> {
-            checkWidth(left.size.toLong() + right.size.toLong())
-            bvTerm(circuit.concat(left, right))
-        }
-        "bvnot" -> bvTerm(circuit.not(left))
-        "bvneg" -> bvTerm(negateBits(left))
-        "bvand" -> bvTerm(operands.reduce(::andBits))
-        "bvor" -> bvTerm(operands.reduce(::orBits))
-        "bvxor" -> bvTerm(operands.reduce(::xorBits))
-        "bvnand" -> bvTerm(circuit.not(andBits(left, right)))
-        "bvnor" -> bvTerm(circuit.not(orBits(left, right)))
-        "bvxnor" -> bvTerm(circuit.not(xorBits(left, right)))
-        "bvadd" -> bvTerm(operands.reduce(::addBits))
-        "bvsub" -> bvTerm(subtractBits(left, right))
-        "bvmul" -> bvTerm(operands.reduce(::multiplyBits))
-        "bvudiv" -> bvTerm(divModBits(LazyBvOpKind.UDIV, left, right))
-        "bvurem" -> bvTerm(divModBits(LazyBvOpKind.UREM, left, right))
-        "bvsdiv" -> bvTerm(divModBits(LazyBvOpKind.SDIV, left, right))
-        "bvsrem" -> bvTerm(divModBits(LazyBvOpKind.SREM, left, right))
-        "bvsmod" -> bvTerm(divModBits(LazyBvOpKind.SMOD, left, right))
-        "bvshl" -> bvTerm(shiftBits(LazyBvOpKind.SHL, left, right))
-        "bvlshr" -> bvTerm(shiftBits(LazyBvOpKind.LSHR, left, right))
-        "bvashr" -> bvTerm(shiftBits(LazyBvOpKind.ASHR, left, right))
-        "bvcomp" -> bvTerm(listOf(compBit(left, right)))
-        "bvredor" -> bvTerm(listOf(redorBit(left)))
-        "bvredand" -> bvTerm(listOf(redandBit(left)))
-        else -> bail()
-    }
-
-    private fun applyPredicateOperator(operator: String, left: List<Int>, right: List<Int>): SmtTerm? {
-        val lit = when (operator) {
-            "bvult" -> lessBit(LazyBvOpKind.ULT, left, right)
-            "bvule" -> gates.not(lessBit(LazyBvOpKind.ULT, right, left))
-            "bvugt" -> lessBit(LazyBvOpKind.ULT, right, left)
-            "bvuge" -> gates.not(lessBit(LazyBvOpKind.ULT, left, right))
-            "bvslt" -> lessBit(LazyBvOpKind.SLT, left, right)
-            "bvsle" -> gates.not(lessBit(LazyBvOpKind.SLT, right, left))
-            "bvsgt" -> lessBit(LazyBvOpKind.SLT, right, left)
-            "bvsge" -> gates.not(lessBit(LazyBvOpKind.SLT, left, right))
-            "bvnego" -> negateOverflowBit(left)
-            "bvuaddo" -> binaryOverflowBit(LazyBvOpKind.UADDO, left, right, circuit::unsignedAddOverflow)
-            "bvsaddo" -> binaryOverflowBit(LazyBvOpKind.SADDO, left, right, circuit::signedAddOverflow)
-            "bvusubo" -> lessBit(LazyBvOpKind.ULT, left, right)
-            "bvssubo" -> binaryOverflowBit(LazyBvOpKind.SSUBO, left, right, circuit::signedSubtractOverflow)
-            "bvsdivo" -> signedDivOverflowBit(left, right)
-            "bvumulo" -> mulOverflowBit(LazyBvOpKind.UMULO, left, right)
-            "bvsmulo" -> mulOverflowBit(LazyBvOpKind.SMULO, left, right)
-            else -> return null
-        }
-        return termSession.boolTermOf(lit)
+    private fun wordBits(kind: LazyBvOpKind, left: List<Int>, right: List<Int>): List<Int> = when (kind) {
+        LazyBvOpKind.AND, LazyBvOpKind.OR, LazyBvOpKind.XOR -> bitwiseBits(kind, left, right)
+        LazyBvOpKind.ADD -> addBits(left, right)
+        LazyBvOpKind.SUB -> subtractBits(left, right)
+        LazyBvOpKind.MUL -> multiplyBits(left, right)
+        LazyBvOpKind.UDIV, LazyBvOpKind.UREM,
+        LazyBvOpKind.SDIV, LazyBvOpKind.SREM, LazyBvOpKind.SMOD,
+        -> divModBits(kind, left, right)
+        LazyBvOpKind.SHL, LazyBvOpKind.LSHR, LazyBvOpKind.ASHR -> shiftBits(kind, left, right)
+        LazyBvOpKind.COMP -> compBits(left, right)
+        LazyBvOpKind.REDOR, LazyBvOpKind.REDAND -> reductionBits(kind, left)
+        LazyBvOpKind.UMULO, LazyBvOpKind.SMULO -> mulOverflowBits(kind, left, right)
+        LazyBvOpKind.ULT, LazyBvOpKind.SLT ->
+            if (left == right) listOf(gates.zero) else linearBits(kind, left, right)
+        LazyBvOpKind.NEG, LazyBvOpKind.NEGO, LazyBvOpKind.UADDO, LazyBvOpKind.SADDO,
+        LazyBvOpKind.SSUBO, LazyBvOpKind.SDIVO,
+        -> linearBits(kind, left, right)
+        LazyBvOpKind.ITE -> bail()
     }
 
     fun applyIndexedOperator(operator: String, rawIndices: List<String>, args: List<SmtTerm>): SmtTerm {
@@ -263,38 +205,9 @@ internal class SmtIncrementalBitVectors(
             termSession.assertPermanent(termSession.eq(args[0], rhs))
             return bv
         }
-        val bvSort = args[0].sort as? SmtTermSort.BitVector ?: bail()
+        if (args[0].sort !is SmtTermSort.BitVector) bail()
         val bits = resolvedBits(args[0])
-        return when (operator) {
-            "extract" -> {
-                if (rawIndices.size != 2) bail()
-                val high = parseNonNegativeIndex(rawIndices[0])
-                val low = parseNonNegativeIndex(rawIndices[1])
-                if (high >= bvSort.width || low > high) bail()
-                bvTerm(circuit.extract(bits, high, low))
-            }
-            "zero_extend", "sign_extend" -> {
-                if (rawIndices.size != 1) bail()
-                val amount = parseNonNegativeIndex(rawIndices[0])
-                checkWidth(bvSort.width.toLong() + amount.toLong())
-                bvTerm(circuit.extend(bits, amount, signed = operator == "sign_extend"))
-            }
-            "repeat" -> {
-                if (rawIndices.size != 1) bail()
-                val count = parseNonNegativeIndex(rawIndices[0])
-                if (count <= 0) bail()
-                checkWidth(bvSort.width.toLong() * count.toLong())
-                bvTerm(circuit.repeat(bits, count))
-            }
-            "rotate_left", "rotate_right" -> {
-                if (rawIndices.size != 1) bail()
-                val text = rawIndices[0]
-                if (text.isEmpty() || text.any { it !in '0'..'9' }) bail()
-                val distance = (parseBigInt(text) % bigIntOf(bvSort.width.toLong())).toLongExact().toInt()
-                bvTerm(circuit.rotate(bits, distance, right = operator == "rotate_right"))
-            }
-            else -> bail()
-        }
+        return bvTerm(circuit.applyIndexed(operator, rawIndices, bits, { checkWidth(it) }, { bail() }))
     }
 
     private fun bvToInt(bits: IntArray, signed: Boolean): SmtTerm {
@@ -331,87 +244,64 @@ internal class SmtIncrementalBitVectors(
         return result
     }
 
-    private fun andBits(left: List<Int>, right: List<Int>): List<Int> {
-        if (left == right) return left
-        val nonTrivial = countNonTrivialPairBits(left, right)
-        if (nonTrivial == 0 || canEagerlyBlast(nonTrivial.toLong() * AND_OR_GATE_CLAUSES)) {
-            return circuit.and(left, right)
+    private fun circuitOrDeferred(kind: LazyBvOpKind, left: List<Int>, right: List<Int>, eager: Boolean): List<Int> =
+        when {
+            !eager -> registerLazyWordOp(kind, left, right)
+            kind == LazyBvOpKind.UDIV -> unsignedDivRemCached(left, right).first
+            kind == LazyBvOpKind.UREM -> unsignedDivRemCached(left, right).second
+            else -> circuit.bitsOf(kind, left, right)
         }
-        return registerLazyWordOp(LazyBvOpKind.AND, left, right)
+
+    // Whether a circuit whose cells grow with the product of two bit counts is small enough to build at once.
+    private fun fitsEagerProduct(cells: Long, clausesPerCell: Long): Boolean =
+        cells <= SmtTuning.EAGER_BV_NONLINEAR_BIT_PRODUCT_LIMIT.toLong() && canEagerlyBlast(cells * clausesPerCell)
+
+    // The bits of a kind over two constant words, or null when an operand is not constant.
+    private fun foldedBits(kind: LazyBvOpKind, left: List<Int>, right: List<Int>): List<Int>? {
+        if (!isConstantBits(left) || !isConstantBits(right)) return null
+        val width = left.size
+        val value = IncrementalBitVectorOpComponent.evaluateExact(
+            kind,
+            constantBitsToBigInt(left),
+            constantBitsToBigInt(right),
+            width,
+        )
+        if (kind.predicate) return listOf(if (value == BIG_ONE) gates.one else gates.zero)
+        return bigIntToConstBits(value, width)
     }
 
-    private fun orBits(left: List<Int>, right: List<Int>): List<Int> {
-        if (left == right) return left
-        val nonTrivial = countNonTrivialPairBits(left, right)
-        if (nonTrivial == 0 || canEagerlyBlast(nonTrivial.toLong() * AND_OR_GATE_CLAUSES)) {
-            return circuit.or(left, right)
-        }
-        return registerLazyWordOp(LazyBvOpKind.OR, left, right)
+    // A kind whose circuit has one cell per bit and no cheaper form for a single constant operand.
+    private fun linearBits(kind: LazyBvOpKind, left: List<Int>, right: List<Int>): List<Int> {
+        val width = left.size
+        return foldedBits(kind, left, right)
+            ?: circuitOrDeferred(kind, left, right, canEagerlyBlast(width.toLong() * kind.clausesPerCell))
     }
 
-    private fun xorBits(left: List<Int>, right: List<Int>): List<Int> {
-        if (left == right) return List(left.size) { gates.zero }
+    private fun negateBits(value: List<Int>): List<Int> = linearBits(LazyBvOpKind.NEG, value, emptyList())
+
+    private fun bitwiseBits(kind: LazyBvOpKind, left: List<Int>, right: List<Int>): List<Int> {
+        if (left == right) return if (kind == LazyBvOpKind.XOR) List(left.size) { gates.zero } else left
         val nonTrivial = countNonTrivialPairBits(left, right)
-        if (nonTrivial == 0 || canEagerlyBlast(nonTrivial.toLong() * XOR_GATE_CLAUSES)) {
-            return circuit.xor(left, right)
-        }
-        return registerLazyWordOp(LazyBvOpKind.XOR, left, right)
+        return circuitOrDeferred(kind, left, right, canEagerlyBlast(nonTrivial.toLong() * kind.clausesPerCell))
     }
 
     private fun addBits(left: List<Int>, right: List<Int>): List<Int> {
         val width = left.size
-        val leftConst = isConstantBits(left)
-        val rightConst = isConstantBits(right)
-        if (leftConst && rightConst) {
-            val sum = IncrementalBitVectorOpComponent.evaluateExact(
-                LazyBvOpKind.ADD,
-                constantBitsToBigInt(left),
-                constantBitsToBigInt(right),
-                width,
-            )
-            return bigIntToConstBits(sum, width)
-        }
-        if (leftConst && isZeroBits(left)) return right
-        if (rightConst && isZeroBits(right)) return left
-        if (canEagerlyBlast(width.toLong() * ADD_CLAUSES_PER_BIT)) {
-            return circuit.add(left, right)
-        }
-        return registerLazyWordOp(LazyBvOpKind.ADD, left, right)
+        foldedBits(LazyBvOpKind.ADD, left, right)?.let { return it }
+        if (isZeroBits(left)) return right
+        if (isZeroBits(right)) return left
+        val eager = canEagerlyBlast(width.toLong() * LazyBvOpKind.ADD.clausesPerCell)
+        return circuitOrDeferred(LazyBvOpKind.ADD, left, right, eager)
     }
 
     private fun subtractBits(left: List<Int>, right: List<Int>): List<Int> {
         val width = left.size
         if (left == right) return List(width) { gates.zero }
-        val leftConst = isConstantBits(left)
-        val rightConst = isConstantBits(right)
-        if (leftConst && rightConst) {
-            val diff = IncrementalBitVectorOpComponent.evaluateExact(
-                LazyBvOpKind.SUB,
-                constantBitsToBigInt(left),
-                constantBitsToBigInt(right),
-                width,
-            )
-            return bigIntToConstBits(diff, width)
-        }
-        if (rightConst && isZeroBits(right)) return left
-        if (leftConst && isZeroBits(left)) return negateBits(right)
-        if (canEagerlyBlast(width.toLong() * ADD_CLAUSES_PER_BIT)) {
-            return circuit.subtract(left, right)
-        }
-        return registerLazyWordOp(LazyBvOpKind.SUB, left, right)
-    }
-
-    private fun negateBits(value: List<Int>): List<Int> {
-        val width = value.size
-        val constVal = constantValueOrNull(value)
-        if (constVal != null) {
-            val negated = IncrementalBitVectorOpComponent.evaluateExact(LazyBvOpKind.NEG, constVal, BIG_ZERO, width)
-            return bigIntToConstBits(negated, width)
-        }
-        if (canEagerlyBlast(width.toLong() * NEG_CLAUSES_PER_BIT)) {
-            return circuit.negate(value)
-        }
-        return registerLazyUnaryOp(LazyBvOpKind.NEG, value)
+        foldedBits(LazyBvOpKind.SUB, left, right)?.let { return it }
+        if (isZeroBits(right)) return left
+        if (isZeroBits(left)) return negateBits(right)
+        val eager = canEagerlyBlast(width.toLong() * LazyBvOpKind.SUB.clausesPerCell)
+        return circuitOrDeferred(LazyBvOpKind.SUB, left, right, eager)
     }
 
     private fun shiftBits(kind: LazyBvOpKind, left: List<Int>, right: List<Int>): List<Int> {
@@ -426,16 +316,7 @@ internal class SmtIncrementalBitVectors(
         val activeDataBits = if (kind == LazyBvOpKind.ASHR && left.last() != z) width else countNonZeroBits(left)
         val activeStages = countActiveShiftStages(right, width)
         val gateProduct = activeDataBits.toLong() * activeStages.toLong()
-        val estClauses = gateProduct * ITE_GATE_CLAUSES
-        if (gateProduct <= SmtTuning.EAGER_BV_NONLINEAR_BIT_PRODUCT_LIMIT.toLong() && canEagerlyBlast(estClauses)) {
-            return when (kind) {
-                LazyBvOpKind.SHL -> circuit.shiftLeft(left, right)
-                LazyBvOpKind.LSHR -> circuit.logicalShiftRight(left, right)
-                LazyBvOpKind.ASHR -> circuit.arithmeticShiftRight(left, right)
-                else -> bail()
-            }
-        }
-        return registerLazyWordOp(kind, left, right)
+        return circuitOrDeferred(kind, left, right, fitsEagerProduct(gateProduct, kind.clausesPerCell))
     }
 
     private fun shiftByConstantBits(kind: LazyBvOpKind, left: List<Int>, shiftBits: List<Int>): List<Int> {
@@ -454,12 +335,7 @@ internal class SmtIncrementalBitVectors(
         }
         val shift = dist.toInt()
         if (shift == 0) return left
-        return when (kind) {
-            LazyBvOpKind.SHL -> List(width) { i -> if (i < shift) gates.zero else left[i - shift] }
-            LazyBvOpKind.LSHR -> List(width) { i -> if (i + shift < width) left[i + shift] else gates.zero }
-            LazyBvOpKind.ASHR -> List(width) { i -> if (i + shift < width) left[i + shift] else fill }
-            else -> bail()
-        }
+        return if (kind == LazyBvOpKind.SHL) shiftLeftConst(left, shift) else shiftRightConst(left, shift, fill)
     }
 
     private fun countActiveShiftStages(amount: List<Int>, width: Int): Int {
@@ -481,8 +357,8 @@ internal class SmtIncrementalBitVectors(
         return stages
     }
 
-    private fun compBit(left: List<Int>, right: List<Int>): Int {
-        if (left == right) return gates.one
+    private fun compBits(left: List<Int>, right: List<Int>): List<Int> {
+        if (left == right) return listOf(gates.one)
         val z = gates.zero
         val o = gates.one
         var nonTrivial = 0
@@ -491,141 +367,39 @@ internal class SmtIncrementalBitVectors(
             val a = left[i]
             val b = right[i]
             if (a == b) continue
-            if (a == (b xor 1)) return z
+            if (a == (b xor 1)) return listOf(z)
             diffCount++
             if (a != z && a != o && b != z && b != o) nonTrivial++
         }
-        val estClauses = nonTrivial.toLong() * XOR_GATE_CLAUSES + diffCount.toLong() * AND_OR_GATE_CLAUSES
-        if (diffCount <= 1 || canEagerlyBlast(estClauses)) {
-            return circuit.equal(left, right)
-        }
-        return registerLazyWordOp(LazyBvOpKind.COMP, left, right)[0]
+        val estClauses = nonTrivial * SmtTuning.BV_XOR_CLAUSES + diffCount * SmtTuning.BV_AND_CLAUSES
+        return circuitOrDeferred(LazyBvOpKind.COMP, left, right, diffCount <= 1 || canEagerlyBlast(estClauses))
     }
 
-    private fun redorBit(value: List<Int>): Int {
-        val z = gates.zero
-        val o = gates.one
-        var nonZero = 0
-        var single = z
+    private fun reductionBits(kind: LazyBvOpKind, value: List<Int>): List<Int> {
+        val neutral = if (kind == LazyBvOpKind.REDOR) gates.zero else gates.one
+        var open = 0
+        var single = neutral
         for (bit in value) {
-            if (bit == o) return o
-            if (bit != z) {
-                nonZero++
+            if (bit == (neutral xor 1)) return listOf(bit)
+            if (bit != neutral) {
+                open++
                 single = bit
             }
         }
-        if (nonZero <= 1) return single
-        if (canEagerlyBlast((nonZero - 1).toLong() * AND_OR_GATE_CLAUSES)) {
-            return value.fold(z, gates::or)
-        }
-        return registerLazyUnaryOp(LazyBvOpKind.REDOR, value)[0]
-    }
-
-    private fun redandBit(value: List<Int>): Int {
-        val z = gates.zero
-        val o = gates.one
-        var nonOne = 0
-        var single = o
-        for (bit in value) {
-            if (bit == z) return z
-            if (bit != o) {
-                nonOne++
-                single = bit
-            }
-        }
-        if (nonOne <= 1) return single
-        if (canEagerlyBlast((nonOne - 1).toLong() * AND_OR_GATE_CLAUSES)) {
-            return value.fold(o, gates::and)
-        }
-        return registerLazyUnaryOp(LazyBvOpKind.REDAND, value)[0]
-    }
-
-    private fun lessBit(kind: LazyBvOpKind, left: List<Int>, right: List<Int>): Int {
-        if (left == right) return gates.zero
-        val width = left.size
-        val constLeft = constantValueOrNull(left)
-        val constRight = constantValueOrNull(right)
-        if (constLeft != null && constRight != null) {
-            val res = IncrementalBitVectorOpComponent.evaluateExact(kind, constLeft, constRight, width)
-            return if (res == BIG_ONE) gates.one else gates.zero
-        }
-        if (canEagerlyBlast(width.toLong() * LESS_CLAUSES_PER_BIT)) {
-            return if (kind == LazyBvOpKind.ULT) circuit.unsignedLess(left, right) else circuit.signedLess(left, right)
-        }
-        return registerLazyWordOp(kind, left, right)[0]
-    }
-
-    private fun negateOverflowBit(value: List<Int>): Int {
-        val width = value.size
-        val constVal = constantValueOrNull(value)
-        if (constVal != null) {
-            val res = IncrementalBitVectorOpComponent.evaluateExact(LazyBvOpKind.NEGO, constVal, BIG_ZERO, width)
-            return if (res == BIG_ONE) gates.one else gates.zero
-        }
-        if (canEagerlyBlast(width.toLong() * AND_OR_GATE_CLAUSES)) {
-            return circuit.negateOverflow(value)
-        }
-        return registerLazyUnaryOp(LazyBvOpKind.NEGO, value)[0]
-    }
-
-    private fun binaryOverflowBit(
-        kind: LazyBvOpKind,
-        left: List<Int>,
-        right: List<Int>,
-        eager: (List<Int>, List<Int>) -> Int,
-    ): Int {
-        val width = left.size
-        val constLeft = constantValueOrNull(left)
-        val constRight = constantValueOrNull(right)
-        if (constLeft != null && constRight != null) {
-            val res = IncrementalBitVectorOpComponent.evaluateExact(kind, constLeft, constRight, width)
-            return if (res == BIG_ONE) gates.one else gates.zero
-        }
-        if (canEagerlyBlast(width.toLong() * ADD_CLAUSES_PER_BIT)) {
-            return eager(left, right)
-        }
-        return registerLazyWordOp(kind, left, right)[0]
-    }
-
-    private fun signedDivOverflowBit(left: List<Int>, right: List<Int>): Int {
-        val width = left.size
-        val constLeft = constantValueOrNull(left)
-        val constRight = constantValueOrNull(right)
-        if (constLeft != null && constRight != null) {
-            val res = IncrementalBitVectorOpComponent.evaluateExact(LazyBvOpKind.SDIVO, constLeft, constRight, width)
-            return if (res == BIG_ONE) gates.one else gates.zero
-        }
-        if (canEagerlyBlast(width.toLong() * COMP_CLAUSES_PER_BIT)) {
-            return circuit.signedDivideOverflow(left, right)
-        }
-        return registerLazyWordOp(LazyBvOpKind.SDIVO, left, right)[0]
+        if (open <= 1) return listOf(single)
+        return circuitOrDeferred(kind, value, emptyList(), canEagerlyBlast((open - 1) * kind.clausesPerCell))
     }
 
     private fun multiplyBits(left: List<Int>, right: List<Int>): List<Int> {
         val width = left.size
-        val leftConst = isConstantBits(left)
-        val rightConst = isConstantBits(right)
-        if (leftConst && rightConst) {
-            val product = IncrementalBitVectorOpComponent.evaluateExact(
-                LazyBvOpKind.MUL,
-                constantBitsToBigInt(left),
-                constantBitsToBigInt(right),
-                width,
-            )
-            return bigIntToConstBits(product, width)
-        }
-        if (leftConst) return multiplyByConstant(right, left)
-        if (rightConst) return multiplyByConstant(left, right)
+        foldedBits(LazyBvOpKind.MUL, left, right)?.let { return it }
+        if (isConstantBits(left)) return multiplyByConstant(right, left)
+        if (isConstantBits(right)) return multiplyByConstant(left, right)
         val leftNonZero = countNonZeroBits(left)
         val rightNonZero = countNonZeroBits(right)
         if (leftNonZero == 0 || rightNonZero == 0) return List(width) { gates.zero }
-        val bitProduct = leftNonZero.toLong() * rightNonZero.toLong()
-        if (bitProduct <= SmtTuning.EAGER_BV_NONLINEAR_BIT_PRODUCT_LIMIT.toLong() &&
-            canEagerlyBlast(bitProduct * ADD_CLAUSES_PER_BIT)
-        ) {
-            return circuit.multiply(left, right)
-        }
-        return registerLazyWordOp(LazyBvOpKind.MUL, left, right)
+        val eager = fitsEagerProduct(leftNonZero.toLong() * rightNonZero.toLong(), LazyBvOpKind.MUL.clausesPerCell)
+        return circuitOrDeferred(LazyBvOpKind.MUL, left, right, eager)
     }
 
     private fun multiplyByConstant(variable: List<Int>, constBits: List<Int>): List<Int> {
@@ -647,32 +421,17 @@ internal class SmtIncrementalBitVectors(
         if (nonZeroVar == 0) return List(width) { z }
         val effectivePop = minOf(posPop, negPop + 1)
         val bitProduct = effectivePop.toLong() * nonZeroVar.toLong()
-        if (bitProduct <= SmtTuning.EAGER_BV_NONLINEAR_BIT_PRODUCT_LIMIT.toLong() &&
-            canEagerlyBlast(bitProduct * ADD_CLAUSES_PER_BIT)
-        ) {
-            return if (negPop + 1 < posPop) {
-                negateBits(circuit.multiply(variable, negatedConstBits(constBits, lsb)))
-            } else {
-                circuit.multiply(variable, constBits)
-            }
+        val eager = fitsEagerProduct(bitProduct, LazyBvOpKind.MUL.clausesPerCell)
+        if (eager && negPop + 1 < posPop) {
+            return negateBits(circuit.multiply(variable, negatedConstBits(constBits, lsb)))
         }
-        return registerLazyWordOp(LazyBvOpKind.MUL, variable, constBits)
+        return circuitOrDeferred(LazyBvOpKind.MUL, variable, constBits, eager)
     }
 
     private fun divModBits(kind: LazyBvOpKind, left: List<Int>, right: List<Int>): List<Int> {
         val width = left.size
-        val leftConst = isConstantBits(left)
-        val rightConst = isConstantBits(right)
-        if (leftConst && rightConst) {
-            val value = IncrementalBitVectorOpComponent.evaluateExact(
-                kind,
-                constantBitsToBigInt(left),
-                constantBitsToBigInt(right),
-                width,
-            )
-            return bigIntToConstBits(value, width)
-        }
-        if (rightConst) {
+        foldedBits(kind, left, right)?.let { return it }
+        if (isConstantBits(right)) {
             val packed = constantPopAndLsb(right)
             val pop = (packed ushr Int.SIZE_BITS).toInt()
             val lsb = packed.toInt()
@@ -697,7 +456,7 @@ internal class SmtIncrementalBitVectors(
             }
             if (pop == 1 && (kind == LazyBvOpKind.UDIV || kind == LazyBvOpKind.UREM)) {
                 return if (kind == LazyBvOpKind.UDIV) {
-                    List(width) { i -> if (i + lsb < width) left[i + lsb] else gates.zero }
+                    shiftRightConst(left, lsb, gates.zero)
                 } else {
                     List(width) { i -> if (i < lsb) left[i] else gates.zero }
                 }
@@ -706,65 +465,27 @@ internal class SmtIncrementalBitVectors(
         val leftNonZero = countNonZeroBits(left)
         val bitProduct = width.toLong() * width.toLong()
         val eager = (leftNonZero == 0 || bitProduct <= SmtTuning.EAGER_BV_NONLINEAR_BIT_PRODUCT_LIMIT.toLong()) &&
-            canEagerlyBlast(bitProduct * ADD_CLAUSES_PER_BIT)
-        if (eager) {
-            return when (kind) {
-                LazyBvOpKind.UDIV -> unsignedDivRemCached(left, right).first
-                LazyBvOpKind.UREM -> unsignedDivRemCached(left, right).second
-                LazyBvOpKind.SDIV -> circuit.signedDivide(left, right)
-                LazyBvOpKind.SREM -> circuit.signedRemainder(left, right)
-                LazyBvOpKind.SMOD -> circuit.signedModulo(left, right)
-                else -> bail()
-            }
-        }
-        return registerLazyWordOp(kind, left, right)
+            canEagerlyBlast(bitProduct * kind.clausesPerCell)
+        return circuitOrDeferred(kind, left, right, eager)
     }
 
-    private fun mulOverflowBit(kind: LazyBvOpKind, left: List<Int>, right: List<Int>): Int {
-        val width = left.size
-        val constLeft = constantValueOrNull(left)
-        val constRight = constantValueOrNull(right)
-        if (constLeft != null && constRight != null) {
-            val res = IncrementalBitVectorOpComponent.evaluateExact(kind, constLeft, constRight, width)
-            return if (res == BIG_ONE) gates.one else gates.zero
-        }
+    private fun mulOverflowBits(kind: LazyBvOpKind, left: List<Int>, right: List<Int>): List<Int> {
+        foldedBits(kind, left, right)?.let { return it }
         val leftNonZero = countNonZeroBits(left)
         val rightNonZero = countNonZeroBits(right)
-        if (leftNonZero == 0 || rightNonZero == 0) return gates.zero
-        val weightedProduct = leftNonZero.toLong() * rightNonZero.toLong() * OVERFLOW_BLAST_WEIGHT
-        val eager = weightedProduct <= SmtTuning.EAGER_BV_NONLINEAR_BIT_PRODUCT_LIMIT.toLong() &&
-            canEagerlyBlast(weightedProduct * ADD_CLAUSES_PER_BIT)
-        if (eager) {
-            return if (kind == LazyBvOpKind.UMULO) {
-                circuit.unsignedMultiplyOverflow(left, right)
-            } else {
-                circuit.signedMultiplyOverflow(left, right)
-            }
-        }
-        return registerLazyWordOp(kind, left, right)[0]
+        if (leftNonZero == 0 || rightNonZero == 0) return listOf(gates.zero)
+        val weightedProduct = leftNonZero.toLong() * rightNonZero.toLong() * SmtTuning.BV_OVERFLOW_PRODUCT_WEIGHT
+        return circuitOrDeferred(kind, left, right, fitsEagerProduct(weightedProduct, SmtTuning.BV_ADDER_CLAUSES))
     }
 
-    private fun registerLazyWordOp(kind: LazyBvOpKind, left: List<Int>, right: List<Int>): List<Int> {
+    private fun registerLazyWordOp(
+        kind: LazyBvOpKind,
+        left: List<Int>,
+        right: List<Int>,
+        condition: Int = -1,
+    ): List<Int> {
         if (termSession.isRootUnsat()) return List(if (kind.predicate) 1 else left.size) { gates.zero }
-        val lhsArr = IntArray(left.size) { left[it] }
-        val rhsArr = IntArray(right.size) { right[it] }
-        val res = termSession.registerLazyBvOp(kind, lhsArr, rhsArr)
-        return List(res.size) { res[it] }
-    }
-
-    private fun registerLazyUnaryOp(kind: LazyBvOpKind, operand: List<Int>): List<Int> {
-        if (termSession.isRootUnsat()) return List(if (kind.predicate) 1 else operand.size) { gates.zero }
-        val lhsArr = IntArray(operand.size) { operand[it] }
-        val res = termSession.registerLazyBvOp(kind, lhsArr)
-        return List(res.size) { res[it] }
-    }
-
-    private fun registerLazyWordIte(condition: Int, whenTrue: List<Int>, whenFalse: List<Int>): List<Int> {
-        if (termSession.isRootUnsat()) return List(whenTrue.size) { gates.zero }
-        val tArr = IntArray(whenTrue.size) { whenTrue[it] }
-        val eArr = IntArray(whenFalse.size) { whenFalse[it] }
-        val res = termSession.registerLazyBvOp(LazyBvOpKind.ITE, tArr, eArr, condLit = condition)
-        return List(res.size) { res[it] }
+        return termSession.registerLazyBvOp(kind, left.toIntArray(), right.toIntArray(), condition).toList()
     }
 
     private fun countNonTrivialPairBits(left: List<Int>, right: List<Int>): Int {
@@ -797,11 +518,6 @@ internal class SmtIncrementalBitVectors(
             if (bits[i] != z) return false
         }
         return true
-    }
-
-    private fun constantValueOrNull(bits: List<Int>): BigInt? {
-        if (!isConstantBits(bits)) return null
-        return constantBitsToBigInt(bits)
     }
 
     private fun constantBitsToBigInt(bits: List<Int>): BigInt {
@@ -863,6 +579,9 @@ internal class SmtIncrementalBitVectors(
         return List(bits.size) { i -> if (i < shift) z else bits[i - shift] }
     }
 
+    private fun shiftRightConst(bits: List<Int>, shift: Int, fill: Int): List<Int> =
+        List(bits.size) { i -> if (i + shift < bits.size) bits[i + shift] else fill }
+
     private fun countNonZeroBits(bits: List<Int>): Int {
         val z = gates.zero
         var count = 0
@@ -872,32 +591,11 @@ internal class SmtIncrementalBitVectors(
 
     private fun bvTerm(bits: List<Int>): SmtTerm = termSession.bvFromLiterals(IntArray(bits.size) { bits[it] })
 
-    private fun canonicalOperands(operator: String, operands: List<List<Int>>): List<List<Int>> {
-        if (operands.size != 2 || operator !in COMMUTATIVE_BINARY_OPS) return operands
-        return if (compareWords(operands[0], operands[1]) > 0) listOf(operands[1], operands[0]) else operands
-    }
-
-    private fun compareWords(left: List<Int>, right: List<Int>): Int {
-        val sizeCompare = left.size.compareTo(right.size)
-        if (sizeCompare != 0) return sizeCompare
-        for (i in left.indices) {
-            val cmp = left[i].compareTo(right[i])
-            if (cmp != 0) return cmp
-        }
-        return 0
-    }
-
     private fun parsePositiveWidth(text: String): Int {
         if (text.isEmpty() || text.any { it !in '0'..'9' } || text.all { it == '0' }) bail()
         val value = text.toLongOrNull()
             ?: throw PolynomialSourceRepresentationDeclined("bitvector width exceeds representable size")
         return checkWidth(value)
-    }
-
-    private fun parseNonNegativeIndex(text: String): Int {
-        if (text.isEmpty() || text.any { it !in '0'..'9' }) bail()
-        return text.toIntOrNull()
-            ?: throw PolynomialSourceRepresentationDeclined("bitvector index exceeds representable size")
     }
 
     private fun checkWidth(width: Long): Int {
@@ -910,39 +608,11 @@ internal class SmtIncrementalBitVectors(
 
     companion object {
         private const val HEX_BITS = 4
-        private const val HEX_RADIX = 16
         private const val LOW_WORD_MASK = 0xFFFF_FFFFL
-        private const val OVERFLOW_BLAST_WEIGHT = 4L
-        private const val AND_OR_GATE_CLAUSES = 3L
-        private const val XOR_GATE_CLAUSES = 4L
-        private const val ITE_GATE_CLAUSES = 4L
-        private const val COMP_CLAUSES_PER_BIT = 7L
-        private const val LESS_CLAUSES_PER_BIT = 8L
-        private const val NEG_CLAUSES_PER_BIT = 10L
-        private const val ADD_CLAUSES_PER_BIT = 17L
-
-        val OPERATORS = setOf(
-            "concat",
-            "bvnot", "bvneg", "bvnego", "bvredor", "bvredand",
-            "bvand", "bvor", "bvxor", "bvnand", "bvnor", "bvxnor",
-            "bvadd", "bvsub", "bvmul", "bvudiv", "bvurem", "bvsdiv", "bvsrem", "bvsmod",
-            "bvshl", "bvlshr", "bvashr", "bvcomp",
-            "bvult", "bvule", "bvugt", "bvuge", "bvslt", "bvsle", "bvsgt", "bvsge",
-            "bvuaddo", "bvsaddo", "bvusubo", "bvssubo", "bvsdivo", "bvumulo", "bvsmulo",
-            "ubv_to_int", "sbv_to_int", "bv2nat", "bv2int",
-        )
 
         val INDEXED_OPERATORS = setOf(
             "extract", "zero_extend", "sign_extend", "repeat",
             "rotate_left", "rotate_right", "int_to_bv", "int2bv",
-        )
-
-        private val TO_INT_OPS = setOf("ubv_to_int", "sbv_to_int", "bv2nat", "bv2int")
-        private val UNARY_OPS = setOf("bvnot", "bvneg", "bvnego", "bvredor", "bvredand")
-        private val ASSOCIATIVE_OPS = setOf("bvand", "bvor", "bvxor", "bvadd", "bvmul")
-        private val COMMUTATIVE_BINARY_OPS = setOf(
-            "bvand", "bvor", "bvxor", "bvnand", "bvnor", "bvxnor",
-            "bvadd", "bvmul", "bvcomp", "bvuaddo", "bvsaddo", "bvumulo", "bvsmulo",
         )
     }
 }

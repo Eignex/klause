@@ -5,12 +5,10 @@ import com.eignex.klause.lowering.FloatCoordinate
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.algebraicRealValue
+import com.eignex.klause.solver.open.exactRational
 import com.eignex.klause.solver.open.publicationNarrowing
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.parseBigInt
 
 /** Render one solved sample in FlatZinc output format. */
 fun writeFlatZincSolution(program: FlatZincProgram, sample: Sample, outputObjective: Boolean = false): String =
@@ -59,11 +57,7 @@ internal class FlatZincValues private constructor(
         assignment::intValue,
         approximateRealValue = { id ->
             if (assignment is OpenTheoryAssignment.Sampled) assignment.sample.approximateRealValue(id)
-            else {
-                val parts = assignment.realValue(id).split('/')
-                val denominator = if (parts.size == 1) BIG_ONE else parseBigInt(parts[1])
-                BigFraction.of(parseBigInt(parts[0]), denominator).toDouble()
-            }
+            else exactRational(assignment.realValue(id)).toDouble()
         },
         exactRealValue = { id ->
             val sample = (assignment as? OpenTheoryAssignment.Sampled)?.sample

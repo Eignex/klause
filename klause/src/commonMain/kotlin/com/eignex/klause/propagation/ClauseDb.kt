@@ -44,9 +44,9 @@ internal fun PropagationState.forEachBinaryPartner(lit: Int, action: (other: Int
     }
 }
 
-internal fun PropagationState.factorAt(fid: Int): Propagator = when {
-    retiredLearnedFactor(fid) -> NoPropagator
+internal fun PropagationState.factorAt(fid: Int): Propagator = liveFactorAt(fid) ?: NoPropagator
 
+internal fun PropagationState.liveFactorAt(fid: Int): Propagator? = when {
     fid < baseFactorCount -> if (nativeEngine != null || nativeBaseClauseAt(fid)) {
         problem.factors[fid].propagatorProjection()
     } else baseFactors[fid]
@@ -56,6 +56,7 @@ internal fun PropagationState.factorAt(fid: Int): Propagator = when {
         ClausePropagator(literals.litVars(), emptyIntArray(), literals)
     }
 
+    retiredLearnedFactor(fid) -> null
     else -> learned.store[fid - baseFactorCount]
 }
 

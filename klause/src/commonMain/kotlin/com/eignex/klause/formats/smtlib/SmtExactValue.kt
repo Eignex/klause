@@ -18,7 +18,7 @@ import com.eignex.klause.util.forEachStored
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.div
-import com.eignex.util.numbers.gcd
+import com.eignex.util.numbers.lcm
 import com.eignex.util.numbers.times
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -65,7 +65,7 @@ fun smtRootTerm(
     var denominator = BIG_ONE
     coefficients.forEachStored { _, coefficient ->
         cancellation.smtValueCheckpoint()
-        denominator = denominator / denominator.gcd(coefficient.den) * coefficient.den
+        denominator = denominator.lcm(coefficient.den)
     }
     val terms = buildList {
         coefficients.forEachStored { exponent, coefficient ->
@@ -119,7 +119,6 @@ fun OpenTheoryAssignment.smtRealValue(id: Int, cancellation: ExecutionControl = 
     cancellation.smtValueCheckpoint()
     return when (this) {
         is OpenTheoryAssignment.Sampled -> sample.smtRealValue(id, cancellation)
-        is OpenTheoryAssignment.Difference -> sample.smtRealValue(id, cancellation)
         is OpenTheoryAssignment.Rebuilt -> base.smtRealValue(id, cancellation)
         else -> symbolicRealValue(id)?.let { smtSymbolicTerm(it, cancellation) }
             ?: algebraicRealValue(id)?.let { smtAlgebraicTerm(it, cancellation) } ?: smtRealTerm(realValue(id))
@@ -137,7 +136,6 @@ internal fun OpenTheoryAssignment.smtExactRealValue(id: Int, cancellation: Execu
     cancellation.smtValueCheckpoint()
     return when (this) {
         is OpenTheoryAssignment.Sampled -> sample.smtExactRealValue(id, cancellation)
-        is OpenTheoryAssignment.Difference -> sample.smtExactRealValue(id, cancellation)
         is OpenTheoryAssignment.Rebuilt -> base.smtExactRealValue(id, cancellation)
         else -> symbolicRealValue(id)
             ?: algebraicRealValue(id)?.let { ExactRealValue(ExactRealExpression.Algebraic(it)) }

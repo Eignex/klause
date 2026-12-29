@@ -4,8 +4,10 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceBound
+import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.sourceSense
 import com.eignex.klause.solver.execution.sourceUnits
 import com.eignex.klause.solver.incumbent.ModelIdentity
@@ -23,6 +25,7 @@ import com.eignex.klause.solver.result.QuadraticObjectiveBound
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.sourceQuadraticObjective
+import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.util.numbers.BigFraction
@@ -68,6 +71,24 @@ internal fun forwardQuadraticIncumbent(
             )
         }
     }
+}
+
+// The result of a numerical route, as a quadratic execution when the invocation asked for one.
+internal fun OpenTheoryExecution.Optimize.numericalResult(
+    invocation: PreparedSourceInvocation,
+    answer: SourceAnswer,
+    preparationStats: PresolveStats? = null,
+): SourceExecutionResult {
+    if (!invocation.request.requiresQuadraticCompletion) {
+        return SourceExecutionResult(
+            invocation, answer, NativeEvidence.Open(this), preparationStats = preparationStats,
+        )
+    }
+    val quadratic = asQuadraticExecution(invocation, answer)
+    return SourceExecutionResult(
+        invocation, quadratic.result.sourceAnswer(invocation), NativeEvidence.Quadratic(quadratic),
+        preparationStats = preparationStats,
+    )
 }
 
 internal fun OpenTheoryExecution.Optimize.asQuadraticExecution(

@@ -42,11 +42,16 @@ internal class SmtIncrementalArithmetic(
         val toInt = MutableIntObjectMap<SmtTerm>()
     }
 
+    // An operator leaves its value at a zero divisor to a function of the dividend.
+    private class ZeroDivision(val operator: String, val name: String, val sort: SmtTermSort) {
+        var symbol: SmtFunctionSymbol? = null
+    }
+
     private val rootFixedConstants = MutableIntObjectMap<BigFraction>()
     private val frames = arrayListOf(CacheFrame())
-    private var divByZeroSym: SmtFunctionSymbol? = null
-    private var modByZeroSym: SmtFunctionSymbol? = null
-    private var realDivByZeroSym: SmtFunctionSymbol? = null
+    private val divByZero = ZeroDivision("div", ".div0", SmtTermSort.Int)
+    private val modByZero = ZeroDivision("mod", ".mod0", SmtTermSort.Int)
+    private val realDivByZero = ZeroDivision("/", ".rdiv0", SmtTermSort.Real)
     private var nextAux = 0
 
     fun onPush(count: Int) {
@@ -63,9 +68,9 @@ internal class SmtIncrementalArithmetic(
         rootFixedConstants.clear()
         frames.clear()
         frames.add(CacheFrame())
-        divByZeroSym = null
-        modByZeroSym = null
-        realDivByZeroSym = null
+        divByZero.symbol = null
+        modByZero.symbol = null
+        realDivByZero.symbol = null
         nextAux = 0
     }
 
@@ -137,19 +142,19 @@ internal class SmtIncrementalArithmetic(
     private fun divideRealBinary(num: SmtTerm, den: SmtTerm): SmtTerm {
         val constDen = resolveRootConstant(den)
         if (constDen != null) {
-            if (constDen == BigFraction.ZERO) return applyRealDivByZero(num)
+            if (constDen == BigFraction.ZERO) return realDivByZero.of(num)
             val reciprocal = BigFraction.of(constDen.den, constDen.num)
             return termSession.mul(reciprocal, num)
         }
         val key = pairKey(num.id, den.id)
-        findVarRealDiv(key)?.let { return it }
+        innermost { it.varRealDiv[key] }?.let { return it }
         val q = termSession.declareConst(".rdiv.${nextAux++}", SmtTermSort.Real)
         val prod = termSession.mulNonlinear(den, q)
         val zero = termSession.realConst(BigFraction.ZERO)
         val denZero = termSession.eq(den, zero)
         termSession.assertPermanent(termSession.or(listOf(denZero, termSession.eq(prod, num))))
         termSession.assertPermanent(
-            termSession.or(listOf(termSession.not(denZero), termSession.eq(q, applyRealDivByZero(num)))),
+            termSession.or(listOf(termSession.not(denZero), termSession.eq(q, realDivByZero.of(num)))),
         )
         frames.last().varRealDiv[key] = q
         return q
@@ -192,7 +197,7 @@ internal class SmtIncrementalArithmetic(
         val aligned = if (isReal && x.sort == SmtTermSort.Int) termSession.toReal(x) else x
         val c = resolveRootConstant(aligned)
         if (c != null) {
-            val mag = if (c < BigFraction.ZERO) c.negated() else c
+            val mag = c.abs()
             return if (isReal) termSession.realConst(mag) else termSession.intConst(mag.num)
         }
         val zero = if (isReal) termSession.realConst(BigFraction.ZERO) else termSession.intConst(BIG_ZERO)
@@ -206,7 +211,7 @@ internal class SmtIncrementalArithmetic(
         if (x.sort != SmtTermSort.Real) bail()
         val c = resolveRootConstant(x)
         if (c != null) return termSession.intConst(c.floor().num)
-        findToInt(x.id)?.let { return it }
+        innermost { it.toInt[x.id] }?.let { return it }
         val q = termSession.declareConst(".toint.${nextAux++}", SmtTermSort.Int)
         val qReal = termSession.toReal(q)
         val qPlus1 = termSession.add(listOf(qReal, termSession.realConst(BigFraction.ONE)))
@@ -273,55 +278,22 @@ internal class SmtIncrementalArithmetic(
         captured: MutableMap<String, SmtValue>,
         valueOfTerm: (SmtTerm, SmtSort) -> SmtValue,
     ) {
-        recordDivByZeroInterpretation(
-            symbol = divByZeroSym,
-            key = "@operation:div",
-            sort = SmtSort.Int,
-            zeroValue = SmtValue.Integer("0"),
-            termModel = termModel,
-            captured = captured,
-            valueOfTerm = valueOfTerm,
-        )
-        recordDivByZeroInterpretation(
-            symbol = modByZeroSym,
-            key = "@operation:mod",
-            sort = SmtSort.Int,
-            zeroValue = SmtValue.Integer("0"),
-            termModel = termModel,
-            captured = captured,
-            valueOfTerm = valueOfTerm,
-        )
-        recordDivByZeroInterpretation(
-            symbol = realDivByZeroSym,
-            key = "@operation:/",
-            sort = SmtSort.Real,
-            zeroValue = SmtValue.Real("0.0"),
-            termModel = termModel,
-            captured = captured,
-            valueOfTerm = valueOfTerm,
-        )
-    }
-
-    private fun recordDivByZeroInterpretation(
-        symbol: SmtFunctionSymbol?,
-        key: String,
-        sort: SmtSort,
-        zeroValue: SmtValue,
-        termModel: SmtTermModel,
-        captured: MutableMap<String, SmtValue>,
-        valueOfTerm: (SmtTerm, SmtSort) -> SmtValue,
-    ) {
-        val apps = symbol?.let(termModel::functionApplications).orEmpty()
-        val entries = ArrayList<Pair<List<SmtValue>, SmtValue>>(apps.size)
-        val seen = HashSet<SmtValue>()
-        for ((argTerms, resTerm) in apps) {
-            val argVal = valueOfTerm(argTerms.single(), sort)
-            if (seen.add(argVal)) {
-                entries.add(listOf(argVal, zeroValue) to valueOfTerm(resTerm, sort))
+        for (operation in listOf(divByZero, modByZero, realDivByZero)) {
+            val real = operation.sort == SmtTermSort.Real
+            val sort: SmtSort = if (real) SmtSort.Real else SmtSort.Int
+            val zeroValue: SmtValue = if (real) SmtValue.Real("0.0") else SmtValue.Integer("0")
+            val apps = operation.symbol?.let(termModel::functionApplications).orEmpty()
+            val entries = ArrayList<Pair<List<SmtValue>, SmtValue>>(apps.size)
+            val seen = HashSet<SmtValue>()
+            for ((argTerms, resTerm) in apps) {
+                val argVal = valueOfTerm(argTerms.single(), sort)
+                if (seen.add(argVal)) {
+                    entries.add(listOf(argVal, zeroValue) to valueOfTerm(resTerm, sort))
+                }
             }
+            val defaultVal = entries.lastOrNull()?.second ?: zeroValue
+            captured["@operation:${operation.operator}"] = SmtValue.Function(listOf(sort, sort), entries, defaultVal)
         }
-        val defaultVal = entries.lastOrNull()?.second ?: zeroValue
-        captured[key] = SmtValue.Function(listOf(sort, sort), entries, defaultVal)
     }
 
     private fun euclideanDivMod(a: SmtTerm, b: SmtTerm): Pair<SmtTerm, SmtTerm> {
@@ -330,7 +302,7 @@ internal class SmtIncrementalArithmetic(
         if (constB != null) {
             if (!constB.isInteger) bail()
             val d = constB.num
-            if (d == BIG_ZERO) return applyIntDivByZero(a) to applyIntModByZero(a)
+            if (d == BIG_ZERO) return divByZero.of(a) to modByZero.of(a)
             if (constA != null) {
                 if (!constA.isInteger) bail()
                 var r = constA.num.remainderOf(d)
@@ -341,7 +313,7 @@ internal class SmtIncrementalArithmetic(
             if (d == BIG_ONE) return a to termSession.intConst(BIG_ZERO)
             if (d == -BIG_ONE) return termSession.neg(a) to termSession.intConst(BIG_ZERO)
             val key = a.id to d
-            findConstDivMod(key)?.let { return it }
+            innermost { it.constDivMod[key] }?.let { return it }
             val q = termSession.declareConst(".idiv.${nextAux++}", SmtTermSort.Int)
             val r = termSession.declareBoundedIntConst(lower = BIG_ZERO, upper = d.abs() - BIG_ONE)
             val dqPlusR = termSession.add(listOf(termSession.mul(d, q), r))
@@ -352,7 +324,7 @@ internal class SmtIncrementalArithmetic(
         }
 
         val key = pairKey(a.id, b.id)
-        findVarDivMod(key)?.let { return it }
+        innermost { it.varDivMod[key] }?.let { return it }
         val q = termSession.declareConst(".idiv.${nextAux++}", SmtTermSort.Int)
         val r = termSession.declareConst(".imod.${nextAux++}", SmtTermSort.Int)
         val prod = termSession.mulNonlinear(b, q)
@@ -368,37 +340,19 @@ internal class SmtIncrementalArithmetic(
             termSession.or(listOf(termSession.not(bNeg), termSession.lt(r, termSession.neg(b)))),
         )
         termSession.assertPermanent(
-            termSession.or(listOf(termSession.not(bZero), termSession.eq(q, applyIntDivByZero(a)))),
+            termSession.or(listOf(termSession.not(bZero), termSession.eq(q, divByZero.of(a)))),
         )
         termSession.assertPermanent(
-            termSession.or(listOf(termSession.not(bZero), termSession.eq(r, applyIntModByZero(a)))),
+            termSession.or(listOf(termSession.not(bZero), termSession.eq(r, modByZero.of(a)))),
         )
         val pair = q to r
         frames.last().varDivMod[key] = pair
         return pair
     }
 
-    private fun applyIntDivByZero(a: SmtTerm): SmtTerm {
-        val sym = divByZeroSym ?: termSession.declareFun(".div0", listOf(SmtTermSort.Int), SmtTermSort.Int).also {
-            divByZeroSym = it
-        }
-        return termSession.apply(sym, listOf(a))
-    }
-
-    private fun applyIntModByZero(a: SmtTerm): SmtTerm {
-        val sym = modByZeroSym ?: termSession.declareFun(".mod0", listOf(SmtTermSort.Int), SmtTermSort.Int).also {
-            modByZeroSym = it
-        }
-        return termSession.apply(sym, listOf(a))
-    }
-
-    private fun applyRealDivByZero(a: SmtTerm): SmtTerm {
-        val sym = realDivByZeroSym ?: termSession.declareFun(
-            ".rdiv0",
-            listOf(SmtTermSort.Real),
-            SmtTermSort.Real,
-        ).also { realDivByZeroSym = it }
-        return termSession.apply(sym, listOf(a))
+    private fun ZeroDivision.of(dividend: SmtTerm): SmtTerm {
+        val function = symbol ?: termSession.declareFun(name, listOf(sort), sort).also { symbol = it }
+        return termSession.apply(function, listOf(dividend))
     }
 
     private fun ensureReal(term: SmtTerm): SmtTerm = when (term.sort) {
@@ -407,23 +361,9 @@ internal class SmtIncrementalArithmetic(
         else -> bail()
     }
 
-    private fun findConstDivMod(key: Pair<Int, BigInt>): Pair<SmtTerm, SmtTerm>? {
-        for (i in frames.lastIndex downTo 0) frames[i].constDivMod[key]?.let { return it }
-        return null
-    }
-
-    private fun findVarDivMod(key: Long): Pair<SmtTerm, SmtTerm>? {
-        for (i in frames.lastIndex downTo 0) frames[i].varDivMod[key]?.let { return it }
-        return null
-    }
-
-    private fun findVarRealDiv(key: Long): SmtTerm? {
-        for (i in frames.lastIndex downTo 0) frames[i].varRealDiv[key]?.let { return it }
-        return null
-    }
-
-    private fun findToInt(termId: Int): SmtTerm? {
-        for (i in frames.lastIndex downTo 0) frames[i].toInt[termId]?.let { return it }
+    // The innermost frame's entry wins.
+    private inline fun <T : Any> innermost(entry: (CacheFrame) -> T?): T? {
+        for (i in frames.lastIndex downTo 0) entry(frames[i])?.let { return it }
         return null
     }
 

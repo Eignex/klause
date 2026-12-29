@@ -8,9 +8,11 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.OWN_ORIGIN
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.stats.SearchStatsSink
+import com.eignex.klause.util.LocalCoordinates
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.MutableIntIntMap
+import com.eignex.util.numbers.saturatedAdd
 
 // Recovers plain 2..6-literal XOR cubes and 2-literal conjunction-camouflaged XOR equations from
 // clauses at a safe root, eliminates each connected component over GF(2) (pivoting virtual gate
@@ -23,6 +25,7 @@ internal class ParityInprocessingPass(
     override val spending = InprocessingSpending(InprocessingKind.Parity, tuning)
 
     private var initialAttempted = false
+    private var mixedScanWork = 0L
     private var completedOnce = false
     private var lastScannedPins = -1
 
@@ -32,6 +35,7 @@ internal class ParityInprocessingPass(
 
     override fun reset() {
         initialAttempted = false
+        mixedScanWork = 0L
         completedOnce = false
         lastScannedPins = -1
     }
@@ -48,9 +52,15 @@ internal class ParityInprocessingPass(
         }
         val currentPins = session.explanationState.boolPinOrder.size
         if (completedOnce && currentPins == lastScannedPins) return
+        // In a mixed model the clauses may just channel integer constraints. Give plain equations
+        // the first root and let each scheduled retry pay for a replay plus as much new work.
+        val staged = session.problem.numIntVars > 0 && params.inprocessingRootWork == Long.MAX_VALUE
+        val plainOnly = staged && !initialAttempted
+        val allowance = if (staged && mixedScanWork > 0L) minOf(containingWork, mixedScanWork) else containingWork
         initialAttempted = true
-        spending.run(session, params, stats, containingWork = containingWork) { budget ->
-            runParity(session, params, budget)
+        spending.run(session, params, stats, containingWork = allowance) { budget ->
+            runParity(session, params, budget, plainOnly)
+            if (staged) mixedScanWork = maxOf(mixedScanWork, saturatedAdd(budget.spent, budget.spent))
         }
     }
 
@@ -58,6 +68,7 @@ internal class ParityInprocessingPass(
         session: PropagationSession,
         params: BacktrackParams,
         budget: InprocessingBudget,
+        plainOnly: Boolean,
     ) {
         val scratchLimit = minOf(params.learnedMemoryScratchBytes, tuning.parityMaxBytes)
         val maxSlots = parityHighestPowerOfTwo(
@@ -70,7 +81,7 @@ internal class ParityInprocessingPass(
 
         val beforePins = session.explanationState.boolPinOrder.size
         val table = ParityCubeTable(PARITY_INITIAL_TABLE_CAPACITY, maxSlots)
-        val buffer = if (maxWidth >= 4) ParityClauseBuffer() else null
+        val buffer = if (!plainOnly && maxWidth >= 4) ParityClauseBuffer() else null
         val widePosCount = if (maxWidth >= 4) MutableIntIntMap() else null
         val wideNegCount = if (maxWidth >= 4) MutableIntIntMap() else null
         val wideSpan = collectClauses(
@@ -106,7 +117,7 @@ internal class ParityInprocessingPass(
             ranElimination = true
         }
 
-        if (wideSpan.hasWide && widePosCount != null && wideNegCount != null) {
+        if (!plainOnly && wideSpan.hasWide && widePosCount != null && wideNegCount != null) {
             val gateBuffer = if (ranElimination && session.explanationState.boolPinOrder.size > beforePins) {
                 ParityClauseBuffer().also { fresh ->
                     if (!fillGateBuffer(session, maxWidth, widePosCount, wideNegCount, fresh, budget)) return
@@ -134,6 +145,7 @@ internal class ParityInprocessingPass(
             ranElimination = true
         }
 
+        if (plainOnly && wideSpan.hasWide) return
         completedOnce = true
         lastScannedPins = if (ranElimination) session.explanationState.boolPinOrder.size else beforePins
     }
@@ -200,32 +212,35 @@ internal class ParityInprocessingPass(
         val factors = problem.factors
         val litBuf = IntArray(maxWidth)
         val localScratch = IntArray(maxWidth)
+        fun addActive(literals: IntArray): Boolean {
+            val width = extractActiveSortedClause(session, literals, numBoolVars, maxWidth, litBuf, budget)
+            if (width < 0) return false
+            return width < 2 || !touchesWideVar(litBuf, width, widePosCount, wideNegCount) ||
+                buffer.addSortedGlobalClause(litBuf, width, localScratch, budget)
+        }
         for (index in factors.indices) {
             if (!budget.visit(1)) return false
             val factor = factors[index] as? Clause ?: continue
             if (factor.tautological || session.rootSourceClauseSize(index) == 0) continue
-            val width = extractActiveSortedClause(session, factor.literals, numBoolVars, maxWidth, litBuf, budget)
-            if (width < 0) return false
-            if (width < 2 || !touchesWideVar(litBuf, width, widePosCount, wideNegCount)) continue
-            if (!buffer.addSortedGlobalClause(litBuf, width, localScratch, budget)) return false
+            if (!addActive(factor.literals)) return false
         }
-        val learnedCount = session.learnedClauseCount
-        if (learnedCount > 0) {
-            val scanLimit = minOf(learnedCount, tuning.parityMaxLearnedBinaryScan)
-            var checked = 0
-            for (li in learnedCount - 1 downTo 0) {
-                if (checked >= scanLimit) break
-                if (!budget.visit(1)) return false
-                if (!session.isLearnedClause(li) || session.learnedClauseLiteralCount(li) != 2) continue
-                checked++
-                val width = extractActiveSortedClause(
-                    session, session.learnedClauseLiterals(li), numBoolVars, maxWidth, litBuf, budget,
-                )
-                if (width < 0) return false
-                if (width >= 2 && touchesWideVar(litBuf, width, widePosCount, wideNegCount)) {
-                    if (!buffer.addSortedGlobalClause(litBuf, width, localScratch, budget)) return false
-                }
-            }
+        return forEachLearnedBinary(session, 1, budget, ::addActive)
+    }
+
+    // Newest first, over at most the scan limit of binaries. False when the budget or action stops the scan.
+    private inline fun forEachLearnedBinary(
+        session: PropagationSession,
+        visitUnits: Int,
+        budget: InprocessingBudget,
+        action: (IntArray) -> Boolean,
+    ): Boolean {
+        var unscanned = tuning.parityMaxLearnedBinaryScan
+        for (index in session.learnedClauseCount - 1 downTo 0) {
+            if (unscanned <= 0) break
+            if (!budget.visit(visitUnits)) return false
+            if (!session.isLearnedClause(index) || session.learnedClauseLiteralCount(index) != 2) continue
+            unscanned--
+            if (!action(session.learnedClauseLiterals(index))) return false
         }
         return true
     }
@@ -451,25 +466,12 @@ internal class ParityInprocessingPass(
                 }
             }
         }
-        val learnedCount = session.learnedClauseCount
-        if (learnedCount > 0) {
-            val scanLimit = minOf(learnedCount, tuning.parityMaxLearnedBinaryScan)
-            var checked = 0
-            for (index in learnedCount - 1 downTo 0) {
-                if (checked >= scanLimit) break
-                if (!budget.visit(2)) return null
-                if (!session.isLearnedClause(index) || session.learnedClauseLiteralCount(index) != 2) continue
-                checked++
-                val literals = session.learnedClauseLiterals(index)
-                if (recordClause(
-                        session, literals, numBoolVars, maxWidth, litBuf, localScratch, table, buffer,
-                        null, null, budget,
-                    ) < 0
-                ) {
-                    return null
-                }
-            }
+        val scanned = forEachLearnedBinary(session, 2, budget) { literals ->
+            recordClause(
+                session, literals, numBoolVars, maxWidth, litBuf, localScratch, table, buffer, null, null, budget,
+            ) >= 0
         }
+        if (!scanned) return null
         return WideClauseSpan(firstWide, lastWide, hasPlainCandidate)
     }
 
@@ -546,22 +548,14 @@ internal class ParityInprocessingPass(
     }
 
     private fun partitionComponents(rows: ExtractedRows, budget: InprocessingBudget): List<ParityComponent>? {
-        val varToLocal = MutableIntIntMap(rows.count * 2)
-        val activeVars = IntArrayList()
-        fun intern(v: Int): Int {
-            val existing = varToLocal.getOrDefault(v, -1)
-            if (existing >= 0) return existing
-            val id = activeVars.size
-            activeVars.add(v)
-            varToLocal.put(v, id)
-            return id
-        }
+        val locals = LocalCoordinates()
+        val activeVars = locals.coordinates
         val rowLocals = IntArray(rows.vars.size)
         for (r in 0 until rows.count) {
             val start = rows.offsets[r]
             val end = rows.offsets[r + 1]
             if (!budget.visit(end - start + 1)) return null
-            for (i in start until end) rowLocals[i] = intern(rows.vars[i])
+            for (i in start until end) rowLocals[i] = locals.local(rows.vars[i])
         }
         val n = activeVars.size
         val sets = IntDisjointSet(n)

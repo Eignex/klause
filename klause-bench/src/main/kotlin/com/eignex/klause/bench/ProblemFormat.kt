@@ -59,11 +59,7 @@ internal object DimacsFormat : ProblemFormat {
     override val inProcess = true
     override fun ingest(file: File): Ingested {
         val settings = KlauseConfig.current.problemSettings()
-        return when (val prepared = Dimacs.parse(CorpusFiles.readText(file)).prepare(settings)) {
-            is DeferredSourceOutcome.Ready -> Ingested(prepared.attachment.originalSource as Problem)
-            is DeferredSourceOutcome.Refuted -> Ingested(refutedBenchProblem(prepared.semantics, settings))
-            is DeferredSourceOutcome.Declined -> error("DIMACS preparation declined: ${prepared.reason}")
-        }
+        return Dimacs.parse(CorpusFiles.readText(file)).prepare(settings).ingested("DIMACS", settings)
     }
 }
 
@@ -92,14 +88,14 @@ internal object OpbFormat : ProblemFormat {
     override val inProcess = true
     override fun ingest(file: File): Ingested {
         val settings = KlauseConfig.current.problemSettings()
-        return when (val prepared = Opb.parse(CorpusFiles.readText(file)).prepare(settings)) {
-            is DeferredSourceOutcome.Ready -> Ingested(
-                prepared.attachment.originalSource as Problem, prepared.objective,
-            )
-            is DeferredSourceOutcome.Refuted -> Ingested(refutedBenchProblem(prepared.semantics, settings))
-            is DeferredSourceOutcome.Declined -> error("OPB preparation declined: ${prepared.reason}")
-        }
+        return Opb.parse(CorpusFiles.readText(file)).prepare(settings).ingested("OPB", settings)
     }
+}
+
+private fun DeferredSourceOutcome.ingested(label: String, settings: ProblemSettings): Ingested = when (this) {
+    is DeferredSourceOutcome.Ready -> Ingested(attachment.originalSource as Problem, objective)
+    is DeferredSourceOutcome.Refuted -> Ingested(refutedBenchProblem(semantics, settings))
+    is DeferredSourceOutcome.Declined -> error("$label preparation declined: $reason")
 }
 
 internal fun refutedBenchProblem(semantics: EffectiveSourceSemantics, settings: ProblemSettings): Problem = Problem.of(

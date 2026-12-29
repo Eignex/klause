@@ -272,15 +272,17 @@ internal object CorpusFetcher {
         when (val method = collection.fetch) {
             is FetchMethod.GitClone -> gitClone(collection, method, dir)
 
-            FetchMethod.Tarball -> tarball(collection, dir)
+            FetchMethod.Tarball -> archive(collection, dir, ".tar.gz") {
+                run("tar", "xzf", it.absolutePath, "-C", dir.absolutePath)
+            }
 
-            FetchMethod.Tar -> tar(collection, dir)
+            FetchMethod.Tar -> archive(collection, dir, ".tar") {
+                run("tar", "xf", it.absolutePath, "-C", dir.absolutePath)
+            }
 
             FetchMethod.TarballZst -> tarballZst(collection, dir)
 
-            FetchMethod.Zip -> zip(collection, dir)
-
-            is FetchMethod.SelectiveZip -> zip(collection, dir)
+            FetchMethod.Zip, is FetchMethod.SelectiveZip -> archive(collection, dir, ".zip") { extractZip(it, dir) }
 
             is FetchMethod.ZipArchives -> zipArchives(collection, method, dir)
 
@@ -326,17 +328,10 @@ internal object CorpusFetcher {
         run("git", "clone", "--depth", m.depth.toString(), c.url, dir.absolutePath)
     }
 
-    private fun tarball(c: ExternalCollection, dir: File) {
+    private fun archive(c: ExternalCollection, dir: File, suffix: String, unpack: (File) -> Unit) {
         dir.mkdirs()
-        downloaded(c.url, dir, ".tar.gz") { tar -> run("tar", "xzf", tar.absolutePath, "-C", dir.absolutePath) }
+        downloaded(c.url, dir, suffix, unpack)
         dropOversized(c, dir)
-        decompressInPlace(dir)
-        compress(dir)
-    }
-
-    private fun tar(c: ExternalCollection, dir: File) {
-        dir.mkdirs()
-        downloaded(c.url, dir, ".tar") { tar -> run("tar", "xf", tar.absolutePath, "-C", dir.absolutePath) }
         decompressInPlace(dir)
         compress(dir)
     }
@@ -394,14 +389,6 @@ internal object CorpusFetcher {
                 )
             }
         }
-    }
-
-    private fun zip(c: ExternalCollection, dir: File) {
-        dir.mkdirs()
-        downloaded(c.url, dir, ".zip") { zip -> extractZip(zip, dir) }
-        dropOversized(c, dir)
-        decompressInPlace(dir)
-        compress(dir)
     }
 
     private fun zipArchives(c: ExternalCollection, m: FetchMethod.ZipArchives, dir: File) {

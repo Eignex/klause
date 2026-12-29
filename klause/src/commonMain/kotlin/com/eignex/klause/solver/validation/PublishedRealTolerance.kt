@@ -6,7 +6,6 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import kotlin.math.abs
@@ -114,5 +113,5 @@ internal fun decimalValue(value: Double): BigFraction {
     val numerator = parseBigInt(mantissa.replace(".", ""))
     val power = parseBigInt("1" + "0".repeat(abs(scale)))
     return if (scale < 0) BigFraction.of(numerator, power)
-    else BigFraction.of(numerator, BIG_ONE) * BigFraction.of(power, BIG_ONE)
+    else BigFraction.ofInteger(numerator) * BigFraction.ofInteger(power)
 }

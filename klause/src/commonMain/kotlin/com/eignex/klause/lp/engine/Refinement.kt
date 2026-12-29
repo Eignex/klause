@@ -5,8 +5,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.div
-import com.eignex.util.numbers.gcd
+import com.eignex.util.numbers.lcm
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.times
 import kotlin.time.Duration
@@ -317,9 +316,8 @@ private class RefinementRun(
             meter.metrics = meter.metrics.copy(
                 floatWork = saturatedAdd(meter.metrics.floatWork, work),
                 preparationWork = saturatedAdd(meter.metrics.preparationWork, preparation),
-                floatFactors = meter.metrics.floatFactors + floatFactorCount(
-                    after.solves,
-                ) - floatFactorCount(before.solves),
+                floatFactors = meter.metrics.floatFactors + after.solves.refactorizations -
+                    before.solves.refactorizations,
                 observedPivots = meter.metrics.observedPivots + pivots,
             )
         }
@@ -651,11 +649,6 @@ private class RefinementRun(
     }
 }
 
-private fun floatFactorCount(metrics: LpSolveMetrics): Int = metrics.initialRefactorizations +
-    metrics.warmStartRefactorizations + metrics.singularRecoveryRefactorizations + metrics.updateLimitRefactorizations +
-    metrics.backendRequestedRefactorizations + metrics.reconcileRecoveryRefactorizations +
-    metrics.numericalRecoveryRefactorizations + metrics.primalRefactorizations
-
 private fun auxiliaryModel(
     a: RefinementAuthority,
     shifts: List<BigFraction>,
@@ -738,13 +731,13 @@ private fun exactRecession(
             val coordinate = if (j < a.source.n) point.primal[j] else full[j]
             if (!coordinate.isInteger) return null
             meter.number(ray[j])
-            meter.number(BigFraction.of(denominator, BIG_ONE))
+            meter.number(BigFraction.ofInteger(denominator))
             meter.charge()
-            denominator = denominator / denominator.gcd(ray[j].den) * ray[j].den
-            meter.number(BigFraction.of(denominator, BIG_ONE))
+            denominator = denominator.lcm(ray[j].den)
+            meter.number(BigFraction.ofInteger(denominator))
         }
     }
-    val scale = meter.number(BigFraction.of(denominator, BIG_ONE))
+    val scale = meter.number(BigFraction.ofInteger(denominator))
     val integralRay = ray.map { meter.multiply(it, scale) }
     if (!validDirection(a, integralRay, meter)) return null
     if (integralRay.indices.any { a.source.column(it).integral && !integralRay[it].isInteger }) return null

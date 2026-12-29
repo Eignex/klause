@@ -17,12 +17,30 @@ import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class NValuePropagatorTest {
+
+    @Test
+    fun `removing the first value should shift the forced representatives of later domains`() {
+        val problem = nvalueProblem(
+            arrayOf(IntDomain(1, 2), IntDomain(2, 3), IntDomain(3, 4)),
+            IntDomain(3, 3),
+            NValue.Mode.AtLeast,
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        assertNull(state.runToFixpoint(allFactors = true))
+
+        check(state.setInt(0, 2))
+        assertNull(state.runToFixpoint(allFactors = false))
+
+        assertEquals(IntDomain(4, 4), state.intDomains[2])
+    }
 
     @Test
     fun `a smaller distinct count matching should force its own unique representative`() {
@@ -181,5 +199,74 @@ class NValuePropagatorTest {
                 state.tightenIntMax(2, 1) && state.tightenIntMin(4, 4)
         }
         assertEquals(Outcome.CONFLICT, c)
+    }
+
+    @Test
+    fun `the count bound should cite both deficient groups and omit unrelated variables`() {
+        val problem = nvalueProblem(Array(5) { IntDomain(0, 3) }, IntDomain(0, 5), NValue.Mode.AtLeast)
+        val state = recordingState(problem, level = 1)
+        check(state.setInt(0, 0) && state.setInt(1, 3) && state.setInt(2, 0) && state.setInt(3, 3))
+        check(state.tightenIntMax(4, 2))
+        state.currentFactor = 0
+
+        check(state.factorAt(0).propagate(state, 0))
+
+        val cited = state.citedAtoms(state.intMaxAntecedents[5])
+        assertEquals(setOf(0, 1, 2, 3), cited.map { it.first }.toSet())
+    }
+
+    @Test
+    fun `identical domains should tighten the distinct count within quadratic work`() {
+        val count = 96
+        val xsDomains = Array(count) { IntDomain(1, count.toLong()) }
+        val problem = nvalueProblem(xsDomains, IntDomain(0, count + 1L), NValue.Mode.AtLeast)
+        val state = PropagationState(problem, Assumptions.None)
+        state.currentFactor = 0
+        state.workLimit = state.work + 6L * count * count
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+
+        assertEquals(count.toLong(), state.intDomains[count].max)
+    }
+
+    @Test
+    fun `long augmenting path chain should tighten the distinct count without overflowing the stack`() {
+        val chainLength = 40_000
+        val xsDomains = Array(chainLength + 1) { i ->
+            if (i < chainLength) IntDomain(i.toLong(), i + 1L) else IntDomain(0, 0)
+        }
+        val problem = nvalueProblem(xsDomains, IntDomain(0, chainLength + 2L), NValue.Mode.AtLeast)
+        val state = PropagationState(problem, Assumptions.None)
+        state.currentFactor = 0
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+        assertEquals((chainLength + 1).toLong(), state.intDomains[chainLength + 1].max)
+    }
+
+    @Test
+    fun `many disjoint two value domains should match every variable in linear time`() {
+        val count = 20_000
+        val xsDomains = Array(count) { i -> IntDomain(2L * i, 2L * i + 1L) }
+        val problem = nvalueProblem(xsDomains, IntDomain(0, count + 5L), NValue.Mode.AtLeast)
+        val state = PropagationState(problem, Assumptions.None)
+        state.currentFactor = 0
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+        assertEquals(count.toLong(), state.intDomains[count].max)
+    }
+
+    @Test
+    fun `interrupted matching rebuild should pause on cancellation and tighten after resuming`() {
+        val count = 256
+        val xsDomains = Array(count) { i -> IntDomain(2L * i, 2L * i + 1L) }
+        val problem = nvalueProblem(xsDomains, IntDomain(0, count + 5L), NValue.Mode.AtLeast)
+        val state = PropagationState(problem, Assumptions.None)
+        state.beginRootFixpoint().forEach { }
+        var polls = 0
+
+        assertNull(state.advanceRootFixpoint(ExecutionControl { ++polls >= 2 }))
+        assertTrue(state.rootFixpointPending)
+        while (state.rootFixpointPending) assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
+        assertEquals(count.toLong(), state.intDomains[count].max)
     }
 }

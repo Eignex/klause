@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.arithmetic.internals.collectLinearTightenAntecedents
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
@@ -27,86 +28,52 @@ internal class ArrayMinMaxPropagator(
     // crossed.
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         state.propagatorFailures.remove(this)
-        if (max) {
-            var hiBound = Long.MIN_VALUE
-            var loBound = Long.MIN_VALUE
-            var loVar = xs[0]
-            for (i in xs) {
-                val d = state.intDomains[i]
-                if (d.max > hiBound) hiBound = d.max
-                if (d.min > loBound) {
-                    loBound = d.min
-                    loVar = i
-                }
+        var outer = if (max) Long.MIN_VALUE else Long.MAX_VALUE
+        var inner = outer
+        var innerVar = xs[0]
+        for (i in xs) {
+            val d = state.intDomains[i]
+            val far = end(d, max)
+            if (beyond(far, outer)) outer = far
+            val near = end(d, !max)
+            if (beyond(near, inner)) {
+                inner = near
+                innerVar = i
             }
-            if (hiBound < state.intDomains[result].max) {
-                val termsUpper = bounds(state, xs, upper = true)
-                if (!state.tightenIntMax(result, hiBound, termsUpper)) {
-                    return fail(state, termsUpper, result, upper = false)
-                }
+        }
+        if (beyond(end(state.intDomains[result], max), outer) &&
+            !tighten(state, result, outer, upper = max, bounds(state, xs, upper = max))
+        ) return false
+        if (beyond(inner, end(state.intDomains[result], !max)) &&
+            !tighten(state, result, inner, upper = !max, state.boundReason(innerVar, upper = !max))
+        ) return false
+        val limit = end(state.intDomains[result], max)
+        var premisesComputed = false
+        var premises: IntArray? = null
+        for (i in xs) {
+            if (!beyond(end(state.intDomains[i], max), limit)) continue
+            if (!premisesComputed) {
+                premises = state.boundReason(result, upper = max)
+                premisesComputed = true
             }
-            if (loBound > state.intDomains[result].min) {
-                val termLower = state.boundReason(loVar, upper = false)
-                if (!state.tightenIntMin(result, loBound, termLower)) {
-                    return fail(state, termLower, result, upper = true)
-                }
-            }
-            val rMax = state.intDomains[result].max
-            var resultUpperComputed = false
-            var resultUpper: IntArray? = null
-            for (i in xs) {
-                if (rMax >= state.intDomains[i].max) continue
-                if (!resultUpperComputed) {
-                    resultUpper = state.boundReason(result, upper = true)
-                    resultUpperComputed = true
-                }
-                if (!state.tightenIntMax(i, rMax, resultUpper)) return fail(state, resultUpper, i, upper = false)
-            }
-        } else {
-            var loBound = Long.MAX_VALUE
-            var hiBound = Long.MAX_VALUE
-            var hiVar = xs[0]
-            for (i in xs) {
-                val d = state.intDomains[i]
-                if (d.min < loBound) loBound = d.min
-                if (d.max < hiBound) {
-                    hiBound = d.max
-                    hiVar = i
-                }
-            }
-            if (loBound > state.intDomains[result].min) {
-                val termsLower = bounds(state, xs, upper = false)
-                if (!state.tightenIntMin(result, loBound, termsLower)) {
-                    return fail(state, termsLower, result, upper = true)
-                }
-            }
-            if (hiBound < state.intDomains[result].max) {
-                val termUpper = state.boundReason(hiVar, upper = true)
-                if (!state.tightenIntMax(result, hiBound, termUpper)) {
-                    return fail(state, termUpper, result, upper = false)
-                }
-            }
-            val rMin = state.intDomains[result].min
-            var resultLowerComputed = false
-            var resultLower: IntArray? = null
-            for (i in xs) {
-                if (rMin <= state.intDomains[i].min) continue
-                if (!resultLowerComputed) {
-                    resultLower = state.boundReason(result, upper = false)
-                    resultLowerComputed = true
-                }
-                if (!state.tightenIntMin(i, rMin, resultLower)) return fail(state, resultLower, i, upper = true)
-            }
+            if (!tighten(state, i, limit, upper = max, premises)) return false
         }
         return true
     }
 
-    private fun fail(state: PropagationState, premises: IntArray?, crossed: Int, upper: Boolean): Boolean {
-        val extra = state.boundReason(crossed, upper)
+    // Whether `a` lies further than `b` towards the extremum this array takes.
+    private fun beyond(a: Long, b: Long): Boolean = if (max) a > b else a < b
+
+    private fun end(d: IntDomain, upper: Boolean): Long = if (upper) d.max else d.min
+
+    private fun tighten(state: PropagationState, v: Int, bound: Long, upper: Boolean, premises: IntArray?): Boolean {
+        val held = if (upper) state.tightenIntMax(v, bound, premises) else state.tightenIntMin(v, bound, premises)
+        if (held) return true
+        val crossed = state.boundReason(v, !upper)
         state.propagatorFailures[this] = when {
-            premises == null -> extra
-            extra == null -> premises
-            else -> premises + extra
+            premises == null -> crossed
+            crossed == null -> premises
+            else -> premises + crossed
         }
         return false
     }

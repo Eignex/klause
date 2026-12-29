@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.neighborhood
 
 import com.eignex.klause.engine.InstructionSlicedSolve
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.Portfolio
 import com.eignex.klause.portfolio.PortfolioDiagnostics
@@ -14,9 +15,9 @@ import kotlin.test.assertTrue
 
 class ExactNeighborhoodWorkerTest {
     private fun refutingWorker(onCheck: () -> Unit = {}) = exactNeighborhoodWorker(
-        label = "ls/exact-neighborhood",
+        label = "alns/exact-neighborhood",
         armId = 0,
-        family = ArmFamily.LocalSearch,
+        family = ArmFamily.Lns,
         objective = null,
         lifetime = ExecutionControl.Never,
         exhausted = { false },
@@ -40,7 +41,7 @@ class ExactNeighborhoodWorkerTest {
         val handle = assertIs<InstructionSlicedSolve>(refutingWorker().newResumableSolve())
 
         handle.use {
-            it.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 10L)
+            it.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 10L))
 
             assertEquals(it.work, it.chargedInstructions)
             assertTrue(it.chargedInstructions > 1L)

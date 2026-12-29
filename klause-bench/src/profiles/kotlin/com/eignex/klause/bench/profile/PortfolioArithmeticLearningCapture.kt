@@ -170,10 +170,9 @@ internal object PortfolioArithmeticLearningCapture {
                             attachmentNs += System.nanoTime() - started
                         }
                     }
-                    val attach = request.javaClass.methods.single {
-                        it.name.startsWith("withPortfolioSessionObserver") && it.parameterCount == 1
-                    }
-                    observed = attach.invoke(request, observer) as SourceExecutionRequest
+                    observed = FinitePortfolioLpCapture.attachObserver(
+                        request, "withPortfolioSessionObserver", observer,
+                    )
                 }
                 val result = SourceSetup.execute(observed)
                 val elapsed = System.nanoTime() - opened

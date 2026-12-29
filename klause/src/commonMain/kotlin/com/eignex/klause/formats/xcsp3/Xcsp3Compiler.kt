@@ -35,6 +35,7 @@ import com.eignex.klause.lowering.selectionBounds
 import com.eignex.klause.lowering.sumIntCombs
 import com.eignex.klause.lowering.toWide
 import com.eignex.klause.lowering.trueLit
+import com.eignex.klause.util.mergeIntervals
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongIntMap
@@ -274,7 +275,8 @@ internal object Compiler {
         }
 
         internal fun parseDomain(text: String): IntDomain {
-            val intervals = ArrayList<LongRange>()
+            val lo = LongArrayList()
+            val hi = LongArrayList()
             for (tok in text.splitWhitespace()) {
                 val separator = tok.indexOf("..")
                 val a: Long
@@ -288,24 +290,16 @@ internal object Compiler {
                     b = tok.substring(separator + 2).toLong()
                 }
                 require(a <= b) { "invalid domain range '$tok'" }
-                intervals.add(a..b)
+                lo.add(a)
+                hi.add(b)
             }
-            if (intervals.isEmpty()) throw UnsupportedXcsp3Exception("empty domain")
-            intervals.sortBy { it.first }
-            val runs = LongArrayList()
-            var lo = intervals.first().first
-            var hi = intervals.first().last
-            for (k in 1 until intervals.size) {
-                val interval = intervals[k]
-                if (hi != Long.MAX_VALUE && interval.first > hi + 1) {
-                    runs.add(lo)
-                    runs.add(hi)
-                    lo = interval.first
-                }
-                hi = maxOf(hi, interval.last)
+            if (lo.isEmpty()) throw UnsupportedXcsp3Exception("empty domain")
+            val union = mergeIntervals(lo, hi)
+            val runs = LongArrayList(union.lo.size * 2)
+            for (i in 0 until union.lo.size) {
+                runs.add(union.lo[i])
+                runs.add(union.hi[i])
             }
-            runs.add(lo)
-            runs.add(hi)
             return intDomainFromRuns(runs, settings.storage)
         }
 

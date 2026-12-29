@@ -32,28 +32,26 @@ interface Invariant {
 
     /**
      * Updates this factor's payload after [boolVar] was flipped in the assignment, for committed moves and
-     * reversible probes. The return value is implementation-specific; read [violationDegree] for the exact degree.
+     * reversible probes. [violationDegree] then reads the new degree.
      */
-    fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int = 0
+    fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
+    }
 
-    /** Update payloads after setting [intVar] from [oldValue]. Return semantics match [applyBoolFlip]. */
-    fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int = 0
+    /** Updates this factor's payload after [intVar] was set from [oldValue], as [applyBoolFlip] does for a flip. */
+    fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
+    }
 
     /** Δ violation-degree if real variable [realVar] were set to [newValue], without mutating state. */
     fun deltaIfRealSet(state: LocalSearchState, factorId: Int, realVar: Int, newValue: Double): Int = 0
 
-    /** Update payloads after setting [realVar] from [oldValue]. Return semantics match [applyBoolFlip]. */
-    fun applyRealSet(state: LocalSearchState, factorId: Int, realVar: Int, oldValue: Double): Int = 0
+    /** Updates this factor's payload after [realVar] was set from [oldValue], as [applyBoolFlip] does for a flip. */
+    fun applyRealSet(state: LocalSearchState, factorId: Int, realVar: Int, oldValue: Double) {
+    }
 
     /** Suggests moves that may repair this factor; the default flips each Boolean and steps each int to a neighbour. */
     fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         for (b in state.problem.factors[factorId].boolVars) sink.addBoolFlip(b)
-        for (i in state.problem.factors[factorId].intVars) {
-            val cur = state.assignment.intValue(i)
-            val d = state.rootDomains[i]
-            if (cur < d.max) sink.addChannelingIntSet(state, i, d.higher(cur))
-            if (cur > d.min) sink.addChannelingIntSet(state, i, d.lower(cur))
-        }
+        for (i in state.problem.factors[factorId].intVars) sink.addNeighbourSteps(state, i)
     }
 
     /**

@@ -343,12 +343,7 @@ private class ReconstructionRun(
         meter.step(a.size.toLong())
         if (basis == null || basis.status.size != a.size || basis.basicVars.size != a.m) return false
         meter.storage(a.size.toLong() * 16L)
-        val basic = BooleanArray(a.size)
-        for (column in basis.basicVars) {
-            if (column !in basic.indices || basic[column]) return false
-            basic[column] = true
-        }
-        return basic.indices.all { basic[it] == (basis.status[it] == VarStatus.BASIC) }
+        return headingsMatchStatuses(basis.basicVars, basis.status)
     }
 
     private fun endpoint(j: Int, status: VarStatus): BigFraction? {
@@ -645,7 +640,7 @@ private fun reconstructRationalEntries(
             meter.entryRejection = ReconstructionEntryRejection(row, value)
             reconstructExactVector(listOf(value), denominator, meter)?.single() ?: return null
         } else {
-            meter.fraction(BigFraction.of(part.numerator, part.denominator))
+            meter.fraction(part.fraction())
         }
     }
 }
@@ -674,8 +669,8 @@ private fun reconstructionViolation(
         meter.step()
         val bounds = a.bounds[j]
         if (x != null) {
-            bounds.lower?.let { violation = larger(violation, meter.fraction(it.number.value - x[j])) }
-            bounds.upper?.let { violation = larger(violation, meter.fraction(x[j] - it.number.value)) }
+            bounds.lower?.let { violation = maxOf(violation, meter.fraction(it.number.value - x[j])) }
+            bounds.upper?.let { violation = maxOf(violation, meter.fraction(x[j] - it.number.value)) }
         }
         if (multipliers != null) {
             var reduced = if (ray) BigFraction.ZERO else a.costs[j]
@@ -695,14 +690,12 @@ private fun reconstructionViolation(
                 } else {
                     BigFraction.ZERO
                 }
-                violation = larger(violation, if (defect.signum() < 0) defect.negated() else defect)
+                violation = maxOf(violation, defect.abs())
             }
         }
     }
     return violation
 }
-
-private fun larger(a: BigFraction, b: BigFraction): BigFraction = if (a >= b) a else b
 
 internal fun verifyRationalCertificate(
     model: LpModel,

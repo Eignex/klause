@@ -113,8 +113,7 @@ private class AffineIndexInference(
                 if (cancellation.definitionStopped()) return false
                 it == v.toLong()
             })
-            is Linear -> isReifiedIntegerRow && op == LinearOp.EQ && vars.size == 1 && vars[0] == v &&
-                integerConstants?.coeff(0) == 1L
+            is Linear -> asValueIndicator()?.vars?.get(0) == v
             else -> false
         }
     }

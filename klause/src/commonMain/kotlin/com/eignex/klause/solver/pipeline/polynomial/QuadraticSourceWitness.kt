@@ -2,23 +2,21 @@ package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
-import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.polynomial
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RetainedArithmeticCursor
 import com.eignex.klause.util.resumeOwned
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.fitsLong
 
@@ -27,10 +25,9 @@ internal fun checkQuadraticSourceWitness(
     point: Sample,
     cancellation: ExecutionControl,
     limits: PolynomialLimits,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    tuning: EngineTuning = EngineTuning.DEFAULT,
 ): SourceEvidenceCheck = prepareQuadraticSourceWitness(
-    plan, point, cancellation, limits, bnbTuning, lpEngineTuning,
+    plan, point, cancellation, limits, tuning,
 ).finish()
 
 internal fun prepareQuadraticSourceWitness(
@@ -38,17 +35,16 @@ internal fun prepareQuadraticSourceWitness(
     point: Sample,
     cancellation: ExecutionControl,
     limits: PolynomialLimits,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    tuning: EngineTuning = EngineTuning.DEFAULT,
 ): RetainedArithmeticCursor<SourceEvidenceCheck> = prepareWitnessCheck(
-    "quadratic source", cancellation, limits, bnbTuning, lpEngineTuning,
+    "quadratic source", cancellation, limits, tuning,
 ) { scope ->
     if (point.numBoolVars != plan.sourceBoolCount || point.numIntVars != plan.sourceIntCount ||
         point.numRealVars != plan.sourceRealCount
     ) SourceEvidenceCheck.Rejected("quadratic witness has different source coordinates")
     else when (val source = plan.originalSource) {
         is PolynomialRealProblem -> resumeOwned(
-            prepareProjectedPolynomialWitness(source, point, cancellation, limits, bnbTuning, lpEngineTuning),
+            prepareProjectedPolynomialWitness(source, point, cancellation, limits, tuning),
             scope.own,
         )
         is NonlinearIntegerProblem -> checkQuadraticIntegerWitness(source, point, scope)
@@ -72,7 +68,7 @@ private suspend fun SequenceScope<SourceEvidenceCheck?>.checkQuadraticIntegerWit
     val values = source.realCoordinates.withIndex().associate { it.value to reals[it.index] }.toMutableMap()
     for ((id, column) in source.integerCoordinates.withIndex()) {
         scope.arithmetic.step()
-        values[column] = algebraic.rational(BigFraction.of(point.exactIntValue(id), BIG_ONE))
+        values[column] = algebraic.rational(BigFraction.ofInteger(point.exactIntValue(id)))
     }
     return checkProjectedPolynomialFormula(source.formula, source.boolCount, source.numericCount,
         point.bools, values, scope)
@@ -101,7 +97,7 @@ private suspend fun SequenceScope<SourceEvidenceCheck?>.checkQuadraticIrWitness(
     val values = reals.withIndex().associate { it.index to it.value }.toMutableMap()
     for ((id, column) in model.integerColumns) {
         scope.arithmetic.step()
-        values[column] = algebraic.rational(BigFraction.of(point.exactIntValue(id), BIG_ONE))
+        values[column] = algebraic.rational(BigFraction.ofInteger(point.exactIntValue(id)))
     }
     return checkProjectedPolynomialFormula(model.service.formula, model.service.boolCount, model.service.realCount,
         point.bools, values, scope)

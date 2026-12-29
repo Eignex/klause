@@ -19,29 +19,13 @@ internal open class SuccessorCycleInvariant(
     protected val positionOfVar: IntIntMap = IntIntMap.build(succ, IntArray(n) { it }, absent = -1)
 
     protected fun seedFullCycle(state: LocalSearchState): Boolean {
-        if (n == 0) return true
-        if (n == 1) {
-            val v = succ[0]
-            if (0L !in state.rootDomains[v]) return false
-            if (state.assumptions.isFrozenInt(v)) return state.assignment.intValue(v) == 0L
-            state.assignment.setInt(v, 0L)
-            return true
-        }
-        if (seedGreedyCycle(state)) return true
+        if (n > 1 && seedGreedyCycle(state)) return true
         return seedCanonicalCycle(state)
     }
 
     private fun seedCanonicalCycle(state: LocalSearchState): Boolean {
-        for (i in 0 until n) {
-            val target = (i + 1) % n
-            if (target.toLong() !in state.rootDomains[succ[i]]) return false
-            if (state.assumptions.isFrozenInt(succ[i]) && state.assignment.intValue(succ[i]) != target.toLong()) {
-                return false
-            }
-        }
-        for (i in 0 until n) {
-            if (!state.assumptions.isFrozenInt(succ[i])) state.assignment.setInt(succ[i], ((i + 1) % n).toLong())
-        }
+        for (i in 0 until n) if (!state.admitsSeed(succ[i], ((i + 1) % n).toLong())) return false
+        for (i in 0 until n) state.seedInt(succ[i], ((i + 1) % n).toLong())
         return true
     }
 
@@ -268,10 +252,9 @@ internal open class SuccessorCycleInvariant(
         return scoring.deltaIfIntSet(state, factorId, intVar, pos, newValue)
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
         val pos = positionOfVar[intVar]
-        if (pos < 0) return 0
-        return scoring.applyIntSet(state, factorId, pos)
+        if (pos >= 0) scoring.applyIntSet(state, factorId, pos)
     }
 
     // A successor value as a node index, or -1 when it names no node; a wide value must not truncate into one.
@@ -288,8 +271,7 @@ internal open class SuccessorCycleInvariant(
         if (d.valueCount <= CIRCUIT_REPAIR_TARGETS) {
             d.values.forEach { propose(it) }
         } else {
-            if (cur < d.max) sink.addChannelingIntSet(state, v, d.higher(cur))
-            if (cur > d.min) sink.addChannelingIntSet(state, v, d.lower(cur))
+            sink.addNeighbourSteps(state, v)
             repeat(CIRCUIT_REPAIR_TARGETS) { propose(d.randomValue(state.rng)) }
         }
     }

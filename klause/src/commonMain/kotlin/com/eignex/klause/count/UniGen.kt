@@ -1,13 +1,11 @@
 package com.eignex.klause.count
 
-import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
 import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.math.ln
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
@@ -52,7 +50,7 @@ internal object UniGen {
         // Gate on the bounded enumeration, not the lossy estimate: a capped set is a search-order-biased
         // truncation, so it falls through to hashing.
         if (count <= hiThresh) {
-            val all = cellCount(ctx, hashes = emptyList(), cap = hiThresh, cancellation = cancellation)
+            val all = ctx.countCell(hashes = emptyList(), cap = hiThresh, cancellation = cancellation)
             if (all.complete) {
                 if (all.representatives.isEmpty()) return@sequence
                 while (true) {
@@ -70,7 +68,7 @@ internal object UniGen {
 
         // Otherwise hash down to a cell in the target band, then pick uniformly within it.
         // Use the unsaturated log2 estimate so counts past Long.MAX_VALUE pick the true hash depth.
-        val mStar = (approx.log2Estimate - log2(pivot.toDouble())).roundToInt()
+        val mStar = (approx.log2Estimate - ApproxMC.log2(pivot.toDouble())).roundToInt()
             .coerceIn(0, ctx.hashDomain.size)
         val sampler = CellSampler(ctx, mStar, loThresh, hiThresh)
         while (true) {
@@ -102,7 +100,6 @@ internal object UniGen {
         fun draw(seed: Long, cancellation: ExecutionControl): DrawOutcome {
             val n = ctx.hashDomain.size
             val family = XorHashFamily(ctx.hashDomain, seed)
-            val drawnHashes = ArrayList<Xor>()
             val rng = Random(seed * 0x9E3779B97F4A7C15uL.toLong() + 1)
             val lo = (mStar - 1).coerceAtLeast(0)
             val hi = (mStar + 1).coerceAtMost(n)
@@ -110,11 +107,8 @@ internal object UniGen {
             for (m in lo..hi) {
                 if (cancellation()) return DrawOutcome.Rejected
                 if (m == 0 && unhashedOverCap) continue
-                while (drawnHashes.size < m) {
-                    val next = family.drawNext(cancellation) ?: return DrawOutcome.Rejected
-                    drawnHashes.add(next)
-                }
-                val cell = cellCount(ctx, drawnHashes.subList(0, m), cap = hiThresh, cancellation = cancellation)
+                val hashes = family.prefix(m, cancellation) ?: return DrawOutcome.Rejected
+                val cell = ctx.countCell(hashes, cap = hiThresh, cancellation = cancellation)
                 // Every hash family has the same zero-hash cell in this conditioned projection.
                 if (m == 0 && cell.capped) unhashedOverCap = true
                 if (cell.complete && cell.count in loThresh..hiThresh) {
@@ -125,6 +119,4 @@ internal object UniGen {
             return if (sawIndeterminate) DrawOutcome.Undecidable else DrawOutcome.Rejected
         }
     }
-
-    private fun log2(x: Double): Double = ln(x) / ln(2.0)
 }

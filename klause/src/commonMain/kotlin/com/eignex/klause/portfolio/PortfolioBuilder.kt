@@ -1,6 +1,5 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceObservation
@@ -17,7 +16,6 @@ import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpRootPointObservation
-import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.bounding.SharedRootLpPoint
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
@@ -128,14 +126,9 @@ object PortfolioBuilder {
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
                 eligibility.requirements.toString(), eligibility.declines))
         }
-        val facts = when {
-            scorer != null -> ProblemFacts.ofScored(problem, profile, scenario.lpCeiling, observe, lpTuning)
-            weightedSource == null -> ProblemFacts.of(problem, profile, scenario.lpCeiling, objective, observe,
-                lpTuning)
-            else -> ProblemFacts.ofWeightedClauses(
-                problem, profile, scenario.lpCeiling, weightedSource.numSoftClauses > 0, observe, lpTuning,
-            )
-        }
+        val facts = ProblemFacts.of(
+            problem, profile, scenario.lpCeiling, objective, weightedSource, scorer, observe, lpTuning,
+        )
         val plan = PortfolioComposition.plan(scenario.inArithmeticOf(problem), facts)
         if (weightedSource == null && scenario.btPool != null &&
             plan.arms.any { it is BacktrackWorkerConfig && it.arm == BacktrackArm.CoreGuided } &&
@@ -430,45 +423,6 @@ object PortfolioBuilder {
         )
     }
 
-    private fun sharingOf(
-        config: WorkerConfig,
-        sampleParams: BacktrackParams?,
-        objective: LinearObjective?,
-        pools: SharedPools?,
-        identity: ModelIdentity,
-    ): Set<Contribution> {
-        if (pools == null || pools.identity?.matches(identity) == false) return emptySet()
-        val sharing = HashSet<Contribution>()
-        when (config) {
-            is BacktrackWorkerConfig -> {
-                if (pools.clauses != null) sharing += Contribution.Clause
-                if (config.arm == BacktrackArm.CoreGuided) {
-                    if (pools.bounds != null && objective != null) sharing += Contribution.Floor
-                } else {
-                    if (pools.cuts != null && sampleParams != null && separatesCuts(sampleParams)) {
-                        sharing += Contribution.Cut
-                    }
-                    if (objective != null) {
-                        if (pools.bounds != null) sharing += Contribution.Floor
-                        if (pools.varBounds != null) sharing += Contribution.Bound
-                    }
-                }
-            }
-            is CoreGuidedWorkerConfig -> {
-                if (pools.clauses != null) sharing += Contribution.Clause
-                if (pools.bounds != null && objective != null) sharing += Contribution.Floor
-            }
-            is LocalSearchWorkerConfig, is AlnsWorkerConfig -> Unit
-        }
-        return sharing
-    }
-
-    private fun separatesCuts(params: BacktrackParams): Boolean {
-        val config = params.lpConfig
-        return params.lpPlan.cuts || params.lpPlan.circuit ||
-            (config != null && (config.resolved(LpTechnique.CUTS) || config.resolved(LpTechnique.CIRCUIT)))
-    }
-
     @Suppress("LongParameterList")
     private fun descriptorFor(
         config: WorkerConfig,
@@ -513,7 +467,11 @@ object PortfolioBuilder {
             restartingSearch = restartingSearch,
             controlsObjectiveCutoff = config is BacktrackWorkerConfig && objective != null,
             permitsSourceProofs = permitsSourceProofs,
-            sharing = sharingOf(config, sampleParams, objective, pools, identity),
+            sharing = if (family != ArmFamily.Backtrack) emptySet() else sharingOf(
+                pools?.takeIf { it.identity?.matches(identity) != false },
+                objective,
+                sampleParams.takeIf { (config as? BacktrackWorkerConfig)?.arm != BacktrackArm.CoreGuided },
+            ),
             sharedPools = pools,
             optimalityGap = scenario.optimalityGap?.takeIf { objective != null && pools?.identity != null },
             scorer = scorer,

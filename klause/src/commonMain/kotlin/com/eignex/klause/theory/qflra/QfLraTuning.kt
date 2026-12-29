@@ -24,8 +24,9 @@ internal const val RELATIVE_BRANCH_MAX_INTERVAL_WIDTH: Long = 255L
 // all edges; above this count standard branching runs instead.
 internal const val RELATIVE_BRANCH_MAX_EDGES: Int = 65_536
 
-// Integer branch levels from which a fractional point is tried by lattice reduction; standard splitting runs below.
-internal const val LATTICE_REDUCTION_THRESHOLD: Int = 4
+// Integer branch levels from which an undecided lattice reduction also chooses the split. Splitting along its dense
+// directions from the first level lost QF_LIA files that splitting on single variables decides within a few nodes.
+internal const val LATTICE_SPLIT_DEPTH: Int = 4
 
 // Gomory cut feasibility attempt; exceeding work or allocation returns null and falls back to lattice reduction or
 // integer branching.

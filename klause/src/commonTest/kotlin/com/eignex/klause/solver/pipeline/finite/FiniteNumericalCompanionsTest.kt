@@ -272,7 +272,7 @@ class FiniteNumericalCompanionsTest {
         }
 
         val frontier = events.single { it.recipe == "numerical/finite-companion" }
-        val repair = events.single { it.recipe == "ls/finite-joint-companion" }
+        val repair = events.single { it.recipe == "alns/finite-joint-companion" }
         assertEquals(true, frontier.admitted)
         assertEquals(true, frontier.selected)
         assertEquals(true, repair.admitted)

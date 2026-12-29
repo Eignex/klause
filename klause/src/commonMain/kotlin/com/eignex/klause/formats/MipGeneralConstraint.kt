@@ -1,7 +1,7 @@
 package com.eignex.klause.formats
 
 import com.eignex.klause.ir.LinearSourceExtension
-import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
@@ -98,7 +98,7 @@ internal data class MipGeneralConstraint(
                 operands.add(LinearSourceExtension.Extremum.Operand(input, negated = true))
             }
         }
-        val constant = bestConstant?.let { SemanticRational.of(it.num, it.den) }
+        val constant = bestConstant?.semantic()
         return LinearSourceExtension.Extremum(resultIndex, operands, constant, maximum)
     }
 }

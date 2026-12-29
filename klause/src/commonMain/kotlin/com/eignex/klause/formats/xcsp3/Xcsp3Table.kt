@@ -2,6 +2,7 @@ package com.eignex.klause.formats.xcsp3
 
 import com.eignex.klause.factor.table.ConflictTable
 import com.eignex.klause.factor.table.Table
+import com.eignex.klause.formats.scanLong
 
 // A tuple column may be a value, a `*` wildcard, or a `lo..hi` range. Positive and negative tables retain
 // short-tuple bounds directly so parsing stays linear in the written tuples rather than the Cartesian product.
@@ -108,25 +109,12 @@ internal fun Compiler.Builder.parseShortRows(text: String, arity: Int): ShortRow
             put(Long.MIN_VALUE, Long.MAX_VALUE)
             return
         }
-        // Single pass: parse the first integer, stopping at the first non-digit. If that is `..` the cell
-        // is a `lo..hi` interval; otherwise it is a point value already fully read, so a point cell (the
-        // bulk of a numeric table) is scanned once.
-        var p = a
-        val neg = p < b && text[p] == '-'
-        if (neg || (p < b && text[p] == '+')) p++
-        require(p < b && text[p] in '0'..'9') { "empty integer in table tuple" }
-        var v = 0L
-        while (p < b && text[p] in '0'..'9') {
-            val digit = text[p] - '0'
-            require(v >= Long.MIN_VALUE / 10) { "table integer exceeds the supported 64-bit range" }
-            v *= 10
-            require(v >= Long.MIN_VALUE + digit) { "table integer exceeds the supported 64-bit range" }
-            v -= digit
-            p++
-        }
-        require(neg || v != Long.MIN_VALUE) { "table integer exceeds the supported 64-bit range" }
-        val first = if (neg) v else -v
-        if (p >= b) {
+        // One pass over a point cell, the bulk of a numeric table. An interval continues with `..` after its low end.
+        var p = b
+        val first = scanLong(
+            a, b, charAt = { text[it] }, stoppedAt = { p = it }, invalid = { invalidTableInteger(text, a, b) },
+        )
+        if (p == b) {
             put(first, first)
         } else {
             require(p + 1 < b && text[p] == '.' && text[p + 1] == '.') { "non-digit '${text[p]}' in table tuple" }
@@ -187,26 +175,14 @@ private fun countBareCells(text: String): Int {
     return count
 }
 
-// Parse a base-10 `Long` from `text[from, to)` (an optional sign then digits), without a substring.
-internal fun parseLongIn(text: String, from: Int, to: Int): Long {
-    var a = from
-    val neg = a < to && text[a] == '-'
-    if (neg || (a < to && text[a] == '+')) a++
-    require(a < to) { "empty integer in tuple" }
-    var v = 0L
-    while (a < to) {
-        val c = text[a]
-        require(c in '0'..'9') { "non-digit '$c' in tuple integer" }
-        val digit = c - '0'
-        require(v >= Long.MIN_VALUE / 10) { "tuple integer exceeds the supported 64-bit range" }
-        v *= 10
-        require(v >= Long.MIN_VALUE + digit) { "tuple integer exceeds the supported 64-bit range" }
-        v -= digit
-        a++
-    }
-    require(neg || v != Long.MIN_VALUE) { "tuple integer exceeds the supported 64-bit range" }
-    return if (neg) v else -v
-}
+internal fun parseLongIn(text: String, from: Int, to: Int): Long = scanLong(
+    from, to, charAt = { text[it] },
+    stoppedAt = { if (it != to) invalidTableInteger(text, from, to) },
+    invalid = { invalidTableInteger(text, from, to) },
+)
+
+private fun invalidTableInteger(text: String, from: Int, to: Int): Nothing =
+    throw IllegalArgumentException("not a 64-bit integer in a tuple: '${text.substring(from, to)}'")
 
 internal inline fun forEachTuple(text: String, cell: (String) -> Unit, endRow: () -> Unit) {
     val n = text.length

@@ -4,7 +4,7 @@ import com.eignex.klause.arithmetic.nonlinear.ExactBox
 import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.lp.cut.BqpCut
-import com.eignex.klause.lp.cut.BqpEdge
+import com.eignex.klause.lp.cut.BqpGraphBuilder
 import com.eignex.klause.lp.cut.BqpProductGraph
 import com.eignex.klause.lp.cut.CutTuning
 import com.eignex.klause.lp.cut.ExactRltLane
@@ -14,13 +14,12 @@ import com.eignex.klause.lp.cut.RltLinearRow
 import com.eignex.klause.lp.cut.RltProductRep
 import com.eignex.klause.lp.cut.RltSystem
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.addTerm
 import com.eignex.klause.util.toOutwardLowerDouble
 import com.eignex.klause.util.toOutwardUpperDouble
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
-import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
-import com.eignex.util.collections.MutableLongIntMap
+import com.eignex.util.collections.sortedKeys
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.nextUp
 
@@ -130,20 +129,12 @@ internal class SpatialQuadraticCuts private constructor(
             // 1. Identify globally binary canonical columns.
             val isBinary = BooleanArray(n)
             for (c in 0 until n) {
-                val spec = graph.columns[c]
-                val binary = spec.kind == BnbColumnKind.BOOLEAN ||
-                    (spec.kind == BnbColumnKind.INTEGER &&
-                        spec.exactLower != null && spec.exactUpper != null &&
-                        spec.exactLower >= BigFraction.ZERO && spec.exactUpper <= BigFraction.ONE)
-                if (binary) isBinary[canonical[c]] = true
+                if (graph.columns[c].isBinary) isBinary[canonical[c]] = true
             }
 
             // 2. Extract zero-slack bilinear products from `SpatialOpNode`s.
             val rltProducts = ArrayList<RltProductRep>()
-            val colToVertex = MutableIntIntMap()
-            val vertexCols = IntArrayList()
-            val bqpEdges = ArrayList<BqpEdge>()
-            val bqpEdgeSeen = MutableLongIntMap()
+            val bqpGraph = BqpGraphBuilder()
             val bqpProductCols = IntHashSet()
             for (op in graph.ops) {
                 if (hasOperatorSlack && op.readsSlack) continue
@@ -156,25 +147,7 @@ internal class SpatialQuadraticCuts private constructor(
                         rltProducts.add(RltProductRep(minOf(a, b), maxOf(a, b), r))
                         if (a != b && isBinary[a] && isBinary[b]) {
                             bqpProductCols.add(op.result)
-                            val u = colToVertex.getOrDefault(a, -1).let { existing ->
-                                if (existing >= 0) existing else vertexCols.size.also {
-                                    vertexCols.add(a)
-                                    colToVertex.put(a, it)
-                                }
-                            }
-                            val v = colToVertex.getOrDefault(b, -1).let { existing ->
-                                if (existing >= 0) existing else vertexCols.size.also {
-                                    vertexCols.add(b)
-                                    colToVertex.put(b, it)
-                                }
-                            }
-                            val lo = minOf(u, v)
-                            val hi = maxOf(u, v)
-                            val key = (lo.toLong() shl 32) or (hi.toLong() and 0xFFFF_FFFFL)
-                            if (!bqpEdgeSeen.containsKey(key)) {
-                                bqpEdgeSeen.put(key, bqpEdges.size)
-                                bqpEdges.add(BqpEdge(lo, hi, r))
-                            }
+                            bqpGraph.add(a, b, r)
                         }
                     }
                     NonlinearOperator.Square -> {
@@ -193,19 +166,9 @@ internal class SpatialQuadraticCuts private constructor(
                 val mergedExact = MutableIntObjectMap<BigFraction>()
                 for (row in graph.linearRows) {
                     mergedExact.clear()
-                    for (k in row.columns.indices) {
-                        val c = canonical[row.columns[k]]
-                        val v = row.exactCoeff(k)
-                        if (v.isZero) continue
-                        val prev = mergedExact[c]
-                        val next = if (prev == null) v else prev + v
-                        if (next.isZero) mergedExact.remove(c) else mergedExact.put(c, next)
-                    }
+                    for (k in row.columns.indices) mergedExact.addTerm(canonical[row.columns[k]], row.exactCoeff(k))
                     if (mergedExact.size < 2) continue
-                    val cols = IntArray(mergedExact.size)
-                    var out = 0
-                    mergedExact.forEach { c, _ -> cols[out++] = c }
-                    cols.sort()
+                    val cols = mergedExact.sortedKeys()
                     val exactList = ArrayList<BigFraction>(cols.size)
                     val dblCoeffs = DoubleArray(cols.size)
                     val coeffBoxes = Array(cols.size) { RealBox.ENTIRE }
@@ -274,7 +237,7 @@ internal class SpatialQuadraticCuts private constructor(
             return SpatialQuadraticCuts(
                 canonical = canonical,
                 isBinary = isBinary,
-                bqpGraph = BqpProductGraph(vertexCols.toIntArray(), bqpEdges),
+                bqpGraph = bqpGraph.build(),
                 rltSystem = RltSystem(n, rltRows, rltProducts),
                 protectedProductColumns = bqpProductCols,
             )

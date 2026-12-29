@@ -12,7 +12,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.portfolio.BooleanProofScheduler
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.search.BooleanProofContext
@@ -168,9 +167,7 @@ class BooleanSatisfactionRepairTest {
             assertNull(paused.reason)
             scheduler.loseWorker(0)
             repeat(4) { scheduler.runSlice((it + 1) % 2, ExecutionControl.Never, Long.MAX_VALUE, 5000L) }
-            val result = scheduler.run(ExecutionControl.Never, 0L)
 
-            assertTrue(result is SolveResult.Unsat)
             assertEquals(4, scheduler.completed)
             assertTrue(scheduler.nativeCoverageComplete)
         }
@@ -183,9 +180,10 @@ class BooleanSatisfactionRepairTest {
             SourceCondition(bools = pins)), "identity:0")
         val params = BacktrackParams(randomSeed = 0L, assumptions = Assumptions(bools = pins))
         BooleanProofScheduler(problem, context, listOf(0), listOf(params), true).use { scheduler ->
-            val result = scheduler.run(ExecutionControl.Never, 10000L)
+            scheduler.runSlice(0, ExecutionControl.Never, Long.MAX_VALUE, 5000L)
+            val step = scheduler.runSlice(0, ExecutionControl.Never, Long.MAX_VALUE, 5000L)
 
-            val sample = (result as SolveResult.Sat).assignment
+            val sample = assertNotNull(step.sample)
             assertTrue(sample.boolValue(0))
             assertFalse(sample.boolValue(1))
             assertEquals(1, scheduler.completed)

@@ -16,6 +16,7 @@ import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.lp.relaxation.modelUnder
 import com.eignex.klause.lp.relaxation.withModel
 import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.propagation.BakedProblem
@@ -142,15 +143,8 @@ internal class PumpComponentOwner(
                 return null
             }
         }
-        val coefficients = LongArray(base.model.n) { column ->
-            if (stride.due() && token()) return null
-            val variable = base.colVarId[column]
-            if (variable >= 0 && base.intColOf[variable] == column) {
-                objective.intCoefficientValues.getOrElse(variable) { 0L }
-            } else 0L
-        }
         val revised = try {
-            base.model.withRowObjective(IntArray(base.model.n) { it }, coefficients)
+            base.modelUnder(objective) { if (stride.due() && token()) return null }
         } catch (_: CheckedLongOverflowException) {
             decline("OBJECTIVE_WIDTH")
             return null

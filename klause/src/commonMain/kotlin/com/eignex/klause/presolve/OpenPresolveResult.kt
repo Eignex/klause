@@ -213,72 +213,31 @@ private fun Problem.openPresolveRows(
             substituted
         }
         if (row.size == 0 || row.excluded || row.hasBools) return
-        when (row) {
-            is MatrixRow.LongRow -> if (!row.hasReals && row.lowerDivisor == com.eignex.util.numbers.BIG_ONE &&
-                row.upperDivisor == com.eignex.util.numbers.BIG_ONE
-            ) {
-                val vars = IntArray(row.size) { Term.intVar(row.refs[it]) }
-                fun emitInt(op: LinearOp, bound: Long) {
-                    val linear = Linear(row.coeffs.copyOf(), vars, op, bound)
-                    out.add(if (numericalLp) linear else roundIntegerRow(linear))
-                }
-                if (row.hasLower && row.hasUpper && row.lower == row.upper) {
-                    emitInt(LinearOp.EQ, row.lower)
-                } else {
-                    if (row.hasLower) emitInt(LinearOp.GE, row.lower)
-                    if (row.hasUpper) emitInt(LinearOp.LE, row.upper)
-                }
+        if (row !is MatrixRow.DoubleRow && (row.hasReals || !row.hasPlainSides)) return
+        if (row is MatrixRow.WideRow && numericalLp) return
+        val intCount = row.intCount
+        val intVars = IntArray(intCount) { Term.intVar(row.refs[it]) }
+        val realVars = IntArray(row.realCount) { Term.realVar(row.refs[intCount + it]) }
+
+        fun emit(op: LinearOp) {
+            val isUpper = op == LinearOp.LE
+            out += when (row) {
+                is MatrixRow.LongRow ->
+                    Linear(row.coeffs.copyOf(), intVars, op, if (isUpper) row.upper else row.lower)
+                        .let { if (numericalLp) it else roundIntegerRow(it) }
+                is MatrixRow.WideRow ->
+                    Linear(intVars, row.coeffs.copyOf(), op, checkNotNull(if (isUpper) row.upper else row.lower))
+                is MatrixRow.DoubleRow -> Linear(
+                    intVars, row.coeffs.copyOfRange(0, intCount), realVars, row.coeffs.copyOfRange(intCount, row.size),
+                    op, if (isUpper) row.upper else row.lower, if (isUpper) row.upperStrict else row.lowerStrict,
+                )
             }
-            is MatrixRow.WideRow -> if (!numericalLp && !row.hasReals &&
-                row.lowerDivisor == com.eignex.util.numbers.BIG_ONE &&
-                row.upperDivisor == com.eignex.util.numbers.BIG_ONE
-            ) {
-                val vars = IntArray(row.size) { Term.intVar(row.refs[it]) }
-                val lo = row.lower
-                val hi = row.upper
-                if (lo != null && hi != null && lo == hi) {
-                    out.add(Linear(vars, row.coeffs.copyOf(), LinearOp.EQ, lo))
-                } else {
-                    if (lo != null) out.add(Linear(vars, row.coeffs.copyOf(), LinearOp.GE, lo))
-                    if (hi != null) out.add(Linear(vars, row.coeffs.copyOf(), LinearOp.LE, hi))
-                }
-            }
-            is MatrixRow.DoubleRow -> {
-                val intCount = row.intCount
-                val realCount = row.realCount
-                val intVars = IntArray(intCount)
-                val intCoeffs = DoubleArray(intCount)
-                val realVars = IntArray(realCount)
-                val realCoeffs = DoubleArray(realCount)
-                var ii = 0
-                var ri = 0
-                for (k in 0 until row.size) {
-                    val ref = row.refs[k]
-                    if (Term.isInt(ref)) {
-                        intVars[ii] = Term.intVar(ref)
-                        intCoeffs[ii] = row.coeffs[k]
-                        ii++
-                    } else {
-                        realVars[ri] = Term.realVar(ref)
-                        realCoeffs[ri] = row.coeffs[k]
-                        ri++
-                    }
-                }
-                if (row.hasLower && row.hasUpper && row.lower == row.upper && !row.lowerStrict && !row.upperStrict) {
-                    out.add(Linear(intVars, intCoeffs, realVars, realCoeffs, LinearOp.EQ, row.lower, false))
-                } else {
-                    if (row.hasLower) {
-                        out.add(
-                            Linear(intVars, intCoeffs, realVars, realCoeffs, LinearOp.GE, row.lower, row.lowerStrict),
-                        )
-                    }
-                    if (row.hasUpper) {
-                        out.add(
-                            Linear(intVars, intCoeffs, realVars, realCoeffs, LinearOp.LE, row.upper, row.upperStrict),
-                        )
-                    }
-                }
-            }
+        }
+        if (row.relation == LinearOp.EQ) {
+            emit(LinearOp.EQ)
+        } else {
+            if (row.hasLower) emit(LinearOp.GE)
+            if (row.hasUpper) emit(LinearOp.LE)
         }
     }
 
@@ -365,26 +324,8 @@ private fun pinFixedNumericalIndicator(row: MatrixRow, cols: MatrixColumns) {
     } else {
         (n + 4) * UNIT_ROUNDOFF * actMag + n * Double.MIN_VALUE
     }
-    val equilScale = maxOf(1.0, 2.0 * maxAbs)
-    val lo = source.lower
-    val hi = source.upper
-    val lowerSlack = if (!row.hasLower || row.lowerStrict) 0.0 else {
-        maxOf(cols.absTolerance * maxOf(source.lowerDivisor, equilScale), cols.relTolerance * maxOf(abs(lo), actMag))
-    }
-    val upperSlack = if (!row.hasUpper || row.upperStrict) 0.0 else {
-        maxOf(cols.absTolerance * maxOf(source.upperDivisor, equilScale), cols.relTolerance * maxOf(abs(hi), actMag))
-    }
-    val lowerViolated = row.hasLower && (if (row.lowerStrict) act + err <= lo else act + err < lo - lowerSlack)
-    val upperViolated = row.hasUpper && (if (row.upperStrict) act - err >= hi else act - err > hi + upperSlack)
-    if (lowerViolated || upperViolated) {
-        cols.pinBool(actVar, false)
-        return
-    }
-    val nominalLower = !row.hasLower || (if (row.lowerStrict) act - err > lo else act - err >= lo)
-    val nominalUpper = !row.hasUpper || (if (row.upperStrict) act + err < hi else act + err <= hi)
-    if (nominalLower && nominalUpper) {
-        cols.pinBool(actVar, true)
-    }
+    val holds = fixedRowHolds(row, source, act, actMag, err, maxAbs, cols) ?: return
+    cols.pinBool(actVar, holds)
 }
 
 private fun roundIntegerRow(row: Linear): Linear {
@@ -446,17 +387,5 @@ private fun Problem.withBounds(bounds: Array<OpenIntBounds>): Problem? {
     }
     val rebounded = declaredIntDomains.rebounded(IntBounds.fromModelBounds(lower, upper, openLo, openHi))
         ?: return null
-    return Problem(
-        settings = settings,
-        semantics = semantics,
-        numBoolVars = numBoolVars,
-        numIntVars = numIntVars,
-        declaredIntDomains = rebounded,
-        factors = factors,
-        impliedFactorMask = impliedFactorMask,
-        hasSymmetryBreaking = hasSymmetryBreaking,
-        numRealVars = numRealVars,
-        realLower = realLower,
-        realUpper = realUpper,
-    )
+    return withDeclaredIntDomains(rebounded)
 }

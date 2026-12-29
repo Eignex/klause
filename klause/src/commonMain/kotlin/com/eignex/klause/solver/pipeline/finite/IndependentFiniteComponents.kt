@@ -1,20 +1,28 @@
 package com.eignex.klause.solver.pipeline.finite
 
-import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SearchInitializationCancelled
-import com.eignex.klause.engine.SlicePausableSearch
+import com.eignex.klause.engine.SliceAllowance
+import com.eignex.klause.engine.runWithin
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SearchGroup
 import com.eignex.klause.ir.SearchHints
-import com.eignex.klause.portfolio.ResumableBlockSearch
+import com.eignex.klause.portfolio.ResumableBlock
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.result.incompleteReason
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.execution.FiniteRunEvidence
+import com.eignex.klause.solver.execution.FiniteSolveCallbacks
+import com.eignex.klause.solver.execution.FiniteSolveImprovement
+import com.eignex.klause.solver.execution.FiniteSolveOutcome
+import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
@@ -60,8 +68,8 @@ import kotlin.time.TimeSource
 internal fun FinitePipeline.executeIndependent(
     layout: IndependentLayout?,
     request: FiniteExecutionRequest,
-    callbacks: FiniteExecutionCallbacks,
-): FiniteExecutionResult {
+    callbacks: FiniteSolveCallbacks,
+): FiniteExecution {
     if (layout == null || layout.groups.size < 2 || !request.separable()) return execute(request, callbacks)
     val started = TimeSource.Monotonic.markNow()
     val stop = request.cancellation
@@ -105,10 +113,10 @@ internal fun FinitePipeline.executeIndependent(
     }
 
     fun finish(
-        verdict: FiniteExecutionVerdict,
+        verdict: FiniteSolveVerdict,
         sample: Sample? = null,
-        gap: Double? = null,
-    ): FiniteExecutionResult.Completed {
+        gap: BigFraction? = null,
+    ): FiniteExecution {
         val elapsed = started.elapsedNow().inWholeMilliseconds
         val run = stats.run.copy(backend = stats.run.backend.ifEmpty { "components" }, wallMs = elapsed)
         val coreGuided = if (stats.coreGuided.lowerBound != null) {
@@ -123,17 +131,29 @@ internal fun FinitePipeline.executeIndependent(
             presolve = PresolveStats(components = layout.stats.copy(outcomes = outcomes.toList())),
             coreGuided = coreGuided,
         )
-        return FiniteExecutionResult.Completed(
-            verdict, report, publishedCount, sample, elapsed,
-            direction.takeIf { verdict == FiniteExecutionVerdict.UNBOUNDED },
-            terminationReason = reason.takeIf {
-                verdict == FiniteExecutionVerdict.UNKNOWN || verdict == FiniteExecutionVerdict.BEST_FOUND
-            },
-            gapBound = gap,
-        ).also {
-            it.completeSearchAdmitted = complete
-            if (allBlocksDecided && verdict != FiniteExecutionVerdict.UNSAT) it.componentBound = bound
-        }
+        return FiniteExecution(
+            FiniteSolveOutcome.Completed(
+                verdict, report, publishedCount, sample, elapsed,
+                direction.takeIf { verdict == FiniteSolveVerdict.UNBOUNDED }, gap,
+            ).withTerminationReason(reason.takeIf {
+                verdict == FiniteSolveVerdict.UNKNOWN || verdict == FiniteSolveVerdict.BEST_FOUND
+            }),
+            FiniteRunEvidence(
+                completeSearchAdmitted = complete,
+                componentBound = bound.takeIf { allBlocksDecided && verdict != FiniteSolveVerdict.UNSAT },
+            ),
+        )
+    }
+
+    fun finishRefuted(): FiniteExecution {
+        outcomes.add(FiniteSolveVerdict.UNSAT.name)
+        return finish(FiniteSolveVerdict.UNSAT)
+    }
+
+    fun finishInterrupted(): FiniteExecution {
+        allBlocksDecided = false
+        reason = interruptedReason()
+        return finish(FiniteSolveVerdict.UNKNOWN)
     }
 
     // Partition groups into root-fixed, optimistic-clause-satisfied, and active search groups before projecting.
@@ -141,11 +161,7 @@ internal fun FinitePipeline.executeIndependent(
     val optimisticGroups = ArrayList<GroupCoordinates>()
     val activeGroups = ArrayList<GroupCoordinates>()
     for (group in groupLayout.groups) {
-        if (stop()) {
-            allBlocksDecided = false
-            reason = interruptedReason()
-            return finish(FiniteExecutionVerdict.UNKNOWN)
-        }
+        if (stop()) return finishInterrupted()
         val fixed = group.reals.isEmpty() &&
             group.bools.all { root.boolValueOrNull(it) != null } &&
             group.ints.all { problem.rootIntDomain(it).let { d -> d.min == d.max } }
@@ -166,70 +182,47 @@ internal fun FinitePipeline.executeIndependent(
         if (detailedOutcomes) repeat(count) { outcomes.add(verdict) } else outcomes.add(verdict)
     }
 
-    if (fixedGroups.isNotEmpty()) {
-        when (val checked = verifyDiscreteBatch(layout.selection, problem, root, fixedGroups, stop, ::optBool,
-            ::optInt)) {
-            BatchCheck.Rejected -> {
-                allBlocksDecided = false
-                outcomes.add(FiniteExecutionVerdict.UNSAT.name)
-                return finish(FiniteExecutionVerdict.UNSAT)
+    // Joins the groups whose chosen values hold and sends the others to search. A rejection of values the root fixed
+    // refutes the model, which like an interruption gives the final result.
+    fun settleBatch(groups: List<GroupCoordinates>, rootFixed: Boolean): FiniteExecution? {
+        if (groups.isEmpty()) return null
+        val checked = verifyDiscreteBatch(layout.selection, problem, root, groups, stop, ::optBool, ::optInt)
+        if (checked is BatchCheck.Accepted) {
+            joined.add(checked.projection, checked.sample)
+            if (objective != null) {
+                bound = bound?.plus(checked.projection.objective(objective).evaluateExact(checked.sample))
             }
-            is BatchCheck.Accepted -> {
-                joined.add(checked.projection, checked.sample)
-                if (objective != null && bound != null) {
-                    bound = bound + checked.projection.objective(objective).evaluateExact(checked.sample)
-                }
-                recordBatchOutcome(if (request.optimize) FiniteExecutionVerdict.OPTIMAL.name else
-                    FiniteExecutionVerdict.SAT.name, fixedGroups.size)
-            }
-            BatchCheck.Indeterminate -> {
-                if (stop()) {
-                    allBlocksDecided = false
-                    reason = interruptedReason()
-                    return finish(FiniteExecutionVerdict.UNKNOWN)
-                }
-                activeGroups.addAll(fixedGroups)
-            }
+            recordBatchOutcome(if (request.optimize) FiniteSolveVerdict.OPTIMAL.name else
+                FiniteSolveVerdict.SAT.name, groups.size)
+            return null
         }
+        if (rootFixed && checked == BatchCheck.Rejected) {
+            allBlocksDecided = false
+            return finishRefuted()
+        }
+        if (stop()) return finishInterrupted()
+        activeGroups.addAll(groups)
+        return null
     }
 
-    if (optimisticGroups.isNotEmpty()) {
-        when (val checked = verifyDiscreteBatch(layout.selection, problem, root, optimisticGroups, stop, ::optBool,
-            ::optInt)) {
-            is BatchCheck.Accepted -> {
-                joined.add(checked.projection, checked.sample)
-                if (objective != null && bound != null) {
-                    bound = bound + checked.projection.objective(objective).evaluateExact(checked.sample)
-                }
-                recordBatchOutcome(if (request.optimize) FiniteExecutionVerdict.OPTIMAL.name else
-                    FiniteExecutionVerdict.SAT.name, optimisticGroups.size)
-            }
-            BatchCheck.Rejected, BatchCheck.Indeterminate -> {
-                if (stop()) {
-                    allBlocksDecided = false
-                    reason = interruptedReason()
-                    return finish(FiniteExecutionVerdict.UNKNOWN)
-                }
-                activeGroups.addAll(optimisticGroups)
-            }
-        }
-    }
+    settleBatch(fixedGroups, rootFixed = true)?.let { return it }
+    settleBatch(optimisticGroups, rootFixed = false)?.let { return it }
 
     // Resolve unused discrete coordinates directly at their individually optimal root bounds.
     for (id in groupLayout.unusedBools) {
         val value = optBool(id)
         joined.setBool(id, value)
-        if (value && objective != null && bound != null) {
+        if (value && objective != null) {
             val weight = objective.boolWeightValues.getOrElse(id) { 0L }
-            if (weight != 0L) bound = bound + BigFraction.ofLong(weight)
+            if (weight != 0L) bound = bound?.plus(BigFraction.ofLong(weight))
         }
     }
     for (id in groupLayout.unusedInts) {
         val value = optInt(id)
         joined.setInt(id, value)
-        if (objective != null && bound != null) {
+        if (objective != null) {
             val coeff = objective.intCoefficientValues.getOrElse(id) { 0L }
-            if (coeff != 0L) bound = bound + BigFraction.ofLong(coeff) * BigFraction.ofLong(value)
+            if (coeff != 0L) bound = bound?.plus(BigFraction.ofLong(coeff) * BigFraction.ofLong(value))
         }
     }
     baseBound = bound
@@ -275,11 +268,7 @@ internal fun FinitePipeline.executeIndependent(
         problem.numBoolVars, problem.numIntVars, activeBlocks.size,
         { activeBlocks[it].bools }, { activeBlocks[it].ints }, stop,
     )
-    if (stop()) {
-        allBlocksDecided = false
-        reason = interruptedReason()
-        return finish(FiniteExecutionVerdict.UNKNOWN)
-    }
+    if (stop()) return finishInterrupted()
     val states = Array(activeBlocks.size) { index ->
         ActiveBlockState(
             activeBlocks[index],
@@ -310,7 +299,7 @@ internal fun FinitePipeline.executeIndependent(
         publishedCount++
         val elapsed = started.elapsedNow().inWholeMilliseconds
         if (request.optimize && request.engine != FiniteEngine.FIXED) {
-            callbacks.onImprovement(FiniteImprovement(candidate, workerLabel, elapsed,
+            callbacks.onImprovement(FiniteSolveImprovement(candidate, workerLabel, elapsed,
                 requireNotNull(objective).evaluate(candidate)))
         } else {
             callbacks.onSample(candidate)
@@ -348,9 +337,9 @@ internal fun FinitePipeline.executeIndependent(
         tryCommitJoined("components", allowAfterStop = false)
         val sample = retainedSample ?: run {
             reason = if (toleranceDeclined) TerminationReason.RepresentationDeclined else interruptedReason()
-            return finish(FiniteExecutionVerdict.UNKNOWN)
+            return finish(FiniteSolveVerdict.UNKNOWN)
         }
-        return finish(if (request.optimize) FiniteExecutionVerdict.OPTIMAL else FiniteExecutionVerdict.SAT, sample)
+        return finish(if (request.optimize) FiniteSolveVerdict.OPTIMAL else FiniteSolveVerdict.SAT, sample)
     }
 
     val companions = request.numericalCompanionParams?.independentShare(states.size)
@@ -363,6 +352,32 @@ internal fun FinitePipeline.executeIndependent(
         val lower = blockStats.coreGuided.lowerBound ?: return
         val previous = state.coreGuidedLower
         if (previous == null || lower > previous) state.coreGuidedLower = lower
+    }
+
+    fun recordFeasible(state: ActiveBlockState, point: Sample) {
+        state.outcome = if (request.optimize) FiniteSolveVerdict.OPTIMAL.name else FiniteSolveVerdict.SAT.name
+        state.lowerBound = BigFraction.ZERO
+        recordPoint(state, point, BigFraction.ZERO, "components", allowAfterStop = true)
+    }
+
+    fun recordUnsettled(state: ActiveBlockState, cause: TerminationReason?) {
+        state.outcome = FiniteSolveVerdict.UNKNOWN.name
+        allBlocksDecided = false
+        reason = reason ?: cause ?: TerminationReason.BudgetExhausted
+    }
+
+    // Runs a feasibility block to the end of its search; false when that refutes it.
+    fun solveWhole(state: ActiveBlockState, child: FiniteExecutionRequest): Boolean {
+        var witness: Sample? = null
+        val execution = execute(child, FiniteSolveCallbacks({ witness = it }, { witness = it.sample }))
+        val result = execution.completed()
+        stats = stats.mergedWith(result.stats)
+        state.completeAdmitted = execution.evidence.completeSearchAdmitted == true
+        state.finished = true
+        if (result.verdict == FiniteSolveVerdict.UNSAT) return false
+        val point = result.bestSample ?: witness
+        if (point != null) recordFeasible(state, point) else recordUnsettled(state, result.terminationReason)
+        return true
     }
 
     // Feasibility-only blocks run as satisfaction: any single point proves a zero objective contribution.
@@ -379,10 +394,8 @@ internal fun FinitePipeline.executeIndependent(
                 for (state in pending) {
                     if (stop() || request.nodeBudget?.exhausted() == true) break
                     val activeRemaining = remaining.coerceAtLeast(1)
-                    val child = state.child ?: request.child(
-                        state.block, root, companions, childOptimize = false, blockHints = state.blockHints,
-                        childSearchHints = state.searchHints,
-                    )?.also { state.child = it }
+                    val child = state.child
+                        ?: request.child(state, root, companions, optimize = false)?.also { state.child = it }
                     if (child == null) {
                         allBlocksDecided = false
                         state.finished = true
@@ -400,27 +413,11 @@ internal fun FinitePipeline.executeIndependent(
                         break
                     }
                     if (resumable == null) {
-                        var witness: Sample? = null
-                        val result = execute(child, FiniteExecutionCallbacks({ witness = it }, { witness = it.sample }))
-                        if (result !is FiniteExecutionResult.Completed) return result
-                        stats = stats.mergedWith(result.stats)
-                        state.completeAdmitted = result.completeSearchAdmitted == true
-                        state.finished = true
                         remaining--
                         state.child = null
-                        if (result.verdict == FiniteExecutionVerdict.UNSAT) {
+                        if (!solveWhole(state, child)) {
                             satRefuted = true
                             break
-                        }
-                        val point = result.bestSample ?: witness
-                        if (point != null) {
-                            state.outcome = FiniteExecutionVerdict.SAT.name
-                            state.lowerBound = BigFraction.ZERO
-                            recordPoint(state, point, BigFraction.ZERO, "components", allowAfterStop = true)
-                        } else {
-                            state.outcome = FiniteExecutionVerdict.UNKNOWN.name
-                            allBlocksDecided = false
-                            reason = reason ?: result.terminationReason ?: TerminationReason.BudgetExhausted
                         }
                         continue
                     }
@@ -436,20 +433,12 @@ internal fun FinitePipeline.executeIndependent(
                     state.child = null
                     when (solved) {
                         is SolveResult.Unsat -> {
-                            state.outcome = FiniteExecutionVerdict.UNSAT.name
+                            state.outcome = FiniteSolveVerdict.UNSAT.name
                             satRefuted = true
                             break
                         }
-                        is SolveResult.Sat -> {
-                            state.outcome = FiniteExecutionVerdict.SAT.name
-                            state.lowerBound = BigFraction.ZERO
-                            recordPoint(state, solved.assignment, BigFraction.ZERO, "components", allowAfterStop = true)
-                        }
-                        is SolveResult.Unknown -> {
-                            state.outcome = FiniteExecutionVerdict.UNKNOWN.name
-                            allBlocksDecided = false
-                            reason = reason ?: solved.reason
-                        }
+                        is SolveResult.Sat -> recordFeasible(state, solved.assignment)
+                        is SolveResult.Unknown -> recordUnsettled(state, solved.reason)
                     }
                 }
                 phaseNodes = growSlice(phaseNodes, COMPONENT_MAX_SLICE_NODES)
@@ -463,13 +452,10 @@ internal fun FinitePipeline.executeIndependent(
                 stats = stats.mergedWith(open.stats)
             }
         }
-        if (satRefuted) {
-            outcomes.add(FiniteExecutionVerdict.UNSAT.name)
-            return finish(FiniteExecutionVerdict.UNSAT)
-        }
+        if (satRefuted) return finishRefuted()
         for (state in satStates) {
             if (!state.finished) allBlocksDecided = false
-            outcomes.add(state.outcome ?: FiniteExecutionVerdict.UNKNOWN.name)
+            outcomes.add(state.outcome ?: FiniteSolveVerdict.UNKNOWN.name)
             complete = complete && state.completeAdmitted
         }
     } else for (state in satStates) {
@@ -477,108 +463,78 @@ internal fun FinitePipeline.executeIndependent(
             allBlocksDecided = false
             break
         }
-        val child = request.child(
-            state.block, root, companions, childOptimize = false, blockHints = state.blockHints,
-            childSearchHints = state.searchHints,
-        ) ?: run {
+        val child = request.child(state, root, companions, optimize = false) ?: run {
             allBlocksDecided = false
             break
         }
-        var witness: Sample? = null
-        val result = execute(child, FiniteExecutionCallbacks({ witness = it }, { witness = it.sample }))
-        if (result !is FiniteExecutionResult.Completed) return result
-        stats = stats.mergedWith(result.stats)
-        state.completeAdmitted = result.completeSearchAdmitted == true
+        val feasible = solveWhole(state, child)
         complete = complete && state.completeAdmitted
-        state.finished = true
-        if (result.verdict == FiniteExecutionVerdict.UNSAT) {
-            outcomes.add(FiniteExecutionVerdict.UNSAT.name)
-            return finish(FiniteExecutionVerdict.UNSAT)
-        }
-        val point = result.bestSample ?: witness
-        if (point != null) {
-            state.outcome = if (request.optimize) FiniteExecutionVerdict.OPTIMAL.name else
-                FiniteExecutionVerdict.SAT.name
-            state.lowerBound = BigFraction.ZERO
-            outcomes.add(state.outcome!!)
-            recordPoint(state, point, BigFraction.ZERO, "components", allowAfterStop = true)
-        } else {
-            state.outcome = FiniteExecutionVerdict.UNKNOWN.name
-            outcomes.add(state.outcome!!)
-            allBlocksDecided = false
-            reason = reason ?: result.terminationReason ?: TerminationReason.BudgetExhausted
-        }
+        if (!feasible) return finishRefuted()
+        outcomes.add(requireNotNull(state.outcome))
     }
 
     fun applyCompleted(
         state: ActiveBlockState,
         child: FiniteExecutionRequest,
-        result: FiniteExecutionResult.Completed,
+        result: FiniteSolveOutcome.Completed,
+        evidence: FiniteRunEvidence,
+        point: Sample?,
     ) {
         mergeBlockStats(state, result.stats)
-        state.completeAdmitted = state.completeAdmitted && result.completeSearchAdmitted == true
-        val point = result.bestSample
+        state.completeAdmitted = state.completeAdmitted && evidence.completeSearchAdmitted == true
         if (point != null) {
             val exact = child.objective?.evaluateExact(point)
             recordPoint(state, point, exact, "components", allowAfterStop = true)
             result.unboundedDirection?.let { liftRay(state.block, it) }
         }
         val lower = when {
-            result.gapBound != null -> BigFraction.ofDouble(result.gapBound)
-            result.verdict == FiniteExecutionVerdict.OPTIMAL && point != null -> child.objective?.evaluateExact(point)
-            else -> result.nativeObjectiveBound?.value
+            result.gapBound != null -> result.gapBound
+            result.verdict == FiniteSolveVerdict.OPTIMAL && point != null -> child.objective?.evaluateExact(point)
+            else -> evidence.nativeObjectiveBound?.value
         }
         if (lower != null && (state.lowerBound == null || lower > requireNotNull(state.lowerBound))) {
             state.lowerBound = lower
         }
-        if (result.verdict == FiniteExecutionVerdict.OPTIMAL || result.verdict == FiniteExecutionVerdict.UNBOUNDED) {
+        if (result.verdict == FiniteSolveVerdict.OPTIMAL || result.verdict == FiniteSolveVerdict.UNBOUNDED) {
             state.finished = true
             state.outcome = result.verdict.name
-        } else if (result.verdict == FiniteExecutionVerdict.UNKNOWN ||
-            result.verdict == FiniteExecutionVerdict.BEST_FOUND
+        } else if (result.verdict == FiniteSolveVerdict.UNKNOWN ||
+            result.verdict == FiniteSolveVerdict.BEST_FOUND
         ) {
             reason = reason ?: result.terminationReason ?: TerminationReason.BudgetExhausted
-            state.outcome = if (state.hasPoint) FiniteExecutionVerdict.BEST_FOUND.name else
-                FiniteExecutionVerdict.UNKNOWN.name
+            state.outcome = if (state.hasPoint) FiniteSolveVerdict.BEST_FOUND.name else
+                FiniteSolveVerdict.UNKNOWN.name
         }
     }
 
     fun applyMinimizeTerminal(
         state: ActiveBlockState,
         child: FiniteExecutionRequest,
-        resumable: ResumableBlockSearch,
+        resumable: ResumableBlock<ResumableSearch>,
         terminal: MinimizeResult,
     ): Boolean {
         state.finished = true
+        val point = (terminal as? MinimizeResult.WithSample)?.sample
+        val exact = point?.let { child.objective?.evaluateExact(it) }
+        if (point != null) recordPoint(state, point, exact, resumable.workerLabel, allowAfterStop = true)
         when (terminal) {
             is MinimizeResult.Infeasible -> {
-                state.outcome = FiniteExecutionVerdict.UNSAT.name
+                state.outcome = FiniteSolveVerdict.UNSAT.name
                 return true
             }
             is MinimizeResult.Optimal -> {
-                val exact = child.objective?.evaluateExact(terminal.sample)
-                recordPoint(state, terminal.sample, exact, resumable.workerLabel, allowAfterStop = true)
                 state.lowerBound = terminal.gapBound?.let(BigFraction::ofDouble) ?: exact
-                state.outcome = FiniteExecutionVerdict.OPTIMAL.name
+                state.outcome = FiniteSolveVerdict.OPTIMAL.name
             }
             is MinimizeResult.Unbounded -> {
-                val exact = child.objective?.evaluateExact(terminal.sample)
-                recordPoint(state, terminal.sample, exact, resumable.workerLabel, allowAfterStop = true)
                 liftRay(state.block, terminal.direction)
-                state.outcome = FiniteExecutionVerdict.UNBOUNDED.name
+                state.outcome = FiniteSolveVerdict.UNBOUNDED.name
             }
-            is MinimizeResult.BestFound -> {
-                val exact = child.objective?.evaluateExact(terminal.sample)
-                recordPoint(state, terminal.sample, exact, resumable.workerLabel, allowAfterStop = true)
+            is MinimizeResult.BestFound, is MinimizeResult.Unknown -> {
                 state.lowerBound = resumable.nativeObjectiveBound?.value ?: state.lowerBound
-                state.outcome = FiniteExecutionVerdict.BEST_FOUND.name
-                reason = reason ?: terminal.reason
-            }
-            is MinimizeResult.Unknown -> {
-                state.lowerBound = resumable.nativeObjectiveBound?.value ?: state.lowerBound
-                state.outcome = if (state.hasPoint) FiniteExecutionVerdict.BEST_FOUND.name else
-                    FiniteExecutionVerdict.UNKNOWN.name
-                reason = reason ?: terminal.reason
+                state.outcome = if (state.hasPoint) FiniteSolveVerdict.BEST_FOUND.name else
+                    FiniteSolveVerdict.UNKNOWN.name
+                reason = reason ?: terminal.incompleteReason
             }
         }
         return false
@@ -587,15 +543,12 @@ internal fun FinitePipeline.executeIndependent(
     if (optStates.size == 1) {
         val state = optStates[0]
         if (!stop() && request.nodeBudget?.exhausted() != true) {
-            val child = request.child(
-                state.block, root, companions, childOptimize = true, blockHints = state.blockHints,
-                childSearchHints = state.searchHints,
-            )
+            val child = request.child(state, root, companions, optimize = true)
             if (child != null) {
                 var lastSample: Sample? = null
-                val result = execute(
+                val execution = execute(
                     child,
-                    FiniteExecutionCallbacks(
+                    FiniteSolveCallbacks(
                         onSample = { sample ->
                             lastSample = sample
                             recordPoint(state, sample, child.objective?.evaluateExact(sample), "components",
@@ -609,25 +562,16 @@ internal fun FinitePipeline.executeIndependent(
                         },
                     ),
                 )
-                if (result !is FiniteExecutionResult.Completed) return result
-                if (result.verdict == FiniteExecutionVerdict.UNSAT) {
+                val result = execution.completed()
+                if (result.verdict == FiniteSolveVerdict.UNSAT) {
                     mergeBlockStats(state, result.stats)
-                    outcomes.add(FiniteExecutionVerdict.UNSAT.name)
-                    return finish(FiniteExecutionVerdict.UNSAT)
+                    return finishRefuted()
                 }
-                val finalResult = if (result.bestSample == null && lastSample != null) {
-                    FiniteExecutionResult.Completed(result.verdict, result.stats, result.solutions, lastSample,
-                        result.elapsedMs, result.unboundedDirection, result.nativeSourceResult,
-                        result.nativeSourceMinimum, result.terminationReason, result.gapBound).also {
-                        it.completeSearchAdmitted = result.completeSearchAdmitted
-                        it.nativeObjectiveBound = result.nativeObjectiveBound
-                    }
-                } else result
-                applyCompleted(state, child, finalResult)
+                applyCompleted(state, child, result, execution.evidence, result.bestSample ?: lastSample)
                 state.finished = true
-                outcomes.add(state.outcome ?: FiniteExecutionVerdict.UNKNOWN.name)
+                outcomes.add(state.outcome ?: FiniteSolveVerdict.UNKNOWN.name)
                 complete = complete && state.completeAdmitted
-                bound = if (bound != null && state.lowerBound != null) bound + state.lowerBound!! else null
+                bound = state.lowerBound?.let { bound?.plus(it) }
             } else {
                 allBlocksDecided = false
             }
@@ -647,12 +591,10 @@ internal fun FinitePipeline.executeIndependent(
             return value == sum || request.optimalityGap?.closes(value, sum) == true
         }
 
-        fun ensureResumable(state: ActiveBlockState): ResumableBlockSearch? {
+        fun ensureResumable(state: ActiveBlockState): ResumableBlock<ResumableSearch>? {
             state.resumable?.let { return it }
-            val fullChild = state.child ?: request.child(
-                state.block, root, companions, childOptimize = true, blockHints = state.blockHints,
-                childSearchHints = state.searchHints,
-            )?.also { state.child = it }
+            val fullChild = state.child
+                ?: request.child(state, root, companions, optimize = true)?.also { state.child = it }
             if (fullChild == null) {
                 state.finished = true
                 allBlocksDecided = false
@@ -695,14 +637,12 @@ internal fun FinitePipeline.executeIndependent(
                 }
                 if (decisionCap < 0L && sliceMillis == Long.MAX_VALUE && !yieldOnPoint) {
                     handle.runSlice(stop, Long.MAX_VALUE, -1L, onIncumbent)
-                } else if (handle is SlicePausableSearch) {
+                } else {
                     val pause = Cancellation {
                         yieldAfterPoint || (decisionCap >= 0L && !resumable.boundsDecisionsDirectly &&
                             request.nodeBudget != null && request.nodeBudget.spent - startSpent >= decisionCap)
                     }
-                    handle.runSliceWithPause(stop, sliceMillis, sliceNodes, pause, onIncumbent)
-                } else {
-                    handle.runSlice(stop, sliceMillis, sliceNodes, onIncumbent)
+                    handle.runWithin(SliceAllowance(stop, sliceMillis, sliceNodes, pause = pause), onIncumbent)
                 }
             } catch (_: SearchInitializationCancelled) {
                 reason = reason ?: interruptedReason()
@@ -718,65 +658,44 @@ internal fun FinitePipeline.executeIndependent(
             return blockRefuted
         }
 
-        try {
-            // Phase 1: give blocks without a point the first slices and pause upon landing a point.
+        fun runRounds(improving: Boolean) {
             var phaseNodes = COMPONENT_INITIAL_SLICE_NODES
             var phaseMillis = COMPONENT_INITIAL_SLICE_MS
-            while (!refuted && !stop() && request.nodeBudget?.exhausted() != true) {
-                val unpointed = optStates.filter { !it.finished && !it.hasPoint }
-                if (unpointed.isEmpty()) break
-                val lone = unpointed.size == 1
-                val onlyActive = lone && optStates.count { !it.finished } == 1
-                var remaining = unpointed.size
+            while (!refuted && !(improving && direction != null) && !stop() &&
+                request.nodeBudget?.exhausted() != true
+            ) {
+                if (improving && parentGapClosed()) break
+                val pending = optStates.filter { !it.finished && (improving || !it.hasPoint) }
+                if (pending.isEmpty()) break
+                val lone = pending.size == 1
+                val yieldOnPoint = !improving && !(lone && optStates.count { !it.finished } == 1)
+                var remaining = pending.size
                 var progressed = false
-                for (state in unpointed) {
+                for (state in pending) {
                     if (stop() || request.nodeBudget?.exhausted() == true) break
+                    if (improving && (direction != null || parentGapClosed())) break
                     val activeRemaining = remaining.coerceAtLeast(1)
                     val decisionCap = if (lone) -1L else request.sliceNodes(phaseNodes, activeRemaining)
-                    val sliceMillis =
-                        if (lone) Long.MAX_VALUE else request.sliceMillis(phaseMillis, stop, activeRemaining + 1)
+                    val sliceMillis = if (lone) Long.MAX_VALUE
+                    else request.sliceMillis(phaseMillis, stop, if (improving) activeRemaining else activeRemaining + 1)
                     progressed = true
-                    if (runBlockTurn(state, decisionCap, sliceMillis, yieldOnPoint = !onlyActive)) {
+                    if (runBlockTurn(state, decisionCap, sliceMillis, yieldOnPoint)) {
                         refuted = true
                         break
                     }
-                    if (state.finished || state.hasPoint) remaining--
+                    if (state.finished || (!improving && state.hasPoint)) remaining--
                 }
                 if (!progressed) break
                 phaseNodes = growSlice(phaseNodes, COMPONENT_MAX_SLICE_NODES)
                 phaseMillis = growSlice(phaseMillis, COMPONENT_MAX_SLICE_MS)
             }
+        }
 
-            // Phase 2: resume unfinished blocks with their own cutoffs to improve incumbents and prove optimality.
-            if (!refuted && coveredCount == states.size) {
-                phaseNodes = COMPONENT_INITIAL_SLICE_NODES
-                phaseMillis = COMPONENT_INITIAL_SLICE_MS
-                while (!refuted && direction == null && !stop() && request.nodeBudget?.exhausted() != true) {
-                    if (parentGapClosed()) break
-                    val pending = optStates.filter { !it.finished }
-                    if (pending.isEmpty()) break
-                    val lone = pending.size == 1
-                    var remaining = pending.size
-                    var progressed = false
-                    for (state in pending) {
-                        if (stop() || request.nodeBudget?.exhausted() == true) break
-                        if (direction != null || parentGapClosed()) break
-                        val activeRemaining = remaining.coerceAtLeast(1)
-                        val decisionCap = if (lone) -1L else request.sliceNodes(phaseNodes, activeRemaining)
-                        val sliceMillis =
-                            if (lone) Long.MAX_VALUE else request.sliceMillis(phaseMillis, stop, activeRemaining)
-                        progressed = true
-                        if (runBlockTurn(state, decisionCap, sliceMillis, yieldOnPoint = false)) {
-                            refuted = true
-                            break
-                        }
-                        if (state.finished) remaining--
-                    }
-                    if (!progressed) break
-                    phaseNodes = growSlice(phaseNodes, COMPONENT_MAX_SLICE_NODES)
-                    phaseMillis = growSlice(phaseMillis, COMPONENT_MAX_SLICE_MS)
-                }
-            }
+        try {
+            // Give blocks without a point the first slices and pause upon landing a point, then resume unfinished
+            // blocks with their own cutoffs to improve incumbents and prove optimality.
+            runRounds(improving = false)
+            if (!refuted && coveredCount == states.size) runRounds(improving = true)
         } finally {
             for (state in optStates) {
                 val handle = state.resumable ?: continue
@@ -786,17 +705,14 @@ internal fun FinitePipeline.executeIndependent(
                 if (state.lowerBound == null) state.lowerBound = handle.nativeObjectiveBound?.value
             }
         }
-        if (refuted) {
-            outcomes.add(FiniteExecutionVerdict.UNSAT.name)
-            return finish(FiniteExecutionVerdict.UNSAT)
-        }
+        if (refuted) return finishRefuted()
         for (state in optStates) {
             if (!state.finished) allBlocksDecided = false
-            val label = state.outcome ?: if (state.hasPoint) FiniteExecutionVerdict.BEST_FOUND.name else
-                FiniteExecutionVerdict.UNKNOWN.name
+            val label = state.outcome ?: if (state.hasPoint) FiniteSolveVerdict.BEST_FOUND.name else
+                FiniteSolveVerdict.UNKNOWN.name
             outcomes.add(label)
             complete = complete && state.completeAdmitted
-            bound = if (bound != null && state.lowerBound != null) bound + state.lowerBound!! else null
+            bound = state.lowerBound?.let { bound?.plus(it) }
         }
     }
 
@@ -808,18 +724,22 @@ internal fun FinitePipeline.executeIndependent(
     if (sample == null) {
         reason = if (toleranceDeclined) TerminationReason.RepresentationDeclined
         else reason ?: interruptedReason()
-        return finish(FiniteExecutionVerdict.UNKNOWN)
+        return finish(FiniteSolveVerdict.UNKNOWN)
     }
-    if (!request.optimize) return finish(FiniteExecutionVerdict.SAT, sample)
-    if (direction != null) return finish(FiniteExecutionVerdict.UNBOUNDED, sample)
+    if (!request.optimize) return finish(FiniteSolveVerdict.SAT, sample)
+    if (direction != null) return finish(FiniteSolveVerdict.UNBOUNDED, sample)
     val value = retainedValue ?: requireNotNull(objective).evaluateExact(sample)
-    if (allBlocksDecided && bound != null && (value == bound || request.optimalityGap?.closes(value, bound) == true)) {
-        val gapBound = if (bound < value) bound.floorDouble() else null
-        return finish(FiniteExecutionVerdict.OPTIMAL, sample, gapBound)
+    val proved = bound.takeIf { allBlocksDecided }
+    if (proved != null && (value == proved || request.optimalityGap?.closes(value, proved) == true)) {
+        val gapBound = if (proved < value) BigFraction.ofDouble(proved.floorDouble()) else null
+        return finish(FiniteSolveVerdict.OPTIMAL, sample, gapBound)
     }
     reason = reason ?: interruptedReason()
-    return finish(FiniteExecutionVerdict.BEST_FOUND, sample)
+    return finish(FiniteSolveVerdict.BEST_FOUND, sample)
 }
+
+// A separable request never asks for a dry run.
+private fun FiniteExecution.completed(): FiniteSolveOutcome.Completed = outcome as FiniteSolveOutcome.Completed
 
 private fun composeCoreGuidedLowerBound(
     baseBound: BigFraction?,
@@ -975,8 +895,8 @@ private class ActiveBlockState(
     var outcome: String? = null
     var completeAdmitted: Boolean = true
     var child: FiniteExecutionRequest? = null
-    var resumable: ResumableBlockSearch? = null
-    var resumableSolve: ResumableBlockSolve? = null
+    var resumable: ResumableBlock<ResumableSearch>? = null
+    var resumableSolve: ResumableBlock<ResumableSolve>? = null
 }
 
 private fun FiniteExecutionRequest.separable(): Boolean {
@@ -986,8 +906,8 @@ private fun FiniteExecutionRequest.separable(): Boolean {
     if (!optimize && (allSolutions || (solutionCap ?: 1L) > 1L)) return false
     if (sourceControls != null ||
         preparedPlan.weightedClauses != null || (optimize && objective == null) ||
-        numericalRepairCheck != null || onPortfolioSession != null || onPortfolioRootPoint != null ||
-        onPortfolioJointRepair != null || problem.rootDeductions !is PropagationResult.Implied
+        numericalRepairCheck != null || observers.onSession != null || observers.onRootPoint != null ||
+        observers.onJointRepair != null || problem.rootDeductions !is PropagationResult.Implied
     ) return false
     val options = executionOptions.bound
     return options[ExecutionOption.dryRunSolver] != true && options[ExecutionOption.maxDecisions] == null &&
@@ -996,30 +916,27 @@ private fun FiniteExecutionRequest.separable(): Boolean {
 }
 
 private fun FiniteExecutionRequest.child(
-    block: IndependentSourceProjection,
+    state: ActiveBlockState,
     root: PropagationResult.Implied,
     companions: TheoryParams?,
-    childOptimize: Boolean = optimize,
-    childCancellation: ExecutionControl = cancellation,
-    childBudget: NodeBudget? = nodeBudget?.trackedChild(),
-    blockHints: ProjectedDefinitionHints? = null,
-    childSearchHints: SearchHints? = null,
+    optimize: Boolean,
 ): FiniteExecutionRequest? {
-    val baked = block.bakeFrom(problem, root, childCancellation)
-    if (childCancellation()) return null
-    val cost = if (childOptimize) objective?.let(block::objective) else null
-    val plan = baked.prepareExecutionPlan(cost, preferFinite = true, cancellation = childCancellation)
-    if (plan.decline == PreparedPlanDecline.RESOURCE || childCancellation()) return null
+    val childBudget = nodeBudget?.trackedChild()
+    val baked = state.block.bakeFrom(problem, root, cancellation)
+    if (cancellation()) return null
+    val cost = if (optimize) objective?.let(state.block::objective) else null
+    val plan = baked.prepareExecutionPlan(cost, preferFinite = true, cancellation = cancellation)
+    if (plan.decline == PreparedPlanDecline.RESOURCE || cancellation()) return null
     return FiniteExecutionRequest(
-        baked, plan, engine, childOptimize, cost, childSearchHints, cores,
-        executionOptions, randomSeed, defaultArms, lpConfig, childCancellation,
+        baked, plan, engine, optimize, cost, state.searchHints, cores,
+        executionOptions, randomSeed, defaultArms, lpConfig, cancellation,
         childBudget, solveBudgetMillis, false, null, deadlineExceeded,
         onEvent, onPortfolioEvent, onPortfolioFault, lpSolveContext,
         toleranceCheck = capturedRealAcceptance(baked, cancellation),
-        sourceInvocation = sourceInvocation.takeIf { blockHints != null },
-        sourceBlockHints = blockHints,
+        sourceInvocation = sourceInvocation.takeIf { state.blockHints != null },
+        sourceBlockHints = state.blockHints,
         numericalCompanionParams = companions?.copy(nodeBudget = childBudget),
-        onPortfolioLpQuery = onPortfolioLpQuery, onPortfolioGuidance = onPortfolioGuidance,
+        observers = observers,
     )
 }
 

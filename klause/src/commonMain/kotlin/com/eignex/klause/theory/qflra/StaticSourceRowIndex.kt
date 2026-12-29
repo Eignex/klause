@@ -10,6 +10,7 @@ import com.eignex.klause.ir.holds
 import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.MutableIntObjectMap
 
 // Distinct indices in marking order. While `all` is set, every index is pending and `mark` records nothing.
 internal class PendingIndices(capacity: Int, var all: Boolean) {
@@ -63,8 +64,9 @@ internal class StaticSourceRowIndex(
     val boolGuardedDisjunctions: List<BoolGuardedDisjunction> =
         if (!hasSourceDisjunctions || model.numBoolVars == 0) emptyList() else collectBoolGuardedDisjunctions()
 
-    val boolGuardedByFactor: Map<Int, BoolGuardedDisjunction> =
-        if (boolGuardedDisjunctions.isEmpty()) emptyMap() else boolGuardedDisjunctions.associateBy { it.factor }
+    val boolGuardedByFactor = MutableIntObjectMap<BoolGuardedDisjunction>(boolGuardedDisjunctions.size).also { index ->
+        for (guard in boolGuardedDisjunctions) index.put(guard.factor, guard)
+    }
 
     private val boolGuardVarMask: BooleanArray =
         if (boolGuardedDisjunctions.isEmpty()) {
@@ -114,8 +116,7 @@ internal class StaticSourceRowIndex(
     private val changedSourceBooleans = IntArrayList()
     private val changedSourceBooleanMarks = BooleanArray(model.numBoolVars)
     val pendingSourceRows = PendingIndices(preparedRows.size, all = false)
-    private var recheckRowStamps: IntArray = EMPTY_INT_ARRAY
-    private var recheckStamp = 0
+    private var recheckMarks = GenerationMarks(0)
     private val recheckRows = IntArrayList()
 
     fun markChangedIntVar(variable: Int) {
@@ -178,19 +179,19 @@ internal class StaticSourceRowIndex(
         return invalidated
     }
 
-    private fun isRowStillActive(index: Int, node: SearchNode, bools: IntArray): Boolean {
+    private fun isRowStillActive(index: Int, node: SearchNode, bools: IntArray): Boolean =
+        selects(index, node, bools) && node.rowTruth(preparedRows[index], bools) != null
+
+    // A Boolean-guarded factor is selected through its payload row alone, any other disjunction by a chosen row.
+    fun selects(index: Int, node: SearchNode, bools: IntArray): Boolean {
         val prepared = preparedRows[index]
-        val boolGuard = boolGuardedByFactor[prepared.address.factor]
-        if (boolGuard != null) {
-            if (index != boolGuard.payloadPreparedIndex || !boolGuard.isActive(bools)) return false
-        } else if (prepared.disjunction && prepared.address !in node.rowAssertions) {
-            return false
-        }
-        return node.rowTruth(prepared, bools) != null
+        val guard = boolGuardedByFactor[prepared.address.factor]
+            ?: return !prepared.disjunction || prepared.address in node.rowAssertions
+        return index == guard.payloadPreparedIndex && guard.isActive(bools)
     }
 
     fun releaseRecheckBuffers() {
-        recheckRowStamps = EMPTY_INT_ARRAY
+        recheckMarks = GenerationMarks(0)
         recheckRows.clear()
     }
 
@@ -254,7 +255,7 @@ internal class StaticSourceRowIndex(
         action: (Int) -> Unit,
     ): Boolean {
         val prepared = preparedRows[index]
-        val lits = if (boolGuardedByFactor.isNotEmpty()) {
+        val lits = if (boolGuardedDisjunctions.isNotEmpty()) {
             boolGuardedByFactor[prepared.address.factor]?.let {
                 if (index != it.payloadPreparedIndex) return true
                 it.activeLits
@@ -308,7 +309,7 @@ internal class StaticSourceRowIndex(
     }
 
     private fun isRecurring(prepared: PreparedSourceRow): Boolean = prepared.disjunction &&
-        prepared.address.factor !in boolGuardedByFactor && prepared.address.factor !in indexGuardedByFactor
+        !boolGuardedByFactor.containsKey(prepared.address.factor) && prepared.address.factor !in indexGuardedByFactor
 
     fun sourceRowsToAssert(
         refreshRoot: Boolean,
@@ -406,23 +407,11 @@ internal class StaticSourceRowIndex(
         includeRecurring: Boolean = true,
     ): IntArrayList? {
         val rows = sourceRowBoolRows
-        var stamps = recheckRowStamps
-        if (stamps.size < preparedRows.size) {
-            stamps = IntArray(preparedRows.size)
-            recheckRowStamps = stamps
-            recheckStamp = 0
-        }
-        var stamp = ++recheckStamp
-        if (stamp == 0) {
-            stamps.fill(0)
-            stamp = ++recheckStamp
-        }
+        recheckMarks.ensureCapacity(preparedRows.size)
+        recheckMarks.clear()
         recheckRows.clear()
         fun add(row: Int) {
-            if (stamps[row] != stamp) {
-                stamps[row] = stamp
-                recheckRows.add(row)
-            }
+            if (recheckMarks.add(row)) recheckRows.add(row)
         }
         val delta = boolTrail.size - fromTrail
         operationAccounting?.charge(delta.toLong() + 1L)

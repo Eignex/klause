@@ -238,7 +238,7 @@ class AssignmentTest {
 
     @Test
     fun `exact real should survive an infinite double projection`() {
-        val exact = BigFraction.of(BIG_ONE shl 1024, BIG_ONE)
+        val exact = BigFraction.ofInteger(BIG_ONE shl 1024)
 
         val sample = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(Double.POSITIVE_INFINITY), listOf(exact))
 

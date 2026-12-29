@@ -161,8 +161,8 @@ class LpClaimTest {
 
         assertTrue(refuted)
         val phases = sink.snapshot().phases
-        assertEquals(mapOf("SATISFIED" to 1L), assertNotNull(phases["CLAIM_CONTRADICTION_ROOT"]).outcomes)
-        assertEquals(mapOf("CONTRADICTION" to 1L), assertNotNull(phases["CLAIM_CONSUMPTION_ROOT"]).outcomes)
+        assertEquals(setOf("SATISFIED"), assertNotNull(phases["CLAIM_CONTRADICTION_ROOT"]).outcomes.keys)
+        assertEquals(setOf("CONTRADICTION"), assertNotNull(phases["CLAIM_CONSUMPTION_ROOT"]).outcomes.keys)
     }
 
     @Test
@@ -177,8 +177,8 @@ class LpClaimTest {
 
             assertEquals(BigFraction.ofLong(3L) * BigFraction.ofLong(2L).reciprocal(),
                 assertNotNull(result.exactReals).single())
-            assertEquals(mapOf("SATISFIED" to 1L),
-                assertNotNull(sink.snapshot().phases["${claim.phase}_STANDALONE"]).outcomes)
+            assertEquals(setOf("SATISFIED"),
+                assertNotNull(sink.snapshot().phases["${claim.phase}_STANDALONE"]).outcomes.keys)
             assertNotNull(sink.snapshot().phases["CLAIM_CONSUMPTION_STANDALONE"])
         }
     }

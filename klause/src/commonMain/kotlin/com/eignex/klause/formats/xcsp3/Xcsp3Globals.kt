@@ -20,6 +20,7 @@ import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.namedComparison
+import com.eignex.klause.lowering.postEquivalence
 import com.eignex.klause.lowering.postValuePrecedence
 import com.eignex.klause.lowering.reifyLinear
 import com.eignex.util.arrays.emptyLongArray
@@ -148,38 +149,29 @@ internal fun Compiler.Builder.elementMatrix(e: XmlElement, matrix: XmlElement) {
     val (rowOffset, colOffset) = matrixAxisOffsets(e, matrix)
     val indexEl = e.child("index")
     val v = singleTermVar(requireNotNull(e.child("value")).textContent)
-    val explicitIndex = indexEl != null
-
     val constRows = constMatrixRows(matrix.textContent)
-    if (constRows != null) {
-        if (constRows.isEmpty()) throw UnsupportedXcsp3Exception("element: empty <matrix>")
-        val index = if (indexEl != null) {
-            val (i, j) = matrixIndexVars(indexEl)
-            MatrixIndex(i, j, rowOffset, colOffset)
-        } else {
-            val maxCols = constRows.maxOf { it.size }
-            if (maxCols == 0) {
-                postFalse()
-                return
-            }
-            MatrixIndex(newAuxVar(0L, (constRows.size - 1).toLong()), newAuxVar(0L, (maxCols - 1).toLong()), 0, 0)
-        }
-        elementConstantMatrix(constRows, index.row, index.col, v, index.rowOffset, index.colOffset)
-        if (explicitIndex && constRows.any { it.isNotEmpty() }) definedVars.add(v)
-        return
-    }
-    val rows = matrixRows(matrix.textContent)
+    val rows = constRows ?: matrixRows(matrix.textContent)
     if (rows.isEmpty()) throw UnsupportedXcsp3Exception("element: empty <matrix>")
     val index = if (indexEl != null) {
         val (i, j) = matrixIndexVars(indexEl)
         MatrixIndex(i, j, rowOffset, colOffset)
     } else {
-        val nCols = rows[0].size
-        require(nCols > 0 && rows.all { it.size == nCols }) { "element: empty or ragged <matrix>" }
+        val nCols = rows.maxOf { it.size }
+        require(constRows != null || (nCols > 0 && rows.all { it.size == nCols })) {
+            "element: empty or ragged <matrix>"
+        }
+        if (nCols == 0) {
+            postFalse()
+            return
+        }
         MatrixIndex(newAuxVar(0L, (rows.size - 1).toLong()), newAuxVar(0L, (nCols - 1).toLong()), 0, 0)
     }
-    elementVarMatrix(rows, index.row, index.col, v, index.rowOffset, index.colOffset)
-    if (explicitIndex) definedVars.add(v)
+    if (constRows != null) {
+        elementConstantMatrix(rows, index.row, index.col, v, index.rowOffset, index.colOffset)
+    } else {
+        elementVarMatrix(rows, index.row, index.col, v, index.rowOffset, index.colOffset)
+    }
+    if (indexEl != null && rows.any { it.isNotEmpty() }) definedVars.add(v)
 }
 
 // Null for an array reference or a matrix with variable entries.
@@ -229,14 +221,8 @@ internal fun Compiler.Builder.channel(e: XmlElement) {
         return channelValue(refList(lists[0].textContent), singleTermVar(valueEl.textContent), start)
     }
     when {
-        lists.isEmpty() && e.children.isEmpty() && e.textContent.isNotBlank() -> {
-            val f = refList(e.textContent)
-            val start = selectionOffset(e)
-            factors.add(Inverse(f = f, g = f, fOffset = start, gOffset = start))
-        }
-
-        lists.size == 1 -> {
-            val f = refList(lists[0].textContent)
+        lists.size == 1 || (e.children.isEmpty() && e.textContent.isNotBlank()) -> {
+            val f = refList(listText(e))
             val start = selectionOffset(e)
             factors.add(Inverse(f = f, g = f, fOffset = start, gOffset = start))
         }
@@ -269,8 +255,7 @@ internal fun Compiler.Builder.channelValue(xs: IntArray, v: Int, start: Int) {
         restrict(xs[i], 0L, 1L)
         val selected = reifyLinear(longArrayOf(1L), intArrayOf(v), LinearOp.EQ, i.toLong() + start)
         val one = reifyLinear(intArrayOf(1), intArrayOf(xs[i]), LinearOp.EQ, 1)
-        factors.add(Clause(intArrayOf(Lit.negate(selected), one)))
-        factors.add(Clause(intArrayOf(selected, Lit.negate(one))))
+        postEquivalence(selected, one)
     }
     factors.add(Linear(IntArray(xs.size) { 1 }, xs, LinearOp.EQ, 1))
 }
@@ -476,16 +461,7 @@ private fun matrixAxis(base: String, spec: String, dimSize: Int?, startIndex: In
         IntArray(n) { startIndex + it }
     }
 
-    ".." in spec -> {
-        val separator = spec.indexOf("..")
-        require(spec.indexOf("..", separator + 2) < 0) { "<matrix> index range '$spec'" }
-        val from = spec.substring(0, separator).trim().toInt()
-        val to = spec.substring(separator + 2).trim().toInt()
-        require(from <= to) { "<matrix> index range '$spec'" }
-        IntArray(to - from + 1) { from + it }
-    }
-
-    else -> intArrayOf(spec.toInt())
+    else -> parseSetInterval(spec).let { axis -> IntArray(axis.last - axis.first + 1) { axis.first + it } }
 }
 
 internal fun Compiler.Builder.instantiation(e: XmlElement) {
@@ -518,22 +494,18 @@ internal fun Compiler.Builder.ordered(e: XmlElement) {
     val lengthsEl = e.child("lengths")
     if (lengthsEl == null) {
         // The chain reasons over prefix minima and suffix maxima of the whole sequence, which pairwise rows cannot.
-        val chain = orderedChain(vars, op, delta)
-        if (chain != null) {
-            factors.add(chain)
+        orderedChain(vars, op, delta)?.let {
+            factors.add(it)
             return
         }
-        for (i in 0 until vars.size - 1) {
-            factors.add(Linear(intArrayOf(1, -1), intArrayOf(vars[i], vars[i + 1]), op, delta))
-        }
-        return
     }
-    val constLens = parseInts(lengthsEl.textContent)
-    if (constLens != null) {
-        require(constLens.size == vars.size - 1) { "ordered: <lengths> size != list size - 1" }
+    val constLens = parseInts(lengthsEl?.textContent)
+    if (lengthsEl == null || constLens != null) {
+        require(constLens == null || constLens.size == vars.size - 1) { "ordered: <lengths> size != list size - 1" }
         for (i in 0 until vars.size - 1) {
             // vars[i] + length[i] ⟨op⟩ vars[i+1] ≡ vars[i] − vars[i+1] ⟨op⟩ delta − length[i]
-            factors.add(Linear(intArrayOf(1, -1), intArrayOf(vars[i], vars[i + 1]), op, delta - constLens[i]))
+            val bound = delta - (constLens?.get(i) ?: 0)
+            factors.add(Linear(intArrayOf(1, -1), intArrayOf(vars[i], vars[i + 1]), op, bound))
         }
     } else {
         val lenVars = refList(lengthsEl.textContent)
@@ -587,36 +559,21 @@ internal fun Compiler.Builder.cardinality(e: XmlElement) {
     val closed = statedBoolean(e, valuesEl, "cardinality", "closed") ?: true
     val occursText = requireNotNull(e.child("occurs")).textContent.trim()
     val occTokens = occursText.splitWhitespace()
-    val exact = parseInts(occursText)
-    when {
-        occTokens.any { ".." in it } -> {
-            require(occTokens.size == values.size) { "cardinality: <values>/<occurs> length mismatch" }
-            val lo = IntArray(occTokens.size) { occTokens[it].substringBefore("..").toInt() }
-            val hi = IntArray(occTokens.size) { occTokens[it].substringAfter("..").toInt() }
-            factors.add(
-                GlobalCardinality(xs = vars, cover = values, countLow = lo, countHigh = hi, closed = closed),
-            )
-        }
-
-        exact != null -> {
-            require(exact.size == values.size) { "cardinality: <values>/<occurs> length mismatch" }
-            factors.add(
-                GlobalCardinality(
-                    xs = vars,
-                    cover = values,
-                    countLow = exact,
-                    countHigh = exact,
-                    closed = closed,
-                ),
-            )
-        }
-
+    val counts = if (occTokens.any { ".." in it }) {
+        IntArray(occTokens.size) { occTokens[it].substringBefore("..").toInt() } to
+            IntArray(occTokens.size) { occTokens[it].substringAfter("..").toInt() }
+    } else {
+        parseInts(occursText)?.let { it to it }
+    }
+    if (counts != null) {
+        val (low, high) = counts
+        require(low.size == values.size) { "cardinality: <values>/<occurs> length mismatch" }
+        factors.add(GlobalCardinality(xs = vars, cover = values, countLow = low, countHigh = high, closed = closed))
+    } else {
         // A `<list>` or array reference, possibly a wildcard like `g[]`.
-        else -> {
-            val occVars = refList(occursText)
-            require(occVars.size == values.size) { "cardinality: <values>/<occurs> length mismatch" }
-            factors.add(GlobalCardinality(xs = vars, cover = values, countVars = occVars, closed = closed))
-        }
+        val occVars = refList(occursText)
+        require(occVars.size == values.size) { "cardinality: <values>/<occurs> length mismatch" }
+        factors.add(GlobalCardinality(xs = vars, cover = values, countVars = occVars, closed = closed))
     }
 }
 

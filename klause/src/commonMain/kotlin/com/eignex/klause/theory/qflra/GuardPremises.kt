@@ -4,6 +4,7 @@ import com.eignex.klause.arithmetic.difference.DifferenceEdge
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchExplanation
+import com.eignex.klause.solver.search.litTruth
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
@@ -28,7 +29,7 @@ internal class GuardPremises {
     // False when `context` does not hold `guard`, which then cannot be a premise.
     fun addHeld(guard: Int, context: SearchContext): Boolean {
         if (guard == DifferenceEdge.ALWAYS) return true
-        if (context.boolValue(Lit.variable(guard)) != Lit.isPositive(guard)) return false
+        if (context.litTruth(guard) != true) return false
         add(guard)
         return true
     }

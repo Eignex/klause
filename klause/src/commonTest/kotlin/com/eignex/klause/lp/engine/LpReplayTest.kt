@@ -175,7 +175,7 @@ class LpReplayTest {
     @Test
     fun `exact replay preflight should reject an unsupported later projection`() {
         val model = exactModel(listOf(exactColumn(0L)))
-        val huge = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 2048, BIG_ONE))
+        val huge = ExactLpNumber.of(BigFraction.ofInteger(BIG_ONE shl 2048))
         val capture = LpExactCapture.capture(
             model,
             persistentSettings("unsupported projection"),

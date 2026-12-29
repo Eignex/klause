@@ -1,6 +1,7 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.stopReason
 import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.simplexToleranceFor
@@ -45,6 +46,7 @@ internal class NumericalSpatialBnbSearch(
     private val externalExactCutoff: () -> BigFraction? = { null },
     private val readExternalIncumbent: () -> ExternalBnbIncumbent? = { null },
     private val scope: ExecutionScope? = null,
+    private val onHelperOpened: (() -> Unit)? = null,
 ) : BnbSearchHandle<SpatialBnbAdapter>(
     sink = sink,
     lifetimeStop = if (scope == null) lifetimeStop else lifetimeStop.includingStop(
@@ -85,7 +87,7 @@ internal class NumericalSpatialBnbSearch(
 
     override fun openTree(stop: ExecutionControl): BnbTerminal? = when {
         nodeBudget?.exhausted() == true -> stopped(TerminationReason.BudgetExhausted)
-        stop() -> stopped(stopReason(stop))
+        stop() -> stopped(nodeBudget.stopReason(stop))
         else -> buildTree(stop)
     }
 
@@ -102,11 +104,9 @@ internal class NumericalSpatialBnbSearch(
         }
         val simplexTolerance = simplexToleranceFor(config.feasibilityTolerance)
         val opened = openAdapter(session, sink, stop) ?: return stopped(TerminationReason.Unsupported)
-        val boundPruningTolerance = when {
-            config.optimalityTolerance != null -> 0.0
-            config.absoluteGap > 0.0 -> minOf(bnbBoundPruningTolerance(simplexTolerance), config.absoluteGap)
-            else -> bnbBoundPruningTolerance(simplexTolerance)
-        }
+        // Exact BigFraction optimality-gap checks in SpatialBnbAdapter.closesGap govern all gap pruning.
+        val boundPruningTolerance =
+            if (config.optimalityTolerance != null) 0.0 else bnbBoundPruningTolerance(simplexTolerance)
         val bnbConfig = BnbConfig(
             boundPruningTolerance = boundPruningTolerance,
             integralityTolerance = config.integralityTolerance,
@@ -135,7 +135,10 @@ internal class NumericalSpatialBnbSearch(
             session.releaseRetainedState()
             return null
         }
-        return openAdapter(session, local, lifetimeStop)?.also { helperStats += local }
+        return openAdapter(session, local, lifetimeStop)?.also {
+            helperStats += local
+            onHelperOpened?.invoke()
+        }
     }
 
     private fun openAdapter(

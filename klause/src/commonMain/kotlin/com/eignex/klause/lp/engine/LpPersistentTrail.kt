@@ -1,5 +1,8 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
+
 internal const val CHUNK_SHIFT = 5
 internal const val CHUNK_SIZE = 1 shl CHUNK_SHIFT
 internal const val CHUNK_MASK = CHUNK_SIZE - 1
@@ -18,6 +21,19 @@ internal fun nodeLength(size: Int, base: Int, shift: Int): Int =
 private fun Array<Any?>.allNull(): Boolean {
     for (entry in this) if (entry != null) return false
     return true
+}
+
+// The distinct values of `at` over `0 until count`, ascending.
+internal inline fun distinctAscending(count: Int, at: (Int) -> Int): IntArray {
+    if (count == 0) return IntArray(0)
+    if (count == 1) return intArrayOf(at(0))
+    val seen = IntHashSet(count)
+    val values = IntArrayList(count)
+    for (index in 0 until count) {
+        val value = at(index)
+        if (seen.add(value)) values.add(value)
+    }
+    return values.toIntArray().also { it.sort() }
 }
 
 // Persistent per-column stack of strictly tightening bound assertions. Indices increase strictly
@@ -223,49 +239,6 @@ internal class LpColumnArray<T> private constructor(
         }
 
         @Suppress("UNCHECKED_CAST")
-        private fun diffSingleNodes(
-            a: Array<Any?>?,
-            b: Array<Any?>?,
-            shift: Int,
-            base: Int,
-            size: Int,
-            action: (Int) -> Boolean,
-        ): Boolean {
-            if (a === b) return true
-            val len = nodeLength(size, base, shift)
-            if (shift == 0) return diffSingleLeaf(a, b, base, len, action)
-            val childShift = shift - CHUNK_SHIFT
-            for (i in 0 until len) {
-                val childA = a?.get(i) as Array<Any?>?
-                val childB = b?.get(i) as Array<Any?>?
-                if (childA !== childB &&
-                    !diffSingleNodes(childA, childB, childShift, base + (i shl shift), size, action)
-                ) {
-                    return false
-                }
-            }
-            return true
-        }
-
-        private fun diffSingleLeaf(
-            a: Array<Any?>?,
-            b: Array<Any?>?,
-            base: Int,
-            len: Int,
-            action: (Int) -> Boolean,
-        ): Boolean {
-            if (a == null) {
-                val right = checkNotNull(b)
-                for (i in 0 until len) if (right[i] != null && !action(base + i)) return false
-            } else if (b == null) {
-                for (i in 0 until len) if (a[i] != null && !action(base + i)) return false
-            } else {
-                for (i in 0 until len) if (a[i] !== b[i] && !action(base + i)) return false
-            }
-            return true
-        }
-
-        @Suppress("UNCHECKED_CAST")
         private fun diffPairNodes(
             a1: Array<Any?>?,
             b1: Array<Any?>?,
@@ -276,8 +249,6 @@ internal class LpColumnArray<T> private constructor(
             size: Int,
             action: (Int) -> Boolean,
         ): Boolean {
-            if (a1 === b1) return diffSingleNodes(a2, b2, shift, base, size, action)
-            if (a2 === b2) return diffSingleNodes(a1, b1, shift, base, size, action)
             val len = nodeLength(size, base, shift)
             if (shift == 0) {
                 for (i in 0 until len) {

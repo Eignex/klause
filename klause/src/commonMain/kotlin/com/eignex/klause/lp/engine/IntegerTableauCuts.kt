@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
@@ -85,8 +86,49 @@ internal interface TableauRowReader {
     fun read(slot: Int, row: DoubleArray): Boolean
 
     // Solves `Bᵀ·row = rhs` in source units for a sparse basis-slot right-hand side (`slots(k) -> values(k)`).
-    // False when unsupported or on an arithmetic failure.
-    fun solveTranspose(slots: IntArray, values: DoubleArray, count: Int, row: DoubleArray): Boolean = false
+    // False on an arithmetic failure.
+    fun solveTranspose(slots: IntArray, values: DoubleArray, count: Int, row: DoubleArray): Boolean
+}
+
+// Reads rows from `factors` of the basis `basicVars`, whose matrix is scaled by `view` unless that is null.
+internal class FactoredTableauRows(
+    private val factors: BasisSolver,
+    private val basicVars: IntArray,
+    private val view: LpScalingView?,
+    private val expectedDensity: Double,
+    override val rowWork: Long,
+) : TableauRowReader {
+    private val unit = IndexedVector(basicVars.size)
+
+    override fun read(slot: Int, row: DoubleArray): Boolean {
+        unit.unit(slot)
+        return transpose(row) && (view?.sourceTransposeRow(basicVars[slot], row) ?: row.all { it.isFinite() })
+    }
+
+    override fun solveTranspose(slots: IntArray, values: DoubleArray, count: Int, row: DoubleArray): Boolean {
+        unit.clear()
+        for (k in 0 until count) {
+            val slot = slots[k]
+            val value = view?.scaleTransposeRhsEntry(basicVars[slot], values[k]) ?: values[k]
+            if (!value.isFinite()) return false
+            if (value != 0.0) unit.store(slot, value)
+        }
+        if (unit.count == 0) {
+            row.fill(0.0)
+            return true
+        }
+        return transpose(row) && (view?.unscaleTransposeRow(row) ?: row.all { it.isFinite() })
+    }
+
+    private fun transpose(row: DoubleArray): Boolean {
+        try {
+            factors.btran(unit, expectedDensity)
+        } catch (_: ArithmeticException) {
+            return false
+        }
+        unit.gather(row)
+        return true
+    }
 }
 
 // Opened at the first fractional row, so an optimum without one pays no validity check.
@@ -254,43 +296,13 @@ private class TableauRowFeed(
 // Column t of the float basis B is basicVars(t), possibly a slack.
 private class FreshTableauRows private constructor(
     private val solver: KotlinBasisSolver,
-    m: Int,
+    basis: Basis,
     basisEntries: Long,
-) : TableauRowReader, AutoCloseable {
-    private val unit = IndexedVector(m)
-    override val rowWork: Long = 8L * m + maxOf(basisEntries, solver.nnz.toLong())
-
-    override fun read(slot: Int, row: DoubleArray): Boolean {
-        unit.unit(slot)
-        try {
-            solver.btran(unit, expectedDensity = 1.0)
-        } catch (_: ArithmeticException) {
-            return false
-        }
-        unit.gather(row)
-        return row.all { it.isFinite() }
-    }
-
-    override fun solveTranspose(slots: IntArray, values: DoubleArray, count: Int, row: DoubleArray): Boolean {
-        unit.clear()
-        for (k in 0 until count) {
-            val v = values[k]
-            if (!v.isFinite()) return false
-            if (v != 0.0) unit.store(slots[k], v)
-        }
-        if (unit.count == 0) {
-            row.fill(0.0)
-            return true
-        }
-        try {
-            solver.btran(unit, expectedDensity = 1.0)
-        } catch (_: ArithmeticException) {
-            return false
-        }
-        unit.gather(row)
-        return row.all { it.isFinite() }
-    }
-
+) : TableauRowReader by FactoredTableauRows(
+    solver, basis.basicVars, view = null, expectedDensity = 1.0,
+    rowWork = 8L * basis.basicVars.size + maxOf(basisEntries, solver.nnz.toLong()),
+),
+    AutoCloseable {
     override fun close() = solver.close()
 
     companion object {
@@ -322,7 +334,7 @@ private class FreshTableauRows private constructor(
                     false
                 }
                 charge(solver.basisOperationWork.refactorization.units.takeIf { it > 0L } ?: entries)
-                if (factorized) rows = FreshTableauRows(solver, m, entries)
+                if (factorized) rows = FreshTableauRows(solver, basis, entries)
                 return rows
             } finally {
                 if (rows == null) solver.close()

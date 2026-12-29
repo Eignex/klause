@@ -161,12 +161,12 @@ class ExactRelaxationRowsTest {
             Linear.exact(
                 intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1), Term.ofIntVar(2)),
                 listOf(
-                    BigFraction.of(bigIntOf(coeff0) * factor, BIG_ONE),
-                    BigFraction.of(bigIntOf(coeff1) * factor, BIG_ONE),
-                    BigFraction.of(bigIntOf(coeff2) * factor, BIG_ONE),
+                    BigFraction.ofInteger(bigIntOf(coeff0) * factor),
+                    BigFraction.ofInteger(bigIntOf(coeff1) * factor),
+                    BigFraction.ofInteger(bigIntOf(coeff2) * factor),
                 ),
                 LinearOp.LE,
-                BigFraction.of(bigIntOf(rhs) * factor, BIG_ONE),
+                BigFraction.ofInteger(bigIntOf(rhs) * factor),
             ),
             Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 5),
         )

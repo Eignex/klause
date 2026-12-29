@@ -24,4 +24,8 @@ internal class GenerationMarks(size: Int) {
         stamps[id] = generation
         return true
     }
+
+    fun remove(id: Int) {
+        stamps[id] = 0
+    }
 }

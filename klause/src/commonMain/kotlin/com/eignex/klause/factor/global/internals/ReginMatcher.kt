@@ -2,15 +2,16 @@ package com.eignex.klause.factor.global.internals
 
 import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.RevIntArray
 import com.eignex.klause.propagation.RevRef
+import com.eignex.klause.propagation.checkFiniteWork
+import com.eignex.klause.util.StrongComponentScratch
+import com.eignex.klause.util.labelStrongComponents
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableLongIntMap
@@ -75,9 +76,8 @@ private fun reginFallbackFilter(
     n: Int,
 ): IntArray? {
     // Each except value gets n contiguous capacity-1 copy ids so up to n variables share it.
-    val valueId = MutableLongIntMap()
+    val ids = ValueIds()
     val exceptBase = MutableLongIntMap() // except value → first of its n copy ids
-    val idToValue = LongArrayList()
     val valuesPerVar = Array(n) { i ->
         val d = state.intDomains[filteredVars[i]]
         val list = IntArrayList()
@@ -85,24 +85,18 @@ private fun reginFallbackFilter(
             if (v in exceptSet) {
                 var base = exceptBase.getOrDefault(v, -1)
                 if (base < 0) {
-                    base = idToValue.size
-                    repeat(n) { idToValue.add(v) }
+                    base = ids.valueOfId.size
+                    repeat(n) { ids.valueOfId.add(v) }
                     exceptBase.put(v, base)
                 }
                 for (c in 0 until n) list.add(base + c)
             } else {
-                var id = valueId.getOrDefault(v, -1)
-                if (id < 0) {
-                    idToValue.add(v)
-                    id = idToValue.size - 1
-                    valueId.put(v, id)
-                }
-                list.add(id)
+                list.add(ids.idFor(v))
             }
         }
         list.toIntArray()
     }
-    val numValues = idToValue.size
+    val numValues = ids.valueOfId.size
     if (numValues < n) return filteredVars
 
     val matchVar = IntArray(n) { -1 }
@@ -125,7 +119,7 @@ private fun reginFallbackFilter(
                     }
                 }
             } else {
-                val id = valueId.getOrDefault(prev, -1)
+                val id = ids.find(prev)
                 if (id < 0) continue
                 if (matchVal[id] == -1) {
                     matchVar[i] = id
@@ -134,8 +128,8 @@ private fun reginFallbackFilter(
             }
         }
     }
-    if (!reginHopcroftKarp(n, valuesPerVar, matchVar, matchVal, IntArray(n), IntArray(n))) {
-        return reginHallViolator(valuesPerVar, matchVar, matchVal, filteredVars)
+    if (!reginHopcroftKarp(n, valuesPerVar, matchVar, matchVal, IntArray(n), IntArray(n), state)) {
+        return reginHallViolator(valuesPerVar, matchVar, matchVal, filteredVars, state)
     }
 
     val total = n + numValues
@@ -155,7 +149,7 @@ private fun reginFallbackFilter(
     for (i in 0 until n) {
         for (vid in valuesPerVar[i]) {
             if (matchVar[i] == vid) continue
-            val value = idToValue[vid]
+            val value = ids.valueOfId[vid]
             if (value in exceptSet) continue
             val valNode = n + vid
             if (sccId[i] == sccId[valNode]) continue
@@ -167,7 +161,7 @@ private fun reginFallbackFilter(
     if (cache != null) {
         cache.matchedValue.clear()
         for (i in 0 until n) {
-            if (matchVar[i] != -1) cache.matchedValue.put(filteredVars[i], idToValue[matchVar[i]])
+            if (matchVar[i] != -1) cache.matchedValue.put(filteredVars[i], ids.valueOfId[matchVar[i]])
         }
         cache.recordFixpoint(state, filteredVars)
     }
@@ -206,15 +200,7 @@ internal class ReginCache {
     fun valuesPerVar(state: PropagationState, vars: IntArray): Array<IntArray> {
         val n = vars.size
         val retain = retainMatchingRows(n) { state.intDomains[vars[it]].values.size }
-        if (!retain) {
-            return Array(n) { i ->
-                val span = state.intDomains[vars[i]].values
-                val ids = IntArray(span.size)
-                var index = 0
-                span.forEachValue { ids[index++] = idFor(it) }
-                ids
-            }
-        }
+        if (!retain) return Array(n) { ids.idsOf(state.intDomains[vars[it]]) }
         val rv = cachedRowVars
         if (rv == null || (rv !== vars && !rv.contentEquals(vars)) || cachedRows.size != n) {
             cachedRowVars = vars.copyOf()
@@ -224,14 +210,7 @@ internal class ReginCache {
         for (i in 0 until n) {
             val dom = state.intDomains[vars[i]]
             if (cachedRowDoms[i] === dom) continue
-            val span = dom.values
-            val ids = if (cachedRows[i].size == span.size) {
-                cachedRows[i]
-            } else {
-                IntArray(span.size).also { cachedRows[i] = it }
-            }
-            var index = 0
-            span.forEachValue { ids[index++] = idFor(it) }
+            cachedRows[i] = ids.idsOf(dom, cachedRows[i])
             cachedRowDoms[i] = dom
         }
         return cachedRows
@@ -239,25 +218,14 @@ internal class ReginCache {
 
     // A grow-only value universe gives values stable node ids across fires, which carrying reversible graph
     // state across fires requires.
-    private val idOfValue = MutableLongIntMap()
-    val valueOfId = LongArrayList()
-
-    fun idFor(value: Long): Int {
-        var id = idOfValue.getOrDefault(value, -1)
-        if (id < 0) {
-            id = valueOfId.size
-            valueOfId.add(value)
-            idOfValue.put(value, id)
-        }
-        return id
-    }
+    val ids = ValueIds()
 
     private var inc: ReginIncrementalState? = null
 
     // Recreated when the variable set changes or the universe outgrows its capacity; a fresh state starts
     // invalid, forcing a rebuild.
     fun incrementalForKnownValues(state: PropagationState, vars: IntArray): ReginIncrementalState {
-        val need = valueOfId.size
+        val need = ids.valueOfId.size
         val cur = inc
         if (cur == null || (cur.vars !== vars && !cur.vars.contentEquals(vars)) || cur.valueCap < need) {
             val cap = maxOf(need, cur?.valueCap ?: 0)
@@ -327,10 +295,29 @@ internal class ReginIncrementalState(state: PropagationState, val vars: IntArray
     val domRef = Array(n) { RevRef<IntDomain?>(state, null) }
 }
 
-// Completes a partial seed to a maximum matching in place, O(|E|·√n). True iff every variable is matched;
-// on false the caller runs reginTryAugment from a free variable to recover the Hall violator.
-// Hopcroft, Karp, "An n^5/2 algorithm for maximum matchings in bipartite graphs", SIAM J. Comput. 2(4),
-// 1973, https://doi.org/10.1137/0202019
+// Reusable DFS stacks and O(1)-reset visit stamps for `reginTryAugment`.
+internal class ReginAugmentScratch(numVars: Int, numVals: Int) {
+    // At most numVars + 1 frames sit on the stack simultaneously (start plus at most one frame per variable).
+    val varStack = IntArray(numVars + 1)
+    val iterStack = IntArray(numVars + 1)
+    val visitedStamp = IntArray(numVals)
+    private var stamp = 0
+
+    fun nextStamp(): Int {
+        var next = stamp + 1
+        if (next == Int.MAX_VALUE) {
+            visitedStamp.fill(0)
+            next = 1
+        }
+        stamp = next
+        return next
+    }
+
+    fun isVisited(vid: Int): Boolean = visitedStamp[vid] == stamp
+}
+
+// All-different needs every variable matched. On failure it recovers a Hall violator from a free variable.
+@Suppress("LongParameterList")
 internal fun reginHopcroftKarp(
     n: Int,
     valuesPerVar: Array<IntArray>,
@@ -338,8 +325,26 @@ internal fun reginHopcroftKarp(
     matchVal: IntArray,
     distScratch: IntArray,
     queueScratch: IntArray,
-): Boolean {
+    state: PropagationState? = null,
+): Boolean = reginMaximumMatching(n, valuesPerVar, matchVar, matchVal, distScratch, queueScratch, state) == n
+
+// Completes a partial seed in place and returns its maximum cardinality. The final BFS leaves finite
+// distances exactly on variables reachable from free variables by alternating paths, Int.MAX_VALUE elsewhere.
+// Hopcroft, Karp, "An n^5/2 algorithm for maximum matchings in bipartite graphs", SIAM J. Comput. 2(4),
+// 1973, https://doi.org/10.1137/0202019
+@Suppress("LongParameterList")
+internal fun reginMaximumMatching(
+    n: Int,
+    valuesPerVar: Array<IntArray>,
+    matchVar: IntArray,
+    matchVal: IntArray,
+    distScratch: IntArray,
+    queueScratch: IntArray,
+    state: PropagationState? = null,
+    iterScratch: IntArray? = null,
+): Int {
     val unmatchedLayer = Int.MAX_VALUE
+    var iterStack = iterScratch
     while (true) {
         // Layer variables by BFS distance from the free variables over alternating edges; a free
         // value reached in the sweep means an augmenting path of the current shortest length exists.
@@ -353,11 +358,13 @@ internal fun reginHopcroftKarp(
                 distScratch[i] = unmatchedLayer
             }
         }
+        val unmatched = qTail
         var augmentingPathExists = false
         while (qHead < qTail) {
             val u = queueScratch[qHead++]
             val vids = valuesPerVar[u]
             for (k in vids.indices) {
+                state?.checkFiniteWork()
                 val holder = matchVal[vids[k]]
                 if (holder == -1) {
                     augmentingPathExists = true
@@ -367,13 +374,14 @@ internal fun reginHopcroftKarp(
                 }
             }
         }
-        if (!augmentingPathExists) break
+        if (!augmentingPathExists) return n - unmatched
+        val iter = iterStack ?: IntArray(n).also { iterStack = it }
         for (i in 0 until n) {
-            if (matchVar[i] == -1) reginHkAugment(i, valuesPerVar, matchVar, matchVal, distScratch)
+            if (matchVar[i] == -1) {
+                reginHkAugment(i, valuesPerVar, matchVar, matchVal, distScratch, queueScratch, iter, state)
+            }
         }
     }
-    for (i in 0 until n) if (matchVar[i] == -1) return false
-    return true
 }
 
 // After a failed `reginHopcroftKarp`, the first unmatched variable and the occupants of every value its search visits:
@@ -383,15 +391,17 @@ internal fun reginHallViolator(
     matchVar: IntArray,
     matchVal: IntArray,
     vars: IntArray? = null,
+    state: PropagationState? = null,
 ): IntArray {
     val first = matchVar.indexOf(-1)
-    val visited = BooleanArray(matchVal.size)
-    reginTryAugment(first, valuesPerVar, matchVar, matchVal, visited)
+    val scratch = ReginAugmentScratch(valuesPerVar.size, matchVal.size)
+    val stamp = scratch.nextStamp()
+    reginTryAugment(first, valuesPerVar, matchVar, matchVal, scratch, stamp, state)
     val hall = IntArrayList()
     hall.add(vars?.get(first) ?: first)
-    for (vid in visited.indices) {
+    for (vid in matchVal.indices) {
         val holder = matchVal[vid]
-        if (visited[vid] && holder >= 0) hall.add(vars?.get(holder) ?: holder)
+        if (scratch.isVisited(vid) && holder >= 0) hall.add(vars?.get(holder) ?: holder)
     }
     return hall.toIntArray()
 }
@@ -412,55 +422,93 @@ internal inline fun forEachMatchedArc(
     }
 }
 
-// Marks a dead-ended variable so a later free variable in the same phase skips it.
+// Alternating-path DFS from a free variable, on explicit stacks so long chains stay stack-safe. On success the path is
+// flipped into the matching: each stacked variable takes the value its cursor last read.
+@Suppress("LongParameterList")
+private inline fun reginAugment(
+    start: Int,
+    valuesPerVar: Array<IntArray>,
+    matchVar: IntArray,
+    matchVal: IntArray,
+    varStack: IntArray,
+    iterStack: IntArray,
+    state: PropagationState?,
+    claims: (vid: Int) -> Boolean,
+    descends: (from: Int, holder: Int) -> Boolean,
+    exhausted: (Int) -> Unit,
+): Boolean {
+    var depth = 0
+    varStack[0] = start
+    iterStack[0] = 0
+    while (depth >= 0) {
+        val u = varStack[depth]
+        val vids = valuesPerVar[u]
+        var holder = -1
+        var descended = false
+        while (!descended && iterStack[depth] < vids.size) {
+            state?.checkFiniteWork()
+            val vid = vids[iterStack[depth]++]
+            if (!claims(vid)) continue
+            holder = matchVal[vid]
+            if (holder == -1) {
+                for (d in depth downTo 0) {
+                    val chosen = valuesPerVar[varStack[d]][iterStack[d] - 1]
+                    matchVar[varStack[d]] = chosen
+                    matchVal[chosen] = varStack[d]
+                }
+                return true
+            }
+            descended = descends(u, holder)
+        }
+        if (descended) {
+            depth++
+            varStack[depth] = holder
+            iterStack[depth] = 0
+        } else {
+            exhausted(u)
+            depth--
+        }
+    }
+    return false
+}
+
+// Follows the BFS layers in `dist` and marks a dead-ended variable, so a later free variable in the same phase
+// skips it.
+@Suppress("LongParameterList")
 private fun reginHkAugment(
-    u: Int,
+    start: Int,
     valuesPerVar: Array<IntArray>,
     matchVar: IntArray,
     matchVal: IntArray,
     dist: IntArray,
-): Boolean {
-    val vids = valuesPerVar[u]
-    for (k in vids.indices) {
-        val vid = vids[k]
-        val holder = matchVal[vid]
-        if (holder == -1 || (
-                dist[holder] == dist[u] + 1 && reginHkAugment(
-                    holder,
-                    valuesPerVar,
-                    matchVar,
-                    matchVal,
-                    dist,
-                )
-                )
-        ) {
-            matchVar[u] = vid
-            matchVal[vid] = u
-            return true
-        }
-    }
-    dist[u] = Int.MAX_VALUE
-    return false
-}
+    varStack: IntArray,
+    iterStack: IntArray,
+    state: PropagationState?,
+): Boolean = reginAugment(
+    start, valuesPerVar, matchVar, matchVal, varStack, iterStack, state,
+    claims = { true },
+    descends = { from, holder -> dist[holder] == dist[from] + 1 },
+    exhausted = { dist[it] = Int.MAX_VALUE },
+)
 
+// Reads each value at most once per `stamp`.
+@Suppress("LongParameterList")
 internal fun reginTryAugment(
-    i: Int,
+    start: Int,
     valuesPerVar: Array<IntArray>,
     matchVar: IntArray,
     matchVal: IntArray,
-    visited: BooleanArray,
+    scratch: ReginAugmentScratch,
+    stamp: Int,
+    state: PropagationState? = null,
 ): Boolean {
-    for (vid in valuesPerVar[i]) {
-        if (visited[vid]) continue
-        visited[vid] = true
-        val holder = matchVal[vid]
-        if (holder == -1 || reginTryAugment(holder, valuesPerVar, matchVar, matchVal, visited)) {
-            matchVar[i] = vid
-            matchVal[vid] = i
-            return true
-        }
-    }
-    return false
+    val visited = scratch.visitedStamp
+    return reginAugment(
+        start, valuesPerVar, matchVar, matchVal, scratch.varStack, scratch.iterStack, state,
+        claims = { vid -> (visited[vid] != stamp).also { visited[vid] = stamp } },
+        descends = { _, _ -> true },
+        exhausted = {},
+    )
 }
 
 internal class ReginTarjanScratch(capacity: Int) {

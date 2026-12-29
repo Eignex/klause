@@ -9,6 +9,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.LpConfig
@@ -19,6 +20,7 @@ import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.presolve.binaryChannelLiteral
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
 
@@ -38,6 +40,9 @@ internal sealed interface ArmNeed {
 
     data object ExtensionalSupports : ArmNeed
 
+    // At least one continuous column, so continuous polish and manifold moves can act.
+    data object RealColumns : ArmNeed
+
     // Some LP technique to enable at emphasis under the run's `--lp` ceiling; without one the arm is a copy
     // of the conflict-driven arm it is built on.
     data class Relaxation(val emphasis: LpEmphasis) : ArmNeed
@@ -55,6 +60,7 @@ internal class ProblemFacts(
     val weightedClauses: Boolean = false,
     val binaryEqualityObjective: Boolean = false,
     val extensionalSupports: Boolean = false,
+    val realColumns: Boolean = profile.realColumns,
     val linearObjective: Boolean = true,
     val construction: WorkerConstructionCost = WorkerConstructionCost(0, 0),
     private val observer: ((String, WorkerEligibility) -> Unit)? = null,
@@ -77,6 +83,7 @@ internal class ProblemFacts(
                 offers(ArmNeed.Relaxation(LpEmphasis.DEFAULT))))
         ArmNeed.ExtensionalSupports -> extensionalSupports && !profile.optimizing &&
             profile.problemClass == ProblemClass.FiniteCp
+        ArmNeed.RealColumns -> realColumns
         is ArmNeed.Relaxation -> relaxations.getOrPut(need.emphasis) { relaxation(need.emphasis) }
     }
 
@@ -96,55 +103,29 @@ internal class ProblemFacts(
             profile: ProblemProfile,
             lpCeiling: LpConfig,
             objective: LinearObjective? = null,
+            weighted: WeightedClauseSource? = null,
+            // A caller's score replaces both costs, and leaves a relaxation that can only refute.
+            scorer: ObjectiveScorer? = null,
             observer: ((String, WorkerEligibility) -> Unit)? = null,
-            lpTuning: LpTuning = LpTuning.DEFAULT,
-        ): ProblemFacts = capture(problem, profile, lpCeiling, objective, false, observer, lpTuning = lpTuning)
-
-        // A model minimized by a caller's score, whose relaxation can only refute.
-        fun ofScored(
-            problem: BakedProblem,
-            profile: ProblemProfile,
-            lpCeiling: LpConfig,
-            observer: ((String, WorkerEligibility) -> Unit)? = null,
-            lpTuning: LpTuning = LpTuning.DEFAULT,
-        ): ProblemFacts = capture(
-            problem, profile, lpCeiling, null, false, observer, linearObjective = false, lpTuning = lpTuning,
-        )
-
-        fun ofWeightedClauses(
-            problem: BakedProblem,
-            profile: ProblemProfile,
-            lpCeiling: LpConfig,
-            hasSoftClauses: Boolean,
-            observer: ((String, WorkerEligibility) -> Unit)?,
-            lpTuning: LpTuning = LpTuning.DEFAULT,
-        ): ProblemFacts = capture(problem, profile, lpCeiling, null, hasSoftClauses, observer, lpTuning = lpTuning)
-
-        private fun capture(
-            problem: BakedProblem,
-            profile: ProblemProfile,
-            lpCeiling: LpConfig,
-            objective: LinearObjective?,
-            weightedClauses: Boolean,
-            observer: ((String, WorkerEligibility) -> Unit)?,
-            linearObjective: Boolean = true,
             lpTuning: LpTuning = LpTuning.DEFAULT,
         ): ProblemFacts {
+            val linear = objective.takeIf { scorer == null && weighted == null }
+            val weightedClauses = scorer == null && weighted != null && weighted.numSoftClauses > 0
             val binary = problem.binaryIntegers
-            val binarySource = objective?.binaryIntegerSource
+            val binarySource = linear?.binaryIntegerSource
             val binaryView = binarySource != null
             return ProblemFacts(
                 profile,
                 construction = WorkerConstructionCost(problem.numBoolVars.toLong() + problem.numIntVars +
                     problem.numRealVars, problem.factors.size),
                 observer = observer,
-                linearObjective = linearObjective,
+                linearObjective = scorer == null,
                 binaryIntegers = binary,
-                binaryEqualityObjective = (binary && problem.hasBinaryEqualityObjective(objective)) ||
+                binaryEqualityObjective = (binary && problem.hasBinaryEqualityObjective(linear)) ||
                     binarySource?.let {
                         it.problem.binaryIntegers && it.problem.hasBinaryEqualityObjective(it.objective)
                     } == true,
-                continuousObjective = objective?.realCoefficientValues?.any { it != 0.0 } == true,
+                continuousObjective = linear?.realCoefficientValues?.any { it != 0.0 } == true,
                 // A captured binary objective keeps its linear source classification through value
                 // channels, so matching recipes remain eligible.
                 integerLinear = problem.factors.any { it !is SymmetryHandling } && problem.factors.all {
@@ -167,7 +148,7 @@ internal class ProblemFacts(
                     problem.factors.all {
                         it is SymmetryHandling || it.hasRows(LinearRow::isLongUnconditional)
                     },
-                booleanObjective = weightedClauses || objective?.let {
+                booleanObjective = weightedClauses || linear?.let {
                     CoreGuidedSearch.eligible(problem, it) &&
                         it.boolWeightValues.any { weight -> weight != 0L }
                 } == true,
@@ -177,9 +158,10 @@ internal class ProblemFacts(
                         factor is Table && factor.hi == null && factor.arity in 2..32 && factor.numTuples <= 65_536 &&
                             factor.xs.all { problem.rootIntDomain(it).spanOrNull(32L) != null }
                     },
+                realColumns = problem.numRealVars > 0,
                 relaxation = { emphasis ->
                     LpAutoConfig.resolve(
-                        problem, LpConfig(emphasis).cappedUnder(lpCeiling), LpPlan(), objective, lpTuning,
+                        problem, LpConfig(emphasis).cappedUnder(lpCeiling), LpPlan(), linear, lpTuning,
                     ).hasDefaultNumericalSettings().not()
                 },
             )

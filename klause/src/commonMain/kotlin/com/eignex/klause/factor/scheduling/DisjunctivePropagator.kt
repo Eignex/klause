@@ -8,6 +8,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.OptionalPresence
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.checkFiniteWork
+import com.eignex.klause.propagation.longAt
+import com.eignex.klause.propagation.packed
 import com.eignex.util.arrays.argsortByIntKey
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -69,13 +71,17 @@ internal class DisjunctivePropagator(
     private fun minDurations(state: PropagationState): LongArray {
         if (durationVars.isEmpty()) return durations
         val out = state.schedulingBuffers().durations(n)
-        for (i in 0 until n) out[i] = state.intDomains[durationVars[i]].min
+        for (i in 0 until n) {
+            state.checkFiniteWork()
+            out[i] = state.intDomains[durationVars[i]].min
+        }
         return out
     }
 
     private fun allDurationsFixed(state: PropagationState): Boolean {
         if (durationVars.isEmpty()) return true
         for (i in 0 until n) {
+            state.checkFiniteWork()
             val d = state.intDomains[durationVars[i]]
             if (d.min != d.max) return false
         }
@@ -99,10 +105,6 @@ internal class DisjunctivePropagator(
 
     private fun now(state: PropagationState) = View(state, state.undo.size, state.currentLevel)
 
-    private fun checkSubsetWork(state: PropagationState) {
-        if (reasonPrefix >= 0) state.checkFiniteWork()
-    }
-
     override fun recorded(payload: IntArray): IntArray =
         if (reasonPrefix < 0) payload else intArrayOf(reasonPrefix) + payload
 
@@ -118,6 +120,7 @@ internal class DisjunctivePropagator(
         val optional = IntArrayList()
         var durationsFixed = true
         for (i in 0 until n) {
+            state.checkFiniteWork()
             if (durationVars.isNotEmpty() && state.intDomains[durationVars[i]].let { it.min != it.max }) {
                 durationsFixed = false
             }
@@ -149,13 +152,15 @@ internal class DisjunctivePropagator(
         optional: IntArrayList,
     ): OverloadWindows? {
         val m = mandatory.size + optional.size
-        val tasks = IntArray(m) { if (it < mandatory.size) mandatory[it] else optional[it - mandatory.size] }
+        val tasks = IntArray(m)
         val ests = LongArray(m)
         val lcts = LongArray(m)
         val durs = LongArray(m)
         try {
             var energy = 0L
             for (t in 0 until m) {
+                state.checkFiniteWork()
+                tasks[t] = if (t < mandatory.size) mandatory[t] else optional[t - mandatory.size]
                 val dom = state.intDomains[starts[tasks[t]]]
                 durs[t] = minDuration(state, tasks[t])
                 ests[t] = dom.min
@@ -182,6 +187,7 @@ internal class DisjunctivePropagator(
         while (k < m) {
             val tau = w.lcts[lctOrder[k]]
             while (k < m && w.lcts[lctOrder[k]] == tau) {
+                state.checkFiniteWork()
                 val t = lctOrder[k]
                 if (t < w.mandatoryCount) tree.activate(t, w.ests[t], w.durs[t]) else pending.add(t)
                 k++
@@ -202,6 +208,7 @@ internal class DisjunctivePropagator(
     ): Boolean {
         var kept = 0
         for (r in 0 until pending.size) {
+            state.checkFiniteWork()
             val t = pending[r]
             val task = w.tasks[t]
             // An earlier exclusion in this sweep may have fixed this presence through a shared literal.
@@ -224,10 +231,12 @@ internal class DisjunctivePropagator(
         if (guarded.isEmpty()) return true
         var present: IntArrayList? = null
         for (g in 0 until guardRuns.size - 1) {
+            state.checkFiniteWork()
             // An earlier exclusion may have fixed this literal through its complement's run.
             if (!isUnknown(state, guarded[guardRuns[g]])) continue
             val members = IntArrayList()
             for (r in guardRuns[g] until guardRuns[g + 1]) {
+                state.checkFiniteWork()
                 if (minDuration(state, guarded[r]) > 0L) members.add(guarded[r])
             }
             if (members.size < 2) continue
@@ -244,6 +253,7 @@ internal class DisjunctivePropagator(
     private fun presentTasks(state: PropagationState): IntArrayList {
         val out = IntArrayList()
         for (i in 0 until n) {
+            state.checkFiniteWork()
             if (minDuration(state, i) > 0L && OptionalPresence.isDefinitelyPresent(presents, i, state)) out.add(i)
         }
         return out
@@ -258,6 +268,7 @@ internal class DisjunctivePropagator(
         while (k < m) {
             val tau = w.lcts[lctOrder[k]]
             while (k < m && w.lcts[lctOrder[k]] == tau) {
+                state.checkFiniteWork()
                 val t = lctOrder[k++]
                 tree.activate(t, w.ests[t], w.durs[t])
             }
@@ -275,7 +286,7 @@ internal class DisjunctivePropagator(
         if (!profile.build(cap = 1L)) return fail(state) { overloadAt(profile.overloadTime) }
         if (profile.segCount == 0) return true
         for (i in 0 until n) {
-            checkSubsetWork(state)
+            state.checkFiniteWork()
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
             val d = effDur[i]
             if (d <= 0L) continue
@@ -289,7 +300,7 @@ internal class DisjunctivePropagator(
     private fun mandatoryProfile(state: PropagationState, effDur: LongArray): MandatoryProfile {
         val profile = state.schedulingBuffers().profile(n)
         for (i in 0 until n) {
-            checkSubsetWork(state)
+            state.checkFiniteWork()
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
             val d = effDur[i]
             if (d <= 0L) continue
@@ -300,26 +311,41 @@ internal class DisjunctivePropagator(
     }
 
     private fun shaveAgainstProfile(state: PropagationState, profile: MandatoryProfile, i: Int, d: Long): Boolean =
-        shaveStart(state, profile, i, d, r = 1L, cap = 1L) { checkSubsetWork(state) }
+        shaveStart(state, profile, i, d, r = 1L, cap = 1L) { state.checkFiniteWork() }
+
+    // Raising a lower bound cannot change the least latest start during this pass.
+    private fun leastLatestStart(state: PropagationState, effDur: LongArray): Long {
+        var least = Long.MAX_VALUE
+        for (i in 0 until n) {
+            state.checkFiniteWork()
+            if (effDur[i] > 0L && OptionalPresence.isDefinitelyPresent(presents, i, state)) {
+                least = minOf(least, state.intDomains[starts[i]].max)
+            }
+        }
+        return least
+    }
 
     // If `est_i + dur_i > lst_j`, task i must come after j: `start_i.min ≥ est_j + dur_j`.
     private fun detectablePrecedences(state: PropagationState, effDur: LongArray): Boolean {
+        val minLatestStart = leastLatestStart(state, effDur)
         for (i in 0 until n) {
-            checkSubsetWork(state)
+            state.checkFiniteWork()
             if (effDur[i] <= 0L) continue
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
             val vi = starts[i]
             val di = state.intDomains[vi]
+            val last = lastTime(di.min, effDur[i])
+            if (last < minLatestStart) continue
             var newMinI = di.min
             var by = -1
             for (j in 0 until n) {
-                checkSubsetWork(state)
+                state.checkFiniteWork()
                 if (j == i) continue
                 if (effDur[j] <= 0L) continue
                 if (!OptionalPresence.isDefinitelyPresent(presents, j, state)) continue
                 val dj = state.intDomains[starts[j]]
-                if (di.min + effDur[i] > dj.max) {
-                    if (dj.min + effDur[j] > di.max) {
+                if (last >= dj.max) {
+                    if (lastTime(dj.min, effDur[j]) >= di.max) {
                         return fail(state) {
                             precedes(j, i)
                             precedes(i, j)
@@ -376,9 +402,10 @@ internal class DisjunctivePropagator(
         val sweep = EdgeSweep(tree, taskIds, durs, ests, lctOrder, reversed)
         var k = 0
         while (k < m) {
-            checkSubsetWork(state)
+            state.checkFiniteWork()
             val tau = lcts[lctOrder[k]]
             while (k < m && lcts[lctOrder[k]] == tau) {
+                state.checkFiniteWork()
                 val j = lctOrder[k]
                 tree.activate(j, ests[j], durs[j])
                 k++
@@ -403,7 +430,7 @@ internal class DisjunctivePropagator(
     private fun edgeFindingTasks(state: PropagationState, effDur: LongArray): IntArrayList {
         val active = IntArrayList()
         for (i in 0 until n) {
-            checkSubsetWork(state)
+            state.checkFiniteWork()
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
             if (effDur[i] > 0) active.add(i)
         }
@@ -422,7 +449,7 @@ internal class DisjunctivePropagator(
     ): Boolean = try {
         var energy = 0L
         for (t in taskIds.indices) {
-            checkSubsetWork(state)
+            state.checkFiniteWork()
             val dom = state.intDomains[starts[taskIds[t]]]
             val end = addExact(dom.max, durs[t])
             ests[t] = if (reversed) subExact(0, end) else dom.min
@@ -449,7 +476,7 @@ internal class DisjunctivePropagator(
         val tree = sweep.tree
         val reversed = sweep.reversed
         for (ki in from until sweep.taskIds.size) {
-            checkSubsetWork(state)
+            state.checkFiniteWork()
             val cand = sweep.lctOrder[ki]
             tree.activate(cand, sweep.ests[cand], sweep.durs[cand])
             val envWith = tree.envOfTheta()
@@ -469,10 +496,10 @@ internal class DisjunctivePropagator(
     private inner class View(state: PropagationState, atTrail: Int, atLevel: Int) : TaskView(state, atTrail, atLevel) {
         override fun explainPayload(payload: IntArray) {
             when (payload[0]) {
-                TIME_TABLE -> shaveReason(payload[1], lower = payload[2] == 1, unpack(payload, 3))
-                EDGE -> edgeReason(reversed = payload[1] == 1, cand = payload[2], tau = unpack(payload, 3))
-                EXCLUSION -> excludedBy(cand = payload[1], tau = unpack(payload, 3))
-                else -> guardExcludedBy(member = payload[1], tau = unpack(payload, 3))
+                TIME_TABLE -> shaveReason(payload[1], lower = payload[2] == 1, longAt(payload, 3))
+                EDGE -> edgeReason(reversed = payload[1] == 1, cand = payload[2], tau = longAt(payload, 3))
+                EXCLUSION -> excludedBy(cand = payload[1], tau = longAt(payload, 3))
+                else -> guardExcludedBy(member = payload[1], tau = longAt(payload, 3))
             }
         }
 

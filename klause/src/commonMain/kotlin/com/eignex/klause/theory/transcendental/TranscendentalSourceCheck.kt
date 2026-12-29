@@ -10,7 +10,6 @@ import com.eignex.klause.ir.holds
 import com.eignex.klause.lowering.transcendentalDistinctEncoding
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.postOrder
-import com.eignex.util.numbers.BigFraction
 
 internal enum class SourceTruth { TRUE, FALSE, UNKNOWN, DOMAIN_INVALID, DOMAIN_UNKNOWN }
 
@@ -42,7 +41,7 @@ internal class TranscendentalSourceCheck(
             when (node) {
                 is TranscendentalExpression.ExactValue -> node.value
                 is TranscendentalExpression.Constant -> arithmetic.rational(
-                    BigFraction.of(node.value.numerator, node.value.denominator),
+                    node.value.fraction(),
                 )
                 is TranscendentalExpression.Variable -> coordinates[node.id.index]
                 TranscendentalExpression.Pi -> arithmetic.pi()

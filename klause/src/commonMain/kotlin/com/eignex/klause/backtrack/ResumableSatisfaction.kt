@@ -79,7 +79,9 @@ internal class ResumableSatisfaction(
         rebindable = rebindable,
         retainedRootClauses = retainedRootClauses,
         onCompletedQuery = onCompletedQuery,
-        slice = TraversalSlice(pauses = { !globalToken() }, beforeBranch = {
+        slice = TraversalSlice(pauses = {
+            !globalToken() && globalToken.deadline()?.hasPassedNow() != true
+        }, beforeBranch = {
             slice.charge()
             slice.workExpired()
         }, remainingLpWork = slice::remainingLpWork),
@@ -88,6 +90,7 @@ internal class ResumableSatisfaction(
     )
 
     private var done: SolveResult? = null
+    private var rebindPending = false
     private var closed = false
 
     override val isDone: Boolean get() = done != null
@@ -130,66 +133,59 @@ internal class ResumableSatisfaction(
         traversal.withholdClauseExports()
     }
 
+    private inline fun <T> outsideSlices(cancellation: ExecutionControl, operation: () -> T): T = try {
+        globalToken = (lifetimeToken or cancellation).bindStopControl()
+        slice.begin(Long.MAX_VALUE, -1L)
+        operation()
+    } catch (failure: Throwable) {
+        closeAfter(failure)
+        throw failure
+    }
+
     internal fun prepareIncrementalExtension(newNumBoolVars: Int, cancellation: ExecutionControl): Boolean {
         check(canAddIncrementalClauses)
-        return try {
-            globalToken = (lifetimeToken or cancellation).bindStopControl()
-            slice.begin(Long.MAX_VALUE, -1L)
+        return outsideSlices(cancellation) {
             done = null
+            rebindPending = false
             traversal.prepareIncrementalExtension(newNumBoolVars)
-        } catch (failure: Throwable) {
-            closeAfter(failure)
-            throw failure
         }
     }
 
     internal fun addIncrementalClause(literals: IntArray, cancellation: ExecutionControl): Boolean {
         check(canAddIncrementalClauses)
-        return try {
-            globalToken = (lifetimeToken or cancellation).bindStopControl()
-            slice.begin(Long.MAX_VALUE, -1L)
-            traversal.addIncrementalClause(literals)
-        } catch (failure: Throwable) {
-            closeAfter(failure)
-            throw failure
-        }
+        return outsideSlices(cancellation) { traversal.addIncrementalClause(literals) }
     }
 
-    internal fun rebind(assumptions: Assumptions, cancellation: ExecutionControl) {
+    internal fun rebind(assumptions: Assumptions, cancellation: ExecutionControl): Boolean {
         check(rebindable && !closed)
-        try {
-            globalToken = (lifetimeToken or cancellation).bindStopControl()
-            slice.begin(Long.MAX_VALUE, -1L)
-            traversal.rebind(assumptions)
-            this.assumptions = assumptions
+        return outsideSlices(cancellation) {
             done = null
-        } catch (failure: Throwable) {
-            closeAfter(failure)
-            throw failure
+            val bound = traversal.rebind(assumptions)
+            rebindPending = !bound
+            if (bound) this.assumptions = assumptions
+            bound
         }
     }
 
     // Zero-decision root propagation probe for core refinement without triggering clause-exchange traffic.
     internal fun probeAssumptions(assumptions: Assumptions, cancellation: ExecutionControl): SolveResult.Unsat? {
         check(rebindable && !closed)
-        try {
-            globalToken = (lifetimeToken or cancellation).bindStopControl()
-            slice.begin(Long.MAX_VALUE, -1L)
-            traversal.rebind(assumptions, runClauseExchange = false)
-            this.assumptions = assumptions
+        return outsideSlices(cancellation) {
             done = null
+            val bound = traversal.rebind(assumptions, runClauseExchange = false)
+            rebindPending = !bound
+            if (!bound) return null
+            this.assumptions = assumptions
             if (!traversal.hasRootOutcome) return null
             val outcome = traversal.next() ?: return null
-            return solver.verdictOf(outcome, assumptions, sink, finish = false).also { done = it } as? SolveResult.Unsat
-        } catch (failure: Throwable) {
-            closeAfter(failure)
-            throw failure
+            solver.verdictOf(outcome, assumptions, sink, finish = false).also { done = it } as? SolveResult.Unsat
         }
     }
 
     override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
         done?.let { return it }
         check(!closed) { "search is closed" }
+        check(!rebindPending) { "rebind did not complete" }
         globalToken = (lifetimeToken or global).bindStopControl()
         if (!traversal.hasRootOutcome && !slice.begin(sliceMillis, sliceNodes)) return null
         traversal.fixedCancellationCadence = slice.workBounded

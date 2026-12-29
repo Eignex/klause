@@ -3,6 +3,7 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 import com.eignex.klause.theory.smt.SmtIncrementalQueryControls
+import com.eignex.klause.theory.smt.SmtProbeLimits
 import com.eignex.klause.util.ExecutionControl
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -102,6 +103,9 @@ class SmtLibSession private constructor(
     private var cachedUnsatAssumptionIndices: List<Int>? = null
     private var sessionScope = newSessionScope()
     private val queryDefinitions = ArrayList<SExpr.SList>()
+
+    // The query definitions over abstract values, which mean something in the current model only.
+    private val modelDefinitions = ArrayList<SExpr.SList>()
 
     /** Configured random seed, or null when `:random-seed` has not been set in this session. */
     val randomSeed: Long? get() = options[":random-seed"]?.let { (it as SExpr.Atom).text.toLong() }
@@ -480,7 +484,7 @@ class SmtLibSession private constructor(
                         incremental?.onCommand(definition, global, assertionName = null)
                     }
                 }
-                IncrementalCheckOutcome(fallback, unsatCoreNames = null, unsatAssumptionIndices = null)
+                IncrementalCheckOutcome(fallback)
             }
         } finally {
             if (!committed) {
@@ -495,7 +499,7 @@ class SmtLibSession private constructor(
             activeEntries.indices.filter { activeEntries[it].assertionName in wanted }
         }
         cachedUnsatAssumptionIndices = solved.unsatAssumptionIndices
-        queryDefinitions.clear()
+        forgetQueries()
         started = true
         answer(solved.result)
         if (cancellation()) {
@@ -515,6 +519,8 @@ class SmtLibSession private constructor(
         var committed = false
         val prepared: SmtSessionQueries
         val pairs: List<String>
+        val ofModel = ArrayList<SExpr.SList>()
+        val lasting = ArrayList<SExpr.SList>()
         try {
             prepared = sessionScope.withModelValues(abstracts) {
                 prepareSmtSessionQueries(sessionScope, terms.items, cancellation)
@@ -523,14 +529,34 @@ class SmtLibSession private constructor(
             pairs = prepared.terms.mapIndexed { index, term ->
                 "(${terms.items[index].smtText()} ${current.evaluate(smtWithDefinitions(term, definitions))})"
             }
+            val modelNames = abstracts.keys.mapTo(HashSet(), ::smtSymbol)
+            modelDefinitions.mapTo(modelNames, ::definedSymbol)
+            for (definition in prepared.definitions) {
+                val free = freeSmtSymbols(definition.items[4], sessionScope, cancellation)
+                if (free.any { it in modelNames }) {
+                    modelNames += definedSymbol(definition)
+                    ofModel += definition
+                } else {
+                    lasting += definition
+                }
+            }
             committed = true
         } finally {
             if (!committed) sessionScope.rollback(mark)
         }
-        addQueryDefinitions(prepared.definitions)
+        modelDefinitions += ofModel
+        addQueryDefinitions(lasting)
         queryDefinitions += prepared.definitions
         channels.regular(pairs.joinToString(" ", "(", ")"))
     }
+
+    private fun forgetQueries() {
+        queryDefinitions.clear()
+        for (definition in modelDefinitions) sessionScope.forget(definedSymbol(definition))
+        modelDefinitions.clear()
+    }
+
+    private fun definedSymbol(definition: SExpr.SList): String = smtSymbol(definition.atom(1))
 
     private fun addQueryDefinitions(definitions: List<SExpr.SList>) {
         val global = enabled(":global-declarations")
@@ -541,8 +567,8 @@ class SmtLibSession private constructor(
         command.size(1)
         if (!enabled(":produce-assignments")) fail("assignment production is disabled")
         val current = model(requireProduction = false)
-        val labels = scopes.flatMap { scope -> scope.entries.filter { it.named }.map { it.command } }
-        val pairs = labels.mapNotNull { definition ->
+        val lasting = scopes.flatMap { scope -> scope.entries.filter { it.named }.map { it.command } }
+        val pairs = (lasting + modelDefinitions).mapNotNull { definition ->
             val name = definition.items[1]
             if (definition.items[3] == SExpr.Atom("Bool")) {
                 "(${name.smtText()} ${current.evaluate(smtWithDefinitions(name, queryDefinitions))})"
@@ -662,7 +688,7 @@ class SmtLibSession private constructor(
         lastCheckAssumptions = null
         cachedUnsatCoreIndices = null
         cachedUnsatAssumptionIndices = null
-        queryDefinitions.clear()
+        forgetQueries()
     }
     private fun clearObjective() {
         objectiveScopeLevel = -1
@@ -705,9 +731,7 @@ class SmtLibSession private constructor(
         ?: fail("expected a keyword")
     private fun SExpr.SList.digits(index: Int): String {
         val text = atom(index)
-        if (text.isEmpty() || text.any { it !in '0'..'9' } || (text.length > 1 && text[0] == '0')) {
-            fail("expected a nonnegative numeral")
-        }
+        if (!isSmtNumeral(text)) fail("expected a nonnegative numeral")
         return text
     }
     private fun SExpr.SList.numeral(index: Int): Int =
@@ -717,6 +741,9 @@ class SmtLibSession private constructor(
 
     /** Session entry points for solvers that consume the parsed source directly. */
     companion object {
+        /** Declared logics that [forIncremental] can answer without its fallback solver. */
+        val incrementalLogics: Set<String> get() = SmtLibIncrementalBackend.SUPPORTED_LOGICS
+
         /** Pass parsed snapshots to [solve], including the independent checks of recursive definitions. */
         fun forSnapshots(
             solve: (SmtSessionSnapshot) -> SmtSessionResult,
@@ -755,6 +782,25 @@ class SmtLibSession private constructor(
             queryControls: (() -> SmtIncrementalQueryControls)? = null,
             onIncrementalResult: ((SmtSessionResult) -> Unit)? = null,
             checks: SmtCheckObserver = SmtCheckObserver.None,
+        ): SmtLibSession = forIncremental(
+            SmtProbeLimits.Nonlinear, fallbackSolve, respond, cancellation, diagnostic, openAppend, version, authors,
+            queryControls, onIncrementalResult, checks,
+        )
+
+        internal fun forIncremental(
+            nonlinearLimits: SmtProbeLimits,
+            fallbackSolve: (SmtSessionSnapshot) -> SmtSessionResult,
+            respond: (String) -> Unit,
+            cancellation: ExecutionControl = ExecutionControl.Never,
+            diagnostic: (String) -> Unit = {},
+            openAppend: (String) -> SmtSessionSink = {
+                throw UnsupportedSmtException("no append destination is configured")
+            },
+            version: String = "unknown",
+            authors: String = "Eignex",
+            queryControls: (() -> SmtIncrementalQueryControls)? = null,
+            onIncrementalResult: ((SmtSessionResult) -> Unit)? = null,
+            checks: SmtCheckObserver = SmtCheckObserver.None,
         ): SmtLibSession = SmtLibSession(
             respond,
             cancellation,
@@ -763,7 +809,7 @@ class SmtLibSession private constructor(
             version,
             authors,
             defaultSessionValidate,
-            SmtLibIncrementalBackend(cancellation),
+            SmtLibIncrementalBackend(cancellation, nonlinearLimits),
             queryControls,
             onIncrementalResult,
             checks,
@@ -777,8 +823,6 @@ class SmtLibSession private constructor(
     }
 }
 
-internal fun smtSessionSymbol(text: String): String =
-    if (text.startsWith('|') && text.endsWith('|')) text.drop(1).dropLast(1) else text
 internal fun smtSessionError(message: String): String = "(error ${smtSessionString(message)})"
 
 /** Render an S-expression without changing quoted symbols or string contents. */
@@ -816,46 +860,27 @@ private fun shareDagIfNeeded(root: SExpr): SExpr {
     val list = root as? SExpr.SList ?: return root
     val head = list.headText
     if (head != null && head in smtNonTermHeads) return root
-    return when (head) {
-        "assert", "minimize", "maximize" -> {
-            if (list.items.size != 2) return root
-            val shared = shareTermDag(list.items[1])
-            if (shared === list.items[1]) root else SExpr.SList(listOf(list.items[0], shared))
-        }
-        "define-const" -> {
-            if (list.items.size != 4) return root
-            val shared = shareTermDag(list.items[3])
-            if (shared === list.items[3]) root else SExpr.SList(list.items.take(3) + shared)
-        }
-        "define-fun", "define-fun-rec" -> {
-            if (list.items.size != 5) return root
-            val shared = shareTermDag(list.items[4])
-            if (shared === list.items[4]) root else SExpr.SList(list.items.take(4) + shared)
-        }
-        "define-funs-rec" -> {
-            if (list.items.size != 3) return root
-            val bodies = list.items[2] as? SExpr.SList ?: return root
-            var changed = false
-            val updated = bodies.items.map { body ->
-                val shared = shareTermDag(body)
-                if (shared !== body) changed = true
-                shared
-            }
-            if (!changed) root else SExpr.SList(listOf(list.items[0], list.items[1], SExpr.SList(updated)))
-        }
-        "check-sat-assuming", "get-value" -> {
-            if (list.items.size != 2) return root
-            val terms = list.items[1] as? SExpr.SList ?: return root
-            var changed = false
-            val updated = terms.items.map { term ->
-                val shared = shareTermDag(term)
-                if (shared !== term) changed = true
-                shared
-            }
-            if (!changed) root else SExpr.SList(listOf(list.items[0], SExpr.SList(updated)))
-        }
-        else -> shareTermDag(root)
+    // Terms sit in the last operand, and a term list shares each element on its own.
+    val size = when (head) {
+        "assert", "minimize", "maximize", "check-sat-assuming", "get-value" -> 2
+        "define-funs-rec" -> 3
+        "define-const" -> 4
+        "define-fun", "define-fun-rec" -> 5
+        else -> return shareTermDag(root)
     }
+    if (list.items.size != size) return root
+    val terms = list.items.last()
+    val shared = when (head) {
+        "define-funs-rec", "check-sat-assuming", "get-value" -> shareEachTerm(terms as? SExpr.SList ?: return root)
+        else -> shareTermDag(terms)
+    }
+    return if (shared === terms) root else SExpr.SList(list.items.dropLast(1) + shared)
+}
+
+private fun shareEachTerm(terms: SExpr.SList): SExpr.SList {
+    var changed = false
+    val updated = terms.items.map { term -> shareTermDag(term).also { if (it !== term) changed = true } }
+    return if (changed) SExpr.SList(updated) else terms
 }
 
 private fun isShareableTermList(node: SExpr.SList): Boolean {
@@ -894,7 +919,7 @@ private fun shareTermDag(root: SExpr): SExpr {
         opaque.addLast(opaqueRoot)
         while (opaque.isNotEmpty()) {
             when (val cur = opaque.removeLast()) {
-                is SExpr.Atom -> usedSymbols.add(smtSessionSymbol(cur.text))
+                is SExpr.Atom -> usedSymbols.add(smtSymbol(cur.text))
                 is SExpr.SList -> if (seenOpaque.add(SmtExpressionIdentity(cur))) {
                     for (item in cur.items) opaque.addLast(item)
                 }
@@ -906,7 +931,7 @@ private fun shareTermDag(root: SExpr): SExpr {
     stack.addLast(root)
     while (stack.isNotEmpty()) {
         when (val node = stack.removeLast()) {
-            is SExpr.Atom -> usedSymbols.add(smtSessionSymbol(node.text))
+            is SExpr.Atom -> usedSymbols.add(smtSymbol(node.text))
             is SExpr.SList -> {
                 val id = SmtExpressionIdentity(node)
                 val prev = counts[id] ?: 0

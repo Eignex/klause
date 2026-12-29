@@ -285,7 +285,7 @@ internal object PortfolioComposition {
         nodeBudget: NodeBudget?,
         facts: ProblemFacts,
     ): List<SeatedArm> = if (pool == null) {
-        val order = LocalSearchCatalog.rankedArms(kind, facts.profile.problemClass).filter { facts.offersAll(it.needs) }
+        val order = LocalSearchCatalog.rankedArms(kind, facts.profile).filter { facts.offersAll(it.needs) }
         List(count) {
             val arm = order[it % order.size]
             SeatedArm(LocalSearchWorkerConfig(LocalSearchCatalog.recipe(arm), nodeBudget), arm.role)

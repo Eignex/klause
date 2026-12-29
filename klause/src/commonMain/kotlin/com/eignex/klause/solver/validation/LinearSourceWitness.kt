@@ -164,7 +164,7 @@ internal class RationalSourcePoint(
             visit()
             val value = term.coefficient.fraction() * coordinates[term.column]
             activity += value
-            magnitude += value.magnitude()
+            magnitude += value.abs()
         }
         return activity to magnitude
     }
@@ -187,7 +187,7 @@ internal class RationalSourcePoint(
     override fun constant(value: SemanticRational): BigFraction = value.fraction()
     override fun compare(left: BigFraction, right: BigFraction): Int = left.compareTo(right)
     override fun negate(value: BigFraction): BigFraction = value.negated()
-    override fun magnitudeOf(value: BigFraction): BigFraction = value.magnitude()
+    override fun magnitudeOf(value: BigFraction): BigFraction = value.abs()
     override fun add(left: BigFraction, right: BigFraction): BigFraction = left + right
     override fun subtract(left: BigFraction, right: BigFraction): BigFraction = left - right
     override fun multiply(left: BigFraction, right: BigFraction): BigFraction = left * right
@@ -268,8 +268,8 @@ internal fun checkSourceFunctionWitnesses(
         } ?: return LinearSourceCheck.Declined
         val lower = expected.lower
         val upper = expected.upper
-        val distanceLower = (reported - lower).magnitude()
-        val distanceUpper = (reported - upper).magnitude()
+        val distanceLower = (reported - lower).abs()
+        val distanceUpper = (reported - upper).abs()
         val farthest = if (distanceLower >= distanceUpper) distanceLower else distanceUpper
         if (band != null && (lower < band.lower || upper > band.upper)) {
             if (upper < band.lower || lower > band.upper) return reject()

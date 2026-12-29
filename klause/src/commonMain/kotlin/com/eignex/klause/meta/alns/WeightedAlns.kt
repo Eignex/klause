@@ -75,11 +75,8 @@ internal class WeightedAlns(
     fun extendPooled(sample: Sample, cancellation: ExecutionControl): Sample? =
         relaxation.extend(sample, cancellation)
 
-    fun projectPooled(sample: Sample, cancellation: ExecutionControl): Sample? = when {
-        sample.numBoolVars == objective.source.numOriginalBoolVars -> sample
-        sample.numBoolVars >= relaxation.problem.numBoolVars -> relaxation.sourceSample(sample, cancellation)
-        else -> null
-    }
+    fun projectPooled(sample: Sample, cancellation: ExecutionControl): Sample? =
+        relaxation.projectPooled(sample, cancellation)
 
     private fun RepairSearchStep.project(cancellation: ExecutionControl): RepairSearchStep {
         val point = sample ?: return this

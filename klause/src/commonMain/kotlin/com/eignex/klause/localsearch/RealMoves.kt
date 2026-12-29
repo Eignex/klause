@@ -303,6 +303,7 @@ internal class RealMoves(private val state: LocalSearchState, private val suppor
             if (point[real].isNaN()) return
         }
         if (!equations.settle(point)) return
+        val ops = state.realOperators
         var changed = 0
         var last = -1
         for (i in 0 until point.size) {
@@ -311,6 +312,7 @@ internal class RealMoves(private val state: LocalSearchState, private val suppor
             val value = withinBounds(real, point[real]) + 0.0
             if (!value.isFinite()) return
             point[real] = value
+            if (ops != null && ops.isDefined(real)) continue
             if (value != state.assignment.realValue(real)) {
                 changed++
                 last = real
@@ -324,6 +326,7 @@ internal class RealMoves(private val state: LocalSearchState, private val suppor
         val parts = ArrayList<Move>(changed)
         for (i in 0 until point.size) {
             val real = point.columnAt(i)
+            if (ops != null && ops.isDefined(real)) continue
             if (point[real] != state.assignment.realValue(real)) parts.add(Move.RealSet(real, point[real]))
         }
         sink.addCompound(parts)

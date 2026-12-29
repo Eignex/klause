@@ -101,13 +101,16 @@ internal class DefinitionOutputRange {
     fun slots(): DefinitionOutputSlots = DefinitionOutputSlots(width, count, first)
 }
 
+// The slot of each output holds the index of its last writer.
 internal inline fun <T> definitionOutputSlots(
     nodes: List<T>,
     output: (T) -> Int?,
 ): DefinitionOutputSlots {
     val range = DefinitionOutputRange()
     for (node in nodes) output(node)?.let(range::include)
-    return range.slots()
+    val slots = range.slots()
+    for (i in nodes.indices) output(nodes[i])?.let { slots[it] = i }
+    return slots
 }
 
 internal fun ExecutionControl.definitionStopped(): Boolean = this() || stoppedAfter()

@@ -1,13 +1,8 @@
 package com.eignex.klause.solver.pipeline.integer
 
-import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResource
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.bnb.BnbTuning
-import com.eignex.klause.lp.LpTuning
-import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
@@ -32,11 +27,11 @@ import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchModel
 import com.eignex.klause.solver.search.completedSearchSample
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.qfnia.NonlinearIntegerCursor
 import com.eignex.klause.theory.qfnia.NonlinearIntegerParams
 import com.eignex.klause.theory.qfnia.NonlinearIntegerSharedState
-import com.eignex.klause.theory.qfnia.NonlinearIntegerStrategy
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialSearchBounds
 import com.eignex.klause.theory.qfnra.PolynomialTheoryService
@@ -53,9 +48,7 @@ internal fun executeFiniteNonlinearInteger(
     projection: FactorPolynomialProjection,
     params: NonlinearIntegerTheoryParams,
     engine: FiniteEngine,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    lpTuning: LpTuning = LpTuning.DEFAULT,
+    tuning: EngineTuning = EngineTuning.DEFAULT,
 ): PolynomialTheoryExecution {
     val plan = request.preparedPlan
     fun unknown(reason: TerminationReason, stats: PolynomialTheoryStats = PolynomialTheoryStats()) =
@@ -70,9 +63,8 @@ internal fun executeFiniteNonlinearInteger(
         backtrack.cancellation() -> TerminationReason.Cancelled
         else -> scope.reason()
     }
-    val budget = params.nodeBudget ?: backtrack.nodeBudget ?: polynomial.strategy.localSearch.nodeBudget
-    val candidateLimit = minOf(params.maximumCandidates, backtrack.maxDecisions,
-        backtrack.maxInstructions ?: Long.MAX_VALUE)
+    val budget = params.nodeBudget ?: polynomial.strategy.nodeBudget
+    val candidateLimit = minOf(params.maximumCandidates, backtrack.decisionLimit)
     if (stop() || candidateLimit == 0L || budget?.exhausted() == true) return unknown(stopReason())
     val traversalStop = stop or ExecutionControl { budget?.exhausted() == true }
 
@@ -102,16 +94,17 @@ internal fun executeFiniteNonlinearInteger(
         pooledIncumbents = null,
         componentFactory = {
             listOf(FiniteNonlinearIntegerComponent(
-                projection, cp, fixed, params, scope, stop, work, bnbTuning, lpTuning.engine,
+                projection, cp, fixed, params, scope, stop, work, tuning,
             ))
         },
     )
     val solver = BacktrackSolver(
-        cp.problem, LpSolveContext.Production.copy(tuning = lpTuning.engine), tuning = backtrackTuning,
-        lpTuning = lpTuning,
+        cp.problem, LpSolveContext.Production.copy(tuning = tuning.lp.engine), tuning = tuning.backtrack,
+        lpTuning = tuning.lp,
     )
-    val solved = solveDeepening(minOf(backtrack.maxDecisions, backtrack.maxInstructions ?: Long.MAX_VALUE),
-        stopped = { traversalStop() }, deepen = work::deepen) { decisions ->
+    val solved = solveDeepening(
+        backtrack.decisionLimit, stopped = { traversalStop() }, deepen = work::deepen,
+    ) { decisions ->
         solver.solve(controls.copy(maxDecisions = decisions))
     }
     val verdict = when {
@@ -179,8 +172,7 @@ private class FiniteNonlinearIntegerComponent(
     private val scope: QuadraticNativeScope,
     private val stop: ExecutionControl,
     private val work: FiniteNonlinearIntegerWork,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    tuning: EngineTuning = EngineTuning.DEFAULT,
 ) : SearchComponent, AutoCloseable {
     private val source = projection.formula
     private val openColumns = requireNotNull(projection.finiteOwnership).theoryIntVars
@@ -188,9 +180,8 @@ private class FiniteNonlinearIntegerComponent(
     private val shared = projection.attributions.flatMap { it.integerEmbeddings.entries }
         .filter { cp.cpId(it.key.index) >= 0 }
         .associate { (id, column) -> cp.cpId(id.index) to column.index }
-    private val arithmetic = QfNraParams(stop, polynomialLimits = PolynomialLimits(
-        params.polynomial.maximumDenseCoefficients, params.polynomial.maximumMatrixCells,
-    ), bnbTuning = bnbTuning, lpEngineTuning = lpEngineTuning)
+    private val arithmetic = QfNraParams(stop, polynomialLimits = params.polynomial.polynomialLimits,
+        bnbTuning = tuning.bnb, lpEngineTuning = tuning.lpEngine)
     private val sharedState = NonlinearIntegerSharedState()
     private val invocation = PolynomialTheoryService(source.formula, source.boolCount, source.numericCount)
         .invocation(
@@ -234,8 +225,6 @@ private class FiniteNonlinearIntegerComponent(
         val cursorParams = NonlinearIntegerParams(
             arithmetic.copy(cancellation = queryStop, maximumWork = remainingNativeWork()),
             work.leafCandidates,
-            NonlinearIntegerStrategy.SEARCH,
-            params.polynomial.strategy.backtrack.randomSeed ?: 1L,
         )
         val completed = NonlinearIntegerCursor(
             source, cursorParams, condition, openColumns,

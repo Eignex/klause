@@ -128,6 +128,10 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
             (result as Power.Coordinate.Real).id.index)
     }
 
+    is RealFunction -> RealFunctionInvariant(this)
+
+    is RealFiniteDomain -> RealFiniteDomainInvariant(this)
+
     is PseudoBoolean -> if (permitsLongPseudoBoolean(constants)) {
         PseudoBooleanInvariant(this)
     } else {

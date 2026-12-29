@@ -41,7 +41,7 @@ class NumericalJointRepairTest {
     }
 
     private fun bestFound(repair: NumericalJointRepair): Sample {
-        val result = repair.neighborhood(adaptive = false).minimizeToEnd(50_000)
+        val result = repair.neighborhood().minimizeToEnd(50_000)
         return assertNotNull(assertIs<MinimizeResult.BestFound>(result).assignment)
     }
 
@@ -121,7 +121,7 @@ class NumericalJointRepairTest {
         val repair = NumericalJointRepair(model, LinearObjective(realCoefficients = doubleArrayOf(1.0)),
             TheoryParams(maxFlips = 2), accept = { _, _ -> false }, external = { null })
 
-        val result = repair.neighborhood(adaptive = false).minimizeToEnd(50_000)
+        val result = repair.neighborhood().minimizeToEnd(50_000)
 
         assertIs<MinimizeResult.Unknown>(result)
     }
@@ -211,7 +211,7 @@ class NumericalJointRepairTest {
             external = { null },
         )
 
-        val result = repair.neighborhood(adaptive = false).minimizeToEnd(50_000)
+        val result = repair.neighborhood().minimizeToEnd(50_000)
 
         assertIs<MinimizeResult.Unknown>(result)
     }
@@ -227,7 +227,7 @@ class NumericalJointRepairTest {
             external = { null },
         )
 
-        val result = repair.neighborhood(adaptive = false).minimizeToEnd(500_000)
+        val result = repair.neighborhood().minimizeToEnd(500_000)
 
         assertIs<MinimizeResult.Unknown>(result)
         assertEquals(true, repair.exhausted)

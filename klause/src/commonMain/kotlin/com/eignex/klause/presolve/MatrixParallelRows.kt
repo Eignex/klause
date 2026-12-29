@@ -22,7 +22,6 @@ import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
-import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.ceilDiv
 import com.eignex.util.numbers.compareTo
@@ -34,12 +33,9 @@ import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.signum
-import com.eignex.util.numbers.subExactOrNull
-import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 import kotlin.math.abs
-import kotlin.math.nextDown
 import kotlin.math.nextUp
 
 // Persistent canonical parallel-row hashing and two-tier non-linear duplicate detector over PresolveMatrix.
@@ -471,51 +467,16 @@ internal class MatrixParallelRows {
         if (la.contentEquals(lb)) return true
         return when (la.size) {
             2 -> la[0] == lb[1] && la[1] == lb[0]
-            3 -> sameTriple(la[0], la[1], la[2], lb[0], lb[1], lb[2])
+            3 -> sameTriple(la, lb)
             else -> false
         }
     }
 
-    @Suppress("LongParameterList")
-    private fun sameTriple(x0: Int, x1: Int, x2: Int, y0: Int, y1: Int, y2: Int): Boolean {
-        var a0 = x0
-        var a1 = x1
-        var a2 = x2
-        if (a0 > a1) {
-            val t = a0
-            a0 = a1
-            a1 = t
-        }
-        if (a1 > a2) {
-            val t = a1
-            a1 = a2
-            a2 = t
-        }
-        if (a0 > a1) {
-            val t = a0
-            a0 = a1
-            a1 = t
-        }
-        var b0 = y0
-        var b1 = y1
-        var b2 = y2
-        if (b0 > b1) {
-            val t = b0
-            b0 = b1
-            b1 = t
-        }
-        if (b1 > b2) {
-            val t = b1
-            b1 = b2
-            b2 = t
-        }
-        if (b0 > b1) {
-            val t = b0
-            b0 = b1
-            b1 = t
-        }
-        return a0 == b0 && a1 == b1 && a2 == b2
-    }
+    // Equal extremes and equal wrapping sums leave the third literal equal as well.
+    private fun sameTriple(a: IntArray, b: IntArray): Boolean =
+        minOf(a[0], a[1], a[2]) == minOf(b[0], b[1], b[2]) &&
+            maxOf(a[0], a[1], a[2]) == maxOf(b[0], b[1], b[2]) &&
+            a[0] + a[1] + a[2] == b[0] + b[1] + b[2]
 
     private fun registerNonLinearP1(
         matrix: PresolveMatrix,
@@ -770,130 +731,6 @@ internal class MatrixParallelRows {
         return key to IntegralEntry(slot, droppable, fromMatrix, canonLo, canonHi)
     }
 
-    private fun reconcileIntegralBucket(
-        matrix: PresolveMatrix,
-        key: IntegralKey,
-        entries: MutableList<IntegralEntry>,
-        scan: PresolveScan,
-    ): Boolean {
-        if (entries.isEmpty()) return true
-        scan.charge(workWeight * entries.size)
-        if (scan.poll()) return false
-
-        val useWide = key.wideCoeffs != null || entries.any { it.lowerWide != null || it.upperWide != null }
-        if (!useWide) {
-            return reconcileLongIntegralBucket(matrix, key, entries, scan)
-        }
-        return reconcileWideIntegralBucket(matrix, key, entries, scan)
-    }
-
-    private fun reconcileLongIntegralBucket(
-        matrix: PresolveMatrix,
-        key: IntegralKey,
-        entries: MutableList<IntegralEntry>,
-        scan: PresolveScan,
-    ): Boolean {
-        var hasLo = false
-        var bestLo = Long.MIN_VALUE
-        var hasHi = false
-        var bestHi = Long.MAX_VALUE
-        var offerHasLo = false
-        var offerLo = Long.MIN_VALUE
-        var offerHasHi = false
-        var offerHi = Long.MAX_VALUE
-
-        var hasExcluded = false
-        for (e in entries) {
-            if (e.excluded) {
-                hasExcluded = true
-                continue
-            }
-            if (e.hasLower) {
-                if (!hasLo || e.lowerLong > bestLo) {
-                    hasLo = true
-                    bestLo = e.lowerLong
-                }
-                if (!e.droppable && (!offerHasLo || e.lowerLong > offerLo)) {
-                    offerHasLo = true
-                    offerLo = e.lowerLong
-                }
-            }
-            if (e.hasUpper) {
-                if (!hasHi || e.upperLong < bestHi) {
-                    hasHi = true
-                    bestHi = e.upperLong
-                }
-                if (!e.droppable && (!offerHasHi || e.upperLong < offerHi)) {
-                    offerHasHi = true
-                    offerHi = e.upperLong
-                }
-            }
-        }
-
-        // Tighten endpoints past excluded points and check contradictions.
-        if (hasExcluded) {
-            var progressed = true
-            while (progressed) {
-                progressed = false
-                for (e in entries) {
-                    if (!e.excluded) continue
-                    val pt = e.lowerLong
-                    if (hasLo && pt == bestLo) {
-                        val next = addExactOrNull(bestLo, 1L)
-                            ?: return reconcileWideIntegralBucket(matrix, key, entries, scan)
-                        bestLo = next
-                        progressed = true
-                    }
-                    if (hasHi && pt == bestHi) {
-                        val next = subExactOrNull(bestHi, 1L)
-                            ?: return reconcileWideIntegralBucket(matrix, key, entries, scan)
-                        bestHi = next
-                        progressed = true
-                    }
-                }
-            }
-        }
-
-        if (hasLo && hasHi && bestLo > bestHi) {
-            matrix.markInfeasible()
-            return true
-        }
-
-        // Drop implied or duplicate excluded rows.
-        if (hasExcluded) {
-            val seen = HashSet<Long>()
-            dropRows(matrix, entries, scan) { e ->
-                val pt = e.lowerLong
-                val implied = (hasLo && pt < bestLo) || (hasHi && pt > bestHi)
-                e.excluded && (!seen.add(pt) || implied) && e.droppable
-            }
-        }
-
-        return foldIntervals(
-            matrix, entries, scan,
-            stated = offerHasLo == hasLo && offerHasHi == hasHi && offerLo == bestLo && offerHi == bestHi,
-            matches = { e ->
-                e.hasLower == hasLo && (!hasLo || e.lowerLong == bestLo) &&
-                    e.hasUpper == hasHi && (!hasHi || e.upperLong == bestHi)
-            },
-        ) { keep ->
-            val lower = if (hasLo) bestLo else 0L
-            val upper = if (hasHi) bestHi else 0L
-            val mergedRow = MatrixRow.ofLong(
-                refs = key.refs,
-                coeffs = checkNotNull(key.longCoeffs),
-                hasLower = hasLo,
-                lower = lower,
-                hasUpper = hasHi,
-                upper = upper,
-                activator = LinearRow.ALWAYS,
-            )
-            rewriteIntegral(matrix, key, entries, keep, mergedRow, scan) { slot ->
-                IntegralEntry(slot, droppable = true, fromMatrixRow = true, hasLo, lower, hasHi, upper)
-            }
-        }
-    }
-
     // A row standing for a non-linear factor is replaced by a new matrix row.
     private inline fun rewriteIntegral(
         matrix: PresolveMatrix,
@@ -917,12 +754,16 @@ internal class MatrixParallelRows {
         indexedSlots.put(slot, SlotRecord.Bucketed(integralBuckets, key, updated))
     }
 
-    private fun reconcileWideIntegralBucket(
+    private fun reconcileIntegralBucket(
         matrix: PresolveMatrix,
         key: IntegralKey,
         entries: MutableList<IntegralEntry>,
         scan: PresolveScan,
     ): Boolean {
+        if (entries.isEmpty()) return true
+        scan.charge(workWeight * entries.size)
+        if (scan.poll()) return false
+
         var bestLo: BigInt? = null
         var bestHi: BigInt? = null
         var offerLo: BigInt? = null
@@ -1030,20 +871,8 @@ internal class MatrixParallelRows {
             )
         }
 
-        // The row with [coeffs] within these bounds, scaled to integers by the common denominator.
-        fun toRow(refs: IntArray, coeffs: List<BigFraction>): MatrixRow {
-            val den = (coeffs + listOfNotNull(lower, upper)).fold(BIG_ONE) { den, f -> den / den.gcd(f.den) * f.den }
-            fun scaled(f: BigFraction): BigInt = f.num * (den / f.den)
-            return MatrixRow.ofWide(
-                refs = refs,
-                coeffs = Array(coeffs.size) { scaled(coeffs[it]) },
-                lower = lower?.let(::scaled),
-                upper = upper?.let(::scaled),
-                lowerStrict = lowerStrict,
-                upperStrict = upperStrict,
-                activator = LinearRow.ALWAYS,
-            )
-        }
+        fun toRow(refs: IntArray, coeffs: List<BigFraction>): MatrixRow =
+            MatrixRow.ofExactFractions(refs, coeffs.toTypedArray(), lower, upper, lowerStrict, upperStrict)
 
         companion object {
             val All = ExactBounds(null, false, null, false)
@@ -1091,7 +920,7 @@ internal class MatrixParallelRows {
             if (e.droppable) bounds else bounds.intersect(e.bounds)
         }
         return foldIntervals(matrix, entries, scan, stated = offered == best, matches = { it.bounds == best }) { keep ->
-            val coeffs = List(key.refs.size) { BigFraction.of(key.coefficient(it), BIG_ONE) }
+            val coeffs = List(key.refs.size) { BigFraction.ofInteger(key.coefficient(it)) }
             if (replaceRow(matrix, entries, keep, best.toRow(key.refs, coeffs), scan)) {
                 val updated = ExactRealEntry(keep.slot, droppable = true, best)
                 entries.add(updated)
@@ -1661,16 +1490,7 @@ internal class MatrixParallelRows {
             }
         }
 
-        private fun addDown(a: Double, b: Double): Double {
-            if (a == 0.0) return MatrixColumns.normalizeZero(b)
-            if (b == 0.0) return MatrixColumns.normalizeZero(a)
-            val s = MatrixColumns.normalizeZero(a + b)
-            return when {
-                s.isFinite() -> s.nextDown()
-                s == Double.POSITIVE_INFINITY && a.isFinite() && b.isFinite() -> Double.MAX_VALUE
-                else -> s
-            }
-        }
+        private fun addDown(a: Double, b: Double): Double = MatrixColumns.normalizeZero(-addUp(-a, -b))
 
         private fun subDown(a: Double, b: Double): Double = addDown(a, -b)
 
@@ -1679,9 +1499,6 @@ internal class MatrixParallelRows {
             return if (isExactQuotient(num, den, q)) q else q.nextUp()
         }
 
-        private fun divDown(num: Double, den: Double): Double {
-            val q = MatrixColumns.normalizeZero(num / den)
-            return if (isExactQuotient(num, den, q)) q else q.nextDown()
-        }
+        private fun divDown(num: Double, den: Double): Double = MatrixColumns.normalizeZero(-divUp(-num, den))
     }
 }

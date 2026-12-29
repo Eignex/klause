@@ -16,6 +16,7 @@ import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.tableauEngineFactory
+import com.eignex.klause.lp.primal.pinnedDiscreteLeaf
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationSession
@@ -206,7 +207,7 @@ class LpPrimalHeuristicsTest {
             session.pinBool(0, first)
             session.pinBool(1, false)
 
-            val leaf = pinnedLeaf(session)
+            val leaf = pinnedDiscreteLeaf(session)
 
             assertEquals(admitted, leaf != null)
         }

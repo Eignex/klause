@@ -113,7 +113,13 @@ internal fun preparePolynomialObjectiveImage(
                 normalized.atoms.map { it.polynomial }, realCount + 1, arithmetic,
             ))
             work.projected = projection.polynomialCount
-            val roots = distinctRoots(projection, 0, 0, emptyMap(), algebraic, arithmetic)
+            val boundaries = mutableListOf<AlgebraicReal>()
+            for (polynomial in projection.polynomials(0)) {
+                arithmetic.step()
+                val specialized = algebraic.specialize(polynomial, 0, emptyMap())
+                if (!specialized.isZero) boundaries.addAll(awaitResult(algebraic.prepareRoots(specialized)))
+            }
+            val roots = sortedDistinct(boundaries, algebraic, arithmetic)
             var result: PolynomialObjectiveResult? = null
             for (cell in 0..2 * roots.size) {
                 arithmetic.step()
@@ -193,9 +199,7 @@ internal fun preparePolynomialObjectiveImage(
                 null -> PolynomialObjectiveResult.Infeasible(work.snapshot())
             }
         } catch (_: PolynomialInterrupted) {
-            PolynomialObjectiveResult.Unknown(
-                if (work.limitReached) QfNraReason.WorkLimit else QfNraReason.Interrupted, work.snapshot(),
-            )
+            PolynomialObjectiveResult.Unknown(work.interruptionReason, work.snapshot())
         } catch (stop: PolynomialResourceLimit) {
             PolynomialObjectiveResult.Unknown(QfNraReason.ResourceLimit, work.snapshot(), stop.resource)
         }
@@ -209,7 +213,7 @@ internal fun algebraicFixing(
     checkpoint: () -> Unit = {},
 ): PolynomialRealFormula {
     checkpoint()
-    fun constant(number: BigFraction): PolynomialExpression = PolynomialExpression.Constant.of(number.num, number.den)
+    fun constant(number: BigFraction): PolynomialExpression = PolynomialExpression.Constant.of(number)
     fun atom(relation: PolynomialRelation, number: BigFraction): PolynomialRealFormula =
         PolynomialRealFormula.Atom(variable, relation, constant(number))
     value.rational?.let { return atom(PolynomialRelation.EQ, it) }

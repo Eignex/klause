@@ -302,30 +302,16 @@ internal fun PropagationState.excludeIntValueImpl(v: Int, value: Long, anteceden
     // Only an interior carve needs the hole record; a bound move stamps each crossed literal's trail slot.
     if (moved == 0) pushHoleHist(v, value, currentLevel, antecedents)
     markIntDirty(v, if (moved == 0) IntEvent.VALUE_REMOVED_BIT else moved)
-    when {
-        newDomain.min != d.min ->
-            propagateAtomsForVar(
-                v,
-                antNear = antNear,
-                antFar = ant,
-                reqMin = value + 1,
-                oldMin = d.min,
-                oldMax = d.max,
-            )
-
-        newDomain.max != d.max ->
-            propagateAtomsForVar(
-                v,
-                antNear = antNear,
-                antFar = ant,
-                reqMax = value - 1,
-                oldMin = d.min,
-                oldMax = d.max,
-            )
-
-        else ->
-            propagateAtomsForVar(v, antNear = antecedents, oldMin = d.min, oldMax = d.max, carved = value)
-    }
+    propagateAtomsForVar(
+        v,
+        antNear = antNear,
+        antFar = ant,
+        reqMin = if (newDomain.min != d.min) value + 1 else newDomain.min,
+        reqMax = if (newDomain.max != d.max) value - 1 else newDomain.max,
+        oldMin = d.min,
+        oldMax = d.max,
+        carved = if (moved == 0) value else NO_CARVE,
+    )
     return true
 }
 

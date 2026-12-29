@@ -2,6 +2,7 @@ package com.eignex.klause.factor.symmetry
 
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.checkFiniteWork
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
 
@@ -193,8 +194,7 @@ internal class SymmetryStabilizerChain(
         // `0 until u` and mapping `u -> v`.
         private val forestEdges = ArrayList<ForestEdge>()
         private val adj = Array(m) { IntArrayList() }
-        private val visitStamp = IntArray(m)
-        private var bfsStamp = 0
+        private val visited = GenerationMarks(m)
         private val bfsQueue = IntArrayList()
         private var bfsHead = 0
         private var bfsEdgeCursor = 0
@@ -281,12 +281,16 @@ internal class SymmetryStabilizerChain(
             phase = PHASE_NEXT_PAIR
         }
 
-        private fun stepBuildSU(state: PropagationState) {
+        private inline fun forEachElement(state: PropagationState, visit: (Int) -> Unit) {
             while (workElem < m) {
                 state.checkFiniteWork()
-                bufA[workElem] = if (curOrbitIsRoot) curGen[workElem] else curGen[currentU[workElem]]
+                visit(workElem)
                 workElem++
             }
+        }
+
+        private fun stepBuildSU(state: PropagationState) {
+            forEachElement(state) { bufA[it] = if (curOrbitIsRoot) curGen[it] else curGen[currentU[it]] }
             if (curDstSlot == 0) {
                 candRef = bufA
                 siftScanPos = level.depth + 1
@@ -304,21 +308,13 @@ internal class SymmetryStabilizerChain(
         }
 
         private fun stepInvertUDst(state: PropagationState) {
-            while (workElem < m) {
-                state.checkFiniteWork()
-                scratchInv[scratchU[workElem]] = workElem
-                workElem++
-            }
+            forEachElement(state) { scratchInv[scratchU[it]] = it }
             workElem = 0
             phase = PHASE_APPLY_INV_DST
         }
 
         private fun stepApplyInvDst(state: PropagationState) {
-            while (workElem < m) {
-                state.checkFiniteWork()
-                bufA[workElem] = scratchInv[bufA[workElem]]
-                workElem++
-            }
+            forEachElement(state) { bufA[it] = scratchInv[bufA[it]] }
             candRef = bufA
             siftScanPos = level.depth + 1
             phase = PHASE_SIFT_SCAN
@@ -336,15 +332,10 @@ internal class SymmetryStabilizerChain(
             }
             siftA = siftScanPos
             siftB = candRef[siftA]
-            if (bfsStamp == Int.MAX_VALUE) {
-                visitStamp.fill(0)
-                bfsStamp = 1
-            } else {
-                bfsStamp++
-            }
+            visited.clear()
             bfsQueue.clear()
             bfsQueue.add(siftA)
-            visitStamp[siftA] = bfsStamp
+            visited.add(siftA)
             bfsHead = 0
             bfsEdgeCursor = 0
             phase = PHASE_SIFT_BFS
@@ -369,8 +360,7 @@ internal class SymmetryStabilizerChain(
         private fun visitForestEdge(u: Int, eIdx: Int): Boolean {
             val e = forestEdges[eIdx]
             val w = if (e.u == u) e.v else e.u
-            if (visitStamp[w] == bfsStamp) return false
-            visitStamp[w] = bfsStamp
+            if (!visited.add(w)) return false
             bfsParentVert[w] = u
             bfsParentEdge[w] = eIdx
             if (w == siftB) {
@@ -415,11 +405,7 @@ internal class SymmetryStabilizerChain(
 
         private fun stepSiftCycleProd(state: PropagationState) {
             if (cycleSub == CYCLE_INIT) {
-                while (workElem < m) {
-                    state.checkFiniteWork()
-                    cycleProd[workElem] = workElem
-                    workElem++
-                }
+                forEachElement(state) { cycleProd[it] = it }
                 cycleStep = 0
                 cycleSub = CYCLE_PREP_EDGE
             }
@@ -428,31 +414,19 @@ internal class SymmetryStabilizerChain(
                     CYCLE_PREP_EDGE -> if (!prepareCycleEdge()) return
 
                     CYCLE_INVERT_EDGE -> {
-                        while (workElem < m) {
-                            state.checkFiniteWork()
-                            scratchInv[cycleEdgePerm[workElem]] = workElem
-                            workElem++
-                        }
+                        forEachElement(state) { scratchInv[cycleEdgePerm[it]] = it }
                         workElem = 0
                         cycleSub = CYCLE_APPLY_INV
                     }
 
                     CYCLE_APPLY_FWD -> {
-                        while (workElem < m) {
-                            state.checkFiniteWork()
-                            cycleProd[workElem] = cycleEdgePerm[cycleProd[workElem]]
-                            workElem++
-                        }
+                        forEachElement(state) { cycleProd[it] = cycleEdgePerm[cycleProd[it]] }
                         cycleStep++
                         cycleSub = CYCLE_PREP_EDGE
                     }
 
                     CYCLE_APPLY_INV -> {
-                        while (workElem < m) {
-                            state.checkFiniteWork()
-                            cycleProd[workElem] = scratchInv[cycleProd[workElem]]
-                            workElem++
-                        }
+                        forEachElement(state) { cycleProd[it] = scratchInv[cycleProd[it]] }
                         cycleStep++
                         cycleSub = CYCLE_PREP_EDGE
                     }

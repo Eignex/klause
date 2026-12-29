@@ -1,12 +1,17 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.AcceptanceCriterion
 import com.eignex.klause.localsearch.AspirationCriterion
+import com.eignex.klause.localsearch.CONTINUOUS_POLISH_BASIN_CADENCE
 import com.eignex.klause.localsearch.FixedCadenceRestart
 import com.eignex.klause.localsearch.IteratedLocalSearchRestart
 import com.eignex.klause.localsearch.PerturbationKind
 import com.eignex.klause.localsearch.RestartPolicy
 import com.eignex.klause.localsearch.TabuFilter
+import com.eignex.klause.localsearch.movesource.ConfiguredSource
+import com.eignex.klause.localsearch.movesource.ContinuousManifoldDescent
+import com.eignex.klause.localsearch.movesource.ContinuousPolish
 import com.eignex.klause.localsearch.strategy.Cbls
 import com.eignex.klause.localsearch.strategy.FeasibilityJump
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
@@ -33,6 +38,14 @@ object LocalSearchCatalog {
     private fun SourceDrivenStrategy.withRestart(restart: RestartPolicy): SourceDrivenStrategy =
         copy(schedule = schedule.copy(restart = restart))
 
+    private fun SourceDrivenStrategy.withContinuousSources(polishCadence: Int = 0): SourceDrivenStrategy =
+        copy(
+            sources = sources + listOf(
+                ConfiguredSource(ContinuousPolish(cadence = polishCadence)),
+                ConfiguredSource(ContinuousManifoldDescent.tunedDefault()),
+            ),
+        )
+
     private fun cblsRecipe(label: String, restart: RestartPolicy, make: () -> SourceDrivenStrategy) =
         LocalSearchRecipe(label, make().withRestart(restart), optimizeStrategy = make().withRestart(restart))
 
@@ -56,6 +69,20 @@ object LocalSearchCatalog {
 
         LocalSearchArm.FeasibilityJumpFixed ->
             LocalSearchRecipe(arm.label, FeasibilityJump().withRestart(FixedCadenceRestart()))
+
+        LocalSearchArm.CblsContinuousPolish -> cblsRecipe(arm.label, FixedCadenceRestart()) {
+            Cbls(tabu = cblsTabu()).withContinuousSources()
+        }
+
+        LocalSearchArm.CblsBasinContinuousPolish -> cblsRecipe(arm.label, ilsBasin()) {
+            Cbls(stallSwapCap = 16, tabu = cblsTabu())
+                .withContinuousSources(polishCadence = CONTINUOUS_POLISH_BASIN_CADENCE)
+        }
+
+        LocalSearchArm.FeasibilityJumpContinuousPolish -> LocalSearchRecipe(
+            arm.label,
+            FeasibilityJump().withContinuousSources().withRestart(FixedCadenceRestart()),
+        )
     }
 
     private val copOrder: List<LocalSearchArm> = listOf(
@@ -66,6 +93,9 @@ object LocalSearchCatalog {
         LocalSearchArm.FeasibilityJumpFixed,
         LocalSearchArm.CblsPrimaryPlateauIlsBasin,
         LocalSearchArm.ProbsatPlain,
+        LocalSearchArm.CblsContinuousPolish,
+        LocalSearchArm.CblsBasinContinuousPolish,
+        LocalSearchArm.FeasibilityJumpContinuousPolish,
     )
 
     private val cspOrder: List<LocalSearchArm> = copOrder
@@ -93,8 +123,35 @@ object LocalSearchCatalog {
                 LocalSearchArm.ProbsatBanditFixed,
                 LocalSearchArm.FeasibilityJumpFixed,
             )
+            ProblemClass.Continuous -> listOf(
+                LocalSearchArm.CblsContinuousPolish,
+                LocalSearchArm.CblsBasinContinuousPolish,
+                LocalSearchArm.FeasibilityJumpContinuousPolish,
+            )
             else -> emptyList()
         }
+        val order = rankedArms(kind)
+        return lead.filter { it in order } + order.filter { it !in lead }
+    }
+
+    // Nonlinear real / MINLP routes lead with continuous-polish and manifold-descent recipes: basin-hopping first
+    // on optimization so incumbents intensify, and fresh multi-starts first on satisfaction.
+    internal fun nonlinearLeadArms(kind: Kind): List<LocalSearchArm> = if (kind == Kind.COP) {
+        listOf(
+            LocalSearchArm.CblsBasinContinuousPolish,
+            LocalSearchArm.CblsContinuousPolish,
+            LocalSearchArm.FeasibilityJumpContinuousPolish,
+        )
+    } else {
+        listOf(
+            LocalSearchArm.CblsContinuousPolish,
+            LocalSearchArm.FeasibilityJumpContinuousPolish,
+            LocalSearchArm.CblsBasinContinuousPolish,
+        )
+    }
+
+    internal fun nonlinearArms(kind: Kind): List<LocalSearchArm> {
+        val lead = nonlinearLeadArms(kind)
         val order = rankedArms(kind)
         return lead.filter { it in order } + order.filter { it !in lead }
     }
@@ -139,6 +196,31 @@ object LocalSearchCatalog {
         val order = rankedArms(kind, problemClass)
         return List(count) { make(order[it % order.size]) }
     }
+
+    internal fun diverse(kind: Kind, count: Int, profile: ProblemProfile): List<LocalSearchRecipe> {
+        require(count >= 1) { "count must be ≥ 1" }
+        val order = rankedArms(kind, profile)
+        return List(count) { make(order[it % order.size]) }
+    }
+
+    internal fun leadRecipe(
+        problem: Problem,
+        optimizing: Boolean,
+        preferNonlinear: Boolean = false,
+        linearObjective: Boolean = true,
+    ): LocalSearchRecipe {
+        val kind = if (optimizing) Kind.COP else Kind.CSP
+        val order = if (preferNonlinear && problem.numRealVars > 0) {
+            nonlinearArms(kind)
+        } else {
+            rankedArms(kind, problemProfileOf(problem, optimizing))
+        }
+        val arm = order.first { arm ->
+            (ArmNeed.RealColumns !in arm.needs || problem.numRealVars > 0) &&
+                (ArmNeed.LinearObjective !in arm.needs || linearObjective)
+        }
+        return make(arm)
+    }
 }
 
 // An arm whose restarts perturb its incumbents improves a neighbourhood and every other arm searches for a first
@@ -152,4 +234,11 @@ internal enum class LocalSearchArm(val label: String, val role: ArmRole, val nee
     ProbsatPlain("probsat/plain", ArmRole.FirstSolution, setOf(ArmNeed.LinearObjective)),
     ProbsatBanditFixed("probsat-bandit/fixed", ArmRole.FirstSolution, setOf(ArmNeed.LinearObjective)),
     FeasibilityJumpFixed("fjump/fixed", ArmRole.FirstSolution, setOf(ArmNeed.LinearObjective)),
+    CblsContinuousPolish("cbls-polish/fixed", ArmRole.FirstSolution, setOf(ArmNeed.RealColumns)),
+    CblsBasinContinuousPolish("cbls-polish/ils-basin", ArmRole.NeighbourhoodImprovement, setOf(ArmNeed.RealColumns)),
+    FeasibilityJumpContinuousPolish(
+        "fjump-polish/fixed",
+        ArmRole.FirstSolution,
+        setOf(ArmNeed.RealColumns, ArmNeed.LinearObjective),
+    ),
 }

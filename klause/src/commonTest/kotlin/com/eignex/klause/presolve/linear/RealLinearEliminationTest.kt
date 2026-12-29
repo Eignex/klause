@@ -214,10 +214,10 @@ class RealLinearEliminationTest {
         assertTrue(prepared.changed)
         assertEquals(0, prepared.problem.factors.size)
         val liftedDir = assertNotNull(
-            prepared.rebuild.liftRealDirection(
+            prepared.rebuild.liftDirection(
                 listOf(BigFraction.ONE, BigFraction.ZERO),
                 numSourceReals = 2,
-            ),
+            )?.first,
         )
         assertEquals(listOf(BigFraction.ONE, BigFraction.ZERO), liftedDir)
     }

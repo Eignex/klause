@@ -2,7 +2,6 @@
 
 package com.eignex.klause.solver.pipeline.finite
 
-import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.linear.LinearAuthorityInvocation
 import com.eignex.klause.bnb.linear.verifyTerminal
 import com.eignex.klause.engine.PortfolioLifecycleKind
@@ -17,7 +16,6 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.portfolio.ArmFamily
@@ -55,6 +53,7 @@ import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.linearAuthorityContext
 import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.autoArms
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.floorDouble
@@ -171,8 +170,7 @@ internal class FiniteNumericalCompanions private constructor(
     private val onComparison: ((SearchEvent.CompanionComparison) -> Unit)? = null,
     private val onObservation: ((Long, JointRepairObservation) -> Unit)? = null,
     private val reproducible: Boolean = false,
-    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    private val lpTuning: LpTuning = LpTuning.DEFAULT,
+    private val tuning: EngineTuning = EngineTuning.DEFAULT,
 ) {
     class Preparation(val companions: FiniteNumericalCompanions?, val elapsedNanos: Long)
 
@@ -207,7 +205,7 @@ internal class FiniteNumericalCompanions private constructor(
                 worker.companionRole = CompanionRole.NumericalTraversal
                 worker
             },
-            factory(firstArm + 1, ArmFamily.LocalSearch) { slot ->
+            factory(firstArm + 1, ArmFamily.Lns) { slot ->
                 lateinit var companion: PortfolioWorker
                 val limits = params.withinCost(cost, slot, cancellation)
                 val worker = repairWorker(
@@ -263,11 +261,10 @@ internal class FiniteNumericalCompanions private constructor(
                         comparison.cutoff?.toString(), candidate?.toString(), disposition))
                 }
             },
-            bnbTuning = bnbTuning,
-            lpTuning = lpTuning))
-        return exactNeighborhoodWorker(FiniteCompanionArms.JOINT_REPAIR, arm, ArmFamily.LocalSearch, objective,
+            tuning = tuning))
+        return exactNeighborhoodWorker(FiniteCompanionArms.JOINT_REPAIR, arm, ArmFamily.Lns, objective,
             limits.cancellation, limits.timeout, { repair.exhausted },
-            open = { repair.search(adaptive = false, seed = slot.seed) })
+            open = { repair.search(seed = slot.seed) })
     }
 
     private fun sharedIncumbent(worker: PortfolioWorker, sharePoints: Boolean, onVersion: (Long) -> Unit): Sample? {
@@ -292,9 +289,9 @@ internal class FiniteNumericalCompanions private constructor(
                 }, observeExternalIncumbents = true,
                 gap = gap, useSourceGap = false,
                 proofLearning = true,
-                solveContext = { LpSolveContext.Production.copy(tuning = lpTuning.engine) },
-                bnbTuning = bnbTuning,
-                lpTuning = lpTuning)
+                solveContext = { LpSolveContext.Production.copy(tuning = tuning.lp.engine) },
+                bnbTuning = tuning.bnb,
+                lpTuning = tuning.lp)
             private var result: MinimizeResult? = null
             private var closed = false
             override val isDone: Boolean get() = result != null
@@ -331,8 +328,7 @@ internal class FiniteNumericalCompanions private constructor(
             onComparison: ((SearchEvent.CompanionComparison) -> Unit)? = null,
             onObservation: ((Long, JointRepairObservation) -> Unit)? = null,
             reproducible: Boolean = false,
-            bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-            lpTuning: LpTuning = LpTuning.DEFAULT,
+            tuning: EngineTuning = EngineTuning.DEFAULT,
         ): Preparation {
             val started = clock.markNow()
             val context = captureContext(model, objective, cancellation)
@@ -341,8 +337,7 @@ internal class FiniteNumericalCompanions private constructor(
                     onComparison = onComparison,
                     onObservation = onObservation,
                     reproducible = reproducible,
-                    bnbTuning = bnbTuning,
-                    lpTuning = lpTuning)
+                    tuning = tuning)
             }
             return Preparation(companions, started.elapsedNow().inWholeNanoseconds)
         }

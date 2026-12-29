@@ -36,6 +36,7 @@ import com.eignex.klause.solver.search.SearchModel
 import com.eignex.klause.solver.search.SearchStopCause
 import com.eignex.klause.solver.search.SourceBoundPredicate
 import com.eignex.klause.solver.search.SourceBoundTerm
+import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.theory.LateEntry
 import com.eignex.klause.theory.retractLate
 import com.eignex.klause.util.ExecutionControl
@@ -131,6 +132,7 @@ class IncrementalLiraComponent : SearchComponent,
 
     private var hasLinearStructure = false
     private var lpInitialized = false
+    private val differences = IncrementalDifferences()
     private val guardedByBoolVar = MutableIntObjectMap<ArrayList<GuardedRow>>()
     private val lateGuardedRows = ArrayList<GuardedRow>()
     private val pendingLateRecheckRows = ArrayList<GuardedRow>()
@@ -188,7 +190,10 @@ class IncrementalLiraComponent : SearchComponent,
         check(!core.closed) { "incremental linear component is closed" }
         hasLinearStructure = true
         val normalized = core.normalizeRelation(terms, op, rhs, strict) ?: return false
-        reducedOrContradiction(core.reducePureInteger(normalized))?.let(core::addUnconditionalRow)
+        reducedOrContradiction(core.reducePureInteger(normalized))?.let {
+            core.addUnconditionalRow(it)
+            differences.register(it)
+        }
         clearLeafConflict()
         context?.requestPropagation()
         return true
@@ -215,6 +220,8 @@ class IncrementalLiraComponent : SearchComponent,
         val currentDepth = context?.decisionLevel ?: 0
         val positive = reducedOrContradiction(core.reducePureInteger(normalized))
         val negative = if (reified) reducedOrContradiction(core.reducePureInteger(normalized.complemented())) else null
+        positive?.let { differences.register(it, literal) }
+        negative?.let { differences.register(it, literal xor 1) }
         val row = GuardedRow(literal, positive, negative, reified, minSeenLevel = currentDepth)
         val variable = literal ushr 1
         val bucket = guardedByBoolVar[variable] ?: ArrayList<GuardedRow>().also { guardedByBoolVar.put(variable, it) }
@@ -247,6 +254,15 @@ class IncrementalLiraComponent : SearchComponent,
         if (!addGuardedRow(literal, terms, LinearOp.EQ, rhs, strict = false, reified = true)) return null
         equalityLiterals[key] = literal
         return literal
+    }
+
+    internal fun beginQuery(context: SearchContext, stop: ExecutionControl): Boolean =
+        differences.beginQuery(context, stop)
+
+    internal fun comparisonValue(literal: Int): Boolean {
+        val row = checkNotNull(guardedByBoolVar[literal ushr 1]).first { it.literal == literal && it.reified }
+        val relation = row.positive ?: return true
+        return core.relationSatisfied(relation, checkNotNull(core.candidatePoint))
     }
 
     /** Exact integer value of [variable] in the current feasible candidate, or `null` if unavailable. */
@@ -284,6 +300,7 @@ class IncrementalLiraComponent : SearchComponent,
             val linear = core
             if (linear.closed || linear.declined || context.cancelled()) return ComponentResult.Indeterminate
             clearLeafConflict()
+            differences.assign(decision.literal, context.decisionLevel)
             for (i in bucket.indices) {
                 bucket[i].enforcedBy(decision.literal)?.let {
                     linear.enqueueAssertion(it, SearchAtomPremise.Asserted(decision), context.decisionLevel)
@@ -346,6 +363,7 @@ class IncrementalLiraComponent : SearchComponent,
 
     override fun retract(decisionLevel: Int) {
         if (!hasLinearStructure || !coreDelegate.isInitialized() || core.closed) return
+        differences.retract(decisionLevel)
         val coreChanged = core.retract(decisionLevel)
         var lateChanged = false
         lateGuardedRows.retractLate(decisionLevel) { row ->
@@ -368,6 +386,8 @@ class IncrementalLiraComponent : SearchComponent,
         if (core.closed || core.declined || context.cancelled()) return ComponentResult.Indeterminate
         this.context = context
         return withinOperation(context) {
+            val propagated = differences.propagate(context, lpStop)
+            if (propagated !is ComponentResult.Consistent) return@withinOperation propagated
             val prepared = prepareRelaxation(context)
             if (prepared !is ComponentResult.Consistent) return@withinOperation prepared
             if (!core.dirty && (core.candidatePoint != null || core.hasFloatCandidate || needsExactPoint)) {
@@ -379,6 +399,12 @@ class IncrementalLiraComponent : SearchComponent,
             )?.let { return@withinOperation it }
             if (acceptsRetainedPoint()) return@withinOperation ComponentResult.Consistent
             val partial = solveContext.certificationPolicy === ProductionLpCertificationPolicy
+            // The graph checks active differences on the trail. Keep the full LP check at the root
+            // and before integer branching or model completion, where an exact point is required.
+            if (partial && differences.active && context.decisionLevel > 0) {
+                core.clearFloatCandidate()
+                return@withinOperation settled(null, exactPending = true)
+            }
             if (partial) {
                 val floatPt = retainedFloatPoint
                 if (floatPt != null && core.acceptsFloatPoint(floatPt, lpStop)) {
@@ -448,23 +474,22 @@ class IncrementalLiraComponent : SearchComponent,
 
             null -> Unit
         }
-        if (core.intBranchDepth >= LATTICE_REDUCTION_THRESHOLD) {
-            val reduced = withinOperation(context) { core.tryLatticeReduction(context, lpStop) }
-            when (reduced) {
-                is LatticeReductionOutcome.Infeasible -> {
-                    core.latticeInfeasible = true
-                    recordLeafConflict(reduced.explanation)
-                    return null
-                }
-
-                is LatticeReductionOutcome.FoundPoint -> {
-                    core.candidatePoint = reduced.point
-                    return null
-                }
-
-                is LatticeReductionOutcome.Split -> return reduced.alternatives
-                LatticeReductionOutcome.Unavailable -> Unit
+        val splits = core.intBranchDepth >= LATTICE_SPLIT_DEPTH
+        val reduced = withinOperation(context) { core.tryLatticeReduction(context, splits, lpStop) }
+        when (reduced) {
+            is LatticeReductionOutcome.Infeasible -> {
+                core.latticeInfeasible = true
+                recordLeafConflict(reduced.explanation)
+                return null
             }
+
+            is LatticeReductionOutcome.FoundPoint -> {
+                core.candidatePoint = reduced.point
+                return null
+            }
+
+            is LatticeReductionOutcome.Split -> return reduced.alternatives
+            LatticeReductionOutcome.Unavailable -> Unit
         }
         return core.splitInteger(fractional, point[core.intColumn(fractional)], context)
     }
@@ -635,8 +660,8 @@ class IncrementalLiraComponent : SearchComponent,
     }
 
     private fun activateGuardedIfAssigned(row: GuardedRow, context: SearchContext) {
-        val value = context.boolValue(row.literal ushr 1) ?: return
-        val held = row.literal and 1.inv() or (if (value) 0 else 1)
+        val truth = context.litTruth(row.literal) ?: return
+        val held = if (truth) row.literal else row.literal xor 1
         // An active guard still schedules propagation when its relation reduces to a tautology.
         if (held != row.literal && !row.reified) return
         row.enforcedBy(held)?.let {
@@ -650,8 +675,8 @@ class IncrementalLiraComponent : SearchComponent,
         val activePremises = core.activeAssertedBoolPairs()
         for (row in pendingLateRecheckRows) {
             row.pendingRecheck = false
-            val value = context.boolValue(row.literal ushr 1) ?: continue
-            val held = row.literal and 1.inv() or (if (value) 0 else 1)
+            val truth = context.litTruth(row.literal) ?: continue
+            val held = if (truth) row.literal else row.literal xor 1
             val relation = row.enforcedBy(held) ?: continue
             if (activePremises.add(relation to held)) {
                 core.enqueueAssertion(

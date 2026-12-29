@@ -1,5 +1,7 @@
 package com.eignex.klause.solver.search
 
+import com.eignex.klause.ir.Lit
+import com.eignex.util.collections.IntHashSet
 import kotlin.reflect.KClass
 
 /**
@@ -160,11 +162,6 @@ interface SearchBrancher : SearchComponent {
 // These components observe changes through shared state and peer callbacks. Their assertion callback
 // is a no-op, but they still participate in initialization, propagation and leaf checks.
 internal interface NonAssertingComponent
-
-internal abstract class NonAssertingBrancher : SearchBrancher, SearchBranchProposal, NonAssertingComponent {
-    final override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult =
-        ComponentResult.Consistent
-}
 
 /** A component that can exclude the model it contributed after the caller consumes it. */
 interface SearchModelBlocker : SearchComponent {
@@ -556,6 +553,10 @@ interface SearchContext {
     fun requestCancellationPoll()
 }
 
+// The value of [literal], or null while its variable is unassigned.
+internal fun SearchContext.litTruth(literal: Int): Boolean? =
+    boolValue(literal ushr 1)?.let { it == Lit.isPositive(literal) }
+
 /** Mutable model assembly owned by [SearchSession], not by any individual component. */
 interface SearchModel {
     /** Contribute a value of the type associated with [key]; assembly captures its ownership. */
@@ -586,8 +587,20 @@ data class SearchRealValue(
 ) : SearchValueKey
 
 /** Immutable complete model assembled from all active components. */
-class AssembledSearchModel internal constructor(values: Map<TypedSearchValueKey<*>, Any>) {
+class AssembledSearchModel internal constructor(
+    values: Map<TypedSearchValueKey<*>, Any>,
+    private val literals: IntArray = IntArray(0),
+) {
     private val values = values.toMap()
+
+    // Most models are read for their theory values alone, and a trail can hold millions of literals.
+    private val assigned by lazy { IntHashSet(literals.size).also { set -> literals.forEach(set::add) } }
+
+    private fun boolValue(variable: Int): Boolean? = when {
+        Lit.make(variable, true) in assigned -> true
+        Lit.make(variable, false) in assigned -> false
+        else -> null
+    }
 
     // Registered arithmetic atoms can add Boolean keys beyond the declared source variables.
     internal fun numericCoordinatesFit(intCount: Int, realCount: Int): Boolean = values.keys.all { key ->
@@ -603,7 +616,7 @@ class AssembledSearchModel internal constructor(values: Map<TypedSearchValueKey<
     /** Read the immutable value of the type associated with [key], or null when absent. */
     @Suppress("UNCHECKED_CAST")
     fun <V : Any> valueOf(key: TypedSearchValueKey<V>): V? {
-        val value = values[key] ?: return null
+        val value = values[key] ?: (key as? SearchBoolValue)?.let { boolValue(it.variable) } ?: return null
         require(key.valueType.isInstance(value)) { "model key has an incompatible value type" }
         return value as V
     }

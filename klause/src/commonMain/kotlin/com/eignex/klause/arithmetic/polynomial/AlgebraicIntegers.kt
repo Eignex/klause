@@ -6,8 +6,7 @@ import com.eignex.util.numbers.BIG_TWO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.div
-import com.eignex.util.numbers.gcd
+import com.eignex.util.numbers.lcm
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
@@ -21,7 +20,7 @@ internal fun AlgebraicArithmetic.ceilInteger(value: AlgebraicReal): BigInt {
     while (lower < upper) {
         arithmetic.step()
         val middle = BigFraction.of(lower + upper, BIG_TWO).floorInteger()
-        if (compare(value, rational(BigFraction.of(middle, BIG_ONE))) <= 0) upper = middle
+        if (compare(value, rational(BigFraction.ofInteger(middle))) <= 0) upper = middle
         else lower = middle + BIG_ONE
     }
     return lower
@@ -29,7 +28,7 @@ internal fun AlgebraicArithmetic.ceilInteger(value: AlgebraicReal): BigInt {
 
 internal fun AlgebraicArithmetic.exactInteger(value: AlgebraicReal): BigInt? {
     val ceiling = ceilInteger(value)
-    return if (compare(value, rational(BigFraction.of(ceiling, BIG_ONE))) == 0) ceiling else null
+    return if (compare(value, rational(BigFraction.ofInteger(ceiling))) == 0) ceiling else null
 }
 
 // Null when the root is irrational, or when evaluating a candidate would exceed the size allowance.
@@ -48,9 +47,9 @@ private fun AlgebraicArithmetic.rationalCandidateDenominator(value: AlgebraicRea
     defining.forEachCoefficient { _, coefficient ->
         arithmetic.step(coefficient, inverse)
         val factor = (coefficient * inverse).den
-        denominator = denominator / denominator.gcd(factor) * factor
+        denominator = denominator.lcm(factor)
     }
-    val scale = BigFraction.of(denominator, BIG_ONE)
+    val scale = BigFraction.ofInteger(denominator)
     val numeratorBits = maxOf(
         (value.lowerBound * scale).floorInteger().magnitudeBitLength(),
         (value.upperBound * scale).ceilInteger().magnitudeBitLength(),
@@ -60,7 +59,7 @@ private fun AlgebraicArithmetic.rationalCandidateDenominator(value: AlgebraicRea
 }
 
 private fun AlgebraicArithmetic.rationalOnGrid(value: AlgebraicReal, denominator: BigInt): BigFraction? {
-    val scale = BigFraction.of(denominator, BIG_ONE)
+    val scale = BigFraction.ofInteger(denominator)
     var current = value
     while (true) {
         arithmetic.step()

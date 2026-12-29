@@ -27,18 +27,6 @@ class PermutationGroupTest {
     }
 
     @Test
-    fun `orbit should reach every point of a transitive group`() {
-        val cycle = intArrayOf(1, 2, 0) // (0 1 2)
-        assertEquals(setOf(0, 1, 2), PermutationGroup.orbit(listOf(cycle), 0))
-    }
-
-    @Test
-    fun `orbit should be the singleton for a fixed point`() {
-        val swap01 = intArrayOf(1, 0, 2) // (0 1), fixes 2
-        assertEquals(setOf(2), PermutationGroup.orbit(listOf(swap01), 2))
-    }
-
-    @Test
     fun `strong generators should be genuine group elements`() {
         val s3 = listOf(intArrayOf(1, 0, 2), intArrayOf(0, 2, 1))
         val members = closure(s3, 3)

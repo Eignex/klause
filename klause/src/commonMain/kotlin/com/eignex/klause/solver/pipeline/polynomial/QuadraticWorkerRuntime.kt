@@ -4,6 +4,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.ReseedGuard
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
@@ -97,10 +98,7 @@ internal class QuadraticWorkerRuntime(
         override val work: Long get() = neighborhoodPreparationInstructions + minOf(retained()?.work ?: 0L,
             Long.MAX_VALUE - neighborhoodPreparationInstructions)
         override val chargedInstructions: Long get() = work
-        override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long,
-            onIncumbent: (MinimizeResult.WithSample) -> Unit): MinimizeResult? =
-            runInstructionSlice(global, sliceMillis, sliceNodes, onIncumbent)
-        override fun runInstructionSlice(global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long,
+        override fun runSlice(allowance: SliceAllowance,
             onIncumbent: (MinimizeResult.WithSample) -> Unit): MinimizeResult? = run(onIncumbent) {
             val cursor = retained() ?: kotlin.run {
                 val before = native.work
@@ -113,12 +111,49 @@ internal class QuadraticWorkerRuntime(
                     )
                 }
             }
-            val stop = native.polynomial or cancellation or global
-            val segment = stop or if (sliceMillis == Long.MAX_VALUE) ExecutionControl.Never
-            else ExecutionControl.after(sliceMillis.milliseconds)
-            val done = cursor.advance(segment,
-                if (sliceInstructions < 0) Long.MAX_VALUE else sliceInstructions, global)
+            val stop = native.polynomial or cancellation or allowance.global
+            val segment = stop or if (allowance.millis == Long.MAX_VALUE) ExecutionControl.Never
+            else ExecutionControl.after(allowance.millis.milliseconds)
+            val done = cursor.advance(segment, allowance.units, allowance.global)
             if (done || stop()) terminal = partial()
+        }
+        override fun close() = this@QuadraticWorkerRuntime.close()
+    }
+
+    fun localSearchHandle(
+        cancellation: ExecutionControl,
+        retained: () -> InstructionSlicedSearch?,
+        prepare: () -> InstructionSlicedSearch,
+    ): QuadraticPortfolioSearch = object : QuadraticPortfolioSearch, InstructionSlicedSearch, ReseedGuard {
+        override val canReseed: Boolean get() = false
+        override val completion: QuadraticOptimizationResult? get() = terminal
+        override val isDone: Boolean get() = terminal != null
+        override val stats: SolveStats get() = snapshot()
+        override val work: Long get() = neighborhoodPreparationInstructions +
+            minOf(retained()?.chargedInstructions ?: 0L, Long.MAX_VALUE - neighborhoodPreparationInstructions)
+        override val chargedInstructions: Long get() = work
+        override fun runSlice(
+            allowance: SliceAllowance,
+            onIncumbent: (MinimizeResult.WithSample) -> Unit,
+        ): MinimizeResult? = run(onIncumbent) {
+            val search = retained() ?: kotlin.run {
+                val before = native.work
+                try {
+                    prepare()
+                } finally {
+                    neighborhoodPreparationInstructions += minOf(
+                        quadraticNativeInstructions((native.work - before).coerceAtLeast(0)),
+                        Long.MAX_VALUE - neighborhoodPreparationInstructions,
+                    )
+                }
+            }
+            val stop = native.polynomial or cancellation or allowance.global
+            val sliced = SliceAllowance(
+                stop, allowance.millis, allowance.nodes, allowance.instructions, allowance.instructionsPerWork,
+                allowance.pause,
+            )
+            val finished = search.runSlice(sliced) { }
+            if (finished != null || search.isDone || stop()) terminal = partial()
         }
         override fun close() = this@QuadraticWorkerRuntime.close()
     }

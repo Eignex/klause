@@ -79,7 +79,7 @@ private fun recessionWeights(
         if (column < variables) ExactLpBounds() else UNIT_INTERVAL
     }.use { it.solve(token, activity = rows.size) } ?: return null
     val point = result.exactPrimal ?: return null
-    val weights = result.rowMultipliers()?.take(rows.size)?.map { if (it < BigFraction.ZERO) it.negated() else it }
+    val weights = result.rowMultipliers()?.take(rows.size)?.map { it.abs() }
         ?: return null
     val consistent = unpaired.all { row ->
         val slack = point[slackOf[row]]

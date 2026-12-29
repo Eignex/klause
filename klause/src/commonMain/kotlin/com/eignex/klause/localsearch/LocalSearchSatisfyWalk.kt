@@ -99,35 +99,38 @@ internal fun LocalSearchEngine.streamImpl(
                             continue
                         }
                         if (unboundedEmpty) break
-                        countedRestart()
-                        if (checkpoint?.shouldPause(moves) == true) pause()
+                        if (state.cost == 0L) {
+                            countedRestart()
+                            if (checkpoint?.shouldPause(moves) == true) pause()
+                            continue
+                        }
+                    } else {
+                        val solution = decided.sample
+                        if (!everFeasible) {
+                            everFeasible = true
+                            progress.publishResidual()
+                            // Record at first feasibility, not in `finally`: the `firstOrNull` consumer
+                            // suspends this coroutine at the `yield` below and never resumes it, so
+                            // `finally` would not fire on the success path.
+                            sink?.ls?.recordWork(moves = moves, restarts = restartCount, stalls = stallCount)
+                            sink?.ls?.recordIncumbent(
+                                objective = Double.NaN,
+                                violation = 0.0,
+                                foundAtMs = sink.elapsedMs(),
+                            )
+                        }
+                        // Sync warm state on every yield so streaming consumers that never drain the
+                        // sequence still see captured weights.
+                        progress.captureWarm()
+                        progress.charge(moves)
+                        checkpoint?.shouldPause(moves)
+                        yield(solution)
+                        flipsSinceYield = 0
+                        countedRestart(useAnchor = false)
+                        bestCost = state.cost
+                        bestAnchor?.let { state.assignment.copyInto(it) }
                         continue
                     }
-                    val solution = decided.sample
-                    if (!everFeasible) {
-                        everFeasible = true
-                        progress.publishResidual()
-                        // Record at first feasibility, not in `finally`: the `firstOrNull` consumer
-                        // suspends this coroutine at the `yield` below and never resumes it, so
-                        // `finally` would not fire on the success path.
-                        sink?.ls?.recordWork(moves = moves, restarts = restartCount, stalls = stallCount)
-                        sink?.ls?.recordIncumbent(
-                            objective = Double.NaN,
-                            violation = 0.0,
-                            foundAtMs = sink.elapsedMs(),
-                        )
-                    }
-                    // Sync warm state on every yield so streaming consumers that never drain the
-                    // sequence still see captured weights.
-                    progress.captureWarm()
-                    progress.charge(moves)
-                    checkpoint?.shouldPause(moves)
-                    yield(solution)
-                    flipsSinceYield = 0
-                    countedRestart(useAnchor = false)
-                    bestCost = state.cost
-                    bestAnchor?.let { state.assignment.copyInto(it) }
-                    continue
                 }
                 if (restarts.shouldRestart(flipsSinceRestart)) {
                     countedRestart()

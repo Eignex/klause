@@ -47,10 +47,12 @@ class PresolveContext(
             objectiveIntCoeffs = objective.presolveIntegerCoefficients(),
             objectiveBoolCoeffs = booleanObjectiveWeights(objective),
             linearObjective = objective,
-        ).also {
-            it.protectedRealVars = objective.presolveRealVars()
-            it.objectiveRealCoeffs = objective.realCoefficientValues.takeIf { arr -> arr.isNotEmpty() }
-        }
+        )
+    }
+
+    private fun protectReals(objective: LinearObjective) {
+        protectedRealVars = objective.presolveRealVars()
+        objectiveRealCoeffs = objective.realCoefficientValues.takeIf { it.isNotEmpty() }
     }
 
     internal fun withRealColumnReductions(
@@ -88,39 +90,6 @@ class PresolveContext(
     fun withKeepBinaryComparisons(keepBinaryComparisons: Boolean): PresolveContext =
         copy(keepBinaryComparisons = keepBinaryComparisons)
 
-    /** Component accessor for [solutionSetSensitive]. */
-    operator fun component1(): Boolean = solutionSetSensitive
-
-    /** Component accessor for [objectiveIntCoeffs]. */
-    operator fun component2(): Map<Int, Long> = objectiveIntCoeffs
-
-    /** Component accessor for [objectiveBoolCoeffs]. */
-    operator fun component3(): Map<Int, Long> = objectiveBoolCoeffs
-
-    /** Component accessor for [modelBreaksSymmetry]. */
-    operator fun component4(): Boolean = modelBreaksSymmetry
-
-    /** Component accessor for [cancellation]. */
-    operator fun component5(): ExecutionControl = cancellation
-
-    /** Component accessor for [bakeConfig]. */
-    operator fun component6(): BakeConfig = bakeConfig
-
-    /** Component accessor for [affineUnderdetermined]. */
-    operator fun component7(): Boolean = affineUnderdetermined
-
-    /** Component accessor for [presolveBudget]. */
-    operator fun component8(): PresolveBudget? = presolveBudget
-
-    /** Component accessor for [keepBinaryComparisons]. */
-    operator fun component9(): Boolean = keepBinaryComparisons
-
-    /** Component accessor for [linearObjective]. */
-    operator fun component10(): LinearObjective? = linearObjective
-
-    /** Component accessor for [solutionCoverage]. */
-    operator fun component11(): Boolean = solutionCoverage
-
     /** Copy this context while preserving protected real objective columns. */
     fun copy(
         solutionSetSensitive: Boolean = this.solutionSetSensitive,
@@ -147,58 +116,14 @@ class PresolveContext(
         linearObjective = linearObjective,
         solutionCoverage = solutionCoverage,
     ).also {
-        it.protectedRealVars = if (linearObjective !== this.linearObjective && linearObjective != null) {
-            linearObjective.presolveRealVars()
+        if (linearObjective != null && linearObjective !== this.linearObjective) {
+            it.protectReals(linearObjective)
         } else {
-            this.protectedRealVars
-        }
-        it.objectiveRealCoeffs = if (linearObjective !== this.linearObjective && linearObjective != null) {
-            linearObjective.realCoefficientValues.takeIf { arr -> arr.isNotEmpty() }
-        } else {
-            this.objectiveRealCoeffs
+            it.protectedRealVars = this.protectedRealVars
+            it.objectiveRealCoeffs = this.objectiveRealCoeffs
         }
         it.allowRealColumnReductions = this.allowRealColumnReductions
     }
-
-    override fun equals(other: Any?): Boolean = this === other || (
-        other is PresolveContext &&
-            solutionSetSensitive == other.solutionSetSensitive &&
-            objectiveIntCoeffs == other.objectiveIntCoeffs &&
-            objectiveBoolCoeffs == other.objectiveBoolCoeffs &&
-            modelBreaksSymmetry == other.modelBreaksSymmetry &&
-            cancellation == other.cancellation &&
-            bakeConfig == other.bakeConfig &&
-            affineUnderdetermined == other.affineUnderdetermined &&
-            presolveBudget == other.presolveBudget &&
-            keepBinaryComparisons == other.keepBinaryComparisons &&
-            linearObjective == other.linearObjective &&
-            solutionCoverage == other.solutionCoverage &&
-            protectedRealVars == other.protectedRealVars
-        )
-
-    override fun hashCode(): Int {
-        var result = solutionSetSensitive.hashCode()
-        result = 31 * result + objectiveIntCoeffs.hashCode()
-        result = 31 * result + objectiveBoolCoeffs.hashCode()
-        result = 31 * result + modelBreaksSymmetry.hashCode()
-        result = 31 * result + cancellation.hashCode()
-        result = 31 * result + bakeConfig.hashCode()
-        result = 31 * result + affineUnderdetermined.hashCode()
-        result = 31 * result + (presolveBudget?.hashCode() ?: 0)
-        result = 31 * result + keepBinaryComparisons.hashCode()
-        result = 31 * result + (linearObjective?.hashCode() ?: 0)
-        result = 31 * result + solutionCoverage.hashCode()
-        result = 31 * result + protectedRealVars.hashCode()
-        return result
-    }
-
-    override fun toString(): String =
-        "PresolveContext(solutionSetSensitive=$solutionSetSensitive, " +
-            "objectiveIntCoeffs=$objectiveIntCoeffs, objectiveBoolCoeffs=$objectiveBoolCoeffs, " +
-            "modelBreaksSymmetry=$modelBreaksSymmetry, cancellation=$cancellation, bakeConfig=$bakeConfig, " +
-            "affineUnderdetermined=$affineUnderdetermined, presolveBudget=$presolveBudget, " +
-            "keepBinaryComparisons=$keepBinaryComparisons, linearObjective=$linearObjective, " +
-            "solutionCoverage=$solutionCoverage)"
 
     /** Common presolve contexts. */
     companion object {
@@ -212,28 +137,16 @@ class PresolveContext(
             modelBreaksSymmetry: Boolean = false,
             transformObjective: Boolean = false,
             solutionCoverage: Boolean = false,
-        ): PresolveContext {
-            if (objective == null) {
-                return PresolveContext(
-                    solutionSetSensitive = solutionSetSensitive,
-                    modelBreaksSymmetry = modelBreaksSymmetry,
-                    solutionCoverage = solutionCoverage,
-                ).apply {
-                    allowRealColumnReductions = transformObjective && !solutionSetSensitive && !solutionCoverage
-                }
-            }
-            return PresolveContext(
-                solutionSetSensitive,
-                objective.presolveIntegerCoefficients(),
-                booleanObjectiveWeights(objective),
-                modelBreaksSymmetry,
-                linearObjective = objective.takeIf { transformObjective },
-                solutionCoverage = solutionCoverage,
-            ).apply {
-                protectedRealVars = objective.presolveRealVars()
-                objectiveRealCoeffs = objective.realCoefficientValues.takeIf { it.isNotEmpty() }
-                allowRealColumnReductions = transformObjective && !solutionSetSensitive && !solutionCoverage
-            }
+        ): PresolveContext = PresolveContext(
+            solutionSetSensitive,
+            objective?.presolveIntegerCoefficients().orEmpty(),
+            objective?.let(::booleanObjectiveWeights).orEmpty(),
+            modelBreaksSymmetry,
+            linearObjective = objective.takeIf { transformObjective },
+            solutionCoverage = solutionCoverage,
+        ).apply {
+            if (objective != null) protectReals(objective)
+            allowRealColumnReductions = transformObjective && !solutionSetSensitive && !solutionCoverage
         }
     }
 }

@@ -5,6 +5,7 @@ import com.eignex.klause.factor.arithmetic.AbsStorage
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.arithmetic.reference
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearForm
@@ -17,17 +18,15 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.lp.LpTuning
-import com.eignex.klause.lp.engine.LpBuilder
 import com.eignex.klause.lp.engine.Relation
-import com.eignex.klause.lp.engine.Sense
-import com.eignex.klause.lp.engine.newLpSolver
+import com.eignex.klause.lp.relaxation.numericalValue
 import com.eignex.klause.lp.relaxation.provesNumericalUnboundedWithinTolerance
-import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
 import com.eignex.klause.util.UNIT_ROUNDOFF
+import com.eignex.klause.util.lcmOrNull
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.gcdMagnitude
 import com.eignex.util.numbers.mulExactOrNull
@@ -90,43 +89,13 @@ internal class NumericalSourceRays(
     @Suppress("ReturnCount")
     private fun descends(cone: Cone, point: Sample, stop: ExecutionControl): Boolean {
         if (costs.any { !it.isFinite() }) return false
-        val builder = LpBuilder()
-        for (column in 0 until size) {
-            builder.addRealVar(
-                lower = if (cone.falls[column]) -1.0 else 0.0,
-                upper = if (cone.rises[column]) 1.0 else 0.0,
-                cost = costs[column],
-            )
-        }
-        for (row in cone.rows) {
-            if (stop.stoppedAfter()) return false
-            builder.addRealRow(row.columns, row.coefficients, row.relation, 0.0)
-        }
-        val model = builder.build(Sense.MINIMIZE)
-        val feasibilityTolerance = policy.simplexFeasibilityTolerance()
-        val result = newLpSolver(
-            model,
-            cancellation = stop,
-            numericalDeductions = true,
-            feasibilityTolerance = feasibilityTolerance,
-            tuning = lpTuning.engine,
-        ).use { solver ->
-            val solved = solver.solve()
-            stop.charge(solver.lastMetrics.workOps)
-            solved
-        } ?: return false
-        if (!result.optimal || !result.objective.isFinite() || result.objective >= 0.0) return false
-        val ray = result.primal.integralRay(reals, stop) ?: return false
+        if (stop.stoppedAfter(cone.rows.size.toLong())) return false
+        val direction = coneDescent(costs, cone.falls, cone.rises, cone.rows, policy, lpTuning, stop) ?: return false
+        val ray = direction.integralRay(reals, stop) ?: return false
         return source.provesNumericalUnboundedWithinTolerance(
             objective, point, ray.reals, policy, stop, integers = ray.integers,
         )
     }
-
-    private class HomogeneousRow(
-        val columns: IntArray,
-        val coefficients: DoubleArray,
-        val relation: Relation,
-    )
 
     private class Cone(val falls: BooleanArray, val rises: BooleanArray, val rows: List<HomogeneousRow>) {
         override fun equals(other: Any?): Boolean =
@@ -150,13 +119,6 @@ internal class NumericalSourceRays(
             rises[column(reference)] = false
         }
 
-        fun termValue(reference: Int): Double = when {
-            Term.isReal(reference) -> point.reals[Term.realVar(reference)]
-            Term.isInt(reference) -> point.intValue(Term.intVar(reference)).toDouble()
-            else -> if (Lit.evaluate(Term.lit(reference), point.boolValue(Lit.variable(Term.lit(reference))))) 1.0
-            else 0.0
-        }
-
         // rate(result) = sum of the scaled operand rates
         fun follows(result: Int, vararg operands: Pair<Int, Double>): Boolean {
             val terms = LinkedHashMap<Int, Double>()
@@ -176,8 +138,8 @@ internal class NumericalSourceRays(
             if (factor.references().none(::moves)) continue
             when (factor) {
                 is Product -> {
-                    val a = termValue(factor.aRef)
-                    val b = termValue(factor.bRef)
+                    val a = point.numericalValue(factor.aRef)
+                    val b = point.numericalValue(factor.bRef)
                     if (!a.isFinite() || !b.isFinite()) {
                         factor.references().forEach(::hold)
                         continue
@@ -201,7 +163,7 @@ internal class NumericalSourceRays(
                     val coordinates = factor.storage as? AbsStorage.Coordinates
                     if (coordinates == null) factor.references().forEach(::hold) else {
                         // The operand keeps its sign, and zero may take either.
-                        val value = termValue(coordinates.operandRef)
+                        val value = point.numericalValue(coordinates.operandRef)
                         val positive = if (value == 0.0) holdLarger else value > 0.0
                         val operand = column(coordinates.operandRef)
                         if (positive) falls[operand] = false else rises[operand] = false
@@ -210,7 +172,7 @@ internal class NumericalSourceRays(
                         }
                     }
                 }
-                else -> if (!factor.linearRowsInto(rows, point, ::termValue, absTol, relTol)) {
+                else -> if (!factor.linearRowsInto(rows, point, absTol, relTol)) {
                     factor.references().forEach(::hold)
                 }
             }
@@ -223,7 +185,6 @@ internal class NumericalSourceRays(
     private fun Factor.linearRowsInto(
         rows: MutableList<HomogeneousRow>,
         point: Sample,
-        termValue: (Int) -> Double,
         absTol: Double,
         relTol: Double,
     ): Boolean {
@@ -233,7 +194,7 @@ internal class NumericalSourceRays(
         } else linearForm
         if (form == null || form is LinearForm.Relaxation) return false
         val comparisons = form.rows.map { row ->
-            row.numericalComparison(point, termValue) ?: return false
+            row.numericalComparison(point) ?: return false
         }
         if (form is LinearForm.Disjunction) {
             val active = comparisons.firstOrNull { it.holdsWithin(absTol, relTol) } ?: return false
@@ -291,10 +252,7 @@ internal class NumericalSourceRays(
     }
 
     @Suppress("ReturnCount")
-    private fun LinearRow.numericalComparison(
-        point: Sample,
-        termValue: (Int) -> Double,
-    ): NumericalComparison? {
+    private fun LinearRow.numericalComparison(point: Sample): NumericalComparison? {
         val truth = activator == LinearRow.ALWAYS || point.boolValue(activator)
         val op = if (truth) relation else relation.complemented()
         val strictSide = if (truth) strict else !strict
@@ -321,21 +279,16 @@ internal class NumericalSourceRays(
                 boundD = c.bound.toDouble()
                 for (k in 0 until size) {
                     val r = ref(k)
-                    if (!add(r, c.coeff(k).toDouble(), termValue(r))) return null
+                    if (!add(r, c.coeff(k).toDouble(), point.numericalValue(r))) return null
                 }
             }
             is RealConstants -> {
                 boundD = c.bound
                 if (!boundD.isFinite()) return null
                 for (k in 0 until size) {
-                    val rc = c.coefficientsAt(k)
-                    val local = c.localIndex(k)
-                    val start = rc.sourceStart(local)
-                    val end = if (local + 1 < rc.size) rc.sourceStart(local + 1) else rc.sourceSize
                     val r = ref(k)
-                    val value = termValue(r)
-                    for (pos in start until end) {
-                        val coeff = rc.sourceAt(pos)
+                    val value = point.numericalValue(r)
+                    c.forEachSource(k) { coeff ->
                         if (!coeff.isFinite() || !add(r, coeff, value)) return null
                     }
                 }
@@ -356,11 +309,6 @@ internal class NumericalSourceRays(
 
     private fun column(reference: Int): Int =
         if (Term.isReal(reference)) Term.realVar(reference) else reals + Term.intVar(reference)
-}
-
-private fun Power.Coordinate.reference(): Int = when (this) {
-    is Power.Coordinate.Integer -> Term.ofIntVar(id.index)
-    is Power.Coordinate.Real -> Term.ofRealVar(id.index)
 }
 
 internal class ScaledNumericalRay(val reals: DoubleArray, val integers: LongArray) {
@@ -384,8 +332,7 @@ internal fun DoubleArray.integralRay(reals: Int, stop: ExecutionControl): Scaled
         val fraction = simplestLongFraction(this[reals + index] / largest, stop) ?: return null
         numerators[index] = fraction.first
         denominators[index] = fraction.second
-        val g = gcdMagnitude(scale, fraction.second).toLong()
-        scale = mulExactOrNull(scale / g, fraction.second) ?: return null
+        scale = lcmOrNull(scale, fraction.second) ?: return null
     }
     val intSteps = LongArray(intCount) { index ->
         mulExactOrNull(numerators[index], scale / denominators[index]) ?: return null

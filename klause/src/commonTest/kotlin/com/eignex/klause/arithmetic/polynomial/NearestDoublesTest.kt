@@ -41,7 +41,7 @@ class NearestDoublesTest {
     private fun tenTo(exponent: Int) = parseBigInt("1" + "0".repeat(exponent))
 
     private fun power(exponent: Int) = if (exponent >= 0) {
-        BigFraction.of(BIG_ONE shl exponent, BIG_ONE)
+        BigFraction.ofInteger(BIG_ONE shl exponent)
     } else {
         BigFraction.of(BIG_ONE, BIG_ONE shl -exponent)
     }
@@ -57,7 +57,7 @@ class NearestDoublesTest {
             "one third" to (square(BigFraction.ofLong(9).reciprocal()) to 1.0 / 3.0),
             "tie" to (root(2, five.negated() * tie, five - tie, BigFraction.ONE) to 1.0.nextUp().nextUp()),
             "negative tie" to (root(1, five.negated() * tie, tie - five, BigFraction.ONE) to -1.0.nextUp().nextUp()),
-            "large integer" to (squareWithin(BigFraction.of(tenTo(40), BIG_ONE), power(66), power(67)) to 1.0E20),
+            "large integer" to (squareWithin(BigFraction.ofInteger(tenTo(40)), power(66), power(67)) to 1.0E20),
             "subnormal" to (beside(power(-1074), power(-1075), power(-1073)) to Double.MIN_VALUE),
             "negative below the smallest subnormal" to
                 (beside(power(-1076).negated(), power(-1075).negated(), BigFraction.ZERO) to -0.0),

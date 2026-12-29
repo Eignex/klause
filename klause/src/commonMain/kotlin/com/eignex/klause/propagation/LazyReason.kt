@@ -89,6 +89,17 @@ internal fun PropagationState.lazyReason(payload: IntArray, factorId: Int = curr
     return out
 }
 
+// The reason of a deduction made now: none at the root, `payload` for its propagator to explain while the undo log
+// records, else what `eager` cites from the live state.
+internal inline fun PropagationState.deductionReason(
+    payload: () -> IntArray,
+    eager: () -> IntArray?,
+): IntArray? = when {
+    currentLevel == 0 -> null
+    undoLogging -> lazyReason(payload())
+    else -> eager()
+}
+
 // Filled in place by the caller, so a deduction made on every propagation allocates only its marker.
 internal fun PropagationState.lazyReasonSlots(size: Int, factorId: Int = currentFactor): IntArray {
     check(factorId >= 0) { "a lazy reason needs the factor that explains it" }
@@ -152,7 +163,7 @@ internal fun PropagationState.premiseReason(payload: IntArray): IntArray {
 internal fun PropagationState.objectiveCutoffReason(term: Int, excess: Long): IntArray {
     val out = lazyMarker(OBJECTIVE_CUTOFF, 3)
     out[LAZY_PAYLOAD] = term
-    writeCutoffExcess(out, LAZY_PAYLOAD + 1, excess)
+    putLong(out, LAZY_PAYLOAD + 1, excess)
     return out
 }
 
@@ -161,7 +172,7 @@ internal fun PropagationState.nativePbReason(rowId: Int, termIndex: Int, excess:
     val out = lazyMarker(NATIVE_PB_ROW, 4)
     out[LAZY_PAYLOAD] = rowId
     out[LAZY_PAYLOAD + 1] = termIndex
-    writeCutoffExcess(out, LAZY_PAYLOAD + 2, excess)
+    putLong(out, LAZY_PAYLOAD + 2, excess)
     return out
 }
 
@@ -177,7 +188,7 @@ internal fun PropagationState.premiseLiterals(payload: IntArray, from: Int = 0):
     while (k < payload.size) {
         val variable = payload[k] ushr 1
         val upper = payload[k] and 1 == 1
-        val endpoint = (payload[k + 1].toLong() shl Int.SIZE_BITS) or (payload[k + 2].toLong() and 0xFFFFFFFFL)
+        val endpoint = longAt(payload, k + 1)
         k += PREMISE_BOUND_SLOTS
         val root = rootDomains[variable]
         if (if (upper) endpoint >= root.max else endpoint <= root.min) continue
@@ -255,11 +266,11 @@ private fun PropagationState.buildLazyReason(marker: IntArray): IntArray {
         premiseLiterals(marker, LAZY_PAYLOAD)
     } else if (fid == OBJECTIVE_CUTOFF) {
         checkNotNull(nativeEngine?.objectiveCutoff).explain(
-            marker[LAZY_PAYLOAD], readCutoffExcess(marker, LAZY_PAYLOAD + 1), marker[2], marker[3],
+            marker[LAZY_PAYLOAD], longAt(marker, LAZY_PAYLOAD + 1), marker[2], marker[3],
         )
     } else if (fid == NATIVE_PB_ROW) {
         checkNotNull(nativeEngine?.pbRows).explain(
-            marker[LAZY_PAYLOAD], marker[LAZY_PAYLOAD + 1], readCutoffExcess(marker, LAZY_PAYLOAD + 2),
+            marker[LAZY_PAYLOAD], marker[LAZY_PAYLOAD + 1], longAt(marker, LAZY_PAYLOAD + 2),
             marker[2], marker[3],
         )
     } else {

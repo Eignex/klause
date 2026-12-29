@@ -23,9 +23,7 @@ internal class ElementResultRepair(
                 if (nested != null) {
                     added += ElementResultRepair(state, sink, nested).propose(value, depth + 1)
                 } else {
-                    val before = sink.size
-                    sink.addChannelingIntSet(state, selected, value)
-                    added += sink.size - before
+                    added += sink.countAdded { addChannelingIntSet(state, selected, value) }
                 }
             }
         }
@@ -37,9 +35,7 @@ internal class ElementResultRepair(
             val current = factor.entry(position) { state.assignment.intValue(it) }
             val target = factor.indexOffset.toLong() + position
             if (current != value || target == index || target !in state.rootDomains[factor.idx]) continue
-            val before = sink.size
-            sink.addElementIndexSet(state, factor.idx, target)
-            added += sink.size - before
+            added += sink.countAdded { addElementIndexSet(state, factor.idx, target) }
             if (added >= maxAlternatives) break
         }
         return added

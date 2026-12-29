@@ -13,7 +13,6 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 internal class PreparedFactorQuadratic(
@@ -37,7 +36,7 @@ internal class PreparedFactorQuadratic(
     }
 
     fun evaluateExact(sample: Sample, stop: ExecutionControl = ExecutionControl.Never): BigFraction? {
-        var total = BigFraction.of(objective.constant.numerator, objective.constant.denominator)
+        var total = objective.constant.fraction()
         for (term in objective.terms) {
             if (stop.stoppedAfter()) return null
             val first = sample.coordinateFraction(term.first) ?: return null
@@ -45,7 +44,7 @@ internal class PreparedFactorQuadratic(
                 val other = sample.coordinateFraction(second) ?: return null
                 first * other
             } ?: first
-            val coefficient = BigFraction.of(term.coefficient.numerator, term.coefficient.denominator)
+            val coefficient = term.coefficient.fraction()
             total += coefficient * product
         }
         return total
@@ -69,7 +68,7 @@ internal class PreparedFactorQuadratic(
             if (!setReal(r, exact, approx)) return null
         }
         for ((intVar, realCol) in auxiliaries.intRealLinks) {
-            val exact = BigFraction.of(originalSample.exactIntValue(intVar), BIG_ONE)
+            val exact = BigFraction.ofInteger(originalSample.exactIntValue(intVar))
             if (stop.stoppedAfter() || !setReal(realCol, exact)) return null
         }
         for ((boolVar, realCol) in auxiliaries.boolRealLinks) {
@@ -106,7 +105,7 @@ private class CoalescedQuadraticTerms(
 
 private fun Sample.coordinateFraction(variable: QuadraticVariable): BigFraction? = when (variable) {
     is QuadraticVariable.Bool -> if (boolValue(variable.id.index)) BigFraction.ONE else BigFraction.ZERO
-    is QuadraticVariable.Int -> BigFraction.of(exactIntValue(variable.id.index), BIG_ONE)
+    is QuadraticVariable.Int -> BigFraction.ofInteger(exactIntValue(variable.id.index))
     is QuadraticVariable.Real -> exactReals?.get(variable.id.index)
         ?: BigFraction.ofDouble(approximateRealValue(variable.id.index))
 }
@@ -126,7 +125,7 @@ private fun coalesceQuadraticTerms(
     for (term in objective.terms) {
         if (stop.stoppedAfter()) return null
         if (!inRange(term.first) || (term.second != null && !inRange(term.second))) return null
-        val coefficient = BigFraction.of(term.coefficient.numerator, term.coefficient.denominator)
+        val coefficient = term.coefficient.fraction()
         if (coefficient.isZero) continue
         val second = term.second
         if (second == null || (term.first is QuadraticVariable.Bool && second == term.first)) {
@@ -203,7 +202,7 @@ internal fun lowerFactorQuadratic(
     val objectiveColumn = addRealColumn()
     rowRefs += Term.ofRealVar(objectiveColumn)
     rowCoeffs += BigFraction.MINUS_ONE
-    val constant = BigFraction.of(objective.constant.numerator, objective.constant.denominator)
+    val constant = objective.constant.fraction()
     addedFactors += Linear.exact(rowRefs.toIntArray(), rowCoeffs, LinearOp.EQ, constant.negated())
     if (stop()) return null
 

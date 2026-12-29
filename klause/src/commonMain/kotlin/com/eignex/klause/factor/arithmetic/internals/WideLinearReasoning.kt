@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.arithmetic.internals
 
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.PropagationState
@@ -47,12 +48,18 @@ internal fun wideSideReason(
     return if (out.size == 0) null else out.toIntArray()
 }
 
-internal fun wideSumRange(state: PropagationState, vars: IntArray, coeffs: Array<BigInt>): Pair<BigInt, BigInt> =
+internal fun wideSumRange(
+    state: PropagationState,
+    vars: IntArray,
+    coeffs: Array<BigInt>,
+    domains: Array<IntDomain> = state.intDomains,
+    constant: BigInt = BIG_ZERO,
+): Pair<BigInt, BigInt> =
     linearRowExtrema(
         size = vars.size,
-        initial = BIG_ZERO,
+        initial = constant,
         coefficient = { coeffs[it] },
-        bounds = { state.intDomains[vars[it]] },
+        bounds = { domains[vars[it]] },
         nonNegative = { it >= BIG_ZERO },
         endpoint = { domain, upper -> if (upper) domain.max else domain.min },
         addProduct = { sum, coefficient, bound -> sum + coefficient * bigIntOf(bound) },
@@ -132,28 +139,19 @@ internal fun wideEnforceInterval(
         }
         return true
     }
-    for (i in 0 until n) {
+
+    fun enforceSide(i: Int, room: BigInt, useLo: Boolean): Boolean {
         val c = coeffs[i]
-        if (c == BIG_ZERO) continue
-        val v = vars[i]
-        if (upper != null) {
-            val slack = upper - (sumLo - termLo[i])
-            val ok = if (c > BIG_ZERO) {
-                tightenMaxIfFits(state, v, floorDiv(slack, c)) { sideAnt(i, useLo = true) }
-            } else {
-                tightenMinIfFits(state, v, ceilDiv(slack, c)) { sideAnt(i, useLo = true) }
-            }
-            if (!ok) return false
+        return if (useLo == (c > BIG_ZERO)) {
+            tightenMaxIfFits(state, vars[i], floorDiv(room, c)) { sideAnt(i, useLo) }
+        } else {
+            tightenMinIfFits(state, vars[i], ceilDiv(room, c)) { sideAnt(i, useLo) }
         }
-        if (lower != null) {
-            val needed = lower - (sumHi - termHi[i])
-            val ok = if (c > BIG_ZERO) {
-                tightenMinIfFits(state, v, ceilDiv(needed, c)) { sideAnt(i, useLo = false) }
-            } else {
-                tightenMaxIfFits(state, v, floorDiv(needed, c)) { sideAnt(i, useLo = false) }
-            }
-            if (!ok) return false
-        }
+    }
+    for (i in 0 until n) {
+        if (coeffs[i] == BIG_ZERO) continue
+        if (upper != null && !enforceSide(i, upper - (sumLo - termLo[i]), useLo = true)) return false
+        if (lower != null && !enforceSide(i, lower - (sumHi - termHi[i]), useLo = false)) return false
     }
     return true
 }

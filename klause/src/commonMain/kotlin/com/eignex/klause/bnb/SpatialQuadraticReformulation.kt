@@ -18,12 +18,12 @@ import com.eignex.klause.arithmetic.quadratic.SparseSymmetricMatrix
 import com.eignex.klause.arithmetic.quadratic.pivotedLdltPsd
 import com.eignex.klause.arithmetic.quadratic.symmetricEigen
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.LocalCoordinates
 import com.eignex.klause.util.toOutwardLowerDouble
 import com.eignex.klause.util.toOutwardUpperDouble
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntDoubleMap
-import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
@@ -180,126 +180,111 @@ private fun extractObjectiveBinding(
 ): ObjectiveBinding? {
     val objective = graph.objective ?: return null
     val coeffs = objective.coefficients
-    var singleCol = -1
-    var nonzeroCount = 0
-    for (c in coeffs.indices) {
-        if (coeffs[c] != 0.0 || objective.exactCoefficients?.get(c)?.isZero == false) {
-            singleCol = c
-            nonzeroCount++
-        }
-    }
-    if (nonzeroCount == 1 && singleCol >= 0) {
-        val spec = graph.columns[singleCol]
-        val rows = graph.rowsByColumn[singleCol]
-        val ops = graph.opsByColumn[singleCol]
-        val inGuarded = graph.guardedRows.any { g ->
-            g.activatorColumn == singleCol || g.row.columns.any { it == singleCol }
-        }
-        if (spec.kind == BnbColumnKind.REAL &&
-            !spec.lower.isFinite() && !spec.upper.isFinite() &&
-            rows.size == 1 && ops.isEmpty() && !inGuarded
+    val singleCol = graph.epigraphColumn()
+    if (singleCol >= 0) {
+        val rowIdx = graph.rowsByColumn[singleCol][0]
+        val row = graph.linearRows[rowIdx]
+        if ((!row.readsSlack || allowObjRowSlack) && row.lower.isFinite() && row.lower == row.upper &&
+            row.exactLower == row.exactUpper
         ) {
-            val rowIdx = rows[0]
-            val row = graph.linearRows[rowIdx]
-            if ((!row.readsSlack || allowObjRowSlack) && row.lower.isFinite() && row.lower == row.upper &&
-                row.exactLower == row.exactUpper
-            ) {
-                var aObjBox = RealBox.point(0.0)
-                var aObjDbl = 0.0
-                for (k in row.columns.indices) {
-                    if (row.columns[k] == singleCol) {
-                        val b = row.coeffBox(k)
-                        aObjBox = if (aObjBox.isPoint && aObjBox.lower == 0.0) b else aObjBox.plusOutward(b)
-                        aObjDbl += row.coefficients[k]
-                    }
+            var aObjBox = RealBox.point(0.0)
+            var aObjDbl = 0.0
+            for (k in row.columns.indices) {
+                if (row.columns[k] == singleCol) {
+                    val b = row.coeffBox(k)
+                    aObjBox = if (aObjBox.isPoint && aObjBox.lower == 0.0) b else aObjBox.plusOutward(b)
+                    aObjDbl += row.coefficients[k]
                 }
-                if (aObjBox.isBounded && !(0.0 in aObjBox) && aObjDbl != 0.0 && aObjDbl.isFinite()) {
-                    val cObjBox = objective.exactCoefficients?.get(singleCol)?.let(::exactFractionBox)
-                        ?: RealBox.point(coeffs[singleCol])
-                    val cObj = coeffs[singleCol]
-                    val scaleBox = when {
-                        aObjBox.isPoint && aObjBox.lower == -1.0 -> cObjBox
-                        aObjBox.isPoint && aObjBox.lower == 1.0 -> cObjBox.negate()
-                        else -> numericalQuotientBox(cObjBox.negate(), aObjBox)
+            }
+            if (aObjBox.isBounded && !(0.0 in aObjBox) && aObjDbl != 0.0 && aObjDbl.isFinite()) {
+                val cObjBox = objective.exactCoefficients?.get(singleCol)?.let(::exactFractionBox)
+                    ?: RealBox.point(coeffs[singleCol])
+                val cObj = coeffs[singleCol]
+                val scaleBox = when {
+                    aObjBox.isPoint && aObjBox.lower == -1.0 -> cObjBox
+                    aObjBox.isPoint && aObjBox.lower == 1.0 -> cObjBox.negate()
+                    else -> numericalQuotientBox(cObjBox.negate(), aObjBox)
+                }
+                if (scaleBox.isBounded) {
+                    val eff = MutableIntDoubleMap(row.columns.size)
+                    val effErr = MutableIntDoubleMap(row.columns.size)
+                    val mergedBoxes = MutableIntObjectMap<RealBox>(row.columns.size)
+                    for (k in row.columns.indices) {
+                        val col = row.columns[k]
+                        if (col == singleCol) continue
+                        val b = row.coeffBox(k)
+                        if (b.isPoint && b.lower == 0.0) continue
+                        val prev = mergedBoxes[col]
+                        mergedBoxes.put(col, if (prev == null) b else prev.plusOutward(b))
                     }
-                    if (scaleBox.isBounded) {
-                        val eff = MutableIntDoubleMap(row.columns.size)
-                        val effErr = MutableIntDoubleMap(row.columns.size)
-                        val mergedBoxes = MutableIntObjectMap<RealBox>(row.columns.size)
-                        for (k in row.columns.indices) {
-                            val col = row.columns[k]
-                            if (col == singleCol) continue
-                            val b = row.coeffBox(k)
-                            if (b.isPoint && b.lower == 0.0) continue
-                            val prev = mergedBoxes[col]
-                            mergedBoxes.put(col, if (prev == null) b else prev.plusOutward(b))
+                    var boxOk = true
+                    mergedBoxes.forEach { col, coeffBox ->
+                        if (!boxOk) return@forEach
+                        val prodBox = when {
+                            scaleBox.isPoint && scaleBox.lower == 1.0 -> coeffBox
+                            scaleBox.isPoint && scaleBox.lower == -1.0 -> coeffBox.negate()
+                            else -> coeffBox.timesOutward(scaleBox)
                         }
-                        var boxOk = true
-                        mergedBoxes.forEach { col, coeffBox ->
-                            if (!boxOk) return@forEach
-                            val prodBox = when {
-                                scaleBox.isPoint && scaleBox.lower == 1.0 -> coeffBox
-                                scaleBox.isPoint && scaleBox.lower == -1.0 -> coeffBox.negate()
-                                else -> coeffBox.timesOutward(scaleBox)
-                            }
-                            if (!prodBox.isBounded) {
-                                boxOk = false
-                                return@forEach
-                            }
-                            val mid = boxCenter(prodBox)
-                            if (!mid.isFinite()) {
-                                boxOk = false
-                                return@forEach
-                            }
-                            val err = boxHalfWidth(prodBox, mid)
-                            eff.put(col, mid)
-                            if (err > 0.0) effErr.put(col, err)
+                        if (!prodBox.isBounded) {
+                            boxOk = false
+                            return@forEach
                         }
-                        if (!boxOk) return null
-                        val rhsBox = row.exactLower?.let(::exactFractionBox) ?: RealBox.point(row.lower)
-                        val rhsScaled = when {
-                            aObjBox.isPoint && aObjBox.lower == -1.0 -> rhsBox.negate()
-                            aObjBox.isPoint && aObjBox.lower == 1.0 -> rhsBox
-                            else -> numericalQuotientBox(rhsBox, aObjBox)
+                        val mid = boxCenter(prodBox)
+                        if (!mid.isFinite()) {
+                            boxOk = false
+                            return@forEach
                         }
-                        val rhsContrib = when {
-                            cObjBox.isPoint && cObjBox.lower == 1.0 -> rhsScaled
-                            cObjBox.isPoint && cObjBox.lower == -1.0 -> rhsScaled.negate()
-                            else -> cObjBox.timesOutward(rhsScaled)
+                        val err = boxHalfWidth(prodBox, mid)
+                        eff.put(col, mid)
+                        if (err > 0.0) effErr.put(col, err)
+                    }
+                    if (!boxOk) return null
+                    val rhsBox = row.exactLower?.let(::exactFractionBox) ?: RealBox.point(row.lower)
+                    val rhsScaled = when {
+                        aObjBox.isPoint && aObjBox.lower == -1.0 -> rhsBox.negate()
+                        aObjBox.isPoint && aObjBox.lower == 1.0 -> rhsBox
+                        else -> numericalQuotientBox(rhsBox, aObjBox)
+                    }
+                    val rhsContrib = when {
+                        cObjBox.isPoint && cObjBox.lower == 1.0 -> rhsScaled
+                        cObjBox.isPoint && cObjBox.lower == -1.0 -> rhsScaled.negate()
+                        else -> cObjBox.timesOutward(rhsScaled)
+                    }
+                    val baseConstBox = exactFractionBox(objective.exactConstant)
+                    val constBox = when {
+                        rhsContrib.isPoint && rhsContrib.lower == 0.0 -> baseConstBox
+                        baseConstBox.isPoint && baseConstBox.lower == 0.0 -> rhsContrib
+                        else -> baseConstBox.plusOutward(rhsContrib)
+                    }
+                    if (constBox.isBounded) {
+                        val constMid = boxCenter(constBox)
+                        val constErr = boxHalfWidth(constBox, constMid)
+                        val slack = if (row.readsSlack) {
+                            val boxes = Array(graph.numColumns) { graph.columns[it].numericalBox() }
+                            val rawSlack = row.rowSlackInBox(boxes)
+                            val scaleMag = max(abs(scaleBox.lower), abs(scaleBox.upper))
+                            if (rawSlack.isFinite()) (rawSlack * scaleMag).nextUp() else Double.POSITIVE_INFINITY
+                        } else {
+                            0.0
                         }
-                        val baseConstBox = exactFractionBox(objective.exactConstant)
-                        val constBox = when {
-                            rhsContrib.isPoint && rhsContrib.lower == 0.0 -> baseConstBox
-                            baseConstBox.isPoint && baseConstBox.lower == 0.0 -> rhsContrib
-                            else -> baseConstBox.plusOutward(rhsContrib)
-                        }
-                        if (constBox.isBounded) {
-                            val constMid = boxCenter(constBox)
-                            val constErr = boxHalfWidth(constBox, constMid)
-                            val slack = if (row.readsSlack) {
-                                val boxes = Array(graph.numColumns) { graph.columns[it].numericalBox() }
-                                val rawSlack = row.rowSlackInBox(boxes)
-                                val scaleMag = max(abs(scaleBox.lower), abs(scaleBox.upper))
-                                if (rawSlack.isFinite()) (rawSlack * scaleMag).nextUp() else Double.POSITIVE_INFINITY
-                            } else {
-                                0.0
-                            }
-                            return ObjectiveBinding(
-                                objCol = singleCol,
-                                objRowIdx = rowIdx,
-                                cObj = cObj,
-                                aObj = aObjDbl,
-                                effectiveCoeffs = eff,
-                                effectiveCoeffErrors = effErr,
-                                effectiveConstant = constMid,
-                                effectiveConstantError = constErr,
-                                objRowSlack = slack,
-                            )
-                        }
+                        return ObjectiveBinding(
+                            objCol = singleCol,
+                            objRowIdx = rowIdx,
+                            cObj = cObj,
+                            aObj = aObjDbl,
+                            effectiveCoeffs = eff,
+                            effectiveCoeffErrors = effErr,
+                            effectiveConstant = constMid,
+                            effectiveConstantError = constErr,
+                            objRowSlack = slack,
+                        )
                     }
                 }
             }
         }
+    }
+    val nonzeroCount = coeffs.indices.count {
+        coeffs[it] != 0.0 || objective.exactCoefficients?.get(it)?.isZero == false
     }
     val eff = MutableIntDoubleMap(nonzeroCount.coerceAtLeast(1))
     val effErr = MutableIntDoubleMap(nonzeroCount.coerceAtLeast(1))
@@ -1002,16 +987,7 @@ internal fun reformulateNumericalQuadratics(
     // --- Part 2: One-sided convex quadratic constraint reformulation ---
     val origRowCount = graph.linearRows.size
     val rowSourceErr = MutableIntDoubleMap()
-    val localMap = MutableIntIntMap()
-    val localToGlobal = IntArrayList()
-    fun localId(globalCol: Int): Int {
-        val existing = localMap.getOrDefault(globalCol, -1)
-        if (existing >= 0) return existing
-        val id = localToGlobal.size
-        localToGlobal.add(globalCol)
-        localMap.put(globalCol, id)
-        return id
-    }
+    val locals = LocalCoordinates()
     for (rowIdx in 0 until origRowCount) {
         if (stop()) break
         if (binding != null && rowIdx == binding.objRowIdx) continue
@@ -1027,8 +1003,7 @@ internal fun reformulateNumericalQuadratics(
         val quadOpsInRow = IntArrayList()
         val terms = HessianTerms()
         rowSourceErr.clear()
-        localMap.clear()
-        localToGlobal.clear()
+        locals.clear()
         for (k in row.columns.indices) {
             val col = row.columns[k]
             if (!isExclusiveQuadResult(col, rowIdx, checkObjectiveUnused = true)) continue
@@ -1040,7 +1015,7 @@ internal fun reformulateNumericalQuadratics(
             if (coeff != 0.0 && coeff.isFinite()) {
                 val op = graph.ops[opIdx]
                 quadOpsInRow.add(opIdx)
-                terms.add(localId(op.arguments[0]), localId(op.rightFactor), coeff)
+                terms.add(locals.local(op.arguments[0]), locals.local(op.rightFactor), coeff)
                 forEachRowError(op.arguments[0], op.rightFactor, boxHalfWidth(cBox, cMid)) { source, err ->
                     rowSourceErr.put(source, addErrorUpper(rowSourceErr.getOrDefault(source, 0.0), err))
                 }
@@ -1048,7 +1023,7 @@ internal fun reformulateNumericalQuadratics(
         }
         if (quadOpsInRow.size < 2) continue
         val rewrite = rewriteBlocks(
-            quadOpsInRow, terms, localToGlobal.toIntArray(), rowSourceErr, rowSign, splitIndefinite = false,
+            quadOpsInRow, terms, locals.coordinates.toIntArray(), rowSourceErr, rowSign, splitIndefinite = false,
         )
         if (!rewrite.changed) continue
         val newLo = if (hasLo && rewrite.delta > 0.0) (row.lower - rewrite.delta).nextDown() else row.lower

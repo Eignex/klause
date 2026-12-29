@@ -10,13 +10,13 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.overlapsRange
 import com.eignex.klause.lowering.SetLayout
 import com.eignex.klause.lowering.addClause
-import com.eignex.klause.lowering.addEquivalence
 import com.eignex.klause.lowering.addKnownClause
 import com.eignex.klause.lowering.assertInInterval
 import com.eignex.klause.lowering.assertSetEquality
 import com.eignex.klause.lowering.assertSubset
 import com.eignex.klause.lowering.forEachMember
 import com.eignex.klause.lowering.literal
+import com.eignex.klause.lowering.postEquivalence
 import com.eignex.klause.lowering.reifyInInterval
 import com.eignex.klause.lowering.reifyLinear
 import com.eignex.klause.lowering.reifyOrOfLits
@@ -66,25 +66,9 @@ internal fun FlatZincCompiler.pinnedSetLayout(name: String, universe: IntArray, 
     return layout
 }
 
-internal fun FlatZincCompiler.resolveCompactSet(e: FznExpr): FlatZincIntSet = when (e) {
-    is FznExpr.IntSetLit -> FlatZincIntSet.ofValues(e.values)
-
-    is FznExpr.IntRangeLit -> FlatZincIntSet.range(e.lo, e.hi)
-
-    is FznExpr.Ident -> {
-        val pv = params[e.name] ?: failHere("undefined set parameter `${e.name}`")
-        when (pv) {
-            is FlatZincCompiler.ParamValue.IntSet -> pv.set
-            else -> failHere("`${e.name}` is not a set parameter")
-        }
-    }
-
-    is FznExpr.ArrayAccess -> {
-        val arr = arrays[e.name] as? FlatZincArray.IntSetParam
-            ?: failHere("`${e.name}` is not a set parameter array")
-        arr.values[arrayOffset(arr.values.size, e.index, e.name)]
-    }
-
+internal fun FlatZincCompiler.resolveCompactSet(e: FznExpr): FlatZincIntSet = tryResolveCompactSet(e) ?: when (e) {
+    is FznExpr.Ident -> failHere("`${e.name}` is not a set parameter")
+    is FznExpr.ArrayAccess -> failHere("`${e.name}` is not a set parameter array")
     else -> failHere("expected a set literal, got ${e::class.simpleName}")
 }
 
@@ -224,7 +208,7 @@ private fun FlatZincCompiler.emitSetInConst(xConst: Long, layout: SetLayout, rEx
         return
     }
     val r = resolveBoolLit(rExpr)
-    if (member == null) addClause(Lit.negate(r)) else addEquivalence(r, member)
+    if (member == null) addClause(Lit.negate(r)) else postEquivalence(r, member)
 }
 
 private fun FlatZincCompiler.emitSetInVarInt(xVar: Int, layout: SetLayout, rExpr: FznExpr?) {

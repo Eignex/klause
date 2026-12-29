@@ -51,13 +51,8 @@ internal class ArrayMinMaxInvariant(private val result: Int, private val xs: Int
         return degreeFor(newResult, newBest, state.violationSoftCap) - oldDeg
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        val s = state.refPayload[factorId] as ArrayMinMaxState
-        val resultNow = state.assignment.intValue(result)
-        val oldResult = if (intVar == result) oldValue else resultNow
-        val oldDeg = degreeFor(oldResult, s.bestValue, state.violationSoftCap)
-        s.bestValue = computeBest(state)
-        return degreeFor(resultNow, s.bestValue, state.violationSoftCap) - oldDeg
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
+        (state.refPayload[factorId] as ArrayMinMaxState).bestValue = computeBest(state)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

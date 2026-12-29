@@ -563,13 +563,8 @@ internal class RefinementAuthority(val state: LpExactState, val meter: Refinemen
 
     fun validBasis(basis: Basis): Boolean {
         meter.charge(source.numVars.toLong())
-        if (basis.basicVars.size != source.m || basis.status.size != source.numVars) return false
-        val seen = BooleanArray(source.numVars)
-        for (j in basis.basicVars) {
-            if (j !in seen.indices || seen[j]) return false
-            seen[j] = true
-        }
-        return seen.indices.all { seen[it] == (basis.status[it] == VarStatus.BASIC) }
+        return basis.basicVars.size == source.m && basis.status.size == source.numVars &&
+            headingsMatchStatuses(basis.basicVars, basis.status)
     }
 
     fun endpoint(j: Int, status: VarStatus): BigFraction? = when (status) {
@@ -591,16 +586,16 @@ internal class RefinementAuthority(val state: LpExactState, val meter: Refinemen
         val reduced = reduced(y)
         var primalViolation = BigFraction.ZERO
         var dualViolation = BigFraction.ZERO
-        for (value in residual) primalViolation = largerFraction(primalViolation, value.absolute())
+        for (value in residual) primalViolation = maxOf(primalViolation, value.abs())
         for (j in bounds.indices) {
             bounds[j].lower?.let {
-                primalViolation = largerFraction(
+                primalViolation = maxOf(
                     primalViolation,
                     meter.add(it.number.value, x[j].negated()),
                 )
             }
             bounds[j].upper?.let {
-                primalViolation = largerFraction(
+                primalViolation = maxOf(
                     primalViolation,
                     meter.add(x[j], it.number.value.negated()),
                 )
@@ -609,15 +604,15 @@ internal class RefinementAuthority(val state: LpExactState, val meter: Refinemen
             val defect = when (basis?.status?.getOrNull(j)) {
                 VarStatus.AT_LOWER -> d.negated()
                 VarStatus.AT_UPPER -> d
-                VarStatus.FIXED -> if (bounds[j].fixed) BigFraction.ZERO else d.absolute()
-                else -> d.absolute()
+                VarStatus.FIXED -> if (bounds[j].fixed) BigFraction.ZERO else d.abs()
+                else -> d.abs()
             }
-            dualViolation = largerFraction(dualViolation, defect)
+            dualViolation = maxOf(dualViolation, defect)
         }
         val exponent = scaleExponent(primalViolation, previousPrimal, meter)
         val dualExponent = minOf(exponent, scaleExponent(dualViolation, previousDual, meter))
-        val sp = meter.number(BigFraction.of(BIG_ONE shl exponent, BIG_ONE))
-        val sd = meter.number(BigFraction.of(BIG_ONE shl dualExponent, BIG_ONE))
+        val sp = meter.number(BigFraction.ofInteger(BIG_ONE shl exponent))
+        val sd = meter.number(BigFraction.ofInteger(BIG_ONE shl dualExponent))
         meter.charge(source.keySize, 128L + source.keySize * 8L)
         val columns = List(source.numVars) { j ->
             fun side(value: ExactLpSide?): ExactLpSide? = value?.let {
@@ -636,10 +631,6 @@ internal class RefinementAuthority(val state: LpExactState, val meter: Refinemen
     }
 }
 
-private fun largerFraction(a: BigFraction, b: BigFraction): BigFraction = if (a > b) a else b
-
-private fun BigFraction.absolute(): BigFraction = if (signum() < 0) negated() else this
-
 private fun scaleExponent(violation: BigFraction, previous: Int, meter: RefinementMeter): Int {
     if (violation.isZero) return previous
     meter.number(violation)
@@ -649,7 +640,7 @@ private fun scaleExponent(violation: BigFraction, previous: Int, meter: Refineme
     while (exponent > 0) {
         val shiftBits = exponent + 1L
         meter.charge(bytes = 64L + (shiftBits + 7L) / 4L)
-        if (meter.multiply(violation, BigFraction.of(BIG_ONE shl exponent, BIG_ONE)) <= BigFraction.ONE) break
+        if (meter.multiply(violation, BigFraction.ofInteger(BIG_ONE shl exponent)) <= BigFraction.ONE) break
         exponent--
     }
     return exponent

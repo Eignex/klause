@@ -1,8 +1,6 @@
 package com.eignex.klause.factor.bool
 
-import com.eignex.klause.factor.bool.internals.findTrueLitExcept
 import com.eignex.klause.factor.bool.internals.litTrueInLsState
-import com.eignex.klause.factor.bool.internals.wasLitTrueInLsState
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
@@ -30,13 +28,10 @@ internal class ClauseInvariant private constructor(private val clause: Clause? =
         return -1
     }
 
-    private fun packWatches(first: Int, second: Int): Long =
-        (second.toLong() shl 32) or (first.toLong() and 0xFFFFFFFFL)
-
     companion object {
         private val small = ClauseInvariant()
 
-        // Small clauses need only the immutable model data and the state's packed watch slots.
+        // Small clauses share the linear lookup and read their literals from the model.
         fun of(clause: Clause): ClauseInvariant =
             if (clause.literals.size <= CLAUSE_LINEAR_SCAN_LIMIT || clause.tautological) {
                 small
@@ -50,112 +45,41 @@ internal class ClauseInvariant private constructor(private val clause: Clause? =
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
         val clause = clause(state, factorId)
-        val literals = clause.literals
         if (clause.tautological) {
             state.intPayload[factorId] = 1
+            state.longPayload[factorId] = -1L
             return
         }
-        if (literals.isEmpty()) {
-            state.longPayload[factorId] = packWatches(-1, -1)
-            state.intPayload[factorId] = 0
-            return
-        }
-        val w1: Int
-        val w2: Int
-        var first = -1
-        var second = -1
         var trueCount = 0
-        for (i in literals.indices) {
-            if (litTrueInLsState(state, literals, i)) {
+        var trueVariables = 0L
+        for (lit in clause.literals) {
+            val variable = Lit.variable(lit)
+            if (Lit.evaluate(lit, state.assignment.boolValue(variable))) {
                 trueCount++
-                if (first == -1) {
-                    first = i
-                } else if (second == -1) {
-                    second = i
-                }
+                trueVariables = trueVariables xor variable.toLong()
             }
         }
-        if (first == -1) {
-            w1 = 0
-            w2 = if (literals.size > 1) 1 else -1
-        } else if (second == -1) {
-            w1 = first
-            w2 = if (literals.size > 1) (if (first == 0) 1 else 0) else -1
-        } else {
-            w1 = first
-            w2 = second
-        }
-        state.longPayload[factorId] = packWatches(w1, w2)
         state.intPayload[factorId] = trueCount
+        state.longPayload[factorId] = trueVariables
     }
 
-    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean {
-        val clause = clause(state, factorId)
-        val literals = clause.literals
-        if (clause.tautological) return false
-        if (literals.isEmpty()) return true
-        val watches = state.longPayload[factorId]
-        val w1 = watches.toInt()
-        val w2 = (watches ushr 32).toInt()
-        if (litTrueInLsState(state, literals, w1)) return false
-        if (w2 >= 0 && litTrueInLsState(state, literals, w2)) return false
-        return true
-    }
+    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean = state.intPayload[factorId] == 0
 
-    override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        val trueCount = state.intPayload[factorId]
-        if (trueCount > 1) return 0
-        val clause = clause(state, factorId)
-        if (clause.tautological) return 0
-        val li = litIndexForVar(clause.literals, boolVar)
-        return when {
-            li < 0 -> 0
-            trueCount == 0 -> -1
-            litTrueInLsState(state, clause.literals, li) -> 1
+    override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int =
+        when (state.intPayload[factorId]) {
+            0 -> if (litIndexForVar(clause(state, factorId).literals, boolVar) >= 0) -1 else 0
+            1 -> if (state.longPayload[factorId] == boolVar.toLong()) 1 else 0
             else -> 0
         }
-    }
 
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
+    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
         val clause = clause(state, factorId)
-        val literals = clause.literals
-        if (clause.tautological) return 0
-        val watches = state.longPayload[factorId]
-        var w1 = watches.toInt()
-        var w2 = (watches ushr 32).toInt()
-        val w1WasTrue = wasLitTrueInLsState(state, literals, w1, boolVar)
-        val w2WasTrue = if (w2 >= 0) wasLitTrueInLsState(state, literals, w2, boolVar) else false
-        val wasSatisfied = w1WasTrue || w2WasTrue
-
-        var w1NowTrue = litTrueInLsState(state, literals, w1)
-        var w2NowTrue = if (w2 >= 0) litTrueInLsState(state, literals, w2) else false
-
-        val li = litIndexForVar(literals, boolVar)
-        if (li >= 0) {
-            val nowTrue = litTrueInLsState(state, literals, li)
-            state.intPayload[factorId] += if (nowTrue) 1 else -1
-        }
-
-        if (!w1NowTrue) {
-            val replacement = findTrueLitExcept(state, literals, w1, w2)
-            if (replacement >= 0) {
-                w1 = replacement
-                w1NowTrue = true
-            }
-        }
-        if (w2 >= 0 && !w2NowTrue && !w1NowTrue) {
-            val replacement = findTrueLitExcept(state, literals, w2, w1)
-            if (replacement >= 0) {
-                w2 = replacement
-                w2NowTrue = true
-            }
-        }
-
-        state.longPayload[factorId] = packWatches(w1, w2)
-        val isSatisfied = w1NowTrue || w2NowTrue
-        val nowViolated = !isSatisfied
-        val wasViolated = !wasSatisfied
-        return (if (nowViolated) 1 else 0) - (if (wasViolated) 1 else 0)
+        if (clause.tautological) return
+        val li = litIndexForVar(clause.literals, boolVar)
+        if (li < 0) return
+        state.intPayload[factorId] += if (litTrueInLsState(state, clause.literals, li)) 1 else -1
+        // Each variable occurs once. Toggling its id in the XOR reveals the sole survivor at count one.
+        state.longPayload[factorId] = state.longPayload[factorId] xor boolVar.toLong()
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
@@ -193,17 +117,12 @@ internal class ClauseInvariant private constructor(private val clause: Clause? =
             }
 
             oldCount == 1 && newCount == 2 -> {
-                val oldCriticalIdx = findTrueLitExcept(state, literals, li)
-                if (oldCriticalIdx >= 0) {
-                    state.boolBreakCount[Lit.variable(literals[oldCriticalIdx])]--
-                }
+                val oldCritical = state.longPayload[factorId].toInt() xor flippedVar
+                state.boolBreakCount[oldCritical]--
             }
 
             oldCount == 2 && newCount == 1 -> {
-                val newCriticalIdx = findTrueLitExcept(state, literals, li)
-                if (newCriticalIdx >= 0) {
-                    state.boolBreakCount[Lit.variable(literals[newCriticalIdx])]++
-                }
+                state.boolBreakCount[state.longPayload[factorId].toInt()]++
             }
         }
     }

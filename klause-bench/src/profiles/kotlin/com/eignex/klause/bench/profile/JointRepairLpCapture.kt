@@ -36,8 +36,6 @@ internal object JointRepairLpCapture {
     private const val FINITE_ROUTE = "com.eignex.klause.solver.pipeline.finite."
     private const val NEIGHBORHOOD = "com.eignex.klause.solver.neighborhood."
 
-    private fun tuning(name: String): Any = Class.forName("com.eignex.klause.$name").getConstructor().newInstance()
-
     fun inspect(
         options: Map<String, String>,
         bytes: ByteArray,
@@ -75,9 +73,10 @@ internal object JointRepairLpCapture {
         val params = TheoryParams(timeout = active, randomSeed = seed + 9,
             sourceLpWorkLimit = 500_000_000L, sourceLpAllocationLimit = 256L * 1024 * 1024)
         val policy = Class.forName("com.eignex.klause.lp.SparseSourceLpPolicy").getConstructor().newInstance()
-        val owner = Class.forName(NEIGHBORHOOD + "JointLinearRepair").constructors.single { it.parameterCount == 15 }
+        val owner = Class.forName(NEIGHBORHOOD + "JointLinearRepair").constructors.single { it.parameterCount == 14 }
             .newInstance(model, context, objective, params, policy, true, { null }, active, null, null, true,
-                null, null, tuning("bnb.BnbTuning"), tuning("lp.LpTuning"))
+                null, null,
+                Class.forName("com.eignex.klause.solver.source.EngineTuning").getConstructor().newInstance())
         val window = ConditionWindow(limit)
         val authority = requireNotNull(field(owner, "authority"))
         val budget = requireNotNull(field(owner, "budget"))
@@ -121,7 +120,7 @@ internal object JointRepairLpCapture {
         val snapshots = NumericalSelectionSnapshot(stop)
         val journal = snapshots.journal()
         authority.javaClass.getDeclaredMethod("setCapture", journal.javaClass).invoke(authority, journal)
-        val search = requireNotNull(call(owner, "search", false, seed + 9))
+        val search = requireNotNull(call(owner, "search", seed + 9))
         val seen = IdentityHashMap<Any, Boolean>()
         var missingSide = false
         var unresolvedMissingSide = false

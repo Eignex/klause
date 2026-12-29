@@ -44,10 +44,10 @@ internal fun QuadraticObjectiveSpec.openPolynomial(
         }
     }
     val expression = PolynomialExpression.Sum(
-        listOf(PolynomialExpression.Constant.of(constant.numerator, constant.denominator)) + terms.map { term ->
+        listOf(PolynomialExpression.Constant.of(constant.fraction())) + terms.map { term ->
             step()
             PolynomialExpression.Product(buildList {
-                add(PolynomialExpression.Constant.of(term.coefficient.numerator, term.coefficient.denominator))
+                add(PolynomialExpression.Constant.of(term.coefficient.fraction()))
                 add(coordinate(term.first))
                 term.second?.let { add(coordinate(it)) }
             })

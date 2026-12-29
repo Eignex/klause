@@ -46,8 +46,26 @@ internal class Sha256 {
     }
 
     fun updateLong(value: Long) {
-        updateInt((value ushr 32).toInt())
-        updateInt(value.toInt())
+        val offset = blockLength
+        if (offset > block.size - Long.SIZE_BYTES) {
+            updateInt((value ushr 32).toInt())
+            updateInt(value.toInt())
+            return
+        }
+        block[offset] = (value ushr 56).toByte()
+        block[offset + 1] = (value ushr 48).toByte()
+        block[offset + 2] = (value ushr 40).toByte()
+        block[offset + 3] = (value ushr 32).toByte()
+        block[offset + 4] = (value ushr 24).toByte()
+        block[offset + 5] = (value ushr 16).toByte()
+        block[offset + 6] = (value ushr 8).toByte()
+        block[offset + 7] = value.toByte()
+        totalBytes += Long.SIZE_BYTES
+        blockLength = offset + Long.SIZE_BYTES
+        if (blockLength == block.size) {
+            compress()
+            blockLength = 0
+        }
     }
 
     fun updateDouble(value: Double) {

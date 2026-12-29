@@ -12,7 +12,6 @@ import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.theory.qfnra.QfNraStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
@@ -33,7 +32,7 @@ class QuadraticNativeScopeTest {
             maximumWork = 100,
             cancellation = ExecutionControl { scope.work >= 2L },
         ), concurrent = false)
-        val coefficient = BigFraction.of(parseBigInt("1" + "0".repeat(1300)), BIG_ONE)
+        val coefficient = BigFraction.ofInteger(parseBigInt("1" + "0".repeat(1300)))
         val polynomial = Polynomial.of(List(8) {
             PolynomialTerm(Monomial.of(mapOf(0 to it)), coefficient)
         })

@@ -10,6 +10,7 @@ import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.AlgebraicReal
+import com.eignex.klause.util.ceilingDouble
 import com.eignex.util.concurrent.Mutex
 import com.eignex.util.numbers.BigFraction
 
@@ -44,7 +45,7 @@ internal class PortfolioIncumbents<V>(
             improves = { candidate, standing -> candidate < standing },
             approximateValue = { it.toDouble() },
             gain = { standing, candidate -> (standing - candidate).toDouble() },
-            upperBound = ::roundedUpperBound,
+            upperBound = { it.ceilingDouble() },
         )
 
         fun algebraic(
@@ -85,7 +86,7 @@ internal class PortfolioIncumbents<V>(
                 gain = { standing, candidate ->
                     (exactValue(standing).lowerBound - exactValue(candidate).upperBound).toDouble().coerceAtLeast(0.0)
                 },
-                upperBound = { roundedUpperBound(exactValue(it).upperBound) },
+                upperBound = { exactValue(it).upperBound.ceilingDouble() },
             )
         }
 
@@ -95,16 +96,5 @@ internal class PortfolioIncumbents<V>(
             approximateValue = { it },
             gain = { standing, candidate -> standing - candidate },
         )
-    }
-}
-
-internal fun roundedUpperBound(exact: BigFraction): Double {
-    val approximate = exact.toDouble()
-    return when {
-        approximate == Double.NEGATIVE_INFINITY -> -Double.MAX_VALUE
-        approximate == Double.POSITIVE_INFINITY -> approximate
-        requireNotNull(BigFraction.ofDouble(approximate)) < exact ->
-            Double.fromBits(approximate.toBits() + if (approximate >= 0) 1 else -1)
-        else -> approximate
     }
 }

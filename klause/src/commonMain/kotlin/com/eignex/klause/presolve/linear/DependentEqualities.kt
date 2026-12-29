@@ -8,6 +8,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.lp.lattice.SparseIntRow
 import com.eignex.klause.lp.lattice.bareissEchelon
+import com.eignex.klause.lp.lattice.bigWords
 import com.eignex.klause.presolve.EQUALITY_ROW_READ_WORK_WEIGHT
 import com.eignex.klause.presolve.MatrixChangeCursor
 import com.eignex.klause.presolve.MatrixColumns
@@ -15,7 +16,6 @@ import com.eignex.klause.presolve.MatrixPassResult
 import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveScan
-import com.eignex.klause.presolve.fitsPresolveWork
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.sortedRowColumns
 import com.eignex.util.collections.Bits
@@ -28,10 +28,20 @@ import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.isZero
-import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.saturatedMul
 import com.eignex.util.numbers.times
+
+internal val LinearRow.isUnconditionalEquality: Boolean
+    get() = relation == LinearOp.EQ && activator == LinearRow.ALWAYS && !strict
+
+// Whether term `ref` is an integer column within 0..1. An equality over such columns whose coefficients all equal its
+// bound is a partition, which search needs even when other rows imply it.
+internal fun MatrixColumns.isIntWithinUnit(ref: Int): Boolean {
+    if (!Term.isInt(ref)) return false
+    val v = Term.intVar(ref)
+    return isIntClosed(v) && intLower(v) >= 0L && intUpper(v) <= 1L
+}
 
 // Exact sparse elimination over unconditional equalities directly on PresolveMatrix. Tagged coordinates keep
 // integer and real namespaces disjoint. Only a whole single-equality slot can be tombstoned; implied rows from
@@ -62,10 +72,7 @@ internal object DependentEqualities {
                     }
                 } else {
                     val factor = matrix.factorOrNull(slot) ?: continue
-                    if (factor.impliedLinearRows.any {
-                            it.relation == LinearOp.EQ && it.activator == LinearRow.ALWAYS && !it.strict
-                        }
-                    ) {
+                    if (factor.impliedLinearRows.any { it.isUnconditionalEquality }) {
                         anyNewEq = true
                         break
                     }
@@ -108,8 +115,21 @@ internal object DependentEqualities {
                 if (slot >= 0) exactDrops.add(slot)
                 return null
             }
-            val droppable = slot >= 0 && !isBinaryPartition(terms, bound, matrix.columns)
-            appendRow(terms, bound, if (droppable) slot else -1, columns, references, droppableSlotOf, rows, rhs)
+            val isPartition = terms.all { (ref, coeff) -> coeff == bound && matrix.columns.isIntWithinUnit(ref) }
+            val indexed = sortedRowColumns(terms, columnOf = { ref ->
+                val existing = columns.getOrDefault(ref, -1)
+                if (existing >= 0) {
+                    existing
+                } else {
+                    val next = references.size
+                    references.add(ref)
+                    columns.put(ref, next)
+                    next
+                }
+            })
+            droppableSlotOf.add(if (isPartition) -1 else slot)
+            rows.add(SparseIntRow(indexed, Array(indexed.size) { terms.getValue(references[indexed[it]]) }))
+            rhs.add(bound)
             return null
         }
 
@@ -134,9 +154,7 @@ internal object DependentEqualities {
                 val factor = matrix.factorOrNull(slot) ?: continue
                 for (declared in factor.impliedLinearRows) {
                     if (scan.poll()) return MatrixPassResult.INTERRUPTED
-                    if (declared.relation != LinearOp.EQ || declared.activator != LinearRow.ALWAYS || declared.strict) {
-                        continue
-                    }
+                    if (!declared.isUnconditionalEquality) continue
                     if (relaxed && (matrix.columns.semantics.relaxesRows(0) || !isIntegral(declared))) continue
                     val extracted = exactLinearRow(declared, rowReadWork, scan)
                     if (scan.stopped || scan.poll()) return MatrixPassResult.INTERRUPTED
@@ -197,54 +215,13 @@ internal object DependentEqualities {
     private fun isIntegral(row: LinearRow): Boolean =
         row.constants is IntegralConstants && (0 until row.size).none { Term.isReal(row.ref(it)) }
 
-    private fun appendRow(
-        terms: Map<Int, BigInt>,
-        bound: BigInt,
-        droppableSlot: Int,
-        columns: MutableIntIntMap,
-        references: IntArrayList,
-        droppableSlotOf: IntArrayList,
-        rows: ArrayList<SparseIntRow>,
-        rhs: ArrayList<BigInt>,
-    ) {
-        val indexed = sortedRowColumns(terms, columnOf = { ref ->
-            val existing = columns.getOrDefault(ref, -1)
-            if (existing >= 0) {
-                existing
-            } else {
-                val next = references.size
-                references.add(ref)
-                columns.put(ref, next)
-                next
-            }
-        })
-        droppableSlotOf.add(droppableSlot)
-        rows.add(SparseIntRow(indexed, Array(indexed.size) { terms.getValue(references[indexed[it]]) }))
-        rhs.add(bound)
-    }
-
-    private fun isBinaryPartition(terms: Map<Int, BigInt>, bound: BigInt, columns: MatrixColumns): Boolean {
-        if (bound.isZero()) return false
-        for ((ref, coefficient) in terms) {
-            if (!Term.isInt(ref) || coefficient != bound) return false
-            val v = Term.intVar(ref)
-            if (!columns.isIntClosed(v) || columns.intLower(v) < 0L || columns.intUpper(v) > 1L) {
-                return false
-            }
-        }
-        return true
-    }
-
     private fun exactMatrixRow(
         row: MatrixRow,
         rowReadWork: Long,
         scan: PresolveScan,
     ): Pair<Map<Int, BigInt>, BigInt>? {
         if (row.hasBools) return null
-        if (!scan.fitsPresolveWork(saturatedMul(rowReadWork, row.size.toLong()))) {
-            scan.stopped = true
-            return null
-        }
+        if (!scan.fitsOrStop(saturatedMul(rowReadWork, row.size.toLong()))) return null
         return when (row) {
             is MatrixRow.LongRow ->
                 termsOf(row, bigIntOf(row.lower), rowReadWork, scan) { bigIntOf(row.coeffs[it]) }
@@ -274,23 +251,11 @@ internal object DependentEqualities {
         scan: PresolveScan,
         coefficient: (Int) -> BigInt,
     ): Pair<Map<Int, BigInt>, BigInt>? {
-        val boundWork = saturatedMul(rowReadWork, wordCount(bound))
-        if (!scan.fitsPresolveWork(boundWork)) {
-            scan.stopped = true
-            return null
-        }
-        scan.charge(boundWork)
-        if (scan.poll()) return null
+        if (!scan.spend(saturatedMul(rowReadWork, bigWords(bound)))) return null
         val terms = HashMap<Int, BigInt>(row.size)
         for (k in 0 until row.size) {
             val coeff = coefficient(k)
-            val termWork = saturatedMul(rowReadWork, wordCount(coeff))
-            if (!scan.fitsPresolveWork(termWork)) {
-                scan.stopped = true
-                return null
-            }
-            scan.charge(termWork)
-            if (scan.poll()) return null
+            if (!scan.spend(saturatedMul(rowReadWork, bigWords(coeff)))) return null
             if (!coeff.isZero()) terms[row.refs[k]] = coeff
         }
         return terms to bound
@@ -303,10 +268,7 @@ internal object DependentEqualities {
     ): Pair<Map<Int, BigInt>, BigInt>? {
         val constants = row.constants
         val sourceSize = (constants as? RealConstants)?.sourceSize ?: row.size
-        if (!scan.fitsPresolveWork(saturatedMul(rowReadWork, sourceSize.toLong()))) {
-            scan.stopped = true
-            return null
-        }
+        if (!scan.fitsOrStop(saturatedMul(rowReadWork, sourceSize.toLong()))) return null
         val realValues = if (constants is RealConstants) {
             val values = ArrayList<BigFraction>(row.size + 1)
             values.add(BigFraction.ofDouble(constants.bound) ?: return null)
@@ -325,13 +287,7 @@ internal object DependentEqualities {
         } else {
             realValues!![0].num * (denominator / realValues[0].den)
         }
-        val boundWork = saturatedMul(rowReadWork, wordCount(bound))
-        if (!scan.fitsPresolveWork(boundWork)) {
-            scan.stopped = true
-            return null
-        }
-        scan.charge(boundWork)
-        if (scan.poll()) return null
+        if (!scan.spend(saturatedMul(rowReadWork, bigWords(bound)))) return null
         val merged = HashMap<Int, BigInt>(row.size)
         for (k in 0 until row.size) {
             if (scan.poll()) return null
@@ -342,21 +298,10 @@ internal object DependentEqualities {
             } else {
                 realValues!![k + 1].num * (denominator / realValues[k + 1].den)
             }
-            val coeffWork = saturatedMul(rowReadWork, wordCount(coefficient))
-            if (!scan.fitsPresolveWork(coeffWork)) {
-                scan.stopped = true
-                return null
-            }
-            scan.charge(coeffWork)
-            if (scan.poll()) return null
+            if (!scan.spend(saturatedMul(rowReadWork, bigWords(coefficient)))) return null
             val sum = (merged[ref] ?: BIG_ZERO) + coefficient
             if (sum.isZero()) merged.remove(ref) else merged[ref] = sum
         }
         return merged to bound
-    }
-
-    private fun wordCount(value: BigInt): Long {
-        val bits = value.magnitudeBitLength()
-        return if (bits <= Long.SIZE_BITS) 1L else ((bits - 1) / Long.SIZE_BITS + 1).toLong()
     }
 }

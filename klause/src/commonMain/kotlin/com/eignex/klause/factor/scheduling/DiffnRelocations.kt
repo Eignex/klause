@@ -3,6 +3,8 @@ package com.eignex.klause.factor.scheduling
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.solution.Move
+import com.eignex.util.numbers.addExactOrNull
+import com.eignex.util.numbers.subExactOrNull
 
 internal class DiffnRelocations(
     private val xs: IntArray,
@@ -54,21 +56,21 @@ internal class DiffnRelocations(
         val cj = state.assignment.intValue(vj)
         val si = size(i, sizes, sizeVars, emptyList())
         val sj = size(j, sizes, sizeVars, emptyList())
-        endpoint(cj, sj)?.let { offer(listOf(Move.IntSet(vi, it))) }
-        before(cj, si)?.let { offer(listOf(Move.IntSet(vi, it))) }
+        addExactOrNull(cj, sj)?.let { offer(listOf(Move.IntSet(vi, it))) }
+        subExactOrNull(cj, si)?.let { offer(listOf(Move.IntSet(vi, it))) }
         offer(listOf(Move.IntSet(vi, cj)))
         // Reorder unequal footprints as one transition; either independent write can overlap.
         val lower = minOf(ci, cj)
-        endpoint(lower, si)?.let { offer(listOf(Move.IntSet(vi, lower), Move.IntSet(vj, it))) }
-        endpoint(lower, sj)?.let { offer(listOf(Move.IntSet(vj, lower), Move.IntSet(vi, it))) }
+        addExactOrNull(lower, si)?.let { offer(listOf(Move.IntSet(vi, lower), Move.IntSet(vj, it))) }
+        addExactOrNull(lower, sj)?.let { offer(listOf(Move.IntSet(vj, lower), Move.IntSet(vi, it))) }
         // Translate the pair without closing its internal gap.
-        val roomI = before(ci, state.rootDomains[vi].min)
-        val roomJ = before(cj, state.rootDomains[vj].min)
+        val roomI = subExactOrNull(ci, state.rootDomains[vi].min)
+        val roomJ = subExactOrNull(cj, state.rootDomains[vj].min)
         if (roomI != null && roomJ != null) {
             val shift = minOf(roomI, roomJ)
             if (shift > 0L) {
-                before(ci, shift)?.let { ti ->
-                    before(cj, shift)?.let { tj -> offer(listOf(Move.IntSet(vi, ti), Move.IntSet(vj, tj))) }
+                subExactOrNull(ci, shift)?.let { ti ->
+                    subExactOrNull(cj, shift)?.let { tj -> offer(listOf(Move.IntSet(vi, ti), Move.IntSet(vj, tj))) }
                 }
             }
         }
@@ -137,15 +139,5 @@ internal class DiffnRelocations(
             }
         }
         return true
-    }
-
-    private fun endpoint(origin: Long, size: Long): Long? {
-        val target = origin + size
-        return if ((origin xor target) and (size xor target) < 0L) null else target
-    }
-
-    private fun before(origin: Long, size: Long): Long? {
-        val target = origin - size
-        return if ((origin xor size) and (origin xor target) < 0L) null else target
     }
 }

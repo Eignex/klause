@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.circuit.internals
 
+import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.util.collections.IntArrayList
 
@@ -48,16 +49,32 @@ internal inline fun excludeClaimedSuccessors(
     exclude: (variable: Int, target: Long, owner: Int, competitor: Int) -> Boolean,
 ): Boolean {
     targets.clear()
-    for (target in claimed.indices) if (claimed[target] >= 0) targets.add(target)
+    for (target in claimed.indices) {
+        state.finiteWork.check()
+        if (claimed[target] >= 0) targets.add(target)
+    }
     if (targets.isEmpty()) return true
     for (i in succ.indices) {
+        state.finiteWork.check()
         val v = succ[i]
-        if (state.intDomains[v].min == state.intDomains[v].max) continue
-        for (k in 0 until targets.size) {
-            val target = targets[k]
-            val owner = claimed[target]
-            if (owner == i || target.toLong() !in state.intDomains[v]) continue
-            if (!exclude(v, target.toLong(), owner, i)) return false
+        val domain = state.intDomains[v]
+        if (domain.isFixed) continue
+        // Both views are ascending. The immutable snapshot survives exclusions of earlier values.
+        val values = domain.spanOrNull(targets.size.toLong())
+        if (values != null) {
+            values.forEachValue { target ->
+                state.finiteWork.check()
+                val owner = claimed[target.toInt()]
+                if (owner >= 0 && owner != i && !exclude(v, target, owner, i)) return false
+            }
+        } else {
+            for (k in 0 until targets.size) {
+                state.finiteWork.check()
+                val target = targets[k]
+                val owner = claimed[target]
+                if (owner == i || target.toLong() !in domain) continue
+                if (!exclude(v, target.toLong(), owner, i)) return false
+            }
         }
     }
     return true

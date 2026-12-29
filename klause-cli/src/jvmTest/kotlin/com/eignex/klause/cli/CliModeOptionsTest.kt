@@ -17,6 +17,13 @@ import kotlin.test.assertTrue
 
 class CliModeOptionsTest {
     @Test
+    fun `a lone path has the same solve defaults as an explicit positional argument`() {
+        val path = "a model with spaces.fzn"
+
+        assertEquals(parseCliCommand(arrayOf("solve", "--", path)), parseCliCommand(arrayOf(path)))
+    }
+
+    @Test
     fun `preparation sampling should follow the last solver setting`() {
         val params = CliOptions(engineParams = listOf("dry-run-presolve=no", "seed=2", "dry-run-presolve=on"))
             .resolveParams()

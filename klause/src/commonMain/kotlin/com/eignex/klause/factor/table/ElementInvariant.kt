@@ -52,8 +52,6 @@ internal class ElementInvariant(
         return newDeg - oldDeg
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int = 0
-
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         val len = arr.size
         val idxVal = state.assignment.intValue(idx)

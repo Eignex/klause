@@ -69,6 +69,10 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
     private var basisSolvesSinceFactorization = 0L
     private var acceptedUpdates = 0L
     private var updatesSinceFactorization = 0
+    private var carriedUpdates = 0
+    private var wideSolve = false
+    private var tallSolveRows = 0
+    private var solveStartUpdates = 0L
     private var qualitySamples = 0L
     private var residualTriggers = 0L
     private var boundUpdateFtranWork = 0L
@@ -189,6 +193,7 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
         adaptiveWorkUsable = buildWork != Long.MAX_VALUE
         this.pivotSpread = pivotSpread.takeIf { it.isFinite() && it >= 0.0 }
         updatesSinceFactorization = 0
+        carriedUpdates = 0
         basisSolvesSinceFactorization = 0L
         samplesSinceFactorization = 0
         maxSampledResidualSinceFactorization = 0.0
@@ -198,6 +203,13 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
             generation = saturatedAdd(generation, 1L)
             consumedGeneration = -1L
         }
+    }
+
+    fun startSolve(rows: Int, columns: Int) {
+        wideSolve = rows > 0 && columns - rows >= MIN_NONBASIC_COLUMNS_FOR_SHORT_REFACTOR
+        tallSolveRows = if (columns > 0 && rows / TALL_REFACTOR_ROWS_PER_COLUMN >= columns) rows else 0
+        solveStartUpdates = acceptedUpdates
+        carriedUpdates = updatesSinceFactorization
     }
 
     fun recordBasisSolve(work: Long?, boundUpdateFtran: Boolean = false) {
@@ -265,7 +277,9 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
         val trigger = when {
             backendSingular -> EngineRefactorTrigger.BACKEND_SINGULAR
 
-            updateCount >= config.hardUpdateCap -> EngineRefactorTrigger.HARD_UPDATE_CAP
+            updateCount >= config.hardUpdateCap ||
+                (wideSolve && updatesSinceFactorization - carriedUpdates >= SINGLE_SOLVE_REFACTOR_UPDATES) ->
+                EngineRefactorTrigger.HARD_UPDATE_CAP
 
             backendRequested -> EngineRefactorTrigger.BACKEND_REQUESTED
 
@@ -382,7 +396,10 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
     }
 
     private fun syntheticWorkExceeded(): Boolean {
-        if (!config.syntheticWorkEnabled || !adaptiveWorkUsable) return false
+        if (!adaptiveWorkUsable) return false
+        val sustained = tallSolveRows > 0 && acceptedUpdates - solveStartUpdates >= tallSolveRows &&
+            updatesSinceFactorization - carriedUpdates >= TALL_SOLVE_REFACTOR_UPDATES
+        if (!config.syntheticWorkEnabled && !sustained) return false
         val fresh = freshBuildWork ?: return false
         return accumulatedSolveWork >= fresh
     }

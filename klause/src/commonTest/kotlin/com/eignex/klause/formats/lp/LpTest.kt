@@ -14,6 +14,7 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SemanticRational.Companion.ofLong
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.LinearSourceConclusion
 import com.eignex.klause.solver.execution.SourceExecutionRequest
@@ -107,11 +108,11 @@ class LpTest {
     @Test
     fun `declaration slack that admits a second integer should keep a power exponent variable`() {
         val tolerance = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(4)), SemanticRational.ZERO)
-        val model = Lp.parse(
+        fun parse(base: String) = Lp.parse(
             """
             Subject To
             Bounds
-                -2 <= x <= -1
+                $base
                 1.5 <= degree <= 2.75
             Generals
                 degree
@@ -122,7 +123,8 @@ class LpTest {
             SemanticOverrides(feasibilityTolerance = tolerance),
         )
 
-        assertFailsWith<IllegalArgumentException> { model.prepare(ProblemSettings()) }
+        assertFailsWith<IllegalArgumentException> { parse("-2 <= x <= -1").prepare(ProblemSettings()) }
+        parse("1 <= x <= 2").prepare(ProblemSettings())
     }
 
     @Test
@@ -180,16 +182,17 @@ class LpTest {
 
     @Test
     fun `a nonlinear LP tree should reject a node after its parent subtree closes`() {
-        assertFailsWith<LpFormatException> {
-            Lp.parse(
-                """
-                Subject To
-                General Constraints
-                    z = NL : ( PLUS , -1 , -1 ) ( PLUS , -1 , 0 ) ( VARIABLE , x , 0 ) ( CONSTANT , 1 , 1 )
-                End
-                """.trimIndent(),
-            )
-        }
+        fun parse(leaves: String) = Lp.parse(
+            """
+            Subject To
+            General Constraints
+                z = NL : ( PLUS , -1 , -1 ) ( PLUS , -1 , 0 ) $leaves
+            End
+            """.trimIndent(),
+        )
+
+        assertFailsWith<LpFormatException> { parse("( VARIABLE , x , 0 ) ( CONSTANT , 1 , 1 )") }
+        parse("( VARIABLE , x , 1 ) ( CONSTANT , 1 , 0 )")
     }
 
     @Test
@@ -371,9 +374,10 @@ class LpTest {
 
     @Test
     fun `a quadratic objective without its divisor should be rejected`() {
-        assertFailsWith<LpFormatException> {
-            Lp.parse("Minimize\n [ x ^ 2 ]\nSubject To\nEnd")
-        }
+        val source = "Minimize\n [ x ^ 2 ]\nSubject To\nEnd"
+
+        assertFailsWith<LpFormatException> { Lp.parse(source) }
+        Lp.parse(source.replace("]", "] / 2"))
     }
 
     @Test
@@ -672,7 +676,7 @@ class LpTest {
         val objective = assertNotNull(source.objective)
         assertEquals(listOf(0, 1), objective.terms.map { it.column })
         assertEquals(SemanticRational.ofLong(2L), objective.terms[0].coefficient)
-        assertEquals(SemanticRational.fromFraction(assertNotNull(BigFraction.ofDouble(1e308))),
+        assertEquals(assertNotNull(BigFraction.ofDouble(1e308)).semantic(),
             objective.terms[1].coefficient)
         assertEquals(listOf(0, 1), source.rows.single().terms.map { it.column })
         assertEquals(listOf(SemanticRational.ONE, SemanticRational.ofLong(20L)),

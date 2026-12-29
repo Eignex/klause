@@ -129,8 +129,9 @@ internal object MpsLpAdmission {
             .copy(numericalLp = problem.semantics.relaxesFeasibility)
         val factsType = Class.forName("com.eignex.klause.portfolio.ProblemFacts")
         val companion = factsType.getField("Companion").get(null)
-        val facts = companion.javaClass.methods.single { it.name == "of" && it.parameterCount == 6 }.invoke(
-            companion, problem, problemProfileOf(problem, true), scenario.lpCeiling, objective, null, defaultLpTuning(),
+        val facts = companion.javaClass.methods.single { it.name == "of" && it.parameterCount == 8 }.invoke(
+            companion, problem, problemProfileOf(problem, true), scenario.lpCeiling, objective, null, null, null,
+            defaultLpTuning(),
         )
         val compositionType = Class.forName("com.eignex.klause.portfolio.PortfolioComposition")
         val composition = compositionType.getField("INSTANCE").get(null)
@@ -185,7 +186,6 @@ internal object MpsLpAdmission {
         }
     }
 
-    @Suppress("SpreadOperator") // Java reflection requires varargs at the constructor boundary.
     internal fun rootRelaxation(
         problem: Problem,
         objective: LinearObjective?,
@@ -196,24 +196,13 @@ internal object MpsLpAdmission {
     ): Any {
         check(!stop())
         // Reflection keeps diagnostic access to internal assembly out of the published API.
-        val type = Class.forName("com.eignex.klause.lp.relaxation.CpToLpRelaxation")
-        val constructor = type.constructors.single { it.parameterTypes.last().simpleName == "DefaultConstructorMarker" }
-        val defaultMask = constructor.parameterCount - 2
-        check(defaultMask in 20..31 && constructor.parameterTypes[defaultMask] == Int::class.javaPrimitiveType)
-        val values = arrayOfNulls<Any>(constructor.parameterCount)
-        constructor.parameterTypes.forEachIndexed { index, parameter ->
-            if (parameter == Boolean::class.javaPrimitiveType) values[index] = false
-        }
-        values[0] = problem
-        values[1] = objective
-        values[2] = element
-        values[3] = table
-        values[19] = elementIndexes
-        values[defaultMask] = (1 or (1 shl 1) or (1 shl 2) or (1 shl 3) or (1 shl 19)).inv()
-        val relaxer = constructor.newInstance(*values)
+        val relaxer = JointRayInspection.createWithDefaultsAt(
+            "com.eignex.klause.lp.relaxation.CpToLpRelaxation",
+            mapOf(0 to problem, 1 to objective, 2 to element, 3 to table, 19 to elementIndexes),
+        )
         val domainType = Class.forName("com.eignex.klause.lp.relaxation.RootDomains")
         val domains = domainType.constructors.single().newInstance(problem)
-        val build = type.methods.single {
+        val build = relaxer.javaClass.methods.single {
             it.name == "build" && it.parameterCount == 3 &&
                 it.parameterTypes[0].simpleName == "RelaxationDomains"
         }

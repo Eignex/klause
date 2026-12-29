@@ -24,12 +24,6 @@ internal fun CnfLowering.addKnownClause(vararg literals: Int?) {
     factors.add(Clause(literals.filterNotNull().toIntArray()))
 }
 
-// left ↔ right.
-internal fun CnfLowering.addEquivalence(left: Int, right: Int) {
-    addClause(Lit.negate(left), right)
-    addClause(left, Lit.negate(right))
-}
-
 // r ↔ ⋀ lits.
 internal fun CnfLowering.reifyAndOfLits(lits: IntArray, r: Int) {
     factors.add(Clause(lits.map { Lit.negate(it) }.toIntArray() + intArrayOf(r)))
@@ -59,7 +53,7 @@ internal fun CnfLowering.reifySubset(s: SetLayout, t: SetLayout, r: Int) {
         val aux = Lit.make(newBool(), true)
         auxes.add(aux)
         if (inT == null) {
-            addEquivalence(aux, Lit.negate(inS))
+            postEquivalence(aux, Lit.negate(inS))
         } else {
             addClause(Lit.negate(aux), Lit.negate(inS), inT)
             addClause(inS, aux)
@@ -72,7 +66,7 @@ internal fun CnfLowering.reifySubset(s: SetLayout, t: SetLayout, r: Int) {
 internal fun CnfLowering.assertSetEquality(s: SetLayout, t: SetLayout) {
     s.forEachMember { e, inS ->
         val inT = t.literal(e)
-        if (inT == null) addClause(Lit.negate(inS)) else addEquivalence(inS, inT)
+        if (inT == null) addClause(Lit.negate(inS)) else postEquivalence(inS, inT)
     }
     excludeOutside(t, s)
 }
@@ -85,7 +79,7 @@ internal fun CnfLowering.reifySetEquality(s: SetLayout, t: SetLayout, r: Int) {
         val inT = t.literal(e)
         val aux = newAux()
         if (inT == null) {
-            addEquivalence(aux, Lit.negate(inS))
+            postEquivalence(aux, Lit.negate(inS))
         } else {
             addClause(inS, inT, aux)
             addClause(inS, Lit.negate(inT), Lit.negate(aux))
@@ -93,7 +87,7 @@ internal fun CnfLowering.reifySetEquality(s: SetLayout, t: SetLayout, r: Int) {
             addClause(Lit.negate(inS), Lit.negate(inT), aux)
         }
     }
-    t.forEachMember { e, inT -> if (s.literal(e) == null) addEquivalence(newAux(), Lit.negate(inT)) }
+    t.forEachMember { e, inT -> if (s.literal(e) == null) postEquivalence(newAux(), Lit.negate(inT)) }
     reifyAndOfLits(auxes.toIntArray(), r)
 }
 
@@ -120,7 +114,7 @@ internal fun CnfLowering.assertUnion(s: SetLayout, t: SetLayout, u: SetLayout) {
                 addClause(Lit.negate(inU), inS, inT)
             }
 
-            else -> (inS ?: inT)?.let { addEquivalence(it, inU) } ?: addClause(Lit.negate(inU))
+            else -> (inS ?: inT)?.let { postEquivalence(it, inU) } ?: addClause(Lit.negate(inU))
         }
     }
     excludeOutside(s, u)
@@ -154,7 +148,7 @@ internal fun CnfLowering.assertDifference(s: SetLayout, t: SetLayout, u: SetLayo
         when {
             inS == null -> addClause(Lit.negate(inU))
 
-            inT == null -> addEquivalence(inS, inU)
+            inT == null -> postEquivalence(inS, inU)
 
             else -> {
                 addClause(Lit.negate(inU), inS)

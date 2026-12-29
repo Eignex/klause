@@ -40,7 +40,7 @@ private const val EXIT_UNSOUND = 3
 
 // Returns the exit code instead of exiting, so the error boundary is testable.
 internal fun runCli(args: Array<String>): Int = try {
-    run(args)
+    if (args.singleOrNull() == "--version") println(BuildInfo.versionLine()) else run(args)
     EXIT_OK
 } catch (e: PrintHelpMessage) {
     finish(e.context?.command?.getFormattedHelp(e).orEmpty(), succeeded = e.statusCode == 0 && args.isNotEmpty())

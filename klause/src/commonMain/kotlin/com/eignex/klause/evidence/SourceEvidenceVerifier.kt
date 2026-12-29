@@ -9,6 +9,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.IdentityKey
+import com.eignex.klause.util.latched
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
@@ -84,7 +85,6 @@ class SourceProofContext private constructor(
     ) : this(scope, LinearData(coordinates, premises, objective, objectiveConstant), semanticsChecker, semantics)
 
     internal val coordinateCount: Int get() = data.coordinates.size
-    internal val premiseCount: Int get() = data.premises.size
     internal val affineObjectiveAvailable: Boolean get() = data.objective != null
     internal val hasBooleanCoordinates: Boolean get() = data.hasBooleanCoordinates
 
@@ -719,18 +719,6 @@ class SourceEvidenceVerifier(
             completeInequality(
                 rounded ?: rejectProof("mixed integer rounding requires integral activity and continuous bounds"),
             )
-        }
-    }
-}
-
-internal fun ExecutionControl.latched(): ExecutionControl {
-    if (this === ExecutionControl.Never) return this
-    val owner = this
-    return object : ExecutionControl(owner) {
-        private var stopped = false
-        override fun isCancelled(): Boolean {
-            if (!stopped && owner()) stopped = true
-            return stopped
         }
     }
 }

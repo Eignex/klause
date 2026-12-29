@@ -57,7 +57,7 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, cancella
                 "declare-datatype", "declare-datatypes" -> {
                     scope.command(command)
                     for ((name, arity) in registry.headers(command)) {
-                        output += form("declare-sort", SExpr.Atom(name), SExpr.Atom(arity.toString()))
+                        output += smtForm("declare-sort", SExpr.Atom(name), SExpr.Atom(arity.toString()))
                     }
                 }
                 "declare-sort", "define-sort" -> {
@@ -81,11 +81,11 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, cancella
                     define(command, scope::sourceSort)
                 }
                 "assert", "minimize", "maximize" -> {
-                    output += form(command.items[0], evaluate(command.items[1]).expression)
+                    output += smtForm(command.polynomialHead(), evaluate(command.items[1]).expression)
                 }
                 "check-sat-assuming", "get-value" -> {
                     val terms = (command.items[1] as SExpr.SList).items.map { evaluate(it).expression }
-                    output += form(command.items[0], SExpr.SList(terms))
+                    output += smtForm(command.polynomialHead(), SExpr.SList(terms))
                 }
                 else -> output += command
             }
@@ -110,10 +110,10 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, cancella
                 explicit.toList() + defined.values, selectors.toList(), selectorDefinitions.toList()))
     }
 
-    override fun literal(node: SExpr.Atom): Term? = if (lexicalLiteral(node.text)) constant(node) else null
+    override fun literal(node: SExpr.Atom): Term? = if (isSmtLexicalLiteral(node.text)) constant(node) else null
 
     override fun unbound(node: SExpr.Atom): Term =
-        registry.resolve(polynomialSymbol(node.text), emptyList())?.let { constructor(it, emptyList()) }
+        registry.resolve(smtSymbol(node.text), emptyList())?.let { constructor(it, emptyList()) }
             ?: constant(node)
 
     override fun application(node: SExpr.SList) {
@@ -133,7 +133,7 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, cancella
     private fun qualifiedConstant(node: SExpr.SList) {
         val selected = node.items[1]
         if (selected !is SExpr.Atom) return schedule(selected)
-        val constant = polynomialSymbol(selected.text)
+        val constant = smtSymbol(selected.text)
         literal(selected)?.let { return push(it) }
         lookup(constant)?.let { return push(it) }
         val macro = visible(constant)?.macro
@@ -145,13 +145,13 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, cancella
     }
 
     private fun applyOperator(head: SExpr, arguments: List<SExpr>) {
-        val qualified = (head as? SExpr.SList)?.takeIf { (it.items.firstOrNull() as? SExpr.Atom)?.text == "as" }
+        val qualified = (head as? SExpr.SList)?.takeIf { it.headText == "as" }
         val identifier = qualified?.items?.get(1) ?: head
         val testerName = (identifier as? SExpr.SList)?.takeIf {
-            (it.items.firstOrNull() as? SExpr.Atom)?.text == "_" && it.items.size == 3 &&
+            it.headText == "_" && it.items.size == 3 &&
                 (it.items[1] as? SExpr.Atom)?.text == "is"
         }?.polynomialName(2)
-        val name = testerName ?: (identifier as? SExpr.Atom)?.text?.let(::polynomialSymbol)
+        val name = testerName ?: (identifier as? SExpr.Atom)?.text?.let(::smtSymbol)
         val qualification = qualified?.let { scope.sourceSort(it.items[2]) }
         val macro = name?.let(::visible)?.macro
         if (macro != null) call(macro, arguments)
@@ -182,7 +182,7 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, cancella
         var result = branches.last().expression
         for (index in cases.lastIndex - 1 downTo 0) {
             val constructor = cases[index].constructor ?: smtUnsupported("non-final catch-all pattern")
-            result = form("ite", form("=", SExpr.Atom(shape.tag), SExpr.Atom(constructor.toString())),
+            result = smtForm("ite", smtForm("=", SExpr.Atom(shape.tag), SExpr.Atom(constructor.toString())),
                 branches[index].expression, result)
         }
         val sort = if (branches.any { it.sort == SmtSort.Real }) SmtSort.Real else branches.first().sort
@@ -190,7 +190,7 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, cancella
     }
 
     override fun coerce(value: Term, sort: SmtSort): Term = if (value.sort == SmtSort.Int && sort == SmtSort.Real)
-        Term(SmtSort.Real, form("to_real", value.expression), value.partial) else value
+        Term(SmtSort.Real, smtForm("to_real", value.expression), value.partial) else value
 
     private fun combine(identifier: SExpr, name: String?, qualification: SmtSort?, tester: Boolean,
         arguments: List<Term>): Term {
@@ -200,7 +200,7 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, cancella
                 val shape = define(capture(arguments.single()))
                 val known = shape.alternatives.singleOrNull()
                 Term(SmtSort.Bool, if (known != null) SExpr.Atom((known.constructor == operator.constructor).toString())
-                else form("=", SExpr.Atom(shape.tag), SExpr.Atom(operator.constructor.toString())))
+                else smtForm("=", SExpr.Atom(shape.tag), SExpr.Atom(operator.constructor.toString())))
             }
             operator.selector != null -> {
                 val value = capture(arguments.single())
@@ -219,20 +219,19 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, cancella
         val head = if (function == null)
             smtBuiltinIdentifierAtRank(identifier, arguments.map { it.sort }, sort) else identifier
         val partial = (function == null && name == "log") || arguments.any { it.partial }
-        return Term(sort, form(head, *arguments.map { it.expression }.toTypedArray()), partial)
+        return Term(sort, SExpr.SList(listOf(head) + arguments.map { it.expression }), partial)
     }
 
     private fun constructor(operator: SmtDatatypeOperator, arguments: List<Term>): Term {
         val values = arguments.mapIndexed { index, argument ->
             val expected = operator.arguments[index]
-            capture(if (expected == SmtSort.Real && argument.sort == SmtSort.Int)
-                Term(SmtSort.Real, form("to_real", argument.expression), argument.partial) else argument)
+            capture(coerce(argument, expected))
         }
         val result = operation(operator.instance, "constructor:${operator.constructor}", values, operator.instance.sort)
         if (result.name() in constructedShapes) return result
         val tag = operation(operator.instance, "tag", listOf(result), SmtSort.Int)
         val conditions = constructorSpec(operator.instance, operator.constructor, result, values, tag)
-        axioms += form("assert", form("and", *conditions.toTypedArray()))
+        axioms += smtForm("assert", smtForm("and", *conditions.toTypedArray()))
         val shape = SmtDatatypeShape(SmtDatatypeCoordinate(result.name(), operator.instance.sort), tag.name(),
             listOf(SmtDatatypeAlternative(operator.constructor, values.map { it.name() })))
         constructedShapes[result.name()] = shape
@@ -252,27 +251,27 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, cancella
                 step()
                 val fields = constructor.fields.map { fresh(it.sort) }
                 alternatives += SmtDatatypeAlternative(index, fields.map { it.name() })
-                form("and", *constructorSpec(instance, index, value, fields, tag).toTypedArray())
+                smtForm("and", *constructorSpec(instance, index, value, fields, tag).toTypedArray())
             }
-            axioms += form("assert", form("or", *disjunction.toTypedArray()))
+            axioms += smtForm("assert", smtForm("or", *disjunction.toTypedArray()))
             SmtDatatypeShape(SmtDatatypeCoordinate(value.name(), instance.sort), tag.name(), alternatives)
         }
     }
 
     private fun constructorSpec(instance: SmtDatatypeInstance, index: Int, value: Term,
         fields: List<Term>, tag: Term): List<SExpr> = buildList {
-        add(form("=", tag.expression, SExpr.Atom(index.toString())))
+        add(smtForm("=", tag.expression, SExpr.Atom(index.toString())))
         val reconstructed = operation(instance, "constructor:$index", fields, instance.sort)
-        add(form("=", value.expression, reconstructed.expression))
+        add(smtForm("=", value.expression, reconstructed.expression))
         for ((fieldIndex, field) in fields.withIndex()) {
             step()
             val selector = operation(instance, "selector:$index:$fieldIndex", listOf(value), field.sort)
-            add(form("=", selector.expression, field.expression))
+            add(smtForm("=", selector.expression, field.expression))
             val child = registry.instance(field.sort)
             if (child != null) {
                 val parentDepth = operation(instance, "depth", listOf(value), SmtSort.Int)
                 val childDepth = operation(child, "depth", listOf(field), SmtSort.Int)
-                add(form(">", parentDepth.expression, childDepth.expression))
+                add(smtForm(">", parentDepth.expression, childDepth.expression))
             }
         }
     }
@@ -283,14 +282,14 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, cancella
         instance.sort.checkpointStructure(cancellation)
         val name = operationNames.getOrPut(instance.sort to operation) {
             freshName().also { name ->
-                generated += form("declare-fun", SExpr.Atom(name), SExpr.SList(args.map { sortSyntax(it.sort) }),
-                    sortSyntax(result))
+                generated += smtForm("declare-fun", SExpr.Atom(name), SExpr.SList(args.map { smtSortSyntax(it.sort) }),
+                    smtSortSyntax(result))
             }
         }
         val application = OperationApplication(name, args.map { it.name() })
         operationValues[application]?.let { return it }
         val expression = if (args.isEmpty()) SExpr.Atom(name)
-        else form(name, *args.map { it.expression }.toTypedArray())
+        else smtForm(name, *args.map { it.expression }.toTypedArray())
         val captured = capture(Term(result, expression))
         operationValues[application] = captured
         if (operation.startsWith("selector:")) {
@@ -312,20 +311,20 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, cancella
         }
         val expr = term.expression
         if (expr is SExpr.Atom) {
-            if (!lexicalLiteral(expr.text) && bindings[polynomialSymbol(expr.text)]?.value != null) return term
+            if (!isSmtLexicalLiteral(expr.text) && bindings[smtSymbol(expr.text)]?.value != null) return term
             return capturedAtoms.getOrPut(term.sort to expr.text) {
-                fresh(term.sort).also { axioms += form("assert", form("=", it.expression, expr)) }
+                fresh(term.sort).also { axioms += smtForm("assert", smtForm("=", it.expression, expr)) }
             }
         }
         return capturedLists.getOrPut(term.sort to SmtExpressionIdentity(expr)) {
-            fresh(term.sort).also { axioms += form("assert", form("=", it.expression, expr)) }
+            fresh(term.sort).also { axioms += smtForm("assert", smtForm("=", it.expression, expr)) }
         }
     }
 
     private fun fresh(sort: SmtSort): Term {
         step()
         val name = freshName()
-        generated += form("declare-const", SExpr.Atom(name), sortSyntax(sort))
+        generated += smtForm("declare-const", SExpr.Atom(name), smtSortSyntax(sort))
         privateBindings[name] = SmtReconstruction.Scalar(name, sort)
         val term = Term(sort, SExpr.Atom(name))
         bindings[name] = SmtBinding(term)
@@ -364,28 +363,10 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, cancella
     private fun freshName(): String = generateSequence { "@klause.adt.${nextName++}" }.first(usedNames::add)
 
     private fun constant(expression: SExpr.Atom): Term {
-        val text = expression.text
-        val sort = when {
-            text in setOf("true", "false") -> SmtSort.Bool
-            text.startsWith("#b") -> SmtSort.BitVector(text.length - 2)
-            text.startsWith("#x") -> SmtSort.BitVector((text.length - 2) * 4)
-            text == "pi" || '.' in text -> SmtSort.Real
-            text.isNotEmpty() && text.all { it in '0'..'9' } -> SmtSort.Int
-            else -> smtUnsupported("unbound datatype-lowering symbol '$text'")
-        }
+        val sort = smtConstantSort(expression.text)
+            ?: smtUnsupported("unbound datatype-lowering symbol '${expression.text}'")
         return Term(sort, expression)
     }
 
-    private fun lexicalLiteral(text: String): Boolean = text in setOf("true", "false") ||
-        text.startsWith("#b") || text.startsWith("#x") ||
-        (text.isNotEmpty() && text.all { it in '0'..'9' }) ||
-        text.indexOf('.').let { dot ->
-            dot > 0 && dot < text.lastIndex && text.indices.all { it == dot || text[it] in '0'..'9' }
-        }
-
     private fun Term.name() = (expression as SExpr.Atom).text
 }
-
-private fun form(head: String, vararg args: SExpr): SExpr.SList = form(SExpr.Atom(head), *args)
-private fun form(head: SExpr, vararg args: SExpr): SExpr.SList = SExpr.SList(listOf(head) + args)
-private fun sortSyntax(sort: SmtSort): SExpr = SExprReader(sort.toSmtLib()).readAll().single()

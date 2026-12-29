@@ -87,8 +87,8 @@ class SparseRationalBasisFactorsTest {
         val scales = List(8) { (BIG_ONE shl 170) + bigIntOf(it) }
         val matrix = List(8) { j ->
             val next = (j + 1) % 8
-            listOf(j to BigFraction.of(scales[j] * bigIntOf(2), BIG_ONE),
-                next to BigFraction.of(scales[next], BIG_ONE))
+            listOf(j to BigFraction.ofInteger(scales[j] * bigIntOf(2)),
+                next to BigFraction.ofInteger(scales[next]))
         }
 
         val built = assertIs<RationalBasisBuild.Ready>(
@@ -108,7 +108,7 @@ class SparseRationalBasisFactorsTest {
         val factors = assertIs<RationalBasisBuild.Ready>(factorRationalColumns(matrix, limits = grant)).factors
         for (transpose in listOf(false, true)) {
             val row = if (transpose) 1 else 0
-            val rhs = List(8) { if (it == row) BigFraction.of(wide, BIG_ONE) else BigFraction.ZERO }
+            val rhs = List(8) { if (it == row) BigFraction.ofInteger(wide) else BigFraction.ZERO }
 
             val solved = assertIs<RationalBasisSolve.Solved>(factors.solve(rhs, transpose, grant))
 

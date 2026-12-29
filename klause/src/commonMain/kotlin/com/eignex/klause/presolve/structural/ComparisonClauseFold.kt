@@ -224,11 +224,7 @@ internal object ComparisonClauseFold {
                 rebuildComp = if (Lit.isPositive(lit)) comp else negate(comp) ?: return null
             }
             val v = comp.first
-            if (columns.isIntClosed(v) && columns.intLower(v) == 0L && columns.intUpper(v) == 1L &&
-                substitutable?.value?.get(v) == true
-            ) {
-                return null
-            }
+            if (columns.isIntBinary(v) && substitutable?.value?.get(v) == true) return null
             rebuilds.add(RebuildStep.ComparisonValue(aux, v, rebuildComp.second, rebuildComp.third))
             vars.add(lifted.first)
             ops.add(lifted.second)
@@ -251,27 +247,8 @@ internal object ComparisonClauseFold {
     private fun singleVarMatrixComparison(row: MatrixRow, columns: MatrixColumns): Triple<Int, LinearOp, Long>? {
         if (row !is MatrixRow.LongRow || row.isUnconditional || !row.isIntOnly || !row.hasPlainSides) return null
         if (columns.rowEquilibrationAdmitsIntegerSlack(row.coeffs)) return null
-        val op: LinearOp
-        val bound: Long
-        when {
-            row.excluded -> {
-                op = LinearOp.NE
-                bound = row.lower
-            }
-            row.hasLower && row.hasUpper && row.lower == row.upper -> {
-                op = LinearOp.EQ
-                bound = row.lower
-            }
-            row.hasUpper && !row.hasLower -> {
-                op = LinearOp.LE
-                bound = row.upper
-            }
-            row.hasLower && !row.hasUpper -> {
-                op = LinearOp.GE
-                bound = row.lower
-            }
-            else -> return null
-        }
+        val op = row.relation ?: return null
+        val bound = if (op == LinearOp.LE) row.upper else row.lower
         return freeVarComparison(row.size, op, bound, columns, { Term.intVar(row.refs[it]) }, { row.coeffs[it] })
     }
 

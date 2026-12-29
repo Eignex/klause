@@ -5,11 +5,13 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.complete
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -163,5 +165,50 @@ class PolynomialSignPropagationTest {
 
         assertTrue(propagation.prepare(atoms, tags).asSequence().filterNotNull().single())
         assertEquals(setOf(102, 103, 104), propagation.conflictCoreTags().toSet())
+    }
+
+    @Test
+    fun `strict source signs refute incompatible polynomial signs`() {
+        for ((assertions, expected) in listOf(
+            "(> x 0) (> y 0) (= (+ (* x x y) (* x y y)) 0)" to true,
+            "(< x 0) (< y 0) (< (* x y) 0)" to true,
+            "(< x 0) (> y 0) (>= (* x y) 0)" to true,
+            "(distinct x 0) (= (* x x) 0)" to true,
+            "(>= x 0) (= (* x x) 0)" to false,
+            "(<= x 0) (= (* x x) 0)" to false,
+            "(= x 0) (> (* x y) 0)" to true,
+            "(= x 0) (= (* x y) 0)" to false,
+            "(not (<= x 0)) (= (* x x) 0)" to true,
+            "(not (> x 0)) (= (* x x) 0)" to false,
+            "(> x 0) (> y 0) (= (- (* x x) (* y y)) 0)" to false,
+            "(> x 0) (< x 0)" to true,
+            "(= (- x) 0) (distinct (* x x) 0)" to true,
+            "(< (* x x) 0)" to true,
+            "(<= (* x x) 0)" to false,
+        )) {
+            val source = SmtLibPolynomial.parse(
+                "(declare-const x Real) (declare-const y Real) (assert (and $assertions))",
+            )
+            val arithmetic = PolynomialArithmetic()
+            val formula = PolynomialFormula.normalize(source.formula, arithmetic)
+
+            val atoms = assertNotNull(formula.conjunctiveAtoms(arithmetic, Int.MAX_VALUE))
+            val refuted = preparePolynomialSignRefutation(atoms, source.realCount, arithmetic).complete()
+
+            assertEquals(expected, refuted, assertions)
+        }
+    }
+
+    @Test
+    fun `guarded signs cannot refute a feasible alternative`() {
+        val source = SmtLibPolynomial.parse(
+            "(declare-const x Real) (assert (or (and (> x 0) (= (* x x) 0)) (= x 0)))",
+        )
+        val arithmetic = PolynomialArithmetic()
+        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
+
+        val atoms = formula.conjunctiveAtoms(arithmetic, Int.MAX_VALUE)
+
+        assertFalse(atoms != null && preparePolynomialSignRefutation(atoms, source.realCount, arithmetic).complete())
     }
 }

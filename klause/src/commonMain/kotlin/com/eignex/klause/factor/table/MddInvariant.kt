@@ -1,6 +1,9 @@
 package com.eignex.klause.factor.table
 
 import com.eignex.klause.factor.compressViolation
+import com.eignex.klause.factor.table.internals.PathWeightExtrema
+import com.eignex.klause.factor.table.internals.PathWeightRange
+import com.eignex.klause.factor.table.internals.WidePathWeightExtrema
 import com.eignex.klause.factor.table.internals.positionsByVariable
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ceilingOrNull
@@ -25,6 +28,7 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedDistance
 import com.eignex.util.numbers.toLongExact
+import com.eignex.util.numbers.toLongSaturated
 
 @Suppress("LongParameterList", "TooManyFunctions")
 internal class MddInvariant(
@@ -50,6 +54,25 @@ internal class MddInvariant(
         while (record < end) {
             visit(record)
             record += recordStride
+        }
+    }
+
+    // Visits the edges of [layer] that [symbol] can take, with their weights.
+    private inline fun forEachMatch(
+        layer: Int,
+        symbol: Long,
+        poll: () -> Unit,
+        visit: (from: Int, to: Int, weight: Long) -> Unit,
+    ) {
+        forEachRecord(layer) { record ->
+            poll()
+            val from = transitions[record].toInt()
+            val to = transitions[record + 2].toInt()
+            if (from in 0 until numStatesPerLayer[layer] && to in 0 until numStatesPerLayer[layer + 1] &&
+                recordMatches(record, symbol)
+            ) {
+                visit(from, to, if (recordStride == 4) transitions[record + 3] else 0L)
+            }
         }
     }
 
@@ -111,9 +134,8 @@ internal class MddInvariant(
         return compressViolation(degree, state.violationSoftCap) - state.factorDegree[factorId]
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        if (state.assignment.intValue(intVar) == oldValue) return 0
-        val before = state.factorDegree[factorId]
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
+        if (state.assignment.intValue(intVar) == oldValue) return
         val st = state.refPayload[factorId] as MddLsState
         val positions = positionsByVar[intVar]
         if (positions != null) {
@@ -122,10 +144,9 @@ internal class MddInvariant(
             st.costRange = currentCostRange(state, st) {}
         }
         if (positions != null || intVar == cost) st.costGap = currentCostGap(state, st) {}
-        return violationDegree(state, factorId) - before
     }
 
-    private inline fun currentCostRange(state: LocalSearchState, st: MddLsState, poll: () -> Unit): AcceptedCostRange? =
+    private inline fun currentCostRange(state: LocalSearchState, st: MddLsState, poll: () -> Unit): PathWeightRange? =
         if (cost < 0 || st.distance != 0) null else acceptedCostRange(poll) { state.assignment.intValue(seq[it]) }
 
     private inline fun currentCostGap(state: LocalSearchState, st: MddLsState, poll: () -> Unit): Long {
@@ -273,12 +294,12 @@ internal class MddInvariant(
 
     @Suppress("ReturnCount")
     private inline fun costGapFromRange(
-        range: AcceptedCostRange,
+        range: PathWeightRange,
         costValue: Long,
         poll: () -> Unit,
         symbolAt: (Int) -> Long,
     ): Long {
-        if (range is AcceptedCostRange.LongRange) {
+        if (range is PathWeightRange.Narrow) {
             if (range.min == range.max || costValue <= range.min) return saturatedDistance(costValue, range.min)
             if (costValue >= range.max) return saturatedDistance(costValue, range.max)
             val gap = closestPathGapLong(costValue, range.min, range.max, poll, symbolAt)
@@ -293,104 +314,55 @@ internal class MddInvariant(
     }
 
     // Min/max accepting path weight over all paths matching `symbolAt`, or null when the word is not accepted.
-    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
-    private inline fun acceptedCostRange(poll: () -> Unit, symbolAt: (Int) -> Long): AcceptedCostRange? {
+    private inline fun acceptedCostRange(poll: () -> Unit, symbolAt: (Int) -> Long): PathWeightRange? {
         val n = seq.size
-        val reached = Array(n + 1) { BooleanArray(numStatesPerLayer[it]) }
-        val minCost = Array(n + 1) { LongArray(numStatesPerLayer[it]) }
-        val maxCost = Array(n + 1) { LongArray(numStatesPerLayer[it]) }
-        if (initial in 0 until numStatesPerLayer[0]) reached[0][initial] = true
+        val prefix = PathWeightExtrema(numStatesPerLayer)
+        if (initial in 0 until numStatesPerLayer[0]) prefix.seed(0, initial)
         for (i in 0 until n) {
-            val sym = symbolAt(i)
-            val numN = numStatesPerLayer[i + 1]
-            forEachRecord(i) { record ->
-                poll()
-                val from = transitions[record].toInt()
-                val to = transitions[record + 2].toInt()
-                if (from !in reached[i].indices || !reached[i][from] || to !in 0 until numN ||
-                    !recordMatches(record, sym)
-                ) {
-                    return@forEachRecord
-                }
-                val w = if (recordStride == 4) transitions[record + 3] else 0L
-                val nm = addExactOrNull(minCost[i][from], w)
-                val nM = addExactOrNull(maxCost[i][from], w)
-                if (nm == null || nM == null) return acceptedCostRangeBig(poll, symbolAt)
-                if (!reached[i + 1][to]) {
-                    reached[i + 1][to] = true
-                    minCost[i + 1][to] = nm
-                    maxCost[i + 1][to] = nM
-                } else {
-                    if (nm < minCost[i + 1][to]) minCost[i + 1][to] = nm
-                    if (nM > maxCost[i + 1][to]) maxCost[i + 1][to] = nM
+            forEachMatch(i, symbolAt(i), poll) { from, to, weight ->
+                if (prefix.reaches(i, from) && !prefix.extend(i, from, weight, i + 1, to)) {
+                    return acceptedCostRangeWide(poll, symbolAt)
                 }
             }
         }
-        var hasAccept = false
-        var bestLo = 0L
-        var bestHi = 0L
-        for (s in accepting) {
-            poll()
-            if (s in reached[n].indices && reached[n][s]) {
-                if (!hasAccept) {
-                    hasAccept = true
-                    bestLo = minCost[n][s]
-                    bestHi = maxCost[n][s]
-                } else {
-                    if (minCost[n][s] < bestLo) bestLo = minCost[n][s]
-                    if (maxCost[n][s] > bestHi) bestHi = maxCost[n][s]
-                }
-            }
-        }
-        return if (hasAccept) AcceptedCostRange.LongRange(bestLo, bestHi) else null
+        return prefix.rangeOver(n, accepting, poll)
     }
 
-    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
-    private inline fun acceptedCostRangeBig(poll: () -> Unit, symbolAt: (Int) -> Long): AcceptedCostRange? {
+    private inline fun acceptedCostRangeWide(poll: () -> Unit, symbolAt: (Int) -> Long): PathWeightRange? {
         val n = seq.size
-        val minCost = Array(n + 1) { arrayOfNulls<BigInt>(numStatesPerLayer[it]) }
-        val maxCost = Array(n + 1) { arrayOfNulls<BigInt>(numStatesPerLayer[it]) }
-        if (initial in 0 until numStatesPerLayer[0]) {
-            minCost[0][initial] = BIG_ZERO
-            maxCost[0][initial] = BIG_ZERO
-        }
+        val prefix = WidePathWeightExtrema(numStatesPerLayer)
+        if (initial in 0 until numStatesPerLayer[0]) prefix.seed(0, initial)
         for (i in 0 until n) {
-            val sym = symbolAt(i)
-            val numN = numStatesPerLayer[i + 1]
-            forEachRecord(i) { record ->
-                poll()
-                val from = transitions[record].toInt()
-                val to = transitions[record + 2].toInt()
-                if (from !in minCost[i].indices || to !in 0 until numN || !recordMatches(record, sym)) {
-                    return@forEachRecord
-                }
-                val srcMin = minCost[i][from] ?: return@forEachRecord
-                val srcMax = requireNotNull(maxCost[i][from])
-                val bw = bigIntOf(if (recordStride == 4) transitions[record + 3] else 0L)
-                val nm = srcMin + bw
-                val nM = srcMax + bw
-                val prevMin = minCost[i + 1][to]
-                if (prevMin == null || nm < prevMin) minCost[i + 1][to] = nm
-                val prevMax = maxCost[i + 1][to]
-                if (prevMax == null || nM > prevMax) maxCost[i + 1][to] = nM
+            forEachMatch(i, symbolAt(i), poll) { from, to, weight ->
+                if (prefix.reaches(i, from)) prefix.extend(i, from, weight, i + 1, to)
             }
         }
-        var bestLo: BigInt? = null
-        var bestHi: BigInt? = null
-        for (s in accepting) {
-            poll()
-            if (s !in minCost[n].indices) continue
-            val lo = minCost[n][s] ?: continue
-            val hi = requireNotNull(maxCost[n][s])
-            if (bestLo == null || lo < bestLo) bestLo = lo
-            if (bestHi == null || hi > bestHi) bestHi = hi
+        return prefix.rangeOver(n, accepting, poll)
+    }
+
+    // Carries a set of path weights per state from the initial state through the word, or none without a [start].
+    private inline fun <reified S : Any> carryWeights(
+        start: S?,
+        poll: () -> Unit,
+        symbolAt: (Int) -> Long,
+        extend: (weights: S, weight: Long, layer: Int, to: Int, next: Array<S?>) -> Unit,
+    ): Array<S?> {
+        var current = arrayOfNulls<S>(numStatesPerLayer[0])
+        if (start != null) current[initial] = start
+        for (i in seq.indices) {
+            val next = arrayOfNulls<S>(numStatesPerLayer[i + 1])
+            forEachMatch(i, symbolAt(i), poll) { from, to, weight ->
+                val weights = current[from]
+                if (weights != null) extend(weights, weight, i + 1, to, next)
+            }
+            current = next
         }
-        return if (bestLo != null && bestHi != null) AcceptedCostRange.BigRange(bestLo, bestHi) else null
+        return current
     }
 
     // Closest distance from `target` to any accepting path weight matching `symbolAt`, knowing `minW < target < maxW`.
     // `WIDE_PATH_WEIGHT` when a weight along the way leaves `Long`.
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
+    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
     private inline fun closestPathGapLong(
         target: Long,
         minW: Long,
@@ -399,80 +371,40 @@ internal class MddInvariant(
         symbolAt: (Int) -> Long,
     ): Long {
         val n = seq.size
-        val bwdReached = Array(n + 1) { BooleanArray(numStatesPerLayer[it]) }
-        val minTo = Array(n + 1) { LongArray(numStatesPerLayer[it]) }
-        val maxTo = Array(n + 1) { LongArray(numStatesPerLayer[it]) }
+        val suffix = PathWeightExtrema(numStatesPerLayer)
         for (s in accepting) {
             poll()
-            if (s in 0 until numStatesPerLayer[n]) bwdReached[n][s] = true
+            if (s in 0 until numStatesPerLayer[n]) suffix.seed(n, s)
         }
         for (i in n - 1 downTo 0) {
-            val sym = symbolAt(i)
-            val numN = numStatesPerLayer[i + 1]
-            forEachRecord(i) { record ->
-                poll()
-                val from = transitions[record].toInt()
-                val to = transitions[record + 2].toInt()
-                if (from !in bwdReached[i].indices || to !in 0 until numN || !bwdReached[i + 1][to] ||
-                    !recordMatches(record, sym)
-                ) {
-                    return@forEachRecord
-                }
-                val w = if (recordStride == 4) transitions[record + 3] else 0L
-                val nm = addExactOrNull(minTo[i + 1][to], w)
-                val nM = addExactOrNull(maxTo[i + 1][to], w)
-                if (nm == null || nM == null) return WIDE_PATH_WEIGHT
-                if (!bwdReached[i][from]) {
-                    bwdReached[i][from] = true
-                    minTo[i][from] = nm
-                    maxTo[i][from] = nM
-                } else {
-                    if (nm < minTo[i][from]) minTo[i][from] = nm
-                    if (nM > maxTo[i][from]) maxTo[i][from] = nM
-                }
+            forEachMatch(i, symbolAt(i), poll) { from, to, weight ->
+                if (suffix.reaches(i + 1, to) && !suffix.extend(i + 1, to, weight, i, from)) return WIDE_PATH_WEIGHT
             }
         }
         var best = minOf(saturatedDistance(target, minW), saturatedDistance(target, maxW))
-        var current = arrayOfNulls<LongHashSet>(numStatesPerLayer[0])
-        if (initial in current.indices && bwdReached[0][initial]) {
-            current[initial] = LongHashSet().apply { add(0L) }
-        }
-        for (i in 0 until n) {
-            val sym = symbolAt(i)
-            val numN = numStatesPerLayer[i + 1]
-            val next = arrayOfNulls<LongHashSet>(numN)
-            forEachRecord(i) { record ->
+        val started = initial in 0 until numStatesPerLayer[0] && suffix.reaches(0, initial)
+        val start = if (started) LongHashSet().apply { add(0L) } else null
+        val last = carryWeights(start, poll, symbolAt) { weights, weight, layer, to, next ->
+            if (!suffix.reaches(layer, to)) return@carryWeights
+            weights.forEach { prefix ->
                 poll()
-                val from = transitions[record].toInt()
-                val to = transitions[record + 2].toInt()
-                val weights = if (from in current.indices) current[from] else null
-                if (weights == null || to !in 0 until numN || !bwdReached[i + 1][to] || !recordMatches(record, sym)) {
-                    return@forEachRecord
+                val nw = addExactOrNull(prefix, weight)
+                val lo = if (nw == null) null else addExactOrNull(nw, suffix.min(layer, to))
+                val hi = if (nw == null) null else addExactOrNull(nw, suffix.max(layer, to))
+                if (nw == null || lo == null || hi == null) return WIDE_PATH_WEIGHT
+                val minPossible = when {
+                    target < lo -> saturatedDistance(target, lo)
+                    target > hi -> saturatedDistance(target, hi)
+                    else -> 0L
                 }
-                val w = if (recordStride == 4) transitions[record + 3] else 0L
-                val dstMin = minTo[i + 1][to]
-                val dstMax = maxTo[i + 1][to]
-                weights.forEach { prefix ->
-                    poll()
-                    val nw = addExactOrNull(prefix, w)
-                    val lo = if (nw == null) null else addExactOrNull(nw, dstMin)
-                    val hi = if (nw == null) null else addExactOrNull(nw, dstMax)
-                    if (nw == null || lo == null || hi == null) return WIDE_PATH_WEIGHT
-                    val minPossible = when {
-                        target < lo -> saturatedDistance(target, lo)
-                        target > hi -> saturatedDistance(target, hi)
-                        else -> 0L
-                    }
-                    if (minPossible < best) {
-                        val bucket = next[to] ?: LongHashSet().also { next[to] = it }
-                        bucket.add(nw)
-                    }
+                if (minPossible < best) {
+                    val bucket = next[to] ?: LongHashSet().also { next[to] = it }
+                    bucket.add(nw)
                 }
             }
-            current = next
         }
         for (s in accepting) {
-            val weights = (if (s in current.indices) current[s] else null) ?: continue
+            val weights = (if (s in last.indices) last[s] else null) ?: continue
             weights.forEach { w ->
                 poll()
                 val d = saturatedDistance(target, w)
@@ -482,7 +414,7 @@ internal class MddInvariant(
         return best
     }
 
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
+    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
     private inline fun closestPathGapBig(
         target: BigInt,
         minW: BigInt,
@@ -491,89 +423,52 @@ internal class MddInvariant(
         symbolAt: (Int) -> Long,
     ): Long {
         val n = seq.size
-        val minTo = Array(n + 1) { arrayOfNulls<BigInt>(numStatesPerLayer[it]) }
-        val maxTo = Array(n + 1) { arrayOfNulls<BigInt>(numStatesPerLayer[it]) }
+        val suffix = WidePathWeightExtrema(numStatesPerLayer)
         for (s in accepting) {
             poll()
-            if (s in 0 until numStatesPerLayer[n]) {
-                minTo[n][s] = BIG_ZERO
-                maxTo[n][s] = BIG_ZERO
-            }
+            if (s in 0 until numStatesPerLayer[n]) suffix.seed(n, s)
         }
         for (i in n - 1 downTo 0) {
-            val sym = symbolAt(i)
-            val numN = numStatesPerLayer[i + 1]
-            forEachRecord(i) { record ->
-                poll()
-                val from = transitions[record].toInt()
-                val to = transitions[record + 2].toInt()
-                if (from !in minTo[i].indices || to !in 0 until numN || !recordMatches(record, sym)) {
-                    return@forEachRecord
-                }
-                val dstMin = minTo[i + 1][to] ?: return@forEachRecord
-                val dstMax = requireNotNull(maxTo[i + 1][to])
-                val bw = bigIntOf(if (recordStride == 4) transitions[record + 3] else 0L)
-                val nm = dstMin + bw
-                val nM = dstMax + bw
-                val prevMin = minTo[i][from]
-                if (prevMin == null || nm < prevMin) minTo[i][from] = nm
-                val prevMax = maxTo[i][from]
-                if (prevMax == null || nM > prevMax) maxTo[i][from] = nM
+            forEachMatch(i, symbolAt(i), poll) { from, to, weight ->
+                if (suffix.reaches(i + 1, to)) suffix.extend(i + 1, to, weight, i, from)
             }
         }
         val dMin = (target - minW).abs()
         val dMax = (target - maxW).abs()
         var best = if (dMin < dMax) dMin else dMax
-        var current = arrayOfNulls<HashSet<BigInt>>(numStatesPerLayer[0])
-        if (initial in current.indices && minTo[0][initial] != null) {
-            current[initial] = hashSetOf(BIG_ZERO)
-        }
-        for (i in 0 until n) {
-            val sym = symbolAt(i)
-            val numN = numStatesPerLayer[i + 1]
-            val next = arrayOfNulls<HashSet<BigInt>>(numN)
-            forEachRecord(i) { record ->
+        val started = initial in 0 until numStatesPerLayer[0] && suffix.reaches(0, initial)
+        val start = if (started) hashSetOf(BIG_ZERO) else null
+        val last = carryWeights(start, poll, symbolAt) { weights, weight, layer, to, next ->
+            if (!suffix.reaches(layer, to)) return@carryWeights
+            val wide = bigIntOf(weight)
+            for (prefix in weights) {
                 poll()
-                val from = transitions[record].toInt()
-                val to = transitions[record + 2].toInt()
-                val weights = if (from in current.indices) current[from] else null
-                if (weights == null || to !in 0 until numN || !recordMatches(record, sym)) return@forEachRecord
-                val dstMin = minTo[i + 1][to] ?: return@forEachRecord
-                val dstMax = requireNotNull(maxTo[i + 1][to])
-                val bw = bigIntOf(if (recordStride == 4) transitions[record + 3] else 0L)
-                for (prefix in weights) {
-                    poll()
-                    val nw = prefix + bw
-                    val lo = nw + dstMin
-                    val hi = nw + dstMax
-                    val minPossible = when {
-                        target < lo -> lo - target
-                        target > hi -> target - hi
-                        else -> BIG_ZERO
-                    }
-                    if (minPossible < best) {
-                        val bucket = next[to] ?: HashSet<BigInt>().also { next[to] = it }
-                        bucket.add(nw)
-                    }
+                val nw = prefix + wide
+                val lo = nw + suffix.min(layer, to)
+                val hi = nw + suffix.max(layer, to)
+                val minPossible = when {
+                    target < lo -> lo - target
+                    target > hi -> target - hi
+                    else -> BIG_ZERO
+                }
+                if (minPossible < best) {
+                    val bucket = next[to] ?: HashSet<BigInt>().also { next[to] = it }
+                    bucket.add(nw)
                 }
             }
-            current = next
         }
         for (s in accepting) {
-            val weights = (if (s in current.indices) current[s] else null) ?: continue
+            val weights = (if (s in last.indices) last[s] else null) ?: continue
             for (w in weights) {
                 poll()
                 val d = (target - w).abs()
                 if (d < best) best = d
             }
         }
-        return if (best.fitsLong()) best.toLongExact() else Long.MAX_VALUE
+        return best.toLongSaturated()
     }
 
-    private fun bigDistanceSaturated(a: BigInt, b: BigInt): Long {
-        val diff = (a - b).abs()
-        return if (diff.fitsLong()) diff.toLongExact() else Long.MAX_VALUE
-    }
+    private fun bigDistanceSaturated(a: BigInt, b: BigInt): Long = (a - b).abs().toLongSaturated()
 
     private fun unreachedDistances(): Array<IntArray> =
         Array(seq.size + 1) { layer -> IntArray(numStatesPerLayer[layer]) { seq.size + 1 } }
@@ -642,23 +537,9 @@ internal class MddInvariant(
             val range = acceptedCostRange(state::checkScoringWork) { state.assignment.intValue(seq[it]) }
             if (range != null) {
                 val costDomain = state.rootDomains[cost]
-                when (range) {
-                    is AcceptedCostRange.LongRange -> {
-                        if (range.min in costDomain) sink.addChannelingIntSet(state, cost, range.min)
-                        if (range.max != range.min && range.max in costDomain) {
-                            sink.addChannelingIntSet(state, cost, range.max)
-                        }
-                    }
-                    is AcceptedCostRange.BigRange -> {
-                        if (range.min.fitsLong()) {
-                            val lo = range.min.toLongExact()
-                            if (lo in costDomain) sink.addChannelingIntSet(state, cost, lo)
-                        }
-                        if (range.max != range.min && range.max.fitsLong()) {
-                            val hi = range.max.toLongExact()
-                            if (hi in costDomain) sink.addChannelingIntSet(state, cost, hi)
-                        }
-                    }
+                for (bound in setOf(range.wideMin, range.wideMax)) {
+                    val value = if (bound.fitsLong()) bound.toLongExact() else continue
+                    if (value in costDomain) sink.addChannelingIntSet(state, cost, value)
                 }
                 return
             }
@@ -808,10 +689,8 @@ internal class MddInvariant(
                 if (totalWeight !in state.rootDomains[cost]) return false
             }
         }
-        for (i in 0 until n) {
-            if (!state.assumptions.isFrozenInt(seq[i])) state.assignment.setInt(seq[i], chosen[i])
-        }
-        if (cost >= 0 && !state.assumptions.isFrozenInt(cost)) state.assignment.setInt(cost, totalWeight)
+        for (i in 0 until n) state.seedInt(seq[i], chosen[i])
+        if (cost >= 0) state.seedInt(cost, totalWeight)
         return true
     }
 }
@@ -835,21 +714,6 @@ private fun mddPickAllowed(
     return d.ceilingOrNull(lo)?.takeIf { it <= hi }
 }
 
-private sealed class AcceptedCostRange {
-    abstract val wideMin: BigInt
-    abstract val wideMax: BigInt
-
-    class LongRange(val min: Long, val max: Long) : AcceptedCostRange() {
-        override val wideMin: BigInt get() = bigIntOf(min)
-        override val wideMax: BigInt get() = bigIntOf(max)
-    }
-
-    class BigRange(val min: BigInt, val max: BigInt) : AcceptedCostRange() {
-        override val wideMin: BigInt get() = min
-        override val wideMax: BigInt get() = max
-    }
-}
-
 // No distance is negative.
 private const val WIDE_PATH_WEIGHT: Long = -1L
 
@@ -869,6 +733,6 @@ private class StepBatch {
 private class MddLsState(val forward: Array<IntArray>, val backward: Array<IntArray>) {
     val scratch = IntArray(forward.maxOf { it.size })
     var distance = 0
-    var costRange: AcceptedCostRange? = null
+    var costRange: PathWeightRange? = null
     var costGap = 0L
 }

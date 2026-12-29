@@ -90,6 +90,30 @@ internal object SmtTuning {
      * future promotion rather than permanently withholding bit-level propagation.
      */
     const val LAZY_BV_BLAST_CLAUSES_PER_CONFLICT: Long = 8_192L
+
+    /** Clauses of an `and` or `or` gate. */
+    const val BV_AND_CLAUSES: Long = 3L
+
+    /** Clauses of an `xor` gate. */
+    const val BV_XOR_CLAUSES: Long = 4L
+
+    /** Clauses of an `ite` gate. */
+    const val BV_ITE_CLAUSES: Long = 4L
+
+    /** Clauses per bit of an equality test: an `xor` and an `and` gate. */
+    const val BV_EQUALITY_CLAUSES: Long = 7L
+
+    /** Clauses per bit of an order test: an `xor` and an `ite` gate. */
+    const val BV_LESS_CLAUSES: Long = 8L
+
+    /** Estimated clauses per bit of a negation. */
+    const val BV_NEGATION_CLAUSES: Long = 10L
+
+    /** Clauses of a full adder: two `xor`, two `and` and one `or` gate. */
+    const val BV_ADDER_CLAUSES: Long = 17L
+
+    /** Bit pairs of an overflow check per pair of the product, which it forms at twice the width. */
+    const val BV_OVERFLOW_PRODUCT_WEIGHT: Long = 4L
 }
 
 internal data class SmtProbeLimits(
@@ -99,5 +123,11 @@ internal data class SmtProbeLimits(
 ) {
     companion object {
         val None = SmtProbeLimits()
+
+        val Nonlinear = SmtProbeLimits(
+            maxDecisions = SmtTuning.NONLINEAR_FALLBACK_DECISION_LIMIT,
+            workLimit = SmtTuning.NONLINEAR_FALLBACK_WORK_LIMIT,
+            maxRefinements = SmtTuning.NONLINEAR_FALLBACK_REFINEMENT_LIMIT,
+        )
     }
 }

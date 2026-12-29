@@ -10,6 +10,9 @@ import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.arithmetic.RealFunction
+import com.eignex.klause.factor.bool.Cardinality
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
@@ -108,11 +111,11 @@ internal fun verifyRealCoordinates(
 internal class ExactRealPoint(val sample: Sample, val reals: List<BigFraction>) : ExactWitness {
     override fun truth(boolVar: Int): Boolean = sample.boolValue(boolVar)
     override fun at(column: Int): BigFraction = if (column < reals.size) reals[column] else {
-        BigFraction.of(sample.exactIntValue(column - reals.size), BIG_ONE)
+        BigFraction.ofInteger(sample.exactIntValue(column - reals.size))
     }
 
     fun termValue(ref: Int): BigFraction = if (Term.isInt(ref)) {
-        BigFraction.of(sample.exactIntValue(Term.intVar(ref)), BIG_ONE)
+        BigFraction.ofInteger(sample.exactIntValue(Term.intVar(ref)))
     } else reals[Term.realVar(ref)]
 }
 
@@ -168,7 +171,7 @@ internal fun checkExactRealRelation(
     }
     if (factor is Abs && factor.isReal) {
         val operand = reals[factor.operand]
-        val magnitude = if (operand < BigFraction.ZERO) operand.negated() else operand
+        val magnitude = operand.abs()
         return if (magnitude == reals[factor.result]) null
         else Verification.Rejected("real factor $id refutes the assignment")
     }
@@ -192,6 +195,17 @@ internal fun checkExactRealRelation(
         else Verification.Rejected("real factor $id refutes the assignment")
     }
     return checkExactRealRows(id, factor, point, cancellation)
+}
+
+// Whether sample satisfies a clause, cardinality or parity factor. Null for every other kind.
+internal fun Factor.booleanTruth(sample: Sample): Boolean? {
+    fun holds(literal: Int) = Lit.evaluate(literal, sample.boolValue(Lit.variable(literal)))
+    return when (this) {
+        is Clause -> literals.any(::holds)
+        is Cardinality -> literals.count(::holds) in min..max
+        is Xor -> literals.count(::holds) and 1 == targetParity
+        else -> null
+    }
 }
 
 internal fun checkExactRealRows(

@@ -96,11 +96,12 @@ object BuiltInScoringProjectionProvider : ScoringProjectionProvider {
         is AllDifferent -> if (factor.isAffine && factor.variables.reals.isNotEmpty()) heuristic else graded
         is Abs -> if (factor.isReal) heuristic else graded
         is Linear -> if (factor.hasRealStorage || factor.realVars.isNotEmpty()) heuristic else graded
+        is ExactSearchRow -> inert(AssignmentCheckCapability.SOURCE_CERTIFICATION, "exact-search-row")
         is Product -> if (factor.isInteger) graded else heuristic
         is Power -> if (factor.base is Power.Coordinate.Integer) graded else heuristic
         is ObjectiveBoundFactor -> heuristic
-        is RealFiniteDomain -> if (factor.size == 0) emptyDomain else continuous
-        is RealFunction -> continuous
+        is RealFiniteDomain -> if (factor.size == 0) emptyDomain else heuristic
+        is RealFunction -> heuristic
         is GaussianXor -> redundant
         is SymmetryHandling -> symmetry
         is Table, is ConflictTable, is RootedTree, is Mdd, is Regular, is SparseRegular, is GlobalCardinality,

@@ -128,7 +128,7 @@ internal class QuadraticIncumbentLedger(
     // The result of a worker that ended early. A stop of the solve itself is the reason even when the worker was
     // cancelled too, because that cancellation is usually the response to it.
     fun partial(): QuadraticOptimizationResult {
-        val worker = if (engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS) {
+        val worker = if (engine.isWitnessOnly) {
             strategy.localSearch.cancellation
         } else strategy.backtrack.cancellation
         val reason = if (!native.stopped && (runtime.interrupted || worker())) {

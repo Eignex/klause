@@ -91,7 +91,7 @@ class ExactContinuationTest {
 
     @Test
     fun `wide import should preserve cumulative imports under the same ceiling`() {
-        val huge = BigFraction.of(BIG_ONE shl 100, BIG_ONE)
+        val huge = BigFraction.ofInteger(BIG_ONE shl 100)
         val input = ExactContinuationInput(
             listOf(
                 listOf(0 to BigFraction.ONE),
@@ -127,7 +127,7 @@ class ExactContinuationTest {
         val initial = emptyColumn(ContinuationStatus.LOWER, upper = null)
         val session = ExactContinuation(initial)
         assertNotNull(session.resume().values)
-        val huge = BigFraction.of(BIG_ONE shl 140, BIG_ONE)
+        val huge = BigFraction.ofInteger(BIG_ONE shl 140)
         val changed = ExactContinuationInput(
             initial.columns, initial.rhs, listOf(huge), initial.upper,
             initial.headings, initial.statuses,
@@ -233,7 +233,7 @@ class ExactContinuationTest {
 
     @Test
     fun `strict feasibility should retain exact equations across a precision restart`() {
-        val huge = BigFraction.of(BIG_ONE shl 100, BIG_ONE)
+        val huge = BigFraction.ofInteger(BIG_ONE shl 100)
         val input = coupledColumns(huge, lowerStrict = listOf(true, true, false, false))
 
         val result = ExactContinuation(input).resume()
@@ -311,7 +311,7 @@ class ExactContinuationTest {
 
     @Test
     fun `oversized rational import should use exact source values`() {
-        val large = BigFraction.of(BIG_ONE shl 180, BIG_ONE)
+        val large = BigFraction.ofInteger(BIG_ONE shl 180)
         val input = singleColumn(ContinuationStatus.BASIC, ContinuationStatus.FIXED, coefficient = large, lower = null)
 
         val result = ExactContinuation(input).resume()
