@@ -290,9 +290,9 @@ private fun isolatingBoxCondition(
     return PolynomialCondition(boolPins, boxLo, boxHi)
 }
 
-private fun relationToLinearOp(relation: PolynomialRelation): LinearOp = when (relation) {
+private fun relationToLinearOp(relation: PolynomialRelation): LinearOp? = when (relation) {
     PolynomialRelation.EQ -> LinearOp.EQ
-    PolynomialRelation.NE -> LinearOp.NE
+    PolynomialRelation.NE -> null
     PolynomialRelation.LE, PolynomialRelation.LT -> LinearOp.LE
     PolynomialRelation.GE, PolynomialRelation.GT -> LinearOp.GE
 }
@@ -402,21 +402,14 @@ private class PolynomialRealDagLowerer(shared: SharedPolynomialModel) {
             if (negated && guard != Lit.NONE) factors += Clause(intArrayOf(Lit.negate(guard)))
             return
         }
-        if (!negated) {
-            for (i in ops.indices) {
-                for (j in i + 1 until ops.size) {
-                    lowerAtom(PolynomialRealFormula.Atom(ops[i], PolynomialRelation.NE, ops[j]), false, guard)
-                }
+        if (!negated) return
+        val equalities = ArrayList<PolynomialRealFormula>(ops.size * (ops.size - 1) / 2)
+        for (i in ops.indices) {
+            for (j in i + 1 until ops.size) {
+                equalities += PolynomialRealFormula.Atom(ops[i], PolynomialRelation.EQ, ops[j])
             }
-        } else {
-            val equalities = ArrayList<PolynomialRealFormula>(ops.size * (ops.size - 1) / 2)
-            for (i in ops.indices) {
-                for (j in i + 1 until ops.size) {
-                    equalities += PolynomialRealFormula.Atom(ops[i], PolynomialRelation.EQ, ops[j])
-                }
-            }
-            lowerDisjunction(equalities, negated = false, guard = guard)
         }
+        lowerDisjunction(equalities, negated = false, guard = guard)
     }
 
     private fun lowerSelection(selection: PolynomialSelection, negated: Boolean, guard: Int) {
@@ -479,7 +472,9 @@ private class PolynomialRealDagLowerer(shared: SharedPolynomialModel) {
 
     private fun lowerAtom(atom: PolynomialRealFormula.Atom, negated: Boolean, guard: Int) {
         val relation = if (negated) negateRelation(atom.relation) else atom.relation
-        val op = relationToLinearOp(relation)
+        // Disequalities exclude a neighborhood around the hyperplane in binary64, which can make near-boundary exact
+        // solutions unreachable in the guide; leave them relaxed here so exact completion enforces them.
+        val op = relationToLinearOp(relation) ?: return
         val coeffs = LinkedHashMap<Int, Double>()
         val rhs = DoubleArray(1)
         if (!accumulate(atom.left, 1.0, coeffs, rhs) || !accumulate(atom.right, -1.0, coeffs, rhs) ||

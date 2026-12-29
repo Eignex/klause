@@ -516,6 +516,24 @@ class PolynomialStrategyAdaptersTest {
     }
 
     @Test
+    fun `local search should certify a near boundary disequality disjunct rounded in binary64`() {
+        val request = SmtLibPolynomial.parse(
+            "(declare-const x Real) (declare-const y Real) " +
+                "(assert (= x (/ 9007199254740993 9007199254740992))) " +
+                "(assert (or (not (= x 1)) (= x 0))) " +
+                "(assert (= (* y y) 4))",
+        ).realSource().pipelineRequest()
+
+        val sat = assertIs<OpenTheoryResult.Sat>(
+            OpenTheoryPipeline.execute(request, seededParams(maxFlips = 200), FiniteEngine.LOCAL_SEARCH).result,
+        )
+
+        val arithmetic = AlgebraicArithmetic()
+        val y = assertNotNull(sat.assignment.algebraicRealValue(1))
+        assertEquals(0, arithmetic.signAt(RationalPolynomial.of(-4, 0, 1), y))
+    }
+
+    @Test
     fun `local search should not disable a disjunct on a rounded constant residual`() {
         val request = SmtLibPolynomial.parse(
             "(declare-const x Real) " +
