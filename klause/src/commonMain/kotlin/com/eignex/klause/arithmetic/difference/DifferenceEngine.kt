@@ -112,8 +112,8 @@ internal class DifferenceEngine private constructor(
 
     // Checks whether the current feasible potential satisfies `x[t] - x[s] == bound` exactly in
     // `(value, eps)` space. Only when it does can active edges possibly force the equality.
-    fun potentialEquals(s: Int, t: Int, exactBound: BigFraction, scaledBound: Long?): Boolean =
-        lane.potentialEps[t] == lane.potentialEps[s] && lane.differenceEquals(s, t, exactBound, scaledBound)
+    fun matchesDisequalityBound(s: Int, t: Int, index: Int): Boolean =
+        lane.potentialEps[t] == lane.potentialEps[s] && lane.matchesDisequalityBound(s, t, index)
 
     // BFS over active edges with zero reduced weight `(0, 0)`. Under a feasible potential every active
     // edge has non-negative reduced weight, so a zero-reduced-weight path from `from` to `to` exists
@@ -471,7 +471,7 @@ internal class DifferenceEngine private constructor(
             val lane = if (scale != null) {
                 val start = (prior?.lane as? LongDifferenceLane)?.takeIf { it.potential.size == numNodes }
                 LongDifferenceLane(
-                    scale.edgeWeights, scale.denominator, strict,
+                    scale, strict,
                     start?.potentialEps?.copyOf() ?: LongArray(numNodes),
                     start?.potential?.copyOf() ?: LongArray(numNodes),
                 )

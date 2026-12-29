@@ -62,7 +62,6 @@ internal class DifferencePropagation private constructor(
     private val disequalities: GuardIndex,
     private val diseqSource: IntArray,
     private val diseqTarget: IntArray,
-    private val diseqScaledBounds: LongArray?,
 ) {
     // Position -1 owns the unguarded group. A partial group stays at its trail position.
     private var processedTrailPos = -1
@@ -215,16 +214,13 @@ internal class DifferencePropagation private constructor(
             val dIdx = activeDiseq[checkedDiseq]
             val s = diseqSource[dIdx]
             val t = diseqTarget[dIdx]
-            val disequality = fragment.disequalities[dIdx]
-            if (!engine.sameZeroReducedScc(s, t) ||
-                !engine.potentialEquals(s, t, disequality.bound, diseqScaledBounds?.get(dIdx))
-            ) {
+            if (!engine.sameZeroReducedScc(s, t) || !engine.matchesDisequalityBound(s, t, dIdx)) {
                 checkedDiseq++
                 continue
             }
             val pathBack = engine.zeroReducedPath(t, s, stop) ?: return ComponentResult.Indeterminate
             val pathForward = engine.zeroReducedPath(s, t, stop) ?: return ComponentResult.Indeterminate
-            val explanation = disequalityConflict(disequality.guard, pathBack, pathForward, stop)
+            val explanation = disequalityConflict(fragment.disequalities[dIdx].guard, pathBack, pathForward, stop)
                 ?: return ComponentResult.Indeterminate
             return ComponentResult.Conflict(explanation)
         }
@@ -318,7 +314,7 @@ internal class DifferencePropagation private constructor(
             if (stop()) return null
             val engine = DifferenceEngine.create(fragment, scale, stop, prior?.engine) ?: return null
             val guards = DifferenceGuards.create(
-                fragment, engine, scale, diseqSource, diseqTarget, numBools, stop,
+                fragment, engine, diseqSource, diseqTarget, numBools, stop,
             )
             if (stop()) return null
             val edges = GuardIndex.of(fragment.edges.size, litCount, stop) { fragment.edges[it].guard }
@@ -338,7 +334,6 @@ internal class DifferencePropagation private constructor(
                     disequalities = disequalities,
                     diseqSource = diseqSource,
                     diseqTarget = diseqTarget,
-                    diseqScaledBounds = scale?.disequalityBounds,
                 )
             }
         }
