@@ -1,0 +1,118 @@
+package com.eignex.klause.theory.euf
+
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.SearchAtomRegistry
+import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchSession
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class CongruenceClosureComponentMergeTest {
+    @Test
+    fun `a distinct group collision after a pause should explain the merge and restore earlier groups on undo`() {
+        val cc = CongruenceClosureComponent()
+        val a = cc.addConstant()
+        val b = cc.addConstant()
+        val c = cc.addConstant()
+        repeat(193) { cc.markDistinctConstant(a, it) }
+        cc.markDistinctConstant(c, 0)
+        cc.markDistinctConstant(b, 192)
+        val merge = Lit.make(0, true)
+        assertTrue(cc.addEqualityLiteral(merge, a, b, reified = false))
+        var remaining = 80L
+        val control = ExecutionControl(
+            cancellationPredicate = { remaining <= 0 },
+            accounting = WorkMeter { remaining -= it },
+        )
+        val session = SearchSession(listOf(cc), cancellation = control, atoms = SearchAtomRegistry(1))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+
+        assertIs<ComponentResult.Indeterminate>(session.push(SearchDecision.Bool(merge)))
+        assertTrue(cc.areEqual(a, b))
+        var result: ComponentResult = ComponentResult.Indeterminate
+        repeat(8) {
+            if (result is ComponentResult.Indeterminate) {
+                remaining = 80L
+                result = session.propagate()
+            }
+        }
+        val conflict = assertIs<ComponentResult.Conflict>(result)
+        assertEquals(setOf(merge xor 1), assertNotNull(conflict.explanation?.literals).toSet())
+        session.popTo(0)
+        assertTrue(cc.areDisequal(a, c))
+        assertFalse(cc.areDisequal(b, c))
+    }
+
+    @Test
+    fun `an active disequality at the end of a paused transfer should explain both premises`() {
+        val cc = CongruenceClosureComponent()
+        val a = cc.addConstant()
+        val b = cc.addConstant()
+        val separate = Lit.make(0, false)
+        val merge = Lit.make(1, true)
+        repeat(192) { assertTrue(cc.addEqualityLiteral(separate xor 1, a, cc.addConstant())) }
+        assertTrue(cc.addEqualityLiteral(separate xor 1, a, b))
+        assertTrue(cc.addEqualityLiteral(merge, a, b, reified = false))
+        var remaining = Long.MAX_VALUE
+        val control = ExecutionControl(
+            cancellationPredicate = { remaining <= 0 },
+            accounting = WorkMeter { remaining -= it },
+        )
+        val session = SearchSession(listOf(cc), cancellation = control, atoms = SearchAtomRegistry(2))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(separate)))
+
+        remaining = 80L
+        assertIs<ComponentResult.Indeterminate>(session.push(SearchDecision.Bool(merge)))
+        assertTrue(cc.areEqual(a, b))
+        var result: ComponentResult = ComponentResult.Indeterminate
+        repeat(8) {
+            if (result is ComponentResult.Indeterminate) {
+                remaining = 80L
+                result = session.propagate()
+            }
+        }
+        val conflict = assertIs<ComponentResult.Conflict>(result)
+        assertEquals(setOf(separate xor 1, merge xor 1), assertNotNull(conflict.explanation?.literals).toSet())
+    }
+
+    @Test
+    fun `undo during a disequality transfer should leave the survivor free of the copied prefix`() {
+        val cc = CongruenceClosureComponent()
+        val a = cc.addConstant()
+        val b = cc.addConstant()
+        val c = cc.addConstant()
+        val separate = Lit.make(0, false)
+        val d = cc.addConstant()
+        repeat(256) { assertTrue(cc.addEqualityLiteral(separate xor 1, a, cc.addConstant())) }
+        assertTrue(cc.addEqualityLiteral(separate xor 1, a, b))
+        assertTrue(cc.addEqualityLiteral(Lit.make(1, true), a, b, reified = false))
+        assertTrue(cc.addEqualityLiteral(Lit.make(2, true), b, c, reified = false))
+        var remaining = Long.MAX_VALUE
+        val control = ExecutionControl(
+            cancellationPredicate = { remaining <= 0 },
+            accounting = WorkMeter { remaining -= it },
+        )
+        val session = SearchSession(listOf(cc), cancellation = control, atoms = SearchAtomRegistry(3))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(separate)))
+
+        remaining = 40L
+        assertIs<ComponentResult.Indeterminate>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+        assertTrue(cc.areEqual(a, b))
+        assertTrue(cc.addEqualityLiteral(separate xor 1, b, d))
+        remaining = 40L
+        assertIs<ComponentResult.Indeterminate>(session.propagate())
+        session.popTo(1)
+        remaining = 40L
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
+        assertTrue(cc.areDisequal(c, d))
+    }
+}
