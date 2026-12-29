@@ -1,6 +1,7 @@
 package com.eignex.klause.arithmetic.nonlinear
 
-// Every tuning constant of nonlinear elementary bounds, in one place so that each can be read against the others.
+// Every tuning constant of nonlinear arithmetic but its float margins, in one place so that each can be read
+// against the others.
 
 // Default Taylor series order for exact elementary bounds and cuts; fewer terms yield wider but sound outward boxes.
 internal const val DEFAULT_EXACT_TERMS: Int = 8
@@ -11,3 +12,6 @@ internal const val EXACT_LP_MAX_BITS: Int = 4096
 
 // Dyadic denominator grid (2^-32) for outward rounding of exact elementary cuts; coarser grid widens the enclosure.
 internal const val EXACT_DYADIC_SCALE_DENOMINATOR: Long = 1L shl 32
+
+// Initial row capacity of a point polish system; doubles on growth.
+internal const val POLISH_INITIAL_ROWS: Int = 16

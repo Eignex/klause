@@ -7,9 +7,8 @@ package com.eignex.klause.bnb
 // only initial candidate ordering.
 internal const val DEFAULT_PSEUDOCOST: Double = 1.0
 
-// Initial buffer capacities for spatial point polish; both double on growth.
+// Initial Jacobian entry capacity for spatial point polish; doubles on growth.
 internal const val POLISH_INITIAL_ENTRIES: Int = 32
-internal const val POLISH_INITIAL_ROWS: Int = 16
 
 // Jacobian entries charged as one unit of work per conjugate-gradient iteration in spatial point polish.
 internal const val POLISH_ENTRIES_PER_CHARGE: Int = 16
