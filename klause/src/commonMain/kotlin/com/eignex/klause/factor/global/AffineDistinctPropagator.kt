@@ -102,7 +102,7 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
         var matched: LongArray? = null
     }
 
-    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? = state.propagatorFailures[this]
+    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? = state.failureReason
 
     override fun explain(
         state: PropagationState,
@@ -201,7 +201,7 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
     }
 
     private fun fail(state: PropagationState, positions: IntArray, hall: Boolean = false): Boolean {
-        state.propagatorFailures[this] = explain(
+        state.failureReason = explain(
             state,
             state.currentFactor,
             intArrayOf(if (hall) 1 else 0) + positions,
@@ -212,7 +212,6 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
-        state.propagatorFailures.remove(this)
         val n = vars.size
         if (n < 2) return true
         val cache = (state.refPayload[factorId] as? Cache) ?: Cache().also { state.refPayload[factorId] = it }

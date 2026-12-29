@@ -15,14 +15,11 @@ internal class RootedTreePropagator(tree: RootedTree) : InterruptiblePropagator 
         val scratch = (state.refPayload[factorId] as? TreePropagation)
             ?: TreePropagation(graph).also { state.refPayload[factorId] = it }
         val ok = scratch.propagate(state, factorId)
-        if (!ok) scratch.failure?.let { state.propagatorFailures[this] = it }
+        if (!ok) state.failureReason = scratch.failure
         return ok
     }
 
-    override fun interrupted(state: PropagationState, factorId: Int) = Unit
-
-    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        state.propagatorFailures[this]
+    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? = state.failureReason
 
     override fun explain(
         state: PropagationState,

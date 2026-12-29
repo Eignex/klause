@@ -13,10 +13,6 @@ internal class HighDemandUnarySubset(
         reasonPrefix = REASON_TAG,
     )
 
-    fun clearFailure(state: PropagationState) {
-        state.propagatorFailures.remove(unary)
-    }
-
     fun propagate(state: PropagationState, factorId: Int): Boolean {
         var first = Long.MAX_VALUE
         var last = Long.MIN_VALUE

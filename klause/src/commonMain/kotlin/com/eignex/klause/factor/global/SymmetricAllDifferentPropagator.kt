@@ -17,11 +17,10 @@ internal class SymmetricAllDifferentPropagator(
     // The variables the last failed `propagate` rests on: two fixed to one value, or a fixed one and the mirror
     // it could not pin.
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        state.propagatorFailures[this]?.let { state.composeIntVarAtomAntecedents(it) }
+        state.failureReason?.let { state.composeIntVarAtomAntecedents(it) }
             ?: collectLinearTightenAntecedents(state, xs, excludeIdx = -1, extraLit = 0)
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
-        state.propagatorFailures.remove(this)
         val lo = indexOffset.toLong()
         val hi = lo + xs.lastIndex
         for (v in xs) {
@@ -35,7 +34,7 @@ internal class SymmetricAllDifferentPropagator(
             if (d.min != d.max) continue
             val slot = (d.min - lo).toInt()
             if (claimedBy[slot] != -1) {
-                state.propagatorFailures[this] = intArrayOf(claimedBy[slot], v)
+                state.failureReason = intArrayOf(claimedBy[slot], v)
                 return false
             }
             claimedBy[slot] = v
@@ -46,10 +45,10 @@ internal class SymmetricAllDifferentPropagator(
             val target = xs[(d.min - lo).toInt()]
             val mirror = lo + i
             val ant = state.composeIntVarAtomAntecedents(xs[i])
-            state.propagatorFailures[this] = intArrayOf(xs[i], target)
-            if (!state.tightenIntMin(target, mirror, ant)) return false
-            if (!state.tightenIntMax(target, mirror, ant)) return false
-            state.propagatorFailures.remove(this)
+            if (!state.tightenIntMin(target, mirror, ant) || !state.tightenIntMax(target, mirror, ant)) {
+                state.failureReason = intArrayOf(xs[i], target)
+                return false
+            }
         }
         return true
     }

@@ -15,12 +15,10 @@ internal abstract class SuccessorPropagator(protected val succ: IntArray, protec
     final override val initialIntEventWatches: IntArray = IntEvent.allEventWatches(succ)
     final override val consumesIntEventDelta: Boolean = true
 
-    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? = state.propagatorFailures[this]
+    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? = state.failureReason
 
-    final override fun propagate(state: PropagationState, factorId: Int): Boolean {
-        state.propagatorFailures.remove(this)
-        return state.withChangedArcs(factorId, succ) { arcs -> propagate(state, arcs) }
-    }
+    final override fun propagate(state: PropagationState, factorId: Int): Boolean =
+        state.withChangedArcs(factorId, succ) { arcs -> propagate(state, arcs) }
 
     protected abstract fun propagate(state: PropagationState, arcs: CandidateArcs): Boolean
 
@@ -31,8 +29,8 @@ internal abstract class SuccessorPropagator(protected val succ: IntArray, protec
 
     protected fun explain(state: PropagationState) = SuccessorReason(state, succ)
 
-    protected fun fail(reason: SuccessorReason): Boolean {
-        reason.state.propagatorFailures[this] = reason.build()
+    protected open fun fail(reason: SuccessorReason): Boolean {
+        reason.state.failureReason = reason.build()
         return false
     }
 

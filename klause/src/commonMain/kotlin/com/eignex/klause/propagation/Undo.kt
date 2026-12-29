@@ -123,7 +123,7 @@ internal fun PropagationState.undoTo(mark: PropagationState.LevelMark) {
     atoms.dirtyFactors.clear()
     dirtyBools.clear()
     dirtyInts.clear()
-    clearPropagatorFailures()
+    failureReason = null
     conflictLevels = null
     conflictSeedFactors.clear()
     currentLevel = 0

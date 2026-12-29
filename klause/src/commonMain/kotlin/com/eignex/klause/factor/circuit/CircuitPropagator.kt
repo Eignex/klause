@@ -18,9 +18,14 @@ import com.eignex.util.collections.IntArrayList
 internal class CircuitPropagator(succ: IntArray, n: Int) : SuccessorPropagator(succ, n) {
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        if (this in state.propagatorFailures) super.conflictReason(state, factorId) ?: emptyIntArray()
-        else shortFixedCycle(state, succ, limit = n, selfLoops = true)?.let { explain(state).fixedOn(it).build() }
+        super.conflictReason(state, factorId)
+            ?: shortFixedCycle(state, succ, limit = n, selfLoops = true)?.let { explain(state).fixedOn(it).build() }
             ?: collectHoleAndBoundAntecedents(state, succ)
+
+    override fun fail(reason: SuccessorReason): Boolean {
+        reason.state.failureReason = reason.build() ?: emptyIntArray()
+        return false
+    }
 
     override fun SuccessorReason.fixed(i: Int): SuccessorReason =
         add(Lit.make(state.atomVarEq(succ[i], state.intDomains[succ[i]].min), false))

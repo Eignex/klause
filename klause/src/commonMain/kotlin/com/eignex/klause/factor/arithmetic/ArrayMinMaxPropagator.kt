@@ -21,13 +21,12 @@ internal class ArrayMinMaxPropagator(
     override val initialIntEventWatches: IntArray = IntEvent.boundEventWatches(intVars)
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        state.propagatorFailures[this] ?: collectLinearTightenAntecedents(state, intVars, excludeIdx = -1, extraLit = 0)
+        state.failureReason ?: collectLinearTightenAntecedents(state, intVars, excludeIdx = -1, extraLit = 0)
 
     // Each step cites only the side it reads: the result's bound against every term's bound on the same side,
     // and one term's opposite bound for the result's other bound. A step that fails also cites the bound it
     // crossed.
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
-        state.propagatorFailures.remove(this)
         var outer = if (max) Long.MIN_VALUE else Long.MAX_VALUE
         var inner = outer
         var innerVar = xs[0]
@@ -70,7 +69,7 @@ internal class ArrayMinMaxPropagator(
         val held = if (upper) state.tightenIntMax(v, bound, premises) else state.tightenIntMin(v, bound, premises)
         if (held) return true
         val crossed = state.boundReason(v, !upper)
-        state.propagatorFailures[this] = when {
+        state.failureReason = when {
             premises == null -> crossed
             crossed == null -> premises
             else -> premises + crossed

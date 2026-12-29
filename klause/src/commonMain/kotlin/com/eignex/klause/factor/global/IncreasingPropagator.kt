@@ -14,10 +14,9 @@ internal class IncreasingPropagator(private val xs: IntArray, private val gap: I
     // Reads only bounds, so interior value removals need no wake.
     override val initialIntEventWatches: IntArray = IntEvent.boundEventWatches(xs)
 
-    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? = state.propagatorFailures[this]
+    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? = state.failureReason
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
-        state.propagatorFailures.remove(this)
         val d = state.intDomains
         val level = state.currentLevel
 
@@ -29,7 +28,7 @@ internal class IncreasingPropagator(private val xs: IntArray, private val gap: I
             return if (lit == Lit.NONE) IntArray(0) else intArrayOf(lit)
         }
         fun fail(ant: IntArray?, v: Int): Boolean {
-            state.propagatorFailures[this] =
+            state.failureReason =
                 (ant ?: IntArray(0)) + (collectHoleAndBoundAntecedents(state, intArrayOf(v)) ?: IntArray(0))
             return false
         }

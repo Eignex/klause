@@ -57,7 +57,6 @@ internal class NValuePropagator(
     }
 
     override fun interrupted(state: PropagationState, factorId: Int) {
-        state.propagatorFailures.remove(this)
         (state.refPayload[factorId] as? CpGate)?.started = false
     }
 
@@ -67,7 +66,7 @@ internal class NValuePropagator(
     override val consumesIntEventDelta: Boolean = presents.isEmpty()
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        state.propagatorFailures[this] ?: OptionalPresence.withPresencePremises(
+        state.failureReason ?: OptionalPresence.withPresencePremises(
             presents,
             state,
             collectHoleAndBoundAntecedents(state, intVars),
@@ -78,7 +77,7 @@ internal class NValuePropagator(
 
     // Fail with `ant` plus `v`'s own domain, the bound a tightening of `v` ran into.
     private fun failOn(state: PropagationState, ant: IntArray?, v: Int): Boolean {
-        state.propagatorFailures[this] = ReasonLiterals().apply {
+        state.failureReason = ReasonLiterals().apply {
             addAll(ant)
             addAll(collectHoleAndBoundAntecedents(state, intArrayOf(v)))
         }.literals()
@@ -86,7 +85,6 @@ internal class NValuePropagator(
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
-        state.propagatorFailures.remove(this)
         // Optional or excepted positions need not contribute a value, so mandatory matching and
         // kernel filtering cannot count every position as a required representative.
         if (presents.isNotEmpty() || exceptValues.isNotEmpty()) return propagateGreedy(state)

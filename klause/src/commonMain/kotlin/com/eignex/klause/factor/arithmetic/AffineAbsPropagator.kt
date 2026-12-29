@@ -36,11 +36,9 @@ internal class AffineAbsPropagator(private val factor: Abs) : Propagator {
     private val positive = toRowTerms(affineResult.comparedTo(affineOperand, BIG_ONE, LinearOp.EQ))
     private val negative = toRowTerms(affineResult.comparedTo(affineOperand, -BIG_ONE, LinearOp.EQ))
 
-    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        state.propagatorFailures[this]
+    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? = state.failureReason
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
-        state.propagatorFailures.remove(this)
         for (row in lowerRows) if (!enforce(row, state, premises = null)) return false
         val (lo, hi) = operandRange(state, state.intDomains)
         val magnitude = maxOf(lo.abs(), hi.abs())
@@ -49,7 +47,7 @@ internal class AffineAbsPropagator(private val factor: Abs) : Propagator {
         val positivePossible = possible(positive, state)
         val negativePossible = possible(negative, state)
         if (!positivePossible && !negativePossible) {
-            state.propagatorFailures[this] = mergeReasons(
+            state.failureReason = mergeReasons(
                 refutationReason(positive, state),
                 refutationReason(negative, state),
             ) ?: emptyIntArray()
@@ -97,7 +95,7 @@ internal class AffineAbsPropagator(private val factor: Abs) : Propagator {
 
     private fun enforce(row: RowTerms, state: PropagationState, premises: IntArray?): Boolean {
         val ok = wideEnforceRow(state, row.vars, row.coeffs, row.op, row.bound, auxLit = null, premises)
-        if (!ok) state.propagatorFailures[this] = rowConflictReason(state, row, premises)
+        if (!ok) state.failureReason = rowConflictReason(state, row, premises)
         return ok
     }
 

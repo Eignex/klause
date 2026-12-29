@@ -481,18 +481,14 @@ class PropagationState private constructor(
     internal val pbAntecedentSeen: IntHashSet = IntHashSet()
     internal val pbAntecedentBuf: IntArrayList = IntArrayList()
 
-    // Failure clauses or premise variables are private to the state.
-    private val propagatorFailureStore = lazy(LazyThreadSafetyMode.NONE) { mutableMapOf<Propagator, IntArray?>() }
-    internal val propagatorFailures: MutableMap<Propagator, IntArray?> by propagatorFailureStore
+    // What a propagator records as it fails: a clause, or the variables that its conflict reason cites. Reset before
+    // every fire, so a propagator reads only its own record.
+    internal var failureReason: IntArray? = null
 
     // Retained DivMod cells have a state-wide allowance; replaced payloads reuse their reservation.
     internal var divModSupportCells: Int = 0
 
     internal var mddPathWeightCells: Int = 0
-
-    internal fun clearPropagatorFailures() {
-        if (propagatorFailureStore.isInitialized()) propagatorFailures.clear()
-    }
 
     // Per-factor mutable scratch. Its drift across snapshot / restore is intentional: advisory
     // watch state self-corrects on each fire, avoiding snapshot copies of level-aware state.
@@ -1425,6 +1421,7 @@ class PropagationState private constructor(
             if (fid >= baseFactorCount) noteLearnedAssertion(fid)
             currentFactor = fid
             conflictLevels = null
+            failureReason = null
             val propagated = try {
                 finiteMutationInterruptible = f is InterruptiblePropagator
                 f.propagate(this, fid)

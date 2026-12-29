@@ -62,7 +62,7 @@ internal class GlobalCardinalityPropagator(
     private val countsAliasScope = countVars?.any { xsIndexOf.containsKey(it) } == true
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        state.propagatorFailures[this] ?: OptionalPresence.withPresencePremises(
+        state.failureReason ?: OptionalPresence.withPresencePremises(
             presents, state, collectHoleAndBoundAntecedents(state, intVars),
         )
 
@@ -212,7 +212,7 @@ internal class GlobalCardinalityPropagator(
                 return (0 until toRemove.size).all { state.excludeIntValue(x, toRemove[it], ant) }
             }
         }
-        state.propagatorFailures[this] = Reason(state).apply {
+        state.failureReason = Reason(state).apply {
             add(presencePremise)
             for (value in cover) lacks(x, value)
         }.build()
@@ -285,11 +285,11 @@ internal class GlobalCardinalityPropagator(
         for (k in cover.indices) {
             if (lo[k] > hi[k]) return false
             if (lo[k] > possible[k]) {
-                state.propagatorFailures[this] = possibleReason(state, counted, k).build()
+                state.failureReason = possibleReason(state, counted, k).build()
                 return false
             }
             if (hi[k] < definite[k]) {
-                state.propagatorFailures[this] = pinnedReason(state, effectiveXs, k).build()
+                state.failureReason = pinnedReason(state, effectiveXs, k).build()
                 return false
             }
         }
@@ -310,14 +310,14 @@ internal class GlobalCardinalityPropagator(
             if (definite[k] > state.intDomains[cv].min &&
                 !state.tightenIntMin(cv, definite[k].toLong(), pinnedReason(state, effectiveXs, k).build())
             ) {
-                state.propagatorFailures[this] =
+                state.failureReason =
                     pinnedReason(state, effectiveXs, k).apply { countBounds(entry) }.build()
                 return false
             }
             if (possible[k] < state.intDomains[cv].max &&
                 !state.tightenIntMax(cv, possible[k].toLong(), possibleReason(state, counted, k).build())
             ) {
-                state.propagatorFailures[this] =
+                state.failureReason =
                     possibleReason(state, counted, k).apply { countBounds(entry) }.build()
                 return false
             }
@@ -347,7 +347,7 @@ internal class GlobalCardinalityPropagator(
             if (min > state.intDomains[cv].min &&
                 !state.tightenIntMin(cv, min, Reason(state).apply { countBound(lower, isMin = true) }.build())
             ) {
-                state.propagatorFailures[this] = Reason(state).apply {
+                state.failureReason = Reason(state).apply {
                     countBound(lower, isMin = true)
                     countBound(entry, isMin = false)
                 }.build()
@@ -356,7 +356,7 @@ internal class GlobalCardinalityPropagator(
             if (max < state.intDomains[cv].max &&
                 !state.tightenIntMax(cv, max, Reason(state).apply { countBound(upper, isMin = false) }.build())
             ) {
-                state.propagatorFailures[this] = Reason(state).apply {
+                state.failureReason = Reason(state).apply {
                     countBound(upper, isMin = false)
                     countBound(entry, isMin = true)
                 }.build()
@@ -380,7 +380,6 @@ internal class GlobalCardinalityPropagator(
             return true
         }
         val fullDomainScan = rescan || xsHasDups || countsAliasScope
-        state.propagatorFailures.remove(this)
         val origIdx: IntArray = if (presents.isEmpty()) {
             emptyIntArray()
         } else {
@@ -478,7 +477,7 @@ internal class GlobalCardinalityPropagator(
             }
         }
         if (remaining < 0L) {
-            state.propagatorFailures[this] = Reason(state).apply {
+            state.failureReason = Reason(state).apply {
                 for (entry in requireNotNull(cvArr).indices) countBound(entry, isMin = true)
             }.build()
             return false
@@ -667,7 +666,7 @@ internal class GlobalCardinalityPropagator(
             }
             if (obtained < requiredSSFlow) {
                 val reach = flow.residualReachable(superSource)
-                state.propagatorFailures[this] =
+                state.failureReason =
                     cutReason(state, effectiveXs, reach, xToOtherEdgeIdx, flow.frozen).build()
                 return false
             }
@@ -715,7 +714,7 @@ internal class GlobalCardinalityPropagator(
         }
         fun prune(x: Int, value: Long, ant: IntArray?): Boolean {
             if (state.excludeIntValue(x, value, ant)) return true
-            state.propagatorFailures[this] = Reason(state).apply {
+            state.failureReason = Reason(state).apply {
                 ant?.forEach { add(it) }
                 lacksOthers(x)
             }.build()

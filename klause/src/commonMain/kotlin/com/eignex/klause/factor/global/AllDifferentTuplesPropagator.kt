@@ -11,9 +11,8 @@ internal class AllDifferentTuplesPropagator(private val factor: AllDifferentTupl
         factor.intVars.map { IntEvent.pack(it, IntEvent.FIXED) }.toIntArray()
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
-        state.propagatorFailures.remove(this)
         if (factor.repeatedTuple) {
-            state.propagatorFailures[this] = IntArray(0)
+            state.failureReason = IntArray(0)
             return false
         }
         val fixed = HashMap<TupleValues, Int>()
@@ -22,7 +21,7 @@ internal class AllDifferentTuplesPropagator(private val factor: AllDifferentTupl
             if (tuple.any { state.intDomains[it].min != state.intDomains[it].max }) continue
             val key = TupleValues(LongArray(tuple.size) { state.intDomains[tuple[it]].min })
             val previous = fixed.put(key, index) ?: continue
-            state.propagatorFailures[this] = collectHoleAndBoundAntecedents(
+            state.failureReason = collectHoleAndBoundAntecedents(
                 state, factor.tuples[previous] + tuple,
             ) ?: IntArray(0)
             return false
@@ -30,6 +29,5 @@ internal class AllDifferentTuplesPropagator(private val factor: AllDifferentTupl
         return true
     }
 
-    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        state.propagatorFailures[this]
+    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? = state.failureReason
 }

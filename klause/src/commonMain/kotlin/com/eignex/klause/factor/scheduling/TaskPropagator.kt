@@ -35,7 +35,7 @@ internal abstract class TaskPropagator(
     override val initialIntEventWatches: IntArray = IntEvent.boundEventWatches(intVars)
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        state.propagatorFailures[this] ?: OptionalPresence.withPresencePremises(
+        state.failureReason ?: OptionalPresence.withPresencePremises(
             presents,
             state,
             collectLinearTightenAntecedents(state, intVars, excludeIdx = -1, extraLit = 0),
@@ -61,7 +61,7 @@ internal abstract class TaskPropagator(
     )
 
     protected fun fail(reason: TaskView): Boolean {
-        reason.state.propagatorFailures[this] = reason.literals()
+        reason.state.failureReason = reason.literals()
         return false
     }
 
