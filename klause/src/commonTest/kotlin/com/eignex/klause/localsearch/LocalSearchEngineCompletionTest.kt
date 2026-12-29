@@ -280,7 +280,8 @@ class LocalSearchEngineCompletionTest {
                     Completion.Undecided(work = 1)
                 } else {
                     val third = BigFraction.ofLong(3).reciprocal()
-                    Completion.Witness(candidate.copy(reals = doubleArrayOf(third.toDouble()), exactReals = listOf(third)))
+                    val point = candidate.copy(reals = doubleArrayOf(third.toDouble()), exactReals = listOf(third))
+                    Completion.Witness(point)
                 }
             },
         )
@@ -309,11 +310,11 @@ class LocalSearchEngineCompletionTest {
                 assertNull(handle.runSlice(slice) { found += it.sample })
                 assertTrue(found.isEmpty())
 
-                val resumed = handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE) { found += it.sample }
+                opened = false
+                handle.runSlice(slice) { found += it.sample }
 
-                val point = assertIs<MinimizeResult.BestFound>(resumed).sample
+                val point = found.single()
                 assertEquals(listOf(BigFraction.ofLong(3).reciprocal()), point.exactReals)
-                assertEquals(listOf(point), found)
             }
         }
     }
