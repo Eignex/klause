@@ -432,7 +432,32 @@ private class ReducedFloatLeafModel(
     val sourceColumns: IntArray,
     val fixedValues: DoubleArray,
     val droppedCount: Int,
+    val objectiveOffset: MeasuredReal,
 )
+
+private const val LONG_HALF_BITS: Int = 32
+private const val LOW_WORD_MASK: Long = 0xFFFF_FFFFL
+
+private fun measuredLong(value: Long): MeasuredReal =
+    MeasuredReal.exact((value shr LONG_HALF_BITS).toDouble()).scaled(LONG_HALF_BITS) +
+        MeasuredReal.exact((value and LOW_WORD_MASK).toDouble())
+
+private fun omittedObjectiveOffset(
+    model: LpModel,
+    dropped: BooleanArray,
+    fixedValues: DoubleArray,
+): MeasuredReal {
+    val sum = MeasuredReal.Sum().add(MeasuredReal.exact(model.objConstantD))
+    for (j in 0 until model.n) {
+        if (!dropped[j]) continue
+        val cost = model.costD(j)
+        if (!cost.isFinite()) return MeasuredReal.UNDECIDED
+        if (cost != 0.0 && fixedValues[j] != 0.0) {
+            sum.addProduct(cost, MeasuredReal.exact(fixedValues[j]))
+        }
+    }
+    return sum.total()
+}
 
 // Substitutes fixed discrete columns out of a leaf LP so inactive big-M coefficients no longer distort row scaling
 // when re-solving a refused numerical leaf optimum under a tighter simplex tolerance.
@@ -452,7 +477,10 @@ private fun buildReducedFloatLeafModel(
     if (!addReducedColumns(model, dropped, builder, newCol, sourceColumns)) return null
     val rows = collectReducedRows(model, dropped, fixedValues, newCol, cancellation) ?: return null
     if (!emitReducedRows(model, rows, builder, cancellation)) return null
-    return ReducedFloatLeafModel(builder.build(Sense.MINIMIZE), sourceColumns, fixedValues, droppedCount)
+    val objectiveOffset = omittedObjectiveOffset(model, dropped, fixedValues)
+    return ReducedFloatLeafModel(
+        builder.build(Sense.MINIMIZE), sourceColumns, fixedValues, droppedCount, objectiveOffset,
+    )
 }
 
 private fun markFixedDiscreteColumns(
@@ -700,6 +728,33 @@ private fun ReducedFloatLeafModel.extractReals(
     return relaxation.floatReals(fullPrimal, problem)
 }
 
+private fun ReducedFloatLeafModel.sourceObjective(
+    relaxation: LpRelaxation,
+    baseObjective: Double,
+): Double {
+    val internal = if (objectiveOffset.isDecided && baseObjective.isFinite()) {
+        objectiveOffset + MeasuredReal.exact(baseObjective)
+    } else {
+        MeasuredReal.UNDECIDED
+    }
+    val exactObjective = relaxation.model.exactState?.model?.objective
+    val scaled = when {
+        !internal.isDecided -> MeasuredReal.UNDECIDED
+        exactObjective == null -> internal
+        else -> {
+            val scale = exactObjective.scale.approximation
+            val external = exactObjective.externalConstant.approximation
+            when {
+                !scale.isFinite() || scale <= 0.0 || !external.isFinite() -> MeasuredReal.UNDECIDED
+                scale == 1.0 -> internal + MeasuredReal.exact(external)
+                else -> internal * MeasuredReal.exact(scale).reciprocal() + MeasuredReal.exact(external)
+            }
+        }
+    }
+    val total = if (scaled.isDecided) scaled + measuredLong(relaxation.objectiveConstant) else MeasuredReal.UNDECIDED
+    return if (total.isDecided && total.value.isFinite()) total.value else Double.NaN
+}
+
 @Suppress("LongParameterList")
 private fun ReducedFloatLeafModel.inwardLeafResult(
     relaxation: LpRelaxation,
@@ -714,9 +769,16 @@ private fun ReducedFloatLeafModel.inwardLeafResult(
 ): LeafRealResult? {
     val point = extractReals(relaxation, problem, inward.primal)
     if (!target.accept(sample.copy(reals = point)) || cancellation()) return null
-    val loss = inward.objective - base.objective
+    val exactScale = relaxation.model.exactState?.model?.objective?.scale?.approximation ?: 1.0
+    val loss = if (exactScale.isFinite() && exactScale > 0.0) {
+        (inward.objective - base.objective) / exactScale
+    } else {
+        Double.NaN
+    }
+    val sourceBase = sourceObjective(relaxation, base.objective)
     val optimal = base.objective.isFinite() && inward.objective.isFinite() && loss.isFinite() &&
-        loss <= leafInwardOptimumLossTolerance(context.feasibilityTolerance, tightTol, base.objective)
+        sourceBase.isFinite() &&
+        loss <= leafInwardOptimumLossTolerance(context.feasibilityTolerance, tightTol, sourceBase)
     return when {
         optimal -> LeafRealResult(LpVerdict.TOLERANCE_OPTIMUM, point)
         target.refused -> LeafRealResult(LpVerdict.FEASIBLE, point, toleranceCompletion = true)

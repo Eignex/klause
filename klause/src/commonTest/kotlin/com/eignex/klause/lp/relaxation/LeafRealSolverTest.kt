@@ -741,4 +741,34 @@ class LeafRealSolverTest {
             }
         }
     }
+
+    @Test
+    fun `inward leaf recovery should scale objective loss against the full source objective`() {
+        val tol = BigFraction.of(bigIntOf(1), bigIntOf(10_000_000))
+        val upperX = BigFraction.ofLong(1000) + tol
+        val problem = realProblem(
+            Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE), LinearOp.LE, upperX),
+            intDomains = arrayOf(IntDomain(1L, 1L)),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(2000.0),
+        )
+        val objective = LinearObjective(
+            intCoefficients = longArrayOf(500_000L),
+            constant = 500_000L,
+            realCoefficients = doubleArrayOf(-1000.0),
+        )
+        val accept = FiniteSourceAcceptance(
+            accepts = { sample -> sample.approximateRealValue(0) <= 1000.0 + 9.9e-8 },
+            permitsToleranceOptimum = true,
+        )
+        val leaf = Sample(booleanArrayOf(), longArrayOf(1L))
+
+        LeafRealSolver(problem, objective, context = LpSolveContext.finite(true)).use { owner ->
+            val result = owner.solve(leaf, toleranceCheck = accept)
+
+            assertEquals(LpVerdict.FEASIBLE, result.verdict)
+            assertTrue(result.toleranceCompletion)
+            assertEquals(1000.0, result.reals.single(), 1e-6)
+        }
+    }
 }
