@@ -64,6 +64,31 @@ class ForrestTomlinFactorsTest {
     }
 
     @Test
+    fun `trimming triangular endpoints should copy no more entries than repeating the pivot`() {
+        val n = 8
+        val matrix = SparseMatrix.ofColumns(n, n, List(n) { j -> List(j + 1) { it to 1.0 } })
+        val initial = assertIs<LuBuildResult.Built>(BasisFactors(matrix).build(IntArray(n) { it })).factors
+        for (pivot in listOf(n - 1, 0)) {
+            val ft = ForrestTomlinFactors(initial)
+            val spike = BasisWorkspace(n)
+            spike.set(pivot, 1.0)
+
+            assertTrue(ft.updateWithPrecomputedColumn(pivot, spike, 0.0))
+            val trimmed = assertNotNull(ft.lastUpdateWork)
+            for (j in 0 until n) {
+                for (i in 0 until n) {
+                    val expected = if (i < j && (i == pivot || j == pivot)) 0.0 else matrix[i, j]
+                    assertEquals(expected, ft.upper.entry(j, i))
+                    assertEquals(expected, ft.transpose.entry(i, j))
+                }
+            }
+
+            assertTrue(ft.updateWithPrecomputedColumn(pivot, spike, 0.0))
+            assertEquals(assertNotNull(ft.lastUpdateWork).copiedEntries, trimmed.copiedEntries)
+        }
+    }
+
+    @Test
     fun `sparse pivot should clear fewer slices than a rejected dense spike`() {
         val n = 32
         val matrix = SparseMatrix.ofColumns(n, n, List(n) { listOf(it to 1.0) })
