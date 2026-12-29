@@ -503,34 +503,28 @@ class SmtTermSessionTest {
             return vars
         }
 
-        val uncappedRetained = SmtTermSession(
+        fun runPigeonhole(limit: Int): Int = SmtTermSession(
             ExecutionControl.Never,
             recorder = null,
-            learnedClauseLimit = 100_000,
-        ).use { smt ->
-            smt.push()
-            assertPigeonhole(smt, pigeons = 6, holes = 5)
-            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
-            assertTrue(smt.lastCheckRestarts > 0L)
-            smt.learnedClauseCount
-        }
-
-        SmtTermSession(
-            ExecutionControl.Never,
-            recorder = null,
-            learnedClauseLimit = 8,
+            learnedClauseLimit = limit,
         ).use { smt ->
             val guard = smt.declareConst("g", SmtTermSort.Bool)
             smt.assertFormula(guard)
             smt.push()
-            assertPigeonhole(smt, pigeons = 6, holes = 5)
+            assertPigeonhole(smt, pigeons = 7, holes = 6)
             assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
             assertTrue(smt.lastCheckRestarts > 0L)
-            assertTrue(smt.learnedClauseCount < uncappedRetained)
+            val retained = smt.learnedClauseCount
             smt.pop()
 
             val sat = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
             assertEquals(true, sat.model.boolValue(guard))
+            retained
         }
+
+        val uncappedRetained = runPigeonhole(limit = 100_000)
+        val cappedRetained = runPigeonhole(limit = 4)
+
+        assertTrue(cappedRetained < uncappedRetained)
     }
 }

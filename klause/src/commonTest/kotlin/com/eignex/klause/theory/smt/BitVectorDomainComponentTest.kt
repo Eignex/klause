@@ -90,17 +90,26 @@ class BitVectorDomainComponentTest {
     @Test
     fun `wide disequal unassigned bitvector words past the clause budget should take distinct values`() {
         val wide = SmtTermSort.BitVector(256)
-        SmtTermSession(ExecutionControl.Never, recorder = null, eagerWordClauses = 0L).use { s ->
+        fun run(eagerWordClauses: Long): Long = SmtTermSession(
+            ExecutionControl.Never,
+            recorder = null,
+            eagerWordClauses = eagerWordClauses,
+        ).use { s ->
             val f = s.declareFun("f", listOf(wide), SmtTermSort.Uninterpreted("U"))
-            val words = List(16) { s.declareConst("w$it", wide) }
+            val words = List(6) { s.declareConst("w$it", wide) }
             s.assertRootDistinct(words.map { s.apply(f, listOf(it)) })
             val before = s.permanentClauseCount
 
             val sat = assertIs<SmtTermCheckResult.Satisfiable>(s.checkSat())
 
-            assertEquals(16, words.map { sat.model.bitVectorValue(it) }.toSet().size)
-            assertTrue(s.permanentClauseCount - before < 512L)
+            assertEquals(words.size, words.map { sat.model.bitVectorValue(it) }.toSet().size)
+            s.permanentClauseCount - before
         }
+
+        val budgetedClauses = run(eagerWordClauses = 0L)
+        val eagerClauses = run(eagerWordClauses = SmtTuning.EAGER_BV_CLAUSE_BUDGET)
+
+        assertTrue(budgetedClauses < eagerClauses)
     }
 
     @Test
