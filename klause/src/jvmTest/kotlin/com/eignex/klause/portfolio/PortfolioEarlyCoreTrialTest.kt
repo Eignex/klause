@@ -8,6 +8,7 @@ import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.time.TestTimeSource
 
 @RunWith(Parameterized::class)
@@ -40,9 +41,9 @@ class PortfolioEarlyCoreTrialTest(private val incumbentBeforeTrial: Boolean) {
     fun `an early core should retain its unfinished trial before heuristic probes`() {
         val reached = ArrayList<Int>()
 
-        runPortfolio(reached, slices = 4)
+        runPortfolio(reached, slices = 5)
 
-        assertEquals(listOf(0, 1, 3, 3), reached)
+        assertEquals(listOf(0, 0, 1, 3, 3), reached)
     }
 
     @Test
@@ -52,18 +53,21 @@ class PortfolioEarlyCoreTrialTest(private val incumbentBeforeTrial: Boolean) {
             reached += 3
         })
 
-        runPortfolio(reached, slices = 4, core = core)
+        runPortfolio(reached, slices = 6, core = core)
 
-        assertEquals(listOf(0, 1, 3, 2), reached)
+        assertEquals(listOf(0, 0, 1, 3), reached.take(4))
+        assertEquals(2, reached.last())
     }
 
     @Test
     fun `an ordinary auxiliary core should retain heuristic probe order`() {
         val reached = ArrayList<Int>()
 
-        runPortfolio(reached, slices = 3, earlyTrial = false)
+        runPortfolio(reached, slices = 5, earlyTrial = false)
 
-        assertEquals(listOf(0, 1, 2), reached)
+        assertEquals(listOf(0, 0, 1), reached.take(3))
+        assertEquals(2, reached.last())
+        assertTrue(3 !in reached)
     }
 
     companion object {

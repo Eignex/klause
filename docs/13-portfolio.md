@@ -67,8 +67,11 @@ For other optimization models,
 conflict-driven and LP-bounded complete workers go before local search so easy optima settle
 without waiting on heuristic walks and the relaxation can publish a root point and dual bound
 early; neighborhood search joins once an incumbent exists. On a single core, workers are built
-lazily when they first take a turn, and each takes a short initial probe before the main
-schedule begins.
+lazily when they first take a turn. The opening worker starts alone: its one-time preparation does
+not count against its initial window, and it stays on the core through a short fast-start grace
+window that extends while it makes rapid progress. If the problem is still open afterwards, the
+remaining cold workers wake one at a time, interleaved with turns among the already-warm workers,
+so near-complete solves do not pay upfront preparation for every arm in the roster.
 
 Callers can replace the team with a named preset or a single strategy, and an explicit
 choice is respected as given.
@@ -121,7 +124,8 @@ progress at all until the moment it finishes. Judged by visible results, it woul
 starved exactly when it matters. The scheduler therefore works with guarantees first and
 rewards second:
 
-- Every worker gets an initial turn.
+- Every worker gets an initial turn once it wakes, with cold arms staggered onto the core after the
+  opening worker's fast start on a single core.
 - A model may bring a search of its own, as an SMT-LIB script does with its
   [session](03-formats.md#smt-lib). That search settles many scripts quickly or not at all, so it
   goes first and is held to a far smaller share afterwards. An SMT session has its first turn before

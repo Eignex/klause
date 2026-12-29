@@ -5,6 +5,7 @@ import com.eignex.klause.stats.LpStats
 import com.eignex.klause.stats.PortfolioPhase
 import com.eignex.klause.stats.SolveStats
 import com.eignex.kumulant.bandit.UnivariateBandit
+import com.eignex.util.numbers.saturatedAdd
 
 internal class ArmRetirement(val arm: Int, val cause: String)
 
@@ -37,6 +38,7 @@ internal class PortfolioScheduler(
     private val probeWorkLeft = LongArray(workers.size) { settings.slices.probeWork }
     private val probeMillisLeft = LongArray(workers.size) { settings.slices.probeMillis }
     private val declinedLpSegments = IntArray(workers.size)
+    private val fastStart = SingleCoreFastStart(roster, settings, dedicated)
     private var segmentIndex = 0L
     private var feasibilityComplete = false
     private val improving get() = rewards.improving
@@ -89,27 +91,43 @@ internal class PortfolioScheduler(
         val dedicatedLane = dedicated && available == null
         val eligible = if (dedicatedLane) runnable else coverage.withinShare(runnable)
         val earlyCore = if (dedicatedLane) null else earlyCoreTrials.firstOrNull { it in eligible && roster.free(it) }
-        val probe = if (dedicatedLane) null else eligible.filter { !probed[it] && roster.free(it) }
-            .minByOrNull {
-                val worker = workers[it]
-                if (worker.auxiliaryProof) 2 else if (worker.leads && worker.advance == null) 0 else 1
-            }
-        val canRevisit = !dedicatedLane && !improving && earlyCore == null && probe == null
-        val revisit = if (canRevisit && eligible.none { !probed[it] && !roster.retired(it) }) {
-            continuations.revisit(eligible)
-        } else null
-        val priority = if (dedicatedLane) lane else earlyCore ?: probe
-            ?: coverage.owedArm(eligible, improving)
-            ?: coverage.owedCompleteArm(eligible, feasibilityComplete)
+        val fastStartArm = if (dedicatedLane || earlyCore != null) null else fastStart.activeArm(eligible)
+        val coldCandidates = if (dedicatedLane) emptyList() else eligible.filter { !probed[it] && roster.free(it) }
+        val warmEligible = if (fastStart.enabled && coldCandidates.isNotEmpty()) {
+            eligible.filter { probed[it] }
+        } else {
+            eligible
+        }
+        val hasFreeWarm = warmEligible.any(roster::free)
+        val probe = if (dedicatedLane || !fastStart.allowColdWakeup(fastStartArm, coldCandidates, hasFreeWarm)) {
+            null
+        } else {
+            coldCandidates.minByOrNull { probeOrder(workers[it]) }
+        }
+        val pool = if (fastStart.enabled && probe == null && hasFreeWarm) warmEligible else eligible
+        val allProbed = eligible.none { !probed[it] && !roster.retired(it) }
+        val canRevisit = !dedicatedLane && !improving && earlyCore == null && fastStartArm == null &&
+            probe == null && allProbed
+        val revisit = if (canRevisit) continuations.revisit(pool) else null
+        val priority = if (dedicatedLane) lane else earlyCore ?: fastStartArm ?: probe
+            ?: coverage.owedArm(pool, improving)
+            ?: coverage.owedCompleteArm(pool, feasibilityComplete)
             ?: revisit
-            ?: priorityPick(eligible)
-        val reserve = if (priority == null) continuations.reserve(eligible, ladder.resumptionWork) else null
-        val arm = priority ?: reserve?.takeIf { it.funded }?.arm ?: rewards.pick(eligible, coverage::workOf, ladder)
+            ?: priorityPick(pool)
+        val reserve = if (priority == null) continuations.reserve(pool, ladder.resumptionWork) else null
+        val arm = priority ?: reserve?.takeIf { it.funded }?.arm ?: rewards.pick(pool, coverage::workOf, ladder)
         if (arm < 0 || arm !in eligible || !roster.free(arm)) return null
         val revisiting = continuations.selected(arm, canRevisit)
         val initialProbe = !dedicatedLane && !probed[arm]
-        val probing = initialProbe || (improving && trials.needsProbe(arm))
-        return grant(arm, eligible, dedicatedLane, initialProbe, probing, revisiting, reserve, turnCap)
+        val fastStartTurn = fastStartArm == arm || (initialProbe && fastStart.begin(arm))
+        val probing = initialProbe || fastStartTurn || (improving && trials.needsProbe(arm))
+        return grant(arm, eligible, dedicatedLane, initialProbe, fastStartTurn, probing, revisiting, reserve, turnCap)
+    }
+
+    private fun probeOrder(worker: SchedulingArm): Int = when {
+        worker.auxiliaryProof -> 2
+        worker.leads && worker.advance == null -> 0
+        else -> 1
     }
 
     private fun priorityPick(eligible: List<Int>): Int? {
@@ -129,6 +147,7 @@ internal class PortfolioScheduler(
         eligible: List<Int>,
         dedicatedLane: Boolean,
         initialProbe: Boolean,
+        fastStartTurn: Boolean,
         probing: Boolean,
         revisiting: Boolean,
         reserve: DecisionReserve?,
@@ -143,10 +162,17 @@ internal class PortfolioScheduler(
         val auxiliary = improving && trials.awaiting(arm)
         val baseTime = if (auxiliary) trials.capMillis(arm, roster[arm].preparationPending, time) else time
         val baseWork = if (auxiliary) trials.capWork(arm, allowance) else allowance
-        val probeWork = if (initialProbe) minOf(baseWork, probeWorkLeft[arm].coerceAtLeast(1L)) else baseWork
-        val probeTime = if (initialProbe && !settings.workScheduled) {
-            minOf(baseTime, probeMillisLeft[arm].coerceAtLeast(1L))
-        } else baseTime
+        val probeWork = when {
+            initialProbe -> minOf(baseWork, probeWorkLeft[arm].coerceAtLeast(1L))
+            fastStartTurn -> minOf(baseWork, fastStart.remainingWork().coerceAtLeast(1L))
+            else -> baseWork
+        }
+        val probeTime = when {
+            settings.workScheduled -> baseTime
+            initialProbe -> minOf(baseTime, probeMillisLeft[arm].coerceAtLeast(1L))
+            fastStartTurn -> minOf(baseTime, settings.slices.probeMillis, fastStart.remainingMillis().coerceAtLeast(1L))
+            else -> baseTime
+        }
         val hasDecisionBudget = turnCap != null && turnCap.decisionLeft < Long.MAX_VALUE
         val whole = dedicatedLane && (turnCap == null || (hasDecisionBudget && !workers[arm].acceptsInstructionBudget))
         val cappedWork = if (turnCap == null) probeWork else when {
@@ -193,6 +219,7 @@ internal class PortfolioScheduler(
         turnInterrupted: Boolean = false,
     ): SegmentSettlement {
         val arm = claim.arm
+        val wasProbed = probed[arm]
         if (claim.closedProof) credit(arm, Signal.ProofClosure, 1.0)
         val charge = coverage.charge(claim, work, failed)
         if (claim.initialProbe) settleInitialProbe(claim, charge, failed, initializationCancelled, turnInterrupted)
@@ -224,6 +251,8 @@ internal class PortfolioScheduler(
         }
         val retirement = trial.trialExit?.let { ArmRetirement(arm, it) }
             ?: declinedLpRetirement(claim, stats, work, failed, initializationCancelled, turnInterrupted)
+        fastStart.settle(claim, progress, work, charge, wasProbed, probed[arm], failed, initializationCancelled,
+            turnInterrupted, retiredNow = retirement != null)
         return SegmentSettlement(reward, retirement)
     }
 
@@ -293,9 +322,10 @@ internal class PortfolioScheduler(
         turnInterrupted: Boolean,
     ) {
         val arm = claim.arm
-        probeWorkLeft[arm] = (probeWorkLeft[arm] - charge).coerceAtLeast(0L)
+        val probeCharge = fastStart.probeWorkCharged(claim, charge)
+        probeWorkLeft[arm] = (probeWorkLeft[arm] - probeCharge).coerceAtLeast(0L)
         if (!settings.workScheduled) {
-            val elapsedMs = claim.started.elapsedNow().inWholeMilliseconds.coerceAtLeast(0L)
+            val elapsedMs = fastStart.probeMillisCharged(claim)
             probeMillisLeft[arm] = (probeMillisLeft[arm] - elapsedMs).coerceAtLeast(0L)
         }
         val probeExhausted = probeWorkLeft[arm] <= 0L ||
@@ -309,4 +339,204 @@ internal class PortfolioScheduler(
 
     val ledger get() = rewards.ledger
     val proofLedger get() = rewards.proofLedger ?: rewards.ledger
+}
+
+private const val NANOS_PER_MILLI: Long = 1_000_000L
+
+// Single-core fast start and lazy cold-arm stagger: excludes seat 0's one-time preparation from its initial search
+// window, keeps seat 0 running within its fast-start grace while closing or making rapid progress, and interleaves
+// warm turns between successive cold-arm wakeups afterwards.
+private class SingleCoreFastStart(
+    private val roster: SchedulingRoster,
+    private val settings: SchedulerSettings,
+    dedicated: Boolean,
+) {
+    private val workers = roster.workers
+    val enabled: Boolean = !dedicated && settings.lanes == 1 && workers.size > 1
+    private val prepLimitWork = scaledLimit(settings.slices.probeWork, FAST_START_PREPARATION_PROBES)
+    private val prepLimitNanos = millisToNanos(
+        minOf(settings.slices.baseMillis, scaledLimit(settings.slices.probeMillis, FAST_START_PREPARATION_PROBES)),
+    )
+    private val maxWork = scaledLimit(settings.slices.probeWork, FAST_START_GRACE_PROBES)
+    private val maxNanos = millisToNanos(
+        minOf(settings.slices.baseMillis, scaledLimit(settings.slices.probeMillis, FAST_START_GRACE_PROBES)),
+    )
+    private var leader = -1
+    private var active = false
+    private var done = !enabled
+    private var prepNanos = 0L
+    private var prepWork = 0L
+    private var searchNanos = 0L
+    private var searchWork = 0L
+    private var searchLimitNanos = 0L
+    private var searchLimitWork = 0L
+    private var coldWakeupCooldown = 0
+    private var warmedArms = 0
+
+    fun activeArm(eligible: List<Int>): Int? {
+        if (!active) return null
+        val arm = leader
+        if (arm < 0 || roster.retired(arm)) {
+            finish()
+            return null
+        }
+        return arm.takeIf { it in eligible && roster.free(it) }
+    }
+
+    fun allowColdWakeup(activeFastStart: Int?, coldCandidates: List<Int>, hasFreeWarm: Boolean): Boolean {
+        if (!enabled) return true
+        if (activeFastStart != null) return false
+        val auxiliaryOnly = coldCandidates.isNotEmpty() && coldCandidates.all { workers[it].auxiliaryProof }
+        return coldWakeupCooldown <= 0 || !hasFreeWarm || auxiliaryOnly
+    }
+
+    fun begin(arm: Int): Boolean {
+        if (!enabled || done || leader >= 0) return false
+        val worker = workers[arm]
+        if (worker.leads || worker.auxiliaryProof || worker.firstWitnessOnly) return false
+        val ownShare = settings.minShares.getOrElse(arm) { 0.0 }
+        val peerReserved = settings.minShares.indices.any { it != arm && settings.minShares[it] > 0.0 }
+        if (peerReserved && ownShare == 0.0) {
+            done = true
+            return false
+        }
+        leader = arm
+        active = true
+        val baseProbes = if (worker.family.observable) 1 else FAST_START_COMPLETE_PROBES
+        searchLimitWork = scaledLimit(settings.slices.probeWork, baseProbes)
+        searchLimitNanos = millisToNanos(
+            minOf(settings.slices.baseMillis, scaledLimit(settings.slices.probeMillis, baseProbes)),
+        )
+        return true
+    }
+
+    fun probeWorkCharged(claim: PortfolioClaim, charge: Long): Long {
+        if (!enabled || claim.arm != leader) return charge
+        if (claim.preparing) return 0L
+        return (charge - claim.initializationWork.coerceAtLeast(0L)).coerceAtLeast(0L)
+    }
+
+    fun probeMillisCharged(claim: PortfolioClaim): Long {
+        val totalNanos = claim.started.elapsedNow().inWholeNanoseconds.coerceAtLeast(0L)
+        if (!enabled || claim.arm != leader) return totalNanos / NANOS_PER_MILLI
+        if (claim.preparing) return 0L
+        val openingPrepNanos = saturatedAdd(claim.materializationNanos, claim.initializationNanos).coerceAtLeast(0L)
+        return (totalNanos - openingPrepNanos).coerceAtLeast(0L) / NANOS_PER_MILLI
+    }
+
+    fun remainingMillis(): Long {
+        val remainingNanos = if (preparingBeforeSearch()) {
+            (prepLimitNanos - prepNanos).coerceAtLeast(0L)
+        } else {
+            (searchLimitNanos - searchNanos).coerceAtLeast(0L)
+        }
+        return (saturatedAdd(remainingNanos, NANOS_PER_MILLI - 1L) / NANOS_PER_MILLI).coerceAtLeast(1L)
+    }
+
+    fun remainingWork(): Long = if (preparingBeforeSearch()) {
+        (prepLimitWork - prepWork).coerceAtLeast(1L)
+    } else {
+        (searchLimitWork - searchWork).coerceAtLeast(1L)
+    }
+
+    @Suppress("LongParameterList")
+    fun settle(
+        claim: PortfolioClaim,
+        progress: PortfolioProgress,
+        work: Long,
+        charge: Long,
+        wasProbed: Boolean,
+        isProbed: Boolean,
+        failed: Boolean,
+        initializationCancelled: Boolean,
+        turnInterrupted: Boolean,
+        retiredNow: Boolean,
+    ) {
+        if (!enabled) return
+        val arm = claim.arm
+        if (!wasProbed && isProbed) warmedArms++
+        val stopped = failed || initializationCancelled || claim.fault != null || retiredNow
+        if (active && arm == leader) {
+            settleLeader(claim, progress, work, charge, stopped || roster.retired(arm))
+        } else if (done) {
+            settleStagger(arm, wasProbed, isProbed, turnInterrupted, stopped)
+        }
+    }
+
+    private fun settleLeader(
+        claim: PortfolioClaim,
+        progress: PortfolioProgress,
+        work: Long,
+        charge: Long,
+        stopped: Boolean,
+    ) {
+        if (stopped) {
+            finish()
+            return
+        }
+        val totalNanos = claim.started.elapsedNow().inWholeNanoseconds.coerceAtLeast(0L)
+        val progressed = hasProgress(claim, progress)
+        if (claim.preparing) {
+            prepNanos = saturatedAdd(prepNanos, totalNanos)
+            prepWork = saturatedAdd(prepWork, charge)
+            if (progressed) extendLimits()
+            val prepExceeded = prepWork >= prepLimitWork || (!settings.workScheduled && prepNanos >= prepLimitNanos)
+            val firstPrepJustFinished = !claim.preparationPendingAfter && searchWork == 0L && searchNanos == 0L
+            if (prepExceeded && !firstPrepJustFinished) finish()
+            return
+        }
+        val openingPrepNanos = saturatedAdd(claim.materializationNanos, claim.initializationNanos).coerceAtLeast(0L)
+        val openingPrepWork = claim.initializationWork.coerceAtLeast(0L)
+        prepNanos = saturatedAdd(prepNanos, openingPrepNanos)
+        prepWork = saturatedAdd(prepWork, openingPrepWork)
+        searchNanos = saturatedAdd(searchNanos, (totalNanos - openingPrepNanos).coerceAtLeast(0L))
+        searchWork = saturatedAdd(searchWork, ((if (work > 0L) work else charge) - openingPrepWork).coerceAtLeast(0L))
+        if (progressed) extendLimits()
+        if (searchWork >= searchLimitWork || (!settings.workScheduled && searchNanos >= searchLimitNanos)) finish()
+    }
+
+    private fun settleStagger(
+        arm: Int,
+        wasProbed: Boolean,
+        isProbed: Boolean,
+        turnInterrupted: Boolean,
+        stopped: Boolean,
+    ) {
+        if (workers[arm].auxiliaryProof) return
+        if (!wasProbed && isProbed) {
+            if (warmedArms > 1) coldWakeupCooldown = if (stopped) 0 else COLD_ARM_WAKEUP_STRIDE
+        } else if (wasProbed && !turnInterrupted && coldWakeupCooldown > 0) {
+            coldWakeupCooldown--
+        }
+    }
+
+    private fun preparingBeforeSearch(): Boolean =
+        roster[leader].preparationPending && searchNanos == 0L && searchWork == 0L
+
+    private fun finish() {
+        active = false
+        done = true
+        coldWakeupCooldown = 0
+    }
+
+    private fun hasProgress(claim: PortfolioClaim, progress: PortfolioProgress): Boolean {
+        if (workers[claim.arm].family.observable) {
+            val violation = progress.credit[Signal.Violation.name] ?: 0.0
+            return Signal.Improvement.name in progress.credit || violation >= FAST_START_VIOLATION_PROGRESS
+        }
+        return claim.improved || claim.acceptedIncumbents > 0L ||
+            Signal.Floor.name in progress.credit || Signal.RootFixings.name in progress.credit
+    }
+
+    private fun extendLimits() {
+        val nextWork = saturatedAdd(searchWork, settings.slices.probeWork)
+        searchLimitWork = maxOf(searchLimitWork, minOf(maxWork, nextWork))
+        val nextNanos = saturatedAdd(searchNanos, millisToNanos(settings.slices.probeMillis))
+        searchLimitNanos = maxOf(searchLimitNanos, minOf(maxNanos, nextNanos))
+    }
+
+    private fun scaledLimit(unit: Long, factor: Int): Long = unit.coerceAtMost(Long.MAX_VALUE / factor) * factor
+
+    private fun millisToNanos(millis: Long): Long =
+        millis.coerceAtMost(Long.MAX_VALUE / NANOS_PER_MILLI) * NANOS_PER_MILLI
 }

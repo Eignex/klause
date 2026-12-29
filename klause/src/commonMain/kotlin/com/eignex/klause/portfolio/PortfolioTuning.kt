@@ -27,8 +27,26 @@ internal const val DEFAULT_SLICE_GROWTH: Double = 1.5
 internal const val DEFAULT_COMPANION_ACTIVE_MILLIS: Long = 4_000L
 
 // Initial wall-clock probe slice bound for sequential portfolio warm-up: short enough to trim multi-second
-// initial probes while letting fast sub-300ms seat-0 closures finish without waking slower arms.
+// initial probes on cold arms while letting fast closures finish cleanly.
 internal const val DEFAULT_PROBE_SLICE_MILLIS: Long = 300L
+
+// Single-core fast-start multipliers for the opening arm (seat 0), expressed relative to its initial probe
+// allowance: silent complete arms receive two post-preparation probe windows before waking cold peers, rapid
+// progress extends that grace up to four probe windows so near-complete proofs and improving descents finish
+// without paying cold-arm preparation, and one-time preparation is excluded up to four probe windows so a stuck
+// setup cannot starve the roster. Exceeding any bound ends fast start and admits cold peers.
+internal const val FAST_START_COMPLETE_PROBES: Int = 2
+internal const val FAST_START_GRACE_PROBES: Int = 4
+internal const val FAST_START_PREPARATION_PROBES: Int = 4
+
+// Minimum fraction of remaining constraint violation an observable opening arm must remove in one fast-start
+// segment to count as rapid progress and extend its grace window; below it, fast start ends at the current cap.
+internal const val FAST_START_VIOLATION_PROGRESS: Double = 0.25
+
+// Warm-arm segments run between waking successive cold arms on a single core after fast start ends. Staggering
+// lazy wakeups lets warm arms finish near-complete solves before paying upfront preparation and probe costs for
+// the rest of the roster; once the stride elapses, the next cold arm wakes.
+internal const val COLD_ARM_WAKEUP_STRIDE: Int = 1
 
 // Share of an arm's time that checking its candidates may take; deferred candidates are checked at segment end.
 internal const val CANDIDATE_CHECK_SHARE: Double = 0.2

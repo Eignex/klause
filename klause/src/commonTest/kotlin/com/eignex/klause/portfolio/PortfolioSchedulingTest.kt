@@ -329,13 +329,13 @@ class PortfolioSchedulingTest {
                 }
             }
 
-            Portfolio.thompson(workers, minShares = doubleArrayOf(0.75, 0.0)).use {
+            Portfolio.thompson(workers, baseSliceWork = 40L, minShares = doubleArrayOf(0.75, 0.0)).use {
                 it.nodeBudget = budget
                 it.runTimeSource = clock
-                it.solve(ExecutionControl { reached.size >= 3 })
+                it.solve(ExecutionControl { reached.size >= 4 })
             }
 
-            assertEquals(listOf(0, 1, 0), reached)
+            assertEquals(listOf(0, 0, 1, 0), reached)
         }
     }
 

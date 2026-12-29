@@ -46,7 +46,8 @@ class PortfolioWorkAccountingTest {
                         budget.spend()
                         slice.publish(3.0)
                     }
-                    2 -> {
+                    2 -> budget.spend()
+                    3 -> {
                         while (!slice.global() && !slice.pause.isCancelled()) budget.spend()
                         if (slice.global()) return MinimizeResult.Unknown(TerminationReason.Cancelled)
                     }

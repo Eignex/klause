@@ -125,7 +125,7 @@ class PortfolioProgressTest {
 
         assertFailsWith<IllegalStateException> {
             Portfolio.thompson(workers, baseSliceWork = 1, maxSliceWork = 1,
-                diagnostics = PortfolioDiagnostics(2), onProgress = {
+                diagnostics = PortfolioDiagnostics(3), onProgress = {
                     if (it is PortfolioEvent.WorkerExit) error("sink failed")
                 }).use { it.minimize(ExecutionControl.Never) }
         }

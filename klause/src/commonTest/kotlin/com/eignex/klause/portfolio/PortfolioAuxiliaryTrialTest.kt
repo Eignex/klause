@@ -38,7 +38,7 @@ class PortfolioAuxiliaryTrialTest {
             it.minimize(ExecutionControl { reached.size >= 20 })
         }
 
-        assertEquals(listOf(0, 1, 2), reached.take(3))
+        assertEquals(listOf(0, 0, 1, 1, 2), reached.take(5))
         assertEquals(3 + AUXILIARY_SEARCH_WORK_ALLOWANCES, reached.count { it == 1 })
     }
 
@@ -91,7 +91,7 @@ class PortfolioAuxiliaryTrialTest {
 
             Portfolio.thompson(workers, baseSliceWork = 7, maxSliceWork = maximum, reseedStaleThreshold = 0).use {
                 it.incumbentProbeArms = setOf(1)
-                it.minimize(ExecutionControl { reached.size >= expectedSlices + 3 })
+                it.minimize(ExecutionControl { reached.size >= expectedSlices + 4 })
             }
 
             assertEquals(expectedSlices, reached.count { it == 1 })
@@ -123,9 +123,9 @@ class PortfolioAuxiliaryTrialTest {
 
     @Test
     fun `auxiliary search without charged work should have a bounded time trial`() {
-        val reached = runTimedTrial(slices = 6, preparationPending = false)
+        val reached = runTimedTrial(slices = 7, preparationPending = false)
 
-        assertEquals(listOf(0, 1, 1, 1, 0, 0), reached)
+        assertEquals(listOf(0, 0, 1, 1, 1, 0, 0), reached)
     }
 
     @Test
@@ -147,7 +147,7 @@ class PortfolioAuxiliaryTrialTest {
 
             Portfolio.thompson(workers, maxSliceWork = 5_000L, reseedStaleThreshold = 0).use {
                 it.incumbentProbeArms = setOf(1)
-                it.minimize(ExecutionControl { reached.size >= 30 })
+                it.minimize(ExecutionControl { reached.size >= 31 })
             }
 
             assertEquals(AUXILIARY_SEARCH_WORK_ALLOWANCES * 5_000L, search.work)
@@ -157,7 +157,7 @@ class PortfolioAuxiliaryTrialTest {
 
     @Test
     fun `auxiliary trial should bound preparation that cannot enter search`() {
-        val reached = runTimedTrial(slices = 11, preparationPending = true)
+        val reached = runTimedTrial(slices = 12, preparationPending = true)
 
         assertEquals(8, reached.count { it == 1 })
         assertEquals(listOf(0, 0), reached.takeLast(2))
