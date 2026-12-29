@@ -171,16 +171,8 @@ internal class SubcircuitPropagator(private val succ: IntArray, private val n: I
     // root does reach, explained by the two opt-outs and every arc out of R; the backward case mirrors it.
     private fun stronglyConnectedSubcircuit(state: PropagationState, arcs: CandidateArcs): Boolean {
         val mandatory = BooleanArray(n)
-        var mandCount = 0
-        var root = -1
-        for (i in 0 until n) {
-            if (i.toLong() !in state.intDomains[succ[i]]) {
-                mandatory[i] = true
-                mandCount++
-                if (root < 0) root = i
-            }
-        }
-        if (mandCount < 2) return true
+        if (markMandatory(state, mandatory) < 2) return true
+        val root = mandatory.indexOf(true)
         arcs.indexReversed(state)
         for (forward in booleanArrayOf(true, false)) {
             val reached = arcs.reached(state, root, forward)
