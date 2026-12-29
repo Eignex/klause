@@ -13,6 +13,37 @@ import kotlin.test.assertIs
 
 class IncrementalBitVectorOpComponentTest {
     @Test
+    fun `a root comparison treats the top bit of a full operand word as unsigned`() {
+        SmtTermSession().use { s ->
+            val zero = s.bvLiterals(s.bvConst("0".repeat(64)))
+            val high = s.bvLiterals(s.bvConst("1" + "0".repeat(63)))
+            val less = s.boolTermOf(s.registerLazyBvOp(LazyBvOpKind.ULT, zero, high).single())
+            s.assertFormula(s.not(less))
+            val a = s.declareConst("a", SmtTermSort.Bool)
+            val b = s.declareConst("b", SmtTermSort.Bool)
+            s.assertFormula(s.or(listOf(a, b)))
+
+            assertIs<SmtTermCheckResult.Unsatisfiable>(s.checkSat(maxDecisions = 0))
+        }
+    }
+
+    @Test
+    fun `a shift reads complemented completed words across a zero word and a partial top word`() {
+        SmtTermSession().use { s ->
+            val value = "101" + "0".repeat(64) + "1" + "0".repeat(61) + "11"
+            val ones = s.bvLiterals(s.bvConst("1".repeat(value.length)))
+            val inverted = s.registerLazyBvOp(LazyBvOpKind.XOR, s.bvLiterals(s.bvConst(value)), ones)
+            val input = inverted.map { it xor 1 }.toIntArray()
+            val one = s.bvLiterals(s.bvConst("0".repeat(value.length - 1) + "1"))
+            val shifted = s.bvFromLiterals(s.registerLazyBvOp(LazyBvOpKind.LSHR, input, one))
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(s.checkSat(maxDecisions = 0))
+
+            assertEquals("0" + value.dropLast(1), sat.model.bitVectorValue(shifted))
+        }
+    }
+
+    @Test
     fun `a root check should read a high result bit after skipping free lower bits`() {
         SmtTermSession().use { s ->
             val input = s.bvConst("01" + "0".repeat(64))

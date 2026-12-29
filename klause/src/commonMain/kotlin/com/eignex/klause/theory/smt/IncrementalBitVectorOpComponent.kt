@@ -510,11 +510,21 @@ internal class IncrementalBitVectorOpComponent(
     }
 
     private fun unsigned(context: SearchContext, bits: IntArray, root: Boolean): BigInt {
-        var acc = BIG_ZERO
-        for (i in bits.lastIndex downTo 0) {
-            acc = (acc shl 1) + if (truth(context, bits[i], root)) BIG_ONE else BIG_ZERO
+        fun pack(start: Int, width: Int): BigInt {
+            if (width <= Long.SIZE_BITS) {
+                var word = 0L
+                for (i in start until start + width) {
+                    if (truth(context, bits[i], root)) word = word or (1L shl (i - start))
+                }
+                return bigIntOf(word.toULong())
+            }
+            // A balanced merge avoids copying a growing prefix for each word.
+            val lowWidth = (width - 1).takeHighestOneBit()
+            val low = pack(start, lowWidth)
+            val high = pack(start + lowWidth, width - lowWidth)
+            return if (high == BIG_ZERO) low else (high shl lowWidth) + low
         }
-        return acc
+        return pack(0, bits.size)
     }
 
     private fun compareBits(left: IntArray, right: IntArray): Int {
