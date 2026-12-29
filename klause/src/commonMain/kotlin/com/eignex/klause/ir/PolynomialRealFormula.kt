@@ -58,7 +58,13 @@ sealed interface PolynomialRealFormula {
     ) : PolynomialRealFormula {
         private val hash = (31 * left.hashCode() + relation.hashCode()) * 31 + right.hashCode()
         override fun hashCode(): Int = hash
-        override fun equals(other: Any?): Boolean = other is Atom && polynomialFormulasEqual(this, other)
+        override fun equals(other: Any?): Boolean = this === other || (
+            other is Atom &&
+                hash == other.hash &&
+                relation == other.relation &&
+                left == other.left &&
+                right == other.right
+            )
     }
 
     /** Logical complement of the complete operand. */
@@ -68,7 +74,8 @@ sealed interface PolynomialRealFormula {
     ) : PolynomialRealFormula {
         private val hash = 31 * operand.hashCode() + 3
         override fun hashCode(): Int = hash
-        override fun equals(other: Any?): Boolean = other is Not && polynomialFormulasEqual(this, other)
+        override fun equals(other: Any?): Boolean =
+            this === other || (other is Not && hash == other.hash && polynomialFormulasEqual(this, other))
     }
 
     /** Conjunction; an empty conjunction is true. */
@@ -77,7 +84,8 @@ sealed interface PolynomialRealFormula {
 
         /** Captured operands in syntax order. */
         val operands: List<PolynomialRealFormula> get() = values.toList()
-        override fun equals(other: Any?): Boolean = other is And && polynomialFormulasEqual(this, other)
+        override fun equals(other: Any?): Boolean =
+            this === other || (other is And && hash == other.hash && polynomialFormulasEqual(this, other))
         private val hash = 31 * values.contentHashCode() + 1
         override fun hashCode(): Int = hash
     }
@@ -88,7 +96,8 @@ sealed interface PolynomialRealFormula {
 
         /** Captured operands in syntax order. */
         val operands: List<PolynomialRealFormula> get() = values.toList()
-        override fun equals(other: Any?): Boolean = other is Or && polynomialFormulasEqual(this, other)
+        override fun equals(other: Any?): Boolean =
+            this === other || (other is Or && hash == other.hash && polynomialFormulasEqual(this, other))
         private val hash = 31 * values.contentHashCode() + 2
         override fun hashCode(): Int = hash
     }
@@ -103,7 +112,8 @@ internal class PolynomialSelection(
     private val hash = ((31 * result.hashCode() + condition.hashCode()) * 31 + whenTrue.hashCode()) *
         31 + whenFalse.hashCode()
     override fun hashCode(): Int = hash
-    override fun equals(other: Any?): Boolean = other is PolynomialSelection && polynomialFormulasEqual(this, other)
+    override fun equals(other: Any?): Boolean =
+        this === other || (other is PolynomialSelection && hash == other.hash && polynomialFormulasEqual(this, other))
 }
 
 // The formulas a node combines; polynomial operands of atoms and selections are not included.
@@ -202,17 +212,18 @@ private fun polynomialFormulasEqual(left: PolynomialRealFormula, right: Polynomi
         when (first) {
             is PolynomialRealFormula.Constant -> first == second
             is PolynomialRealFormula.BooleanVariable -> first == second
-            is PolynomialRealFormula.Atom ->
-                second is PolynomialRealFormula.Atom && first.relation == second.relation &&
-                    polynomialExpressionsEqual(first.left, second.left) &&
-                    polynomialExpressionsEqual(first.right, second.right)
-            is PolynomialDistinct -> second is PolynomialDistinct && first.operands == second.operands
+            is PolynomialRealFormula.Atom -> first == second
+            is PolynomialDistinct -> first == second
             is PolynomialSelection ->
-                second is PolynomialSelection && first.result == second.result &&
-                    polynomialExpressionsEqual(first.whenTrue, second.whenTrue) &&
-                    polynomialExpressionsEqual(first.whenFalse, second.whenFalse)
-            is PolynomialRealFormula.Not -> second is PolynomialRealFormula.Not
-            is PolynomialRealFormula.And -> second is PolynomialRealFormula.And
-            is PolynomialRealFormula.Or -> second is PolynomialRealFormula.Or
+                second is PolynomialSelection && first.hashCode() == second.hashCode() &&
+                    first.result == second.result &&
+                    first.whenTrue == second.whenTrue &&
+                    first.whenFalse == second.whenFalse
+            is PolynomialRealFormula.Not -> second is PolynomialRealFormula.Not &&
+                first.hashCode() == second.hashCode()
+            is PolynomialRealFormula.And -> second is PolynomialRealFormula.And &&
+                first.hashCode() == second.hashCode()
+            is PolynomialRealFormula.Or -> second is PolynomialRealFormula.Or &&
+                first.hashCode() == second.hashCode()
         }
     }

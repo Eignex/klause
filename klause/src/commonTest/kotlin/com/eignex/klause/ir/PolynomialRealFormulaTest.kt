@@ -4,6 +4,7 @@ import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
 
 class PolynomialRealFormulaTest {
     @Test
@@ -32,6 +33,22 @@ class PolynomialRealFormulaTest {
 
         assertEquals(first, second)
         assertEquals(first.hashCode(), second.hashCode())
+    }
+
+    @Test
+    fun `distinct nested formulas should remain distinct in hash sets without quadratic equality walks`() {
+        val seen = HashSet<PolynomialRealFormula>()
+        var current: PolynomialRealFormula = PolynomialRealFormula.BooleanVariable(SourceBoolId(0))
+        seen.add(current)
+        var previous = current
+        repeat(2_000) {
+            current = PolynomialRealFormula.And(listOf(current))
+            assertNotEquals(previous, current)
+            seen.add(current)
+            previous = current
+        }
+
+        assertEquals(2_001, seen.size)
     }
 
     @Test

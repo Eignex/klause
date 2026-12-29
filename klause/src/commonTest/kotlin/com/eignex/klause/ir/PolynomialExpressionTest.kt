@@ -4,6 +4,7 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 
 class PolynomialExpressionTest {
     @Test
@@ -29,6 +30,23 @@ class PolynomialExpressionTest {
 
         assertEquals(first, second)
         assertEquals(first.hashCode(), second.hashCode())
+    }
+
+    @Test
+    fun `distinct nested expressions should remain distinct in hash sets without quadratic equality walks`() {
+        val factor = PolynomialExpression.Constant.of(bigIntOf(-1))
+        val seen = HashSet<PolynomialExpression>()
+        var current: PolynomialExpression = PolynomialExpression.Variable(SourceRealId(0))
+        seen.add(current)
+        var previous = current
+        repeat(2_000) {
+            current = PolynomialExpression.Product(listOf(factor, current))
+            assertNotEquals(previous, current)
+            seen.add(current)
+            previous = current
+        }
+
+        assertEquals(2_001, seen.size)
     }
 
     @Test

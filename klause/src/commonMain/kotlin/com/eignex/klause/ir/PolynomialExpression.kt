@@ -53,7 +53,8 @@ sealed interface PolynomialExpression {
 
         /** Captured operands in syntax order. */
         val operands: List<PolynomialExpression> get() = values.toList()
-        override fun equals(other: Any?): Boolean = other is Sum && polynomialExpressionsEqual(this, other)
+        override fun equals(other: Any?): Boolean =
+            this === other || (other is Sum && hash == other.hash && polynomialExpressionsEqual(this, other))
         private val hash = 31 * values.contentHashCode() + 1
         override fun hashCode(): Int = hash
     }
@@ -65,7 +66,8 @@ sealed interface PolynomialExpression {
 
         /** Captured operands in syntax order. */
         val operands: List<PolynomialExpression> get() = values.toList()
-        override fun equals(other: Any?): Boolean = other is Product && polynomialExpressionsEqual(this, other)
+        override fun equals(other: Any?): Boolean =
+            this === other || (other is Product && hash == other.hash && polynomialExpressionsEqual(this, other))
         private val hash = 31 * values.contentHashCode() + 2
         override fun hashCode(): Int = hash
     }
@@ -80,7 +82,7 @@ sealed interface PolynomialExpression {
         private val hash = 31 * base.hashCode() + exponent
         override fun hashCode(): Int = hash
         override fun equals(other: Any?): Boolean =
-            other is Power && polynomialExpressionsEqual(this, other)
+            this === other || (other is Power && hash == other.hash && polynomialExpressionsEqual(this, other))
         init {
             require(exponent >= 0) { "negative polynomial exponent" }
         }
@@ -107,13 +109,16 @@ internal fun PolynomialExpression.remap(remap: VarRemap): PolynomialExpression =
         }
     }
 
-internal fun polynomialExpressionsEqual(left: PolynomialExpression, right: PolynomialExpression): Boolean =
+private fun polynomialExpressionsEqual(left: PolynomialExpression, right: PolynomialExpression): Boolean =
     graphsEqual(left, right, { it.children() }) { first, second ->
         when (first) {
             is PolynomialExpression.Constant -> first == second
             is PolynomialExpression.Variable -> first == second
-            is PolynomialExpression.Power -> second is PolynomialExpression.Power && first.exponent == second.exponent
-            is PolynomialExpression.Sum -> second is PolynomialExpression.Sum
-            is PolynomialExpression.Product -> second is PolynomialExpression.Product
+            is PolynomialExpression.Power -> second is PolynomialExpression.Power &&
+                first.exponent == second.exponent && first.hashCode() == second.hashCode()
+            is PolynomialExpression.Sum -> second is PolynomialExpression.Sum &&
+                first.hashCode() == second.hashCode()
+            is PolynomialExpression.Product -> second is PolynomialExpression.Product &&
+                first.hashCode() == second.hashCode()
         }
     }
