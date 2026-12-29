@@ -251,7 +251,7 @@ internal class HyperSparseSolve(
     private fun eliminate(j: Int, work: BasisWorkspace): Long {
         val rhs = work.values[j]
         if (rhs == 0.0) return 0
-        val override = matrix.overrideOrNull(j)
+        val override = matrix.readOverride(j)
         if (override != null && override !is BasisSlice) {
             val value = if (unitDiagonal) rhs else rhs / override.entry(j)
             val products = override.scatterInto(work, -value, j)
@@ -411,11 +411,20 @@ internal class BasisTriangularMatrix private constructor(
     }
 
     fun overrideOrNull(j: Int): BasisColumn? = overrides?.get(j)
+    var segmentTraversals = 0L
+        private set
+
+    fun readOverride(j: Int): BasisColumn? {
+        val column = overrideOrNull(j)
+        if (column is JoinedBasisColumn) segmentTraversals++
+        return column
+    }
+
     fun baseOffset(j: Int): Int = basePointers[j]
     fun baseCount(j: Int): Int = basePointers[j + 1] - basePointers[j]
 
     inline fun forEachEntry(j: Int, start: Int = 0, read: (Int, Double) -> Unit) {
-        val column = overrideOrNull(j)
+        val column = readOverride(j)
         if (column == null) {
             for (k in baseOffset(j) + start until baseOffset(j + 1)) read(baseIndices[k], baseValues[k])
         } else {

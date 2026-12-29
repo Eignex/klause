@@ -10,6 +10,39 @@ import kotlin.test.assertTrue
 
 class HyperSparseSolveTest {
     @Test
+    fun `sparse traversal should reuse an edited row until its owner replaces it`() {
+        val n = 6
+        val matrix = BasisTriangularMatrix(SparseMatrix.ofColumns(n, n, List(n) { listOf(it to 1.0) }))
+        val suffix = BasisSlice(intArrayOf(3, 5), doubleArrayOf(4.0, -2.0))
+        val prefix = JoinedBasisColumn(BasisCoefficient(0, 2.0), BasisCoefficient(1, -3.0))
+        matrix[0] = JoinedBasisColumn(prefix, suffix)
+        val solver = HyperSparseSolve(matrix, lower = true, unitDiagonal = false, densityThreshold = 1.0)
+        val rhs = BasisWorkspace(n)
+        rhs.set(0, 2.0)
+        assertTrue(solver.solve(rhs, 0.0).sparse)
+        val initial = matrix.segmentTraversals
+        assertTrue(initial > 0)
+        val fork = assertNotNull(matrix.fork({ false }, null))
+
+        rhs.clear()
+        rhs.set(0, 4.0)
+        assertTrue(solver.solve(rhs, 0.0).sparse)
+        assertEquals(initial, matrix.segmentTraversals)
+        assertContentEquals(doubleArrayOf(2.0, 6.0, 0.0, -8.0, 0.0, 4.0), rhs.values)
+
+        matrix[0] = JoinedBasisColumn(prefix, BasisSlice(intArrayOf(2, 4), doubleArrayOf(-5.0, 7.0)))
+        rhs.clear()
+        rhs.set(0, 2.0)
+        solver.solve(rhs, 0.0)
+        assertTrue(matrix.segmentTraversals > initial)
+        assertContentEquals(doubleArrayOf(1.0, 3.0, 5.0, 0.0, -7.0, 0.0), rhs.values)
+        rhs.clear()
+        rhs.set(0, 2.0)
+        HyperSparseSolve(fork, lower = true, unitDiagonal = false, densityThreshold = 1.0).solve(rhs, 0.0)
+        assertContentEquals(doubleArrayOf(1.0, 3.0, 0.0, -4.0, 0.0, 2.0), rhs.values)
+    }
+
+    @Test
     fun `fork should keep the latest edits and isolate subsequent column replacements`() {
         val n = 129
         val matrix = BasisTriangularMatrix(SparseMatrix.ofColumns(n, n, List(n) { listOf(it to 1.0) }))
