@@ -256,8 +256,8 @@ class IncrementalLiraComponent : SearchComponent,
         return literal
     }
 
-    internal fun beginQuery(context: SearchContext, stop: ExecutionControl): Boolean =
-        differences.beginQuery(context, stop)
+    internal fun beginQuery(context: SearchContext, stop: ExecutionControl, useDifferences: Boolean): Boolean =
+        differences.beginQuery(context, stop, useDifferences)
 
     internal fun comparisonValue(literal: Int): Boolean {
         val row = checkNotNull(guardedByBoolVar[literal ushr 1]).first { it.literal == literal && it.reified }

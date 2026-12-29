@@ -129,7 +129,8 @@ class SmtTermSession(
     private lateinit var atoms: SearchAtomRegistry
     private lateinit var relevant: SmtBranching
     private val arithmeticVariables = IntHashSet()
-    private lateinit var branching: HeuristicBooleanBranching
+    private lateinit var focusedBranching: HeuristicBooleanBranching
+    private lateinit var probeBranching: HeuristicBooleanBranching
     private lateinit var search: SearchSession
 
     internal val gateClauses = GateClauses(::allocateBoolLit, ::addPermanentClause)
@@ -243,7 +244,8 @@ class SmtTermSession(
         atoms = SearchAtomRegistry(0)
         relevant = SmtBranching()
         arithmeticVariables.clear()
-        branching = HeuristicBooleanBranching(relevant, 0, Random(0), ByteArray(0), atoms)
+        focusedBranching = HeuristicBooleanBranching(relevant, 0, Random(0), ByteArray(0), atoms)
+        probeBranching = HeuristicBooleanBranching(atoms = atoms, prioritizeSourceBools = false)
         search = SearchComponentSet(
             listOf(cc, lira, sharer, lazyBv, bvDomain, arrays, datatypes, boolDomain, nonlinear),
         ).session(cancellation = combinedControl, atoms = atoms)
@@ -1257,7 +1259,13 @@ class SmtTermSession(
             if (!flushPendingBoolCcNodes() || !flushPendingBvCcNodes()) {
                 return unknownWithProbeStatus(controls, probe)
             }
-            if (!lira.beginQuery(search, combinedControl)) return unknownWithProbeStatus(controls, probe)
+            // Product refinement depends on the relaxation point. Decide comparisons and check
+            // the full relaxation along the trail before spending the probe on spurious points.
+            val probing = probe != SmtProbeLimits.None
+            val branching = if (probing) probeBranching else focusedBranching
+            if (!lira.beginQuery(search, combinedControl, useDifferences = !probing)) {
+                return unknownWithProbeStatus(controls, probe)
+            }
             val activeLits = IntArrayList()
             val namedLitToName = HashMap<Int, String>()
             val assumptionLitToIndex = MutableIntIntMap()
@@ -1339,6 +1347,7 @@ class SmtTermSession(
                 is AssumptionSearchResult.Unsatisfiable -> {
                     val finalCore = if (minimizeCore) {
                         minimizeAssumptionCore(
+                            branching = branching,
                             initialCore = result.unsatCore,
                             scopeActivationLits = scopeActivationSet(scopes),
                             maxDecisions = effectiveMaxDecisions,
@@ -1514,6 +1523,7 @@ class SmtTermSession(
 
     // Deletion-based core minimization over the small CDCL(T) core while keeping active scope guards fixed.
     private fun minimizeAssumptionCore(
+        branching: HeuristicBooleanBranching,
         initialCore: IntArray,
         scopeActivationLits: IntHashSet,
         maxDecisions: Long,

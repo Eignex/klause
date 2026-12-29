@@ -36,10 +36,14 @@ internal class IncrementalDifferences {
         }
     }
 
-    fun beginQuery(context: SearchContext, stop: ExecutionControl): Boolean {
+    fun beginQuery(context: SearchContext, stop: ExecutionControl, enabled: Boolean): Boolean {
         graph = null
         trail.clear()
-        if (variables == 0) return true
+        if (!enabled || variables == 0) {
+            values = IntArray(0)
+            levels = IntArray(0)
+            return true
+        }
         if (stop.stoppedAfter(edges.size.toLong() + disequalities.size + variables)) return false
         val fragment = RealDifferenceFragment(edges.toList(), disequalities.toList())
         val prepared = DifferencePropagation.prepare(fragment, variables, stop) ?: return !stop()
