@@ -516,6 +516,23 @@ class PolynomialStrategyAdaptersTest {
     }
 
     @Test
+    fun `local search should not disable a disjunct on a rounded constant residual`() {
+        val request = SmtLibPolynomial.parse(
+            "(declare-const x Real) " +
+                "(assert (or (= (+ x 9007199254740992 1) (+ x 1 9007199254740992)) (= x 0))) " +
+                "(assert (= (* x x) 4)) (assert (> x 0))",
+        ).realSource().pipelineRequest()
+
+        val sat = assertIs<OpenTheoryResult.Sat>(
+            OpenTheoryPipeline.execute(request, seededParams(maxFlips = 200), FiniteEngine.LOCAL_SEARCH).result,
+        )
+
+        val arithmetic = AlgebraicArithmetic()
+        val x = assertNotNull(sat.assignment.algebraicRealValue(0))
+        assertEquals(0, arithmetic.compare(x, arithmetic.rational(BigFraction.ofLong(2))))
+    }
+
+    @Test
     fun `buildPolynomialRealLocalSearchModel should memoize shared disjunctive subformulas linearly`() {
         val chain = (1..20).joinToString(" ") { "(> x $it)" }
         val request = SmtLibPolynomial.parse(
