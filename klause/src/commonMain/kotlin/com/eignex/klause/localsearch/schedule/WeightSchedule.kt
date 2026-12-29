@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch.schedule
 
+import com.eignex.klause.localsearch.LOCAL_SEARCH_OPERATION_BATCH
 import com.eignex.util.collections.IntIndexedCollection
 import kotlin.random.Random
 
@@ -54,35 +55,52 @@ class WeightSchedule(
     }
 
     // Apply an armed bump and its relax pass; violated holds the violated factor ids, base the seeds.
-    internal fun applyTo(weights: DoubleArray, base: DoubleArray, violated: IntIndexedCollection, rng: Random) {
+    internal inline fun applyTo(
+        weights: DoubleArray,
+        base: DoubleArray,
+        violated: IntIndexedCollection,
+        rng: Random,
+        checkpoint: () -> Unit = {},
+    ) {
         if (!pendingBump) return
         pendingBump = false
-        bumpAndRelax(weights, base, violated, rng)
+        bumpAndRelax(weights, base, violated, rng, checkpoint)
     }
 
     // Immediate escalation at a local minimum where no candidate was emitted; re-anchors so the next pick
     // does not bump a second time for the same stalled step.
-    internal fun bumpAtLocalMinimum(
+    internal inline fun bumpAtLocalMinimum(
         nextStep: Long,
         weights: DoubleArray,
         base: DoubleArray,
         violated: IntIndexedCollection,
         rng: Random,
+        checkpoint: () -> Unit = {},
     ) {
         pendingBump = false
-        bumpAndRelax(weights, base, violated, rng)
+        bumpAndRelax(weights, base, violated, rng, checkpoint)
         progress.restartAt(nextStep)
     }
 
-    private fun bumpAndRelax(weights: DoubleArray, base: DoubleArray, violated: IntIndexedCollection, rng: Random) {
+    private inline fun bumpAndRelax(
+        weights: DoubleArray,
+        base: DoubleArray,
+        violated: IntIndexedCollection,
+        rng: Random,
+        checkpoint: () -> Unit,
+    ) {
         val relaxNow = relaxes && (relaxProbability >= 1.0 || rng.nextDouble() < relaxProbability)
-        if (relaxBeforeBump && relaxNow) relax(weights, base)
-        for (i in 0 until violated.size) weights[violated[i]] += increment
-        if (!relaxBeforeBump && relaxNow) relax(weights, base)
+        if (relaxBeforeBump && relaxNow) relax(weights, base, checkpoint)
+        for (i in 0 until violated.size) {
+            if (i % LOCAL_SEARCH_OPERATION_BATCH == 0) checkpoint()
+            weights[violated[i]] += increment
+        }
+        if (!relaxBeforeBump && relaxNow) relax(weights, base, checkpoint)
     }
 
-    private fun relax(weights: DoubleArray, base: DoubleArray) {
+    private inline fun relax(weights: DoubleArray, base: DoubleArray, checkpoint: () -> Unit) {
         for (i in weights.indices) {
+            if (i % LOCAL_SEARCH_OPERATION_BATCH == 0) checkpoint()
             val target = relaxTargetScale * base[i]
             weights[i] = target + (weights[i] - target) * relaxKeep
         }

@@ -18,7 +18,7 @@ internal fun LocalSearchEngine.streamImpl(
     val maxFlips = moveCap(params)
     return sequence {
         val state = newSatisfyState(params, effectiveAssumptions, warm, seed, checkpoint, timing)
-        val progress = LocalSearchProgress(state, params, warm, sink, checkpoint)
+        val progress = LocalSearchProgress(state, params, null, sink, checkpoint)
         var flipsSinceRestart = 0
         var bestCost = state.cost
         val unboundedEmpty = problem.numBoolVars == 0 && problem.numIntVars == 0 && problem.numRealVars == 0 &&
@@ -45,7 +45,11 @@ internal fun LocalSearchEngine.streamImpl(
         val continuousStart = fixedDiscreteContinuous(state)
         var checkContinuousStart = continuousStart
 
-        fun reportProgress() = progress.satisfaction(moves, restartCount, stallCount, bestCost, everFeasible)
+        var partialWeights = false
+        fun reportProgress() {
+            progress.satisfaction(moves, restartCount, stallCount, bestCost, everFeasible)
+            if (!partialWeights) warm?.captureFrom(state)
+        }
 
         // A restart transition consumes one unit of the maxFlips/maxInstructions allowance, same as
         // an applied move (see `LocalSearchParams.maxInstructions`).
@@ -62,6 +66,19 @@ internal fun LocalSearchEngine.streamImpl(
         suspend fun SequenceScope<Sample?>.pause() {
             reportProgress()
             yield(null)
+        }
+
+        // The suspended walk owns the partial weights and the smoothing draw. Only a complete
+        // pass may escape through the session, even when a one-shot search exits here.
+        suspend fun SequenceScope<Sample?>.pauseWeights(): Boolean {
+            partialWeights = true
+            if (checkpoint == null) return false
+            checkpoint.shouldPause(moves)
+            do {
+                pause()
+            } while (params.cancellation())
+            partialWeights = false
+            return true
         }
 
         try {
@@ -121,7 +138,7 @@ internal fun LocalSearchEngine.streamImpl(
                         }
                         // Sync warm state on every yield so streaming consumers that never drain the
                         // sequence still see captured weights.
-                        progress.captureWarm()
+                        warm?.captureFrom(state)
                         progress.charge(moves)
                         checkpoint?.shouldPause(moves)
                         yield(solution)
@@ -137,14 +154,21 @@ internal fun LocalSearchEngine.streamImpl(
                     if (checkpoint?.shouldPause(moves) == true) pause()
                     continue
                 }
-                val move = timing.inPhase("selection") { strategy.pickMove(state, params.cancellation) }
+                val move = timing.inPhase("selection") {
+                    strategy.pickMove(state, params.cancellation) {
+                        if (params.cancellation() && !pauseWeights()) return@sequence
+                    }
+                }
                 if (move == null) {
                     if (params.cancellation()) {
                         window.expire()
                         continue
                     }
                     if (unboundedEmpty) break
-                    if (strategy.escalateLocalMinimum(state)) {
+                    val escalated = strategy.escalateLocalMinimum(state) {
+                        if (params.cancellation() && !pauseWeights()) return@sequence
+                    }
+                    if (escalated) {
                         stallCount++
                         moves++
                         flipsSinceRestart++

@@ -16,6 +16,7 @@ import com.eignex.klause.localsearch.scoreCandidate
 import com.eignex.klause.localsearch.scoring.MoveScoring
 import com.eignex.klause.solution.Move
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.collections.IntArrayList
 import kotlin.math.exp
@@ -132,12 +133,27 @@ class SourceDrivenStrategy(
     fun pickMove(state: LocalSearchState): Move? = pickMove(state, ExecutionControl.Never)
 
     internal fun pickMove(state: LocalSearchState, cancellation: ExecutionControl): Move? =
-        state.scoringPick(cancellation) { pickCollectedMove(state, cancellation) }
+        state.scoringPick(cancellation) {
+            val stall = updateSchedules(state) {}
+            pickCollectedMove(state, cancellation, stall)
+        }
+
+    // A weight pass may suspend, so it must run outside the scoring scope of the pick.
+    internal inline fun pickMove(
+        state: LocalSearchState,
+        cancellation: ExecutionControl,
+        weightCheckpoint: () -> Unit,
+    ): Move? {
+        if (schedule.weights == null) return pickMove(state, cancellation)
+        if (cancellation.pollStop()) return null
+        val stall = updateSchedules(state, weightCheckpoint)
+        return state.scoringPick(cancellation) { pickCollectedMove(state, cancellation, stall) }
+    }
 
     // When a weighted strategy finds no improving move at an infeasible state, escalate violated weights
     // and advance the step clock so reweighting and stall perturbations can reshape the basin instead of
     // discarding the assignment on an immediate restart.
-    internal fun escalateLocalMinimum(state: LocalSearchState): Boolean {
+    internal inline fun escalateLocalMinimum(state: LocalSearchState, checkpoint: () -> Unit = {}): Boolean {
         val weights = schedule.weights ?: return false
         if (state.cost <= 0L || state.violated.isEmpty()) return false
         val nextStep = state.tabu.step + 1L
@@ -147,12 +163,13 @@ class SourceDrivenStrategy(
             state.weights.baseFactorWeights,
             state.violated,
             state.rng,
+            checkpoint,
         )
         state.tabu.step = nextStep
         return true
     }
 
-    private fun pickCollectedMove(state: LocalSearchState, cancellation: ExecutionControl): Move? {
+    private inline fun updateSchedules(state: LocalSearchState, checkpoint: () -> Unit): StallSchedule? {
         val stall = schedule.noise as? StallSchedule
         val fraction = if ((schedule.weights != null || stall != null) && scoring != MoveScoring.Break) {
             state.cumulativeRepairFraction()
@@ -166,10 +183,19 @@ class SourceDrivenStrategy(
             state.weights.baseFactorWeights,
             state.violated,
             state.rng,
+            checkpoint,
         )
         // The stall signal: advance the no-progress window, then gate the plateau-escape sources and
         // the effective noise on it. A StallSchedule is the noise member and the gate at once.
         stall?.update(state.step, state.cost, fraction)
+        return stall
+    }
+
+    private fun pickCollectedMove(
+        state: LocalSearchState,
+        cancellation: ExecutionControl,
+        stall: StallSchedule?,
+    ): Move? {
         val stalled = stall?.stalled ?: false
         // A triggered kick pre-empts the normal pick.
         perturbation?.invoke(state)?.let { proposed ->
