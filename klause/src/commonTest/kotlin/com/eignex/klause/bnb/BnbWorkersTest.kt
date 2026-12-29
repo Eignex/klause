@@ -40,17 +40,18 @@ class BnbWorkersTest {
     }
 
     @Test
-    fun `first plunge follows the preferred child before helpers take siblings`() {
-        val visits = AtomicCells.newLongArray(3)
+    fun `the warm start follows the preferred child and shares remaining siblings after its allowance`() {
+        val visits = AtomicCells.newLongArray(4)
         executionScope(3) { scope ->
-            BnbWorkers<BnbTheoryAdapter>(BnbConfig(preserveInitialPlunge = true), scope) { _, _ ->
+            val config = BnbConfig(preserveInitialPlunge = true)
+            BnbWorkers<BnbTheoryAdapter>(config, scope, warmStartNodes = 3) { _, _ ->
                 object : BnbTheoryAdapter {
                     override val integralObjective = false
                     override fun syncToNode(node: BnbNode, stop: ExecutionControl) = BnbPropagationOutcome.Consistent()
 
                     override fun beforeEvaluation(node: BnbNode, stop: ExecutionControl): BnbBranch? =
                         if (node.depth > 0) null else BnbBranch(
-                            List(3) { BnbBranchChild(adapterState = it, preferred = it == 2) }, BnbBranchSource.ADAPTER,
+                            List(4) { BnbBranchChild(adapterState = it, preferred = it == 2) }, BnbBranchSource.ADAPTER,
                         )
 
                     override fun evaluateNode(
@@ -63,9 +64,10 @@ class BnbWorkersTest {
             }.use { frontier ->
                 assertNull(frontier.advance(ExecutionControl.Never, expired = { true }))
                 assertNull(frontier.advance(ExecutionControl.Never, expired = { true }))
-                assertEquals(listOf(0L, 0L, 1L), List(3) { visits.load(it) })
+                assertEquals(listOf(0L, 0L, 1L, 0L), List(4) { visits.load(it) })
+                assertNull(frontier.advance(ExecutionControl.Never, expired = { true }))
                 assertIs<BnbTerminal.Infeasible>(frontier.advance(ExecutionControl.Never, expired = { true }))
-                assertEquals(listOf(1L, 1L, 1L), List(3) { visits.load(it) })
+                assertEquals(listOf(1L, 1L, 1L, 1L), List(4) { visits.load(it) })
             }
         }
     }
