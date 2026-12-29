@@ -6,6 +6,9 @@ import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.scheduling.Cumulative
+import com.eignex.klause.factor.table.ConflictTable
+import com.eignex.klause.factor.table.Table
+import com.eignex.klause.factor.table.TupleTable
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -75,6 +78,14 @@ internal object ReifiedGlobalExpansion {
                     matrix, factor.auxBoolVar, body, emitted, expansion::visit, expansion::freshBool, ::emitTseitinAnd,
                     ::emitTseitinOr, ::emitEquivAnd, ::resetToUnit,
                 )
+            body is TupleTable && body.hi == null && matrix.columns.boolValueOrNull(factor.auxBoolVar) == false -> {
+                if (!expansion.visit()) return ExpansionOutcome.INTERRUPTED
+                emitted += when (body) {
+                    is Table -> ConflictTable(body.xs, body.tuples)
+                    is ConflictTable -> Table(body.xs, body.tuples)
+                }
+                true
+            }
             matrix.columns.boolValueOrNull(factor.auxBoolVar) == true -> {
                 if (!expansion.visit()) return ExpansionOutcome.INTERRUPTED
                 emitted.add(body)

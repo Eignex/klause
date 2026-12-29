@@ -5,7 +5,6 @@ import com.eignex.klause.model.AllDifferentOpt
 import com.eignex.klause.model.And
 import com.eignex.klause.model.BoolExpr
 import com.eignex.klause.model.BoolTerm
-import com.eignex.klause.model.CardinalityExpr
 import com.eignex.klause.model.CircuitExpr
 import com.eignex.klause.model.CostMddExpr
 import com.eignex.klause.model.CostRegularExpr
@@ -109,21 +108,26 @@ fun pbExactly(weights: List<Int>, lits: List<BoolTerm>, k: Int): BoolExpr = pseu
 
 /**
  * Global cardinality constraint. For each `(value, range)` entry, the count of `vars` taking
- * that value must lie inside `range`. Decomposes into one [CardinalityExpr] per entry.
+ * that value must lie inside `range`. Other values remain allowed.
  */
 fun gcc(vars: List<IntTerm>, valueCounts: Map<Int, IntRange>): BoolExpr {
     require(vars.isNotEmpty()) { "gcc(): vars must not be empty" }
     require(valueCounts.isNotEmpty()) { "gcc(): valueCounts must not be empty" }
-    val parts = valueCounts.map { (value, range) ->
+    for ((value, range) in valueCounts) {
         require(range.first <= range.last) { "gcc: invalid range for value $value: $range" }
         require(range.first >= 0) { "gcc: count range first must be >= 0 for value $value: $range" }
         require(range.last <= vars.size) {
             "gcc: count range last ($range) exceeds number of vars (${vars.size}) for value $value"
         }
-        val children = vars.map { v -> IntCompare(v.toIntExpr(), IntCmpOp.EQ, IntLit(value)) }
-        CardinalityExpr(children, range.first, range.last)
     }
-    return if (parts.size == 1) parts[0] else And(parts)
+    return GccExprOpt(
+        vars.map { it.toIntExpr() },
+        valueCounts.keys.toList(),
+        valueCounts.values.map { it.first },
+        valueCounts.values.map { it.last },
+        closed = false,
+        presents = emptyList(),
+    )
 }
 
 /**
@@ -258,6 +262,7 @@ fun gccOpt(
     presents: List<BoolTerm>,
     closed: Boolean = false,
 ): BoolExpr {
+    require(presents.size == xs.size) { "gccOpt: presents must match xs arity" }
     val cover = valueCounts.keys.toList()
     val low = cover.map { valueCounts.getValue(it).first }
     val high = cover.map { valueCounts.getValue(it).last }
