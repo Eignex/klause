@@ -4,8 +4,8 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.holds
-import com.eignex.klause.lowering.ClauseRecorder
 import com.eignex.klause.lowering.GateClauses
+import com.eignex.klause.lowering.ProblemRecorder
 import com.eignex.klause.lp.BranchCell
 import com.eignex.klause.propagation.PseudoBooleanComponent
 import com.eignex.klause.solver.search.AssembledSearchModel
@@ -80,7 +80,7 @@ import kotlin.random.Random
  */
 class SmtTermSession internal constructor(
     private val cancellation: ExecutionControl,
-    private val recorder: ClauseRecorder?,
+    private val recorder: ProblemRecorder?,
     private val eagerWordClauses: Long = SmtTuning.EAGER_BV_CLAUSE_BUDGET,
 ) : AutoCloseable {
     /** Open a session with the standard search configuration. */

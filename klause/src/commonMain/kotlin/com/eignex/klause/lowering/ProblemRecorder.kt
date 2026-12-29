@@ -9,7 +9,7 @@ import com.eignex.util.collections.IntArrayList
 // Keeps the clauses a lowering states as the factors of a problem, over Booleans numbered in the order they were asked
 // for. A clause of one literal fixes it, and later clauses are stated over what is still open. The clauses that fix
 // literals stay, so the recorded ones have the models of all that were stated.
-internal class ClauseRecorder(private val control: ExecutionControl) {
+internal class ProblemRecorder(private val control: ExecutionControl) {
     // The size of each clause, then its literals. Wide words state tens of millions of clauses, and an object for each
     // takes several times the memory.
     private val recorded = IntArrayList()

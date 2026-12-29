@@ -9,10 +9,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-class ClauseRecorderTest {
+class ProblemRecorderTest {
     @Test
     fun `a fixed literal should leave the clauses that follow`() {
-        val recorder = ClauseRecorder(ExecutionControl.Never)
+        val recorder = ProblemRecorder(ExecutionControl.Never)
         val a = recorder.allocate()
         val b = recorder.allocate()
         val c = recorder.allocate()
@@ -25,7 +25,7 @@ class ClauseRecorderTest {
 
     @Test
     fun `a clause reduced to one literal should fix it`() {
-        val recorder = ClauseRecorder(ExecutionControl.Never)
+        val recorder = ProblemRecorder(ExecutionControl.Never)
         val one = recorder.allocate()
         val a = recorder.allocate()
 
@@ -37,7 +37,7 @@ class ClauseRecorderTest {
 
     @Test
     fun `a clause of a fixed literal should not be recorded`() {
-        val recorder = ClauseRecorder(ExecutionControl.Never)
+        val recorder = ProblemRecorder(ExecutionControl.Never)
         val a = recorder.allocate()
         val b = recorder.allocate()
         recorder.add(intArrayOf(a))
@@ -49,7 +49,7 @@ class ClauseRecorderTest {
 
     @Test
     fun `a clause whose literals are all fixed the other way should be refuted`() {
-        val recorder = ClauseRecorder(ExecutionControl.Never)
+        val recorder = ProblemRecorder(ExecutionControl.Never)
         val a = recorder.allocate()
         val b = recorder.allocate()
         recorder.add(intArrayOf(a))
