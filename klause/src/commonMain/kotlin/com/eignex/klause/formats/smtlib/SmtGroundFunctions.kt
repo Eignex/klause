@@ -5,7 +5,10 @@ import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.foldTree
 
-internal fun reduceSmtGroundFunctions(input: SmtReduction, cancellation: ExecutionControl): SmtReduction {
+internal fun reduceSmtGroundFunctions(input: SmtReduction, cancellation: ExecutionControl): SmtReduction =
+    deferSnapshotWordDefinitions(groundFunctions(input, cancellation), cancellation)
+
+private fun groundFunctions(input: SmtReduction, cancellation: ExecutionControl): SmtReduction {
     input.commands.forEachNode({ cancellation.polynomialSourceCheckpoint(1) }) { expression ->
         if (expression !is SExpr.SList) return@forEachNode
         val head = expression.headText
