@@ -25,6 +25,7 @@ internal class SmtLibScope(
         val hasArraySortTerm: Boolean,
         val hasPartialLog: Boolean,
         val hasRealFunction: Boolean,
+        val hasConstantArray: Boolean,
         val logicTheories: SmtLogicTheories,
     )
     private sealed interface UndoEntry {
@@ -79,6 +80,8 @@ internal class SmtLibScope(
         private set
     var hasRealFunction: Boolean = false
         private set
+    var hasConstantArray: Boolean = false
+        private set
     val terms: List<SmtTypedTerm> get() = nodes.toList()
     val assertions: List<Int> get() = assertionNodes.toList()
 
@@ -111,6 +114,7 @@ internal class SmtLibScope(
             hasArraySortTerm,
             hasPartialLog,
             hasRealFunction,
+            hasConstantArray,
             logicTheories,
         )
     }
@@ -139,6 +143,7 @@ internal class SmtLibScope(
         hasArraySortTerm = mark.hasArraySortTerm
         hasPartialLog = mark.hasPartialLog
         hasRealFunction = mark.hasRealFunction
+        hasConstantArray = mark.hasConstantArray
         logicTheories = mark.logicTheories
     }
 
@@ -728,10 +733,13 @@ internal class SmtLibScope(
                             if (index.isNotEmpty() && index.any { it != '0' } && index.all { it in '0'..'9' })
                                 SmtSort.Bool else null
                         } else smtIndexedBitVectorSort(indexed, args)
-                    } else if (signature == null) datatype?.result
-                        ?: if (frame.tester) null else operator(smtSymbol(frame.head), args) else {
+                    } else if (signature != null) {
                         instantiateSmtRank(signature.parameters, signature.result, globalSortParameters, args,
                             frame.qualification, cancellation)?.second ?: return null
+                    } else {
+                        val known = datatype?.result
+                        if (known != null || frame.tester) known
+                        else constantArraySort(frame, args) ?: operator(smtSymbol(frame.head), args)
                     }
                     val inferred = result ?: return null
                     val type = if (signature == null && frame.qualification == SmtSort.Real &&
@@ -744,6 +752,16 @@ internal class SmtLibScope(
             }
         }
         return values.single()
+    }
+
+    // The array that holds one element everywhere is named by its sort alone.
+    private fun constantArraySort(frame: Frame.Combine, args: List<SmtSort>): SmtSort? {
+        val sort = frame.qualification as? SmtSort.Array ?: return null
+        val isElement = args.size == 1 && (args[0] == sort.element ||
+            (args[0] == SmtSort.Int && sort.element == SmtSort.Real))
+        if (smtSymbol(frame.head) != "const" || !isElement) return null
+        hasConstantArray = true
+        return sort
     }
 
     internal fun literalSort(text: String): SmtSort? {

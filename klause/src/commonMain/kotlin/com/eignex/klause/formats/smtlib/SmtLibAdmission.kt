@@ -52,9 +52,13 @@ internal fun prepareSmtDocument(
         cancellation.polynomialSourceCheckpoint(1)
         val needsExposure = needsSmtGroundExposure(datatypes, cancellation)
         // The instances of a polymorphic symbol are tied to it by the recipes of the ground reductions.
-        val isDirect = !needsExposure && datatypes.polymorphicModel == null
+        val isDirect = datatypes === polymorphic && datatypes.polymorphicModel == null
         val direct = if (isDirect) exportSmtBitVectors(datatypes, settings, cancellation, semantics) else null
         val problem = direct ?: run {
+            if (captured.original?.hasConstantArray == true) {
+                smtUnsupported("constant arrays need a script without datatypes, real functions, products of reals " +
+                    "and sorts with arguments")
+            }
             val exposed = if (needsExposure) exposeSmtGroundFunctions(datatypes, cancellation) else datatypes
             cancellation.polynomialSourceCheckpoint(1)
             val arrays = reduceSmtGroundArrays(exposed, cancellation)

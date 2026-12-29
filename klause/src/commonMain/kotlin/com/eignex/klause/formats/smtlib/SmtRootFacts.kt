@@ -1,0 +1,241 @@
+package com.eignex.klause.formats.smtlib
+
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.lowering.ProblemRecorder
+import com.eignex.klause.lowering.polynomialSourceCheckpoint
+import com.eignex.klause.theory.smt.SmtArrayNode
+import com.eignex.klause.theory.smt.SmtTerm
+import com.eignex.klause.theory.smt.SmtTermSession
+import com.eignex.klause.theory.smt.SmtTermSort
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.MutableIntIntMap
+import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.numbers.BigFraction
+
+// What the recorded statements say about the values of terms in every model. The value of a term is a key that equal
+// terms share: the literals of a Boolean or a word, the node of an array, and the linear form of any other term.
+internal class SmtRootFacts(
+    private val session: SmtTermSession,
+    private val recorder: ProblemRecorder,
+    private val control: ExecutionControl,
+) {
+    private data class Form(val terms: Map<Int, BigFraction>, val constant: BigFraction)
+
+    // The literal a variable equals, and the column a column equals, up to a root that has no entry.
+    private val literalParents = MutableIntIntMap()
+    private val columnParents = MutableIntIntMap()
+    private val columnValues = MutableIntObjectMap<BigFraction>()
+
+    // Forms that are nowhere zero, arrays that differ, and the distinct groups of each column.
+    private val nonzero = HashSet<Form>()
+    private val differentArrays = HashSet<Pair<Any, Any>>()
+
+    // Pairs of literals of which one has a different truth, by each pair of the set.
+    private val differentLiterals = HashMap<Long, MutableList<Set<Long>>>()
+    private val groups = HashMap<Any, MutableList<Int>>()
+
+    init {
+        recorder.forEachEqualLiterals(::equateLiterals)
+        recorder.forEachRow { row, guard, relation, _ ->
+            if (guard == Lit.NONE && relation == LinearOp.EQ) equateZero(formOf(row))
+        }
+    }
+
+    fun valueOf(term: SmtTerm): Any = when (term.sort) {
+        SmtTermSort.Bool -> listOf(rootOf(session.boolLiteralOf(term)))
+        is SmtTermSort.BitVector -> wordOf(session.bvLiterals(term))
+        is SmtTermSort.Array -> session.recordedArrays.nodeOf(term).resolved()
+        else -> session.recordedForm(term).let { formOf(it.columns, it.coefficients, it.constant) }
+    }
+
+    // The truth of a Boolean that is the same in every model, or null for any other.
+    fun truthOf(term: SmtTerm): Boolean? = when (rootOf(session.boolLiteralOf(term))) {
+        session.trueLiteral -> true
+        session.falseLiteral -> false
+        else -> null
+    }
+
+    fun isConstant(value: Any): Boolean = when (value) {
+        is Form -> value.terms.isEmpty()
+        is SmtArrayNode -> false
+        else -> (value as List<*>).all { it == session.trueLiteral || it == session.falseLiteral }
+    }
+
+    // Learns that two terms other than arrays are equal.
+    fun equate(left: SmtTerm, right: SmtTerm) {
+        val first = valueOf(left)
+        val second = valueOf(right)
+        if (first is Form) {
+            equateZero(subtract(first, second as Form))
+        } else {
+            val literals = second as List<*>
+            for ((index, literal) in (first as List<*>).withIndex()) {
+                equateLiterals(literal as Int, literals[index] as Int)
+            }
+        }
+    }
+
+    // Reads the statements that keep two terms apart. The equalities have to be known by then.
+    fun noteDifferences() {
+        recorder.forEachRow { row, guard, relation, strict ->
+            if (guard == Lit.NONE && (relation == LinearOp.NE || strict)) nonzero += scaled(formOf(row))
+        }
+        session.forEachComparedWords { left, right, equal ->
+            val isRefuted = session.resolveRootLiteral(equal) == session.falseLiteral
+            if (isRefuted) noteDifferentWords(wordOf(left), wordOf(right))
+        }
+        for (equality in session.recordedArrays.equalities) {
+            if (truthOf(equality.truth) == false) {
+                differentArrays += equality.left.resolved() to equality.right.resolved()
+            }
+        }
+        for ((group, columns) in recorder.distinctGroups.withIndex()) {
+            for (column in columns) {
+                control.polynomialSourceCheckpoint(1)
+                groups.getOrPut(columnForm(column)) { ArrayList() } += group
+            }
+        }
+    }
+
+    // Whether two values of one sort differ in every model.
+    fun differ(left: Any, right: Any): Boolean {
+        if (left is Form) {
+            val difference = subtract(left, right as Form)
+            if (difference.terms.isEmpty()) return !difference.constant.isZero
+            return scaled(difference) in nonzero || groups[left].orEmpty().any { it in groups[right].orEmpty() }
+        }
+        if (left is SmtArrayNode) return left to right in differentArrays || right to left in differentArrays
+        return wordsDiffer(left as List<*>, right as List<*>)
+    }
+
+    private fun noteDifferentWords(left: List<Int>, right: List<Int>) {
+        val pairs = left.indices.filter { left[it] != right[it] }.mapTo(HashSet()) { pairOf(left[it], right[it]) }
+        for (pair in pairs) differentLiterals.getOrPut(pair) { ArrayList() }.add(pairs)
+    }
+
+    // Words also differ when all the literals that make two known words differ stand against each other in them, as in
+    // extensions of the two and in words that hold them as a part.
+    private fun wordsDiffer(left: List<*>, right: List<*>): Boolean {
+        if (left.indices.any { left[it] == Lit.negate(right[it] as Int) }) return true
+        if (differentLiterals.isEmpty()) return false
+        if (left.indices.none { pairOf(left[it] as Int, right[it] as Int) in differentLiterals }) return false
+        val pairs = left.indices.mapTo(HashSet()) { pairOf(left[it] as Int, right[it] as Int) }
+        return pairs.any { pair -> differentLiterals[pair].orEmpty().any { pairs.containsAll(it) } }
+    }
+
+    // One number for `left != right` and for each way to write it.
+    private fun pairOf(left: Int, right: Int): Long {
+        var first = minOf(left, right)
+        var second = maxOf(left, right)
+        if (!Lit.isPositive(first)) {
+            first = Lit.negate(first)
+            second = Lit.negate(second)
+        }
+        return (first.toLong() shl Int.SIZE_BITS) or second.toLong()
+    }
+
+    // The values that are one of [elements] in every model: those, and any that a clause compares with nothing else.
+    fun listedValues(elements: Map<SmtTermSort, Map<Any, SmtTerm>>): MutableSet<Any> {
+        val listed = elements.values.flatMapTo(HashSet<Any>()) { it.keys }
+        val comparisons = MutableIntObjectMap<Pair<Any, Any>>()
+        recorder.forEachRow { row, guard, relation, _ ->
+            val isComparison = guard != Lit.NONE && relation == LinearOp.EQ && row.columns.size == 2 &&
+                row.bound.isZero && row.coefficients[0] == row.coefficients[1].negated()
+            if (isComparison) comparisons.put(guard, columnForm(row.columns[0]) to columnForm(row.columns[1]))
+        }
+        val ofElements = HashSet(listed)
+        recorder.forEachClause { clause ->
+            val first = comparisons[clause[0]] ?: return@forEachClause
+            for (value in listOf(first.first, first.second)) {
+                val chosen = clause.all { literal ->
+                    val sides = comparisons[literal] ?: return@all false
+                    (sides.first == value && sides.second in ofElements) ||
+                        (sides.second == value && sides.first in ofElements)
+                }
+                if (chosen) listed += value
+            }
+        }
+        return listed
+    }
+
+    private fun wordOf(literals: IntArray): List<Int> = List(literals.size) { rootOf(literals[it]) }
+
+    private fun rootOf(literal: Int): Int {
+        var root = session.resolveRootLiteral(literal)
+        while (true) {
+            val parent = literalParents.getOrDefault(Lit.variable(root), Lit.NONE)
+            if (parent == Lit.NONE) break
+            root = session.resolveRootLiteral(if (Lit.isPositive(root)) parent else Lit.negate(parent))
+        }
+        val variable = Lit.variable(literal)
+        if (Lit.variable(root) != variable) {
+            literalParents.put(variable, if (Lit.isPositive(literal)) root else Lit.negate(root))
+        }
+        return root
+    }
+
+    private fun equateLiterals(left: Int, right: Int) {
+        control.polynomialSourceCheckpoint(1)
+        val first = rootOf(left)
+        val second = rootOf(right)
+        if (Lit.variable(first) == Lit.variable(second)) return
+        // The constant stays a root.
+        val (child, parent) = if (first == session.trueLiteral || first == session.falseLiteral) second to first
+        else first to second
+        literalParents.put(Lit.variable(child), if (Lit.isPositive(child)) parent else Lit.negate(parent))
+    }
+
+    private fun columnRoot(column: Int): Int {
+        var root = column
+        while (true) root = columnParents.getOrDefault(root, -1).takeIf { it >= 0 } ?: break
+        if (root != column) columnParents.put(column, root)
+        return root
+    }
+
+    // Learns from a form that is zero in every model that one column is a constant or that two are equal.
+    private fun equateZero(form: Form) {
+        control.polynomialSourceCheckpoint(1)
+        val columns = form.terms.keys.toList()
+        if (columns.size == 1) {
+            columnValues.put(columns[0], (form.constant * form.terms.getValue(columns[0]).reciprocal()).negated())
+        } else if (columns.size == 2 && form.constant.isZero &&
+            form.terms.getValue(columns[0]) == form.terms.getValue(columns[1]).negated()
+        ) {
+            columnParents.put(columns[0], columns[1])
+        }
+    }
+
+    private fun columnForm(column: Int): Form = formOf(intArrayOf(column), listOf(BigFraction.ONE), BigFraction.ZERO)
+
+    private fun formOf(row: ProblemRecorder.Row): Form = formOf(row.columns, row.coefficients, row.bound.negated())
+
+    private fun formOf(columns: IntArray, coefficients: List<BigFraction>, constant: BigFraction): Form {
+        val terms = HashMap<Int, BigFraction>()
+        var sum = constant
+        for ((index, column) in columns.withIndex()) {
+            val root = columnRoot(column)
+            val value = columnValues[root]
+            if (value == null) terms.addTerm(root, coefficients[index]) else sum += coefficients[index] * value
+        }
+        return Form(terms, sum)
+    }
+
+    private fun subtract(left: Form, right: Form): Form {
+        val terms = HashMap(left.terms)
+        for ((column, coefficient) in right.terms) terms.addTerm(column, coefficient.negated())
+        return Form(terms, left.constant - right.constant)
+    }
+
+    // The form up to a factor, so that one form stands for all that are zero at the same points.
+    private fun scaled(form: Form): Form {
+        val first = form.terms.keys.minOrNull() ?: return form
+        val scale = form.terms.getValue(first).reciprocal()
+        return Form(form.terms.mapValues { (_, coefficient) -> coefficient * scale }, form.constant * scale)
+    }
+
+    private fun HashMap<Int, BigFraction>.addTerm(column: Int, coefficient: BigFraction) {
+        val sum = (this[column] ?: BigFraction.ZERO) + coefficient
+        if (sum.isZero) remove(column) else this[column] = sum
+    }
+}

@@ -224,6 +224,7 @@ class SmtTermModel internal constructor(
     private val datatypeRepValues: Map<Int, SmtTermValue.Datatype> = emptyMap(),
     private val termBitLiterals: Array<IntArray?> = emptyArray(),
     private val arrayCanonicalReps: IntArray = IntArray(0),
+    private val arrayDefaults: Map<Int, SmtTerm> = emptyMap(),
 ) {
     /** Boolean truth value assigned to a `Bool`-sorted [term]. */
     fun boolValue(term: SmtTerm): Boolean {
@@ -260,6 +261,9 @@ class SmtTermModel internal constructor(
         val ccNode = termCcNode[term.id]
         return if (ccNode >= 0 && ccNode < congruence.termCount) congruence.representative(ccNode) else -1
     }
+
+    // The element that the array of a class holds at every index without a select, or null for the default of its sort.
+    internal fun arrayDefault(representative: Int): SmtTerm? = arrayDefaults[representative]
 
     private fun canonicalArrayRepresentative(term: SmtTerm): Int {
         val rep = representative(term)
