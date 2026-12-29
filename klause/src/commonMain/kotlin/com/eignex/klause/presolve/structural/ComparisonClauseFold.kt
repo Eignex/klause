@@ -97,6 +97,7 @@ internal object ComparisonClauseFold {
                 }
             } else {
                 val touchedSlots = matrix.drainChangedSlots(cursor, scan)
+                    ?: return@use MatrixPassResult.INTERRUPTED
                 for (slot in touchedSlots) {
                     val c = matrix.factorOrNull(slot) as? Clause
                     if (c != null && c.literals.size >= 2 && seenClause.add(slot)) {
@@ -105,7 +106,10 @@ internal object ComparisonClauseFold {
                     }
                     collectSlot(slot)
                 }
-                val dirtyInts = matrix.drainChangedIntCols(cursor, scan)
+                val dirtyInts = matrix.drainChangedIntCols(cursor, scan) ?: run {
+                    cursor.restoreFrom(savedCursor)
+                    return@use MatrixPassResult.INTERRUPTED
+                }
                 for (v in dirtyInts) {
                     if (scan.poll()) {
                         cursor.restoreFrom(savedCursor)

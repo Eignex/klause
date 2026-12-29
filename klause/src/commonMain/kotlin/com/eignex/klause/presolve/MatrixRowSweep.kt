@@ -201,8 +201,8 @@ internal object MatrixRowSweep {
             fun enqueueDirtied(since: MatrixChangeCursor, justVisitedSlot: Int = -1): Boolean {
                 val revisitSameForTwoSided = options.tightenActivity && justVisitedSlot >= 0 &&
                     matrix.rowOrNull(justVisitedSlot)?.let { it.hasLower && it.hasUpper } == true
-                for (slot in matrix.drainChangedSlots(since, scan)) enqueue(slot)
-                for (b in matrix.drainChangedBoolCols(since, scan)) {
+                for (slot in matrix.drainChangedSlots(since, scan) ?: return false) enqueue(slot)
+                for (b in matrix.drainChangedBoolCols(since, scan) ?: return false) {
                     if (scan.poll()) return false
                     if (options.foldFixed && matrix.columns.isBoolPinned(b)) {
                         enqueuePinnedBool(b)
@@ -213,7 +213,7 @@ internal object MatrixRowSweep {
                         true
                     }
                 }
-                for (v in matrix.drainChangedIntCols(since, scan)) {
+                for (v in matrix.drainChangedIntCols(since, scan) ?: return false) {
                     if (scan.poll()) return false
                     val revisitSame = (options.foldFixed && matrix.columns.isIntFixed(v)) || revisitSameForTwoSided
                     matrix.occurrences.forEachIntSlot(v, matrix, scan) { slot ->
@@ -221,7 +221,7 @@ internal object MatrixRowSweep {
                         true
                     }
                 }
-                for (r in matrix.drainChangedRealCols(since, scan)) {
+                for (r in matrix.drainChangedRealCols(since, scan) ?: return false) {
                     if (scan.poll()) return false
                     val revisitSame = (options.foldFixed && matrix.columns.isRealFixed(r)) || revisitSameForTwoSided
                     matrix.occurrences.forEachRealSlot(r, matrix, scan) { slot ->
@@ -233,7 +233,7 @@ internal object MatrixRowSweep {
             }
 
             if (!cursor.hasVisitedSlots) {
-                val initialSlots = matrix.drainChangedSlots(cursor, scan)
+                val initialSlots = matrix.drainChangedSlots(cursor, scan) ?: return interruptedSweep()
                 matrix.syncCursor(cursor)
                 for (slot in initialSlots) {
                     if (scan.poll()) return interruptedSweep()

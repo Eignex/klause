@@ -170,7 +170,7 @@ internal object OriginalClauseSubsumption {
             if (matrix.changeLog.hasPendingSlots(cursor) || matrix.changeLog.hasPendingBoolCols(cursor)) {
                 val savedCursor = cursor.copy()
                 val touched = matrix.drainChangedSlots(cursor, control)
-                if (control()) {
+                if (touched == null || control()) {
                     cursor.restoreFrom(savedCursor)
                     state.interrupted = true
                     return MatrixPassResult.INTERRUPTED

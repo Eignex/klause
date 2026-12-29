@@ -1,7 +1,8 @@
 package com.eignex.klause.presolve
 
-import com.eignex.klause.util.GenerationMarks
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
 
 // Per-pass read positions into a PresolveMatrix's append-only change logs.
 // A negative position (-1) indicates the pass has not visited that stream yet, so the first drain
@@ -14,7 +15,22 @@ internal class MatrixChangeCursor internal constructor(
 ) {
     val hasVisitedSlots: Boolean get() = slotPos >= 0
 
+    // A pass can restore its published positions after a later stream stops. Keep the paid prefix
+    // on the reader that scanned it. A snapshot never borrows another reader's mutable buffers.
+    internal var slots: ChangeDrain? = null
+    internal var bools: ChangeDrain? = null
+    internal var ints: ChangeDrain? = null
+    internal var reals: ChangeDrain? = null
+
+    internal fun discardDrains() {
+        slots = null
+        bools = null
+        ints = null
+        reals = null
+    }
+
     fun reset() {
+        discardDrains()
         slotPos = -1
         boolColPos = -1
         intColPos = -1
@@ -31,6 +47,38 @@ internal class MatrixChangeCursor internal constructor(
     }
 }
 
+// The first visit enumerates ids directly. Later visits deduplicate log entries across grants.
+internal class ChangeDrain(
+    val log: IntArrayList,
+    val start: Int,
+    val revision: Long,
+    val tombstones: Int,
+) {
+    private val seen = if (start < 0) null else IntHashSet()
+    private var ids: IntArrayList? = null
+    private var next = maxOf(0, start)
+
+    fun read(count: Int, control: ExecutionControl, live: PresolveMatrix?): IntArray? {
+        val end = if (start < 0) count else log.size
+        val scan = control as? PresolveScan ?: PresolveScan(control)
+        if (scan.poll()) return null
+        val available = scan.admission?.quotaAvailable ?: scan.presolveBudget()?.remaining() ?: Long.MAX_VALUE
+        val limit = next + minOf(available, (end - next).toLong()).toInt()
+        // The first enumeration has a known result size. A delta can consist entirely of one repeated id.
+        val capacity = if (start < 0) minOf(limit, live?.liveSlotCount ?: count) else 0
+        val output = ids ?: IntArrayList(capacity).also { ids = it }
+        while (next < limit) {
+            if (scan.poll()) return null
+            val id = if (start < 0) next else log[next]
+            if (id < count && (seen == null || seen.add(id)) && (live == null || live.isLive(id))) output.add(id)
+            next++
+            scan.charge(1L)
+        }
+        if (scan.presolveStoppedImmediately() || next < end) return null
+        return output.toIntArray()
+    }
+}
+
 // Append-only change logs for slots and columns, read incrementally via per-pass MatrixChangeCursors.
 internal class MatrixChangeLog(
     private var numBoolVars: Int,
@@ -42,8 +90,7 @@ internal class MatrixChangeLog(
     private val intColLog = IntArrayList(0)
     private val realColLog = IntArrayList(0)
 
-    private val slotMarks = GenerationMarks(16)
-    private val colMarks = GenerationMarks(maxOf(numBoolVars, numIntVars, numRealVars))
+    private var revision = 0L
 
     val slotLogSize: Int get() = slotLog.size
 
@@ -65,6 +112,8 @@ internal class MatrixChangeLog(
 
     // Drops every change logged after [head] was synced.
     fun truncate(head: MatrixChangeCursor) {
+        // A later edit can reuse an offset occupied by a rolled-back entry.
+        if (!unchangedSince(head, bools = true, ints = true, reals = true)) revision++
         slotLog.truncateTo(head.slotPos)
         boolColLog.truncateTo(head.boolColPos)
         intColLog.truncateTo(head.intColPos)
@@ -74,7 +123,6 @@ internal class MatrixChangeLog(
     fun growBoolVars(newCount: Int) {
         if (newCount <= numBoolVars) return
         numBoolVars = newCount
-        colMarks.ensureCapacity(newCount)
     }
 
     fun shrinkBoolVars(targetCount: Int) {
@@ -83,6 +131,7 @@ internal class MatrixChangeLog(
     }
 
     fun syncToHead(cursor: MatrixChangeCursor) {
+        cursor.discardDrains()
         cursor.slotPos = slotLog.size
         cursor.boolColPos = boolColLog.size
         cursor.intColPos = intColLog.size
@@ -113,63 +162,49 @@ internal class MatrixChangeLog(
         !(ints && hasPendingIntCols(cursor)) &&
         !(reals && hasPendingRealCols(cursor))
 
-    fun drainSlots(cursor: MatrixChangeCursor, slotCount: Int, include: (Int) -> Boolean): IntArray =
-        drainSlotLog(cursor, slotCount, include, include)
-
-    fun drainSlotIds(cursor: MatrixChangeCursor, slotCount: Int, includeOnFirstVisit: (Int) -> Boolean): IntArray =
-        drainSlotLog(cursor, slotCount, includeOnFirstVisit) { true }
-
-    private inline fun drainSlotLog(
+    fun drainSlots(
         cursor: MatrixChangeCursor,
-        slotCount: Int,
-        includeOnFirstVisit: (Int) -> Boolean,
-        includeChanged: (Int) -> Boolean,
-    ): IntArray {
-        val head = slotLog.size
-        if (cursor.slotPos < 0) {
-            val out = IntArrayList(slotCount)
-            for (slot in 0 until slotCount) {
-                if (includeOnFirstVisit(slot)) out.add(slot)
-            }
-            cursor.slotPos = head
-            return out.toIntArray()
-        }
-        val start = cursor.slotPos
-        if (start >= head) return EMPTY_INT_ARRAY
-        slotMarks.ensureCapacity(slotCount)
-        slotMarks.clear()
-        val out = IntArrayList(head - start)
-        for (i in start until head) {
-            val slot = slotLog[i]
-            if (slot < slotCount && slot !in slotMarks && includeChanged(slot)) {
-                slotMarks.add(slot)
-                out.add(slot)
-            }
-        }
-        cursor.slotPos = head
-        return out.toIntArray()
+        matrix: PresolveMatrix,
+        control: ExecutionControl,
+        includeRemoved: Boolean,
+    ): IntArray? {
+        val live = if (includeRemoved && cursor.hasVisitedSlots) null else matrix
+        return drain(slotLog, cursor.slotPos, matrix.slotCount, control, cursor.slots, live) { cursor.slots = it }
+            ?.also { cursor.slotPos = slotLog.size }
     }
 
-    fun drainBoolCols(cursor: MatrixChangeCursor): IntArray =
-        drainCols(boolColLog, cursor.boolColPos, numBoolVars).also { cursor.boolColPos = boolColLog.size }
+    fun drainBoolCols(cursor: MatrixChangeCursor, control: ExecutionControl): IntArray? =
+        drain(boolColLog, cursor.boolColPos, numBoolVars, control, cursor.bools) { cursor.bools = it }
+            ?.also { cursor.boolColPos = boolColLog.size }
 
-    fun drainIntCols(cursor: MatrixChangeCursor): IntArray =
-        drainCols(intColLog, cursor.intColPos, numIntVars).also { cursor.intColPos = intColLog.size }
+    fun drainIntCols(cursor: MatrixChangeCursor, control: ExecutionControl): IntArray? =
+        drain(intColLog, cursor.intColPos, numIntVars, control, cursor.ints) { cursor.ints = it }
+            ?.also { cursor.intColPos = intColLog.size }
 
-    fun drainRealCols(cursor: MatrixChangeCursor): IntArray =
-        drainCols(realColLog, cursor.realColPos, numRealVars).also { cursor.realColPos = realColLog.size }
+    fun drainRealCols(cursor: MatrixChangeCursor, control: ExecutionControl): IntArray? =
+        drain(realColLog, cursor.realColPos, numRealVars, control, cursor.reals) { cursor.reals = it }
+            ?.also { cursor.realColPos = realColLog.size }
 
-    private fun drainCols(log: IntArrayList, start: Int, columnCount: Int): IntArray {
-        if (start < 0) return IntArray(columnCount) { it }
-        val head = log.size
-        if (start >= head) return EMPTY_INT_ARRAY
-        colMarks.clear()
-        val out = IntArrayList(head - start)
-        for (i in start until head) {
-            val col = log[i]
-            if (colMarks.add(col)) out.add(col)
+    @Suppress("LongParameterList")
+    private inline fun drain(
+        log: IntArrayList,
+        start: Int,
+        count: Int,
+        control: ExecutionControl,
+        pending: ChangeDrain?,
+        live: PresolveMatrix? = null,
+        retain: (ChangeDrain?) -> Unit,
+    ): IntArray? {
+        if (start >= log.size) {
+            retain(null)
+            return EMPTY_INT_ARRAY
         }
-        return out.toIntArray()
+        // Only a removal can change a slot's previously observed liveness between grants.
+        val tombstones = if (live == null) -1 else live.slotCount - live.liveSlotCount
+        val reader = pending?.takeIf {
+            it.log === log && it.start == start && it.revision == revision && it.tombstones == tombstones
+        } ?: ChangeDrain(log, start, revision, tombstones).also(retain)
+        return reader.read(count, control, live)
     }
 
     companion object {

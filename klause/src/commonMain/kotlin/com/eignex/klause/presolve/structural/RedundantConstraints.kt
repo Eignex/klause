@@ -159,7 +159,7 @@ internal object RedundantConstraints {
     ): Boolean? {
         if (!cursor.hasVisitedSlots || matrix.changeLog.hasPendingBoolCols(cursor)) return true
         val saved = cursor.copy()
-        val touched = matrix.drainChangedSlots(cursor, cancellation)
+        val touched = matrix.drainChangedSlots(cursor, cancellation) ?: return null
         if (cancellation()) {
             cursor.restoreFrom(saved)
             return null

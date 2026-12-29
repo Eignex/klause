@@ -58,10 +58,14 @@ internal object StructuralReduction {
                 val seen = IntHashSet()
                 val collected = IntArrayList()
                 val dirtySlots = matrix.drainChangedSlots(cursor, scan)
+                    ?: return@use StructuralReductionResult(MatrixPassResult.INTERRUPTED)
                 for (slot in dirtySlots) {
                     if (seen.add(slot)) collected.add(slot)
                 }
-                val dirtyInts = matrix.drainChangedIntCols(cursor, scan)
+                val dirtyInts = matrix.drainChangedIntCols(cursor, scan) ?: run {
+                    cursor.restoreFrom(savedCursor)
+                    return@use StructuralReductionResult(MatrixPassResult.INTERRUPTED)
+                }
                 for (v in dirtyInts) {
                     if (scan.poll()) {
                         cursor.restoreFrom(savedCursor)

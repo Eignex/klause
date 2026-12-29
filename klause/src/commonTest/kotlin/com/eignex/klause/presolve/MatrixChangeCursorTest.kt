@@ -28,21 +28,30 @@ class MatrixChangeCursorTest {
         val matrix = PresolveMatrix(problem, MatrixColumns.fromProblem(problem))
         repeat(2) { matrix.addFactor(Clause(intArrayOf(Lit.make(it, true)))) }
         val log = matrix.changeLog
-        val streams = listOf<Pair<(Int) -> Unit, (MatrixChangeCursor, ExecutionControl) -> IntArray?>>(
-            log::recordSlot to matrix::drainChangedSlotIds,
-            log::recordSlot to matrix::drainChangedSlots,
-            log::recordBoolCol to matrix::drainChangedBoolCols,
-            log::recordIntCol to matrix::drainChangedIntCols,
-            log::recordRealCol to matrix::drainChangedRealCols,
+        val streams = listOf<(MatrixChangeCursor, ExecutionControl) -> IntArray?>(
+            matrix::drainChangedSlotIds,
+            matrix::drainChangedSlots,
+            matrix::drainChangedBoolCols,
+            matrix::drainChangedIntCols,
+            matrix::drainChangedRealCols,
         )
-        for ((record, drain) in streams) {
+        for (drain in streams) {
             val cursor = matrix.syncedCursor()
-            repeat(17) { record(1) }
+            repeat(17) {
+                log.recordSlot(1)
+                log.recordBoolCol(1)
+                log.recordIntCol(1)
+                log.recordRealCol(1)
+            }
             val budget = PresolveBudget(100)
             assertNull(drain(cursor, budget.slice(3)))
             assertTrue(budget.spent() > 0 && budget.spent() <= 3)
-            record(0)
-            record(1)
+            for (id in 0..1) {
+                log.recordSlot(id)
+                log.recordBoolCol(id)
+                log.recordIntCol(id)
+                log.recordRealCol(id)
+            }
 
             val batch = (1..32).firstNotNullOfOrNull { drain(cursor, budget.slice(1)) }
             assertContentEquals(intArrayOf(1, 0), assertNotNull(batch))

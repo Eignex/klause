@@ -129,6 +129,7 @@ private class MatrixRoundHost(
     private var sparsifyRevision = 0L
 
     private var changed = 0L
+    private val watchControl = initialCtx.presolveBudget?.orSpent(stop) ?: stop
 
     private fun isPureClausal(): Boolean {
         if (matrix != null) return false
@@ -293,7 +294,10 @@ private class MatrixRoundHost(
         matches: (Int) -> Boolean,
     ): Boolean {
         if (!m.changeLog.hasPendingSlots(cursor)) return false
-        for (slot in m.changeLog.drainSlotIds(cursor, m.slotCount) { m.isLive(it) }) if (matches(slot)) return true
+        // An incomplete relevance check must wake the pass.
+        for (slot in m.drainChangedSlotIds(cursor, watchControl) ?: return true) {
+            if (watchControl.presolveStopped() || matches(slot)) return true
+        }
         return false
     }
 
@@ -304,8 +308,10 @@ private class MatrixRoundHost(
         matches: (Int) -> Boolean,
     ): Boolean {
         if (!m.changeLog.hasPendingBoolCols(cursor)) return false
-        for (b in m.changeLog.drainBoolCols(cursor)) {
-            val exhausted = m.occurrences.forEachBoolSlot(b, m, ExecutionControl.Never) { slot -> !matches(slot) }
+        for (b in m.drainChangedBoolCols(cursor, watchControl) ?: return true) {
+            val exhausted = m.occurrences.forEachBoolSlot(b, m, watchControl) { slot ->
+                !watchControl.presolveStopped() && !matches(slot)
+            }
             if (!exhausted) return true
         }
         return false
@@ -317,8 +323,10 @@ private class MatrixRoundHost(
         matches: (Int) -> Boolean,
     ): Boolean {
         if (!m.changeLog.hasPendingIntCols(cursor)) return false
-        for (v in m.changeLog.drainIntCols(cursor)) {
-            val exhausted = m.occurrences.forEachIntSlot(v, m, ExecutionControl.Never) { slot -> !matches(slot) }
+        for (v in m.drainChangedIntCols(cursor, watchControl) ?: return true) {
+            val exhausted = m.occurrences.forEachIntSlot(v, m, watchControl) { slot ->
+                !watchControl.presolveStopped() && !matches(slot)
+            }
             if (!exhausted) return true
         }
         return false
@@ -417,10 +425,13 @@ private class MatrixRoundHost(
             if (invocation != null) {
                 invocation.outputOccurrences = m.liveTermCount
             }
-            val touchedSlots = m.changeLog.drainSlotIds(passCursor, m.slotCount) { m.isLive(it) }
-            val touchedBools = m.changeLog.drainBoolCols(passCursor)
-            val touchedInts = m.changeLog.drainIntCols(passCursor)
-            val touchedReals = m.changeLog.drainRealCols(passCursor)
+            ctx = ctx.withObjective(m.objective)
+            // Matrix edits have committed even if the remaining slice cannot count their distinct ids.
+            // Report the change without publishing partial column statistics.
+            val touchedSlots = m.drainChangedSlotIds(passCursor, token) ?: return@observeRoundPass PassOutcome.CHANGED
+            val touchedBools = m.drainChangedBoolCols(passCursor, token) ?: return@observeRoundPass PassOutcome.CHANGED
+            val touchedInts = m.drainChangedIntCols(passCursor, token) ?: return@observeRoundPass PassOutcome.CHANGED
+            val touchedReals = m.drainChangedRealCols(passCursor, token) ?: return@observeRoundPass PassOutcome.CHANGED
 
             var deltaUnits = touchedSlots.size.toLong()
             while (reportedPinnedBool.size < m.numBoolVars) reportedPinnedBool.add(false)
@@ -448,7 +459,6 @@ private class MatrixRoundHost(
                 }
             }
 
-            ctx = ctx.withObjective(m.objective)
             changed += deltaUnits
             PassOutcome.CHANGED
         }

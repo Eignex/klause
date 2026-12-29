@@ -91,8 +91,7 @@ internal class MatrixPassState(
         if (m.changeLog.hasPendingIntCols(affineCursor)) return true
         if (!m.changeLog.hasPendingSlots(affineCursor)) return false
         val saved = affineCursor.copy()
-        val touched = m.changeLog.drainSlotIds(affineCursor, m.slotCount) { m.isLive(it) }
-        control.charge(touched.size.toLong())
+        val touched = m.drainChangedSlotIds(affineCursor, control) ?: return true
         for (slot in touched) {
             if (!m.isLive(slot)) {
                 affineCursor.restoreFrom(saved)

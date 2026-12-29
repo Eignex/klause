@@ -628,19 +628,20 @@ internal class PresolveMatrix internal constructor(
 
             val colWatch = syncedCursor()
 
-            fun harvestNewlyFixed() {
-                for (b in changeLog.drainBoolCols(colWatch)) {
+            fun harvestNewlyFixed(): Boolean {
+                for (b in drainChangedBoolCols(colWatch, scan) ?: return false) {
                     queuedBool.clear(b)
                     enqueueBool(b)
                 }
-                for (v in changeLog.drainIntCols(colWatch)) {
+                for (v in drainChangedIntCols(colWatch, scan) ?: return false) {
                     queuedInt.clear(v)
                     enqueueInt(v)
                 }
-                for (r in changeLog.drainRealCols(colWatch)) {
+                for (r in drainChangedRealCols(colWatch, scan) ?: return false) {
                     queuedReal.clear(r)
                     enqueueReal(r)
                 }
+                return true
             }
 
             var bi = 0
@@ -656,7 +657,7 @@ internal class PresolveMatrix internal constructor(
                 for (slot in slots) {
                     if (scan.poll()) return false
                     if (infeasible) break
-                    if (substituteFixedInSlot(slot, scan)) harvestNewlyFixed()
+                    if (substituteFixedInSlot(slot, scan) && !harvestNewlyFixed()) return false
                 }
             }
             return true
@@ -718,25 +719,33 @@ internal class PresolveMatrix internal constructor(
         else -> null
     }
 
-    fun drainChangedSlots(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never): IntArray =
-        chargeDrained(changeLog.drainSlots(cursor, slotCount) { isLive(it) }, control)
+    // Null means the batch is still private to the cursor. An empty array acknowledges a complete drain.
+    fun drainChangedSlots(cursor: MatrixChangeCursor, control: ExecutionControl): IntArray? =
+        changeLog.drainSlots(cursor, this, control, includeRemoved = false)
 
-    fun drainChangedSlotIds(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never): IntArray =
-        chargeDrained(changeLog.drainSlotIds(cursor, slotCount) { isLive(it) }, control)
+    fun drainChangedSlotIds(cursor: MatrixChangeCursor, control: ExecutionControl): IntArray? =
+        changeLog.drainSlots(cursor, this, control, includeRemoved = true)
 
-    fun drainChangedBoolCols(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never): IntArray =
-        chargeDrained(changeLog.drainBoolCols(cursor), control)
+    fun drainChangedBoolCols(cursor: MatrixChangeCursor, control: ExecutionControl): IntArray? =
+        changeLog.drainBoolCols(cursor, control)
 
-    fun drainChangedIntCols(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never): IntArray =
-        chargeDrained(changeLog.drainIntCols(cursor), control)
+    fun drainChangedIntCols(cursor: MatrixChangeCursor, control: ExecutionControl): IntArray? =
+        changeLog.drainIntCols(cursor, control)
 
-    fun drainChangedRealCols(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never): IntArray =
-        chargeDrained(changeLog.drainRealCols(cursor), control)
+    fun drainChangedRealCols(cursor: MatrixChangeCursor, control: ExecutionControl): IntArray? =
+        changeLog.drainRealCols(cursor, control)
 
-    private fun chargeDrained(drained: IntArray, control: ExecutionControl): IntArray {
-        control.charge(1L + drained.size)
-        return drained
-    }
+    fun drainChangedSlots(cursor: MatrixChangeCursor): IntArray =
+        checkNotNull(drainChangedSlots(cursor, ExecutionControl.Never))
+
+    fun drainChangedBoolCols(cursor: MatrixChangeCursor): IntArray =
+        checkNotNull(drainChangedBoolCols(cursor, ExecutionControl.Never))
+
+    fun drainChangedIntCols(cursor: MatrixChangeCursor): IntArray =
+        checkNotNull(drainChangedIntCols(cursor, ExecutionControl.Never))
+
+    fun drainChangedRealCols(cursor: MatrixChangeCursor): IntArray =
+        checkNotNull(drainChangedRealCols(cursor, ExecutionControl.Never))
 
     fun liveBoolSlots(v: Int, control: ExecutionControl = ExecutionControl.Never): IntArray =
         occurrences.liveBoolSlots(v, this, control)

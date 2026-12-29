@@ -110,7 +110,7 @@ internal class SubsetDomination {
     ): Boolean {
         // Keep each change-log batch intact so a stop never moves the pending suffix.
         if (!cursor.hasVisitedSlots || matrix.changeLog.hasPendingSlots(cursor)) {
-            val touched = matrix.changeLog.drainSlotIds(cursor, matrix.slotCount) { matrix.isLive(it) }
+            val touched = matrix.drainChangedSlotIds(cursor, cancellation) ?: return false
             if (touched.isNotEmpty()) pendingNormalize.addLast(touched)
         }
         while (pendingNormalize.isNotEmpty()) {
@@ -128,8 +128,8 @@ internal class SubsetDomination {
             pendingNormalize.removeFirst()
             normalizationOffset = 0
         }
-        // Advance int-col cursor now that we are about to read current column ranges.
-        matrix.changeLog.drainIntCols(cursor)
+        // The pass reads column ranges directly and acknowledges them only after a complete comparison.
+        allMatrixComplete = false
 
         val rows = ArrayList<Row>()
         val dominators = ArrayList<Row>()
