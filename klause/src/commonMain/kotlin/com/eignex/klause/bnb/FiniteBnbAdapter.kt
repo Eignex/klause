@@ -284,38 +284,22 @@ internal class FiniteBnbAdapter(
         return if (relaxation.colIsBool[column]) BnbColumnKind.BOOLEAN else BnbColumnKind.INTEGER
     }
 
-    override fun columnLower(column: Int): Double {
-        if (column in relaxation.colVarId.indices) {
-            val v = relaxation.colVarId[column]
-            if (v >= 0 && relaxation.colRealId[column] < 0) {
-                return if (relaxation.colIsBool[column]) {
-                    when (session.boolValue(v)) {
-                        true -> 1.0
-                        false, null -> 0.0
-                    }
-                } else {
-                    session.intDomain(v).min.toDouble()
-                }
-            }
-        }
-        return driver.solver.state.model.column(column).bounds.lower?.number?.approximation ?: Double.NEGATIVE_INFINITY
-    }
+    override fun columnLower(column: Int): Double = columnBound(column, upper = false)
 
-    override fun columnUpper(column: Int): Double {
+    override fun columnUpper(column: Int): Double = columnBound(column, upper = true)
+
+    private fun columnBound(column: Int, upper: Boolean): Double {
         if (column in relaxation.colVarId.indices) {
             val v = relaxation.colVarId[column]
             if (v >= 0 && relaxation.colRealId[column] < 0) {
-                return if (relaxation.colIsBool[column]) {
-                    when (session.boolValue(v)) {
-                        false -> 0.0
-                        true, null -> 1.0
-                    }
-                } else {
-                    session.intDomain(v).max.toDouble()
-                }
+                if (relaxation.colIsBool[column]) return if (session.boolValue(v) ?: upper) 1.0 else 0.0
+                val domain = session.intDomain(v)
+                return (if (upper) domain.max else domain.min).toDouble()
             }
         }
-        return driver.solver.state.model.column(column).bounds.upper?.number?.approximation ?: Double.POSITIVE_INFINITY
+        val bounds = driver.solver.state.model.column(column).bounds
+        val side = if (upper) bounds.upper else bounds.lower
+        return side?.number?.approximation ?: if (upper) Double.POSITIVE_INFINITY else Double.NEGATIVE_INFINITY
     }
 
     override fun syncToNode(node: BnbNode, stop: ExecutionControl): BnbPropagationOutcome {

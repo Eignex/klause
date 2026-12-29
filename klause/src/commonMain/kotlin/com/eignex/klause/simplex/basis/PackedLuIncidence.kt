@@ -57,29 +57,29 @@ internal class PackedLuIncidence(private val n: Int, private val compactScratch:
         var colCursor = 0
         var rowCursor = 0
         for (i in 0 until n) {
-            val cCount = colEnd[i]
-            if (cCount == 0) {
-                colStart[i] = 0
-                colEnd[i] = 0
-            } else {
-                colStart[i] = colCursor
-                colEnd[i] = colCursor
-                colCursor += cCount
-            }
-            val rCount = rowEnd[i]
-            if (rCount == 0) {
-                rowStart[i] = 0
-                rowEnd[i] = 0
-            } else {
-                rowStart[i] = rowCursor
-                rowEnd[i] = rowCursor
-                rowCursor += rCount
-            }
+            colCursor = openLine(colStart, colEnd, i, colCursor)
+            rowCursor = openLine(rowStart, rowEnd, i, rowCursor)
         }
         colTail = totalNnz
         colLive = totalNnz
         rowTail = totalNnz
         rowLive = totalNnz
+    }
+
+    // Turns the entry count in `ends` into an empty line at `cursor` and returns the cursor past its entries.
+    private fun openLine(starts: IntArray, ends: IntArray, line: Int, cursor: Int): Int {
+        val count = ends[line]
+        val start = if (count == 0) 0 else cursor
+        starts[line] = start
+        ends[line] = start
+        return cursor + count
+    }
+
+    @Suppress("NOTHING_TO_INLINE")
+    inline fun truncateLine(starts: IntArray, ends: IntArray, line: Int, end: Int) {
+        val empty = end == starts[line]
+        if (empty) starts[line] = 0
+        ends[line] = if (empty) 0 else end
     }
 
     fun appendLoaded(row: Int, column: Int, value: Double) {
@@ -101,9 +101,8 @@ internal class PackedLuIncidence(private val n: Int, private val compactScratch:
 
     fun removeRowFromColumn(column: Int, row: Int): Double {
         val rows = colRows
-        val start = colStart[column]
         val end = colEnd[column]
-        for (p in start until end) {
+        for (p in colStart[column] until end) {
             if (rows[p] == row) {
                 val value = colVals[p]
                 val last = end - 1
@@ -112,12 +111,7 @@ internal class PackedLuIncidence(private val n: Int, private val compactScratch:
                     colVals[p] = colVals[last]
                 }
                 rows[last] = -1
-                if (last == start) {
-                    colStart[column] = 0
-                    colEnd[column] = 0
-                } else {
-                    colEnd[column] = last
-                }
+                truncateLine(colStart, colEnd, column, last)
                 colLive--
                 return value
             }
@@ -164,31 +158,20 @@ internal class PackedLuIncidence(private val n: Int, private val compactScratch:
         if (write < end) {
             rows.fill(-1, write, end)
             colLive -= end - write
-            if (write == start) {
-                colStart[column] = 0
-                colEnd[column] = 0
-            } else {
-                colEnd[column] = write
-            }
+            truncateLine(colStart, colEnd, column, write)
         }
         return true
     }
 
     fun removeColumnFromRow(row: Int, column: Int) {
         val cols = rowCols
-        val start = rowStart[row]
         val end = rowEnd[row]
-        for (p in start until end) {
+        for (p in rowStart[row] until end) {
             if (cols[p] == column) {
                 val last = end - 1
                 if (p != last) cols[p] = cols[last]
                 cols[last] = -1
-                if (last == start) {
-                    rowStart[row] = 0
-                    rowEnd[row] = 0
-                } else {
-                    rowEnd[row] = last
-                }
+                truncateLine(rowStart, rowEnd, row, last)
                 rowLive--
                 return
             }
@@ -196,25 +179,20 @@ internal class PackedLuIncidence(private val n: Int, private val compactScratch:
     }
 
     fun clearColumn(column: Int) {
-        val start = colStart[column]
-        val end = colEnd[column]
-        if (end > start) {
-            colRows.fill(-1, start, end)
-            colLive -= end - start
-        }
-        colStart[column] = 0
-        colEnd[column] = 0
+        colLive -= clearLine(colRows, colStart, colEnd, column)
     }
 
     fun clearRow(row: Int) {
-        val start = rowStart[row]
-        val end = rowEnd[row]
-        if (end > start) {
-            rowCols.fill(-1, start, end)
-            rowLive -= end - start
-        }
-        rowStart[row] = 0
-        rowEnd[row] = 0
+        rowLive -= clearLine(rowCols, rowStart, rowEnd, row)
+    }
+
+    private fun clearLine(entries: IntArray, starts: IntArray, ends: IntArray, line: Int): Int {
+        val start = starts[line]
+        val end = ends[line]
+        if (end > start) entries.fill(-1, start, end)
+        starts[line] = 0
+        ends[line] = 0
+        return end - start
     }
 
     // Ensures `add` contiguous slots immediately follow colEnd[column] so fill-in appends stay linear.

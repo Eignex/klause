@@ -239,49 +239,6 @@ internal class LpColumnArray<T> private constructor(
         }
 
         @Suppress("UNCHECKED_CAST")
-        private fun diffSingleNodes(
-            a: Array<Any?>?,
-            b: Array<Any?>?,
-            shift: Int,
-            base: Int,
-            size: Int,
-            action: (Int) -> Boolean,
-        ): Boolean {
-            if (a === b) return true
-            val len = nodeLength(size, base, shift)
-            if (shift == 0) return diffSingleLeaf(a, b, base, len, action)
-            val childShift = shift - CHUNK_SHIFT
-            for (i in 0 until len) {
-                val childA = a?.get(i) as Array<Any?>?
-                val childB = b?.get(i) as Array<Any?>?
-                if (childA !== childB &&
-                    !diffSingleNodes(childA, childB, childShift, base + (i shl shift), size, action)
-                ) {
-                    return false
-                }
-            }
-            return true
-        }
-
-        private fun diffSingleLeaf(
-            a: Array<Any?>?,
-            b: Array<Any?>?,
-            base: Int,
-            len: Int,
-            action: (Int) -> Boolean,
-        ): Boolean {
-            if (a == null) {
-                val right = checkNotNull(b)
-                for (i in 0 until len) if (right[i] != null && !action(base + i)) return false
-            } else if (b == null) {
-                for (i in 0 until len) if (a[i] != null && !action(base + i)) return false
-            } else {
-                for (i in 0 until len) if (a[i] !== b[i] && !action(base + i)) return false
-            }
-            return true
-        }
-
-        @Suppress("UNCHECKED_CAST")
         private fun diffPairNodes(
             a1: Array<Any?>?,
             b1: Array<Any?>?,
@@ -292,8 +249,6 @@ internal class LpColumnArray<T> private constructor(
             size: Int,
             action: (Int) -> Boolean,
         ): Boolean {
-            if (a1 === b1) return diffSingleNodes(a2, b2, shift, base, size, action)
-            if (a2 === b2) return diffSingleNodes(a1, b1, shift, base, size, action)
             val len = nodeLength(size, base, shift)
             if (shift == 0) {
                 for (i in 0 until len) {

@@ -52,6 +52,12 @@ internal class LpProjectionMeter(
         reserve(vectors * 4L + 1L, if (materialize) vectors * 64L + 512L else 0L, matrix = false)
     }
 
+    // Charges the leaf entries and spine references that an update of a persistent vector copies.
+    fun vectorReserve(): (Int, Int) -> Unit = { leafEntries, spineRefs ->
+        val entries = leafEntries.toLong() + spineRefs
+        reserve(entries, entries * 8L, matrix = false)
+    }
+
     fun reserve(work: Long, bytes: Long, matrix: Boolean) {
         if (cancellation.pollStop(work.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt())) {
             stop(ContinuationDecline.CANCELLED)
@@ -567,26 +573,13 @@ internal class LpExactState private constructor(
     }
 
     private fun checkSameRegionBounds(previous: LpExactState, check: (Int) -> Boolean): Boolean {
-        val prevTrail = previous.activeAssertions
-        val currTrail = activeAssertions
-        val shared = currTrail.sharedPrefix(prevTrail)
-        val removed = prevTrail.size - shared
-        val added = currTrail.size - shared
-        val delta = removed.toLong() + added.toLong()
+        val shared = activeAssertions.sharedPrefix(previous.activeAssertions)
+        val delta = assertionsPast(shared, previous)
         if (delta == 0L) return true
-        if (delta == 1L) {
-            val column = if (added == 1) currTrail[shared].column else prevTrail[shared].column
-            return check(column)
-        }
-        if (delta == 2L) {
-            val first = if (added > 0) currTrail[shared].column else prevTrail[shared].column
-            val second = when {
-                added == 2 -> currTrail[shared + 1].column
-                added == 1 -> prevTrail[shared].column
-                else -> prevTrail[shared + 1].column
-            }
-            if (!check(first)) return false
-            return second == first || check(second)
+        if (delta <= 2L) {
+            val first = changedColumn(previous, shared, 0)
+            val second = changedColumn(previous, shared, delta.toInt() - 1)
+            return check(first) && (second == first || check(second))
         }
         return LpColumnArray.forEachDiffPair(lower, previous.lower, upper, previous.upper, check)
     }
@@ -594,30 +587,13 @@ internal class LpExactState private constructor(
     private fun checkAppendedRegionBounds(previous: LpExactState, check: (Int) -> Boolean): Boolean? {
         val prevNumVars = previous.model.numVars
         val currNumVars = model.numVars
-        val prevTrail = previous.activeAssertions
-        val currTrail = activeAssertions
-        val shared = currTrail.sharedPrefix(prevTrail)
-        val removed = prevTrail.size - shared
-        val added = currTrail.size - shared
-        val delta = removed.toLong() + added.toLong()
+        val shared = activeAssertions.sharedPrefix(previous.activeAssertions)
+        val delta = assertionsPast(shared, previous)
         if (delta + (currNumVars - prevNumVars) >= currNumVars.toLong()) return null
-        if (delta == 1L) {
-            val column = if (added == 1) currTrail[shared].column else prevTrail[shared].column
-            if (!check(column)) return false
-            for (col in prevNumVars until currNumVars) {
-                if (col != column && !check(col)) return false
-            }
-            return true
-        }
-        if (delta == 2L) {
-            val first = if (added > 0) currTrail[shared].column else prevTrail[shared].column
-            val second = when {
-                added == 2 -> currTrail[shared + 1].column
-                added == 1 -> prevTrail[shared].column
-                else -> prevTrail[shared + 1].column
-            }
-            if (!check(first)) return false
-            if (second != first && !check(second)) return false
+        if (delta == 1L || delta == 2L) {
+            val first = changedColumn(previous, shared, 0)
+            val second = changedColumn(previous, shared, delta.toInt() - 1)
+            if (!check(first) || (second != first && !check(second))) return false
             for (col in prevNumVars until currNumVars) {
                 if (col != first && col != second && !check(col)) return false
             }
@@ -625,12 +601,8 @@ internal class LpExactState private constructor(
         }
         val seen = if (delta > 0L) IntHashSet(delta.toInt()) else null
         if (seen != null) {
-            for (index in shared until currTrail.size) {
-                val column = currTrail[index].column
-                if (seen.add(column) && !check(column)) return false
-            }
-            for (index in shared until prevTrail.size) {
-                val column = prevTrail[index].column
+            for (index in 0 until delta.toInt()) {
+                val column = changedColumn(previous, shared, index)
                 if (seen.add(column) && !check(column)) return false
             }
         }
@@ -638,6 +610,20 @@ internal class LpExactState private constructor(
             if ((seen == null || col !in seen) && !check(col)) return false
         }
         return true
+    }
+
+    private fun assertionsPast(shared: Int, previous: LpExactState): Long =
+        (activeAssertions.size - shared).toLong() + (previous.activeAssertions.size - shared).toLong()
+
+    // Column of an assertion past the shared prefix, counting this state's before those of `previous`.
+    private fun changedColumn(previous: LpExactState, shared: Int, index: Int): Int {
+        val added = activeAssertions.size - shared
+        val assertion = if (index < added) {
+            activeAssertions[shared + index]
+        } else {
+            previous.activeAssertions[shared + index - added]
+        }
+        return assertion.column
     }
 
     internal fun inheritProjection(previous: LpExactState) {
@@ -1036,10 +1022,7 @@ private class LpProjectionNonzero(
 
     fun withBounds(model: ExactLpModel, columns: IntArray, meter: LpProjectionMeter): LpProjectionNonzero {
         if (columns.isEmpty()) return this
-        val reserve: (Int, Int) -> Unit = { leafEntries, spineRefs ->
-            val entries = leafEntries.toLong() + spineRefs
-            meter.reserve(entries, entries * 8L, matrix = false)
-        }
+        val reserve = meter.vectorReserve()
         val nextLower: LpBitVector
         val nextUpper: LpBitVector
         if (columns.size == 1) {
@@ -1161,10 +1144,7 @@ private class LpVectorProjection(
         val upperBound = bounds.upper
         val upperValue = if (upperBound == null) 0.0 else upperBound.number.project()
         if (lowerValue.isNaN() || upperValue.isNaN()) return null
-        val reserve: (Int, Int) -> Unit = { leafEntries, spineRefs ->
-            val entries = leafEntries.toLong() + spineRefs
-            meter.reserve(entries, entries * 8L, matrix = false)
-        }
+        val reserve = meter.vectorReserve()
         return ProjectedBounds(
             lower.with(column, lowerValue, reserve),
             hasLower.with(column, lowerBound != null, reserve),
@@ -1196,10 +1176,7 @@ private class LpVectorProjection(
             upperValues[pos] = upperValue
             hasUpperValues[pos] = upperBound != null
         }
-        val reserve: (Int, Int) -> Unit = { leafEntries, spineRefs ->
-            val entries = leafEntries.toLong() + spineRefs
-            meter.reserve(entries, entries * 8L, matrix = false)
-        }
+        val reserve = meter.vectorReserve()
         return ProjectedBounds(
             lower.withSorted(columns, lowerValues, reserve),
             hasLower.withSorted(columns, hasLowerValues, reserve),
@@ -1217,10 +1194,7 @@ private class LpVectorProjection(
 
     fun withObjective(model: ExactLpModel, columns: IntArray, meter: LpProjectionMeter): LpVectorProjection? {
         meter.reserve(columns.size * 2L + 4L, 0L, matrix = false)
-        val reserve: (Int, Int) -> Unit = { leafEntries, spineRefs ->
-            val entries = leafEntries.toLong() + spineRefs
-            meter.reserve(entries, entries * 8L, matrix = false)
-        }
+        val reserve = meter.vectorReserve()
         val nextCost = if (columns.isEmpty()) {
             cost
         } else if (columns.size == 1) {
