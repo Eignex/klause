@@ -1,9 +1,12 @@
 package com.eignex.klause.theory.smt
 
+import com.eignex.klause.propagation.PagedPropagationInts
+import com.eignex.klause.solver.search.BooleanVariableBranching
 import com.eignex.klause.solver.search.BranchingConflict
 import com.eignex.klause.solver.search.BranchingState
+import com.eignex.klause.solver.search.DYNAMIC_BOOL_GROWTH_SLACK
+import com.eignex.klause.solver.search.TRAIL_DENSE_BOOL_LIMIT
 import com.eignex.klause.solver.search.VarRef
-import com.eignex.klause.solver.search.VariableBranching
 import com.eignex.klause.solver.search.Vsids
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
@@ -11,10 +14,14 @@ import kotlin.random.Random
 
 // Permanent clauses and theory splits supply the remaining decisions. Keep the activity heap dense in
 // the variables needed by model construction or implicated in conflicts, even for very wide words.
-internal class SmtBranching : VariableBranching<BranchingState>, BranchingState {
+internal class SmtBranching : BooleanVariableBranching, BranchingState {
     private val activity = Vsids()
     private val variables = IntArrayList()
-    private val indices = MutableIntIntMap()
+
+    // Match the trail's dense range, but leave pages of irrelevant gate variables unallocated.
+    private val slots = PagedPropagationInts(0, default = -1)
+    private var slotCapacity = 0
+    private val sparseSlots = MutableIntIntMap()
     private lateinit var trail: BranchingState
     private var drained = false
 
@@ -26,12 +33,27 @@ internal class SmtBranching : VariableBranching<BranchingState>, BranchingState 
         index(literal ushr 1)
     }
 
+    private fun slotOf(variable: Int): Int = when {
+        variable in 0 until slotCapacity -> slots[variable]
+        variable >= TRAIL_DENSE_BOOL_LIMIT -> sparseSlots.getOrDefault(variable, -1)
+        else -> -1
+    }
+
     private fun index(variable: Int): Int {
-        val existing = indices.getOrDefault(variable, -1)
+        val existing = slotOf(variable)
         if (existing >= 0) return existing
         val next = variables.size
         variables.add(variable)
-        indices.put(variable, next)
+        if (variable >= TRAIL_DENSE_BOOL_LIMIT) {
+            sparseSlots.put(variable, next)
+        } else {
+            if (variable >= slotCapacity) {
+                val grown = slotCapacity * 2 + DYNAMIC_BOOL_GROWTH_SLACK
+                slotCapacity = maxOf(variable + 1, grown).coerceAtMost(TRAIL_DENSE_BOOL_LIMIT)
+                slots.grow(slotCapacity)
+            }
+            slots[variable] = next
+        }
         drained = false
         return next
     }
@@ -53,10 +75,8 @@ internal class SmtBranching : VariableBranching<BranchingState>, BranchingState 
         return picked?.let { VarRef.Bool(variables[it.varId]) }
     }
 
-    override val tracksUnassign: Boolean get() = true
-
-    override fun onUnassign(varRef: VarRef) {
-        val slot = indices.getOrDefault(varRef.varId, -1)
+    override fun onUnassign(variable: Int) {
+        val slot = slotOf(variable)
         if (slot < 0) return
         drained = false
         activity.onUnassignBool(slot)

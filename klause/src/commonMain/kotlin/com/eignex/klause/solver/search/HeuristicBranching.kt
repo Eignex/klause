@@ -13,6 +13,12 @@ internal fun interface TrailUnassignListener {
     fun onUnassign(variable: Int, value: Boolean)
 }
 
+// Boolean-only heuristics can receive the trail id directly on every retraction.
+internal interface BooleanVariableBranching : VariableBranching<BranchingState>, SearchUnassignListener {
+    override val tracksUnassign: Boolean get() = true
+    override fun onUnassign(varRef: VarRef) = onUnassign(varRef.varId)
+}
+
 /**
  * Boolean branching driven by a substrate-neutral [VariableBranching], seeing the session only through
  * [BranchingState]. Conflicts are attributed from the asserting clause, which names every participating
@@ -108,8 +114,11 @@ class HeuristicBooleanBranching internal constructor(
 
     override fun onUnassign(variable: Int) {
         if (!heuristic.tracksUnassign) return
-        val vsids = heuristic as? Vsids
-        if (vsids != null) vsids.onUnassignBool(variable) else heuristic.onUnassign(VarRef.Bool(variable))
+        when (heuristic) {
+            is Vsids -> heuristic.onUnassignBool(variable)
+            is BooleanVariableBranching -> heuristic.onUnassign(variable)
+            else -> heuristic.onUnassign(VarRef.Bool(variable))
+        }
     }
 
     internal fun onUnassignValue(variable: Int, value: Boolean) {
