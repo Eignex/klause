@@ -101,6 +101,27 @@ class NumericalPolynomialExecutionPortfolioTest {
     }
 
     @Test
+    fun `a short single core spatial proof should finish before the first local search walk`() {
+        val invocation = prepareSource(
+            SourceAttachment(Lp.parse(binaryQuboLp), ProblemSettings()),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.MIXED,
+        )
+
+        val result = SourceSetup.execute(
+            SourceExecutionRequest(
+                invocation = invocation,
+                executionOptions = ExecutionOptions(),
+                cores = 1,
+                nodeBudget = NodeBudget(200),
+            ),
+        )
+
+        assertIs<SourceAnswer.Optimal>(result.answer)
+        assertEquals(0.0, result.stats.ls.moves.sum)
+    }
+
+    @Test
     fun `numerical mixed portfolio should prove optimum across single and multi core runs`() {
         val parsed = Lp.parse(binaryQuboLp)
         for (cores in listOf(1, 2)) {
