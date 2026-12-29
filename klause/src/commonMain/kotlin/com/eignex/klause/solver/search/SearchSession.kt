@@ -374,11 +374,8 @@ class SearchSession(
                     // without buffering a delivery that would only be skipped as a self-publication.
                     selfPublicationsPending = true
                 } else {
-                    trail.pendingAssertions.addLast(
-                        PendingSearchAssertion(
-                            SearchDecision.Bool(literal),
-                            if (publishedTheory) null else activeComponent,
-                        ),
+                    trail.pendingAssertions.addBoolean(
+                        trail.boolTrail.size - 1, if (publishedTheory) null else activeComponent,
                     )
                 }
                 ComponentResult.Consistent
@@ -617,6 +614,16 @@ class SearchSession(
         }
     }
 
+    private fun pendingDecision(pending: PendingSearchAssertion): SearchDecision? {
+        if (pending.position < 0) return checkNotNull(pending.decision)
+        val literal = trail.boolTrail[pending.position]
+        // A watch can be registered after the assignment was queued.
+        val watches = watchedBooleans
+        val variable = literal ushr 1
+        if (watches != null && (variable >= watches.size || !watches[variable])) return null
+        return pending.decision ?: SearchDecision.Bool(literal).also { pending.decision = it }
+    }
+
     /** Run all components until each has observed the current shared state once. */
     fun propagate(): ComponentResult {
         checkBindingCurrent()
@@ -624,21 +631,16 @@ class SearchSession(
             selfPublicationsPending = false
             while (trail.pendingAssertions.isNotEmpty()) {
                 val pending = trail.pendingAssertions.first()
-                val decision = pending.decision
-                val watches = watchedBooleans
-                // A watch can be registered after the assignment was queued.
-                if (watches != null && decision is SearchDecision.Bool) {
-                    val variable = decision.literal ushr 1
-                    if (variable >= watches.size || !watches[variable]) {
-                        trail.pendingAssertions.removeFirst()
-                        continue
-                    }
+                val decision = pendingDecision(pending)
+                if (decision == null) {
+                    trail.pendingAssertions.removeFirst()
+                    continue
                 }
                 val registered = (decision as? SearchDecision.Theory)?.decision as? RegisteredTheoryDecision
                 val integer = (registered?.payload as? SearchIntegerBound)?.decision()
-                val asserted = integer ?: pending.decision
+                val asserted = integer ?: decision
                 if (integer != null) {
-                    val result = updateIntFact(integer, SearchAtomPremise.Asserted(pending.decision))
+                    val result = updateIntFact(integer, SearchAtomPremise.Asserted(decision))
                     if (result !is ComponentResult.Consistent) {
                         if (result is ComponentResult.Conflict) trail.pendingAssertions.removeFirst()
                         return result

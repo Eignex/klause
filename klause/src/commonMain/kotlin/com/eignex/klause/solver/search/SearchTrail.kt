@@ -317,17 +317,35 @@ internal class SearchTrail {
     }
 }
 
-internal data class PendingSearchAssertion(val decision: SearchDecision, val source: SearchComponent?) {
+internal class PendingSearchAssertion(
+    var decision: SearchDecision?,
+    val source: SearchComponent?,
+    var position: Int = -1,
+) {
+    var end = position + 1
     var nextComponent: Int = 0
 }
 
 internal class SearchAssertionQueue {
     private var data: Array<PendingSearchAssertion?> = arrayOfNulls(8)
     private var head = 0
-    var size: Int = 0
-        private set
+    private var size = 0
     fun isEmpty(): Boolean = size == 0
     fun isNotEmpty(): Boolean = size > 0
+
+    // Consecutive publications by one source borrow a range of the Boolean trail. Retraction
+    // clears the queue, and any intervening theory or integer assertion ends the range.
+    fun addBoolean(position: Int, source: SearchComponent?) {
+        if (size > 0) {
+            val last = checkNotNull(data[(head + size - 1) % data.size])
+            if (last.position >= 0 && last.end == position && last.source === source) {
+                last.end++
+                return
+            }
+        }
+        addLast(PendingSearchAssertion(null, source, position))
+    }
+
     fun addLast(assertion: PendingSearchAssertion) {
         if (size == data.size) {
             val replacement = arrayOfNulls<PendingSearchAssertion>(data.size * 2)
@@ -337,13 +355,17 @@ internal class SearchAssertionQueue {
         }
         data[(head + size++) % data.size] = assertion
     }
-    fun removeFirst(): PendingSearchAssertion {
-        check(size > 0)
-        val assertion = checkNotNull(data[head])
+    fun removeFirst() {
+        val assertion = first()
+        if (assertion.position + 1 < assertion.end) {
+            assertion.position++
+            assertion.decision = null
+            assertion.nextComponent = 0
+            return
+        }
         data[head] = null
         head = (head + 1) % data.size
         size--
-        return assertion
     }
     fun first(): PendingSearchAssertion {
         check(size > 0)
