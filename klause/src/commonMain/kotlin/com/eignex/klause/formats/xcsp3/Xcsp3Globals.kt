@@ -19,6 +19,7 @@ import com.eignex.klause.formats.splitWhitespace
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.lowering.namedComparison
 import com.eignex.klause.lowering.postEquivalence
 import com.eignex.klause.lowering.postValuePrecedence
@@ -619,6 +620,23 @@ internal fun Compiler.Builder.eqValue01(x: Int, value: Long): Int {
     return indicator.also { byValue.put(value, it) }
 }
 
+// Bucket positions, not variable ids: two occurrences of the same item contribute both sizes.
+// The successor operation skips holes without enumerating values outside the listed bins.
+private fun Compiler.Builder.reachableItems(items: IntArray, offset: Int, bins: Int): Array<IntArrayList> {
+    val positions = Array(bins) { IntArrayList() }
+    val end = offset.toLong() + bins
+    for (i in items.indices) {
+        val domain = domains[items[i]]
+        var value = domain.ceilingOrNull(offset.toLong()) ?: continue
+        while (value < end) {
+            positions[(value - offset).toInt()].add(i)
+            if (value == domain.max) break
+            value = domain.higher(value)
+        }
+    }
+    return positions
+}
+
 @Suppress("ThrowsCount") // one guard per unsupported shape across the loads/limits/condition forms
 internal fun Compiler.Builder.binPacking(e: XmlElement) {
     val items = listVars(e)
@@ -633,11 +651,14 @@ internal fun Compiler.Builder.binPacking(e: XmlElement) {
         loadsEl != null -> {
             val loadNames = listNames(loadsEl.textContent)
             val loadVars = IntArray(loadNames.size) { termVar(loadNames[it]) }
-            val coefficients = LongArray(sizes.size + 1) { if (it < sizes.size) sizes[it].toLong() else -1L }
+            val positions = reachableItems(items, offset, loadVars.size)
             for (b in loadVars.indices) {
-                val ind = IntArray(items.size) { i -> eqValue01(items[i], b.toLong() + offset) }
-                val terms = ind + loadVars[b]
-                factors.add(Linear(sizes + -1, terms, LinearOp.EQ, 0))
+                val row = positions[b]
+                val coefficients = LongArray(row.size + 1) { if (it == row.size) -1L else sizes[row[it]].toLong() }
+                val terms = IntArray(row.size + 1) {
+                    if (it == row.size) loadVars[b] else eqValue01(items[row[it]], b.toLong() + offset)
+                }
+                factors.add(Linear(coefficients, terms, LinearOp.EQ, 0L))
                 // A materialized load expression already has its own definer; only a declared load is oriented.
                 if (varIds[loadNames[b]] == loadVars[b]) defineLinear(loadVars[b], coefficients, terms, 0L)
             }
@@ -663,9 +684,15 @@ internal fun Compiler.Builder.binPacking(e: XmlElement) {
                     factors.add(BinPacking(items, LongArray(sizes.size) { sizes[it].toLong() }, uniformLimit.toLong()))
                 }
             } else {
+                val positions = reachableItems(items, offset, limits.size)
                 for (b in limits.indices) {
-                    val ind = IntArray(items.size) { i -> eqValue01(items[i], b.toLong() + offset) }
-                    factors.add(Linear(sizes.copyOf(), ind, LinearOp.LE, limits[b]))
+                    val row = positions[b]
+                    if (row.isEmpty()) {
+                        if (limits[b] < 0) return postFalse()
+                        continue
+                    }
+                    val ind = IntArray(row.size) { eqValue01(items[row[it]], b.toLong() + offset) }
+                    factors.add(Linear(IntArray(row.size) { sizes[row[it]] }, ind, LinearOp.LE, limits[b]))
                 }
             }
         }
