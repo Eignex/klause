@@ -274,6 +274,21 @@ class ArrayTheoryComponentTest {
     }
 
     @Test
+    fun `one check should tell apart every pair of unequal arrays`() {
+        val pairs = List(3) { cc.addConstant(ARRAY_SORT) to cc.addConstant(ARRAY_SORT) }
+        val session = startedSession(0, cc, arrays)
+        for ((a, b) in pairs) {
+            val equal = assertNotNull(cc.equalityLiteral(session, a, b))
+            assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(equal xor 1))))
+        }
+        assertIs<ComponentResult.Consistent>(session.propagate())
+
+        assertIs<ComponentCheck.Feasible>(arrays.check(session))
+
+        assertEquals(pairs.flatMap { it.toList() }.toSet(), arrays.selectsSnapshot().map { it.second }.toSet())
+    }
+
+    @Test
     fun `active disequality should allocate extensionality witness only for disequal pair`() {
         val arrayTerms = IntArray(8) { cc.addConstant(ARRAY_SORT) }
         val session = startedSession(0, cc, arrays)
