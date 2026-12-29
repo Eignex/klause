@@ -320,7 +320,8 @@ over. The paused session joins it as one of the workers, next to local search an
 the lowered problem, and goes on with the clauses it has learned and the choices it had made. A
 model it finds enters the portfolio once it is completed to a checked solution of the
 constraints, and its refutation settles the question. The run ends as soon as the session has an
-answer of its own, so a completion that is slow or fails costs no answer.
+answer of its own, so a completion that is slow or fails costs no answer. A script that the
+constraints cannot hold leaves the portfolio nothing to solve, and the session then goes on alone.
 
 With an objective the session looks for better models. The cost of a solution is then its cost in
 the constraints, and a cost that the session proves unbeatable is the optimum once a solution of
