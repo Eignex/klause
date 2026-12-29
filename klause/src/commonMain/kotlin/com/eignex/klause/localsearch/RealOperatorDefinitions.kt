@@ -1,18 +1,23 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.Abs
+import com.eignex.klause.factor.arithmetic.FloatLinearInvariant
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFunction
 import com.eignex.klause.factor.arithmetic.proposeRealFunctionInverseTargets
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Move
+import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import kotlin.math.abs
 import kotlin.math.pow
+import kotlin.math.roundToLong
 import kotlin.math.sqrt
 
 // Acyclic topological DAG of defined real operator outputs (`y = f(args)`). Maintaining defined real columns
@@ -25,10 +30,12 @@ internal class RealOperatorDefinitions private constructor(
     private val computed: Array<ComputedReal>,
     private val realConsumers: Array<IntArray>,
     private val intConsumers: Array<IntArray>,
+    private val boolConsumers: Array<IntArray>,
     private val nodeOfReal: IntArray,
     private val definingFactorMask: BooleanArray,
     private val readsRealArr: BooleanArray,
     private val readsIntArr: BooleanArray,
+    private val readsBoolArr: BooleanArray,
 ) {
     val size: Int get() = outputs.size
 
@@ -51,6 +58,8 @@ internal class RealOperatorDefinitions private constructor(
     fun readsReal(realVar: Int): Boolean = realVar in readsRealArr.indices && readsRealArr[realVar]
 
     fun readsInt(intVar: Int): Boolean = intVar in readsIntArr.indices && readsIntArr[intVar]
+
+    fun readsBool(boolVar: Int): Boolean = boolVar in readsBoolArr.indices && readsBoolArr[boolVar]
 
     // Recomputes every defined real output in topological order directly on the assignment before factor init.
     fun sweep(state: LocalSearchState) {
@@ -159,9 +168,45 @@ internal class RealOperatorDefinitions private constructor(
                 offerReal(factor.operand, targetValue)
                 if (targetValue > 0.0) offerReal(factor.operand, -targetValue)
             }
+            is Linear -> {
+                if (proposeDiscreteLinearInverse(state, factorIds[idx], targetValue, sink)) emitted = true
+            }
             else -> Unit
         }
         return emitted
+    }
+
+    private fun proposeDiscreteLinearInverse(
+        state: LocalSearchState,
+        factorId: Int,
+        targetValue: Double,
+        sink: MoveSink,
+    ): Boolean {
+        val inv = state.factors[factorId] as? FloatLinearInvariant ?: return false
+        val cReal = inv.realWeights[0]
+        if (inv.intColumns.size == 1 && inv.boolLiterals.isEmpty()) {
+            val v = inv.intColumns[0]
+            val cInt = inv.intWeights[0]
+            if (cInt == 0.0 || !cInt.isFinite()) return false
+            val raw = (inv.rowBound - cReal * targetValue) / cInt
+            if (!raw.isFinite() || abs(raw) >= Long.MAX_VALUE.toDouble()) return false
+            val clamped = state.rootDomains[v].clamp(raw.roundToLong())
+            if (clamped == state.assignment.intValue(v)) return false
+            sink.addChannelingIntSet(state, v, clamped)
+            return true
+        }
+        if (inv.boolLiterals.size == 1 && inv.intColumns.isEmpty()) {
+            val lit = inv.boolLiterals[0]
+            val b = Lit.variable(lit)
+            val curTruth = state.assignment.boolValue(b)
+            val flippedVal = (inv.rowBound - if (Lit.evaluate(lit, !curTruth)) inv.boolWeights[0] else 0.0) / cReal
+            val curVal = (inv.rowBound - if (Lit.evaluate(lit, curTruth)) inv.boolWeights[0] else 0.0) / cReal
+            if (flippedVal.isFinite() && abs(flippedVal - targetValue) < abs(curVal - targetValue)) {
+                sink.addChannelingBoolFlip(state, b)
+                return true
+            }
+        }
+        return false
     }
 
     private fun proposeProductInverse(
@@ -224,7 +269,7 @@ internal class RealOperatorDefinitions private constructor(
             when (part) {
                 is Move.RealSet -> if (readsRealArr[part.varId]) enqueueConsumers(realConsumers[part.varId])
                 is Move.IntSet -> if (readsIntArr[part.varId]) enqueueConsumers(intConsumers[part.varId])
-                is Move.BoolFlip -> Unit
+                is Move.BoolFlip -> if (readsBoolArr[part.varId]) enqueueConsumers(boolConsumers[part.varId])
                 is Move.Compound -> for (sub in part.parts) seedMove(sub)
             }
         }
@@ -232,7 +277,11 @@ internal class RealOperatorDefinitions private constructor(
         if (net != null && affected != null) {
             for (pos in 0 until affected.size) {
                 val node = net.node(affected[pos])
-                if (!node.outIsBool && readsIntArr[node.out]) enqueueConsumers(intConsumers[node.out])
+                if (node.outIsBool) {
+                    if (readsBoolArr[node.out]) enqueueConsumers(boolConsumers[node.out])
+                } else if (readsIntArr[node.out]) {
+                    enqueueConsumers(intConsumers[node.out])
+                }
             }
         }
     }
@@ -289,9 +338,10 @@ internal class RealOperatorDefinitions private constructor(
         fun detect(
             problem: Problem,
             linearDefs: RealLinearDefinitions?,
+            factors: Array<out Invariant>? = null,
         ): RealOperatorDefinitions? {
             if (problem.numRealVars == 0) return null
-            val candidates = collectCandidates(problem, linearDefs) ?: return null
+            val candidates = collectCandidates(problem, linearDefs, factors) ?: return null
             val seen = IntArray(problem.numRealVars)
             val topoRaw = topologicalOrder(candidates, seen) ?: return null
             return assemble(problem, candidates, topoRaw, seen)
@@ -307,14 +357,23 @@ internal class RealOperatorDefinitions private constructor(
         private fun collectCandidates(
             problem: Problem,
             linearDefs: RealLinearDefinitions?,
+            factors: Array<out Invariant>?,
         ): CandidateSet? {
+            val realOccurrences = IntArray(problem.numRealVars)
+            for (fid in 0 until problem.numFactors) {
+                for (r in problem.factors[fid].variables.reals) {
+                    if (r in realOccurrences.indices) realOccurrences[r]++
+                }
+            }
             val candidateFactor = IntArray(problem.numRealVars) { -1 }
             val candidateCount = IntArray(problem.numRealVars)
             val computedByFactor = arrayOfNulls<ComputedReal>(problem.numFactors)
             for (fid in 0 until problem.numFactors) {
                 val factor = problem.factors[fid]
                 if (factor is Product && factor.finiteChoices != null) continue
-                val computed = ComputedReal.of(factor) ?: continue
+                val computed = ComputedReal.of(factor)
+                    ?: linearRealDefinition(factor, factors?.get(fid), problem, linearDefs, realOccurrences)
+                    ?: continue
                 val out = computed.result
                 if (out !in 0 until problem.numRealVars) continue
                 if (linearDefs != null && linearDefs.definingFactor(out) >= 0) continue
@@ -333,6 +392,53 @@ internal class RealOperatorDefinitions private constructor(
                 }
             }
             return if (rawReals.size == 0) null else CandidateSet(rawReals, rawIndex, candidateFactor, computedByFactor)
+        }
+
+        // Captures unconditional linear equalities that define a real column: either a discrete-to-real bridge
+        // (the row's sole real column, e.g. `r_i = x_i`) or a single-occurrence auxiliary (such as a bounded
+        // epigraph objective row `obj = c^T x + q^T w`).
+        private fun linearRealDefinition(
+            factor: Factor,
+            invariant: Invariant?,
+            problem: Problem,
+            linearDefs: RealLinearDefinitions?,
+            realOccurrences: IntArray,
+        ): ComputedReal? {
+            if (factor !is Linear) return null
+            val inv = invariant as? FloatLinearInvariant ?: return null
+            val cols = inv.realColumns
+            val weights = inv.realWeights
+            if (cols.isEmpty()) return null
+            if (cols.size == 1) {
+                if (factor.boolVars.isEmpty() && factor.intVars.isEmpty()) return null
+                val out = cols[0]
+                val w = weights[0]
+                if (w == 0.0 || !w.isFinite() || !inv.canDefineReal(out)) return null
+                return LinearRealDefinition(out, emptyIntArray(), inv, w, emptyDoubleArray())
+            }
+            var outIdx = -1
+            for (i in cols.indices) {
+                val r = cols[i]
+                if (r !in 0 until problem.numRealVars) continue
+                if (realOccurrences[r] != 1) continue
+                if (linearDefs != null && linearDefs.definingFactor(r) >= 0) continue
+                if (problem.realLower[r] == problem.realUpper[r]) continue
+                val w = weights[i]
+                if (w == 0.0 || !w.isFinite() || !inv.canDefineReal(r)) continue
+                outIdx = i
+                break
+            }
+            if (outIdx < 0) return null
+            val ops = IntArray(cols.size - 1)
+            val opWeights = DoubleArray(cols.size - 1)
+            var pos = 0
+            for (i in cols.indices) {
+                if (i == outIdx) continue
+                ops[pos] = cols[i]
+                opWeights[pos] = weights[i]
+                pos++
+            }
+            return LinearRealDefinition(cols[outIdx], ops, inv, weights[outIdx], opWeights)
         }
 
         private fun topologicalOrder(candidates: CandidateSet, seen: IntArray): IntArray? {
@@ -392,8 +498,10 @@ internal class RealOperatorDefinitions private constructor(
             val definingMask = BooleanArray(problem.numFactors)
             val realConsumerLists = Array(problem.numRealVars) { IntArrayList() }
             val intConsumerLists = Array(problem.numIntVars) { IntArrayList() }
+            val boolConsumerLists = Array(problem.numBoolVars) { IntArrayList() }
             val readsReal = BooleanArray(problem.numRealVars)
             val readsInt = BooleanArray(problem.numIntVars)
+            val readsBool = BooleanArray(problem.numBoolVars)
             seen.fill(0)
             var mark = 0
             for (pos in 0 until topoCount) {
@@ -410,10 +518,17 @@ internal class RealOperatorDefinitions private constructor(
                         realConsumerLists[op].add(pos)
                     }
                 }
-                for (iv in discreteInputsOf(problem.factors[fid])) {
+                val factor = problem.factors[fid]
+                for (iv in discreteIntInputsOf(factor)) {
                     if (iv in 0 until problem.numIntVars) {
                         readsInt[iv] = true
                         intConsumerLists[iv].add(pos)
+                    }
+                }
+                for (bv in discreteBoolInputsOf(factor)) {
+                    if (bv in 0 until problem.numBoolVars) {
+                        readsBool[bv] = true
+                        boolConsumerLists[bv].add(pos)
                     }
                 }
             }
@@ -427,19 +542,46 @@ internal class RealOperatorDefinitions private constructor(
                 intConsumers = Array(problem.numIntVars) {
                     if (intConsumerLists[it].size == 0) emptyIntArray() else intConsumerLists[it].toIntArray()
                 },
+                boolConsumers = Array(problem.numBoolVars) {
+                    if (boolConsumerLists[it].size == 0) emptyIntArray() else boolConsumerLists[it].toIntArray()
+                },
                 nodeOfReal = nodeOfReal,
                 definingFactorMask = definingMask,
                 readsRealArr = readsReal,
                 readsIntArr = readsInt,
+                readsBoolArr = readsBool,
             )
         }
 
-        private fun discreteInputsOf(factor: Factor): IntArray = when (factor) {
+        private fun discreteIntInputsOf(factor: Factor): IntArray = when (factor) {
             is Product -> if (factor.kind == Product.Kind.MIXED) intArrayOf(factor.intOperand) else emptyIntArray()
             is Element -> if (factor.isReal) intArrayOf(factor.idx) else emptyIntArray()
+            is Linear -> factor.intVars
+            else -> emptyIntArray()
+        }
+
+        private fun discreteBoolInputsOf(factor: Factor): IntArray = when (factor) {
+            is Linear -> factor.boolVars
             else -> emptyIntArray()
         }
     }
+}
+
+private class LinearRealDefinition(
+    result: Int,
+    operands: IntArray,
+    private val row: FloatLinearInvariant,
+    private val outWeight: Double,
+    private val operandWeights: DoubleArray,
+) : ComputedReal(result, operands) {
+    override fun value(state: LocalSearchState, reals: RealReader): Double {
+        var sum = row.discreteContribution(state)
+        if (!sum.isFinite()) return Double.NaN
+        for (k in operands.indices) sum += operandWeights[k] * reals.at(operands[k])
+        return if (sum.isFinite()) (row.rowBound - sum) / outWeight else Double.NaN
+    }
+
+    override fun slope(state: LocalSearchState, k: Int, reals: RealReader): Double = -operandWeights[k] / outWeight
 }
 
 private fun moveSetsRealVar(move: Move, realVar: Int): Boolean = when (move) {

@@ -7,6 +7,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.KeySink
 import com.eignex.klause.ir.KeyedFactor
 import com.eignex.klause.ir.MixedVars
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.localsearch.Invariant
@@ -27,6 +28,15 @@ internal fun objectiveBoundOverlay(
     val bound = MutableObjectiveBound(objective.constant)
     val factor = ObjectiveBoundFactor.of(objective, bound) ?: return null
     return BakedProblem.withObjectiveBound(problem, factor) to bound
+}
+
+internal fun objectiveBoundOverlay(
+    problem: Problem,
+    objective: LinearObjective,
+): Pair<Problem, MutableObjectiveBound>? {
+    val bound = MutableObjectiveBound(objective.constant)
+    val factor = ObjectiveBoundFactor.of(objective, bound) ?: return null
+    return problem.withFactors(problem.factors.toList() + factor) to bound
 }
 
 // The minimize engine tightens this at each incumbent, so the bound factor turns "beat the incumbent" into
