@@ -8,6 +8,7 @@ import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SliceAllowance
+import com.eignex.klause.engine.mapResults
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.ExactSearchRow
@@ -53,6 +54,7 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.absSourceWitnessContext
 import com.eignex.klause.solver.execution.openResult
+import com.eignex.klause.solver.execution.withSourceWitness
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EngineInvocation
@@ -654,7 +656,7 @@ internal class OpenPortfolio(
                         countsInstructions = true,
                         resumable = {
                             val handle = engine.resumableSolve(params).let {
-                                if (unwrapWide) UnwrapWitnessSolve(it) else it
+                                if (unwrapWide) it.mapResults(SolveResult::withSourceWitness) else it
                             }
                             if (theory != null) DeclineAwareSolve(handle, declined) else handle
                         },
@@ -665,7 +667,7 @@ internal class OpenPortfolio(
                                 maxInstructions = budget?.let { minOf(it, params.maxInstructions ?: it) },
                             ),
                             warm = null,
-                        ).let { if (unwrapWide) it.unwrapWitness() else it }
+                        ).let { if (unwrapWide) it.withSourceWitness() else it }
                         if (result is SolveResult.Unknown && declined()) {
                             result.copy(reason = TerminationReason.RepresentationDeclined)
                         } else result
@@ -731,16 +733,6 @@ internal class OpenPortfolio(
             latch.advance { delegate.runSlice(global, sliceMillis, sliceNodes) }
 
         override fun runSlice(allowance: SliceAllowance): SolveResult? = latch.advance { delegate.runSlice(allowance) }
-    }
-
-    private class UnwrapWitnessSolve(
-        private val delegate: InstructionSlicedSolve,
-    ) : InstructionSlicedSolve by delegate {
-        override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
-            delegate.runSlice(global, sliceMillis, sliceNodes)?.unwrapWitness()
-
-        override fun runSlice(allowance: SliceAllowance): SolveResult? =
-            delegate.runSlice(allowance)?.unwrapWitness()
     }
 
     private class UnwrapWitnessSearch(
@@ -895,22 +887,22 @@ private fun leadingProbeWeights(workers: List<PortfolioWorker>): IntArray {
     return IntArray(workers.size) { if (it == leader) (initial.size - 1).coerceAtLeast(1) else 1 }
 }
 
-private fun wideIntegerPins(model: Problem): Map<Int, BigFraction> {
-    val pins = mutableMapOf<Int, BigFraction>()
-    for (factor in model.factors) {
+private fun wideIntegerPins(model: Problem): Map<Int, BigFraction> = buildMap {
+    model.forEachFixedTerm { ref, value ->
+        if (Term.isInt(ref) && value.isInteger && !value.num.fitsLong()) put(Term.intVar(ref), value)
+    }
+}
+
+// Visits every column that an unconditional equality over it alone fixes, with its value.
+internal inline fun Problem.forEachFixedTerm(visit: (Int, BigFraction) -> Unit) {
+    for (factor in factors) {
         for (row in factor.linearRows) {
             if (row.size != 1 || row.activator >= 0 || row.relation != LinearOp.EQ) continue
             val constants = row.constants as? IntegralConstants ?: continue
             val coefficient = constants.exactCoeff(0)
-            if (coefficient == bigIntOf(0)) continue
-            val value = BigFraction.of(constants.exactBound, coefficient)
-            val ref = row.ref(0)
-            if (Term.isInt(ref) && value.isInteger && !value.num.fitsLong()) {
-                pins[Term.intVar(ref)] = value
-            }
+            if (coefficient != bigIntOf(0)) visit(row.ref(0), BigFraction.of(constants.exactBound, coefficient))
         }
     }
-    return pins
 }
 
 private fun Problem.withoutExcludedFactors(wideInts: Set<Int>, excludedIds: Set<Int>): Problem {
@@ -927,11 +919,6 @@ private fun Problem.withoutExcludedFactors(wideInts: Set<Int>, excludedIds: Set<
         semantics = semantics,
     )
 }
-
-private fun SolveResult.unwrapWitness(): SolveResult =
-    if (this is SolveResult.Sat && assignment.completedSourceWitness != null) {
-        copy(assignment = checkNotNull(assignment.completedSourceWitness))
-    } else this
 
 private fun MinimizeResult.unwrapWitness(objective: LinearObjective): MinimizeResult = when (this) {
     is MinimizeResult.BestFound -> {

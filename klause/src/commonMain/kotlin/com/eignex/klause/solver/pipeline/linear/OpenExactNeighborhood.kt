@@ -1,12 +1,10 @@
 package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.factor.arithmetic.ExactSearchRow
-import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
-import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.alns.NeighborhoodAlns
@@ -40,7 +38,6 @@ import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.fitsLong
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -186,17 +183,9 @@ internal class OpenExactNeighborhood(
             BigFraction.ofDouble(model.realLower[id])?.let { centers[coordinate] = greater(centers[coordinate], it) }
             BigFraction.ofDouble(model.realUpper[id])?.let { centers[coordinate] = lesser(centers[coordinate], it) }
         }
-        for (factor in model.factors) {
-            for (row in factor.linearRows) {
-                if (row.size != 1 || row.activator >= 0 || row.relation != LinearOp.EQ) continue
-                val constants = row.constants as? IntegralConstants ?: continue
-                val coefficient = constants.exactCoeff(0)
-                if (coefficient == bigIntOf(0)) continue
-                val value = BigFraction.of(constants.exactBound, coefficient)
-                val ref = row.ref(0)
-                if (Term.isInt(ref) && value.isInteger) centers[Term.intVar(ref)] = value
-                if (Term.isReal(ref)) centers[model.numIntVars + Term.realVar(ref)] = value
-            }
+        model.forEachFixedTerm { ref, value ->
+            if (Term.isInt(ref) && value.isInteger) centers[Term.intVar(ref)] = value
+            if (Term.isReal(ref)) centers[model.numIntVars + Term.realVar(ref)] = value
         }
         return centers
     }

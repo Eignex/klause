@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline.polynomial
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.engine.SliceAllowance
+import com.eignex.klause.engine.mapResults
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchEngine
@@ -15,6 +16,7 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.execution.withSourceWitness
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
@@ -80,24 +82,9 @@ internal fun SymbolicLocalSearchModel.searchParams(
 
 // A search for a source point, whose samples are the source witnesses behind the candidates.
 internal class SymbolicSatisfaction(private val engine: LocalSearchEngine, private val params: LocalSearchParams) {
-    fun solve(): SolveResult = engine.solve(params, warm = null).unwrapSymbolicWitness()
+    fun solve(): SolveResult = engine.solve(params, warm = null).withSourceWitness()
 
-    fun open(): InstructionSlicedSolve = UnwrapSymbolicSolve(engine.resumableSolve(params))
-}
-
-private fun SolveResult.unwrapSymbolicWitness(): SolveResult =
-    if (this is SolveResult.Sat && assignment.completedSourceWitness != null) {
-        copy(assignment = checkNotNull(assignment.completedSourceWitness))
-    } else this
-
-private class UnwrapSymbolicSolve(
-    private val delegate: InstructionSlicedSolve,
-) : InstructionSlicedSolve by delegate {
-    override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
-        delegate.runSlice(global, sliceMillis, sliceNodes)?.unwrapSymbolicWitness()
-
-    override fun runSlice(allowance: SliceAllowance): SolveResult? =
-        delegate.runSlice(allowance)?.unwrapSymbolicWitness()
+    fun open(): InstructionSlicedSolve = engine.resumableSolve(params).mapResults(SolveResult::withSourceWitness)
 }
 
 // Runs the search until it answers, ends or is stopped, and closes it.
