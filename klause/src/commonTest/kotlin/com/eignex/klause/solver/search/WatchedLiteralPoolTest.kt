@@ -248,4 +248,31 @@ class WatchedLiteralPoolTest {
 
         assertEquals(listOf(2), host.impliedLiterals)
     }
+
+    @Test
+    fun `a watch replacement scan should resume past a hole and retry the unfinished clause`() {
+        var work = 0L
+        val store = FlatLearnedClauseStore(0, WorkMeter { work += it })
+        val host = TrailWatchHost()
+        val movable = store.add(intArrayOf(0, 4, 6), 1)
+        val wide = IntArray(3 * CANCELLATION_POLL_MAX_INTERVAL) { if (it < 2) it * 2 else 2 * it + 4 }
+        val waiting = store.add(wide, 1)
+        store.attach(movable, host)
+        store.attach(waiting, host)
+        host.assignLiteral(1)
+        for (i in 2 until wide.size) host.assignLiteral(wide[i] xor 1)
+
+        work = 0
+        assertIs<ComponentResult.Indeterminate>(store.propagate(0, host, host.trail) { work >= 32 })
+        assertTrue(host.impliedLiterals.isEmpty())
+        for (grant in 1..8) {
+            work = 0
+            if (store.propagate(0, host, host.trail) { work >= 32 } is ComponentResult.Consistent) break
+        }
+
+        assertEquals(listOf(2), host.impliedLiterals)
+        host.assignLiteral(7)
+        assertIs<ComponentResult.Consistent>(store.propagate(6, host, host.trail))
+        assertEquals(listOf(2, 4), host.impliedLiterals)
+    }
 }

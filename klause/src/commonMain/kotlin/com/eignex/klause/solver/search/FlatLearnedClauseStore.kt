@@ -45,7 +45,10 @@ internal class FlatLearnedClauseStore(
     private var bucketNext = IntArray(LEARNED_INITIAL_CLAUSE_CAPACITY) { -1 }
     private var bucketOfClause = IntArray(LEARNED_INITIAL_CLAUSE_CAPACITY) { -1 }
 
+    private val watchScan = WatchScan()
     private val unitClauses = IntArrayList()
+    private var unitRead = 0
+    private var unitWrite = 0
     private val freeClauseIds = IntArrayList()
 
     // Permanent non-unit clauses with a witness-level-tracked cursor so unassignedPermanentLiteral is amortized O(1).
@@ -309,6 +312,9 @@ internal class FlatLearnedClauseStore(
     fun beginUseWindow(): Long = useEpoch++
 
     fun onRetraction(decisionLevel: Int) {
+        watchScan.reset()
+        unitRead = 0
+        unitWrite = 0
         var top = permanentRewindLevel.size - 1
         while (top >= 0 && permanentRewindLevel[top] > decisionLevel) {
             permanentCursor = permanentRewindCursor[top]
@@ -334,11 +340,13 @@ internal class FlatLearnedClauseStore(
     }
 
     fun sweepRetiredUnits() {
+        unitRead = 0
+        unitWrite = 0
         if (unitClauses.size == 0) return
         var write = 0
         for (i in 0 until unitClauses.size) {
             val id = unitClauses[i]
-            if (!isRetired(id)) unitClauses[write++] = id
+            if (id >= 0 && !isRetired(id)) unitClauses[write++] = id
         }
         unitClauses.truncateTo(write)
     }
@@ -367,6 +375,9 @@ internal class FlatLearnedClauseStore(
         bucketHead.fill(-1)
         bucketTail.fill(-1)
         unitClauses.clear()
+        watchScan.reset()
+        unitRead = 0
+        unitWrite = 0
         permanentClauses.clear()
         permanentWitness.clear()
         permanentCursor = 0
@@ -553,34 +564,42 @@ internal class FlatLearnedClauseStore(
             null -> if (host.truth(l1) != false) ComponentResult.Consistent else imply(id, l0, host)
         }
 
-    fun propagateUnits(host: ClauseWatchHost): ComponentResult {
-        var source = 0
-        var target = 0
-        var outcome: ComponentResult = ComponentResult.Consistent
-        while (source < unitClauses.size) {
-            val id = unitClauses[source++]
-            if (isRetired(id)) continue
-            val lit = literalPool[physical(clauseStart[id])]
-            if (host.truth(lit) == true && host.levelOf(lit) == 0) continue
-            val result = recheck(id, host)
-            if (result is ComponentResult.Consistent && host.truth(lit) == true && host.levelOf(lit) == 0) {
-                continue
+    fun propagateUnits(host: ClauseWatchHost, cancelled: () -> Boolean = { false }): ComponentResult {
+        var steps = 0
+        while (unitRead < unitClauses.size) {
+            if ((steps++ and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return ComponentResult.Indeterminate
+            val id = unitClauses[unitRead]
+            var result: ComponentResult = ComponentResult.Consistent
+            if (id >= 0 && !isRetired(id)) {
+                val lit = literalPool[physical(clauseStart[id])]
+                if (host.truth(lit) != true || host.levelOf(lit) != 0) {
+                    result = recheck(id, host)
+                    if (result is ComponentResult.Indeterminate) return result
+                    if (result is ComponentResult.Conflict || host.truth(lit) != true || host.levelOf(lit) != 0) {
+                        unitClauses[unitWrite++] = id
+                    }
+                }
             }
-            unitClauses[target++] = id
-            if (result !is ComponentResult.Consistent) {
-                outcome = result
-                break
+            if (unitWrite <= unitRead) unitClauses[unitRead] = -1
+            unitRead++
+            if (result is ComponentResult.Conflict) {
+                unitRead = 0
+                unitWrite = 0
+                return result
             }
         }
-        while (source < unitClauses.size) {
-            val id = unitClauses[source++]
-            if (!isRetired(id)) unitClauses[target++] = id
-        }
-        unitClauses.truncateTo(target)
-        return outcome
+        unitClauses.truncateTo(unitWrite)
+        unitRead = 0
+        unitWrite = 0
+        return ComponentResult.Consistent
     }
 
-    fun propagate(falsified: Int, host: ClauseWatchHost, trail: SearchTrail): ComponentResult {
+    fun propagate(
+        falsified: Int,
+        host: ClauseWatchHost,
+        trail: SearchTrail,
+        cancelled: () -> Boolean = { false },
+    ): ComponentResult {
         val meter = activeMeter()
         val watching = watchesOf(falsified)
         if (watching == null) {
@@ -592,11 +611,9 @@ internal class FlatLearnedClauseStore(
         val outcome = propagateWatches(
             falsified, watching,
             admit = { entry ->
+                work++
                 val live = !isRetired(watchClause(entry))
-                if (live) {
-                    work++
-                    watchVisits++
-                }
+                if (live) watchVisits++
                 live
             },
             truth = { trail.literalTruth(it) },
@@ -606,8 +623,14 @@ internal class FlatLearnedClauseStore(
             endOf = { id, start -> start + clauseLength[id] },
             imply = { id, literal -> imply(id, literal, host) },
             conflict = { id -> conflict(id, host) },
+            scan = watchScan,
+            stopped = {
+                meter?.charge(work)
+                work = 0L
+                cancelled()
+            },
         )
-        meter?.charge(work)
+        if (work > 0) meter?.charge(work)
         if (watching.size == 0 && (falsified < 0 || falsified >= MAX_DENSE_CLAUSE_LITERAL)) {
             removeSparse(falsified)
         }
@@ -814,7 +837,9 @@ internal class FlatLearnedClauseStore(
         while (reclaimUnitCursor > 0) {
             budget.pay(1L, scratchBytes)
             val index = --reclaimUnitCursor
-            if (isRetired(unitClauses[index])) {
+            if (unitClauses[index] < 0 || isRetired(unitClauses[index])) {
+                unitRead = 0
+                unitWrite = 0
                 val last = unitClauses.size - 1
                 unitClauses[index] = unitClauses[last]
                 unitClauses.truncateTo(last)
@@ -834,7 +859,8 @@ internal class FlatLearnedClauseStore(
         while (cursor > 0) {
             budget.pay(1L, scratchBytes)
             val next = cursor - 1
-            if (isRetired(watchClause(list[next]))) {
+            if (list[next] == DEAD_WATCH || isRetired(watchClause(list[next]))) {
+                if (watchScan.list === list) watchScan.reset()
                 val last = list.size - 1
                 if (next != last) list[next] = list[last]
                 list.truncateTo(last)
@@ -916,10 +942,11 @@ internal class FlatLearnedClauseStore(
 
     private fun removeWatch(literal: Int, clauseId: Int) {
         val list = watchesOf(literal) ?: return
+        if (watchScan.list === list) watchScan.reset()
         var write = 0
         for (i in 0 until list.size) {
             val entry = list[i]
-            if (watchClause(entry) != clauseId) list[write++] = entry
+            if (entry != DEAD_WATCH && watchClause(entry) != clauseId) list[write++] = entry
         }
         list.truncateTo(write)
         if (write == 0 && (literal < 0 || literal >= MAX_DENSE_CLAUSE_LITERAL)) {
