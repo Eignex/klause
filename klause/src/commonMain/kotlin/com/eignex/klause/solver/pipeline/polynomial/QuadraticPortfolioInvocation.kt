@@ -18,13 +18,11 @@ import com.eignex.klause.portfolio.PortfolioInvocationControls
 import com.eignex.klause.portfolio.PortfolioTerminalCheck
 import com.eignex.klause.portfolio.PortfolioTerminalPublication
 import com.eignex.klause.portfolio.PortfolioWorker
-import com.eignex.klause.portfolio.PortfolioWorkerDescriptor
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.SourceWorkerBinding
-import com.eignex.klause.portfolio.family
-import com.eignex.klause.portfolio.labelPrefix
 import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.portfolio.routePortfolioPolicy
+import com.eignex.klause.portfolio.strategyArmFactory
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
@@ -117,36 +115,17 @@ internal class QuadraticPortfolioInvocation(
         }
         val strategies = admission.portfolioArms(engine)
         val engines = strategies.map { strategy ->
-            val proves = strategy == ExecutionStrategy.COMPLETE
-            val deferAlns = engine == FiniteEngine.MIXED && strategy == ExecutionStrategy.ALNS
-            val descriptor = PortfolioWorkerDescriptor(
-                label = "${strategy.labelPrefix}+quadratic",
-                armId = strategy.arm,
-                family = strategy.family,
-                withInstructions = !proves,
-                startAfterIncumbent = deferAlns,
-                permitsSourceProofs = proves,
-                evidenceModel = identity,
-                executionAssumptions = assumptions,
-            )
-            PortfolioArmFactory(
-                plan,
-                strategy.arm,
-                strategy.family,
+            strategyArmFactory(
+                plan, strategy, route = "quadratic", identity, assumptions,
                 binding = {
                     SourceWorkerBinding(
-                        identity,
-                        provesResults = proves,
-                        preparedPlan = plan,
-                        quadraticInvocation = expected,
+                        identity, provesResults = it, preparedPlan = plan, quadraticInvocation = expected,
                     )
                 },
-                descriptor = descriptor,
+                startAfterIncumbent = engine == FiniteEngine.MIXED && strategy == ExecutionStrategy.ALNS,
             ) { slot ->
                 val scope = native.worker(slot.index, params.maximumWork?.let(slot::nativeAllowance))
-                create(strategy, slot, scope, ::acceptedIncumbent).also {
-                    if (deferAlns) it.startAfterIncumbent = true
-                }
+                create(strategy, slot, scope, ::acceptedIncumbent)
             }
         }
         // Behind the engines, whose seeds follow their places.

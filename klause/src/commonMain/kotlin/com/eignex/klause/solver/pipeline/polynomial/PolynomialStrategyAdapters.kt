@@ -5,12 +5,11 @@ import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
 import com.eignex.klause.portfolio.PortfolioInvocationResources
-import com.eignex.klause.portfolio.PortfolioWorkerDescriptor
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.SourceWorkerBinding
-import com.eignex.klause.portfolio.family
 import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.portfolio.routePortfolioPolicy
+import com.eignex.klause.portfolio.strategyArmFactory
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.conditionedRoot
@@ -153,23 +152,12 @@ internal class PolynomialStrategyAdapters(
                 params.backtrack.withAssumptions(params.assumptions).assumptions
             } else params.localSearch.withAssumptions(params.assumptions).assumptions
             val workerBinding = EngineInvocation(plan, identity, objective, params.assumptions, executionAssumptions)
-            val deferAlns = engine == FiniteEngine.MIXED && strategy == ExecutionStrategy.ALNS
-            val descriptor = PortfolioWorkerDescriptor(
-                label = "${strategy.name.lowercase()}+exact-nra",
-                armId = strategy.arm,
-                family = strategy.family,
-                withInstructions = strategy != ExecutionStrategy.COMPLETE,
-                startAfterIncumbent = deferAlns,
-                permitsSourceProofs = strategy == ExecutionStrategy.COMPLETE,
-                evidenceModel = identity,
-                executionAssumptions = executionAssumptions,
-            )
-            PortfolioArmFactory(plan, strategy.arm, strategy.family, binding = {
-                SourceWorkerBinding(workerBinding, provesResults = it.permitsSourceProofs)
-            }, descriptor = descriptor) { slot ->
-                adapter(slot, workerParams(slot), workerBinding).worker(strategy, objective, slot).also {
-                    if (deferAlns) it.startAfterIncumbent = true
-                }
+            strategyArmFactory(
+                plan, strategy, route = "exact-nra", identity, executionAssumptions,
+                binding = { SourceWorkerBinding(workerBinding, provesResults = it) },
+                startAfterIncumbent = engine == FiniteEngine.MIXED && strategy == ExecutionStrategy.ALNS,
+            ) { slot ->
+                adapter(slot, workerParams(slot), workerBinding).worker(strategy, objective, slot)
             }
         }
         val sources = if (objective == null) sourceFactories(selected.maxOf { it.arm } + 1, binding) else emptyList()

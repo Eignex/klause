@@ -1,15 +1,12 @@
 package com.eignex.klause.solver.pipeline.integer
 
-import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
-import com.eignex.klause.portfolio.PortfolioWorkerDescriptor
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.SourceWorkerBinding
-import com.eignex.klause.portfolio.family
-import com.eignex.klause.portfolio.labelPrefix
 import com.eignex.klause.portfolio.routePortfolioPolicy
+import com.eignex.klause.portfolio.strategyArmFactory
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.openResult
 import com.eignex.klause.solver.execution.sourceArmFactories
@@ -23,10 +20,8 @@ import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
 import com.eignex.klause.solver.pipeline.polynomial.polynomialWitnessVerifier
-import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.admission
-import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.plan.engine
 import com.eignex.klause.solver.plan.portfolioArms
 import com.eignex.klause.solver.source.EngineTuning
@@ -79,22 +74,9 @@ internal class NonlinearIntegerPortfolio(
         }
         // Local search finds witnesses that branching over the real relaxation reaches late or never.
         val engines = plan.capabilities.admission(engine).portfolioArms(engine).map { strategy ->
-            val proves = strategy == ExecutionStrategy.COMPLETE
-            val descriptor = PortfolioWorkerDescriptor(
-                label = "${strategy.labelPrefix}+exact-nia",
-                armId = strategy.arm,
-                family = strategy.family,
-                withInstructions = !proves,
-                permitsSourceProofs = proves,
-                evidenceModel = identity,
-                executionAssumptions = binding.assumptions,
-            )
-            PortfolioArmFactory(
-                plan,
-                strategy.arm,
-                strategy.family,
-                binding = { SourceWorkerBinding(binding, provesResults = it.permitsSourceProofs) },
-                descriptor = descriptor,
+            strategyArmFactory(
+                plan, strategy, route = "exact-nia", identity, binding.assumptions,
+                binding = { SourceWorkerBinding(binding, provesResults = it) },
             ) { slot ->
                 val worker = opened(slot, strategy.engine, execution)
                 workers += worker

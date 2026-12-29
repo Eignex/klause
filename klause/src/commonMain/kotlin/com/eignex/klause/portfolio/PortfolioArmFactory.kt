@@ -4,7 +4,9 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.OptimalityGap
+import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.util.suppressing
 
 // Metadata sufficient for portfolio policy admission and scheduling before an arm's concrete engine is constructed.
@@ -69,6 +71,7 @@ internal class PortfolioArmFactory(
         try {
             require(worker.armId == armId) { "portfolio factory changed its composed arm identity" }
             worker.family = family
+            if (descriptor?.startAfterIncumbent == true) worker.startAfterIncumbent = true
             bind(worker, plan)
             return worker
         } catch (failure: Throwable) {
@@ -76,4 +79,32 @@ internal class PortfolioArmFactory(
             throw failure
         }
     }
+}
+
+// The arm that runs [strategy] in an engine of its own, which [route] names. Only complete search proves results of the
+// source, and [binding] ties a worker to the source with or without that authority.
+internal fun strategyArmFactory(
+    preparedPlan: PreparedSourcePlan,
+    strategy: ExecutionStrategy,
+    route: String,
+    model: ModelIdentity,
+    assumptions: Assumptions,
+    binding: (provesResults: Boolean) -> SourceWorkerBinding,
+    startAfterIncumbent: Boolean = false,
+    create: (PortfolioWorkerSlot) -> PortfolioWorker,
+): PortfolioArmFactory {
+    val proves = strategy == ExecutionStrategy.COMPLETE
+    val descriptor = PortfolioWorkerDescriptor(
+        label = "${strategy.labelPrefix}+$route",
+        armId = strategy.arm,
+        family = strategy.family,
+        withInstructions = !proves,
+        startAfterIncumbent = startAfterIncumbent,
+        permitsSourceProofs = proves,
+        evidenceModel = model,
+        executionAssumptions = assumptions,
+    )
+    return PortfolioArmFactory(
+        preparedPlan, strategy.arm, strategy.family, { binding(it.permitsSourceProofs) }, descriptor, create,
+    )
 }
