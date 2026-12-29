@@ -25,6 +25,7 @@ import com.eignex.klause.presolve.preparationInterrupted
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.sourceBooleanLayout
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage
@@ -174,8 +175,13 @@ class PreparedSourcePlan private constructor(
     val componentPlan: ComponentPlan? get() = execution.componentPlan
     internal val polynomialModel: SharedPolynomialModel? get() = execution.polynomial?.completion
 
-    /** Original Boolean declarations, excluding private auxiliaries. */
-    val sourceBoolCount: Int get() = preparation.sourceBoolCount
+    /**
+     * Boolean declarations in source order, excluding private auxiliaries. Samples and assumptions
+     * use these ids. Each unpinned gap doubles the count when it belongs to the projection.
+     */
+    val sourceBoolCount: Int get() = sourceModel?.sourceBooleanLayout?.declared ?: canonicalBoolCount
+
+    internal val canonicalBoolCount: Int get() = preparation.sourceBoolCount
 
     /** Original integer declarations. */
     val sourceIntCount: Int get() = preparation.sourceIntCount
@@ -366,8 +372,11 @@ class PreparedSourcePlan private constructor(
     /** Whether this plan retains [source] as its original source object. */
     fun belongsTo(source: Any): Boolean = originalSource === source
 
-    /** Original Boolean coordinate's canonical location. */
-    fun booleanCoordinate(sourceId: Int): Int = sourceId.also { require(it in 0 until sourceBoolCount) }
+    /** Original Boolean coordinate's canonical location, or -1 for an implicit free declaration. */
+    fun booleanCoordinate(sourceId: Int): Int {
+        require(sourceId in 0 until sourceBoolCount)
+        return sourceModel?.sourceBooleanLayout?.column(sourceId)?.coerceAtLeast(-1) ?: sourceId
+    }
 
     /**
      * Original integer coordinate's canonical location.
