@@ -4,6 +4,7 @@ import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.MutableIntObjectMap
 
 // Flat primitive-array learned-clause store with 2-watched literals, blocker literals, binary-clause fast paths,
 // O(1) LBD-tier reduction buckets, trail-synchronized permanent-clause tracking, and incremental 3-phase reclamation.
@@ -81,12 +82,54 @@ internal class FlatLearnedClauseStore(
     private var reclaimDenseLimit = 0
     private var reclaimWatchIdx = 0
     private var reclaimWatchListCursor = -1
-    private var reclaimSparseKeys: IntArray? = null
-    private var reclaimSparseIdx = 0
-    private var reclaimUnitsSwept = false
+    private var reclaimSparse: SparseWatch? = null
+    private var reclaimUnitCursor = 0
+    private var slidingId = -1
+    private var slidingEnd = 0
+    private var slidingCursor = 0
     private var reclaimClauseCursor = 0
     private var reclaimReadLit = 0
     private var reclaimWriteLit = 0
+
+    // The intrusive list keeps the sweep position stable across sparse map growth and deletion.
+    private class SparseWatch(val key: Int, var next: SparseWatch?) {
+        val entries = LongArrayList(INITIAL_WATCH_CAPACITY)
+        var previous: SparseWatch? = null
+    }
+
+    private var sparseHead: SparseWatch? = null
+    private var sparseIndex: MutableIntObjectMap<SparseWatch>? = null
+
+    override fun sparseList(literal: Int, create: Boolean): LongArrayList? {
+        if (!create) return sparseIndex?.get(literal)?.entries
+        val index = sparseIndex ?: MutableIntObjectMap<SparseWatch>().also { sparseIndex = it }
+        return index.getOrPut(literal) {
+            SparseWatch(literal, sparseHead).also {
+                sparseHead?.previous = it
+                sparseHead = it
+            }
+        }.entries
+    }
+
+    private fun removeSparse(literal: Int) {
+        val node = sparseIndex?.get(literal) ?: return
+        if (reclaimSparse === node) {
+            reclaimSparse = node.next
+            if (reclaimWatchIdx >= reclaimDenseLimit) reclaimWatchListCursor = -1
+        }
+        if (sparseHead === node) sparseHead = node.next
+        node.previous?.next = node.next
+        node.next?.previous = node.previous
+        sparseIndex?.remove(literal)
+    }
+
+    // The copied prefix and the unread suffix form one mutable clause until its start can be published.
+    override fun physical(index: Int): Int =
+        if (slidingId >= 0 && index >= reclaimReadLit && index < slidingCursor) {
+            reclaimWriteLit + (index - reclaimReadLit)
+        } else {
+            index
+        }
 
     private var nextClauseId = 0
     private var nextSerial = 0L
@@ -168,6 +211,7 @@ internal class FlatLearnedClauseStore(
     fun copyExplanation(id: Int): SearchExplanation {
         val start = clauseStart[id]
         val len = clauseLength[id]
+        if (id == slidingId) return SearchExplanation(IntArray(len) { literalPool[physical(start + it)] })
         return SearchExplanation(literalPool.copyOfRange(start, start + len))
     }
 
@@ -330,7 +374,9 @@ internal class FlatLearnedClauseStore(
         permanentRewindCursor.clear()
         freeClauseIds.clear()
         for (i in denseWatches.indices) denseWatches[i]?.clear()
-        sparseWatches?.clear()
+        sparseHead = null
+        sparseIndex = null
+        slidingId = -1
         capActive = false
         agingBucket = -1
         agingCursor = -1
@@ -340,7 +386,7 @@ internal class FlatLearnedClauseStore(
         reclaimPhase = RECLAIM_IDLE
         reclaimDenseLimit = 0
         reclaimWatchListCursor = -1
-        reclaimSparseKeys = null
+        reclaimSparse = null
     }
 
     // Steps the LBD-tier reduction pass within [budget], retiring eligible clauses worst-tier / highest-LBD /
@@ -431,7 +477,7 @@ internal class FlatLearnedClauseStore(
         val end = start + len
         meter?.charge(4L)
         orderWatches(start, end, host) { meter?.charge(it) }
-        val l0 = literalPool[start]
+        val l0 = literalPool[physical(start)]
         if (len == 1) {
             clauseFlags[id] = (clauseFlags[id].toInt() or FLAG_ATTACHED).toByte()
             val truth0 = host.truth(l0)
@@ -450,7 +496,7 @@ internal class FlatLearnedClauseStore(
             }
             return result
         }
-        val l1 = literalPool[start + 1]
+        val l1 = literalPool[physical(start + 1)]
         val binary = len == 2
         postWatch(l0, blocker = l1, clauseId = id, binary = binary, meter = meter)
         postWatch(l1, blocker = l0, clauseId = id, binary = binary, meter = meter)
@@ -467,15 +513,15 @@ internal class FlatLearnedClauseStore(
         if (len == 1) {
             meter?.charge(1L)
             watchVisits++
-            val lit = literalPool[start]
+            val lit = literalPool[physical(start)]
             return when (host.truth(lit)) {
                 true -> ComponentResult.Consistent
                 false -> conflict(id, host)
                 null -> imply(id, lit, host)
             }
         }
-        val old0 = literalPool[start]
-        val old1 = literalPool[start + 1]
+        val old0 = literalPool[physical(start)]
+        val old1 = literalPool[physical(start + 1)]
         if (host.truth(old0) != false && host.truth(old1) != false) {
             meter?.charge(1L)
             watchVisits++
@@ -488,8 +534,8 @@ internal class FlatLearnedClauseStore(
         }
         // Restore the two-watched-literal invariant when backtracking or re-learning left a falsified watch.
         orderWatches(start, start + len, host) { meter?.charge(it) }
-        val new0 = literalPool[start]
-        val new1 = literalPool[start + 1]
+        val new0 = literalPool[physical(start)]
+        val new1 = literalPool[physical(start + 1)]
         if (len > 2 && !((new0 == old0 && new1 == old1) || (new0 == old1 && new1 == old0))) {
             removeWatch(old0, id)
             removeWatch(old1, id)
@@ -514,7 +560,7 @@ internal class FlatLearnedClauseStore(
         while (source < unitClauses.size) {
             val id = unitClauses[source++]
             if (isRetired(id)) continue
-            val lit = literalPool[clauseStart[id]]
+            val lit = literalPool[physical(clauseStart[id])]
             if (host.truth(lit) == true && host.levelOf(lit) == 0) continue
             val result = recheck(id, host)
             if (result is ComponentResult.Consistent && host.truth(lit) == true && host.levelOf(lit) == 0) {
@@ -563,7 +609,7 @@ internal class FlatLearnedClauseStore(
         )
         meter?.charge(work)
         if (watching.size == 0 && (falsified < 0 || falsified >= MAX_DENSE_CLAUSE_LITERAL)) {
-            sparseWatches?.remove(falsified)
+            removeSparse(falsified)
         }
         return outcome
     }
@@ -608,9 +654,9 @@ internal class FlatLearnedClauseStore(
         val start = clauseStart[id]
         val len = clauseLength[id]
         if (len < 2) return 0
-        val l1 = literalPool[start + 1]
+        val l1 = literalPool[physical(start + 1)]
         if (host.truth(l1) != false) return 0
-        val l0 = literalPool[start]
+        val l0 = literalPool[physical(start)]
         if (host.truth(l0) == null) return 0
         val level0 = host.levelOf(l0)
         val level1 = host.levelOf(l1)
@@ -643,14 +689,14 @@ internal class FlatLearnedClauseStore(
             val end = start + clauseLength[id]
             var witness = -1
             var unassigned = when {
-                host.truth(literalPool[start]) == null -> literalPool[start]
-                host.truth(literalPool[start + 1]) == null -> literalPool[start + 1]
+                host.truth(literalPool[physical(start)]) == null -> literalPool[physical(start)]
+                host.truth(literalPool[physical(start + 1)]) == null -> literalPool[physical(start + 1)]
                 else -> -1
             }
             for (pos in start + 2 until end) {
                 if ((steps++ and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return PERMANENT_SCAN_CANCELLED
                 meter?.charge(1L)
-                val lit = literalPool[pos]
+                val lit = literalPool[physical(pos)]
                 when (host.truth(lit)) {
                     true -> {
                         witness = lit
@@ -674,9 +720,9 @@ internal class FlatLearnedClauseStore(
         val cached = permanentWitness[scan]
         if (cached >= 0 && host.truth(cached) == true) return cached
         val start = clauseStart[id]
-        val l0 = literalPool[start]
+        val l0 = literalPool[physical(start)]
         if (host.truth(l0) == true) return l0
-        val l1 = literalPool[start + 1]
+        val l1 = literalPool[physical(start + 1)]
         return if (host.truth(l1) == true) l1 else -1
     }
 
@@ -720,7 +766,7 @@ internal class FlatLearnedClauseStore(
     // Phase 1 sweeps retired entries from watch lists, unit clauses, and caller queues.
     // Phase 2 recycles clause ids retired prior to Phase 1 onto freeClauseIds.
     // Phase 3 slides live clause entries left-to-right in literalPool using each entry's 2-int header.
-    fun advanceReclamation(budget: SharedReclamationBudget, sweepExternalQueues: () -> Unit) {
+    fun advanceReclamation(budget: SharedReclamationBudget, sweepExternalQueues: (SharedReclamationBudget) -> Unit) {
         if (reclaimPhase == RECLAIM_IDLE) {
             if (!shouldReclaim()) return
             budget.pay(8L, scratchBytes)
@@ -730,9 +776,8 @@ internal class FlatLearnedClauseStore(
             reclaimDenseLimit = denseWatches.size
             reclaimWatchIdx = 0
             reclaimWatchListCursor = -1
-            reclaimSparseKeys = sparseWatches?.keysToIntArray()
-            reclaimSparseIdx = 0
-            reclaimUnitsSwept = false
+            reclaimSparse = sparseHead
+            reclaimUnitCursor = unitClauses.size
         }
         if (reclaimPhase == RECLAIM_SWEEP_WATCHES) {
             sweepWatchesStep(budget, sweepExternalQueues)
@@ -745,7 +790,7 @@ internal class FlatLearnedClauseStore(
         }
     }
 
-    private fun sweepWatchesStep(budget: SharedReclamationBudget, sweepExternalQueues: () -> Unit) {
+    private fun sweepWatchesStep(budget: SharedReclamationBudget, sweepExternalQueues: (SharedReclamationBudget) -> Unit) {
         while (reclaimWatchIdx < reclaimDenseLimit) {
             val list = denseWatches[reclaimWatchIdx]
             if (list != null && list.size > 0) {
@@ -758,32 +803,24 @@ internal class FlatLearnedClauseStore(
             }
             reclaimWatchIdx++
         }
-        val sparseKeys = reclaimSparseKeys
-        if (sparseKeys != null) {
-            val sparse = sparseWatches
-            while (reclaimSparseIdx < sparseKeys.size) {
-                val key = sparseKeys[reclaimSparseIdx]
-                val list = sparse?.get(key)
-                if (list != null && list.size > 0) {
-                    sweepWatchList(list, budget)
-                    if (list.size == 0) sparse.remove(key)
-                } else {
-                    reclaimWatchListCursor = -1
-                    if (list != null && list.size == 0) sparse.remove(key)
-                    if ((reclaimSparseIdx and 63) == 0) {
-                        budget.pay(1L, scratchBytes)
-                    }
-                }
-                reclaimSparseIdx++
-            }
-            reclaimSparseKeys = null
+        while (true) {
+            val node = reclaimSparse ?: break
+            if (reclaimWatchListCursor < 0) budget.pay(1L, scratchBytes)
+            sweepWatchList(node.entries, budget)
+            reclaimSparse = node.next
+            if (node.entries.size == 0) removeSparse(node.key)
         }
-        if (!reclaimUnitsSwept) {
+        reclaimUnitCursor = minOf(reclaimUnitCursor, unitClauses.size)
+        while (reclaimUnitCursor > 0) {
             budget.pay(1L, scratchBytes)
-            sweepRetiredUnits()
-            sweepExternalQueues()
-            reclaimUnitsSwept = true
+            val index = --reclaimUnitCursor
+            if (isRetired(unitClauses[index])) {
+                val last = unitClauses.size - 1
+                unitClauses[index] = unitClauses[last]
+                unitClauses.truncateTo(last)
+            }
         }
+        sweepExternalQueues(budget)
         reclaimPhase = RECLAIM_COLLECT_IDS
         reclaimClauseCursor = 0
     }
@@ -826,19 +863,34 @@ internal class FlatLearnedClauseStore(
 
     private fun slideLiteralsStep(budget: SharedReclamationBudget) {
         while (reclaimReadLit < literalSize) {
-            val len = literalPool[reclaimReadLit]
-            val id = literalPool[reclaimReadLit + 1]
-            val litStart = reclaimReadLit + LITERAL_HEADER_INTS
-            val entryInts = len + LITERAL_HEADER_INTS
-            budget.pay(1L, scratchBytes)
-            if (!isRetired(id) && clauseStart[id] == litStart) {
-                if (reclaimWriteLit != reclaimReadLit) {
-                    literalPool.copyInto(literalPool, reclaimWriteLit, reclaimReadLit, reclaimReadLit + entryInts)
-                    clauseStart[id] = reclaimWriteLit + LITERAL_HEADER_INTS
+            if (slidingId < 0) {
+                budget.pay(1L, scratchBytes)
+                val len = literalPool[reclaimReadLit]
+                val id = literalPool[reclaimReadLit + 1]
+                slidingEnd = reclaimReadLit + LITERAL_HEADER_INTS + len
+                if (isRetired(id) || clauseStart[id] != reclaimReadLit + LITERAL_HEADER_INTS) {
+                    reclaimReadLit = slidingEnd
+                    continue
                 }
-                reclaimWriteLit += entryInts
+                if (reclaimWriteLit == reclaimReadLit) {
+                    reclaimWriteLit = slidingEnd
+                    reclaimReadLit = slidingEnd
+                    continue
+                }
+                slidingId = id
+                slidingCursor = reclaimReadLit
             }
-            reclaimReadLit += entryInts
+            if (!isRetired(slidingId)) {
+                while (slidingCursor < slidingEnd) {
+                    budget.pay(1L, scratchBytes)
+                    literalPool[reclaimWriteLit + (slidingCursor - reclaimReadLit)] = literalPool[slidingCursor]
+                    slidingCursor++
+                }
+                clauseStart[slidingId] = reclaimWriteLit + LITERAL_HEADER_INTS
+                reclaimWriteLit += slidingEnd - reclaimReadLit
+            }
+            reclaimReadLit = slidingEnd
+            slidingId = -1
         }
         literalSize = reclaimWriteLit
         reclaimPhase = RECLAIM_IDLE
@@ -850,7 +902,7 @@ internal class FlatLearnedClauseStore(
         marks.clear()
         var distinct = 0
         for (pos in start until end) {
-            val level = host.levelOf(literalPool[pos])
+            val level = host.levelOf(literalPool[physical(pos)])
             marks.ensureCapacity(level + 1)
             if (marks.add(level)) distinct++
         }
@@ -871,7 +923,7 @@ internal class FlatLearnedClauseStore(
         }
         list.truncateTo(write)
         if (write == 0 && (literal < 0 || literal >= MAX_DENSE_CLAUSE_LITERAL)) {
-            sparseWatches?.remove(literal)
+            removeSparse(literal)
         }
     }
 
@@ -990,16 +1042,16 @@ internal class FlatLearnedClauseStore(
         val start = clauseStart[id]
         val len = clauseLength[id]
         if (len != right.size) return false
-        if (len == 1) return literalPool[start] == right[0]
+        if (len == 1) return literalPool[physical(start)] == right[0]
         if (len == 2) {
-            val a = literalPool[start]
-            val b = literalPool[start + 1]
+            val a = literalPool[physical(start)]
+            val b = literalPool[physical(start + 1)]
             return (a == right[0] && b == right[1]) || (a == right[1] && b == right[0])
         }
         // O(k) stamp check for the common distinct-literal case with dense literal ids.
         var maxLit = -1
         for (i in 0 until len) {
-            val l = literalPool[start + i]
+            val l = literalPool[physical(start + i)]
             if (l < 0 || l >= LEARNED_MAX_DENSE_EQ_LITERAL) return sameLiteralsSlow(start, len, right, meter)
             if (l > maxLit) maxLit = l
         }
@@ -1010,7 +1062,7 @@ internal class FlatLearnedClauseStore(
         storedMarks.ensureCapacity(maxLit + 1)
         storedMarks.clear()
         for (i in 0 until len) {
-            if (!storedMarks.add(literalPool[start + i])) return sameLiteralsSlow(start, len, right, meter)
+            if (!storedMarks.add(literalPool[physical(start + i)])) return sameLiteralsSlow(start, len, right, meter)
         }
         marks.ensureCapacity(maxLit + 1)
         marks.clear()
@@ -1023,12 +1075,12 @@ internal class FlatLearnedClauseStore(
 
     private fun sameLiteralsSlow(start: Int, len: Int, right: IntArray, meter: WorkMeter?): Boolean {
         for (i in 0 until len) {
-            val literal = literalPool[start + i]
+            val literal = literalPool[physical(start + i)]
             var leftCount = 0
             var rightCount = 0
             for (j in 0 until len) {
                 meter?.charge(1L)
-                if (literalPool[start + j] == literal) leftCount++
+                if (literalPool[physical(start + j)] == literal) leftCount++
             }
             for (value in right) {
                 meter?.charge(1L)

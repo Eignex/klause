@@ -10,24 +10,42 @@ import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
 import kotlin.time.TimeSource
 
+// During compaction the queue consists of a live prefix and an unread suffix. A concurrent
+// drain skips the gap and can consume either part before the next maintenance window.
+private class QueueSweep {
+    var read = 0
+    var write = 0
+
+    fun reset() {
+        read = 0
+        write = 0
+    }
+
+    fun next(index: Int): Int = if (index >= write && index < read) read else index
+
+    inline fun compact(ids: IntArrayList, head: Int, budget: SharedReclamationBudget, keep: (Int) -> Boolean) {
+        read = maxOf(read, head)
+        write = maxOf(write, head)
+        while (read < ids.size) {
+            budget.pay(1L)
+            val id = ids[read++]
+            if (keep(id)) ids[write++] = id
+        }
+        ids.truncateTo(write)
+        reset()
+    }
+}
+
 // Clause ids awaiting attachment or a watch recheck, first in first out.
 private class PendingClauses {
     val ids = IntArrayList()
     var head = 0
+    val sweep = QueueSweep()
 
     fun clear() {
         ids.clear()
         head = 0
-    }
-
-    inline fun sweep(retired: (Int) -> Boolean) {
-        var write = 0
-        for (i in head until ids.size) {
-            val id = ids[i]
-            if (!retired(id)) ids[write++] = id
-        }
-        ids.truncateTo(write)
-        head = 0
+        sweep.reset()
     }
 }
 
@@ -47,6 +65,7 @@ internal class SearchLearning(
 
     private val pendingAttach = PendingClauses()
     private val pendingRecheck = PendingClauses()
+    private var sweepingQueue = 0
 
     // Level-indexed deferred watch rechecks triggered on backtracking below a clause's watch level.
     private val deferredRechecks = DeferredWatchRecheckQueue()
@@ -126,10 +145,17 @@ internal class SearchLearning(
         }
     }
 
-    private fun sweepExternalQueues() {
-        pendingAttach.sweep { store.isRetired(it) }
-        pendingRecheck.sweep { store.isRetired(it) }
-        deferredRechecks.sweep { store.isRetired(it) }
+    private fun sweepExternalQueues(budget: SharedReclamationBudget) {
+        if (sweepingQueue == 0) {
+            pendingAttach.sweep.compact(pendingAttach.ids, pendingAttach.head, budget) { !store.isRetired(it) }
+            sweepingQueue++
+        }
+        if (sweepingQueue == 1) {
+            pendingRecheck.sweep.compact(pendingRecheck.ids, pendingRecheck.head, budget) { !store.isRetired(it) }
+            sweepingQueue++
+        }
+        deferredRechecks.sweep(budget) { store.isRetired(it) }
+        sweepingQueue = 0
     }
 
     fun onRetraction(trailSize: Int, decisionLevel: Int) {
@@ -164,6 +190,7 @@ internal class SearchLearning(
     }
 
     private fun clearQueues() {
+        sweepingQueue = 0
         pendingAttach.clear()
         pendingRecheck.clear()
         deferredRechecks.clear()
@@ -326,6 +353,8 @@ internal class SearchLearning(
         var steps = 0
         while (head < ids.size) {
             if ((steps++ and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return ComponentResult.Indeterminate
+            head = sweep.next(head)
+            if (head == ids.size) break
             val id = ids[head]
             if (store.isRetired(id) || !pending(id)) {
                 meter?.charge(1L)
@@ -440,6 +469,9 @@ private class DeferredWatchRecheckQueue {
     val activeLevels = IntArrayList()
     val dueLevels = IntArrayList()
     var levelOfClause = IntArray(0)
+    val entries = QueueSweep()
+    var sweepLevel = 0
+    var levelPaid = false
 
     fun hasDueAbove(decisionLevel: Int): Boolean =
         activeLevels.size > 0 && activeLevels[0] > decisionLevel
@@ -449,8 +481,10 @@ private class DeferredWatchRecheckQueue {
         if (levelOfClause[clauseId] >= level) return
         levelOfClause[clauseId] = level
         while (byLevel.size <= level) byLevel.add(null)
-        val bucket = byLevel[level] ?: IntArrayList().also { byLevel[level] = it }
-        if (bucket.size == 0) pushLevel(level)
+        val bucket = byLevel[level] ?: IntArrayList().also {
+            byLevel[level] = it
+            pushLevel(level)
+        }
         bucket.add(clauseId)
     }
 
@@ -465,55 +499,63 @@ private class DeferredWatchRecheckQueue {
         for (levelIdx in dueLevels.size - 1 downTo 0) {
             val level = dueLevels[levelIdx]
             val bucket = byLevel[level] ?: continue
-            val count = bucket.size
-            if (count == 0) continue
-            visited += count.toLong()
-            for (i in 0 until count) {
-                val id = bucket[i]
+            byLevel[level] = null
+            var i = 0
+            while (i < bucket.size) {
+                if (level == sweepLevel) i = entries.next(i)
+                if (i == bucket.size) break
+                visited++
+                val id = bucket[i++]
                 if (levelOfClause[id] == level) {
                     levelOfClause[id] = 0
                     onDue(id)
                 }
             }
-            bucket.clear()
+            if (level == sweepLevel) entries.reset()
         }
         dueLevels.clear()
         return visited
     }
 
-    inline fun sweep(isRetired: (Int) -> Boolean) {
-        var writeLevels = 0
-        for (idx in 0 until activeLevels.size) {
-            val level = activeLevels[idx]
-            val bucket = byLevel[level] ?: continue
-            var write = 0
-            for (i in 0 until bucket.size) {
-                val id = bucket[i]
-                if (isRetired(id)) {
-                    levelOfClause[id] = 0
-                    continue
-                }
-                if (levelOfClause[id] == level) bucket[write++] = id
+    // Heap positions move on backtracks. Level indices are stable and an emptied level can
+    // stay in the heap until it comes due, so no heap rebuild is needed.
+    inline fun sweep(budget: SharedReclamationBudget, isRetired: (Int) -> Boolean) {
+        while (sweepLevel < byLevel.size) {
+            if (!levelPaid) {
+                budget.pay(1L)
+                levelPaid = true
             }
-            bucket.truncateTo(write)
-            if (write > 0) activeLevels[writeLevels++] = level
+            val bucket = byLevel[sweepLevel]
+            if (bucket != null) {
+                entries.compact(bucket, 0, budget) { id ->
+                    if (isRetired(id)) levelOfClause[id] = 0
+                    levelOfClause[id] == sweepLevel
+                }
+            }
+            sweepLevel++
+            levelPaid = false
         }
-        activeLevels.truncateTo(writeLevels)
-        rebuildHeap()
+        sweepLevel = 0
     }
 
     fun clear() {
+        entries.reset()
+        sweepLevel = 0
+        levelPaid = false
         for (idx in 0 until activeLevels.size) {
             val level = activeLevels[idx]
             val bucket = byLevel[level] ?: continue
             for (i in 0 until bucket.size) levelOfClause[bucket[i]] = 0
-            bucket.clear()
+            byLevel[level] = null
         }
         activeLevels.clear()
         dueLevels.clear()
     }
 
     fun release() {
+        entries.reset()
+        sweepLevel = 0
+        levelPaid = false
         byLevel.clear()
         activeLevels.clear()
         dueLevels.clear()
@@ -539,10 +581,6 @@ private class DeferredWatchRecheckQueue {
         activeLevels.truncateTo(lastIndex)
         siftDown(0)
         return max
-    }
-
-    fun rebuildHeap() {
-        for (start in (activeLevels.size ushr 1) - 1 downTo 0) siftDown(start)
     }
 
     private fun siftDown(start: Int) = siftHeapDown(start, activeLevels.size, ::deeper, ::swap)

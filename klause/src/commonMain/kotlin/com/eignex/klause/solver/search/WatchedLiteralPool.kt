@@ -24,7 +24,7 @@ internal interface ClauseWatchHost {
 // The inline functions take what differs between stores as lambdas, so neither store pays a call or a branch per watch.
 internal abstract class WatchedLiteralPool(
     initialLiterals: Int,
-    // Literals from 0 up to this have their lists in [denseWatches], every other literal in [sparseWatches].
+    // Literals from 0 up to this have their lists in [denseWatches].
     private val denseLimit: Int,
     initialDense: Int,
 ) {
@@ -32,8 +32,7 @@ internal abstract class WatchedLiteralPool(
     protected var literalPool = IntArray(initialLiterals)
     protected var denseWatches: Array<LongArrayList?> = arrayOfNulls(initialDense)
         private set
-    protected var sparseWatches: MutableIntObjectMap<LongArrayList>? = null
-        private set
+    private var sparseWatches: MutableIntObjectMap<LongArrayList>? = null
 
     protected fun ensureLiteralCapacity(required: Int) {
         if (required <= literalPool.size) return
@@ -46,7 +45,15 @@ internal abstract class WatchedLiteralPool(
     }
 
     protected fun watchesOf(literal: Int): LongArrayList? =
-        if (literal in denseWatches.indices) denseWatches[literal] else sparseWatches?.get(literal)
+        if (literal in denseWatches.indices) denseWatches[literal] else sparseList(literal, create = false)
+
+    protected open fun sparseList(literal: Int, create: Boolean): LongArrayList? {
+        if (!create) return sparseWatches?.get(literal)
+        val sparse = sparseWatches ?: MutableIntObjectMap<LongArrayList>().also { sparseWatches = it }
+        return sparse.getOrPut(literal) { LongArrayList(INITIAL_WATCH_CAPACITY) }
+    }
+
+    protected open fun physical(index: Int): Int = index
 
     protected fun addWatch(literal: Int, blocker: Int, clause: Int, binary: Boolean) {
         val list = if (literal in 0 until denseLimit) {
@@ -57,8 +64,7 @@ internal abstract class WatchedLiteralPool(
             }
             denseWatches[literal] ?: LongArrayList(INITIAL_WATCH_CAPACITY).also { denseWatches[literal] = it }
         } else {
-            val sparse = sparseWatches ?: MutableIntObjectMap<LongArrayList>().also { sparseWatches = it }
-            sparse.getOrPut(literal) { LongArrayList(INITIAL_WATCH_CAPACITY) }
+            checkNotNull(sparseList(literal, create = true))
         }
         list.add(packWatch(blocker, clause, binary))
     }
@@ -69,18 +75,18 @@ internal abstract class WatchedLiteralPool(
         val slots = minOf(2, end - start)
         for (slot in 0 until slots) {
             var best = start + slot
-            var bestRank = watchRank(literalPool[best], host)
+            var bestRank = watchRank(literalPool[physical(best)], host)
             for (candidate in start + slot + 1 until end) {
                 charge(1L)
-                val rank = watchRank(literalPool[candidate], host)
+                val rank = watchRank(literalPool[physical(candidate)], host)
                 if (rank > bestRank) {
                     best = candidate
                     bestRank = rank
                 }
             }
-            val swapped = literalPool[start + slot]
-            literalPool[start + slot] = literalPool[best]
-            literalPool[best] = swapped
+            val swapped = literalPool[physical(start + slot)]
+            literalPool[physical(start + slot)] = literalPool[physical(best)]
+            literalPool[physical(best)] = swapped
         }
     }
 
@@ -122,11 +128,11 @@ internal abstract class WatchedLiteralPool(
             }
             val start = startOf(clause)
             val end = endOf(clause, start)
-            if (literalPool[start] == falsified) {
-                literalPool[start] = literalPool[start + 1]
-                literalPool[start + 1] = falsified
+            if (literalPool[physical(start)] == falsified) {
+                literalPool[physical(start)] = literalPool[physical(start + 1)]
+                literalPool[physical(start + 1)] = falsified
             }
-            val other = literalPool[start]
+            val other = literalPool[physical(start)]
             val otherTruth = if (other == blocker) blockerTruth else truth(other)
             if (otherTruth == 1) {
                 watching[target++] = packWatch(other, clause, binary = false)
@@ -135,15 +141,15 @@ internal abstract class WatchedLiteralPool(
             var replacement = -1
             for (position in start + 2 until end) {
                 charge(1L)
-                if (!isFalse(literalPool[position])) {
+                if (!isFalse(literalPool[physical(position)])) {
                     replacement = position
                     break
                 }
             }
             if (replacement >= 0) {
-                val moved = literalPool[replacement]
-                literalPool[start + 1] = moved
-                literalPool[replacement] = falsified
+                val moved = literalPool[physical(replacement)]
+                literalPool[physical(start + 1)] = moved
+                literalPool[physical(replacement)] = falsified
                 charge(2L)
                 addWatch(moved, blocker = other, clause = clause, binary = false)
                 continue
