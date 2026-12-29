@@ -53,8 +53,7 @@ internal data class IncrementalCheckOutcome(
 internal class SmtLibIncrementalBackend(
     private val cancellation: ExecutionControl,
     private val handoffLimits: SmtProbeLimits = SmtProbeLimits.None,
-    // Takes what the session states, which then only lowers. No recorder takes a free sort with arguments, so those
-    // fall outside the live fragment.
+    // Takes what the session states, which then only lowers.
     recorder: ProblemRecorder? = null,
 ) : AutoCloseable {
     private val termSession = SmtTermSession(cancellation, recorder)
@@ -305,7 +304,6 @@ internal class SmtLibIncrementalBackend(
                     val spelling = (command.items[1] as SExpr.Atom).text
                     val key = smtSymbol(spelling)
                     val arity = (command.items[2] as SExpr.Atom).text.toIntOrNull() ?: bail()
-                    if (termSession.recordsClauses && arity > 0) bail()
                     targetFrame.freeSorts[key] = spelling to arity
                 }
 
@@ -557,7 +555,8 @@ internal class SmtLibIncrementalBackend(
         is SExpr.SList -> {
             val headAtom = expr.items.firstOrNull() as? SExpr.Atom ?: bail()
             val head = smtSymbol(headAtom.text)
-            if (head == "_") {
+            // A quoted `|_|` names a sort that the script declares.
+            if (headAtom.text == "_") {
                 if (expr.items.size != 3) bail()
                 val sortName = (expr.items[1] as? SExpr.Atom)?.text?.let(::smtSymbol) ?: bail()
                 if (sortName != "BitVec") bail()
