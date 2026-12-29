@@ -606,13 +606,13 @@ internal class QuadraticIntegerOptimization(
             if (completionMoves >= params.maximumMoves) {
                 return@CandidateCompletion Completion.Undecided(work = 0L)
             }
-            completionMoves++
             readIncumbent()?.let { ledger.accept(it, heuristic = true) }
             val previous = ledger.incumbent
             neighborhoodPoint = null
             val before = native.work
             val bools = (0 until source.boolCount).associateWith(candidate::boolValue)
             if (bools.any { (id, value) -> root.bools[id]?.let { it != value } == true }) {
+                completionMoves++
                 return@CandidateCompletion Completion.Refuted(work = 1L)
             }
             if (previous != null && built.sourceRealCount > 0) {
@@ -620,6 +620,7 @@ internal class QuadraticIntegerOptimization(
                     val work = quadraticNativeInstructions((native.work - before).coerceAtLeast(0L)).coerceAtLeast(1L)
                     if (ledger.improves(exactPoint)) {
                         ledger.accept(exactPoint, heuristic = true)
+                        completionMoves++
                         return@CandidateCompletion Completion.Witness(candidate.copy(), work)
                     }
                 }
@@ -634,6 +635,7 @@ internal class QuadraticIntegerOptimization(
             }
             val numeric = root.tightened(lower, upper, relaxation.arithmetic::step)
             if (numeric.lower.any { (id, lo) -> numeric.upper[id]?.let { it < lo } == true }) {
+                completionMoves++
                 return@CandidateCompletion Completion.Refuted(work = 1L)
             }
             val condition = PolynomialCondition(root.bools + bools, numeric.lower, numeric.upper)
@@ -642,6 +644,7 @@ internal class QuadraticIntegerOptimization(
             val point = neighborhoodPoint ?: ledger.incumbent?.takeIf { it !== previous }
             if (point != null) {
                 ledger.accept(point, heuristic = true)
+                completionMoves++
                 val reals = candidate.reals
                 for (r in 0 until minOf(built.sourceRealCount, totalReals)) {
                     reals[r] = point.sample.approximateRealValue(r)
@@ -649,6 +652,7 @@ internal class QuadraticIntegerOptimization(
                 built.updateAuxReals(candidate, reals)
                 Completion.Witness(candidate.copy(reals = reals), work)
             } else {
+                completionMoves++
                 Completion.Refuted(work = work)
             }
         }

@@ -244,7 +244,11 @@ internal object NonlinearRealWorkerAdapter {
                     QuadraticBranchResult.Unknown -> return@CandidateCompletion Completion.Undecided(work = work)
                 }
                 ledger.accept(point, heuristic = true)
-                val witness = if (usesSource) point.sample else candidate.copy()
+                val witness = if (usesSource) {
+                    point.sample
+                } else {
+                    candidate.copy().also { it.completedSourceWitness = point.sample }
+                }
                 Completion.Witness(witness, work)
             }
             val lsEngine = LocalSearchEngine(

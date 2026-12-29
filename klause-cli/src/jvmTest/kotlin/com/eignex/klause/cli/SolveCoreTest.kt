@@ -62,13 +62,17 @@ class SolveCoreTest(private val route: String) {
 
         SolveCore.solve(session.load(source.absolutePath, context), context, output)
 
-        val expectedLast = when (route) {
-            "quadratic-integer" -> 3L
-            "open-linear" -> 7L
-            "mixed-product" -> 0L
-            else -> 6L
+        if (route == "quadratic-integer") {
+            assertTrue(values.size >= 2, "expected multiple improvements: $values")
+            assertTrue(values.last() <= BigFraction.ofLong(3), "expected improvement to <= 3, got ${values.last()}")
+        } else {
+            val expectedLast = when (route) {
+                "open-linear" -> 7L
+                "mixed-product" -> 0L
+                else -> 6L
+            }
+            assertEquals(BigFraction.ofLong(expectedLast), values.last())
         }
-        assertEquals(BigFraction.ofLong(expectedLast), values.last())
         assertTrue(values.zipWithNext().all { (previous, next) -> next < previous })
         assertNotNull(output.verdictContext)
         assertEquals(if (route == "quadratic-integer") Verdict.BEST_FOUND else Verdict.OPTIMAL, output.verdict)

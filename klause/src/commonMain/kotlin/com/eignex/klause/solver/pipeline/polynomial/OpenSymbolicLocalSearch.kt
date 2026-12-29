@@ -59,19 +59,24 @@ internal fun QuadraticObjectiveSpec.localSearchObjective(sense: ObjectiveSense):
         bool: (Int) -> Boolean,
         int: (Int) -> Long,
         real: (Int) -> Double,
+        realCount: Int,
     ): Double = when (variable) {
-            is QuadraticVariable.Bool -> if (bool(variable.id.index)) 1.0 else 0.0
-            is QuadraticVariable.Int -> int(variable.id.index).toDouble()
-            is QuadraticVariable.Real -> real(variable.id.index)
-        }
+        is QuadraticVariable.Bool -> if (bool(variable.id.index)) 1.0 else 0.0
+        is QuadraticVariable.Int -> int(variable.id.index).toDouble()
+        is QuadraticVariable.Real -> if (variable.id.index < realCount) real(variable.id.index) else 0.0
+    }
     return object : Objective {
         override fun evaluate(sample: Sample): Double {
+            val target = sample.completedSourceWitness ?: sample
+            val reals = target.numRealVars
             var sum = constantValue
             for (i in capturedTerms.indices) {
                 val term = capturedTerms[i]
-                val first = valueOf(term.first, sample::boolValue, sample::intValue, sample::approximateRealValue)
+                val first = valueOf(
+                    term.first, target::boolValue, target::intValue, target::approximateRealValue, reals,
+                )
                 val product = term.second?.let {
-                    first * valueOf(it, sample::boolValue, sample::intValue, sample::approximateRealValue)
+                    first * valueOf(it, target::boolValue, target::intValue, target::approximateRealValue, reals)
                 } ?: first
                 sum += coeffs[i] * product
             }
@@ -79,12 +84,15 @@ internal fun QuadraticObjectiveSpec.localSearchObjective(sense: ObjectiveSense):
         }
 
         override fun evaluate(assignment: Assignment): Double {
+            val reals = assignment.numRealVars
             var sum = constantValue
             for (i in capturedTerms.indices) {
                 val term = capturedTerms[i]
-                val first = valueOf(term.first, assignment::boolValue, assignment::intValue, assignment::realValue)
+                val first = valueOf(
+                    term.first, assignment::boolValue, assignment::intValue, assignment::realValue, reals,
+                )
                 val product = term.second?.let {
-                    first * valueOf(it, assignment::boolValue, assignment::intValue, assignment::realValue)
+                    first * valueOf(it, assignment::boolValue, assignment::intValue, assignment::realValue, reals)
                 } ?: first
                 sum += coeffs[i] * product
             }
@@ -156,11 +164,11 @@ internal fun buildNonlinearIntegerLocalSearchModel(
 
     val totalInts = intLowers.size
     val totalReals = realLowersList.size
-    val hasLower = Bits(totalInts).apply { for (i in 0 until totalInts) if (intLowers[i] != null) set(i) }
-    val hasUpper = Bits(totalInts).apply { for (i in 0 until totalInts) if (intUppers[i] != null) set(i) }
+    val openLo = Bits(totalInts).apply { for (i in 0 until totalInts) if (intLowers[i] == null) set(i) }
+    val openHi = Bits(totalInts).apply { for (i in 0 until totalInts) if (intUppers[i] == null) set(i) }
     val loArr = LongArray(totalInts) { intLowers[it] ?: Long.MIN_VALUE }
     val hiArr = LongArray(totalInts) { intUppers[it] ?: Long.MAX_VALUE }
-    val bounds = IntBounds.fromModelBounds(loArr, hiArr, hasLower, hasUpper)
+    val bounds = IntBounds.fromModelBounds(loArr, hiArr, openLo, openHi)
     val realLowers = DoubleArray(totalReals) { realLowersList[it] }
     val realUppers = DoubleArray(totalReals) { realUppersList[it] }
     val problem = Problem(
@@ -308,13 +316,13 @@ internal fun buildTranscendentalLocalSearchModel(
     val factors = ArrayList<Factor>()
     lowerTranscendentalBooleanClauses(source.formula, factors)
 
-    val hasLower = Bits(intCount).apply { for (i in 0 until intCount) if (intLowers[i] != null) set(i) }
-    val hasUpper = Bits(intCount).apply { for (i in 0 until intCount) if (intUppers[i] != null) set(i) }
+    val openLo = Bits(intCount).apply { for (i in 0 until intCount) if (intLowers[i] == null) set(i) }
+    val openHi = Bits(intCount).apply { for (i in 0 until intCount) if (intUppers[i] == null) set(i) }
     val bounds = IntBounds.fromModelBounds(
         LongArray(intCount) { intLowers[it] ?: Long.MIN_VALUE },
         LongArray(intCount) { intUppers[it] ?: Long.MAX_VALUE },
-        hasLower,
-        hasUpper,
+        openLo,
+        openHi,
     )
     val problem = Problem(
         numBoolVars = source.boolCount,

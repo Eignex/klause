@@ -120,7 +120,7 @@ internal object JointRepairLpCapture {
         val snapshots = NumericalSelectionSnapshot(stop)
         val journal = snapshots.journal()
         authority.javaClass.getDeclaredMethod("setCapture", journal.javaClass).invoke(authority, journal)
-        val search = requireNotNull(call(owner, "search", false, seed + 9))
+        val search = requireNotNull(call(owner, "search", seed + 9))
         val seen = IdentityHashMap<Any, Boolean>()
         var missingSide = false
         var unresolvedMissingSide = false
