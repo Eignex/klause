@@ -22,6 +22,12 @@ import com.eignex.klause.localsearch.localSearchSupports
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.alns.BacktrackRepair
+import com.eignex.klause.meta.alns.NeighborhoodAllowance
+import com.eignex.klause.meta.alns.NeighborhoodAlns
+import com.eignex.klause.meta.alns.NeighborhoodCondition
+import com.eignex.klause.meta.alns.NeighborhoodRepair
+import com.eignex.klause.meta.alns.NeighborhoodResult
+import com.eignex.klause.meta.alns.alnsNativeInstructions
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
@@ -41,9 +47,6 @@ import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.incumbent.witnessCertificate
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCompletion
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.quadraticBoxBound
 import com.eignex.klause.solver.open.PolynomialStrategyParams
@@ -120,7 +123,7 @@ internal object NonlinearRealWorkerAdapter {
         override var traversal: QuadraticTraversalCursor? = null
         private var preparationWork = 0L
         override val algebraic: AlgebraicArithmetic get() = completion.algebraic
-        private val repairCompletion = ExactNeighborhoodCompletion { condition, cancellation ->
+        private val repairCompletion = NeighborhoodRepair { condition, cancellation ->
             repairNeighborhood(condition, cancellation)
         }
 
@@ -235,7 +238,7 @@ internal object NonlinearRealWorkerAdapter {
                 readIncumbent()?.let { ledger.accept(it, heuristic = true) }
                 val before = native.work
                 val checked = completion.check(candidate, condition(candidate), cancellation)
-                val work = quadraticNativeInstructions((native.work - before).coerceAtLeast(0L)).coerceAtLeast(1L)
+                val work = alnsNativeInstructions((native.work - before).coerceAtLeast(0L)).coerceAtLeast(1L)
                 val point = when (checked) {
                     is QuadraticBranchResult.Optimal -> checked.incumbent
                     is QuadraticBranchResult.Limit -> checked.incumbent
@@ -268,17 +271,23 @@ internal object NonlinearRealWorkerAdapter {
             return lsEngine.resumable(objective.localSearchObjective(sense), lsParams)
         }
 
-        override fun openNeighborhood(): QuadraticNeighborhoodCursor {
+        override fun openNeighborhood(): NeighborhoodAlns {
             prepare()
             val controls = params.strategy.localSearch
             val stop = neighborhoodStop()
             val centers = completion.pointFixings.under(emptyMap(), completion.algebraic.arithmetic::step)
             val maximum = params.strategy.alnsIterations.toLong()
-            val allowance = QuadraticNeighborhoodAllowance(maximum,
-                controls.moveLimit, controls.nodeBudget?.allowance)
+            val allowance = NeighborhoodAllowance(maximum, controls.moveLimit, controls.nodeBudget?.allowance)
             val total = sourceBoolCount + model.source.numIntVars + sourceRealCount
-            return QuadraticNeighborhoodCursor(total, controls.randomSeed ?: 0L, allowance, stop,
-                { native.work }, propose = { released, radius, random ->
+            return NeighborhoodAlns(
+                boolCount = 0,
+                centers = emptyList(),
+                repair = repairCompletion,
+                seed = controls.randomSeed ?: 0L,
+                allowance = allowance,
+                nativeWork = { native.work },
+                coordinateCount = total,
+                releaseProposal = { released, radius, random ->
                     readIncumbent()?.let { ledger.accept(it, heuristic = true) }
                     val current = ledger.incumbent?.sample
                     val pins = mutableMapOf<Int, Boolean>()
@@ -314,26 +323,29 @@ internal object NonlinearRealWorkerAdapter {
                         lower[model.source.numIntVars + id] = (value?.lowerBound ?: center) - spread
                         upper[model.source.numIntVars + id] = (value?.upperBound ?: center) + spread
                     }
-                    ExactNeighborhoodCondition(pins, lower, upper)
-                }, completion = repairCompletion, accept = {
+                    NeighborhoodCondition(pins, lower, upper)
+                },
+                acceptWitness = {
                     val point = requireNotNull(repairPoint)
                     val improved = ledger.improves(point)
                     ledger.accept(point, heuristic = true)
                     improved
-                })
+                },
+                statsBackend = "quadratic-alns",
+            )
         }
 
         override fun neighborhoodStop(): ExecutionControl =
             params.strategy.localSearch.cancellation.withAccounting(native.polynomial) or native.polynomial
 
         private fun repairNeighborhood(
-            neighborhood: ExactNeighborhoodCondition,
+            neighborhood: NeighborhoodCondition,
             cancellation: ExecutionControl,
-        ): ExactNeighborhoodResult {
+        ): NeighborhoodResult {
             repairPoint = null
             var repair = assumptions
             for ((id, value) in neighborhood.bools) {
-                if (assumptions.boolValueOrNull(id)?.let { it != value } == true) return ExactNeighborhoodResult.Refuted
+                if (assumptions.boolValueOrNull(id)?.let { it != value } == true) return NeighborhoodResult.Refuted
                 repair = repair.withBool(id, value)
             }
             for (id in 0 until model.source.numIntVars) {
@@ -341,7 +353,7 @@ internal object NonlinearRealWorkerAdapter {
                 if (value != null && value == neighborhood.upper[id]) {
                     val finiteVal = checkNotNull(value.toLongExactOrNull())
                     if (assumptions.intValueOrNull(id)?.let { it != finiteVal } ==
-                        true) return ExactNeighborhoodResult.Refuted
+                        true) return NeighborhoodResult.Refuted
                     repair = repair.withInt(id, finiteVal)
                 }
             }
@@ -368,7 +380,7 @@ internal object NonlinearRealWorkerAdapter {
                                 is QuadraticBranchResult.Limit -> result.incumbent
                                 is QuadraticBranchResult.Unbounded -> result.incumbent
                                 is QuadraticBranchResult.Infeasible -> null
-                                QuadraticBranchResult.Unknown -> return ExactNeighborhoodResult.Undecided
+                                QuadraticBranchResult.Unknown -> return NeighborhoodResult.Undecided
                             }
                             if (point != null) {
                                 if (repairPoint?.let { ledger.better(point.value, it.value) } != false) {
@@ -377,15 +389,15 @@ internal object NonlinearRealWorkerAdapter {
                             }
                         }
                         is SearchOutcome.Exhausted -> return repairPoint?.let {
-                            ExactNeighborhoodResult.Witness(it.sample)
+                            NeighborhoodResult.Witness(it.sample)
                         }
                             ?: if (event.indeterminate) {
-                                ExactNeighborhoodResult.Undecided
-                            } else ExactNeighborhoodResult.Refuted
-                        is SearchOutcome.BudgetCapped, null -> return ExactNeighborhoodResult.Undecided
+                                NeighborhoodResult.Undecided
+                            } else NeighborhoodResult.Refuted
+                        is SearchOutcome.BudgetCapped, null -> return NeighborhoodResult.Undecided
                     }
                 }
-                return ExactNeighborhoodResult.Undecided
+                return NeighborhoodResult.Undecided
             } finally {
                 cursor.close()
             }

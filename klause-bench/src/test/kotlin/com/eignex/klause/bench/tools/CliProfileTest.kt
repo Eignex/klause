@@ -70,7 +70,7 @@ class CliProfileTest {
             "solver.pipeline.linear.RetainedLinearQueries.decide" to "retained-query entry",
             "solver.pipeline.linear.RetainedLinearQueries.prepared" to "retained-query entry",
             "solver.pipeline.linear.RetainedLinearQueries.prepareBooleanCenter" to "retained-query entry",
-            "solver.neighborhood.ExactNeighborhood.advance" to "neighborhood entry",
+            "meta.alns.NeighborhoodAlns.advance" to "neighborhood entry",
             "solver.pipeline.linear.OpenExactNeighborhood.check" to "neighborhood entry",
             "lp.LpProbeSolver.probe" to "presolve probe entry",
             CliProfile.EXACT_LIRA_SOURCE_PREPARATION.removePrefix("com.eignex.klause.") to "source preparation entry",
@@ -117,7 +117,7 @@ class CliProfileTest {
     @Test
     fun `common engine ancestors should preserve multiple captured contexts`() {
         val stack = listOf(
-            "com.eignex.klause.solver.neighborhood.ExactNeighborhood.advance",
+            "com.eignex.klause.meta.alns.NeighborhoodAlns.advance",
             "com.eignex.klause.solver.pipeline.linear.RetainedLinearQueries.decide",
             "com.eignex.klause.solver.pipeline.linear.ResumableOpenTheory.runSlice",
         )
@@ -132,10 +132,10 @@ class CliProfileTest {
     @Test
     fun `context matching should reject similar package class and method prefixes`() {
         for (frame in listOf(
-            "other.com.eignex.klause.solver.neighborhood.ExactNeighborhood.advance",
-            "com.eignex.klause.solver.neighborhood.ExactNeighborhoodExtra.advance",
-            "com.eignex.klause.solver.neighborhood.ExactNeighborhood.advanceExtra",
-            "com.eignex.klause.solver.neighborhood.OtherExactNeighborhood.advance",
+            "other.com.eignex.klause.meta.alns.NeighborhoodAlns.advance",
+            "com.eignex.klause.meta.alns.NeighborhoodAlnsExtra.advance",
+            "com.eignex.klause.meta.alns.NeighborhoodAlns.advanceExtra",
+            "com.eignex.klause.meta.alns.OtherNeighborhoodAlns.advance",
             "com.eignex.klause.solver.pipeline.linear.OpenTheoryEngine\$OpenTheoryRun.advanceExtra",
             "com.eignex.klause.lp.LpProbeSolver.probeExtra",
         )) {

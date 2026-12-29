@@ -18,6 +18,7 @@ import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.meta.alns.neighborhoodAlnsWorker
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.CompanionRole
 import com.eignex.klause.portfolio.EngineMix
@@ -47,7 +48,6 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.neighborhood.COMPANION_SLICE_WORK
 import com.eignex.klause.solver.neighborhood.JointLinearRepair
 import com.eignex.klause.solver.neighborhood.JointRepairObservation
-import com.eignex.klause.solver.neighborhood.exactNeighborhoodWorker
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.open.TheoryParams
@@ -262,7 +262,7 @@ internal class FiniteNumericalCompanions private constructor(
                 }
             },
             tuning = tuning))
-        return exactNeighborhoodWorker(FiniteCompanionArms.JOINT_REPAIR, arm, ArmFamily.Lns, objective,
+        return neighborhoodAlnsWorker(FiniteCompanionArms.JOINT_REPAIR, arm, ArmFamily.Lns, objective,
             limits.cancellation, limits.timeout, { repair.exhausted },
             open = { repair.search(seed = slot.seed) })
     }

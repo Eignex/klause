@@ -1,6 +1,8 @@
 package com.eignex.klause.solver.neighborhood
 
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.meta.alns.NeighborhoodCondition
+import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -29,7 +31,7 @@ class JointLinearRepairTest {
         JointLinearRepair(model, source, objective, TheoryParams()).use { repair ->
             val result = repair.checkRepeatedly(unrestricted)
 
-            val sample = assertIs<ExactNeighborhoodResult.Witness>(result).sample
+            val sample = assertIs<NeighborhoodResult.Witness>(result).sample
 
             assertEquals(listOf(1L, 1L), sample.ints.toList())
             source.assertWitness(sample)
@@ -49,11 +51,11 @@ class JointLinearRepairTest {
             val events = mutableListOf<JointRepairComparison>()
             JointLinearRepair(model, source, objective, TheoryParams(), onComparison = events::add).use { repair ->
                 var result = repair.checkRepeatedly(condition)
-                assertEquals(ExactNeighborhoodResult.Refuted, result)
+                assertEquals(NeighborhoodResult.Refuted, result)
 
                 result = repair.checkRepeatedly(changed)
 
-                assertTrue(result != ExactNeighborhoodResult.Paused)
+                assertTrue(result != NeighborhoodResult.Paused)
                 assertEquals(2, events.openedQueries())
             }
         }
@@ -62,15 +64,15 @@ class JointLinearRepairTest {
     @Test
     fun `mutating caller bounds should not turn a later feasible region into a remembered refutation`() {
         val pins = mutableMapOf(0 to BigFraction.ZERO)
-        val condition = ExactNeighborhoodCondition(emptyMap(), pins, pins)
+        val condition = NeighborhoodCondition(emptyMap(), pins, pins)
         JointLinearRepair(joined, joinedSource, integerCost, TheoryParams()).use { repair ->
             var result = repair.checkRepeatedly(condition)
-            assertEquals(ExactNeighborhoodResult.Refuted, result)
+            assertEquals(NeighborhoodResult.Refuted, result)
             pins[0] = BigFraction.ONE
 
             result = repair.checkRepeatedly(condition)
 
-            val point = assertIs<ExactNeighborhoodResult.Witness>(result).sample
+            val point = assertIs<NeighborhoodResult.Witness>(result).sample
             assertEquals(1L, point.intValue(0))
             joinedSource.assertWitness(point)
         }
@@ -81,14 +83,14 @@ class JointLinearRepairTest {
         val events = mutableListOf<JointRepairComparison>()
         JointLinearRepair(joined, joinedSource, integerCost, TheoryParams(), onComparison = events::add).use { repair ->
             val result = repair.checkRepeatedly(pinnedAtZero)
-            assertEquals(ExactNeighborhoodResult.Refuted, result)
+            assertEquals(NeighborhoodResult.Refuted, result)
             var polls = 0
 
             val cancelled = repair.check(pinnedAtZero, ExecutionControl { ++polls >= 3 })
             val resumed = repair.check(pinnedAtZero, ExecutionControl.Never)
 
-            assertEquals(ExactNeighborhoodResult.Paused, cancelled)
-            assertEquals(ExactNeighborhoodResult.Refuted, resumed)
+            assertEquals(NeighborhoodResult.Paused, cancelled)
+            assertEquals(NeighborhoodResult.Refuted, resumed)
             assertEquals(1, events.openedQueries())
         }
     }
@@ -99,12 +101,12 @@ class JointLinearRepairTest {
         val params = TheoryParams(cancellation = ExecutionControl { cancelled })
         JointLinearRepair(joined, joinedSource, integerCost, params).use { repair ->
             val result = repair.checkRepeatedly(pinnedAtZero)
-            assertEquals(ExactNeighborhoodResult.Refuted, result)
+            assertEquals(NeighborhoodResult.Refuted, result)
             cancelled = true
 
             val stopped = repair.attempt(pinnedAtZero, ExecutionControl.Never)
 
-            assertEquals(ExactNeighborhoodResult.Undecided, stopped.result)
+            assertEquals(NeighborhoodResult.Undecided, stopped.result)
             assertEquals(TerminationReason.Cancelled, stopped.reason)
         }
     }
@@ -117,12 +119,12 @@ class JointLinearRepairTest {
         JointLinearRepair(joined, joinedSource, integerCost, TheoryParams(),
             external = { offered }, onComparison = events::add).use { repair ->
             var result = repair.checkRepeatedly(pinnedAtZero)
-            assertEquals(ExactNeighborhoodResult.Refuted, result)
+            assertEquals(NeighborhoodResult.Refuted, result)
             offered = null
 
             result = repair.checkRepeatedly(pinnedAtZero)
 
-            assertEquals(ExactNeighborhoodResult.Refuted, result)
+            assertEquals(NeighborhoodResult.Refuted, result)
             assertEquals(2, events.openedQueries())
         }
     }

@@ -19,7 +19,7 @@ import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
+import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
@@ -99,10 +99,10 @@ class AbsEncodingTest {
         val source = input.model
         val queries = OpenExactNeighborhood(source, TheoryParams(), preparedSource = source.prepareExecutionPlan())
         queries.use {
-            assertIs<ExactNeighborhoodResult.Refuted>(it.checkAt(mapOf(0 to false)))
-            assertIs<ExactNeighborhoodResult.Undecided>(it.checkAt(mapOf(0 to true), stop = ExecutionControl { true }))
+            assertIs<NeighborhoodResult.Refuted>(it.checkAt(mapOf(0 to false)))
+            assertIs<NeighborhoodResult.Undecided>(it.checkAt(mapOf(0 to true), stop = ExecutionControl { true }))
 
-            val sample = assertIs<ExactNeighborhoodResult.Witness>(it.checkAt(mapOf(0 to true))).sample
+            val sample = assertIs<NeighborhoodResult.Witness>(it.checkAt(mapOf(0 to true))).sample
 
             assertTrue(sample.boolValue(0))
             assertTrue(sample.exactIntValue(input.intVarNames.getValue("x")).toString() in setOf("-2", "2"))
@@ -121,7 +121,7 @@ class AbsEncodingTest {
         queries.use {
             for ((positive, expected) in listOf(true to "2", false to "-2", true to "2")) {
                 val outcome = it.checkAt(mapOf(0 to positive))
-                val sample = assertIs<ExactNeighborhoodResult.Witness>(outcome).sample
+                val sample = assertIs<NeighborhoodResult.Witness>(outcome).sample
 
                 assertEquals(expected, sample.exactIntValue(input.intVarNames.getValue("x")).toString())
             }
@@ -204,11 +204,11 @@ class AbsEncodingTest {
         val boolean = parsed.boolVarsByName.getValue("zero")
         val queries = OpenExactNeighborhood(source, TheoryParams(), preparedSource = source.prepareExecutionPlan())
         queries.use {
-            assertIs<ExactNeighborhoodResult.Refuted>(it.checkAt(mapOf(boolean to true)))
+            assertIs<NeighborhoodResult.Refuted>(it.checkAt(mapOf(boolean to true)))
             val stopped = it.checkAt(mapOf(boolean to false), stop = ExecutionControl { true })
-            assertIs<ExactNeighborhoodResult.Undecided>(stopped)
+            assertIs<NeighborhoodResult.Undecided>(stopped)
 
-            val sample = assertIs<ExactNeighborhoodResult.Witness>(it.checkAt(mapOf(boolean to false))).sample
+            val sample = assertIs<NeighborhoodResult.Witness>(it.checkAt(mapOf(boolean to false))).sample
 
             val values = assertNotNull(sample.exactReals)
             assertEquals(BigFraction.ONE, values[relation.result])
@@ -246,10 +246,10 @@ class AbsEncodingTest {
         val sourceChecker = assertNotNull(context.semanticsChecker)
         val queries = OpenExactNeighborhood(source, TheoryParams(), preparedSource = prepared, invocation = { binding })
         queries.use {
-            assertIs<ExactNeighborhoodResult.Refuted>(it.checkAt(mapOf(0 to false)))
-            assertIs<ExactNeighborhoodResult.Undecided>(it.checkAt(mapOf(0 to true), stop = ExecutionControl { true }))
+            assertIs<NeighborhoodResult.Refuted>(it.checkAt(mapOf(0 to false)))
+            assertIs<NeighborhoodResult.Undecided>(it.checkAt(mapOf(0 to true), stop = ExecutionControl { true }))
 
-            val sample = assertIs<ExactNeighborhoodResult.Witness>(it.checkAt(mapOf(0 to true))).sample
+            val sample = assertIs<NeighborhoodResult.Witness>(it.checkAt(mapOf(0 to true))).sample
 
             assertTrue(sample.boolValue(0))
             assertTrue(sample.exactIntValue(input.intVarNames.getValue("x")).toString() in setOf("-1", "1"))

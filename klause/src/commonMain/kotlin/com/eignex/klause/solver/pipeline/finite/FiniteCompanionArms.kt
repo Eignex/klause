@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline.finite
 
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.evidence.SourceEvidence
+import com.eignex.klause.meta.alns.neighborhoodAlnsWorker
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.CompanionRole
 import com.eignex.klause.portfolio.PortfolioArmFactory
@@ -17,7 +18,6 @@ import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.neighborhood.JointRepairObservation
 import com.eignex.klause.solver.neighborhood.NumericalJointRepair
 import com.eignex.klause.solver.neighborhood.NumericalRepairValidation
-import com.eignex.klause.solver.neighborhood.exactNeighborhoodWorker
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.open.TheoryParams
@@ -186,7 +186,7 @@ private class NumericalRepairArm(
                 incumbents.exchange.current()?.assignment
             }
             val label = FiniteCompanionArms.JOINT_REPAIR
-            val worker = exactNeighborhoodWorker(label, arm, ArmFamily.Lns, objective,
+            val worker = neighborhoodAlnsWorker(label, arm, ArmFamily.Lns, objective,
                 limits.cancellation, limits.timeout,
                 { repair.exhausted }, open = { repair.neighborhood() })
             val activeMillis = requireNotNull(cost.activeMillis)

@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.neighborhood
 
 import com.eignex.klause.lp.SourceLpBudget
+import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.TimeSource
@@ -117,7 +118,7 @@ internal class JointRepairObservationCapture(
 
     fun proposal(sequence: Long, operator: Int, schedulingRound: Long, proposalRound: Long,
         requested: Int, kind: String, centers: List<BigFraction>, integers: Int,
-        condition: ExactNeighborhoodCondition) = capture {
+        condition: NeighborhoodCondition) = capture {
         val copied = linkedMapOf<Int, BigFraction>()
         val freed = mutableListOf<Int>()
         for (id in 0 until integers) {

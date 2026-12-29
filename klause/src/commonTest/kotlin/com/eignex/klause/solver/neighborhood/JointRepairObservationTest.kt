@@ -2,6 +2,7 @@ package com.eignex.klause.solver.neighborhood
 
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
+import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -21,7 +22,7 @@ class JointRepairObservationTest {
         val bools = linkedMapOf(0 to true)
 
         capture.proposal(7, 2, 0, 1, 5, "checked-pooled", centers, 2,
-            ExactNeighborhoodCondition(bools, pins, pins, BigFraction.ofLong(3)))
+            NeighborhoodCondition(bools, pins, pins, BigFraction.ofLong(3)))
         centers[0] = BigFraction.ZERO
         pins.clear()
         bools.clear()
@@ -79,7 +80,7 @@ class JointRepairObservationTest {
         val centers = List(16_385) { BigFraction.ONE }
 
         capture.proposal(1, 2, 0, 0, centers.size, "stored", centers, centers.size,
-            ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap()))
+            NeighborhoodCondition(emptyMap(), emptyMap(), emptyMap()))
 
         assertTrue(records.isEmpty())
         assertTrue(capture.observations().getValue("jointRepairObservationEntries") <= 16_384)

@@ -7,6 +7,8 @@ import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.SparseSourceLpPolicy
+import com.eignex.klause.meta.alns.NeighborhoodCondition
+import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
@@ -27,10 +29,10 @@ class JointLinearRepairResultTest {
     private val integerCost = LinearObjective(intCoefficients = longArrayOf(1))
     private val joinedSource = joined.minimizedSource(integerCost)
 
-    private fun JointLinearRepair.attemptRepeatedly(condition: ExactNeighborhoodCondition): JointRepairAttempt {
+    private fun JointLinearRepair.attemptRepeatedly(condition: NeighborhoodCondition): JointRepairAttempt {
         var last = attempt(condition, ExecutionControl.Never)
         repeat(64) {
-            if (last.result == ExactNeighborhoodResult.Paused) last = attempt(condition, ExecutionControl.Never)
+            if (last.result == NeighborhoodResult.Paused) last = attempt(condition, ExecutionControl.Never)
         }
         return last
     }
@@ -44,11 +46,11 @@ class JointLinearRepairResultTest {
             realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
         val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
         val source = model.minimizedSource(objective)
-        val condition = ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap(), BigFraction.MINUS_ONE)
+        val condition = NeighborhoodCondition(emptyMap(), emptyMap(), emptyMap(), BigFraction.MINUS_ONE)
         JointLinearRepair(model, source, objective, TheoryParams(), boundOrdered = true).use { repair ->
             val attempt = repair.attemptRepeatedly(condition)
 
-            assertEquals(ExactNeighborhoodResult.Undecided, attempt.result)
+            assertEquals(NeighborhoodResult.Undecided, attempt.result)
             assertEquals(TerminationReason.Unsupported, attempt.reason)
         }
     }
@@ -61,13 +63,13 @@ class JointLinearRepairResultTest {
         JointLinearRepair(model, source, integerCost, TheoryParams(sourceLpWorkLimit = 0)).use { repair ->
             val result = repair.attempt(unrestricted, ExecutionControl.Never)
 
-            assertEquals(ExactNeighborhoodResult.Undecided, result.result)
+            assertEquals(NeighborhoodResult.Undecided, result.result)
             assertEquals(TerminationReason.BudgetExhausted, result.reason)
         }
         JointLinearRepair(model, source, integerCost, TheoryParams()).use { repair ->
             val result = repair.attempt(unrestricted, ExecutionControl { true })
 
-            assertEquals(ExactNeighborhoodResult.Paused, result.result)
+            assertEquals(NeighborhoodResult.Paused, result.result)
             assertEquals(null, result.reason)
         }
     }
@@ -83,7 +85,7 @@ class JointLinearRepairResultTest {
             external = { center }).use { repair ->
             val attempt = repair.attemptRepeatedly(condition)
 
-            assertEquals(ExactNeighborhoodResult.Refuted, attempt.result)
+            assertEquals(NeighborhoodResult.Refuted, attempt.result)
             assertEquals(TerminationReason.SearchExhausted, attempt.reason)
             assertEquals(1L, assertNotNull(attempt.feasiblePoint).intValue(0))
             assertIs<SourceClaim.Bound>(assertNotNull(attempt.bound).claim)
@@ -101,8 +103,8 @@ class JointLinearRepairResultTest {
                 val result = repair.checkRepeatedly(condition, slice)
 
                 assertTrue(slice())
-                if (atomic) assertEquals(1L, assertIs<ExactNeighborhoodResult.Witness>(result).sample.intValue(0))
-                else assertEquals(ExactNeighborhoodResult.Paused, result)
+                if (atomic) assertEquals(1L, assertIs<NeighborhoodResult.Witness>(result).sample.intValue(0))
+                else assertEquals(NeighborhoodResult.Paused, result)
             }
         }
     }
@@ -117,7 +119,7 @@ class JointLinearRepairResultTest {
         val result = repair.use { it.checkRepeatedly(condition) }
 
         assertTrue(lifetime())
-        assertEquals(ExactNeighborhoodResult.Undecided, result)
+        assertEquals(NeighborhoodResult.Undecided, result)
     }
 
     @Test
@@ -138,10 +140,10 @@ class JointLinearRepairResultTest {
         JointLinearRepair(model, source, objective, TheoryParams(), boundOrdered = true).use { repair ->
             var result = repair.checkRepeatedly(pinned(0 to BigFraction.ZERO))
 
-            assertEquals(ExactNeighborhoodResult.Refuted, result)
+            assertEquals(NeighborhoodResult.Refuted, result)
             result = repair.checkRepeatedly(pinned(0 to BigFraction.ONE, 1 to BigFraction.ONE))
 
-            val witness = assertIs<ExactNeighborhoodResult.Witness>(result).sample
+            val witness = assertIs<NeighborhoodResult.Witness>(result).sample
             source.assertWitness(witness)
         }
     }

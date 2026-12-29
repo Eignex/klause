@@ -6,8 +6,8 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
+import com.eignex.klause.meta.alns.NeighborhoodCondition
+import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.linear.OpenExactNeighborhood
 import com.eignex.klause.solver.plan.prepareExecutionPlan
@@ -30,12 +30,12 @@ class AllDifferentTest {
         val queries = OpenExactNeighborhood(source, TheoryParams(), preparedSource = source.prepareExecutionPlan())
         queries.use {
             val duplicate = mapOf(0 to BigFraction.ZERO, 1 to BigFraction.ZERO, 2 to BigFraction.ofLong(2))
-            assertIs<ExactNeighborhoodResult.Refuted>(it.check(
-                ExactNeighborhoodCondition(emptyMap(), duplicate, duplicate), ExecutionControl.Never))
+            assertIs<NeighborhoodResult.Refuted>(it.check(
+                NeighborhoodCondition(emptyMap(), duplicate, duplicate), ExecutionControl.Never))
             val distinct = mapOf(0 to BigFraction.ONE, 1 to BigFraction.ZERO, 2 to BigFraction.ofLong(2))
 
-            val sample = assertIs<ExactNeighborhoodResult.Witness>(it.check(
-                ExactNeighborhoodCondition(emptyMap(), distinct, distinct), ExecutionControl.Never)).sample
+            val sample = assertIs<NeighborhoodResult.Witness>(it.check(
+                NeighborhoodCondition(emptyMap(), distinct, distinct), ExecutionControl.Never)).sample
 
             assertEquals(BigFraction.ONE, sample.exactReals?.single())
         }

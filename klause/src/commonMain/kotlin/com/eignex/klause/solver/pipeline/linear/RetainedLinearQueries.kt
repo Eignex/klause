@@ -4,14 +4,14 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.meta.alns.NeighborhoodCondition
+import com.eignex.klause.meta.alns.NeighborhoodRepair
+import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solution.rationalSample
 import com.eignex.klause.solver.execution.PlannedSearch
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCompletion
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenBranching
 import com.eignex.klause.solver.open.OpenTheorySolveState
@@ -52,7 +52,7 @@ internal class RetainedLinearQueries(
     private val params: TheoryParams,
     private val objective: LinearObjective?,
     private val open: (ExecutionControl, OpenTheorySolveState) -> PlannedSearch?,
-) : ExactNeighborhoodCompletion, AutoCloseable {
+) : NeighborhoodRepair, AutoCloseable {
     private val state = OpenTheorySolveState(params)
     private val scope = ConditionedQueryScope(params.timeout.withAccounting(params.cancellation) or params.cancellation)
     private var planned: PlannedSearch? = null
@@ -91,15 +91,15 @@ internal class RetainedLinearQueries(
             if (cancellation.stoppedAfter()) return Verification.Indeterminate("source point checking cancelled")
             coordinates[model.numIntVars + id] = reals[id]
         }
-        return when (check(ExactNeighborhoodCondition(bools, coordinates, coordinates), cancellation)) {
-            is ExactNeighborhoodResult.Witness -> Verification.Accepted(Candidate(sample, Unit))
-            ExactNeighborhoodResult.Refuted -> Verification.Rejected("captured source relations refute the point")
-            ExactNeighborhoodResult.Undecided, ExactNeighborhoodResult.Paused ->
+        return when (check(NeighborhoodCondition(bools, coordinates, coordinates), cancellation)) {
+            is NeighborhoodResult.Witness -> Verification.Accepted(Candidate(sample, Unit))
+            NeighborhoodResult.Refuted -> Verification.Rejected("captured source relations refute the point")
+            NeighborhoodResult.Undecided, NeighborhoodResult.Paused ->
                 Verification.Indeterminate("captured source point check undecided")
         }
     }
 
-    fun <T> withCondition(condition: ExactNeighborhoodCondition, cancellation: ExecutionControl, action: () -> T): T {
+    fun <T> withCondition(condition: NeighborhoodCondition, cancellation: ExecutionControl, action: () -> T): T {
         check(!closed) { "conditioned query owner is closed" }
         validate(condition)
         return scope.withCondition(condition, cancellation) { action() }
@@ -108,7 +108,7 @@ internal class RetainedLinearQueries(
     fun prepareBooleanCenter(cancellation: ExecutionControl): Boolean {
         check(!closed) { "conditioned query owner is closed" }
         check(!checking) { "a worker may execute one conditioned query at a time" }
-        val empty = ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
+        val empty = NeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
         return scope.withCondition(empty, cancellation) {
             if (scope.stop() || exhausted) return@withCondition false
             checking = true
@@ -130,7 +130,7 @@ internal class RetainedLinearQueries(
         return session.boolValue(variable)
     }
 
-    override fun check(condition: ExactNeighborhoodCondition, cancellation: ExecutionControl): ExactNeighborhoodResult {
+    override fun check(condition: NeighborhoodCondition, cancellation: ExecutionControl): NeighborhoodResult {
         check(!closed) { "conditioned query owner is closed" }
         check(!checking) { "a worker may execute one conditioned query at a time" }
         validate(condition)
@@ -139,21 +139,21 @@ internal class RetainedLinearQueries(
             try {
                 decide(conditions)
             } catch (_: CancellationException) {
-                ExactNeighborhoodResult.Undecided
+                NeighborhoodResult.Undecided
             } finally {
                 checking = false
             }
         }
     }
 
-    private fun decide(conditions: List<ExactNeighborhoodCondition>): ExactNeighborhoodResult {
-        if (scope.stop() || exhausted) return ExactNeighborhoodResult.Undecided
-        if (sourceRefuted) return ExactNeighborhoodResult.Refuted
-        val search = prepared() ?: return if (sourceRefuted) ExactNeighborhoodResult.Refuted
-        else ExactNeighborhoodResult.Undecided
+    private fun decide(conditions: List<NeighborhoodCondition>): NeighborhoodResult {
+        if (scope.stop() || exhausted) return NeighborhoodResult.Undecided
+        if (sourceRefuted) return NeighborhoodResult.Refuted
+        val search = prepared() ?: return if (sourceRefuted) NeighborhoodResult.Refuted
+        else NeighborhoodResult.Undecided
         val session = search.session
         if (model.numIntVars + model.numRealVars == 0 && !session.consumeCheck()) {
-            return ExactNeighborhoodResult.Undecided
+            return NeighborhoodResult.Undecided
         }
         val enclosingLevel = session.decisionLevel
         return try {
@@ -181,11 +181,11 @@ internal class RetainedLinearQueries(
             when (val event = run.next()) {
                 is SearchRunEvent.Satisfied -> {
                     val sample = event.model.sample()
-                    if (conditions.all { matches(it, sample) }) ExactNeighborhoodResult.Witness(sample)
-                    else ExactNeighborhoodResult.Undecided
+                    if (conditions.all { matches(it, sample) }) NeighborhoodResult.Witness(sample)
+                    else NeighborhoodResult.Undecided
                 }
-                SearchRunEvent.Exhausted -> ExactNeighborhoodResult.Refuted
-                SearchRunEvent.Paused, is SearchRunEvent.Indeterminate -> ExactNeighborhoodResult.Undecided
+                SearchRunEvent.Exhausted -> NeighborhoodResult.Refuted
+                SearchRunEvent.Paused, is SearchRunEvent.Indeterminate -> NeighborhoodResult.Undecided
             }
         } finally {
             session.popTo(enclosingLevel)
@@ -224,7 +224,7 @@ internal class RetainedLinearQueries(
         }
     }
 
-    private fun apply(session: SearchSession, condition: ExactNeighborhoodCondition): ComponentResult {
+    private fun apply(session: SearchSession, condition: NeighborhoodCondition): ComponentResult {
         for ((id, value) in condition.bools) {
             if (scope.stop() || exhausted) return ComponentResult.Indeterminate
             val result = session.push(SearchDecision.Bool(Lit.make(id, value)))
@@ -294,14 +294,14 @@ internal class RetainedLinearQueries(
             integers, reals)
     }
 
-    private fun validate(condition: ExactNeighborhoodCondition) {
+    private fun validate(condition: NeighborhoodCondition) {
         require(condition.bools.keys.all { it in 0 until model.numBoolVars })
         val coordinates = condition.lower.keys + condition.upper.keys
         require(coordinates.all { it in 0 until model.numIntVars + model.numRealVars })
         require(condition.cutoff == null || objective != null) { "a cutoff requires the source objective" }
     }
 
-    private fun matches(condition: ExactNeighborhoodCondition, sample: Sample): Boolean {
+    private fun matches(condition: NeighborhoodCondition, sample: Sample): Boolean {
         fun coordinate(id: Int): BigFraction = if (id < model.numIntVars) {
             BigFraction.ofInteger(sample.exactIntValue(id))
         } else {
@@ -326,8 +326,8 @@ internal class RetainedLinearQueries(
     }
 }
 
-private fun ComponentResult.result(): ExactNeighborhoodResult = when (this) {
-    is ComponentResult.Conflict -> ExactNeighborhoodResult.Refuted
+private fun ComponentResult.result(): NeighborhoodResult = when (this) {
+    is ComponentResult.Conflict -> NeighborhoodResult.Refuted
     ComponentResult.Consistent -> error("a consistent assertion has no query verdict")
-    ComponentResult.Indeterminate -> ExactNeighborhoodResult.Undecided
+    ComponentResult.Indeterminate -> NeighborhoodResult.Undecided
 }

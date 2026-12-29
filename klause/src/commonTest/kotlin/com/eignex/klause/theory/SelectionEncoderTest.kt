@@ -18,7 +18,7 @@ import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.inertPropagation
 import com.eignex.klause.realProblem
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
+import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.linear.OpenExactNeighborhood
@@ -230,8 +230,8 @@ class SelectionEncoderTest {
             val refuted = it.checkAt(mapOf(0 to true))
             val sibling = it.checkAt(mapOf(0 to false))
 
-            assertIs<ExactNeighborhoodResult.Refuted>(refuted)
-            val sample = assertIs<ExactNeighborhoodResult.Witness>(sibling).sample
+            assertIs<NeighborhoodResult.Refuted>(refuted)
+            val sample = assertIs<NeighborhoodResult.Witness>(sibling).sample
             assertFalse(sample.boolValue(0))
             assertEquals(-1L, sample.intValue(0))
             assertEquals(9L, sample.intValue(1))

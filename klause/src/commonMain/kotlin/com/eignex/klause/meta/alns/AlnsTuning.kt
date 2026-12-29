@@ -20,3 +20,10 @@ internal const val SHAW_EXPONENT: Double = 3.0
 
 // Ring-buffer capacity for cached scored points; older entries are evicted and re-scored on demand.
 internal const val SCORED_ALNS_HELD_POINTS: Int = 4
+
+// Adaptive neighborhood-size bandit (3 arms: single, half, full coordinate release) in `NeighborhoodAlns`:
+// `reaction = 0.2` with `segmentLength = 1` blends `w_i = 0.8 * w_i + {1.0, 0.2}` on improvement vs non-improvement.
+internal const val NEIGHBORHOOD_BANDIT_ARMS: Int = 3
+internal const val NEIGHBORHOOD_BANDIT_REACTION: Double = 0.2
+internal const val NEIGHBORHOOD_IMPROVED_REWARD: Double = 5.0
+internal const val NEIGHBORHOOD_REJECTED_REWARD: Double = 1.0
