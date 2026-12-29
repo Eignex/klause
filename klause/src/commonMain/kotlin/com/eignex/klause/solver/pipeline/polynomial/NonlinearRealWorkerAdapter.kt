@@ -4,7 +4,6 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.backtrack.CpSatisfactionTraversal
 import com.eignex.klause.backtrack.PreparingSatisfaction
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.backtrack.selector.SolutionGuided
@@ -26,7 +25,6 @@ import com.eignex.klause.meta.alns.BacktrackRepair
 import com.eignex.klause.meta.alns.NeighborhoodAllowance
 import com.eignex.klause.meta.alns.NeighborhoodAlns
 import com.eignex.klause.meta.alns.NeighborhoodCondition
-import com.eignex.klause.meta.alns.NeighborhoodRepair
 import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.meta.alns.alnsNativeInstructions
 import com.eignex.klause.portfolio.LocalSearchCatalog
@@ -59,7 +57,6 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.plan.arm
-import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.search.FiniteFactorEnforcement
 import com.eignex.klause.solver.search.FiniteFactorEnforcer
@@ -121,14 +118,10 @@ internal object NonlinearRealWorkerAdapter {
         private val sourceBoolCount = request.problem.sourceBoolCount
         private val sourceRealCount = request.problem.sourceRealCount
         private var incomplete = false
-        private var repairPoint: QuadraticIncumbent? = null
         private var rootPrepared = false
         override var traversal: QuadraticTraversalCursor? = null
         private var preparationWork = 0L
         override val algebraic: AlgebraicArithmetic get() = completion.algebraic
-        private val repairCompletion = NeighborhoodRepair { condition, cancellation ->
-            repairNeighborhood(condition, cancellation)
-        }
 
         private fun prepare() {
             if (rootPrepared) return
@@ -275,13 +268,9 @@ internal object NonlinearRealWorkerAdapter {
             val maximum = params.strategy.alnsIterations.toLong()
             val allowance = NeighborhoodAllowance(maximum, controls.moveLimit, controls.nodeBudget?.allowance)
             val total = sourceBoolCount + model.source.numIntVars + sourceRealCount
-            return NeighborhoodAlns(
-                boolCount = 0,
-                centers = emptyList(),
-                repair = repairCompletion,
+            return repairingNeighborhood(
                 seed = controls.randomSeed ?: 0L,
                 allowance = allowance,
-                nativeWork = { native.work },
                 coordinateCount = total,
                 releaseProposal = { released, radius, random ->
                     readIncumbent()?.let { ledger.accept(it, heuristic = true) }
@@ -321,36 +310,24 @@ internal object NonlinearRealWorkerAdapter {
                     }
                     NeighborhoodCondition(pins, lower, upper)
                 },
-                acceptWitness = {
-                    val point = requireNotNull(repairPoint)
-                    val improved = ledger.improves(point)
-                    ledger.accept(point, heuristic = true)
-                    improved
-                },
-                statsBackend = "quadratic-alns",
             )
         }
 
         override fun neighborhoodStop(): ExecutionControl =
             params.strategy.localSearch.cancellation.withAccounting(native.polynomial) or native.polynomial
 
-        private fun repairNeighborhood(
-            neighborhood: NeighborhoodCondition,
-            cancellation: ExecutionControl,
-        ): NeighborhoodResult {
-            repairPoint = null
-            var repair = assumptions
+        override fun openRepair(neighborhood: NeighborhoodCondition, stop: ExecutionControl): QuadraticRepair? {
+            var pins = assumptions
             for ((id, value) in neighborhood.bools) {
-                if (assumptions.boolValueOrNull(id)?.let { it != value } == true) return NeighborhoodResult.Refuted
-                repair = repair.withBool(id, value)
+                if (assumptions.boolValueOrNull(id)?.let { it != value } == true) return null
+                pins = pins.withBool(id, value)
             }
             for (id in 0 until model.source.numIntVars) {
                 val value = neighborhood.lower[id]
                 if (value != null && value == neighborhood.upper[id]) {
                     val finiteVal = checkNotNull(value.toLongExactOrNull())
-                    if (assumptions.intValueOrNull(id)?.let { it != finiteVal } ==
-                        true) return NeighborhoodResult.Refuted
-                    repair = repair.withInt(id, finiteVal)
+                    if (assumptions.intValueOrNull(id)?.let { it != finiteVal } == true) return null
+                    pins = pins.withInt(id, finiteVal)
                 }
             }
             val lower = neighborhood.lower.filterKeys { it >= model.source.numIntVars }
@@ -358,45 +335,51 @@ internal object NonlinearRealWorkerAdapter {
             val upper = neighborhood.upper.filterKeys { it >= model.source.numIntVars }
                 .mapKeys { it.key - model.source.numIntVars }
             val controls = params.strategy.backtrack.copy(
-                assumptions = repair, cancellation = cancellation, minHammingDistance = 0, recentWindow = 0,
+                assumptions = pins, cancellation = stop, minHammingDistance = 0, recentWindow = 0,
                 nodeBudget = params.strategy.localSearch.nodeBudget ?: params.strategy.backtrack.nodeBudget,
             )
-            val cursor = CpSatisfactionTraversal(
-                finite, controls, sink, LpSolveContext.Production.copy(tuning = tuning.lpEngine),
-                tuning = tuning.backtrack,
-            )
-            try {
-                while (!cancellation()) {
-                    when (val event = cursor.next()) {
-                        is SearchOutcome.Found -> {
-                            val cond = condition(event.sample, lower, upper)
-                            val result = completion.check(event.sample, cond, cancellation)
-                            val point = when (result) {
-                                is QuadraticBranchResult.Optimal -> result.incumbent
-                                is QuadraticBranchResult.Limit -> result.incumbent
-                                is QuadraticBranchResult.Unbounded -> result.incumbent
-                                is QuadraticBranchResult.Infeasible -> null
-                                QuadraticBranchResult.Unknown -> return NeighborhoodResult.Undecided
-                            }
-                            if (point != null) {
-                                if (repairPoint?.let { ledger.better(point.value, it.value) } != false) {
-                                    repairPoint = point
-                                }
-                            }
-                        }
-                        is SearchOutcome.Exhausted -> return repairPoint?.let {
-                            NeighborhoodResult.Witness(it.sample)
-                        }
-                            ?: if (event.indeterminate) {
-                                NeighborhoodResult.Undecided
-                            } else NeighborhoodResult.Refuted
-                        is SearchOutcome.BudgetCapped, null -> return NeighborhoodResult.Undecided
+            return TraversalRepair(QuadraticTraversalCursor(
+                finite, controls, sink, { native.work }, tuning = tuning, repair = true,
+            ) { sample, cancellation ->
+                completion.prepare(sample, condition(sample, lower, upper), cancellation)
+            })
+        }
+
+        private inner class TraversalRepair(private val cursor: QuadraticTraversalCursor) : QuadraticRepair {
+            private var undecided = false
+
+            override fun advance(turn: ExecutionControl, work: Long): NeighborhoodResult {
+                val end = cursor.advance(ExecutionControl.Never, Long.MAX_VALUE, work, turn, ::observe)
+                return when {
+                    undecided -> NeighborhoodResult.Undecided
+                    end == null -> {
+                        // The rest of the repair may take many turns, and a stop drops what it found by then.
+                        repairPoint?.let { ledger.accept(it, heuristic = true) }
+                        NeighborhoodResult.Paused
+                    }
+                    end is SearchOutcome.Exhausted -> repairPoint?.let { NeighborhoodResult.Witness(it.sample) }
+                        ?: if (end.indeterminate) NeighborhoodResult.Undecided else NeighborhoodResult.Refuted
+                    else -> NeighborhoodResult.Undecided
+                }
+            }
+
+            // Whether the traversal goes on after the completion of one finite assignment.
+            private fun observe(result: QuadraticBranchResult): Boolean {
+                val point = when (result) {
+                    is QuadraticBranchResult.Optimal -> result.incumbent
+                    is QuadraticBranchResult.Limit -> result.incumbent
+                    is QuadraticBranchResult.Unbounded -> result.incumbent
+                    is QuadraticBranchResult.Infeasible -> return true
+                    QuadraticBranchResult.Unknown -> {
+                        undecided = true
+                        return false
                     }
                 }
-                return NeighborhoodResult.Undecided
-            } finally {
-                cursor.close()
+                if (repairPoint?.let { ledger.better(point.value, it.value) } != false) repairPoint = point
+                return true
             }
+
+            override fun close() = cursor.close()
         }
     }
 

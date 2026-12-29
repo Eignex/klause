@@ -14,10 +14,10 @@ import com.eignex.klause.meta.alns.NeighborhoodAlns
 import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.meta.alns.NeighborhoodRepair
 import com.eignex.klause.meta.alns.NeighborhoodResult
+import com.eignex.klause.meta.alns.alnsNativeWork
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
@@ -25,7 +25,6 @@ import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.round
 
 // Adaptive large neighborhood search repair oracle for numerical nonlinear models: fixes unselected discrete
@@ -161,13 +160,7 @@ internal class NumericalSpatialNeighborhood(
                 NeighborhoodResult.Undecided
             }
         }
-        val maxConvertible = (Long.MAX_VALUE * LS_INSTRUCTIONS_PER_WORK).toLong()
-        val instructionNodes = if (remainingInstructions >= maxConvertible) {
-            Long.MAX_VALUE
-        } else {
-            ceil(remainingInstructions / LS_INSTRUCTIONS_PER_WORK).toLong().coerceAtLeast(1L)
-        }
-        val sliceCap = minOf(budgetNodes, instructionNodes)
+        val sliceCap = minOf(budgetNodes, alnsNativeWork(remainingInstructions))
         val search = activeSearch ?: openSubproblem()
         val stepNodes = if (activeBootstrap) sliceCap else minOf(activeRemainingNodes, sliceCap)
         val pause = Cancellation { cancellation() }

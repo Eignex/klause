@@ -66,6 +66,11 @@ internal fun Problem.coordinateValues(sample: Sample): List<BigFraction> =
 
 internal fun alnsNativeInstructions(work: Long): Long = ceil(work.coerceAtLeast(0L) * LS_INSTRUCTIONS_PER_WORK).toLong()
 
+// The native work that `instructions` pay for.
+internal fun alnsNativeWork(instructions: Long): Long =
+    if (instructions >= (Long.MAX_VALUE * LS_INSTRUCTIONS_PER_WORK).toLong()) Long.MAX_VALUE
+    else ceil(instructions.coerceAtLeast(0L) / LS_INSTRUCTIONS_PER_WORK).toLong()
+
 internal class NeighborhoodAllowance(
     val maximumMoves: Long = Long.MAX_VALUE,
     val maximumInstructions: Long = Long.MAX_VALUE,
@@ -134,6 +139,9 @@ internal class NeighborhoodAlns(
     private val continuePausedCompletion: () -> Boolean = { false },
     private val repairWithinWork: ((NeighborhoodCondition, ExecutionControl, () -> Long) -> NeighborhoodResult)? = null,
     private val prepareCenterWithinWork: ((ExecutionControl, () -> Long) -> Boolean)? = null,
+    // The allowance then limits which repairs start. A paused one goes on after it is spent, for as many slices as it
+    // needs, and only the slice bounds its work.
+    private val finishesStartedRepairs: Boolean = false,
     statsBackend: String = "exact-alns",
 ) : AutoCloseable {
     init {
@@ -168,7 +176,8 @@ internal class NeighborhoodAlns(
 
     val stats: SolveStats get() = sink.snapshot().mergedWith(completionStats())
     val work: Long get() = allowance.instructions - initialInstructions
-    val isDone: Boolean get() = finished || searchAllowanceSpent()
+    val isDone: Boolean get() = finished ||
+        (searchAllowanceSpent() && !(finishesStartedRepairs && pending != null))
 
     private fun chooseOperator(): Int =
         if (round < NEIGHBORHOOD_BANDIT_ARMS) round.toInt() else operatorBandit.choose()
@@ -176,14 +185,13 @@ internal class NeighborhoodAlns(
     fun advance(
         cancellation: ExecutionControl,
         sliceInstructions: Long,
-        repairCancellation: ExecutionControl = cancellation,
         onIncumbent: (Sample, BigFraction?) -> Unit = { _, _ -> },
     ): Boolean {
         require(sliceInstructions >= 0L)
         check(!closed) { "neighborhood owner is closed" }
         if (isDone) return true
         val end = allowance.instructions + minOf(sliceInstructions, Long.MAX_VALUE - allowance.instructions)
-        while (!cancellation() && !repairCancellation() && allowance.instructions < end && !isDone) {
+        while (!cancellation() && allowance.instructions < end && !isDone) {
             if (!centerCopied) {
                 if (!copyCenterStep(cancellation, end)) return isDone
                 continue
@@ -202,8 +210,8 @@ internal class NeighborhoodAlns(
             var cost = 0L
             var outcome: NeighborhoodResult? = null
             try {
-                outcome = repairWithinWork?.invoke(condition, repairCancellation) { remainingWork(end, before) }
-                    ?: repair.check(condition, repairCancellation)
+                outcome = repairWithinWork?.invoke(condition, cancellation) { remainingWork(end, before) }
+                    ?: repair.check(condition, cancellation)
             } finally {
                 cost = 1L + alnsNativeInstructions(nativeWork() - before)
                 allowance.chargeInstructions(cost)
@@ -214,9 +222,7 @@ internal class NeighborhoodAlns(
             }
             val result = requireNotNull(outcome)
             if (result == NeighborhoodResult.Paused) {
-                if (cost > 1L && allowance.instructions < end && !cancellation() &&
-                    !repairCancellation() && continuePausedCompletion()
-                ) continue
+                if (cost > 1L && allowance.instructions < end && !cancellation() && continuePausedCompletion()) continue
                 return isDone
             }
             pending = null
@@ -312,7 +318,8 @@ internal class NeighborhoodAlns(
         improvementAllowanceSpent() || completionExhausted()
 
     private fun remainingWork(end: Long, before: Long): Long {
-        val remaining = allowance.remainingInstructions(end)
+        val remaining = if (finishesStartedRepairs) end - allowance.instructions
+        else allowance.remainingInstructions(end)
         // Reserve the unbilled neighborhood moves after any direct node charges by the query.
         val unpaidWork = (nativeWork() - before).coerceAtLeast(0L)
         return (remaining - 1L - unpaidWork).coerceAtLeast(0L)

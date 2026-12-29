@@ -29,6 +29,7 @@ import com.eignex.klause.theory.qfnra.tryPolynomialIntegerRecession
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RetainedArithmeticCursor
+import com.eignex.klause.util.earlierDeadline
 import com.eignex.klause.util.resumeOwned
 import com.eignex.util.numbers.BigFraction
 
@@ -99,9 +100,7 @@ internal class JoinedStop(
     private val joined: () -> ExecutionControl,
 ) : ExecutionControl(parent) {
     override fun isCancelled(): Boolean = parent() || joined()()
-    override fun deadline() = parent.deadline()?.let { outer ->
-        joined().deadline()?.let { inner -> minOf(outer, inner) } ?: outer
-    } ?: joined().deadline()
+    override fun deadline() = earlierDeadline(parent.deadline(), joined().deadline())
 }
 
 // The coordinates that [formula] fixes to one point under a Boolean condition. The unconditioned answer is kept.
