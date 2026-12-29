@@ -67,7 +67,6 @@ class SearchRun internal constructor(
     private val cancellationPoller = SearchCancellationPoller()
     internal var pauseBeforeDecision: () -> Boolean = { false }
     internal var restartBeforeBranch: () -> Boolean = { false }
-    internal var finishDecision: ((SearchContext) -> ComponentCheck)? = null
     internal var onChargedDecision: ((SearchDecision) -> Unit)? = null
     private var pendingAdvance = false
     private var surfaceSkip = false
@@ -488,44 +487,28 @@ class SearchRun internal constructor(
     private fun advanceFrontier(fresh: Boolean = false): TrailAdvance =
         frontier.advance(fresh, ::beforeDecision, ::enterDecision)
 
-    private fun beforeDecision(resuming: Boolean): TrailAdvance? {
+    private fun beforeDecision(): TrailAdvance? {
         if (pauseBeforeDecision()) {
             pendingAdvance = true
             return TrailAdvance.Paused
         }
-        if (!resuming && session.consumeCancellationPollRequest() && session.cancelled()) {
+        if (session.consumeCancellationPollRequest() && session.cancelled()) {
             pendingAdvance = true
             pendingCancellation = true
             return TrailAdvance.Cancelled
         }
-        if (!resuming && decisions == params.maxDecisions) {
+        if (decisions == params.maxDecisions) {
             session.markDecisionBudgetExhausted()
             return TrailAdvance.Budget
         }
         return null
     }
 
-    private fun enterDecision(decision: SearchDecision, level: Int, resuming: Boolean): TrailAdvance? {
-        var result = if (resuming) {
-            ComponentResult.Consistent
-        } else {
-            if (!decision.tightens(session)) return null
-            if (!session.executionControls.canCommitDecision()) return TrailAdvance.Budget
-            branchObserver?.onAttempt(decision, session)
-            session.push(decision)
-        }
-        if (result == ComponentResult.Consistent && session.lastPushCreatedLevel()) {
-            when (val checked = finishDecision?.invoke(session)) {
-                null, ComponentCheck.Feasible -> Unit
-                is ComponentCheck.Infeasible -> result = ComponentResult.Conflict(checked.explanation)
-                ComponentCheck.Indeterminate -> result = ComponentResult.Indeterminate
-                ComponentCheck.Paused -> {
-                    pendingAdvance = true
-                    return TrailAdvance.Paused
-                }
-            }
-        }
-        when (result) {
+    private fun enterDecision(decision: SearchDecision, level: Int): TrailAdvance? {
+        if (!decision.tightens(session)) return null
+        if (!session.executionControls.canCommitDecision()) return TrailAdvance.Budget
+        branchObserver?.onAttempt(decision, session)
+        when (val result = session.push(decision)) {
             ComponentResult.Consistent -> {
                 if (!session.lastPushCreatedLevel()) return null
                 if (!session.executionControls.recordDecision(decision)) return TrailAdvance.Budget
@@ -801,8 +784,7 @@ class SearchRun internal constructor(
         if (modelContinuation != SearchModelContinuation.Chronological || queryRoot != minimumDecisionLevel ||
             !started || terminal != null || sawIndeterminate || leafRetries?.pending == true ||
             pendingModel != null || lastModel != null ||
-            pendingCancellation || pendingCheck || retryingAssertion || frontier.checking ||
-            learnedPropagationPending ||
+            pendingCancellation || pendingCheck || retryingAssertion || learnedPropagationPending ||
             budgetInterrupted) return false
         if (!frontier.retainBooleanRoot(literal, minimumDecisionLevel)) return false
         queryRoot = minimumDecisionLevel + 1
