@@ -46,6 +46,9 @@ internal fun presolveWorkFor(budgetMs: Long): Long = if (budgetMs > Long.MAX_VAL
     budgetMs * PRESOLVE_WORK_PER_MS
 }
 
+// A script query inherits the invocation's clock deadline but owns its polling countdown.
+private class ClockDeadline(clock: RunClock, limitMs: Long) : Cancellation by clock.deadline(limitMs)
+
 // Per-run live execution state derived from immutable `CliOptions`.
 // Holds invocation-scoped deadlines, budgets, cancellation tokens, diagnostics, and timing observations.
 internal class RunContext(
@@ -85,10 +88,8 @@ internal class RunContext(
     var loadElapsedMs: Long? = null
     var frontendRouting: CliRoutingStats? = null
 
-    private val usesWallClockDeadline: Boolean = deadline == null && options.timeLimitMs != null
-
     val invocationDeadline: Cancellation = deadline
-        ?: options.timeLimitMs?.let(clock::deadline)
+        ?: options.timeLimitMs?.let { ClockDeadline(clock, it) }
         ?: Cancellation.Never
 
     // Asks the deadline itself, which the stop of a reproducible run does not expose.
@@ -155,7 +156,11 @@ internal class RunContext(
     // Wall-clock runs bind bounded polling so tight lowering loops amortize clock reads; explicit test
     // deadlines keep every poll live.
     fun routingPreparationCancellation(): RoutingPreparationScope = RoutingPreparationScope(
-        if (!reproducible && usesWallClockDeadline) invocationStop.withBoundedPolling() else invocationStop,
+        if (!reproducible && invocationDeadline is ClockDeadline) {
+            invocationStop.withBoundedPolling()
+        } else {
+            invocationStop
+        },
         routingToken.accounting,
     )
 

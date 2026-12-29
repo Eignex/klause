@@ -26,6 +26,22 @@ import kotlin.time.TestTimeSource
 
 class RunContextTest {
     @Test
+    fun `a later query should spend only the remaining invocation time on preparation`() {
+        val time = TestTimeSource()
+        val options = CliOptions(timeLimitMs = 100L)
+        val invocation = RunContext(options, clock = RunClock(time))
+        time += 80.milliseconds
+        val query = RunContext(options, clock = RunClock(time), deadline = invocation.invocationDeadline)
+
+        query.routingPreparationCancellation().use { scope ->
+            time += 19.milliseconds
+            assertFalse(scope.control())
+            time += 1.milliseconds
+            assertTrue(scope.control())
+        }
+    }
+
+    @Test
     fun `presolve should get its full time after optional routing expires`() {
         withSystemProperties(CliKnobs.presolveBudgetMs to "100") {
             val time = TestTimeSource()
