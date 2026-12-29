@@ -22,6 +22,7 @@ import com.eignex.klause.lowering.intVariableTerm
 import com.eignex.klause.lowering.isConstant
 import com.eignex.klause.lowering.linearDomain
 import com.eignex.klause.lowering.namedComparison
+import com.eignex.klause.lowering.postEquivalence
 import com.eignex.klause.lowering.reifyLinear
 import com.eignex.klause.lowering.scaleByConst
 import com.eignex.klause.lowering.scaleIntComb
@@ -247,6 +248,11 @@ internal fun Compiler.Builder.intension(node: FExpr) {
         if (postDeclaredExtreme(node.args[0], node.args[1]) ||
             postDeclaredExtreme(node.args[1], node.args[0])
         ) return
+    }
+    if (node is FExpr.Call && node.fn == "iff" && node.args.size > 2) {
+        val first = compileBool(node.args.first())
+        for (i in 1 until node.args.size) postEquivalence(first, compileBool(node.args[i]))
+        return
     }
     // n-ary eq posts its consecutive pairwise equalities as top-level factors rather than reifying them.
     if (node is FExpr.Call && node.fn == "eq" && node.args.size > 2) {
@@ -539,7 +545,13 @@ internal fun Compiler.Builder.compileBool(e: FExpr): Int = when (e) {
         "and" -> tseitinAnd(e.args.map { compileBool(it) })
         "or" -> tseitinOr(e.args.map { compileBool(it) })
         "imp" -> tseitinOr(listOf(Lit.negate(compileBool(e.args[0])), compileBool(e.args[1])))
-        "iff" -> e.args.map { compileBool(it) }.reduce { a, b -> tseitinIff(a, b) }
+
+        "iff" -> {
+            val first = compileBool(e.args.first())
+            val matches = (1 until e.args.size).map { tseitinIff(first, compileBool(e.args[it])) }
+            if (matches.size == 1) matches.single() else tseitinAnd(matches)
+        }
+
         "xor" -> e.args.map { compileBool(it) }.reduce { a, b -> Lit.negate(tseitinIff(a, b)) }
         "in" -> memberLit(e)
         "notin" -> Lit.negate(memberLit(e))
