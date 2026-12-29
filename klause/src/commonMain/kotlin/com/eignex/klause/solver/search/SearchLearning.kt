@@ -325,7 +325,7 @@ internal class SearchLearning(
         if (rechecked !is ComponentResult.Consistent) return rechecked
         if (unitsPending) {
             unitsPending = false
-            val result = store.propagateUnits(host)
+            val result = store.propagateUnits(host, cancelled)
             if (result !is ComponentResult.Consistent) {
                 unitsPending = true
                 return result
@@ -333,11 +333,10 @@ internal class SearchLearning(
         }
         val boolTrail = trail.boolTrail
         while (propagatedTrail < boolTrail.size) {
-            val result = store.propagate(boolTrail[propagatedTrail++] xor 1, host, trail)
-            if (result !is ComponentResult.Consistent) {
-                propagatedTrail--
-                return result
-            }
+            if (cancelled()) return ComponentResult.Indeterminate
+            val result = store.propagate(boolTrail[propagatedTrail] xor 1, host, trail, cancelled)
+            if (result !is ComponentResult.Consistent) return result
+            propagatedTrail++
         }
         return ComponentResult.Consistent
     }

@@ -90,6 +90,28 @@ internal abstract class WatchedLiteralPool(
         }
     }
 
+    // A stopped scan may leave holes between the compacted prefix and the unread suffix.
+    // Marking those slots lets a retraction or a list edit invalidate the cursor in constant time.
+    protected class WatchScan {
+        var list: LongArrayList? = null
+        var source = 0
+        var target = 0
+        var offset = 0
+
+        fun pause(watching: LongArrayList, read: Int, write: Int, next: Int = 0): ComponentResult {
+            list = watching
+            source = read
+            target = write
+            offset = next
+            return ComponentResult.Indeterminate
+        }
+
+        fun reset() {
+            list = null
+            offset = 0
+        }
+    }
+
     // Visits the clauses in [watching], the list of [falsified], until one is not consistent. `admit` drops an entry's
     // watch by returning false. `truth` is 1 for a true literal, 0 for a false one and -1 for an unassigned one.
     @Suppress("LongParameterList")
@@ -104,65 +126,89 @@ internal abstract class WatchedLiteralPool(
         endOf: (Int, Int) -> Int,
         imply: (Int, Int) -> ComponentResult,
         conflict: (Int) -> ComponentResult,
+        scan: WatchScan? = null,
+        stopped: () -> Boolean = { false },
     ): ComponentResult {
-        var source = 0
-        var target = 0
+        val resume = scan?.list === watching
+        var source = if (resume) checkNotNull(scan).source else 0
+        var target = if (resume) checkNotNull(scan).target else 0
+        var offset = if (resume) checkNotNull(scan).offset else 0
+        scan?.reset()
+        var steps = 0
         var outcome: ComponentResult = ComponentResult.Consistent
         while (source < watching.size) {
-            val entry = watching[source++]
-            if (!admit(entry)) continue
+            if (scan != null && ++steps > CANCELLATION_POLL_MAX_INTERVAL) {
+                if (stopped()) return scan.pause(watching, source, target)
+                steps = 1
+            }
+            val entry = watching[source]
+            if ((scan != null && entry == DEAD_WATCH) || !admit(entry)) {
+                if (scan != null) watching[source] = DEAD_WATCH
+                offset = 0
+                source++
+                continue
+            }
             val blocker = watchBlocker(entry)
             val blockerTruth = truth(blocker)
-            if (blockerTruth == 1) {
-                if (target != source - 1) watching[target] = entry
-                target++
-                continue
-            }
             val clause = watchClause(entry)
-            if (watchIsBinary(entry)) {
-                if (target != source - 1) watching[target] = entry
-                target++
+            var retained = entry
+            if (blockerTruth != 1 && watchIsBinary(entry)) {
                 outcome = if (blockerTruth == 0) conflict(clause) else imply(clause, blocker)
-                if (outcome !is ComponentResult.Consistent) break
-                continue
-            }
-            val start = startOf(clause)
-            val end = endOf(clause, start)
-            if (literalPool[physical(start)] == falsified) {
-                literalPool[physical(start)] = literalPool[physical(start + 1)]
-                literalPool[physical(start + 1)] = falsified
-            }
-            val other = literalPool[physical(start)]
-            val otherTruth = if (other == blocker) blockerTruth else truth(other)
-            if (otherTruth == 1) {
-                watching[target++] = packWatch(other, clause, binary = false)
-                continue
-            }
-            var replacement = -1
-            for (position in start + 2 until end) {
-                charge(1L)
-                if (!isFalse(literalPool[physical(position)])) {
-                    replacement = position
-                    break
+            } else if (blockerTruth != 1) {
+                val start = startOf(clause)
+                val end = endOf(clause, start)
+                if (literalPool[physical(start)] == falsified) {
+                    literalPool[physical(start)] = literalPool[physical(start + 1)]
+                    literalPool[physical(start + 1)] = falsified
+                }
+                val other = literalPool[physical(start)]
+                val otherTruth = if (other == blocker) blockerTruth else truth(other)
+                retained = packWatch(other, clause, binary = false)
+                if (otherTruth != 1) {
+                    var position = start + maxOf(2, offset)
+                    while (position < end) {
+                        if (scan != null && ++steps > CANCELLATION_POLL_MAX_INTERVAL) {
+                            if (stopped()) return scan.pause(watching, source, target, position - start)
+                            steps = 1
+                        }
+                        charge(1L)
+                        if (!isFalse(literalPool[physical(position)])) break
+                        position++
+                    }
+                    if (position < end) {
+                        val moved = literalPool[physical(position)]
+                        literalPool[physical(start + 1)] = moved
+                        literalPool[physical(position)] = falsified
+                        charge(2L)
+                        addWatch(moved, blocker = other, clause = clause, binary = false)
+                        if (scan != null) watching[source] = DEAD_WATCH
+                        source++
+                        offset = 0
+                        continue
+                    }
+                    outcome = if (otherTruth == 0) conflict(clause) else imply(clause, other)
                 }
             }
-            if (replacement >= 0) {
-                val moved = literalPool[physical(replacement)]
-                literalPool[physical(start + 1)] = moved
-                literalPool[physical(replacement)] = falsified
-                charge(2L)
-                addWatch(moved, blocker = other, clause = clause, binary = false)
-                continue
+            if (scan != null && outcome is ComponentResult.Indeterminate) {
+                return scan.pause(watching, source, target)
             }
-            watching[target++] = packWatch(other, clause, binary = false)
-            outcome = if (otherTruth == 0) conflict(clause) else imply(clause, other)
+            if (target != source || retained != entry) watching[target] = retained
+            if (scan != null && target != source) watching[source] = DEAD_WATCH
+            target++
+            source++
+            offset = 0
             if (outcome !is ComponentResult.Consistent) break
         }
         if (target != source) {
-            val remaining = watching.size - source
-            if (remaining > 0) {
-                charge(remaining.toLong())
-                while (source < watching.size) watching[target++] = watching[source++]
+            while (source < watching.size) {
+                if (scan != null && ++steps > CANCELLATION_POLL_MAX_INTERVAL) {
+                    if (stopped()) return outcome
+                    steps = 1
+                }
+                charge(1L)
+                watching[target++] = watching[source]
+                if (scan != null) watching[source] = DEAD_WATCH
+                source++
             }
             watching.truncateTo(target)
         }
@@ -176,6 +222,7 @@ internal abstract class WatchedLiteralPool(
     }
 
     companion object {
+        const val DEAD_WATCH = -1L
         private const val BINARY_WATCH_BIT = Int.MIN_VALUE
         private const val CLAUSE_MASK = Int.MAX_VALUE
 
