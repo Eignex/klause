@@ -124,7 +124,8 @@ internal class PortfolioScheduler(
         turnCap: TurnCap?,
     ): PortfolioClaim {
         val fundedCoverage = coverage.fundedCore() != null && coverage.isCoreCoverageWorker(arm)
-        val base = probing || revisiting || workers[arm].auxiliaryProof || fundedCoverage
+        val base = probing || revisiting || workers[arm].auxiliaryProof || fundedCoverage ||
+            coverage.needsBaseSlice(arm)
         val continuingCore = workers[arm].auxiliaryProof && roster[arm].coreContinuationGrants > 0L
         val ordinary = ladder.workAllowance(base, continuingCore, reserve?.funded == true)
         val allowance = settings.diagnostics?.let { minOf(ordinary, it.workLimit - chargedWork) } ?: ordinary
