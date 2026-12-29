@@ -134,6 +134,26 @@ class LinearSourceExtensionLoweringTest {
     }
 
     @Test
+    fun `an isolated graph value should anchor support parallel to an extrapolation ray`() {
+        val segments = listOf(
+            Segment(null, BigFraction.ZERO, BigFraction.MINUS_ONE, BigFraction.ZERO),
+            Segment(BigFraction.ZERO, BigFraction.ZERO, BigFraction.ZERO, ofLong(-2)),
+            Segment(BigFraction.ZERO, null, BigFraction.ONE, BigFraction.ZERO),
+        )
+        val source = LinearSourceProblem(
+            listOf(sourceVariable("x", false), sourceVariable("y", false)),
+            emptyList(), null, tolerantSemantics(SourceFormat.LP), emptySet(),
+            listOf(LinearSourceExtension.Piecewise(0, 1, segments)),
+        )
+        val model = assertNotNull(lowerLinearSource(source, ProblemSettings(), false, ExecutionControl.Never)).model
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0, 1.0))
+
+        val root = CpToLpRelaxation(model, objective).build(RootDomains(model))
+
+        assertEquals(-2.0, solveLp(root.model).objectiveValue, 1e-9)
+    }
+
+    @Test
     fun `jump support should include widened segment ends and the result band`() {
         val segments = listOf(
             Segment(null, BigFraction.ONE, ofLong(2), BigFraction.ZERO),
