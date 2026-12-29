@@ -20,7 +20,9 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.children
 import com.eignex.klause.ir.holds
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.TWO_POW_63
+import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.postOrder
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CompensatedDoubleSum
@@ -36,6 +38,8 @@ internal class PolynomialGuide(
     private val columns: SourceColumns,
     private val factors: MutableList<Factor>,
     private val realSteps: MutableList<(Sample, DoubleArray) -> Unit>,
+    private val stop: ExecutionControl,
+    private val work: WorkMeter?,
 ) {
     private val variables = HashMap<Int, GuideForm>()
     private val expressions = HashMap<PolynomialExpression, GuideForm>()
@@ -54,11 +58,36 @@ internal class PolynomialGuide(
         source.realCoordinates.forEachIndexed { id, coordinate -> variables[coordinate] = column(Term.ofRealVar(id)) }
     }
 
+    private class Interrupted : Exception()
+
+    private fun step() {
+        if (stop()) throw Interrupted()
+        work?.charge(1L)
+    }
+
     fun lower() {
+        try {
+            expand()
+        } catch (_: Interrupted) {
+            // A partial guide may contain dangling auxiliary references. Leave only the source columns.
+            factors.clear()
+            realSteps.clear()
+            boolCount = source.boolCount
+            val ints = source.integerCoordinates.size
+            val reals = source.realCoordinates.size
+            columns.intLowers.subList(ints, columns.intLowers.size).clear()
+            columns.intUppers.subList(ints, columns.intUppers.size).clear()
+            columns.realLowers.subList(reals, columns.realLowers.size).clear()
+            columns.realUppers.subList(reals, columns.realUppers.size).clear()
+        }
+    }
+
+    private fun expand() {
         val pending = ArrayDeque<PolynomialRealFormula>()
         val seen = HashSet<PolynomialRealFormula>()
         pending.addLast(source.formula)
         while (pending.isNotEmpty()) {
+            step()
             val formula = pending.removeLast()
             if (!seen.add(formula)) continue
             when (formula) {
@@ -126,7 +155,8 @@ internal class PolynomialGuide(
         assertLiteral(if (value) it else Lit.negate(it))
     }
 
-    private fun literal(root: PolynomialRealFormula): Int = literals.postOrder(root, {}, { it.children() }, ::combine)
+    private fun literal(root: PolynomialRealFormula): Int =
+        literals.postOrder(root, ::step, { it.children() }, ::combine)
 
     private fun combine(node: PolynomialRealFormula, args: List<Int>): Int =
         when (node) {
@@ -161,7 +191,10 @@ internal class PolynomialGuide(
         if (inputs.isEmpty()) return constant(true)
         if (inputs.size == 1) return inputs.single()
         val result = newLiteral()
-        for (input in inputs) factors += Clause(intArrayOf(Lit.negate(result), input))
+        for (input in inputs) {
+            step()
+            factors += Clause(intArrayOf(Lit.negate(result), input))
+        }
         factors += Clause(IntArray(inputs.size + 1) { if (it == inputs.size) result else Lit.negate(inputs[it]) })
         return result
     }
@@ -170,6 +203,7 @@ internal class PolynomialGuide(
         newLiteral().also { compare(left, right, relation, it) }
 
     private fun compare(left: GuideForm?, right: GuideForm?, relation: PolynomialRelation, lit: Int = Lit.NONE) {
+        step()
         if (left == null || right == null) return
         val difference = sum(listOf(left, right.scaled(BigFraction.MINUS_ONE)))
         if (difference.terms.isEmpty()) {
@@ -246,7 +280,7 @@ internal class PolynomialGuide(
     // Check before emitting any definitions, including those beneath a disjunction. An unrepresentable
     // comparison is left to source completion and its Boolean proxy, if any, stays free.
     private fun expression(root: PolynomialExpression): GuideForm? {
-        val magnitude = magnitudes.postOrder(root, {}, { it.children() }) { expr, args ->
+        val magnitude = magnitudes.postOrder(root, ::step, { it.children() }) { expr, args ->
             if (args.any { !it.isFinite() }) return@postOrder Double.POSITIVE_INFINITY
             when (expr) {
                 is PolynomialExpression.Variable -> magnitude(variable(expr.id.index))
@@ -258,7 +292,7 @@ internal class PolynomialGuide(
             }
         }
         if (!magnitude.isFinite()) return null
-        return expressions.postOrder(root, {}, { it.children() }) { expr, args ->
+        return expressions.postOrder(root, ::step, { it.children() }) { expr, args ->
             when (expr) {
                 is PolynomialExpression.Variable -> variable(expr.id.index)
                 is PolynomialExpression.Constant -> GuideForm(expr.fraction())
@@ -343,6 +377,7 @@ internal class PolynomialGuide(
         var scale = BigFraction.ONE
         var accumulated: GuideForm? = null
         for (arg in args) {
+            step()
             if (arg.terms.isEmpty()) {
                 scale *= arg.offset
             } else {
