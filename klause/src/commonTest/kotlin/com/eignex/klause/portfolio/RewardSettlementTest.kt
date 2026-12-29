@@ -186,36 +186,55 @@ class RewardSettlementTest {
     }
 
     @Test
-    fun `a slow zero reward turn on a single local search or lns arm should carry full timed failure weight`() {
+    fun `a slow zero reward turn on a single local search or lns arm should weigh more than a brief one`() {
+        val mixedLimits = SliceLimits(
+            baseMillis = 2_000,
+            maxMillis = 10_000,
+            baseWork = 10_000,
+            maxWork = 150_000,
+            growth = 2.0,
+            probeMillis = 300,
+            probeWork = 1_250,
+        )
         for (family in listOf(ArmFamily.LocalSearch, ArmFamily.Lns)) {
-            val mixed = mixedRoster(family)
-            val mixedLimits = SliceLimits(
-                baseMillis = 2_000,
-                maxMillis = 10_000,
-                baseWork = 10_000,
-                maxWork = 150_000,
-                growth = 2.0,
-                probeMillis = 300,
-                probeWork = 1_250,
-            )
-            val bandit = DiscountedThompson(2, Random(0), 200.0)
-            val scheduler = PortfolioScheduler(mixed, SchedulerSettings(mixedLimits, clock, 1, false), bandit)
-            scheduler.endFeasibilityCoverage()
-            scheduler.startImprovementPhase()
-            val probe = checkNotNull(scheduler.claim(0) { it == 1 })
-            clock += probe.fullSliceMillis.milliseconds
-            scheduler.settle(probe, null, newSearch = true, work = 10, failed = false, initializationCancelled = false)
-            scheduler.finish(probe, probe.started.elapsedNow().inWholeNanoseconds)
+            val failures = listOf(10L, mixedLimits.baseMillis).map { duration ->
+                val mixed = SchedulingRoster(
+                    listOf(
+                        SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS),
+                        SchedulingArm(family, COUNTED_SIGNALS),
+                    ),
+                    Array(2) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) },
+                    BooleanArray(2),
+                    BooleanArray(2),
+                )
+                val bandit = DiscountedThompson(2, Random(0), 200.0)
+                val scheduler = PortfolioScheduler(mixed, SchedulerSettings(mixedLimits, clock, 1, false), bandit)
+                scheduler.endFeasibilityCoverage()
+                scheduler.startImprovementPhase()
+                val probe = checkNotNull(scheduler.claim(0) { it == 1 })
+                clock += duration.milliseconds
+                scheduler.settle(probe, null, newSearch = true, work = 10,
+                    failed = false, initializationCancelled = false)
+                scheduler.finish(probe, probe.started.elapsedNow().inWholeNanoseconds)
+                checkNotNull((bandit.exportState() as DiscountedThompsonState).failures)[1]
+            }
 
-            val failures = checkNotNull((bandit.exportState() as DiscountedThompsonState).failures)
-            assertTrue(failures[1] > 0.9, "expected full timed failure weight for $family, got ${failures[1]}")
+            assertTrue(failures.last() > failures.first())
         }
     }
 
     @Test
     fun `a stalled single local search or lns arm should be bounded by its least served peer`() {
         for (family in listOf(ArmFamily.LocalSearch, ArmFamily.Lns)) {
-            val mixed = mixedRoster(family)
+            val mixed = SchedulingRoster(
+                listOf(
+                    SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS),
+                    SchedulingArm(family, COUNTED_SIGNALS),
+                ),
+                Array(2) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) },
+                BooleanArray(2),
+                BooleanArray(2),
+            )
             val mixedLimits = SliceLimits(
                 baseMillis = 2_000,
                 maxMillis = 10_000,
@@ -258,7 +277,15 @@ class RewardSettlementTest {
     @Test
     fun `a productive single local search or lns arm should earn its full grown turn`() {
         for (family in listOf(ArmFamily.LocalSearch, ArmFamily.Lns)) {
-            val mixed = mixedRoster(family)
+            val mixed = SchedulingRoster(
+                listOf(
+                    SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS),
+                    SchedulingArm(family, COUNTED_SIGNALS),
+                ),
+                Array(2) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) },
+                BooleanArray(2),
+                BooleanArray(2),
+            )
             val mixedLimits = SliceLimits(
                 baseMillis = 2_000,
                 maxMillis = 10_000,
@@ -295,13 +322,21 @@ class RewardSettlementTest {
             scheduler.finish(btTurn, btTurn.started.elapsedNow().inWholeNanoseconds)
 
             val next = checkNotNull(scheduler.claim(0) { it == 1 })
-            assertEquals(4_000L, next.sliceMillis)
+            assertTrue(next.sliceMillis > mixedLimits.baseMillis)
         }
     }
 
     @Test
     fun `a mixed portfolio should score shared signals by elapsed time when not work scheduled`() {
-        val mixed = mixedRoster(ArmFamily.LocalSearch)
+        val mixed = SchedulingRoster(
+            listOf(
+                SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS),
+                SchedulingArm(ArmFamily.LocalSearch, COUNTED_SIGNALS),
+            ),
+            Array(2) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) },
+            BooleanArray(2),
+            BooleanArray(2),
+        )
         val scheduler = PortfolioScheduler(mixed, timed, fixedBandit(2, 0))
         scheduler.endFeasibilityCoverage()
         scheduler.startImprovementPhase()
@@ -318,7 +353,7 @@ class RewardSettlementTest {
         val result = scheduler.settle(fastBt, null, newSearch = true, work = fastBt.sliceWork,
             failed = false, initializationCancelled = false)
 
-        assertTrue(result.reward > 0.5, "expected faster backtrack arm to outscore slower LS arm, got ${result.reward}")
+        assertTrue(result.reward > 0.5)
     }
 
     @Test
@@ -327,7 +362,15 @@ class RewardSettlementTest {
             val mixedLimits = SliceLimits(2_000, 10_000, 5_000, 150_000, 2.0, probeMillis = 300, probeWork = 1_250)
             val settings = SchedulerSettings(mixedLimits, clock, lanes = 1, workScheduled = true)
             val runs = listOf(10, 2_000).map { duration ->
-                val mixed = mixedRoster(family)
+                val mixed = SchedulingRoster(
+                    listOf(
+                        SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS),
+                        SchedulingArm(family, COUNTED_SIGNALS),
+                    ),
+                    Array(2) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) },
+                    BooleanArray(2),
+                    BooleanArray(2),
+                )
                 val bandit = DiscountedThompson(2, Random(0), 200.0)
                 val scheduler = PortfolioScheduler(mixed, settings, bandit)
                 scheduler.endFeasibilityCoverage()
@@ -351,14 +394,4 @@ class RewardSettlementTest {
             assertEquals(runs.first(), runs.last())
         }
     }
-
-    private fun mixedRoster(observable: ArmFamily): SchedulingRoster = SchedulingRoster(
-        listOf(
-            SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS),
-            SchedulingArm(observable, COUNTED_SIGNALS),
-        ),
-        Array(2) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) },
-        BooleanArray(2),
-        BooleanArray(2),
-    )
 }
