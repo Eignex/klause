@@ -49,7 +49,7 @@ internal class ForrestTomlinFactors private constructor(
     private val heap by lazy(LazyThreadSafetyMode.NONE) { IntArray(n) }
     private var heapSize = 0
     private val rowEdits by lazy(LazyThreadSafetyMode.NONE) { SliceEdits(transpose) }
-    private val columnEdits by lazy(LazyThreadSafetyMode.NONE) { SliceEdits(upper) }
+    private val columnEdits by lazy(LazyThreadSafetyMode.NONE) { ColumnEdits() }
     private fun positionAt(col: Int): Int = customPositionOf?.get(col) ?: col
     var upperEntries = upperEntries
         private set
@@ -185,10 +185,10 @@ internal class ForrestTomlinFactors private constructor(
         column.set(pivot, diag)
         stageColumnsWithSpike(pivot)
         val transform = ForrestTomlinRow(pivot, compact(multipliers))
-        val entries = upperEntries + columnEdits.entryChange()
+        val entries = upperEntries + columnEdits.entryChange
         // Forks share immutable slices and base CSC arrays, and own their override maps and orders.
         transforms.add(transform)
-        columnEdits.publish()
+        columnEdits.publish(upper)
         rowEdits.publish()
         val nextOrder = upper.moveOrderToLastInPlace(position, pivot)
         transpose.shareOrderFrom(upper)
@@ -200,35 +200,27 @@ internal class ForrestTomlinFactors private constructor(
         return true
     }
 
-    // Only rows can be segmented. Each upper column is compacted or trimmed as a single slice.
-    private inline fun readUpperColumn(j: Int, read: (IntArray, DoubleArray, Int, Int) -> Unit) {
-        val slice = upper.overrideOrNull(j) as BasisSlice?
-        if (slice == null) {
-            read(upper.baseIndices, upper.baseValues, upper.baseOffset(j), upper.baseCount(j))
-        } else {
-            read(slice.indices, slice.values, slice.offset, slice.count)
-        }
-    }
-
     // The spike column `U * spike` in `column`.
     private fun scatterSpike(spike: BasisWorkspace) {
         for (k in 0 until spike.count) {
             val j = spike.indices[k]
             val value = spike.values[j]
             if (value == 0.0) continue
-            readUpperColumn(j) { indices, values, offset, count ->
-                column.scatterUnchecked(value, indices, values, offset, count)
+            val edited = upper.overrideOrNull(j)
+            if (edited == null) {
+                val count = upper.baseCount(j)
+                column.scatterUnchecked(value, upper.baseIndices, upper.baseValues, upper.baseOffset(j), count)
                 columnProducts += count
+            } else {
+                columnProducts += edited.scatterInto(column, value)
             }
         }
     }
 
     // The row view with `pivot`'s entry in every touched row replaced by the spike's.
     private fun stageRowsWithSpike(pivot: Int) {
-        readUpperColumn(pivot) { indices, values, offset, count ->
-            for (k in offset until offset + count) {
-                if (values[k] != column.values[indices[k]]) stageRow(indices[k], pivot)
-            }
+        upper.forEachEntry(pivot) { i, value ->
+            if (value != column.values[i]) stageRow(i, pivot)
         }
         for (k in 0 until column.count) {
             val i = column.indices[k]
@@ -282,7 +274,7 @@ internal class ForrestTomlinFactors private constructor(
     // The column view with `pivot`'s column replaced by the spike and its row cleared from reached columns.
     private fun stageColumnsWithSpike(pivot: Int) {
         val compacted = compact(column)
-        columnEdits[pivot] = compacted
+        columnEdits.add(pivot, compacted, upper.columnCount(pivot))
         copiedEntries += compacted.count
         transpose.forEachEntry(pivot) { j, _ ->
             if (j != pivot) clearRowEntry(j, pivot)
@@ -290,13 +282,61 @@ internal class ForrestTomlinFactors private constructor(
     }
 
     private fun clearRowEntry(columnIndex: Int, pivot: Int) {
-        readUpperColumn(columnIndex) { indices, values, offset, count ->
-            val found = findEntry(indices, offset, offset + count, pivot)
-            if (found >= 0 && values[found] != 0.0) {
-                val replacement = removeAt(indices, values, offset, count, found)
-                columnEdits[columnIndex] = replacement
-                if (replacement.indices !== indices) copiedEntries += replacement.count
+        val source = upper.overrideOrNull(columnIndex) ?: BasisSlice(
+            upper.baseIndices, upper.baseValues, upper.baseOffset(columnIndex), upper.baseCount(columnIndex),
+        )
+        val remaining = source.count - 1
+        // Between replacements a column only loses entries, so every leaf shares one backing buffer.
+        // Repack a private buffer when discarded entries outnumber survivors. Base CSC stays live anyway.
+        var first = source
+        while (first is JoinedBasisColumn) first = first.left
+        val indices = (first as BasisSlice).indices
+        val replacement = if (indices !== upper.baseIndices && indices.size - remaining > remaining) {
+            compactWithout(source, pivot, remaining)
+        } else {
+            replace(source, pivot, 0.0)
+        }
+        columnEdits.add(columnIndex, replacement, source.count)
+    }
+
+    private fun compactWithout(source: BasisColumn, pivot: Int, remaining: Int): BasisSlice {
+        val indices = IntArray(remaining)
+        val values = DoubleArray(remaining)
+        var out = 0
+        source.forEachEntry(0) { i, value ->
+            if (i != pivot) {
+                indices[out] = i
+                values[out++] = value
             }
+        }
+        copiedEntries += remaining
+        return BasisSlice(indices, values)
+    }
+
+    // The pivot and the other columns in its published row are distinct. Unlike staged rows,
+    // these edits need neither a lookup during elimination nor a map to coalesce repeated writes.
+    private class ColumnEdits {
+        private val touched = IntArrayList()
+        private val replacements = mutableListOf<BasisColumn>()
+        var entryChange = 0
+            private set
+
+        fun add(index: Int, replacement: BasisColumn, previousCount: Int) {
+            touched.add(index)
+            replacements.add(replacement)
+            entryChange += replacement.count - previousCount
+        }
+
+        fun publish(upper: BasisTriangularMatrix) {
+            for (slot in replacements.indices) upper[touched[slot]] = replacements[slot]
+        }
+
+        fun clear(): Long {
+            val cleared = replacements.size.toLong()
+            replacements.clear()
+            touched.clear()
+            entryChange = 0
+            return cleared
         }
     }
 
@@ -311,15 +351,6 @@ internal class ForrestTomlinFactors private constructor(
         operator fun set(index: Int, slice: BasisColumn) {
             if (replacements[index] == null) touched.add(index)
             replacements.put(index, slice)
-        }
-
-        fun entryChange(): Int {
-            var change = 0
-            for (slot in 0 until touched.size) {
-                val index = touched[slot]
-                change += checkNotNull(replacements[index]).count - published.columnCount(index)
-            }
-            return change
         }
 
         fun publish() {
@@ -345,39 +376,6 @@ internal class ForrestTomlinFactors private constructor(
         indices[end - 1] == index -> end - 1
         indices[offset] == index -> offset
         else -> indices.binarySearchInt(index, offset, end)
-    }
-
-    private fun removeAt(
-        indices: IntArray,
-        values: DoubleArray,
-        offset: Int,
-        count: Int,
-        found: Int,
-    ): BasisSlice {
-        val newCount = count - 1
-        val end = offset + count
-        if (found == offset || found == end - 1) {
-            // Base arrays live with the factors. Compact a private buffer when discarded entries outnumber
-            // live ones, so repeated trims copy geometrically less and keep at most one spare per live entry.
-            val base = indices === upper.baseIndices
-            if (base || indices.size - newCount <= newCount) {
-                val start = if (found == offset) offset + 1 else offset
-                return BasisSlice(indices, values, start, newCount)
-            }
-        }
-        val newIndices = IntArray(newCount)
-        val newValues = DoubleArray(newCount)
-        val prefix = found - offset
-        if (prefix > 0) {
-            indices.copyInto(newIndices, 0, offset, found)
-            values.copyInto(newValues, 0, offset, found)
-        }
-        val suffixStart = found + 1
-        if (suffixStart < end) {
-            indices.copyInto(newIndices, prefix, suffixStart, end)
-            values.copyInto(newValues, prefix, suffixStart, end)
-        }
-        return BasisSlice(newIndices, newValues)
     }
 
     private fun replace(source: BasisColumn, index: Int, value: Double): BasisColumn {
@@ -417,7 +415,7 @@ internal class ForrestTomlinFactors private constructor(
     }
 
     // Persistent AVL concatenation rebuilds only the spine bordering the edit. Even monotone insertions
-    // keep the recursion logarithmic, and neither a failed update nor a fork can change a published row.
+    // keep the recursion logarithmic, and neither a failed update nor a fork can change a published slice.
     private fun join(left: BasisColumn, right: BasisColumn): BasisColumn = when {
         left.count == 0 -> right
         right.count == 0 -> left
