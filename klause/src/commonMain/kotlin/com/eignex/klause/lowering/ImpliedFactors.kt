@@ -19,8 +19,12 @@ internal class ImpliedFactors {
             val range = definitions.getOrDefault(variable, -1L)
             if (range < 0L) return
             definitions.remove(variable)
-            marks?.clearRange((range ushr Int.SIZE_BITS).toInt(), range.toInt())
+            promote((range ushr Int.SIZE_BITS).toInt(), range.toInt())
         }
+    }
+
+    fun promote(start: Int, end: Int) {
+        marks?.clearRange(start, end)
     }
 
     fun mask(count: Int): BooleanArray? {

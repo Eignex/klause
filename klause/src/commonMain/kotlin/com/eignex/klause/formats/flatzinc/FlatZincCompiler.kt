@@ -10,6 +10,7 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.lowering.CnfLowering
+import com.eignex.klause.lowering.DivModRelation
 import com.eignex.klause.lowering.FloatCoordinate
 import com.eignex.klause.lowering.FloatRepresentation
 import com.eignex.klause.lowering.ImpliedFactors
@@ -53,6 +54,7 @@ internal class FlatZincCompiler(
     private var constBoolTrue: Int = -1
     private var constBoolFalse: Int = -1
     private val implied = ImpliedFactors()
+    private val divisionDefinitions = HashMap<DivisionKey, IntRange>()
     private var compilingImpliedConstraint = false
 
     internal val params = HashMap<String, ParamValue>()
@@ -159,6 +161,21 @@ internal class FlatZincCompiler(
         }
         implied.define(column, start, factors.size, compilingImpliedConstraint)
         return column
+    }
+
+    // Different divisions may write the same user column. Fixed divisors share by value,
+    // and a remainder-only overflow guard is a distinct definition from a later quotient.
+    private data class DivisionKey(val dividend: Int, val divisor: Int, val constant: Long?, val remainderOnly: Boolean)
+
+    internal fun postDivision(a: Int, b: Int, relation: DivModRelation) {
+        val fixed = intDomains[b].takeIf { it.isFixed }?.min
+        val key = DivisionKey(a, if (fixed == null) b else -1, fixed, relation.quotient < 0)
+        val start = factors.size
+        factors.addAll(relation.factors)
+        val definition = divisionDefinitions.getOrPut(key) { start until factors.size }
+        if (!compilingImpliedConstraint && definition.first < start) {
+            implied.promote(definition.first, definition.last + 1)
+        }
     }
 
     internal fun processDecl(d: FznVarDecl) {

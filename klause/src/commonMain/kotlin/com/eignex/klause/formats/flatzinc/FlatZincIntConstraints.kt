@@ -142,7 +142,7 @@ private fun FlatZincCompiler.emitTruncDivMod(a: Int, b: Int, qVar: Int?, remVar:
         freshInt = { d -> newInt(d.min, d.max) },
         freshBool = { newBool() },
     )
-    factors.addAll(res.factors)
+    postDivision(a, b, res)
 }
 
 internal fun FlatZincCompiler.emitArrayIntElement(c: FznConstraint, varArray: Boolean) {
