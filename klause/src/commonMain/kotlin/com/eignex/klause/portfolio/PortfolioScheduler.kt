@@ -51,7 +51,10 @@ internal class PortfolioScheduler(
 
     fun incumbentImproved() = coverage.incumbentImproved()
 
-    fun startImprovementPhase() = rewards.startImprovementPhase()
+    fun startImprovementPhase() {
+        rewards.startImprovementPhase()
+        ladder.resetRewards()
+    }
 
     fun recordAcceptedImprovement(claim: PortfolioClaim) = continuations.recordAcceptedImprovement(claim)
 
