@@ -331,4 +331,70 @@ class IncrementalLiraCoreColumnsTest {
             assertTrue(wv >= BigFraction.ofLong(7) && wv <= BigFraction.ofLong(9))
         }
     }
+
+    @Test
+    fun `rows of one flush should rebuild the installed LP once`() {
+        val factory = TrackingLpFactory()
+        val context = LpSolveContext(engineFactory = factory)
+        val lp = LpPropagator(
+            policy = object : LpSearchPolicy {
+                override val eagerAssertionScopes: Boolean get() = false
+            },
+            solveContext = context,
+        )
+        IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.Leading, solveContext = { context }).use { core ->
+            val x = List(6) { core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10)) }
+            val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(0))
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            assertTrue(core.install())
+            val createdBeforeRows = factory.created
+            for (i in 1 until x.size) {
+                val sum = listOf(realTerm(x[i - 1], 1), realTerm(x[i], 1))
+                core.addUnconditionalRow(
+                    assertNotNull(core.normalizeRelation(sum, LinearOp.GE, BigFraction.ofLong(i.toLong()), true)),
+                )
+            }
+
+            assertIs<ComponentResult.Consistent>(core.flushPending(session))
+
+            assertTrue(factory.created <= createdBeforeRows + 1)
+            val solved = assertIs<RelaxationSolveOutcome.Feasible>(
+                core.solveRelaxation(session, requirePositiveMargin = true),
+            )
+            assertTrue(core.verifyPointAgainstAllActive(solved.primal))
+        }
+    }
+
+    @Test
+    fun `rows of a cancelled flush should be defined again by the next one`() {
+        var cancelled = false
+        val stop = ExecutionControl(Cancellation { cancelled })
+        val lp = LpPropagator(
+            policy = object : LpSearchPolicy {
+                override val eagerAssertionScopes: Boolean get() = false
+            },
+            cancellation = stop,
+        )
+        IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.Leading).use { core ->
+            val x = core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10))
+            val y = core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10))
+            val session = SearchSession(listOf(core.lp), cancellation = stop, atoms = SearchAtomRegistry(0))
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            assertTrue(core.install())
+            val sum = listOf(realTerm(x, 1), realTerm(y, 1))
+            core.addUnconditionalRow(
+                assertNotNull(core.normalizeRelation(sum, LinearOp.GE, BigFraction.ofLong(15), strict = false)),
+            )
+            cancelled = true
+            assertIs<ComponentResult.Indeterminate>(core.flushPending(session))
+            cancelled = false
+
+            assertIs<ComponentResult.Consistent>(core.flushPending(session))
+
+            val solved = assertIs<RelaxationSolveOutcome.Feasible>(
+                core.solveRelaxation(session, requirePositiveMargin = false, stop = stop),
+            )
+            assertTrue(solved.primal[core.realColumn(x)] + solved.primal[core.realColumn(y)] >= BigFraction.ofLong(15))
+        }
+    }
 }
