@@ -37,6 +37,24 @@ import kotlin.test.assertTrue
 class SubcircuitPropagatorTest {
 
     @Test
+    fun `interrupted reachability should retry a disconnected cut without a fresh domain event`() {
+        val n = 128
+        val factor = Circuit(IntArray(n) { it }, subcircuit = true)
+        val domains = Array(n) { IntDomain(1, n - 1L) }
+        domains[n - 1] = IntDomain(1, n - 2L)
+        val state = recordingState(intProblem(domains, factor))
+        state.currentFactor = 0
+        val propagator = state.factorAt(0)
+        var polls = 0
+        state.finiteWork.cancellation = ExecutionControl { ++polls >= 9 }
+
+        assertFailsWith<FinitePropagationInterrupted> { propagator.propagate(state, 0) }
+        state.finiteWork.cancellation = ExecutionControl.Never
+
+        assertFalse(propagator.propagate(state, 0))
+    }
+
+    @Test
     fun `sparse successors should avoid probing every claimed target`() {
         val half = 64
         val factor = Circuit(IntArray(2 * half) { it }, subcircuit = true)
