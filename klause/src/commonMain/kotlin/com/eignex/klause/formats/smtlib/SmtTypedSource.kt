@@ -30,6 +30,7 @@ internal class SmtTypedSource(
     val hasArraySortTerm: Boolean = false,
     val hasPartialLog: Boolean = false,
     val hasRealFunction: Boolean = false,
+    val hasConstantArray: Boolean = false,
 )
 
 internal data class SmtReduction(
@@ -74,6 +75,7 @@ internal fun captureSmtSource(commands: List<SExpr>, cancellation: ExecutionCont
         hasArraySortTerm = scope.hasArraySortTerm,
         hasPartialLog = scope.hasPartialLog,
         hasRealFunction = scope.hasRealFunction,
+        hasConstantArray = scope.hasConstantArray,
     )
     val bindings = declarations.map {
         cancellation.polynomialSourceCheckpoint(1)

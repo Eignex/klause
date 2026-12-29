@@ -365,6 +365,9 @@ internal class SmtFixedModel(
                 val name = symbol((selected as SExpr.Atom).text)
                 if (name in constructors) return constructorValue(name, args, qualification)
                 if (name in selectors) return selectorValue(name, args.single(), qualification)
+                if (name == "const" && name !in declaredNames && qualification is SmtSort.Array) {
+                    return SmtValue.Array(qualification, coerce(args.single(), qualification.element), emptyList())
+                }
                 return if (name in declaredNames) function(name, args, qualification)
                 else operation(selected, args, expected).let {
                     if (qualification == SmtSort.Real && it is SmtValue.Integer) real(exact(it)) else it

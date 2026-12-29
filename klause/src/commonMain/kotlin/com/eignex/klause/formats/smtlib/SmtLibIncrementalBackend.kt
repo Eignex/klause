@@ -145,6 +145,10 @@ internal class SmtLibIncrementalBackend(
     fun equality(left: SmtTerm, right: SmtTerm): SmtTerm =
         if (left.sort is SmtTermSort.BitVector) bitVectors.equal(left, right) else termSession.eq(left, right)
 
+    fun choice(condition: SmtTerm, yes: SmtTerm, no: SmtTerm): SmtTerm =
+        if (yes.sort is SmtTermSort.BitVector) bitVectors.ite(condition, yes, no)
+        else termSession.ite(condition, yes, no)
+
     // The values of the source symbols and of the divisions by zero at one point of the recorded problem, whose columns
     // are read by their numbers.
     fun recordedValues(
@@ -308,8 +312,6 @@ internal class SmtLibIncrementalBackend(
                     val resultSmtSort = resolveSmtSort(command.items[if (constant) 2 else 3], emptyMap())
                     val resultTermSort = toTermSort(resultSmtSort)
                     val paramTermSorts = paramSmtSorts.map(::toTermSort)
-                    val sorts = paramTermSorts + resultTermSort
-                    if (termSession.recordsClauses && sorts.any { it is SmtTermSort.Array }) bail()
                     val decl = SmtSourceDeclaration(spelling, paramSmtSorts, resultSmtSort)
                     if (paramSmtSorts.isEmpty()) {
                         val term = termSession.declareConst(spelling, resultTermSort)
@@ -712,6 +714,32 @@ internal class SmtLibIncrementalBackend(
     // Unpacks top-level root Boolean structure (conjunctions, clauses, implications, equivalences,
     // distinctness, and linear/bitvector comparisons) directly into root clauses and theory facts
     // without allocating unnecessary Tseitin gates.
+    private fun assertRootEquality(left: SmtTerm, right: SmtTerm, negated: Boolean) {
+        if (left.sort == SmtTermSort.Bool && right.sort == SmtTermSort.Bool) {
+            if (!negated) {
+                termSession.assertRootClause(listOf(termSession.not(left), right))
+                termSession.assertRootClause(listOf(left, termSession.not(right)))
+            } else {
+                termSession.assertRootClause(listOf(left, right))
+                termSession.assertRootClause(listOf(termSession.not(left), termSession.not(right)))
+            }
+        } else if (!negated && left.sort is SmtTermSort.BitVector && left.sort == right.sort) {
+            termSession.assertRootBitVectorEqual(left, right)
+        } else if (!negated && termSession.recordsClauses && left.sort is SmtTermSort.Array) {
+            if (left.sort != right.sort) bail()
+            termSession.recordedArrays.stateEqual(left, right)
+        } else {
+            val (cl, cr) = alignArithmeticPair(left, right)
+            if (termSession.haveLinearForms(cl, cr) && !termSession.bothHaveCcNodes(cl, cr)) {
+                termSession.assertPermanentLinearRelation(cl, if (negated) LinearOp.NE else LinearOp.EQ, cr)
+            } else {
+                val eqTerm = termSession.eq(cl, cr)
+                termSession.assertFormula(if (negated) termSession.not(eqTerm) else eqTerm)
+            }
+            if (!negated) arithmetic.recordRootEquality(cl, cr)
+        }
+    }
+
     private fun assertRootExpr(root: SExpr) {
         val locals = HashMap<String, ArrayDeque<SmtTerm>>()
         val work = ArrayDeque<RootAssertWork>()
@@ -793,29 +821,15 @@ internal class SmtLibIncrementalBackend(
                         unshadowed && rawHead == "=" && list.items.size == 3 -> {
                             val left = lowerExpr(list.items[1], initialLocals = locals)
                             val right = lowerExpr(list.items[2], initialLocals = locals)
-                            if (left.sort == SmtTermSort.Bool && right.sort == SmtTermSort.Bool) {
-                                if (!negated) {
-                                    termSession.assertRootClause(listOf(termSession.not(left), right))
-                                    termSession.assertRootClause(listOf(left, termSession.not(right)))
-                                } else {
-                                    termSession.assertRootClause(listOf(left, right))
-                                    termSession.assertRootClause(listOf(termSession.not(left), termSession.not(right)))
-                                }
-                            } else if (!negated && left.sort is SmtTermSort.BitVector && left.sort == right.sort) {
-                                termSession.assertRootBitVectorEqual(left, right)
-                            } else {
-                                val (cl, cr) = alignArithmeticPair(left, right)
-                                if (termSession.haveLinearForms(cl, cr) && !termSession.bothHaveCcNodes(cl, cr)) {
-                                    termSession.assertPermanentLinearRelation(
-                                        cl,
-                                        if (negated) LinearOp.NE else LinearOp.EQ,
-                                        cr,
-                                    )
-                                } else {
-                                    val eqTerm = termSession.eq(cl, cr)
-                                    termSession.assertFormula(if (negated) termSession.not(eqTerm) else eqTerm)
-                                }
-                                if (!negated) arithmetic.recordRootEquality(cl, cr)
+                            assertRootEquality(left, right, negated)
+                        }
+
+                        // Equal arrays need no truth value for their equality, which a formula over it would.
+                        unshadowed && !negated && rawHead == "=" && list.items.size > 3 &&
+                            termSession.recordedArrays.nodes.isNotEmpty() -> {
+                            val operands = list.items.drop(1).map { lowerExpr(it, initialLocals = locals) }
+                            alignArithmeticList(operands).zipWithNext { left, right ->
+                                assertRootEquality(left, right, negated = false)
                             }
                         }
 
@@ -1065,8 +1079,13 @@ internal class SmtLibIncrementalBackend(
                         indexedCall(inner, args, sort, qualified = true)
                     } else {
                         val name = (inner as? SExpr.Atom)?.text?.let(::smtSymbol) ?: bail()
-                        if (name == "const") bail()
-                        call(name, args, sort)
+                        if (name == "const" && !termSession.recordsClauses) bail()
+                        if (name == "const" && findDefinition(name) == null && findFunction(name) == null) {
+                            if (sort !is SmtTermSort.Array || args.size != 1) bail()
+                            combine(args, sort.element) { (element) -> termSession.constantArray(sort, element) }
+                        } else {
+                            call(name, args, sort)
+                        }
                     }
                 }
                 else -> bail()
@@ -1118,14 +1137,10 @@ internal class SmtLibIncrementalBackend(
             for (i in aligned.lastIndex - 1 downTo 0) {
                 val constructor = cases[i].constructor
                 selected = if (constructor == null) aligned[i]
-                else ite(termSession.isConstructor(scrutinee, constructor), aligned[i], selected)
+                else choice(termSession.isConstructor(scrutinee, constructor), aligned[i], selected)
             }
             return selected
         }
-
-        private fun ite(condition: SmtTerm, yes: SmtTerm, no: SmtTerm): SmtTerm =
-            if (yes.sort is SmtTermSort.BitVector) bitVectors.ite(condition, yes, no)
-            else termSession.ite(condition, yes, no)
 
         private fun call(definition: FunDefinition, args: List<SExpr>, target: SmtTermSort?) {
             if (definition.params.size != args.size) bail()
@@ -1245,7 +1260,7 @@ internal class SmtLibIncrementalBackend(
                     defer {
                         val (condition, yes, no) = popArgs(3)
                         val (alignedYes, alignedNo) = alignArithmeticPair(yes, no)
-                        push(ite(condition, alignedYes, alignedNo))
+                        push(choice(condition, alignedYes, alignedNo))
                     }
                     schedule(args[2], target)
                     schedule(args[1], target)
@@ -1460,6 +1475,8 @@ internal class SmtLibIncrementalBackend(
                     val baseRep = if (store == null) -1 else termModel.representative(store.base)
                     val extendsBase = baseRep >= 0 && baseRep !in buildingArrayReps
                     val baseArray = if (extendsBase) arrayValueFor(sort, baseRep) else constant()
+                    val elsewhere = termModel.arrayDefault(rep)
+                    val default = if (elsewhere == null) baseArray.default else valueOfTerm(elsewhere, sort.element)
                     val entryMap = LinkedHashMap<SmtValue, SmtValue>()
                     for ((k, v) in baseArray.entries) entryMap[k] = v
                     for (sel in selectsByArrayRep[rep].orEmpty()) {
@@ -1474,9 +1491,10 @@ internal class SmtLibIncrementalBackend(
                     }
                     val entries = ArrayList<Pair<SmtValue, SmtValue>>(entryMap.size)
                     for ((k, v) in entryMap) {
-                        if (v != baseArray.default) entries.add(k to v)
+                        // A recording session lists every element that the script reads.
+                        if (termSession.recordsClauses || v != default) entries.add(k to v)
                     }
-                    SmtValue.Array(sort, baseArray.default, entries)
+                    SmtValue.Array(sort, default, entries)
                 } finally {
                     buildingArrayReps.remove(rep)
                 }

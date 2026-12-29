@@ -72,8 +72,9 @@ import kotlin.random.Random
  *
  * @param cancellation Session-wide cancellation and work-accounting control.
  * @param recorder Takes the Booleans, columns, clauses, rows and products of the session in place of its search. Such a
- *   session only lowers terms over Booleans, words, numbers, free sorts and uninterpreted functions. It states every
- *   word operation in full, leaves the congruence of its functions to its caller, and answers no query.
+ *   session only lowers terms over Booleans, words, numbers, free sorts, arrays and uninterpreted functions. It states
+ *   every word operation in full, leaves the congruence of its functions and all it reads from arrays to its caller,
+ *   and answers no query.
  * @param eagerWordClauses The clauses that may state words at once. Past them an operation or equality is stated when
  *   the search needs it.
  */
@@ -177,6 +178,9 @@ class SmtTermSession internal constructor(
     private val recordedResults = HashMap<Pair<Int, List<Any>>, SmtTerm>()
     private val identities = LinkedHashMap<SmtTermSort, ArrayList<SmtTerm>>()
     private val comparedWords = ArrayList<ComparedWords>()
+
+    // The arrays of a recording session.
+    internal val recordedArrays = SmtRecordedArrays()
     private val arraySelectEntries = ArrayList<SmtArraySelectEntry>()
     private val arrayStoreEntries = ArrayList<SmtArrayStoreEntry>()
     private val datatypeDeclarations = LinkedHashMap<Int, SmtDatatypeDeclaration>()
@@ -316,6 +320,7 @@ class SmtTermSession internal constructor(
         recordedResults.clear()
         identities.clear()
         comparedWords.clear()
+        recordedArrays.clear()
         arraySelectEntries.clear()
         arrayStoreEntries.clear()
         datatypeDeclarations.clear()
@@ -391,7 +396,9 @@ class SmtTermSession internal constructor(
             }
 
             is SmtTermSort.Uninterpreted, is SmtTermSort.Array -> {
-                if (recorder != null) {
+                if (recorder != null && sort is SmtTermSort.Array) {
+                    recordedArrays.add(registerTerm(sort), SmtArrayNode.Free)
+                } else if (recorder != null) {
                     // The caller raises the bound once it knows how many values the sort needs.
                     val identity = AffineForm.singleInt(addIntColumn(BIG_ZERO, BIG_ZERO))
                     linearTerm(sort, identity).also { identities.getOrPut(sort) { ArrayList() }.add(it) }
@@ -593,7 +600,8 @@ class SmtTermSession internal constructor(
             }
             return
         }
-        if (sort is SmtTermSort.Uninterpreted || sort is SmtTermSort.Datatype || sort is SmtTermSort.Array) {
+        val isAbstract = sort is SmtTermSort.Uninterpreted || sort is SmtTermSort.Datatype || sort is SmtTermSort.Array
+        if (isAbstract && !recordsClauses) {
             val group = cc.allocateDistinctGroup()
             val reps = IntHashSet(args.size)
             for (arg in args) {
@@ -684,7 +692,7 @@ class SmtTermSession internal constructor(
         comparedWords.add(ComparedWords(bvLiterals(lhs), bvLiterals(rhs), trueLit xor 1))
     }
 
-    // The words that were compared since the first function was declared, with the literal of their equality.
+    // The words that were compared since the first function or array was declared, with the literal of their equality.
     internal fun forEachComparedWords(action: (left: IntArray, right: IntArray, equal: Int) -> Unit) {
         for (words in comparedWords) action(words.left, words.right, words.equal)
     }
@@ -834,7 +842,23 @@ class SmtTermSession internal constructor(
     private fun recordedValue(term: SmtTerm): Any = when (term.sort) {
         SmtTermSort.Bool -> termBoolLit[term.id]
         is SmtTermSort.BitVector -> requireNotNull(termBits[term.id]).asList()
+        is SmtTermSort.Array -> term.id
         else -> requireNotNull(termAffine[term.id]).let { it.terms to it.constant }
+    }
+
+    // Whether the lowering alone shows that two terms of one sort differ in every model.
+    private fun recordedApart(left: SmtTerm, right: SmtTerm): Boolean = when (left.sort) {
+        SmtTermSort.Bool -> termBoolLit[left.id] == (termBoolLit[right.id] xor 1)
+        is SmtTermSort.BitVector -> {
+            val leftBits = requireNotNull(termBits[left.id])
+            val rightBits = requireNotNull(termBits[right.id])
+            leftBits.indices.any { leftBits[it] == (rightBits[it] xor 1) }
+        }
+        SmtTermSort.Int, SmtTermSort.Real -> {
+            val difference = requireNotNull(termAffine[left.id]) - requireNotNull(termAffine[right.id])
+            difference.terms.isEmpty() && difference.constant != BigFraction.ZERO
+        }
+        else -> false
     }
 
     /** Boolean negation. */
@@ -957,6 +981,14 @@ class SmtTermSession internal constructor(
                 return choiceOfConstants(c, whenTrue.constant, whenFalse.constant)
             }
         }
+        if (recorder != null && thenBranch.sort is SmtTermSort.Array) {
+            return recordedArrays.shared(listOf("ite", c, thenBranch.id, elseBranch.id)) {
+                val form = SmtArrayNode.Chosen(
+                    condition, recordedArrays.nodeOf(thenBranch), recordedArrays.nodeOf(elseBranch),
+                )
+                recordedArrays.add(registerTerm(thenBranch.sort), form)
+            }
+        }
         val result = declareConst(".ite.${termSorts.size}", thenBranch.sort)
         val eqThen = termBoolLit[eq(result, thenBranch).id]
         val eqElse = termBoolLit[eq(result, elseBranch).id]
@@ -1006,6 +1038,9 @@ class SmtTermSession internal constructor(
         checkOpen()
         require(lhs.sort == rhs.sort) { "equality sorts differ: ${lhs.sort} vs ${rhs.sort}" }
         if (lhs.id == rhs.id) return boolConst(true)
+        if (recorder != null && lhs.sort is SmtTermSort.Array) {
+            return recordedArrays.equality(lhs, rhs) { declareConst(".equal", SmtTermSort.Bool) }
+        }
         if (recorder != null && haveLinearForms(lhs, rhs)) {
             val difference = requireNotNull(termAffine[lhs.id]) - requireNotNull(termAffine[rhs.id])
             if (difference.terms.isEmpty()) return boolConst(difference.constant == BigFraction.ZERO)
@@ -1041,7 +1076,7 @@ class SmtTermSession internal constructor(
                     val bitsA = requireNotNull(termBits[lhs.id])
                     val bitsB = requireNotNull(termBits[rhs.id])
                     val equal = bvBitsEqualTerm(bitsA, bitsB)
-                    if (recorder != null && functionSymbols.isNotEmpty()) {
+                    if (recorder != null && (functionSymbols.isNotEmpty() || recordedArrays.nodes.isNotEmpty())) {
                         comparedWords.add(ComparedWords(bitsA, bitsB, termBoolLit[equal.id]))
                     }
                     return equal
@@ -1185,6 +1220,7 @@ class SmtTermSession internal constructor(
     fun select(array: SmtTerm, index: SmtTerm): SmtTerm {
         checkOpen()
         val arraySort = arraySortOf("select", array, index)
+        if (recorder != null) return recordedSelect(array, index, arraySort.element)
         internSortId(arraySort)
         val arrNode = ensureCcNode(array)
         val idxNode = ensureCcNode(index)
@@ -1201,6 +1237,12 @@ class SmtTermSession internal constructor(
         require(value.sort == arraySort.element) {
             "store value sort mismatch: expected ${arraySort.element}, got ${value.sort}"
         }
+        if (recorder != null) {
+            return recordedArrays.shared(listOf("store", array.id, recordedValue(index), recordedValue(value))) {
+                val form = SmtArrayNode.Stored(recordedArrays.nodeOf(array), index, value)
+                recordedArrays.add(registerTerm(arraySort), form)
+            }
+        }
         internSortId(arraySort)
         val arrNode = ensureCcNode(array)
         val idxNode = ensureCcNode(index)
@@ -1209,6 +1251,43 @@ class SmtTermSession internal constructor(
         val term = wrapCcTerm(ccNode, arraySort)
         arrayStoreEntries.add(SmtArrayStoreEntry(result = term, base = array, index = index, value = value))
         return term
+    }
+
+    // The element is a term of its own unless the stores of [array] settle it. Its caller states what it equals.
+    private fun recordedSelect(array: SmtTerm, index: SmtTerm, elementSort: SmtTermSort): SmtTerm {
+        val value = recordedValue(index)
+        var node = recordedArrays.nodeOf(array)
+        while (true) {
+            combinedControl.charge(1L)
+            throwIfInterrupted()
+            val form = node.form
+            if (form is SmtArrayNode.Constant) return form.element
+            if (form !is SmtArrayNode.Stored) break
+            if (recordedValue(form.index) == value) return form.value
+            if (!recordedApart(form.index, index)) break
+            node = form.base
+        }
+        return recordedArrays.shared(listOf("select", node.term.id, value)) {
+            if (elementSort is SmtTermSort.Array) {
+                internSortId(elementSort)
+                recordedArrays.add(registerTerm(elementSort), SmtArrayNode.Selected(node, index))
+            } else {
+                declareConst(".select", elementSort).also {
+                    recordedArrays.reads.add(SmtArraySelectEntry(result = it, array = node.term, index = index))
+                }
+            }
+        }
+    }
+
+    // The array that holds [element] at every index.
+    internal fun constantArray(sort: SmtTermSort.Array, element: SmtTerm): SmtTerm {
+        checkOpen()
+        check(recordsClauses) { "a searching session holds no constant array" }
+        require(element.sort == sort.element) { "constant array expects ${sort.element}, got ${element.sort}" }
+        internSortId(sort)
+        return recordedArrays.shared(listOf("const", sort, recordedValue(element))) {
+            recordedArrays.add(registerTerm(sort), SmtArrayNode.Constant(element))
+        }
     }
 
     /** True when [sort] has been registered via [declareDatatypes]. */
@@ -2260,6 +2339,26 @@ class SmtTermSession internal constructor(
                 sorts.add(sortIds.getValue(sort))
             }
         }
+        val asked = functionApps.values.flatMap { applications ->
+            applications.flatMap { (arguments, result) -> arguments + result }
+        }
+        val contents = recordedArrays.contents(asked, holds = { booleans.truth(termBoolLit[it.id]) }) { term ->
+            when (term.sort) {
+                SmtTermSort.Bool -> booleans.truth(termBoolLit[term.id])
+                is SmtTermSort.BitVector -> booleans.bitString(requireNotNull(termBits[term.id]))
+                else -> requireNotNull(termAffine[term.id]).evaluate(integers, reals)
+            }
+        }
+        val selects = ArrayList<SmtArraySelectEntry>()
+        val defaults = HashMap<Int, SmtTerm>()
+        for (content in contents) {
+            val node = representatives.size
+            nodes[content.array.id] = node
+            representatives.add(node)
+            sorts.add(sortIds.getValue(content.array.sort))
+            content.elsewhere?.let { defaults[node] = it }
+            for (read in content.reads) selects.add(SmtArraySelectEntry(read.value, content.array, read.index))
+        }
         val terms = SmtModelTerms(
             sorts = idToSort,
             datatypes = emptyMap(),
@@ -2271,9 +2370,10 @@ class SmtTermSession internal constructor(
             trueNode = -1,
             falseNode = -1,
             functionApps = functionApps,
-            arraySelects = emptyList(),
+            arraySelects = selects,
             arrayStores = emptyList(),
             datatypeSelectors = emptyList(),
+            arrayDefaults = defaults,
         )
         val assignment = SmtModelAssignment(
             booleans = booleans,

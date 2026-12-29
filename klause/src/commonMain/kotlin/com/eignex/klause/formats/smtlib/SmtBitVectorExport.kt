@@ -31,16 +31,16 @@ private const val SESSION_VALUES = "@klause.session"
 
 private val PARTIAL_OPERATIONS = listOf("@operation:div", "@operation:mod", "@operation:/")
 
-// The problem of a script that holds words, functions or free sorts: what an incremental session states for it, with
-// every word operation taken down to its bits, every comparison of numbers to a linear row, and the congruence of its
-// functions stated by [SmtCongruenceExport]. Null when the script holds none of these, or something else that no factor
-// of a problem stands for:
-//  - an array, a datatype or a sort with arguments;
+// The problem of a script that holds words, functions, arrays or free sorts: what an incremental session states for it,
+// with every word operation taken down to its bits, every comparison of numbers to a linear row, and the theories of
+// its functions and arrays stated by [SmtCongruenceExport]. Null when the script holds none of these, or something else
+// that no factor of a problem stands for:
+//  - a datatype or a sort with arguments;
 //  - a real function, whose domain is a condition on the source term;
 //  - a power whose exponent is not a constant within machine range;
 //  - an objective with a coefficient past the exact range of a linear objective.
-// It is also null for a function, a free sort or a division by zero beside a product of reals. A solution may then be
-// irrational, and the session reads its values back from rational columns.
+// It is also null for a function, an array, a free sort or a division by zero beside a product of reals. A solution may
+// then be irrational, and the session reads its values back from rational columns.
 // The ground reductions and [eliminateSmtWords] take those scripts.
 internal fun exportSmtBitVectors(
     ground: SmtReduction,
@@ -49,8 +49,8 @@ internal fun exportSmtBitVectors(
     semantics: EffectiveSourceSemantics,
 ): SmtLibProblem? {
     if (ground.original?.hasRealFunction == true) return null
-    val holdsFunctions = holdsSmtFunctions(ground.commands)
-    if (!holdsFunctions && !holdsSmtWords(ground.commands, cancellation)) return null
+    val holdsTheories = holdsSmtFunctions(ground.commands) || holdsSmtArrays(ground.commands, cancellation)
+    if (!holdsTheories && !holdsSmtWords(ground.commands, cancellation)) return null
     val commands = withAssumptionsAsserted(ground.commands)
     val recorder = ProblemRecorder(cancellation)
     val constants = ExportedConstants(cancellation)
@@ -66,17 +66,20 @@ internal fun exportSmtBitVectors(
             val name = declaredConstant(command) ?: continue
             terms[name] = checkNotNull(backend.constantTerm(name))
         }
-        val (identities, scalars) = terms.entries.partition { it.value.sort is SmtTermSort.Uninterpreted }
+        val (composites, scalars) = terms.entries.partition { (_, term) ->
+            term.sort is SmtTermSort.Uninterpreted || term.sort is SmtTermSort.Array
+        }
         for ((name, term) in scalars) constants.bind(name, term, session)
         val applications = session.recordedApplications()
-        if (holdsFunctions || applications.isNotEmpty()) {
+        if (holdsTheories || applications.isNotEmpty()) {
             if (recorder.hasRealProduct) return null
-            val elements = identities.map { it.value }
-            SmtCongruenceExport(session, recorder, backend::equality, cancellation).state(elements)
+            val elements = composites.map { it.value }.filter { it.sort is SmtTermSort.Uninterpreted }
+            SmtCongruenceExport(session, recorder, backend::equality, backend::choice, cancellation).state(elements)
             for (term in elements) constants.observe(term, session)
             for (application in applications) {
                 for (term in application.arguments + application.result) constants.observe(term, session)
             }
+            for (array in session.recordedArrays.nodes) array.forEachPart { constants.observe(it, session) }
             sessionValues = SessionValues(backend, ground.declarations, recorder, constants)
         }
         backend.objective?.let {
@@ -125,12 +128,19 @@ private fun holdsSmtFunctions(commands: List<SExpr>): Boolean = commands.any {
     it.headText == "declare-sort" || (it.headText == "declare-fun" && declaredConstant(it) == null)
 }
 
-internal fun holdsSmtWords(commands: List<SExpr>, cancellation: ExecutionControl): Boolean {
-    val pending = ArrayDeque<SExpr>()
-    for (command in commands) {
-        val head = command.headText
-        if (head != "set-logic" && head !in SMT_CONTROL_COMMANDS) pending.addLast(command)
+// A command of the script with this head holds no term or sort.
+private fun isSmtControl(command: SExpr): Boolean =
+    command.headText.let { it == "set-logic" || it in SMT_CONTROL_COMMANDS }
+
+private fun holdsSmtArrays(commands: List<SExpr>, cancellation: ExecutionControl): Boolean {
+    commands.filterNot(::isSmtControl).forEachNode({ cancellation.polynomialSourceCheckpoint(1) }) { node ->
+        if (node is SExpr.SList && node.headText?.let(::smtSymbol) == "Array") return true
     }
+    return false
+}
+
+internal fun holdsSmtWords(commands: List<SExpr>, cancellation: ExecutionControl): Boolean {
+    val pending = ArrayDeque(commands.filterNot(::isSmtControl))
     while (pending.isNotEmpty()) {
         cancellation.polynomialSourceCheckpoint(1)
         when (val node = pending.removeLast()) {
@@ -181,6 +191,7 @@ private class ExportedConstants(private val cancellation: ExecutionControl) {
         when (term.sort) {
             SmtTermSort.Bool -> observeBoolean(session.boolLiteralOf(term))
             is SmtTermSort.BitVector -> for (literal in session.bvLiterals(term)) observeBoolean(literal)
+            is SmtTermSort.Array -> Unit
             else -> for (column in session.recordedForm(term).columns) {
                 if (Term.isInt(column)) {
                     val id = Term.intVar(column)
@@ -237,8 +248,9 @@ private class ExportedConstants(private val cancellation: ExecutionControl) {
     }
 }
 
-// The values of the functions, of the constants of free sorts and of the divisions by zero. The session that recorded
-// the script reads them off the columns of a witness, all at once, and the model values keep them under one name.
+// The values of the functions, of the arrays, of the constants of free sorts and of the divisions by zero. The session
+// that recorded the script reads them off the columns of a witness, all at once, and the model values keep them under
+// one name.
 private class SessionValues(
     private val backend: SmtLibIncrementalBackend,
     declarations: List<SmtSourceDeclaration>,
@@ -247,7 +259,7 @@ private class SessionValues(
 ) : SmtReconstruction {
     private val names = ArrayList<String>()
     val declared: List<Pair<SmtSourceDeclaration, SmtReconstruction>> = declarations
-        .filter { it.parameters.isNotEmpty() || it.result is SmtSort.Uninterpreted }
+        .filter { it.parameters.isNotEmpty() || it.result is SmtSort.Uninterpreted || it.result is SmtSort.Array }
         .map { it to recipeOf(smtSymbol(it.name)) }
     val recipes: Map<String, SmtReconstruction> = declared.associate { (declaration, recipe) ->
         smtSymbol(declaration.name) to recipe

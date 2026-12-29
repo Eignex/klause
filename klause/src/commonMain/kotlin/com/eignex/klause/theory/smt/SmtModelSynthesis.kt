@@ -31,6 +31,8 @@ internal class SmtModelTerms(
     val arraySelects: List<SmtArraySelectEntry>,
     val arrayStores: List<SmtArrayStoreEntry>,
     val datatypeSelectors: List<SmtDatatypeSelectorEntry>,
+    // By node: the element of an array at every index without a select, where any other has the default of its sort.
+    val arrayDefaults: Map<Int, SmtTerm> = emptyMap(),
 )
 
 // A satisfying assignment of the terms. The Booleans hold the words, and `linearValue` reads a numeric term.
@@ -69,6 +71,7 @@ internal class SmtModelSynthesis(
             datatypeRepValues = canonicalizeDatatypeArrayFields(datatypeValues, arrayCanonicalReps),
             termBitLiterals = terms.termBits,
             arrayCanonicalReps = arrayCanonicalReps,
+            arrayDefaults = terms.arrayDefaults,
         )
     }
 
@@ -158,7 +161,8 @@ internal class SmtModelSynthesis(
             concreteByRep[rep]?.let { return it }
             if (!building.add(rep)) return CanonicalArrayValue(sort, emptyMap())
             val result = try {
-                val defaultElem = defaultElementKey(sort.element)
+                val sortDefault = defaultElementKey(sort.element)
+                val defaultElem = terms.arrayDefaults[rep]?.let(::termValueKey) ?: sortDefault
                 val store = storeByResultRep[rep]
                 val entryMap = LinkedHashMap<Any, Any>()
                 if (store != null) {
@@ -177,7 +181,7 @@ internal class SmtModelSynthesis(
                     val elemKey = termValueKey(store.value)
                     if (elemKey == defaultElem) entryMap.remove(idxKey) else entryMap[idxKey] = elemKey
                 }
-                CanonicalArrayValue(sort, entryMap)
+                CanonicalArrayValue(sort, entryMap, defaultElem.takeIf { it != sortDefault })
             } finally {
                 building.remove(rep)
             }
@@ -543,6 +547,8 @@ internal class SmtModelSynthesis(
     private data class CanonicalArrayValue(
         val sort: SmtTermSort.Array,
         val entries: Map<Any, Any>,
+        // The element at every other index, or null for the default of the sort.
+        val default: Any? = null,
     )
 
     private data class RecursiveCycleStep(val sortId: Int, val ctorIndex: Int, val fieldIndex: Int)

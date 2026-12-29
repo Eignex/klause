@@ -40,6 +40,9 @@ internal class SmtIncrementalBitVectors(
     private val divRemCache = GenerationalCache<Pair<List<Int>, List<Int>>, Pair<List<Int>, List<Int>>>(gateCacheLimit)
     private val bitToIntCache = MutableIntObjectMap<SmtTerm>()
 
+    // The word and the constant that a sum was built from.
+    private val offsets = HashMap<List<Int>, Pair<List<Int>, List<Int>>>()
+
     private fun resolve(lit: Int): Int = termSession.resolveRootLiteral(lit)
 
     private fun resolvedBits(term: SmtTerm): List<Int> {
@@ -82,6 +85,7 @@ internal class SmtIncrementalBitVectors(
         wordIteCache.clear()
         divRemCache.clear()
         bitToIntCache.clear()
+        offsets.clear()
     }
 
     fun ite(condition: SmtTerm, whenTrue: SmtTerm, whenFalse: SmtTerm): SmtTerm {
@@ -316,6 +320,10 @@ internal class SmtIncrementalBitVectors(
         foldedBits(LazyBvOpKind.ADD, left, right)?.let { return it }
         if (isZeroBits(left)) return right
         if (isZeroBits(right)) return left
+        if (termSession.recordedArrays.nodes.isNotEmpty()) {
+            if (isConstantBits(right)) return offsetBits(left, right)
+            if (isConstantBits(left)) return offsetBits(right, left)
+        }
         val eager = canEagerlyBlast(width.toLong() * LazyBvOpKind.ADD.clausesPerCell)
         return circuitOrDeferred(LazyBvOpKind.ADD, left, right, eager)
     }
@@ -326,8 +334,22 @@ internal class SmtIncrementalBitVectors(
         foldedBits(LazyBvOpKind.SUB, left, right)?.let { return it }
         if (isZeroBits(right)) return left
         if (isZeroBits(left)) return negateBits(right)
+        if (termSession.recordedArrays.nodes.isNotEmpty() && isConstantBits(right)) {
+            return offsetBits(left, negateBits(right))
+        }
         val eager = canEagerlyBlast(width.toLong() * LazyBvOpKind.SUB.clausesPerCell)
         return circuitOrDeferred(LazyBvOpKind.SUB, left, right, eager)
+    }
+
+    // An address as one word plus one constant. Two addresses at different constants from one word then have opposite
+    // literals in the lowest bit where the constants differ, which tells the indices of an array apart.
+    private fun offsetBits(word: List<Int>, constant: List<Int>): List<Int> {
+        val (base, offset) = offsets[word] ?: (word to null)
+        val total = if (offset == null) constant else addBits(offset, constant)
+        if (isZeroBits(total)) return base
+        val sum = circuitOrDeferred(LazyBvOpKind.ADD, base, total, eager = true)
+        offsets[sum] = base to total
+        return sum
     }
 
     private fun shiftBits(kind: LazyBvOpKind, left: List<Int>, right: List<Int>): List<Int> {
