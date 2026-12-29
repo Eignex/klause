@@ -21,9 +21,41 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class TableInvariantTest {
+    @Test
+    fun `sparse alias postings should fit a linear scoring allowance`() {
+        val width = 128
+        val tuples = LongArray(width * (width + 1)) { if (it / width == it % width) 1L else 2L }
+        val table = Table(IntArray(width), tuples)
+        val state = LocalSearchState(LocalSearchModel.open(intProblem(table, IntDomain(0, 2))), Random(0))
+        state.assignAndRecompute(0)
+        var polls = 0
+
+        val delta = state.probe.scoringUnder(ExecutionControl { ++polls > 8 }) {
+            state.netDelta(Move.IntSet(0, 1))
+        }
+
+        assertEquals(-1L, delta)
+        assertEquals(width.toLong(), state.cost)
+    }
+
+    @Test
+    fun `a probe across empty alias postings should respect cancellation`() {
+        val table = Table(IntArray(1024), LongArray(1024) { 2L })
+        val state = LocalSearchState(LocalSearchModel.open(intProblem(table, IntDomain(0, 2))), Random(0))
+        state.assignAndRecompute(0)
+        var polls = 0
+
+        val delta = state.probe.scoringUnder(ExecutionControl { ++polls > 1 }) {
+            state.netDelta(Move.IntSet(0, 1))
+        }
+
+        assertNull(delta)
+    }
+
     @Test
     fun `a wide tuple seed should fit a linear scoring allowance`() {
         val width = 128
