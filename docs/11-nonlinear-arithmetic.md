@@ -60,6 +60,16 @@ The search does not have to fix all integers before it looks at the reals, and a
 a real range can rule out a whole family of integer choices. Real variables that occur
 only linearly are never split, because the LP already handles them.
 
+On several cores, a model with real source variables can give distinct branches to idle
+workers from the same solve. With discrete choices the tree stays on one worker if the
+budget cannot fund one ordinary plunge per lane. Otherwise the first worker finishes
+its preferred path before distributing siblings. With a node limit it first gets half
+the budget, capped at one full pre-incumbent plunge per lane, and finishes the current
+path at the handoff. The mixed portfolio can still run local search alongside it.
+Each worker rebuilds the path in its own relaxation and propagation session.
+The workers share the open branches and the best checked point. The coordinator counts
+the work of the entire group before it starts another round.
+
 In numerical mode, source presolve and a nonlinear expression presolve — combining outward
 range propagation with zero-rounding linear-equality substitution — run first to shrink the
 model before entering the box search. Purely continuous models skip finite-domain propagation

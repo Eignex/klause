@@ -185,6 +185,8 @@ internal class BnbSharedTree(
     val globalDualBound: Double get() = lock.guarded { tree.globalDualBound }
     val globalExactDualBound: BigFraction? get() = lock.guarded { tree.globalExactDualBound }
     val openCount: Int get() = lock.guarded { tree.openCount }
+    val pendingNodes: Long get() = lock.guarded { tree.openCount.toLong() + pendingPlungeCount }
+    val hasPendingPlunge: Boolean get() = lock.guarded { pendingPlungeCount != 0 }
 
     fun registerWorker(): WorkerSlot = lock.guarded {
         val slot = WorkerSlot(nextSlotId++)

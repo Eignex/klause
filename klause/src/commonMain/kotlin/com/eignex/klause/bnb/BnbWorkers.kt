@@ -15,7 +15,8 @@ internal class BnbWorkers<A : BnbNodeAdapter>(
     private val config: BnbConfig,
     private val scope: ExecutionScope?,
     private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
-    private val create: (Int, A?) -> A,
+    private val warmStartNodes: Long = 0L,
+    private val create: (Int, A?) -> A?,
 ) : AutoCloseable {
     private val finished = AtomicCells.newLong()
     val stopped: Boolean get() = scope != null && (scope.isCancelled || finished.load() != 0L)
@@ -33,13 +34,16 @@ internal class BnbWorkers<A : BnbNodeAdapter>(
     }
 
     private val owned = mutableListOf<Lane<A>>()
+    private var initialPlunge = config.preserveInitialPlunge
     val lanes: List<Lane<A>> get() = owned
     private var closed = false
 
+    fun openLane(): Lane<A> = checkNotNull(tryOpenLane())
+
     @Suppress("TooGenericExceptionCaught")
-    fun openLane(): Lane<A> {
+    private fun tryOpenLane(): Lane<A>? {
         check(!closed && owned.size < (scope?.parallelism ?: 1))
-        val adapter = create(owned.size, owned.firstOrNull()?.adapter)
+        val adapter = create(owned.size, owned.firstOrNull()?.adapter) ?: return null
         try {
             val engine = BnbEngine(
                 adapter, config, shared.pseudocosts, clock, shared, retainPausedNode = scope != null,
@@ -54,19 +58,33 @@ internal class BnbWorkers<A : BnbNodeAdapter>(
     fun advance(
         stop: ExecutionControl,
         expired: () -> Boolean = { false },
+        widthLimit: Long = Long.MAX_VALUE,
         prepare: (A, Int, Int) -> Unit = { _, _, _ -> },
     ): BnbTerminal? {
         val executor = checkNotNull(scope)
         check(!closed)
+        // A peer can settle the tree while another lane is still inside an LP solve.
+        val laneStop = stop or ExecutionControl { stopped }
         do {
             shared.terminal?.let { return it }
-            if (stop()) return shared.finishStopped(TerminationReason.Cancelled)
+            if (laneStop()) return shared.finishStopped(TerminationReason.Cancelled)
             val paused = owned.filter { it.engine.hasPausedNode }
-            val width = (paused.size + shared.openCount).coerceIn(1, executor.parallelism)
-            while (owned.size < width) openLane()
+            val requested = if (initialPlunge) 1 else minOf(
+                paused.size.toLong() + shared.pendingNodes, widthLimit, executor.parallelism.toLong(),
+            ).coerceAtLeast(maxOf(1, paused.size).toLong()).toInt()
+            while (owned.size < requested) {
+                if (tryOpenLane() == null) break
+            }
+            val width = minOf(requested, owned.size)
+            check(width >= paused.size && width > 0)
             val wave = paused + owned.filterNot { it.engine.hasPausedNode }.take(width - paused.size)
             wave.forEachIndexed { index, lane -> prepare(lane.adapter, index, width) }
-            executor.forkJoin(width) { wave[it].engine.runSlice(stop, sliceNodes = 1) }
+            executor.forkJoin(width) { wave[it].engine.runSlice(laneStop, sliceNodes = 1) }
+            if (initialPlunge && wave.single().engine.stats.nodesProcessed >= warmStartNodes &&
+                !shared.hasPendingPlunge && !wave.single().engine.hasPausedNode
+            ) {
+                initialPlunge = false
+            }
             shared.terminal?.let { return it }
             if (shared.isExhaustedIdle()) return shared.finishExhausted(owned.first().adapter)
         } while (!expired())

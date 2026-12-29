@@ -30,6 +30,11 @@ internal abstract class BnbSearchHandle<A>(
         private set
     protected var engine: BnbEngine? = null
         private set
+    protected var workers: BnbWorkers<A>? = null
+        private set
+    private var retainedNodes = 0L
+    protected val processedNodes: Long
+        get() = workers?.lanes?.sumOf { it.engine.stats.nodesProcessed } ?: treeStats?.nodesProcessed ?: retainedNodes
 
     // Outlives the engine, so counters stay readable after closing.
     protected var treeStats: BnbStats? = null
@@ -51,7 +56,7 @@ internal abstract class BnbSearchHandle<A>(
     private var solveResult: SolveResult? = null
     private var pendingCallback: ((MinimizeResult.WithSample) -> Unit)? = null
     private val slice = SliceBudget(
-        nodeCount = { treeStats?.nodesProcessed ?: 0L },
+        nodeCount = { processedNodes },
         lpWork = { adapter?.let(::lpWork) ?: retainedLpWork },
         propagationWork = { adapter?.let(::propagationWork) ?: retainedPropagationWork },
         ownsWorkDebt = false,
@@ -150,9 +155,16 @@ internal abstract class BnbSearchHandle<A>(
         val sliceNodes = allowance.nodes
         val pause = allowance.pause
         syncPeers(tree)
-        if (tree.stats.nodesProcessed > 0L && nodeBudget?.exhausted() == true) return budgetTerminal(tree)
+        if (processedNodes > 0L && nodeBudget?.exhausted() == true) return budgetTerminal(tree)
         if (resumed) onSliceResume(stop)
         resumed = true
+        val group = workers
+        if (group != null) {
+            if (!slice.begin(allowance.millis, sliceNodes)) return null
+            val reached = advanceWorkers(group, stop, pause) { slice.expired() }
+            if (reached == null) onSlicePause()
+            return reached
+        }
         // Always allow the root node (node 1, 0 search branches) even if a peer exhausted the node budget.
         val budgetedStop = if (nodeBudget != null) {
             stop.includingStop(ExecutionControl { tree.stats.nodesProcessed > 1L && nodeBudget.exhausted() })
@@ -177,11 +189,45 @@ internal abstract class BnbSearchHandle<A>(
         return null
     }
 
-    // Charged at every node, since other workers draw from the same budget.
+    // The coordinator reads the counters and publishes improvements only after joining every lane.
+    protected fun advanceWorkers(
+        group: BnbWorkers<A>,
+        stop: ExecutionControl,
+        pause: Cancellation,
+        maxNodes: Long = Long.MAX_VALUE,
+        expired: () -> Boolean,
+    ): BnbTerminal? {
+        val tree = checkNotNull(engine)
+        val start = processedNodes
+        do {
+            val remaining = minOf(
+                maxNodes - (processedNodes - start),
+                nodeBudget?.decisionsLeft() ?: Long.MAX_VALUE,
+                if (slice.workBounded) slice.remainingNodes() else Long.MAX_VALUE,
+            )
+            if (remaining <= 0L) return if (nodeBudget?.exhausted() == true) budgetTerminal(tree) else null
+            val reached = try {
+                group.advance(stop, expired = { true }, widthLimit = remaining)
+            } finally {
+                chargeNodes(tree)
+                slice.charge()
+            }
+            val sample = tree.incumbentWitness as? Sample
+            if (sample != null && keepIfBetter(sample, tree.incumbentObjective)) {
+                publishIncumbent(sample, tree.incumbentObjective)
+            }
+            if (reached != null) return reached
+            syncPeers(tree)
+        } while (!expired() && !pause.isCancelled())
+        return if (nodeBudget?.exhausted() == true) budgetTerminal(tree) else null
+    }
+
+    // Charged at every node or joined wave, since other workers draw from the same budget.
     protected fun chargeNodes(tree: BnbEngine) {
-        val delta = tree.stats.nodesProcessed - chargedNodes
+        val total = if (workers == null) tree.stats.nodesProcessed else processedNodes
+        val delta = total - chargedNodes
         if (delta <= 0L) return
-        chargedNodes = tree.stats.nodesProcessed
+        chargedNodes = total
         nodeBudget?.allowance?.spendWork(delta)
     }
 
@@ -189,6 +235,13 @@ internal abstract class BnbSearchHandle<A>(
     protected fun attach(opened: A, createEngine: () -> BnbEngine) {
         adapter = opened
         engine = createEngine().also { treeStats = it.stats }
+    }
+
+    protected fun attach(group: BnbWorkers<A>) {
+        val first = group.openLane()
+        workers = group
+        adapter = first.adapter
+        engine = first.engine
     }
 
     protected fun keepIfBetter(sample: Sample, objective: Double): Boolean {
@@ -235,13 +288,16 @@ internal abstract class BnbSearchHandle<A>(
         if (closed) return
         closed = true
         if (started) sink.stop()
-        engine?.close()
+        val group = workers
+        retainedNodes = processedNodes
+        if (group == null) engine?.close()
         engine = null
         adapter?.let {
             retainedLpWork = lpWork(it)
             retainedPropagationWork = propagationWork(it)
-            it.close()
+            if (group == null) it.close() else group.close()
         }
+        workers = null
         adapter = null
     }
 }

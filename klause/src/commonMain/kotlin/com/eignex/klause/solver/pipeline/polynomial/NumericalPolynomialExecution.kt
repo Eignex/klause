@@ -7,6 +7,7 @@ import com.eignex.klause.arithmetic.transcendental.inverseNear
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.bnb.BnbColumnKind
+import com.eignex.klause.bnb.BnbConfig
 import com.eignex.klause.bnb.BnbSolve
 import com.eignex.klause.bnb.BnbTerminal
 import com.eignex.klause.bnb.ExternalBnbIncumbent
@@ -122,7 +123,9 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.klause.util.toOutwardUpperDouble
+import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.concurrent.Mutex
+import com.eignex.util.concurrent.executionScope
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
@@ -153,9 +156,8 @@ internal fun executeNumericalPolynomial(
         FiniteEngine.LOCAL_SEARCH -> params.strategy.localSearch.nodeBudget ?: backtrack.nodeBudget
         else -> params.strategy.nodeBudget
     }
-    val usesPortfolio = engine == FiniteEngine.MIXED || engine == FiniteEngine.LOCAL_SEARCH
-    val effectiveCores = if (usesPortfolio) maxOf(1, cores) else 1
-    val concurrent = usesPortfolio && effectiveCores > 1
+    val effectiveCores = if (engine == FiniteEngine.FIXED) 1 else maxOf(1, cores)
+    val concurrent = effectiveCores > 1
     val native = QuadraticNativeScope(params, concurrent = concurrent)
     val engineCancellation = when (engine) {
         FiniteEngine.LOCAL_SEARCH -> params.strategy.localSearch.cancellation
@@ -227,6 +229,7 @@ private class NumericalPolynomialExecution(
     private var checkedSourcePoint: LinearSourceWitness? = null
     private var closedBound = Double.POSITIVE_INFINITY
     private var portfolioStats: SolveStats? = null
+    private var spatialHelperStats = SolveStats.EMPTY
 
     private fun reconstruct(sample: Sample): Sample? {
         if (!prepared.changed) return sample
@@ -422,6 +425,7 @@ private class NumericalPolynomialExecution(
 
                 if (engine == FiniteEngine.LOCAL_SEARCH) {
                     return runPortfolio(
+                        scope = null,
                         presolvedBuild = presolvedBuild,
                         reducedObjective = reducedObjective,
                         bnbBuild = null,
@@ -514,33 +518,48 @@ private class NumericalPolynomialExecution(
                 val hasDiscreteDecisions = presolvedBuild.graph.columns.any {
                     it.kind != BnbColumnKind.REAL && it.lower < it.upper
                 }
-                if (engine == FiniteEngine.MIXED && hasDiscreteDecisions) {
-                    return runPortfolio(
-                        presolvedBuild = presolvedBuild,
-                        reducedObjective = reducedObjective,
-                        bnbBuild = build,
+
+                fun runSpatial(scope: ExecutionScope?): Boolean {
+                    if (engine == FiniteEngine.MIXED && hasDiscreteDecisions) {
+                        return runPortfolio(
+                            scope = scope,
+                            presolvedBuild = presolvedBuild,
+                            reducedObjective = reducedObjective,
+                            bnbBuild = build,
+                            bakedFinite = baked,
+                            backtrack = backtrack,
+                            config = config,
+                            lsCompletion = makeLsCompletion(),
+                            bnbChecker = checker,
+                            rayChecker = rayChecker,
+                        )
+                    }
+                    val terminal = NumericalSpatialBnbSearch(
+                        scope = scope,
+                        build = build,
                         bakedFinite = baked,
                         backtrack = backtrack,
+                        sink = sink,
                         config = config,
-                        lsCompletion = makeLsCompletion(),
-                        bnbChecker = checker,
-                        rayChecker = rayChecker,
-                    )
+                        witnessChecker = checker,
+                        checkUnboundedRay = rayChecker,
+                        extraPrimalProposals = null,
+                        lifetimeStop = stop,
+                        externalCutoff = ::currentCutoff,
+                        externalExactCutoff = ::currentExactCutoff,
+                    ).use { search ->
+                        search.runToEnd().also { spatialHelperStats = search.helperSnapshot }
+                    }
+                    return recordBnbTerminal(terminal)
                 }
-                val terminal = NumericalSpatialBnbSearch(
-                    build = build,
-                    bakedFinite = baked,
-                    backtrack = backtrack,
-                    sink = sink,
-                    config = config,
-                    witnessChecker = checker,
-                    checkUnboundedRay = rayChecker,
-                    extraPrimalProposals = null,
-                    lifetimeStop = stop,
-                    externalCutoff = ::currentCutoff,
-                    externalExactCutoff = ::currentExactCutoff,
-                ).use { it.runToEnd() }
-                return recordBnbTerminal(terminal)
+
+                // Lifted products alone do not make a discrete source a continuous search.
+                val realSource = quadraticSource?.view?.sourceRealCoordinates?.isNotEmpty() ?: !discreteSource
+                val roomToPlunge = !hasDiscreteDecisions || budget == null ||
+                    budget.limit / cores >= BnbConfig().plungeLimit
+                return if (cores > 1 && realSource && roomToPlunge) {
+                    executionScope(cores, ::runSpatial)
+                } else runSpatial(null)
             }
             SpatialBnbGraphResult.Unsupported -> return false
         }
@@ -563,6 +582,7 @@ private class NumericalPolynomialExecution(
 
     @Suppress("LongParameterList", "LongMethod")
     private fun runPortfolio(
+        scope: ExecutionScope?,
         presolvedBuild: SpatialBnbGraphBuild,
         reducedObjective: LinearObjective?,
         bnbBuild: SpatialBnbGraphBuild?,
@@ -639,6 +659,7 @@ private class NumericalPolynomialExecution(
                 val workerSink = SolveStatsSink(label, LpRoute.STANDALONE)
                 return@addFactory {
                     NumericalSpatialBnbSearch(
+                        scope = scope,
                         build = bnbBuild,
                         bakedFinite = bakedFinite,
                         backtrack = backtrack.copy(cancellation = stop),
@@ -756,6 +777,7 @@ private class NumericalPolynomialExecution(
 
         val controls = PortfolioInvocationControls(
             parallelism = cores,
+            executionScope = scope,
             seed = baseSeed,
             cancellation = stop,
             nodeBudget = budget,
@@ -1096,7 +1118,7 @@ private class NumericalPolynomialExecution(
 
     fun result(complete: Boolean): NumericalPolynomialResult {
         val semantics = invocation.source.semantics
-        val stats = portfolioStats ?: sink.snapshot()
+        val stats = portfolioStats ?: sink.snapshot().mergedWith(spatialHelperStats)
         val point = incumbent?.let { OpenTheoryAssignment.Sampled(it.withSourceSemantics(semantics)) }
         val reason = when {
             sink.timedOut -> TerminationReason.Timeout

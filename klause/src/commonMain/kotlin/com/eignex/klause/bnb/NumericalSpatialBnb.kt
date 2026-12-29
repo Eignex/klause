@@ -12,9 +12,14 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.includingStop
+import com.eignex.util.concurrent.ExecutionScope
+import com.eignex.util.concurrent.Mutex
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 
@@ -40,17 +45,26 @@ internal class NumericalSpatialBnbSearch(
     private val externalCutoff: () -> Double = { Double.POSITIVE_INFINITY },
     private val externalExactCutoff: () -> BigFraction? = { null },
     private val readExternalIncumbent: () -> ExternalBnbIncumbent? = { null },
+    private val scope: ExecutionScope? = null,
 ) : BnbSearchHandle<SpatialBnbAdapter>(
     sink = sink,
-    lifetimeStop = lifetimeStop,
+    lifetimeStop = if (scope == null) lifetimeStop else lifetimeStop.includingStop(
+        ExecutionControl { scope.isCancelled },
+    ),
     nodeBudget = backtrack.nodeBudget,
     lpWorkPerNode = config.tuning.bnbLpWorkPerNode,
 ), ReseedGuard {
 
+    private val discrete = build.graph.columns.any { it.kind != BnbColumnKind.REAL && it.lower < it.upper }
     private var syncingExternal = false
+    private val helperStats = mutableListOf<SolveStatsSink>()
+    private val checking = Mutex(scope != null)
 
     override val canReseed: Boolean get() = false
-    override val stats: SolveStats get() = sink.snapshot()
+    val helperSnapshot: SolveStats get() = helperStats.fold(SolveStats.EMPTY) { total, local ->
+        total.mergedWith(local.snapshot())
+    }
+    override val stats: SolveStats get() = sink.snapshot().mergedWith(helperSnapshot)
 
     // One unlimited slice for a caller that owns the sink and reads the terminal itself; null when the graph has no
     // relaxation. A node budget that peers drain stops this search between nodes, never inside one.
@@ -59,6 +73,9 @@ internal class NumericalSpatialBnbSearch(
         if (remaining <= 0L) return stopped(TerminationReason.BudgetExhausted)
         buildTree(lifetimeStop)?.let { return if (it is BnbTerminal.Stopped) null else it }
         val tree = checkNotNull(engine)
+        workers?.let { group ->
+            return advanceWorkers(group, lifetimeStop, Cancellation.Never, remaining) { false } ?: budgetTerminal(tree)
+        }
         if (nodeBudget == null && maxNodes == Long.MAX_VALUE) return tree.run(lifetimeStop)
         val reached = tree.runSlice(lifetimeStop, sliceNodes = remaining) {
             chargeNodes(tree)
@@ -86,19 +103,69 @@ internal class NumericalSpatialBnbSearch(
             null
         }
         val simplexTolerance = simplexToleranceFor(config.feasibilityTolerance)
-        val opened = SpatialBnbAdapter.open(
+        val opened = openAdapter(session, sink, stop) ?: return stopped(TerminationReason.Unsupported)
+        // Exact BigFraction optimality-gap checks in SpatialBnbAdapter.closesGap govern all gap pruning.
+        val boundPruningTolerance =
+            if (config.optimalityTolerance != null) 0.0 else bnbBoundPruningTolerance(simplexTolerance)
+        val bnbConfig = BnbConfig(
+            boundPruningTolerance = boundPruningTolerance,
+            integralityTolerance = config.integralityTolerance,
+            preIncumbentPlungeLimit = config.tuning.spatialPreIncumbentPlungeLimit,
+            preserveInitialPlunge = discrete,
+            dfsTieBreak = true,
+            // Finish a spatial node before pausing so OBBT, cuts and polish are retained.
+            preemptOnSliceDeadline = false,
+            tuning = config.tuning,
+        )
+        if (scope == null) {
+            attach(opened) { BnbEngine(opened, bnbConfig) }
+        } else {
+            val warmStartNodes = minOf(
+                (nodeBudget?.limit ?: 0L) / config.tuning.spatialWarmStartDivisor,
+                scope.parallelism.toLong() * bnbConfig.preIncumbentPlungeLimit,
+            )
+            attach(BnbWorkers(bnbConfig, scope, warmStartNodes = warmStartNodes) { index, _ ->
+                if (index == 0) opened else openHelper()
+            })
+        }
+        return null
+    }
+
+    private fun openHelper(): SpatialBnbAdapter? {
+        val local = SolveStatsSink(sink.backend, LpRoute.STANDALONE)
+        val session = bakedFinite?.let { PropagationSession(it, lifetimeStop) }
+        if (session != null && (session.isUnsatAtRoot ||
+                session.seed(backtrack.assumptions) is PropagationResult.Unsat)
+        ) {
+            session.releaseRetainedState()
+            return null
+        }
+        return openAdapter(session, local, lifetimeStop)?.also { helperStats += local }
+    }
+
+    private fun openAdapter(
+        session: PropagationSession?,
+        local: SolveStatsSink,
+        stop: ExecutionControl,
+    ): SpatialBnbAdapter? {
+        val simplexTolerance = simplexToleranceFor(config.feasibilityTolerance)
+        return SpatialBnbAdapter.open(
             graph = build.graph,
             config = config,
-            witnessChecker = witnessChecker,
+            witnessChecker = SpatialWitnessChecker { point, exact, token ->
+                checking.withLock { witnessChecker.check(point, exact, token) }
+            },
             solveContext = LpSolveContext.finite(true, simplexTolerance, tuning = config.lpEngineTuning),
-            sink = sink,
+            sink = local,
             session = session,
             rootCpLevel = session?.decisionLevel ?: 0,
-            checkUnboundedRay = checkUnboundedRay,
+            checkUnboundedRay = checkUnboundedRay?.let { check ->
+                { point, ray, token -> checking.withLock { check(point, ray, token) } }
+            },
             extraPrimalProposals = extraPrimalProposals,
             externalCutoff = externalCutoff,
             externalExactCutoff = externalExactCutoff,
-            onIncumbent = { objective, _, witness ->
+            onIncumbent = if (scope != null) null else { objective, _, witness ->
                 val sample = witness as? Sample
                 if (sample != null && keepIfBetter(sample, objective) && !config.satisfactionOnly && !syncingExternal) {
                     publishIncumbent(sample, objective)
@@ -107,23 +174,8 @@ internal class NumericalSpatialBnbSearch(
             stop = stop,
         ) ?: run {
             session?.releaseRetainedState()
-            return stopped(TerminationReason.Unsupported)
+            null
         }
-        // Exact BigFraction optimality-gap checks in SpatialBnbAdapter.closesGap govern all gap pruning.
-        val boundPruningTolerance =
-            if (config.optimalityTolerance != null) 0.0 else bnbBoundPruningTolerance(simplexTolerance)
-        val bnbConfig = BnbConfig(
-            boundPruningTolerance = boundPruningTolerance,
-            integralityTolerance = config.integralityTolerance,
-            preIncumbentPlungeLimit = config.tuning.spatialPreIncumbentPlungeLimit,
-            dfsTieBreak = true,
-            // Spatial nodes run McCormick LP, OBBT, cuts, and primal polish; avoid mid-node LP preemption
-            // so completed node work is never discarded and re-solved across slices.
-            preemptOnSliceDeadline = false,
-            tuning = config.tuning,
-        )
-        attach(opened) { BnbEngine(opened, bnbConfig) }
-        return null
     }
 
     // Adopts any tighter source-checked incumbent found by a peer arm onto B&B's own thread so
@@ -139,16 +191,23 @@ internal class NumericalSpatialBnbSearch(
         if (!better) return
         syncingExternal = true
         try {
-            engine.acceptIncumbent(ext.objective, ext.exactObjective, ext.witness)
+            if (engine.acceptIncumbent(ext.objective, ext.exactObjective, ext.witness) && scope != null) {
+                keepIfBetter(ext.witness, ext.objective)
+            }
         } finally {
             syncingExternal = false
         }
     }
 
-    override fun lpWork(adapter: SpatialBnbAdapter): Long = saturatedAdd(
-        saturatedAdd(sink.lp.totalWork, adapter.driver.probeLpWork),
-        adapter.driver.solver.pendingFloatWork,
-    )
+    override fun lpWork(adapter: SpatialBnbAdapter): Long {
+        fun work(local: SolveStatsSink, owner: SpatialBnbAdapter) = saturatedAdd(
+            saturatedAdd(local.lp.totalWork, owner.driver.probeLpWork), owner.driver.solver.pendingFloatWork,
+        )
+        val lanes = workers?.lanes ?: return work(sink, adapter)
+        return helperStats.foldIndexed(work(sink, adapter)) { index, total, local ->
+            saturatedAdd(total, work(local, lanes[index + 1].adapter))
+        }
+    }
 
     override fun solveVerdict(terminal: BnbTerminal, stop: ExecutionControl): SolveResult {
         sink.stop()
@@ -158,7 +217,7 @@ internal class NumericalSpatialBnbSearch(
     // Returns a non-proof scalar result so `PortfolioTerminalCheck` inspects `terminal` authoritatively.
     override fun minimizeVerdict(terminal: BnbTerminal, stop: ExecutionControl): MinimizeResult {
         sink.stop()
-        val snap = sink.snapshot()
+        val snap = stats
         val sample = bestSample ?: when (terminal) {
             is BnbTerminal.Optimal -> terminal.witness as? Sample
             is BnbTerminal.ExhaustedByCutoff -> terminal.incumbentWitness as? Sample
