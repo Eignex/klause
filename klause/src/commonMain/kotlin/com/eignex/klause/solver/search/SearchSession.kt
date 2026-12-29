@@ -142,7 +142,15 @@ class SearchSession(
     override fun registerAtom(positive: SearchTheoryDecision, negative: SearchTheoryDecision): SearchTheoryAtom? =
         if (cancelled()) null else atoms?.register(positive, negative, ::admitDynamicAllocation)
 
-    override fun allocateBoolean(): Int? = if (cancelled()) null else atoms?.allocateBoolean(::admitDynamicAllocation)
+    override fun allocateBoolean(): Int? {
+        return allocateBooleanOrElse { return null }
+    }
+
+    internal inline fun allocateBooleanOrElse(unavailable: () -> Nothing): Int {
+        if (cancelled()) unavailable()
+        val registry = atoms ?: unavailable()
+        return registry.allocateBoolean(::admitDynamicAllocation, unavailable)
+    }
 
     private fun admitDynamicAllocation(): Boolean {
         executionControls.cancellation.charge(DYNAMIC_ATOM_ALLOCATION_WORK)

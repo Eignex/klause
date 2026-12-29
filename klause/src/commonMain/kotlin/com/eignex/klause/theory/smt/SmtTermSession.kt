@@ -1719,7 +1719,7 @@ class SmtTermSession internal constructor(
     // Answers false when the allocation was interrupted.
     private fun ensureBoolLiteral(ccNode: Int): Boolean {
         if (boolDomain.boolLitOf(ccNode) >= 0) return true
-        val lit = (search.allocateBoolean() ?: return false) shl 1
+        val lit = search.allocateBooleanOrElse { return false } shl 1
         syncAllocatedBools(lit)
         linkBoolCcNode(ccNode, lit)
         return true
@@ -1736,7 +1736,7 @@ class SmtTermSession internal constructor(
     private fun tryAllocateBvBits(width: Int): IntArray? {
         val bits = IntArray(width)
         for (k in 0 until width) {
-            val variable = search.allocateBoolean() ?: return null
+            val variable = search.allocateBooleanOrElse { return null }
             val lit = variable shl 1
             syncAllocatedBools(lit)
             bits[k] = lit
@@ -1865,7 +1865,7 @@ class SmtTermSession internal constructor(
 
     private fun allocateBoolLit(): Int {
         if (recorder != null) return recorder.allocate()
-        val variable = search.allocateBoolean() ?: failed("failed to allocate dynamic Boolean variable")
+        val variable = search.allocateBooleanOrElse { failed("failed to allocate dynamic Boolean variable") }
         if (variable + 1 > allocatedBoolCount) allocatedBoolCount = variable + 1
         return variable shl 1
     }

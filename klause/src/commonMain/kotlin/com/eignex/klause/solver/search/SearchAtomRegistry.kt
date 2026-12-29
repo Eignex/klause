@@ -59,10 +59,10 @@ class SearchAtomRegistry(
         return SearchTheoryAtom(first, second)
     }
 
-    internal fun allocateBoolean(admitAllocation: () -> Boolean = { true }): Int? {
-        if (assertions.size / 2 >= maxAtoms) return null
+    internal inline fun allocateBoolean(admitAllocation: () -> Boolean, unavailable: () -> Nothing): Int {
+        if (assertions.size / 2 >= maxAtoms) unavailable()
         val variable = sourceBooleanCount.toLong() + assertions.size / 2
-        if (variable >= MAX_BOOLEAN_COUNT || !admitAllocation()) return null
+        if (variable >= MAX_BOOLEAN_COUNT || !admitAllocation()) unavailable()
         assertions.add(null)
         assertions.add(null)
         return variable.toInt()
