@@ -241,7 +241,8 @@ class ArrayTheoryComponentTest {
         val a = cc.addConstant(ARRAY_SORT)
         arrays.addStore(a, cc.addConstant(INDEX_SORT), cc.addConstant(VALUE_SORT))
         val reads = 1_000
-        repeat(reads) { arrays.addSelect(a, cc.addConstant(INDEX_SORT)) }
+        val unrelated = cc.addConstant(ARRAY_SORT)
+        repeat(reads) { arrays.addSelect(unrelated, cc.addConstant(INDEX_SORT)) }
         var observations = 0
         val stop = ExecutionControl(Cancellation { ++observations < 0 }).withBoundedPolling()
         val session = SearchSession(listOf(cc, arrays), cancellation = stop, atoms = SearchAtomRegistry(0))
