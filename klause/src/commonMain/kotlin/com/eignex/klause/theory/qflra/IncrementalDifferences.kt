@@ -146,7 +146,7 @@ internal class IncrementalDifferences {
         }
         val extraNodes = extraNodesFor(structuralCount, marginColumn)
         if (stop.stoppedAfter(edges.size.toLong() + disequalities.size + variables + extraNodes.size)) return false
-        val fragment = RealDifferenceFragment(edges, disequalities, extraNodes)
+        val fragment = RealDifferenceFragment(edges.toList(), disequalities.toList(), extraNodes)
         val prepared = DifferencePropagation.prepare(fragment, variables, stop) ?: return !stop()
         values = IntArray(variables) { LIRA_UNASSIGNED }
         levels = IntArray(variables)
@@ -268,7 +268,7 @@ internal class IncrementalDifferences {
     ): DifferencePropagation? {
         val extraNodes = extraNodesFor(structuralCount, marginColumn)
         if (stop.stoppedAfter(edges.size.toLong() + disequalities.size + variables + extraNodes.size)) return null
-        val fragment = RealDifferenceFragment(edges, disequalities, extraNodes)
+        val fragment = RealDifferenceFragment(edges.toList(), disequalities.toList(), extraNodes)
         val prepared = DifferencePropagation.prepare(fragment, variables, stop)
         if (prepared == null) {
             if (!stop()) graph = null

@@ -6,32 +6,14 @@ import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.mulExactOrNull
 
-internal class RealDifferenceFragment private constructor(
-    private val mutableEdges: ArrayList<RealDifferenceEdge>,
-    private val mutableDisequalities: ArrayList<RealDifferenceDisequality>,
-    extraNodes: IntArray,
-) : DifferenceSystem<RealDifferenceEdge>(mutableEdges, mutableDisequalities, extraNodes) {
-    internal constructor(
-        edges: List<RealDifferenceEdge>,
-        disequalities: List<RealDifferenceDisequality> = emptyList(),
-        extraNodes: IntArray = IntArray(0),
-    ) : this(ArrayList(edges), ArrayList(disequalities), extraNodes)
-
+internal class RealDifferenceFragment(
+    edges: List<RealDifferenceEdge>,
+    disequalities: List<RealDifferenceDisequality> = emptyList(),
+    extraNodes: IntArray = IntArray(0),
+) : DifferenceSystem<RealDifferenceEdge>(edges, disequalities, extraNodes) {
     override val integral: Boolean get() = false
 
     override fun exactBound(edge: Int): BigFraction = edges[edge].bound
-
-    internal fun appendEdge(edge: RealDifferenceEdge): Int {
-        val index = mutableEdges.size
-        mutableEdges.add(edge)
-        return index
-    }
-
-    internal fun appendDisequality(disequality: RealDifferenceDisequality): Int {
-        val index = mutableDisequalities.size
-        mutableDisequalities.add(disequality)
-        return index
-    }
 
     // Scales every rational bound by a single positive integer denominator when the resulting
     // weights stay inside the safe potential margin, keeping the hot path in primitive Longs.
@@ -72,6 +54,7 @@ internal class RealDifferenceFragment private constructor(
 internal fun scaleBoundOrNull(bound: BigFraction, commonDen: Long, room: Long): Long? {
     val num = bound.numeratorLongOrNull() ?: return null
     val den = bound.denominatorLongOrNull() ?: return null
+    if (commonDen % den != 0L) return null
     val factor = commonDen / den
     val scaled = mulExactOrNull(num, factor) ?: return null
     return scaled.takeIf { it in -room..room }
