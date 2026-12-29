@@ -6,7 +6,7 @@ import com.eignex.klause.util.toDoubleExactOrNull
 import com.eignex.util.numbers.BigFraction
 
 internal fun FlatZincCompiler.evaluateParam(name: String, e: FznExpr, type: FznType): ParamValue {
-    if (e is FznExpr.ArrayLit || e is FznExpr.Ident && e.name in arrays) {
+    if (e is FznExpr.ArrayLit || (e is FznExpr.Ident && e.name in arrays)) {
         failHere("scalar parameter `$name` cannot be initialized with an array")
     }
     return when (type) {
@@ -19,7 +19,7 @@ internal fun FlatZincCompiler.evaluateParam(name: String, e: FznExpr, type: FznT
 }
 
 private fun FlatZincCompiler.intParameter(name: String, e: FznExpr): Long {
-    if (e is FznExpr.BoolLit || e is FznExpr.Ident && params[e.name] is ParamValue.Bool) {
+    if (e is FznExpr.BoolLit || (e is FznExpr.Ident && params[e.name] is ParamValue.Bool)) {
         failHere("integer parameter `$name` cannot contain a Boolean")
     }
     return evalIntConst(e)
