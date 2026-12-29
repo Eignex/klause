@@ -430,8 +430,8 @@ internal class DiffnInvariant(
             placedCount++
         }
         for (i in 0 until n) {
-            if (!state.assumptions.isFrozenInt(xs[i])) state.assignment.setInt(xs[i], outX[i])
-            if (!state.assumptions.isFrozenInt(ys[i])) state.assignment.setInt(ys[i], outY[i])
+            state.seedInt(xs[i], outX[i])
+            state.seedInt(ys[i], outY[i])
         }
         return true
     }

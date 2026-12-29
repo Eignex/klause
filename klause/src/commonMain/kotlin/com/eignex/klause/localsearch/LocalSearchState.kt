@@ -359,6 +359,14 @@ class LocalSearchState private constructor(
         // A fresh state has an empty activity epoch and configuration flags already set.
     }
 
+    // Whether a seed may leave [v] at [target]: its root domain holds it and no assumption fixes another value.
+    internal fun admitsSeed(v: Int, target: Long): Boolean =
+        target in rootDomains[v] && (!assumptions.isFrozenInt(v) || assignment.intValue(v) == target)
+
+    internal fun seedInt(v: Int, target: Long) {
+        if (!assumptions.isFrozenInt(v)) assignment.setInt(v, target)
+    }
+
     internal fun seedReals(sample: Sample) {
         val carried = sample.numRealVars == problem.numRealVars
         for (r in 0 until problem.numRealVars) {
