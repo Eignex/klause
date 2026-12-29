@@ -22,6 +22,7 @@ import com.eignex.klause.lowering.ImpliedFactors
 import com.eignex.klause.lowering.LinRelation
 import com.eignex.klause.lowering.ProblemBuilder
 import com.eignex.klause.lowering.SetLayout
+import com.eignex.klause.lowering.WideLinComb
 import com.eignex.klause.lowering.channelBoolTo01
 import com.eignex.klause.lowering.constRelationHolds
 import com.eignex.klause.lowering.reifyLinear
@@ -88,6 +89,7 @@ import com.eignex.klause.model.TableConstraint
 import com.eignex.klause.model.VariableCumulativeExpr
 import com.eignex.klause.model.XorExpr
 import com.eignex.klause.schema.VariableSchema
+import com.eignex.klause.util.IdentityKey
 import com.eignex.skema.SchemaDef
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableLongIntMap
@@ -131,7 +133,12 @@ internal class Lowering(
     val intVarIdByName get() = problemBuilder.intVarIdByName
 
     val intDomains get() = problemBuilder.intDomains
-    internal val divModOperands = HashMap<IntExpr, Int>()
+    internal val assertedConjunctions = HashSet<IdentityKey>()
+    private val literals = HashMap<IdentityKey, Int>()
+    internal val liftedIntegers = HashMap<IdentityKey, IntExpr>()
+    internal val integerColumns = HashMap<IdentityKey, Int>()
+    internal val continuousColumns = HashMap<IdentityKey, Int>()
+    internal val divModOperands = HashMap<WideLinComb, Int>()
     internal val divModRelations = com.eignex.klause.lowering.DivModRelationIndex()
     internal val setIndicatorIntVars = MutableIntIntMap()
     internal val constIntVars = MutableLongIntMap()
@@ -202,7 +209,9 @@ internal class Lowering(
         return lits
     }
 
-    fun lowerToLit(expr: BoolExpr): Int = when (expr) {
+    fun lowerToLit(expr: BoolExpr): Int = literals.getOrPut(IdentityKey(expr)) { defineLiteral(expr) }
+
+    private fun defineLiteral(expr: BoolExpr): Int = when (expr) {
         is BoolRef -> {
             val id = boolVarIdByName[expr.name] ?: error("Unknown Boolean variable '${expr.name}'")
             Lit.make(id, positive = !expr.negated)
@@ -453,12 +462,16 @@ private fun Lowering.run(def: SchemaDef<SchemaEntry>): CompiledSchema {
         }
     }
 
-    for ((_, entry) in def.entries) {
-        if (entry !is NamedConstraint) continue
+    // Required roots claim their transitive definitions before implied roots can mark them as optional.
+    for (entry in def.entries.values) {
+        if (entry is NamedConstraint && entry.role == ConstraintRole.REQUIRED) assertExpr(entry.expr)
+    }
+    compilingImpliedConstraint = true
+    for (entry in def.entries.values) {
+        if (entry !is NamedConstraint || entry.role == ConstraintRole.REQUIRED) continue
         val first = factors.size
-        compilingImpliedConstraint = entry.role != ConstraintRole.REQUIRED
         assertExpr(entry.expr)
-        if (compilingImpliedConstraint) implied.mark(first, factors.size)
+        implied.mark(first, factors.size)
         if (entry.role == ConstraintRole.SYMMETRY_BREAKING) hasSymmetryBreaking = true
     }
     compilingImpliedConstraint = false

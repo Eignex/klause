@@ -71,6 +71,7 @@ import com.eignex.klause.model.SymmetricAllDifferent
 import com.eignex.klause.model.TableConstraint
 import com.eignex.klause.model.VariableCumulativeExpr
 import com.eignex.klause.model.XorExpr
+import com.eignex.klause.util.IdentityKey
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
@@ -94,7 +95,9 @@ import com.eignex.klause.factor.table.Regular as RegularFactor
 
 internal fun Lowering.assertExpr(expr: BoolExpr) {
     when (expr) {
-        is And -> for (c in expr.children) assertExpr(c)
+        is And -> if (assertedConjunctions.add(IdentityKey(expr))) {
+            for (child in expr.children) assertExpr(child)
+        }
 
         is Implies -> assertExpr(Or(listOf(negate(expr.left), expr.right)))
 

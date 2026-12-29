@@ -16,6 +16,7 @@ import com.eignex.klause.lowering.newIntProduct
 import com.eignex.klause.lowering.productBounds
 import com.eignex.klause.lowering.scaleIntComb
 import com.eignex.klause.lowering.sumIntCombs
+import com.eignex.klause.lowering.toWide
 import com.eignex.klause.lowering.withoutZeroTerms
 import com.eignex.klause.model.IntAbs
 import com.eignex.klause.model.IntCmpOp
@@ -35,12 +36,15 @@ import com.eignex.klause.model.IntRef
 import com.eignex.klause.model.IntScale
 import com.eignex.klause.model.IntSum
 import com.eignex.klause.model.SetCard
+import com.eignex.klause.util.IdentityKey
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.plus
 
 // Replaces every non-affine subexpression with an aux var pinned by auxiliary constraints, so assertion and
 // reification see only affine forms.
-internal fun Lowering.lift(expr: IntExpr): IntExpr = when (expr) {
+internal fun Lowering.lift(expr: IntExpr): IntExpr = liftedIntegers.getOrPut(IdentityKey(expr)) { liftNode(expr) }
+
+private fun Lowering.liftNode(expr: IntExpr): IntExpr = when (expr) {
     is IntColumn, is IntLit -> expr
     is IntRef -> IntColumn(intVarOf(expr.name))
     is IntScale -> IntScale(expr.coeff, lift(expr.child))
@@ -57,11 +61,20 @@ internal fun Lowering.lift(expr: IntExpr): IntExpr = when (expr) {
     is SetCard -> liftSetCard(expr)
 }
 
+// Separately written affine numerators can still share a quotient and remainder. Key the folded row,
+// since structural hashing of the original operands walks every path through a shared expression.
+private fun Lowering.divModOperand(expr: IntExpr): Int {
+    val term = lift(expr)
+    if (term is IntColumn) return term.id
+    val key = affine(term).withoutZeroTerms().toWide()
+    return divModOperands.getOrPut(key) { materializeIntVar(term) }
+}
+
 // Truncated-toward-zero semantics (FlatZinc `int_div`/`int_mod`, as `kotlin.Int.rem`): `r` takes the sign
 // of `n`, e.g. `(-7) mod 3 = -1` with `q = -2`. `d ≠ 0` is required up front rather than left to propagation.
 internal fun Lowering.liftDivMod(num: IntExpr, den: IntExpr, returnRemainder: Boolean): IntExpr {
-    val a = divModOperands.getOrPut(num) { materializeIntVar(lift(num)) }
-    val b = divModOperands.getOrPut(den) { materializeIntVar(lift(den)) }
+    val a = divModOperand(num)
+    val b = divModOperand(den)
     require(0 !in intDomains[b]) { "div/mod requires denominator domain to exclude 0; got ${intDomains[b]}" }
     val openDivisor = problemBuilder.isOpen(b)
     val open = problemBuilder.isOpen(a) || openDivisor
@@ -104,7 +117,7 @@ internal fun Lowering.liftMul(left: IntExpr, right: IntExpr): IntExpr {
 internal fun Lowering.materializeIntVar(expr: IntExpr): Int = when (expr) {
     is IntColumn -> expr.id
 
-    else -> {
+    else -> integerColumns.getOrPut(IdentityKey(expr)) {
         val form = affine(expr).withoutZeroTerms()
         if (form.columns.any(problemBuilder::isOpen)) {
             materializeOpenAffine(form)
@@ -135,12 +148,18 @@ internal fun Lowering.domainOf(form: IntComb): IntDomain = linearDomain(form, in
     ?: throw CheckedLongOverflowException("An integer expression leaves the signed 64-bit range")
 
 // The expression must already be lifted to the affine fragment.
-internal fun affine(expr: IntExpr): IntComb = when (expr) {
-    is IntColumn -> intVariableTerm(expr.id)
-    is IntLit -> IntComb.Narrow(LinComb(emptyMap(), expr.value.toLong()))
-    is IntScale -> scaleIntComb(affine(expr.child), expr.coeff.toLong())
-    is IntSum -> sumIntCombs(expr.children.map { affine(it) })
-    else -> error("affine() called on non-affine expression — caller must lift first: $expr")
+internal fun affine(expr: IntExpr): IntComb {
+    val forms = HashMap<IdentityKey, IntComb>()
+    fun fold(node: IntExpr): IntComb = forms.getOrPut(IdentityKey(node)) {
+        when (node) {
+            is IntColumn -> intVariableTerm(node.id)
+            is IntLit -> IntComb.Narrow(LinComb(emptyMap(), node.value.toLong()))
+            is IntScale -> scaleIntComb(fold(node.child), node.coeff.toLong())
+            is IntSum -> sumIntCombs(node.children.map { fold(it) })
+            else -> error("affine() called on non-affine expression — caller must lift first: $node")
+        }
+    }
+    return fold(expr)
 }
 
 // `left - right` against a constant. A strict comparison becomes a non-strict one on the next integer.
