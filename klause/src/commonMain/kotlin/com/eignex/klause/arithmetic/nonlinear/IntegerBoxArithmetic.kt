@@ -38,9 +38,6 @@ internal class IntegerBoxArithmetic(private val maxBits: Int, private val step: 
         quotientByPositive(numerator, denominator.intersect(POSITIVE))
             .hull(quotientByPositive(numerator.negate(), denominator.negate().intersect(POSITIVE)))
 
-    override fun productOperand(target: ExactBox, other: ExactBox, image: ExactBox): ExactBox =
-        productOperandBySign(target, other, image)
-
     private fun quotientByPositive(numerator: ExactBox, divisor: ExactBox): ExactBox {
         if (numerator.isEmpty || divisor.isEmpty) return ExactBox.EMPTY
         return ExactBox(

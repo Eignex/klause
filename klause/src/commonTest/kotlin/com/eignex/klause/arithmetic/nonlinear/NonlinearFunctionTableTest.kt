@@ -455,6 +455,23 @@ class NonlinearFunctionTableTest {
     }
 
     @Test
+    fun `exact backward product bounds a factor when the other takes both signs`() {
+        val signed = ExactBox(BigFraction.ofLong(-2), BigFraction.ofLong(3))
+        val operands = NonlinearFunctionTable.backwardExact(
+            NonlinearOperator.Product,
+            listOf(ExactBox(BigFraction.ZERO, BigFraction.ofLong(10)), signed),
+            ExactBox.point(BigFraction.ofLong(6)),
+            TranscendentalArithmetic(),
+        )
+
+        val expected = listOf(
+            ExactBox(BigFraction.ofLong(2), BigFraction.ofLong(10)),
+            ExactBox(BigFraction.of(3L, 5L), BigFraction.ofLong(3)),
+        )
+        assertEquals(expected, operands)
+    }
+
+    @Test
     fun `exact sqrt singleton zero and int min power estimators are sound`() {
         val arith = TranscendentalArithmetic()
         val zeroCuts = NonlinearFunctionTable.estimatorsExact(
