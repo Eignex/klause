@@ -132,4 +132,15 @@ class ProductTest {
             assertEquals(expectedA, state.intDomains[0], "$resultDomain")
         }
     }
+
+    @Test
+    fun `a square should move an operand bound that lies between its two roots`() {
+        val problem = intProblem(Product(a = 0, b = 0, result = 1), IntDomain(-2L, 9L), IntDomain(10L, 50L))
+        val state = recordingState(problem)
+        state.currentFactor = 0
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+
+        assertEquals(IntDomain(4L, 7L), state.intDomains[0])
+    }
 }
