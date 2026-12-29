@@ -404,6 +404,7 @@ private class LinearizedSystem(
     private var columns = IntArray(slopes.size)
     private var entries = 0
     private var gaps = DoubleArray(REAL_POLISH_INITIAL_ROWS)
+    private val colSlot = IntArray(point.size) { -1 }
 
     var error: Double = 0.0
         private set
@@ -475,8 +476,8 @@ private class LinearizedSystem(
 
     private fun finish(gap: Double) {
         val from = starts[starts.size - 1]
-        // Merge duplicate columns in small nonlinear rows (e.g. x * x = z or aliased output) so the row norm is exact.
-        if (entries - from in 2..8) coalesceSmallRow(from)
+        // Merge duplicate columns (e.g. x * x = z or aliased output) in linear time so the row norm is exact.
+        if (entries - from >= 2) coalesceRow(from)
         var norm = 0.0
         for (k in from until entries) norm += slopes[k] * slopes[k]
         norm = sqrt(norm)
@@ -492,25 +493,22 @@ private class LinearizedSystem(
         starts.add(entries)
     }
 
-    private fun coalesceSmallRow(from: Int) {
+    private fun coalesceRow(from: Int) {
         var write = from
         for (read in from until entries) {
             val col = columns[read]
             val s = slopes[read]
-            var merged = false
-            for (prev in from until write) {
-                if (columns[prev] == col) {
-                    slopes[prev] += s
-                    merged = true
-                    break
-                }
-            }
-            if (!merged) {
+            val prev = colSlot[col]
+            if (prev >= 0) {
+                slopes[prev] += s
+            } else {
+                colSlot[col] = write
                 columns[write] = col
                 slopes[write] = s
                 write++
             }
         }
+        for (k in from until write) colSlot[columns[k]] = -1
         entries = write
     }
 
