@@ -75,6 +75,38 @@ class NativeWatchListsTest {
     }
 
     @Test
+    fun `retirement should follow each literal through directory and last page growth`() {
+        val watches = NativeWatchLists(emptyArray(), 64)
+        watches.append(63, packNativeWatch(0, 0))
+        watches.markLearnedRetired(63)
+
+        watches.growLiterals(66)
+        watches.append(64, packNativeWatch(1, 0))
+        watches.markLearnedRetired(64)
+        watches.growLiterals(130)
+        assertEquals(-1, watches.sizeForScan(64))
+        watches.clearLearnedRetired(64)
+
+        assertEquals(-1, watches.sizeForScan(63))
+        assertEquals(1, watches.sizeForScan(64))
+    }
+
+    @Test
+    fun `reusing an empty tail should leave neighbouring retirement flags alone`() {
+        val watches = NativeWatchLists(emptyArray(), 66)
+        watches.append(62, packNativeWatch(0, 0))
+        watches.append(63, packNativeWatch(1, 0))
+        watches.markLearnedRetired(62)
+        watches.markLearnedRetired(63)
+
+        watches.removeLast(63)
+        watches.append(63, packNativeWatch(2, 0))
+
+        assertEquals(-1, watches.sizeForScan(62))
+        assertEquals(1, watches.sizeForScan(63))
+    }
+
+    @Test
     fun `empty overflow directories should preserve a neighbouring posting across page boundaries`() {
         val watches = NativeWatchLists(emptyArray(), 130)
         val survivor = packNativeWatch(0, 64)

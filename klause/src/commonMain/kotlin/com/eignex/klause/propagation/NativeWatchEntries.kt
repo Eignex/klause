@@ -11,7 +11,6 @@ internal class NativeWatchEntries(initialSize: Int = 0, geometryOnly: Boolean = 
     private var capacityWords = 0L
     var size = 0
         private set
-    var holdsRetired = false
     var learnedPrefixSize = 0
     val primitiveBytes: Long get() = 24L + capacityWords * Long.SIZE_BYTES
     val postingPayloadBytes: Long get() = capacityWords * Long.SIZE_BYTES
