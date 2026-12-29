@@ -24,12 +24,12 @@ internal fun PropagationState.forEachBinaryPartner(lit: Int, action: (other: Int
         it.forEachBinaryPartner(lit, action)
         return
     }
+    generalLearnedClauses?.forEachBinaryPartner(lit, action)
     if (Lit.variable(lit) >= numBoolVars) {
         forEachAtomBinaryPartner(lit, action)
         return
     }
     nativeBaseClauses?.forEachBinaryPartner(lit, action)
-    generalLearnedClauses?.forEachBinaryPartner(lit, action)
     val index = watches
     for (i in 0 until index.postingSize(lit)) {
         val factor = index.factorAt(lit, i)
