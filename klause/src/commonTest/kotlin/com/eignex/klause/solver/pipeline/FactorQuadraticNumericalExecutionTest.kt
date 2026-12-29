@@ -26,7 +26,6 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.openBounds
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
-import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
@@ -465,16 +464,36 @@ class FactorQuadraticNumericalExecutionTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `alns on numerical quadratic objective should decline as unsupported`() {
+    fun `alns on numerical quadratic objective should find a source-checked incumbent`() {
         val problem = realProblem(realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0)).numerical()
         val x = QuadraticVariable.Real(SourceRealId(0))
         val objective = QuadraticObjectiveSpec(
             listOf(QuadraticObjectiveTerm(SemanticRational.ONE, x, x)),
         )
 
-        val result = runQuadratic(problem, objective, engine = FiniteEngine.ALNS)
+        val result = runQuadratic(problem, objective, engine = FiniteEngine.ALNS, nodeBudget = NodeBudget(50))
 
-        assertEquals(TerminationReason.Unsupported, result.reason)
-        assertIs<SourceAnswer.Undecided>(result.answer)
+        val answer = assertIs<SourceAnswer.Incumbent>(result.answer)
+        assertTrue(rationalValue(answer.value) <= BigFraction.ONE)
+    }
+
+    @Test
+    fun `alns on discrete numerical quadratic objective should find an improving incumbent`() {
+        val problem = Problem(0, 2, arrayOf(IntDomain(0, 3), IntDomain(0, 3)), emptyArray()).numerical()
+        val x0 = QuadraticVariable.Integer(SourceIntId(0))
+        val x1 = QuadraticVariable.Integer(SourceIntId(1))
+        val objective = QuadraticObjectiveSpec(
+            listOf(
+                QuadraticObjectiveTerm(SemanticRational.ONE, x0, x0),
+                QuadraticObjectiveTerm(SemanticRational.ONE, x1, x1),
+                QuadraticObjectiveTerm(SemanticRational.of(-2), x0, x1),
+                QuadraticObjectiveTerm(SemanticRational.of(-2), x0),
+            ),
+        )
+
+        val result = runQuadratic(problem, objective, engine = FiniteEngine.ALNS, nodeBudget = NodeBudget(100))
+
+        val answer = assertIs<SourceAnswer.Incumbent>(result.answer)
+        assertTrue(rationalValue(answer.value) <= BigFraction.ZERO)
     }
 }

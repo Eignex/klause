@@ -127,6 +127,7 @@ internal class NeighborhoodAlns(
     private val coordinateCount: Int = centers.size + boolCount,
     private val releaseFirst: Boolean = false,
     private val acceptWitness: ((Sample) -> Boolean)? = null,
+    private val stopOnFirstWitness: Boolean = (objective == null && acceptWitness == null),
     private val completionExhausted: () -> Boolean = { false },
     private val centerPreparationPending: () -> Boolean = { false },
     private val onProposalOperator: ((Int, Long) -> Unit)? = null,
@@ -233,7 +234,7 @@ internal class NeighborhoodAlns(
             if (improved) {
                 radius = BigFraction.ONE
                 round = 0L
-                if (objective == null && acceptWitness == null) {
+                if (stopOnFirstWitness) {
                     sink.ls.recordWork(allowance.moves - initialMoves, 0L, stalls)
                     finished = true
                     return true
@@ -321,7 +322,12 @@ internal class NeighborhoodAlns(
         maximumImprovementMoves?.let { improvementMoves >= it } == true
 
     private fun accept(sample: Sample, onIncumbent: (Sample, BigFraction?) -> Unit): Boolean {
-        acceptWitness?.let { return it(sample) }
+        acceptWitness?.let { accept ->
+            if (!accept(sample)) return false
+            incumbent = sample
+            onIncumbent(sample, null)
+            return true
+        }
         val candidateValue = objective?.evaluateExact(sample)
         if (value != null && candidateValue != null && candidateValue >= requireNotNull(value)) return false
         incumbent = sample
@@ -337,9 +343,11 @@ internal class NeighborhoodAlns(
         SolveResult.Sat(it, resultStats(reason))
     } ?: SolveResult.Unknown(reason, resultStats(reason))
 
-    fun minimizeResult(reason: TerminationReason): MinimizeResult = incumbent?.let {
-        MinimizeResult.BestFound(it, requireNotNull(value).toDouble(), reason, resultStats(reason))
-    } ?: MinimizeResult.Unknown(reason, resultStats(reason))
+    fun minimizeResult(reason: TerminationReason, score: ((Sample) -> Double)? = null): MinimizeResult =
+        incumbent?.let {
+            val objectiveValue = value?.toDouble() ?: requireNotNull(score)(it)
+            MinimizeResult.BestFound(it, objectiveValue, reason, resultStats(reason))
+        } ?: MinimizeResult.Unknown(reason, resultStats(reason))
 
     override fun close() {
         if (closed) return
