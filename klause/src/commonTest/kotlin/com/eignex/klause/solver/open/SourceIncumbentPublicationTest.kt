@@ -68,11 +68,10 @@ class SourceIncumbentPublicationTest {
 
         val result = assertIs<OpenTheoryExecution.Optimize>(
             OpenTheoryPipeline.searchWithoutTheory(
-                model,
+                OpenTheoryRequest(model, objective.negated(), maximize = true).preparedPlan,
                 TheoryParams(openWorkLimit = 1000, maxFlips = 12),
                 objective,
                 FiniteEngine.LOCAL_SEARCH,
-                1,
                 maximize = true,
                 onAccepted = observed::add,
             ),

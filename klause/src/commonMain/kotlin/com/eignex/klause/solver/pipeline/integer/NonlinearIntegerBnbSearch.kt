@@ -552,34 +552,15 @@ private class NonlinearIntegerBnbAdapter(
         val baseNormalized = rootNormalized ?: return emptyList()
         val delta = state.condition.deltaFrom(rootCondition, arithmetic::step)
         val fixed = fixedVariables(state.condition)
-        val nodeNormalized = if (delta.isEmpty) {
-            baseNormalized
-        } else {
-            baseNormalized.conjoinCondition(delta, source.boolCount, source.numericCount, arithmetic, fixed)
-        }
-        val forcedNormalized = nodeNormalized.forcedAtoms(arithmetic) ?: return null
-        val combined = ArrayList<PolynomialAtom>(forcedNormalized.size)
-        combined.addAll(forcedNormalized)
+        val nodeNormalized = baseNormalized.under(delta, source.boolCount, source.numericCount, arithmetic, fixed)
+        val combined = ArrayList(nodeNormalized.forcedAtoms(arithmetic) ?: return null)
         val rootReduction = preparedRoot?.reduction
         if (rootReduction != null && rootReduction.eliminatedCount > 0) {
             val eliminated = rootReduction.eliminatedVariables
             val filteredFixed = fixed.filterKeys { it !in eliminated }
-            val nodeReduced = if (delta.isEmpty) {
-                rootReduction.formula
-            } else {
-                try {
-                    rootReduction.formula.conjoinCondition(
-                        delta, source.boolCount, source.numericCount, arithmetic, filteredFixed,
-                        rootReduction.booleanDefinitions,
-                    ) { rootReduction.substituteForward(it, arithmetic) }
-                } catch (_: PolynomialResourceLimit) {
-                    null
-                }
-            }
-            if (nodeReduced != null) {
-                val forcedReduced = nodeReduced.forcedAtoms(arithmetic) ?: return null
-                combined.addAll(forcedReduced)
-            }
+            val nodeReduced =
+                rootReduction.under(delta, source.boolCount, source.numericCount, arithmetic, filteredFixed)
+            if (nodeReduced != null) combined.addAll(nodeReduced.forcedAtoms(arithmetic) ?: return null)
         }
         return combined
     }
@@ -920,13 +901,8 @@ private class NonlinearIntegerBnbAdapter(
         val baseNormalized = rootNormalized
         val delta = state.condition.deltaFrom(rootCondition, arithmetic::step)
         val fixed = fixedVariables(state.condition)
-        val nodeNormalized = when {
-            baseNormalized == null -> null
-            delta.isEmpty -> baseNormalized
-            else -> baseNormalized.conjoinCondition(
-                delta, source.boolCount, source.numericCount, arithmetic, fixed,
-            )
-        }
+        val nodeNormalized =
+            baseNormalized?.under(delta, source.boolCount, source.numericCount, arithmetic, fixed)
         val nonlinearCounts = MutableIntIntMap()
         if (nodeNormalized != null) {
             for (atom in nodeNormalized.atoms) {

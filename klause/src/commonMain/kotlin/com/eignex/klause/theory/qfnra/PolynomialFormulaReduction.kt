@@ -9,6 +9,7 @@ import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.awaitResult
 import com.eignex.klause.util.complete
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.numbers.BigFraction
 
 internal class PreparedPolynomialRoot(
     val normalized: PolynomialFormula,
@@ -53,6 +54,22 @@ internal class PolynomialFormulaReduction private constructor(
         emptySet()
     } else {
         forwardFibres.mapTo(HashSet(forwardFibres.size)) { it.variable }
+    }
+
+    // The reduced formula under what [delta] adds to the root condition, or null over the resource limit. [fixed] holds
+    // values of variables that were not eliminated.
+    fun under(
+        delta: PolynomialCondition,
+        boolCount: Int,
+        realCount: Int,
+        arithmetic: PolynomialArithmetic,
+        fixed: Map<Int, BigFraction>,
+    ): PolynomialFormula? = if (delta.isEmpty) formula else try {
+        formula.conjoinCondition(delta, boolCount, realCount, arithmetic, fixed, booleanDefinitions) {
+            substituteForward(it, arithmetic)
+        }
+    } catch (_: PolynomialResourceLimit) {
+        null
     }
 
     fun substituteForward(polynomial: Polynomial, arithmetic: PolynomialArithmetic): Polynomial {
