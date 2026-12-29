@@ -8,6 +8,7 @@ import com.eignex.klause.localsearch.BuiltInScoringProjectionProvider
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.ScoringProjection
 import com.eignex.klause.localsearch.ScoringProjectionProvider
 import com.eignex.klause.projection.FactorProjectionProviders
@@ -33,8 +34,25 @@ private class GuideScore(
     factor: Factor,
     private val meter: WorkMeter,
 ) : Invariant by score {
-    // One visit per coordinate and one comparison for a row. A delta compares two scores.
-    private val visits = 1L + factor.intVars.size + factor.boolVars.size + factor.variables.reals.size
+    // Count the inputs and output, the operator and its residual. A real residual scales both operands,
+    // subtracts and compares. An integer power multiplies on set bits and squares between bits.
+    private val visits: Long = run {
+        val reads = if (factor is Power) 2L else 3L
+        val arithmetic = if (factor is Power && factor.base is Power.Coordinate.Integer) {
+            val exponent = factor.exponent
+            exponent.countOneBits() + (Int.SIZE_BITS - exponent.countLeadingZeroBits() - 1).coerceAtLeast(0)
+        } else 1
+        val residual = if (factor.variables.reals.isEmpty()) 1L else 4L
+        reads + arithmetic + residual
+    }
+
+    // Only the mixed product reuses the saved degree when scoring a proposed value.
+    private val deltaVisits = if (factor is Product && factor.kind == Product.Kind.MIXED) visits else 2 * visits
+
+    override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
+        meter.charge(visits)
+        score.proposeRepairMoves(state, factorId, sink)
+    }
 
     override fun isViolated(state: LocalSearchState, factorId: Int): Boolean {
         meter.charge(visits)
@@ -47,17 +65,17 @@ private class GuideScore(
     }
 
     override fun deltaIfRealSet(state: LocalSearchState, factorId: Int, realVar: Int, newValue: Double): Int {
-        meter.charge(2 * visits)
+        meter.charge(deltaVisits)
         return score.deltaIfRealSet(state, factorId, realVar, newValue)
     }
 
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
-        meter.charge(2 * visits)
+        meter.charge(deltaVisits)
         return score.deltaIfIntSet(state, factorId, intVar, newValue)
     }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        meter.charge(2 * visits)
+        meter.charge(deltaVisits)
         return score.deltaIfBoolFlipped(state, factorId, boolVar)
     }
 }
