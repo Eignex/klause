@@ -234,6 +234,42 @@ class SmtPolymorphismTest {
     }
 
     @Test
+    fun `instances of a function beside words and a division by zero are read back under their own ranks`() {
+        val parsed = admitSmt("""
+            (declare-sort-parameter A)
+            (declare-fun f (A) A)
+            (assert (= (f 1) (div 7 0) 2))
+            (assert (= (f #b1) #b0))
+        """.trimIndent())
+
+        val model = parsed.reconstructModel(parsed.satisfyingAssignment())
+
+        val tables = model.values.associate { (declaration, value) ->
+            declaration.result to assertIs<SmtValue.Function>(value).entries.toMap()
+        }
+        assertEquals<Map<SmtSort, Map<List<SmtValue>, SmtValue>>>(
+            mapOf(
+                SmtSort.Int to mapOf(listOf(SmtValue.Integer("1")) to SmtValue.Integer("2")),
+                SmtSort.BitVector(1) to mapOf(listOf(SmtValue.BitVector("1")) to SmtValue.BitVector("0")),
+            ),
+            tables,
+        )
+        assertTrue(model.values.all { it.first.name == "f" })
+    }
+
+    @Test
+    fun `a constant array over a sort parameter holds its element at every instance`() {
+        val parsed = admitSmt("""
+            (declare-sort-parameter A)
+            (define-fun filled ((x A)) (Array Int A) ((as const (Array Int A)) x))
+            (declare-const i Int)
+            (assert (or (distinct (select (filled 3) i) 3) (distinct (select (filled #b01) i) #b01)))
+        """.trimIndent())
+
+        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
+    }
+
+    @Test
     fun `function ranks are inferred from nested concrete arguments`() {
         val parsed = admitSmt("""
             (declare-sort-parameter A)
