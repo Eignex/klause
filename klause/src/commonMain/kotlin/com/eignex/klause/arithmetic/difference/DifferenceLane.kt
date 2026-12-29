@@ -37,6 +37,8 @@ internal sealed class DifferenceLane(protected val strict: BooleanArray, val pot
 
     fun reducedIsNegative(): Boolean = isNegative(reducedSign(), reducedEps)
 
+    fun reducedIsZero(): Boolean = reducedEps == 0L && reducedSign() == 0
+
     fun isTight(edge: Int, from: Int, to: Int, accounting: WorkMeter?): Boolean =
         reduceEps(edge, from, to) && reducedEps == 0L && reduceValue(edge, from, to, accounting) && reducedSign() == 0
 
