@@ -300,8 +300,22 @@ internal class ElementPropagator(
                 !state.hasIntEventDirtyVars(factorId)
     }
 
-    // Suspend before the unpaid visit, including inside sparse intersections and support jumps.
+    // Only an unpaid visit needs a suspension frame.
     private suspend fun SequenceScope<FinitePropagationInterrupted>.charge(state: PropagationState) {
+        val interruption = try {
+            state.checkFiniteWork()
+            return
+        } catch (stop: FinitePropagationInterrupted) {
+            stop
+        }
+        return resumeCharge(state, interruption)
+    }
+
+    private suspend fun SequenceScope<FinitePropagationInterrupted>.resumeCharge(
+        state: PropagationState,
+        interruption: FinitePropagationInterrupted,
+    ) {
+        yield(interruption)
         while (true) {
             try {
                 state.checkFiniteWork()
