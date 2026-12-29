@@ -198,10 +198,12 @@ class SmtTermSession internal constructor(
     private val functionApps = HashMap<Int, ArrayList<Pair<List<SmtTerm>, SmtTerm>>>()
 
     // Of a recording session: the result of each application by its symbol and the values of its arguments, the terms
-    // of each free sort that own an identity column, and the words that an equality compared.
+    // of each free sort that own an identity column, the words that an equality compared, and the gates by operands and
+    // operator.
     private val recordedResults = HashMap<Pair<Int, List<Any>>, SmtTerm>()
     private val identities = LinkedHashMap<SmtTermSort, ArrayList<SmtTerm>>()
     private val comparedWords = ArrayList<ComparedWords>()
+    private val recordedGates = HashMap<List<Int>, Int>()
 
     // The arrays and the datatypes of a recording session.
     internal val recordedArrays = SmtRecordedArrays()
@@ -1035,7 +1037,10 @@ class SmtTermSession internal constructor(
         return boolTerm(junctionGate(filtered.toIntArray(), flip))
     }
 
-    private fun junctionGate(lits: IntArray, flip: Int): Int {
+    private fun junctionGate(lits: IntArray, flip: Int): Int =
+        sharedGate(JUNCTION_GATE, { lits.sorted() }) { junctionClauses(lits, flip) xor flip } xor flip
+
+    private fun junctionClauses(lits: IntArray, flip: Int): Int {
         val gate = allocateBoolLit()
         for (lit in lits) {
             addPermanentClause(intArrayOf(gate xor flip, lit xor 1))
@@ -1043,6 +1048,16 @@ class SmtTermSession internal constructor(
         addPermanentClause(lits + (gate xor flip xor 1))
         return gate
     }
+
+    private fun xorGate(a: Int, b: Int): Int {
+        if (recorder == null) return gateClauses.xor(a, b)
+        val left = minOf(a and 1.inv(), b and 1.inv())
+        val right = maxOf(a and 1.inv(), b and 1.inv())
+        return sharedGate(XOR_GATE, { listOf(left, right) }) { gateClauses.xor(left, right) } xor ((a xor b) and 1)
+    }
+
+    private inline fun sharedGate(operator: Int, operands: () -> List<Int>, build: () -> Int): Int =
+        if (recorder == null) build() else recordedGates.getOrPut(operands() + operator) { build() }
 
     /** Boolean exclusive disjunction. */
     fun xor(lhs: SmtTerm, rhs: SmtTerm): SmtTerm {
@@ -1059,7 +1074,7 @@ class SmtTermSession internal constructor(
             b == falseLit -> return lhs
             b == trueLit -> return boolTermOf(a xor 1)
         }
-        return boolTerm(gateClauses.xor(a, b))
+        return boolTerm(xorGate(a, b))
     }
 
     /** Boolean implication `lhs => rhs`. */
@@ -1081,7 +1096,7 @@ class SmtTermSession internal constructor(
             val e = termBoolLit[elseBranch.id]
             if (t == e) return thenBranch
             if (t == trueLit && e == (trueLit xor 1)) return condition
-            return boolTermOf(gateClauses.foldedIte(trueLit, c, t, e))
+            return boolTermOf(sharedGate(ITE_GATE, { listOf(c, t, e) }) { gateClauses.foldedIte(trueLit, c, t, e) })
         }
         if (thenBranch.sort is SmtTermSort.BitVector) {
             val resolvedC = resolveRootLiteral(c)
@@ -2137,7 +2152,7 @@ class SmtTermSession internal constructor(
             val b = resolvedB[i]
             if (a == b) continue
             val equal = equalityWithConstant(trueLit, a, b)
-            eqLits.add(if (equal != Lit.NONE) equal else gateClauses.xor(a, b) xor 1)
+            eqLits.add(if (equal != Lit.NONE) equal else xorGate(a, b) xor 1)
         }
         if (eqLits.size == 0) return boolConst(true)
         if (eqLits.size == 1) return boolTerm(eqLits[0])
@@ -3086,6 +3101,9 @@ class SmtTermSession internal constructor(
     private companion object {
         const val BOOL_DISTINCT_GROUP = 0
         const val BV_DISTINCT_GROUP = 1
+        const val JUNCTION_GATE = 0
+        const val XOR_GATE = 1
+        const val ITE_GATE = 2
     }
 }
 
