@@ -100,6 +100,7 @@ import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.klause.solver.validation.NumericalLogisticRecession
 import com.eignex.klause.solver.validation.RealToleranceScope
+import com.eignex.klause.solver.validation.checkPointRestrictions
 import com.eignex.klause.solver.validation.compareSourceWitnessObjectives
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStats
@@ -1121,20 +1122,8 @@ private fun linearAdmitsIntegerSlack(factor: Linear, absTol: Double, relTol: Dou
     return absTol * (2.0 * maxAbs) >= 0.5
 }
 
-private fun assumptionsAdmit(assumptions: Assumptions, sample: Sample): Boolean {
-    for (i in assumptions.boolKeys.indices) {
-        if (sample.boolValue(assumptions.boolKeys[i]) != assumptions.boolValues[i]) return false
-    }
-    for (i in assumptions.intKeys.indices) {
-        if (sample.intValue(assumptions.intKeys[i]) != assumptions.intValues[i]) return false
-    }
-    if (!assumptions.deductions.isEmpty) {
-        for (i in 0 until sample.numIntVars) {
-            if (!assumptions.deductions.admitsInt(i, sample.intValue(i))) return false
-        }
-    }
-    return true
-}
+private fun assumptionsAdmit(assumptions: Assumptions, sample: Sample): Boolean =
+    checkPointRestrictions(sample, assumptions, ExecutionControl.Never) == null
 
 private fun SourceRationalPower.approximateCoordinate(value: Double, inverse: Boolean): Double {
     val power = exponent.toDouble()
