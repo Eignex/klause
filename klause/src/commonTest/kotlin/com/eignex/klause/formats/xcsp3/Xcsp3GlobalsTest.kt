@@ -390,6 +390,16 @@ class Xcsp3GlobalsTest {
     }
 
     @Test
+    fun `ordered should subtract the minimum integer length without wrapping`() {
+        val parsed = parse(
+            "<ordered><list>x y z</list><lengths>-2147483648 1</lengths><operator>le</operator></ordered>",
+            """<var id="x">0</var><var id="y">0</var><var id="z">1</var>""",
+        )
+
+        assertEquals(setOf(listOf(0L, 0L, 1L)), solutions(parsed, 3))
+    }
+
+    @Test
     fun `an ordered chain with lengths should keep its rows`() {
         val parsed = parse(
             "<ordered><list>x y z</list><lengths>1 1</lengths><operator>le</operator></ordered>",
