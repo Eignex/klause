@@ -16,6 +16,52 @@ import kotlin.test.assertTrue
 
 class CongruenceClosureComponentMergeTest {
     @Test
+    fun `undo of a partial group transfer should let a fresh merge finish all three passes in slices`() {
+        val cc = CongruenceClosureComponent()
+        val a = cc.addConstant()
+        val b = cc.addConstant()
+        val first = cc.addConstant()
+        val last = cc.addConstant()
+        repeat(192) { cc.markDistinctConstant(a, it) }
+        cc.markDistinctConstant(first, 0)
+        cc.markDistinctConstant(last, 191)
+        val merge = Lit.make(0, true)
+        assertTrue(cc.addEqualityLiteral(merge, a, b, reified = false))
+        var remaining = 80L
+        val control = ExecutionControl(
+            cancellationPredicate = { remaining <= 0 },
+            accounting = WorkMeter { remaining -= it },
+        )
+        val session = SearchSession(listOf(cc), cancellation = control, atoms = SearchAtomRegistry(3))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+
+        assertIs<ComponentResult.Indeterminate>(session.push(SearchDecision.Bool(merge)))
+        assertTrue(cc.areEqual(a, b))
+        session.popTo(0)
+        assertTrue(cc.areDisequal(a, first))
+        assertFalse(cc.areDisequal(b, first))
+
+        remaining = Long.MAX_VALUE
+        val peers = IntArray(192) { cc.addConstant() }
+        for (peer in peers) assertTrue(cc.addEqualityLiteral(Lit.make(1, true), a, peer))
+        assertTrue(cc.addEqualityLiteral(Lit.make(2, true), a, b))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, false))))
+        remaining = 80L
+        var result = session.push(SearchDecision.Bool(merge))
+        repeat(16) {
+            if (result is ComponentResult.Indeterminate) {
+                remaining = 80L
+                result = session.propagate()
+            }
+        }
+        assertIs<ComponentResult.Consistent>(result)
+        assertTrue(cc.areDisequal(b, first))
+        assertTrue(cc.areDisequal(b, last))
+        assertTrue(cc.areDisequal(b, peers.last()))
+        assertEquals(true, session.boolValue(2))
+    }
+
+    @Test
     fun `a distinct group collision after a pause should explain the merge and restore earlier groups on undo`() {
         val cc = CongruenceClosureComponent()
         val a = cc.addConstant()
@@ -89,8 +135,8 @@ class CongruenceClosureComponentMergeTest {
         val a = cc.addConstant()
         val b = cc.addConstant()
         val c = cc.addConstant()
-        val separate = Lit.make(0, false)
         val d = cc.addConstant()
+        val separate = Lit.make(0, false)
         repeat(256) { assertTrue(cc.addEqualityLiteral(separate xor 1, a, cc.addConstant())) }
         assertTrue(cc.addEqualityLiteral(separate xor 1, a, b))
         assertTrue(cc.addEqualityLiteral(Lit.make(1, true), a, b, reified = false))
