@@ -31,6 +31,15 @@ class SmtExactValueTest {
     }
 
     @Test
+    fun `an objective value should render as a plain number unless it is irrational`() {
+        val rational = AlgebraicArithmetic().roots(RationalPolynomial.of(-1, 0, 4))
+        val irrational = AlgebraicArithmetic().roots(RationalPolynomial.of(-2, 0, 1)).last()
+
+        assertEquals(listOf("-1/2", "1/2"), rational.map(::smtObjectiveText))
+        assertEquals("(root-obj (+ (- 2) (* 1 (^ x 2))) 2)", smtObjectiveText(irrational))
+    }
+
+    @Test
     fun `rational roots beyond the recognition allowance should keep their algebraic terms`() {
         val root = parseBigInt("1" + "0".repeat(400))
         val square = root * root

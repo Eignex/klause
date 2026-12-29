@@ -89,7 +89,7 @@ class CliModeSmtTest {
         val output = solveSource(".smt2", "(declare-const x Real) (minimize (* x x)) (check-sat)", "-e", "cp", "-s")
 
         assertPrints(
-            output, "sat", "; objective=0.0", "; objectiveBound=0.0", "; optimizationStatus=optimal",
+            output, "sat", "; objective=0", "; objectiveBound=0", "; optimizationStatus=optimal",
             "; solvePipeline=quadratic-polynomial",
         )
     }
@@ -104,8 +104,8 @@ class CliModeSmtTest {
 
         assertTrue("; optimizationStatus=unattained-supremum" in output.lines(), output)
         assertTrue("; objectiveBoundDirection=upper" in output.lines(), output)
-        assertTrue("; objectiveBound=5.0" in output.lines(), output)
-        assertFalse("; objective=5.0" in output.lines(), output)
+        assertTrue("; objectiveBound=5" in output.lines(), output)
+        assertFalse("; objective=5" in output.lines(), output)
     }
 
     @Test
@@ -117,7 +117,7 @@ class CliModeSmtTest {
             "-e", "ls", "-s", "--param", "nia-moves=1",
         )
 
-        assertTrue("; objective=10000000000000000000000000000000000000000.0" in output.lines(), output)
+        assertTrue("; objective=10000000000000000000000000000000000000000" in output.lines(), output)
         assertTrue("(define-fun i () Int 100000000000000000000)" in output, output)
         assertPrints(output, "; optimizationStatus=best-found", "; lsCompletions=1")
     }

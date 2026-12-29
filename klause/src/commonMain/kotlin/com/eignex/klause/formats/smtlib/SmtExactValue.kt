@@ -42,8 +42,13 @@ fun smtRealTerm(value: String): String {
     return if (negative) "(- $term)" else term
 }
 
-/** Render a certified algebraic real in exact SMT syntax, as a rational term when the root is recognized as one. */
-fun smtAlgebraicTerm(value: AlgebraicReal, cancellation: ExecutionControl = ExecutionControl.Never): String =
+/** Render the value of an objective as an exact integer or fraction, or as an SMT root term when it is irrational. */
+fun smtObjectiveText(value: AlgebraicReal): String =
+    (value.rational ?: recognizedRational(value, ExecutionControl.Never))?.toString()
+        ?: smtRootTerm(value.definingCoefficients, value.rootIndex)
+
+// A certified algebraic real in exact SMT syntax, as a rational term when the root is recognized as one.
+internal fun smtAlgebraicTerm(value: AlgebraicReal, cancellation: ExecutionControl = ExecutionControl.Never): String =
     (value.rational ?: recognizedRational(value, cancellation))?.let { smtRealTerm(it.toString()) }
         ?: smtRootTerm(value.definingCoefficients, value.rootIndex, cancellation)
 
