@@ -18,7 +18,6 @@ internal class TriangularBounds(
 
 // In a lower-triangular `h` each row's pivot is its last column, so sweeping top to bottom bounds each pivot from
 // `h(i, p)·y_p ∈ [rowLo(i) − maxRest, rowHi(i) − minRest]` over the already-bounded earlier columns, rounding inward.
-@Suppress("NestedBlockDepth", "CyclomaticComplexMethod")
 internal fun triangularBounds(
     h: List<SparseIntRow>,
     cols: Int,
@@ -33,32 +32,43 @@ internal fun triangularBounds(
         if (pivot < 0 || pivot >= cols) continue
         if (lo[pivot] != null || hi[pivot] != null) continue // a later row must not overwrite the bound
 
-        // The rest-interval of the columns before the pivot; either side goes null once a term is open.
-        var restLo: BigInt? = BIG_ZERO
-        var restHi: BigInt? = BIG_ZERO
-        for (k in row.index.indices) {
-            val j = row.index[k]
-            if (j >= pivot) break
-            val a = row.value[k]
-            val termLo = if (a > BIG_ZERO) lo[j]?.times(a) else hi[j]?.times(a)
-            val termHi = if (a > BIG_ZERO) hi[j]?.times(a) else lo[j]?.times(a)
-            restLo = if (termLo == null || restLo == null) null else restLo + termLo
-            restHi = if (termHi == null || restHi == null) null else restHi + termHi
-        }
-
-        val lowSide = rowLo[i]
-        val highSide = rowHi[i]
-        val prodLo = if (lowSide == null || restHi == null) null else lowSide - restHi
-        val prodHi = if (highSide == null || restLo == null) null else highSide - restLo
-        val c = row.value[row.index.size - 1]
-        if (c > BIG_ZERO) {
-            lo[pivot] = prodLo?.let { ceilDiv(it, c) }
-            hi[pivot] = prodHi?.let { floorDiv(it, c) }
-        } else {
-            // Dividing by a negative coefficient exchanges the two sides.
-            lo[pivot] = prodHi?.let { ceilDiv(it, c) }
-            hi[pivot] = prodLo?.let { floorDiv(it, c) }
+        row.boundTerm(row.index.lastIndex, rowLo[i], rowHi[i], lo, hi) { newLo, newHi ->
+            lo[pivot] = newLo
+            hi[pivot] = newHi
         }
     }
     return TriangularBounds(lo, hi)
+}
+
+// The bounds that `rowLo ≤ row ≤ rowHi` puts on the column of its term [term] while the other columns stay in
+// `lo`..`hi`, rounded inward. A side is null when it is open.
+internal inline fun SparseIntRow.boundTerm(
+    term: Int,
+    rowLo: BigInt?,
+    rowHi: BigInt?,
+    lo: Array<BigInt?>,
+    hi: Array<BigInt?>,
+    bound: (BigInt?, BigInt?) -> Unit,
+) {
+    var restMin: BigInt? = BIG_ZERO
+    var restMax: BigInt? = BIG_ZERO
+    for (other in index.indices) {
+        if (other == term) continue
+        val column = index[other]
+        val coefficient = value[other]
+        val positive = coefficient > BIG_ZERO
+        val low = if (positive) lo[column] else hi[column]
+        val high = if (positive) hi[column] else lo[column]
+        restMin = if (restMin == null || low == null) null else restMin + coefficient * low
+        restMax = if (restMax == null || high == null) null else restMax + coefficient * high
+    }
+    val most = restMin?.let { rowHi?.minus(it) }
+    val least = restMax?.let { rowLo?.minus(it) }
+    val divisor = value[term]
+    // Dividing by a negative coefficient exchanges the two sides.
+    val positive = divisor > BIG_ZERO
+    bound(
+        (if (positive) least else most)?.let { ceilDiv(it, divisor) },
+        (if (positive) most else least)?.let { floorDiv(it, divisor) },
+    )
 }
