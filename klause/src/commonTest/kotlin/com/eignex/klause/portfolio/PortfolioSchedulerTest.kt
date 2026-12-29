@@ -21,6 +21,37 @@ class PortfolioSchedulerTest {
     private val settings = SchedulerSettings(limits, TestTimeSource(), lanes = 1, workScheduled = true)
 
     @Test
+    fun `an expensive LP without deductions should yield its first solution reservation to a complete peer`() {
+        for (pruned in listOf(false, true)) {
+            val arms = listOf(
+                SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault),
+                SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
+                SchedulingArm(ArmFamily.LocalSearch, emptySet()),
+            )
+            val localRoster = SchedulingRoster(arms, Array(3) { ArmSnapshot() }, BooleanArray(3), BooleanArray(3))
+            val reserved = SchedulerSettings(limits, TestTimeSource(), lanes = 1, workScheduled = true,
+                minShares = doubleArrayOf(LINEAR_MIP_LP_SHARE, 0.0, 0.0))
+            val scheduler = PortfolioScheduler(localRoster, reserved, fixedBandit(3, 0))
+            val lp = LpStatsSink().also {
+                it.observeSolve()
+                it.observeWork(100_000L)
+                if (pruned) it.observePrune()
+            }.snapshot()
+            repeat(3) {
+                val claim = checkNotNull(scheduler.claim(0))
+                val stats = if (claim.arm == 0) SolveStats(lp = lp) else null
+                scheduler.settle(claim, stats, newSearch = true, work = 10L, failed = false,
+                    initializationCancelled = false)
+                scheduler.finish(claim, 0L)
+            }
+
+            val next = checkNotNull(scheduler.claim(0))
+
+            assertEquals(if (pruned) 0 else 1, next.arm)
+        }
+    }
+
+    @Test
     fun `pending preparation should resume after the last sibling probe`() {
         val scheduler = PortfolioScheduler(roster, settings, fixedBandit(2, 0))
         repeat(2) {
