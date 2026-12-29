@@ -1,0 +1,103 @@
+package com.eignex.klause.util
+
+import com.eignex.util.collections.IntArrayList
+
+internal class StrongComponentScratch(val capacity: Int) {
+    val index = IntArray(capacity)
+    val lowlink = IntArray(capacity)
+    val onStack = BooleanArray(capacity)
+    val tarjanStack = IntArray(capacity)
+    val callStack = IntArray(capacity)
+    val iterStack = IntArray(capacity)
+}
+
+// Writes the component of every node below [total] to [sccId], numbered in completion order. [target] maps an entry
+// of [adj] to its head node, or to a negative value when the edge is absent.
+internal inline fun labelStrongComponents(
+    adj: Array<IntArrayList>,
+    total: Int,
+    scratch: StrongComponentScratch,
+    sccId: IntArray,
+    target: (Int) -> Int,
+) = labelStrongComponents(
+    total, scratch, sccId,
+    first = { node -> if (adj[node].isEmpty()) -1 else 0 },
+    next = { node, position -> if (position + 1 < adj[node].size) position + 1 else -1 },
+    target = { node, position -> target(adj[node][position]) },
+)
+
+// The edges of a node are the cursors from [first] through [next] until a negative one, each leading to [target] unless
+// that is negative. [root] runs before each search from a new root, and a caller may return out of any of the lambdas.
+// Inline, since it runs per propagation. Iterative to avoid recursion-depth blowup on large graphs.
+// Tarjan, "Depth-first search and linear graph algorithms", SIAM J. Comput. 1(2), 1972,
+// https://doi.org/10.1137/0201010
+@Suppress("LongParameterList")
+internal inline fun labelStrongComponents(
+    total: Int,
+    scratch: StrongComponentScratch,
+    sccId: IntArray,
+    root: () -> Unit = {},
+    first: (Int) -> Int,
+    next: (Int, Int) -> Int,
+    target: (Int, Int) -> Int,
+) {
+    val index = scratch.index
+    index.fill(-1, 0, total)
+    val lowlink = scratch.lowlink
+    val onStack = scratch.onStack
+    onStack.fill(false, 0, total)
+    val tarjanStack = scratch.tarjanStack
+    var stackTop = 0
+    var nextIndex = 0
+    var nextScc = 0
+    val callStack = scratch.callStack
+    val iterStack = scratch.iterStack
+    for (start in 0 until total) {
+        if (index[start] != -1) continue
+        root()
+        var depth = -1
+        var entered = start
+        while (true) {
+            if (entered >= 0) {
+                depth++
+                callStack[depth] = entered
+                iterStack[depth] = first(entered)
+                index[entered] = nextIndex
+                lowlink[entered] = nextIndex
+                nextIndex++
+                tarjanStack[stackTop++] = entered
+                onStack[entered] = true
+                entered = -1
+            }
+            val v = callStack[depth]
+            var cursor = iterStack[depth]
+            var w = -1
+            while (w < 0 && cursor >= 0) {
+                w = target(v, cursor)
+                cursor = next(v, cursor)
+            }
+            if (w >= 0) {
+                iterStack[depth] = cursor
+                if (index[w] == -1) {
+                    entered = w
+                } else if (onStack[w] && index[w] < lowlink[v]) {
+                    lowlink[v] = index[w]
+                }
+            } else {
+                if (lowlink[v] == index[v]) {
+                    while (true) {
+                        val member = tarjanStack[--stackTop]
+                        onStack[member] = false
+                        sccId[member] = nextScc
+                        if (member == v) break
+                    }
+                    nextScc++
+                }
+                depth--
+                if (depth < 0) break
+                val parent = callStack[depth]
+                if (lowlink[v] < lowlink[parent]) lowlink[parent] = lowlink[v]
+            }
+        }
+    }
+}

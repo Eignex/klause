@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.open
 
 import com.eignex.klause.ir.EffectiveSourceSemantics
+import com.eignex.klause.ir.requireMatchingSemantics
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.stats.SolveStats
 
@@ -36,13 +37,8 @@ sealed interface OpenTheoryResult {
 }
 
 internal fun OpenTheoryResult.withSourceSemantics(semantics: EffectiveSourceSemantics): OpenTheoryResult {
-    val previous = this.semantics
-    require(previous == null ||
-        (previous.declared == semantics.declared && previous.effective == semantics.effective)
-    ) {
-        "result belongs to a different source interpretation"
-    }
-    if (previous === semantics) return this
+    requireMatchingSemantics("result", this.semantics, semantics)
+    if (this.semantics === semantics) return this
     return when (this) {
         is OpenTheoryResult.Sat -> copy(semantics = semantics)
         is OpenTheoryResult.Unsat -> copy(semantics = semantics)

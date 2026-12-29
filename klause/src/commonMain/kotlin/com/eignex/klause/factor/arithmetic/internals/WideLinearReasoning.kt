@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.arithmetic.internals
 
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.PropagationState
@@ -47,12 +48,18 @@ internal fun wideSideReason(
     return if (out.size == 0) null else out.toIntArray()
 }
 
-internal fun wideSumRange(state: PropagationState, vars: IntArray, coeffs: Array<BigInt>): Pair<BigInt, BigInt> =
+internal fun wideSumRange(
+    state: PropagationState,
+    vars: IntArray,
+    coeffs: Array<BigInt>,
+    domains: Array<IntDomain> = state.intDomains,
+    constant: BigInt = BIG_ZERO,
+): Pair<BigInt, BigInt> =
     linearRowExtrema(
         size = vars.size,
-        initial = BIG_ZERO,
+        initial = constant,
         coefficient = { coeffs[it] },
-        bounds = { state.intDomains[vars[it]] },
+        bounds = { domains[vars[it]] },
         nonNegative = { it >= BIG_ZERO },
         endpoint = { domain, upper -> if (upper) domain.max else domain.min },
         addProduct = { sum, coefficient, bound -> sum + coefficient * bigIntOf(bound) },

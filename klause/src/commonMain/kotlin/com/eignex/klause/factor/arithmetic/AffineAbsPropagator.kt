@@ -16,13 +16,8 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
-import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.maxOf
-import com.eignex.util.numbers.minOf
-import com.eignex.util.numbers.minus
-import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
 
 internal class AffineAbsPropagator(private val factor: Abs) : Propagator {
@@ -47,7 +42,7 @@ internal class AffineAbsPropagator(private val factor: Abs) : Propagator {
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         state.propagatorFailures.remove(this)
         for (row in lowerRows) if (!enforce(row, state, premises = null)) return false
-        val (lo, hi) = range(affineOperand, state.intDomains)
+        val (lo, hi) = operandRange(state, state.intDomains)
         val magnitude = maxOf(lo.abs(), hi.abs())
         val upper = toRowTerms(affineResult.comparedTo(WideAffineInt(emptyMap(), magnitude), BIG_ONE, LinearOp.LE))
         if (!enforce(upper, state, operandBoundsPremises(state, magnitude))) return false
@@ -69,18 +64,8 @@ internal class AffineAbsPropagator(private val factor: Abs) : Propagator {
         }
     }
 
-    private fun range(value: WideAffineInt, domains: Array<IntDomain>): Pair<BigInt, BigInt> {
-        var lower = value.constant
-        var upper = value.constant
-        for ((variable, coefficient) in value.coefficients) {
-            val domain = domains[variable]
-            val first = coefficient * bigIntOf(domain.min)
-            val last = coefficient * bigIntOf(domain.max)
-            lower += minOf(first, last)
-            upper += maxOf(first, last)
-        }
-        return lower to upper
-    }
+    private fun operandRange(state: PropagationState, domains: Array<IntDomain>): Pair<BigInt, BigInt> =
+        wideSumRange(state, operandVars, operandCoeffs, domains, affineOperand.constant)
 
     private fun possible(row: RowTerms, state: PropagationState): Boolean {
         val (sumLo, sumHi) = wideSumRange(state, row.vars, row.coeffs)
@@ -91,7 +76,7 @@ internal class AffineAbsPropagator(private val factor: Abs) : Propagator {
         wideSideReason(state, operandVars, operandCoeffs, useLo, excludeIdx = -1, auxLit = null)
 
     private fun operandBoundsPremises(state: PropagationState, magnitude: BigInt): IntArray? {
-        val (rootLo, rootHi) = range(affineOperand, state.rootDomains)
+        val (rootLo, rootHi) = operandRange(state, state.rootDomains)
         val loSide = if (rootLo < -magnitude) operandSideReason(state, useLo = true) else null
         val hiSide = if (rootHi > magnitude) operandSideReason(state, useLo = false) else null
         return mergeReasons(loSide, hiSide)
