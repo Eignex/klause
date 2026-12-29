@@ -263,6 +263,9 @@ internal fun Compiler.Builder.channelValue(xs: IntArray, v: Int, start: Int) {
 // XCSP3 Semantics 32: `∀i: x[i] ∈ yStart..yStart + |Y| - 1 ∧ y[x[i] - yStart] = i + xStart`;
 // a `y[j]` whose `j` no `x[i]` takes is unconstrained.
 internal fun Compiler.Builder.channelPartial(x: IntArray, y: IntArray, xStart: Int, yStart: Int) {
+    // Two positions choosing the same cell would force it to two different indices.
+    if (x.toSet().size != x.size) return postFalse()
+    classes.within("redundantConstraints") { postAllDifferent(x) }
     val cells = y.widenToLong()
     for (i in x.indices) {
         factors.add(
