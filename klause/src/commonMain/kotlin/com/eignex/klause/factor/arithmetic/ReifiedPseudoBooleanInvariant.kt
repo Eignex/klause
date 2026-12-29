@@ -30,10 +30,10 @@ internal class ReifiedPseudoBooleanInvariant(
         val auxFlip = BoolFlip(auxBoolVar)
         val wantHolds = aux
         val curDist = distance(sum)
-        for (i in literals.indices) {
+        forEachRepairIndex(state, literals.size) { i ->
             val lit = literals[i]
             val v = Lit.variable(lit)
-            if (v == auxBoolVar) continue
+            if (v == auxBoolVar) return@forEachRepairIndex
             val isTrue = Lit.evaluate(lit, state.assignment.boolValue(v))
             val change = if (isTrue) -weights[i] else weights[i]
             val newDist = distance(sum + change)

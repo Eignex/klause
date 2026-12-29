@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.bool
 
+import com.eignex.klause.factor.arithmetic.forEachRepairIndex
 import com.eignex.klause.factor.bool.internals.litTrueInLsState
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.Invariant
@@ -86,7 +87,9 @@ internal class ClauseInvariant private constructor(private val clause: Clause? =
         val clause = clause(state, factorId)
         if (clause.tautological) return
         if (!isViolated(state, factorId)) return
-        for (v in clause.boolVars) sink.addChannelingBoolFlip(state, v)
+        forEachRepairIndex(state, clause.literals.size) { i ->
+            sink.addChannelingBoolFlip(state, Lit.variable(clause.literals[i]))
+        }
     }
 
     override val maintainsBreakMakeIncrementally: Boolean get() = true

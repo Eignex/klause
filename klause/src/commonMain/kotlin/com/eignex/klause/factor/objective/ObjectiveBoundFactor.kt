@@ -1,5 +1,7 @@
 package com.eignex.klause.factor.objective
 
+import com.eignex.klause.factor.arithmetic.LINEAR_REPAIR_SAMPLE_CAP
+import com.eignex.klause.factor.arithmetic.forEachRepairIndex
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
@@ -170,21 +172,43 @@ internal class ObjectiveBoundInvariant(
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         if (state.longPayload[factorId] <= bound.value) return
-        proposeLoweringSteps(state, boolVars, boolWeights, intVars, intCoeffs, sink)
+        proposeLoweringSteps(state, boolVars, boolWeights, intVars, intCoeffs, sink, 0) {}
     }
 }
 
-// Moves each discrete term one step in the direction that lowers the sum.
-private fun proposeLoweringSteps(
+// The three variable spaces share one sample. Their combined width can exceed an Int.
+private inline fun forEachObjectiveIndex(state: LocalSearchState, size: Long, action: (Long) -> Unit) {
+    if (size <= Int.MAX_VALUE) {
+        forEachRepairIndex(state, size.toInt()) { action(it.toLong()) }
+    } else {
+        repeat(LINEAR_REPAIR_SAMPLE_CAP) { action(state.rng.nextLong(size)) }
+    }
+}
+
+private inline fun proposeLoweringSteps(
     state: LocalSearchState,
     boolVars: IntArray,
     boolWeights: LongArray,
     intVars: IntArray,
     intCoeffs: LongArray,
     sink: MoveSink,
+    realCount: Int,
+    lowerReal: (Int) -> Unit,
 ) {
-    for (i in boolVars.indices) sink.addLoweringFlip(state, boolVars[i], boolWeights[i])
-    for (i in intVars.indices) sink.addLoweringStep(state, intVars[i], intCoeffs[i])
+    val discreteCount = boolVars.size.toLong() + intVars.size
+    forEachObjectiveIndex(state, discreteCount + realCount) { index ->
+        when {
+            index < boolVars.size -> {
+                val i = index.toInt()
+                sink.addLoweringFlip(state, boolVars[i], boolWeights[i])
+            }
+            index < discreteCount -> {
+                val i = (index - boolVars.size).toInt()
+                sink.addLoweringStep(state, intVars[i], intCoeffs[i])
+            }
+            else -> lowerReal((index - discreteCount).toInt())
+        }
+    }
 }
 
 // For sums a `Long` cannot carry exactly. The ratchet only steers search and every incumbent is evaluated from its
@@ -265,8 +289,7 @@ internal class FloatObjectiveBoundInvariant(
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         val overshoot = cell(state, factorId)[0] - bound.realLimit
         if (overshoot <= 0.0) return
-        proposeLoweringSteps(state, boolVars, boolWeights, intVars, intCoeffs, sink)
-        for (i in realVars.indices) {
+        proposeLoweringSteps(state, boolVars, boolWeights, intVars, intCoeffs, sink, realVars.size) { i ->
             val r = realVars[i]
             val target = state.assignment.realValue(r) - overshoot / realCoeffs[i]
             val clamped = target.coerceIn(state.problem.realLower[r], state.problem.realUpper[r])
