@@ -319,7 +319,7 @@ class LinearObjective private constructor(
 
     /** Exact integer objective value of [sample]; lower is better. Throws on 64-bit overflow. */
     fun evaluateLong(sample: Sample): Long =
-        denseCost(sample)?.numerator?.toObjectiveLong()
+        denseCost(sample)?.num?.toObjectiveLong()
             ?: discreteSumOrNull(sample) ?: wideDiscreteBigInt(sample).toObjectiveLong()
 
     /** Exact value of [sample], using certified real values when present and binary64 coefficients. */
