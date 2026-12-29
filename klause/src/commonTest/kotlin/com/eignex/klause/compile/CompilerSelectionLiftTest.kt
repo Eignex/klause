@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.model.IntLit
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.schema.VariableSchema
@@ -19,10 +20,26 @@ import com.eignex.klause.schema.plus
 import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class CompilerSelectionLiftTest {
+    @Test
+    fun `literal selection should retain repeated constants and zero based positions`() {
+        class S : VariableSchema() {
+            val i by intVar(-1, 3)
+            val relation by constraint { element(i, listOf(IntLit(-3), IntLit(7), IntLit(-3))) eq -3 }
+        }
+        val compiled = S().compile()
+        val selection = compiled.problem.factors.filterIsInstance<Element>().single()
+
+        assertFalse(selection.arrIsVars)
+        assertEquals(listOf(-3L, 7L, -3L), selection.arr.toList())
+        val samples = BacktrackSolver(compiled.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+        assertEquals(setOf(0L, 2L), samples.map { it.intValue(selection.idx) }.toSet())
+    }
+
     @Test
     fun `reified extrema should preserve both truth values`() {
         class S : VariableSchema() {
