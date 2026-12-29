@@ -157,7 +157,7 @@ internal class RationalHintFailure : RuntimeException()
 internal class RationalRank(val rank: Int) : RuntimeException()
 
 internal class RationalMeter(val limits: RationalBasisLimits, private val cancellation: ExecutionControl) {
-    private val start = TimeSource.Monotonic.markNow()
+    private val start = if (limits.time.isFinite()) TimeSource.Monotonic.markNow() else null
     private var work = 0L
     private var allocation = 0L
     private var peakFill = 0
@@ -171,7 +171,7 @@ internal class RationalMeter(val limits: RationalBasisLimits, private val cancel
 
     fun poll() {
         if (cancellation()) throw RationalStop(RationalBasisDecline.CANCELLED)
-        if (start.elapsedNow() >= limits.time) throw RationalStop(RationalBasisDecline.TIME)
+        if (start != null && start.elapsedNow() >= limits.time) throw RationalStop(RationalBasisDecline.TIME)
     }
 
     fun pollResult(result: () -> RationalBasisBuild): RationalBasisBuild = try {
