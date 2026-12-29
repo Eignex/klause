@@ -19,11 +19,11 @@ import com.eignex.klause.solver.search.TrailUnassignListener
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.solver.search.Vsids
 import com.eignex.klause.solver.search.WatchedClauseStore
+import com.eignex.klause.solver.search.literalBlockDistance
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.FALSE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.TRUE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.UNASSIGNED
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 import kotlin.random.Random
 
 // The formula owns its encoding, phase order and witness tracker. Every learned clause
@@ -79,44 +79,33 @@ internal class PolynomialBooleanPropagation(
     private var witnesses: PolynomialBooleanWitness? = null
     private var assumptionConflict: IntArray = EMPTY_INT_ARRAY
 
-    private val baseWatchHost = object : ClauseWatchHost {
-        override fun truth(literal: Int): Boolean? {
-            arithmetic.step()
-            return literalTruth(literal)
-        }
+    private open inner class ReasonHost(private val kind: Byte) : ClauseWatchHost {
+        override fun truth(literal: Int): Boolean? = trail.truth(literal)
 
         override fun levelOf(literal: Int): Int = trail.levelOf(literal)
 
         override fun implied(clause: Int, literal: Int): ComponentResult {
-            assignInternal(literal ushr 1, literalValue(literal), REASON_BASE, clause)
+            if (kind == REASON_LEARNED) learning.implied(clause, literal)
+            assignInternal(literal, kind, clause)
             return ComponentResult.Consistent
         }
 
         override fun conflicted(clause: Int): ComponentResult {
-            pendingConflictKind = REASON_BASE
+            pendingConflictKind = kind
             pendingConflictClause = clause
             return CONFLICT_SENTINEL
+        }
+    }
+
+    private val baseWatchHost = object : ReasonHost(REASON_BASE) {
+        override fun truth(literal: Int): Boolean? {
+            arithmetic.step()
+            return super.truth(literal)
         }
     }
 
     // FlatLearnedClauseStore meters each watch visit and literal read through chargeWork.
-    private val learnedWatchHost = object : ClauseWatchHost {
-        override fun truth(literal: Int): Boolean? = literalTruth(literal)
-
-        override fun levelOf(literal: Int): Int = trail.levelOf(literal)
-
-        override fun implied(clause: Int, literal: Int): ComponentResult {
-            learning.implied(clause, literal)
-            assignInternal(literal ushr 1, literalValue(literal), REASON_LEARNED, clause)
-            return ComponentResult.Consistent
-        }
-
-        override fun conflicted(clause: Int): ComponentResult {
-            pendingConflictKind = REASON_LEARNED
-            pendingConflictClause = clause
-            return CONFLICT_SENTINEL
-        }
-    }
+    private val learnedWatchHost = ReasonHost(REASON_LEARNED)
 
     private val leafBranchingState = object : BranchingState {
         override val numBoolVars: Int get() = leaves.size
@@ -212,10 +201,7 @@ internal class PolynomialBooleanPropagation(
 
     fun assign(index: Int, value: Int): Boolean {
         arithmetic.step()
-        val current = trail.rawBoolValue(index)
-        if (current != UNASSIGNED) return current == value
-        assignInternal(index, value, REASON_NONE, NO_REASON)
-        return true
+        return assertUnit(lit(index, value))
     }
 
     override fun propagate(): Boolean = arithmetic.execution.operation { propagateClauses() }
@@ -259,7 +245,7 @@ internal class PolynomialBooleanPropagation(
             arithmetic.step()
             val lit = rawLits[i]
             val v = lit ushr 1
-            if (trail.levelOf(lit) == 0 && isFalse(lit)) continue
+            if (trail.levelOf(lit) == 0 && trail.isFalseLiteral(lit)) continue
             if (dedupSeen[v] == stamp) continue
             dedupSeen[v] = stamp
             dedupScratch.add(lit)
@@ -287,7 +273,11 @@ internal class PolynomialBooleanPropagation(
         }
         if (firstLevel <= 0) return false
         if (firstLevel > secondLevel) {
-            recordConflictAndBump(clause, lbd = countDistinctLevels(clause))
+            val lbd = literalBlockDistance(clause) {
+                arithmetic.step()
+                trail.levelOf(it)
+            }
+            recordConflictAndBump(clause, lbd)
             backtrackTo(secondLevel)
             val result = learning.addLemma(clause, learnedWatchHost)
             return result is ComponentResult.Consistent
@@ -315,14 +305,7 @@ internal class PolynomialBooleanPropagation(
         )
     }
 
-    override fun truth(literal: Int): Int {
-        val v = trail.rawBoolValue(literal ushr 1)
-        return when {
-            v < 0 -> BooleanRegionState.TRUTH_UNASSIGNED
-            v == ((literal and 1) xor 1) -> BooleanRegionState.TRUTH_TRUE
-            else -> BooleanRegionState.TRUTH_FALSE
-        }
-    }
+    override fun truth(literal: Int): Boolean? = trail.truth(literal)
 
     override fun recordAssumptionConflict(literal: Int) {
         assumptionConflict = computeAssumptionConflict(literal, currentLevel)
@@ -334,8 +317,8 @@ internal class PolynomialBooleanPropagation(
     }
 
     override fun enter(literal: Int, implied: Boolean) {
-        enterLevel(SearchDecision.Bool(literal))
-        if (!implied) assignInternal(literal ushr 1, literalValue(literal), REASON_NONE, NO_REASON)
+        trail.enter(SearchDecision.Bool(literal))
+        if (!implied) assignInternal(literal, REASON_NONE, NO_REASON)
     }
 
     fun solveBoolean(): Boolean = initialize() && search() == BooleanRegionResult.Witness
@@ -396,9 +379,9 @@ internal class PolynomialBooleanPropagation(
     }
 
     private fun assertUnit(literal: Int): Boolean {
-        if (isFalse(literal)) return false
-        if (!isTrue(literal)) assignInternal(literal ushr 1, literalValue(literal), REASON_NONE, NO_REASON)
-        return true
+        val current = trail.truth(literal)
+        if (current == null) assignInternal(literal, REASON_NONE, NO_REASON)
+        return current != false
     }
 
     private fun reasonForAnalysis(variable: Int, implied: Int): SearchExplanation? {
@@ -474,15 +457,11 @@ internal class PolynomialBooleanPropagation(
         return leaves[picked.varId]
     }
 
-    private fun enterLevel(decision: SearchDecision) {
-        trail.enter(decision)
-    }
-
-    private fun assignInternal(node: Int, value: Int, kind: Byte, clauseId: Int) {
-        trail.assignBool(node, value, source = null, atoms = null)
+    private fun assignInternal(literal: Int, kind: Byte, clauseId: Int) {
+        val node = literal ushr 1
+        trail.assignBool(node, literalValue(literal), source = null, atoms = null)
         reasonKind[node] = kind
         reasonClause[node] = clauseId
-        savedPhase[node] = value
         witnesses?.changed(node)
         if (nodes[node] is FormulaNode.Atom) numericChanges++
     }
@@ -518,15 +497,6 @@ internal class PolynomialBooleanPropagation(
                 }
             }
         }
-    }
-
-    private fun countDistinctLevels(clause: IntArray): Int {
-        val levels = IntHashSet(clause.size)
-        for (i in clause.indices) {
-            arithmetic.step()
-            levels.add(trail.levelOf(clause[i]))
-        }
-        return levels.size
     }
 
     private fun encodeNode(index: Int, node: FormulaNode): Boolean = when (node) {
@@ -632,15 +602,6 @@ internal class PolynomialBooleanPropagation(
         }
         return ++dedupStamp
     }
-
-    private fun literalTruth(literal: Int): Boolean? {
-        val v = trail.rawBoolValue(literal ushr 1)
-        return if (v < 0) null else v == ((literal and 1) xor 1)
-    }
-
-    private fun isTrue(literal: Int): Boolean = trail.rawBoolValue(literal ushr 1) == ((literal and 1) xor 1)
-
-    private fun isFalse(literal: Int): Boolean = trail.rawBoolValue(literal ushr 1) == (literal and 1)
 
     companion object {
         private const val NO_CONFLICT: Int = -1

@@ -1332,10 +1332,7 @@ class SearchSession(
         return learning.propagate(learnedHost, trail, ::cancelled)
     }
 
-    override fun truth(literal: Int): Boolean? {
-        val value = trail.literalTruth(literal)
-        return if (value == UNASSIGNED) null else value == 1
-    }
+    override fun truth(literal: Int): Boolean? = trail.truth(literal)
 
     override fun levelOf(literal: Int): Int = trail.levelOf(literal)
 
