@@ -233,7 +233,7 @@ class SmtTermSession internal constructor(
         indicators = IndicatorComparisons(pseudoBoolean, ::allocateBoolLit, ::addPermanentClause)
         sharer = EqualitySharingComponent(cc, lira)
         boolDomain = BoolDomainComponent(cc)
-        nonlinear = IncrementalNonlinearComponent(lira, ::syncAllocatedBools)
+        nonlinear = IncrementalNonlinearComponent(lira, sharer, ::syncAllocatedBools)
         lazyBv = IncrementalBitVectorOpComponent(::syncAllocatedBools) { completeBooleans { combinedControl() } }
         bvDomain = BitVectorDomainComponent(cc, ::syncAllocatedBools) { literal -> completedTruth(literal) }
 

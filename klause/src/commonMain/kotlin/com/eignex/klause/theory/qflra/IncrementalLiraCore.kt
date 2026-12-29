@@ -1710,6 +1710,19 @@ internal class IncrementalLiraCore(
         return cell
     }
 
+    // The cell of the candidate within the current leaf, where every relation the search asserts holds and every
+    // integer keeps its value.
+    fun leafCell(): LiraModelCell? {
+        val cell = modelCell() ?: return null
+        settle(cell, assertedStack.map { it.relation })
+        for (integer in 0 until intVarCount) cell.fix(cell.column(integer, isReal = false))
+        return cell
+    }
+
+    // A point of [cell] over the structural columns.
+    fun pointWithin(cell: LiraModelCell, stop: ExecutionControl): List<BigFraction>? =
+        completeReals(cell.columns, cell.constraints, stop)?.let(::compactToStructural)
+
     // Adds relations a model has settled to a cell of its point.
     fun settle(cell: LiraModelCell, relations: List<NormalizedLinearRelation>) {
         val compactColumns = compactColumns()
