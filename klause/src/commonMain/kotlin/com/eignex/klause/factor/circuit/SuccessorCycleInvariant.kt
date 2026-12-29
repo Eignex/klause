@@ -287,8 +287,7 @@ internal open class SuccessorCycleInvariant(
         if (d.valueCount <= CIRCUIT_REPAIR_TARGETS) {
             d.values.forEach { propose(it) }
         } else {
-            if (cur < d.max) sink.addChannelingIntSet(state, v, d.higher(cur))
-            if (cur > d.min) sink.addChannelingIntSet(state, v, d.lower(cur))
+            sink.addNeighbourSteps(state, v)
             repeat(CIRCUIT_REPAIR_TARGETS) { propose(d.randomValue(state.rng)) }
         }
     }

@@ -113,6 +113,14 @@ internal fun buildSignedWeightByVar(weights: LongConstList, literals: IntArray, 
     return IntLongMap.build(keys = keys.toIntArray(), values = values.toLongArray(), absent = 0)
 }
 
+internal fun weightedTrueSum(state: LocalSearchState, weights: LongConstList, literals: IntArray): Long {
+    var sum = 0L
+    for (i in literals.indices) {
+        if (Lit.evaluate(literals[i], state.assignment.boolValue(Lit.variable(literals[i])))) sum += weights.at(i)
+    }
+    return sum
+}
+
 internal fun signedFlipDelta(state: LocalSearchState, signedByVar: IntLongMap, boolVar: Int, current: Boolean): Long {
     val signed = signedByVar[boolVar]
     if (signed == 0L) return 0L

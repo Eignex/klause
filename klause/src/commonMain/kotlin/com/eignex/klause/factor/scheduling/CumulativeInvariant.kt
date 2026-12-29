@@ -16,7 +16,6 @@ import com.eignex.klause.factor.scheduling.internals.simulateCumulativeResDelta
 import com.eignex.klause.factor.scheduling.internals.simulateCumulativeStartDelta
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.randomValue
 import com.eignex.klause.localsearch.ChannelingSink
 import com.eignex.klause.localsearch.ConditionalProductRepair
@@ -306,24 +305,14 @@ internal class CumulativeInvariant(
                 togglePresenceFootprints(state, ls, boolVar, reverse = true)
             }
         }
-        val cap = ls.cap
-        val usage = ls.usage
         var deltaOv = 0L
         for (i in presents.indices) {
             if (Lit.variable(presents[i]) != boolVar) continue
-            val d = curDur(state, i)
             val r = curRes(state, i)
-            if (d <= 0 || r <= 0) continue
-            val wasP = OptionalPresence.isPresentInAssignment(presents, i, state)
-            val sign = if (wasP) -1 else +1
+            if (r <= 0) continue
+            val old = if (OptionalPresence.isPresentInAssignment(presents, i, state)) r else 0L
             val s = state.assignment.intValue(starts[i])
-            val from = max(0L, s - ls.tLow).toInt()
-            val to = min(ls.usage.size.toLong(), s + d - ls.tLow).toInt()
-            for (t in from until to) {
-                val u = usage[t]
-                val nu = u + sign * r
-                deltaOv += max(0L, nu - cap) - max(0L, u - cap)
-            }
+            deltaOv += simulateCumulativeResDelta(ls, s, curDur(state, i), old, r - old)
         }
         return ls.overage + deltaOv
     }
@@ -496,8 +485,7 @@ internal class CumulativeInvariant(
                 if (beforePeak in dom) sink.addChannelingIntSet(state, v, beforePeak)
             }
         }
-        if (cur < dom.max) sink.addChannelingIntSet(state, v, dom.higher(cur))
-        if (cur > dom.min) sink.addChannelingIntSet(state, v, dom.lower(cur))
+        sink.addNeighbourSteps(state, v)
         val maxTargets = CUMULATIVE_START_REPAIR_TARGETS
         val few = dom.spanOrNull(maxTargets.toLong())
         if (few != null) {
@@ -818,30 +806,14 @@ internal class CumulativeInvariant(
             state.assignment.setInt(startVar, dom.min)
             return true
         }
-        candidates.clear()
-        candidates.add(dom.min)
-        for (p in 0 until placedEnd.size) {
-            val end = placedEnd[p]
-            if (end > dom.min && end <= dom.max) candidates.add(end)
-        }
-        val candOrder = argsortBy(candidates.size) { a, b -> candidates[a].compareTo(candidates[b]) }
-        var lastTried = Long.MIN_VALUE
-        var hasTried = false
-        for (ci in candOrder.indices) {
-            val s = dom.ceilingOrNull(candidates[candOrder[ci]]) ?: continue
-            if (hasTried && s == lastTried) continue
-            hasTried = true
-            lastTried = s
-            val e = saturatedEnd(s, dur)
-            if (intervalFits(s, e, res, cap, placedStart, placedEnd, placedRes, eventTimes, eventLoads)) {
-                state.assignment.setInt(startVar, s)
-                placedStart.add(s)
-                placedEnd.add(e)
-                placedRes.add(res)
-                return true
-            }
-        }
-        return false
+        val s = earliestFit(dom, candidates, placedEnd.size, { placedEnd[it] }) {
+            intervalFits(it, saturatedEnd(it, dur), res, cap, placedStart, placedEnd, placedRes, eventTimes, eventLoads)
+        } ?: return false
+        state.assignment.setInt(startVar, s)
+        placedStart.add(s)
+        placedEnd.add(saturatedEnd(s, dur))
+        placedRes.add(res)
+        return true
     }
 
     private fun saturatedEnd(start: Long, duration: Long): Long =

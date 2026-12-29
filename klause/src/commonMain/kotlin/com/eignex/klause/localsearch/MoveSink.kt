@@ -244,6 +244,14 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
         addRealSet(varId, newValue)
     }
 
+    // Steps [varId] to the next value above and then below its current one.
+    internal fun addNeighbourSteps(state: LocalSearchState, varId: Int) {
+        val current = state.assignment.intValue(varId)
+        val domain = state.rootDomains[varId]
+        if (current < domain.max) addChannelingIntSet(state, varId, domain.higher(current))
+        if (current > domain.min) addChannelingIntSet(state, varId, domain.lower(current))
+    }
+
     internal fun addChannelingCompound(state: LocalSearchState, parts: List<Move>) {
         addCompound(parts)
         if (parts.isNotEmpty()) {

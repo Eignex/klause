@@ -1,7 +1,5 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.solution.Move
 
 internal class ConditionalProductRepair(
@@ -40,10 +38,9 @@ internal class ConditionalProductRepair(
         }
         if (!sink.allowsInt(variable)) return
         for (fid in state.projection.intOccurrences[variable]) {
-            val row = (state.problem.factors[fid] as? Linear)?.takeIf { it.isReifiedIntegerRow } ?: continue
-            if (row.op != LinearOp.EQ || row.vars.size != 1) continue
+            val row = state.problem.factors[fid].asValueIndicator() ?: continue
             val constants = row.integerConstants ?: continue
-            if (constants.coeff(0) != 1L || constants.bound !in 0L..1L) continue
+            if (constants.bound !in 0L..1L) continue
             val desired = constants.bound == 0L
             val aux = row.activatorBoolVar
             if (state.assignment.boolValue(aux) != desired && !sink.allowsBool(aux)) continue
@@ -56,12 +53,10 @@ internal class ConditionalProductRepair(
         val tuning = state.tuning
         val maxPerPredicate = tuning.repairMaxAlternatives
         for (fid in state.projection.boolOccurrences[indicator]) {
-            val row = (state.problem.factors[fid] as? Linear)?.takeIf { it.isReifiedIntegerRow } ?: continue
-            if (row.op != LinearOp.EQ || row.vars.size != 1 || row.vars[0] == channel) continue
+            val row = state.problem.factors[fid].asValueIndicator() ?: continue
             val constants = row.integerConstants ?: continue
-            if (constants.coeff(0) != 1L) continue
             val variable = row.vars[0]
-            if (!sink.allowsInt(variable)) continue
+            if (variable == channel || !sink.allowsInt(variable)) continue
             val span = state.rootDomains[variable].spanOrNull(tuning.repairMaxChoiceValues) ?: continue
             val offset = if (desired) 0 else state.rng.nextInt(span.size)
             var emitted = 0

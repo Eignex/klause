@@ -51,12 +51,7 @@ interface Invariant {
     /** Suggests moves that may repair this factor; the default flips each Boolean and steps each int to a neighbour. */
     fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         for (b in state.problem.factors[factorId].boolVars) sink.addBoolFlip(b)
-        for (i in state.problem.factors[factorId].intVars) {
-            val cur = state.assignment.intValue(i)
-            val d = state.rootDomains[i]
-            if (cur < d.max) sink.addChannelingIntSet(state, i, d.higher(cur))
-            if (cur > d.min) sink.addChannelingIntSet(state, i, d.lower(cur))
-        }
+        for (i in state.problem.factors[factorId].intVars) sink.addNeighbourSteps(state, i)
     }
 
     /**

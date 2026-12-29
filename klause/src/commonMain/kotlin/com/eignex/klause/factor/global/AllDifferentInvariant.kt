@@ -249,10 +249,7 @@ internal class AllDifferentInvariant(
             sink.addCompound(listOf(Move.IntSet(occupant, wLong), Move.IntSet(holder, value)))
             swapsAdded++
         }
-        if (swapsAdded > 0) return
-        val cur = state.assignment.intValue(occupant)
-        if (cur < d.max) sink.addChannelingIntSet(state, occupant, d.higher(cur))
-        if (cur > d.min) sink.addChannelingIntSet(state, occupant, d.lower(cur))
+        if (swapsAdded == 0) sink.addNeighbourSteps(state, occupant)
     }
 
     override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
