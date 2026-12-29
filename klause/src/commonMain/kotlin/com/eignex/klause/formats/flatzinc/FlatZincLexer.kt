@@ -36,6 +36,7 @@ internal class FlatZincLexer(private val reader: CharReader) {
 
     private var line: Int = 1
     private var col: Int = 1
+    private val tokenText = StringBuilder()
 
     private val keywords: Set<String> = setOf(
         "predicate", "constraint", "solve", "satisfy", "minimize", "maximize",
@@ -97,7 +98,7 @@ internal class FlatZincLexer(private val reader: CharReader) {
     }
 
     private fun readIdentOrKeyword(startLine: Int, startCol: Int): FznToken {
-        val sb = StringBuilder()
+        val sb = tokenText.clear()
         while (true) {
             val code = reader.peek()
             if (code < 0) break
@@ -116,7 +117,7 @@ internal class FlatZincLexer(private val reader: CharReader) {
     }
 
     private fun readNumber(startLine: Int, startCol: Int): FznToken {
-        val sb = StringBuilder()
+        val sb = tokenText.clear()
         val negative = reader.peek() == '-'.code
         if (negative) {
             sb.append('-')
@@ -193,7 +194,7 @@ internal class FlatZincLexer(private val reader: CharReader) {
         startLine: Int,
         startCol: Int,
     ): FznToken.IntLit {
-        val digits = StringBuilder()
+        val digits = tokenText.clear()
         if (negative) digits.append('-')
         var digitCount = 0
         while (!reader.eof() && isRadixDigit(reader.peek().toChar(), radix)) {
@@ -224,7 +225,7 @@ internal class FlatZincLexer(private val reader: CharReader) {
 
     private fun readString(startLine: Int, startCol: Int): FznToken {
         advance()
-        val sb = StringBuilder()
+        val sb = tokenText.clear()
         while (!reader.eof() && reader.peek() != '"'.code) {
             if (reader.peek() == '\\'.code && reader.peek(1) >= 0) {
                 advance()
