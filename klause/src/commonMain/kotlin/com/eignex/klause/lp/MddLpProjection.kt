@@ -1,6 +1,7 @@
 package com.eignex.klause.lp
 
 import com.eignex.klause.factor.table.Mdd
+import com.eignex.klause.factor.table.mddBlock
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.util.collections.IntArrayList
@@ -26,18 +27,20 @@ internal fun Mdd.emitLpRelaxation(builder: RelaxationBuilder) {
     for (layer in 0 until n) {
         val box = builder.rootDomain(seq[layer])
         val live = builder.liveDomain(seq[layer])
-        var p = starts[layer]
-        val end = starts[layer + 1]
+        val block = starts.mddBlock(layer)
+        var p = starts[block]
+        val end = starts[block + 1]
         while (p < end) {
             val src = trans[p].toInt()
             val value = trans[p + 1]
             val dst = trans[p + 2].toInt()
             if (src in reach[layer] && value in box) {
+                val arc = if (starts.size == 2) layer.toLong() * trans.size + p else p.toLong()
                 val col = builder.auxColumn(
                     0L,
                     if (live.contains(value)) 1L else 0L,
                     presence = longArrayOf(seq[layer].toLong(), value),
-                    definition = LpAuxiliaryColumn(listOf(p.toLong()), 1L, true),
+                    definition = LpAuxiliaryColumn(listOf(arc), 1L, true),
                 )
                 flow.arc(layer, src, dst, col, value)
                 if (layer == n - 1 && dst in acceptingSet) flow.accepting.add(col)
@@ -81,8 +84,9 @@ private suspend fun SequenceScope<Unit>.prepareForwardReach(
     for (layer in 0 until n) {
         if (++visits % 256 == 0) yield(Unit)
         val dom = domainOf(factor.seq[layer])
-        var p = starts[layer]
-        val end = starts[layer + 1]
+        val block = starts.mddBlock(layer)
+        var p = starts[block]
+        val end = starts[block + 1]
         while (p < end) {
             if (++visits % 256 == 0) yield(Unit)
             if (trans[p].toInt() in reach[layer] && trans[p + 1] in dom) {
