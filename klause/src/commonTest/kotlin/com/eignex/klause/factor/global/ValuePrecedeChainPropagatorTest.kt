@@ -19,6 +19,7 @@ import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.holeReasonFor
 import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -40,7 +41,7 @@ class ValuePrecedeChainPropagatorTest {
             bDom,
             IntDomain(3, 3),
         )
-        val state = PropagationState(problem.bake())
+        val state = PropagationState(problem, Assumptions.None)
 
         assertNull(state.runToFixpoint(allFactors = true))
         assertEquals(IntDomain(1, 1), state.intDomains[0])
@@ -62,7 +63,7 @@ class ValuePrecedeChainPropagatorTest {
         val chains = compiled.problem.factors.filterIsInstance<ValuePrecedeChain>()
         assertEquals(1, chains.size)
 
-        val state = PropagationState(compiled.problem.bake())
+        val state = PropagationState(compiled.problem, Assumptions.None)
         assertNull(state.runToFixpoint(allFactors = true))
         val aId = compiled.intVarsByName.getValue("a")
         assertEquals(IntDomain(1, 1), state.intDomains[aId])
@@ -83,7 +84,7 @@ class ValuePrecedeChainPropagatorTest {
             d3,
             d4,
         )
-        val state = PropagationState(problem.bake())
+        val state = PropagationState(problem, Assumptions.None)
 
         assertNull(state.runToFixpoint(allFactors = true))
         assertEquals(IntDomain(1, 1), state.intDomains[0])
@@ -100,7 +101,7 @@ class ValuePrecedeChainPropagatorTest {
             IntDomain(2, 3),
             IntDomain(0, 4),
         )
-        val state = PropagationState(problem.bake())
+        val state = PropagationState(problem, Assumptions.None)
 
         assertNull(state.runToFixpoint(allFactors = true))
         assertEquals(IntDomain(1, 1), state.intDomains[0])
@@ -119,7 +120,7 @@ class ValuePrecedeChainPropagatorTest {
             d,
             d,
         )
-        val state = PropagationState(problem.bake())
+        val state = PropagationState(problem, Assumptions.None)
 
         assertNull(state.runToFixpoint(allFactors = true))
         assertTrue(lo in state.intDomains[0])
@@ -138,7 +139,7 @@ class ValuePrecedeChainPropagatorTest {
             IntDomain(0, 2),
             IntDomain(3, 3),
         )
-        val unsatState = PropagationState(unsat.bake())
+        val unsatState = PropagationState(unsat, Assumptions.None)
 
         assertTrue(unsatState.runToFixpoint(allFactors = true) != null)
     }
@@ -152,10 +153,10 @@ class ValuePrecedeChainPropagatorTest {
             factors = listOf(ValuePrecedeChain(longArrayOf(1, 2, 3), intArrayOf(0, 1, 0, 2))),
         )
 
-        val result = assertIs<SolveResult.Satisfiable>(
+        val result = assertIs<SolveResult.Sat>(
             BacktrackSolver(problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
         )
-        assertEquals(listOf(1L, 2L, 3L), List(3) { result.sample.ints[it] })
+        assertEquals(listOf(1L, 2L, 3L), List(3) { result.assignment.ints[it] })
     }
 
     @Test
@@ -166,7 +167,7 @@ class ValuePrecedeChainPropagatorTest {
             IntDomain(0, 3),
             IntDomain(0, 3),
         )
-        val state = PropagationState(problem.bake())
+        val state = PropagationState(problem, Assumptions.None)
 
         assertNull(state.runToFixpoint(allFactors = true))
         for (i in 0 until 3) {
@@ -185,7 +186,7 @@ class ValuePrecedeChainPropagatorTest {
             IntDomain(0, 2),
             IntDomain(0, 2),
         )
-        val state = PropagationState(coveredDuplicate.bake())
+        val state = PropagationState(coveredDuplicate, Assumptions.None)
 
         assertTrue(state.runToFixpoint(allFactors = true) != null)
     }
@@ -202,7 +203,7 @@ class ValuePrecedeChainPropagatorTest {
             cDom,
             cDom,
         )
-        val state = PropagationState(problem.bake())
+        val state = PropagationState(problem, Assumptions.None)
 
         assertNull(state.runToFixpoint(allFactors = true))
         assertEquals(IntDomain(1, 1), state.intDomains[0])
@@ -231,7 +232,7 @@ class ValuePrecedeChainPropagatorTest {
         assertEquals(1, chains.size)
         assertTrue(chains.single().covered)
 
-        val state = PropagationState(parsed.problem.bake())
+        val state = PropagationState(parsed.problem, Assumptions.None)
         assertNull(state.runToFixpoint(allFactors = true))
         assertEquals(IntDomain(1, 1), state.intDomains[0])
         assertEquals(IntDomain(2, 2), state.intDomains[1])
@@ -391,10 +392,10 @@ class ValuePrecedeChainPropagatorTest {
             ),
         )
 
-        val result = assertIs<SolveResult.Satisfiable>(
+        val result = assertIs<SolveResult.Sat>(
             BacktrackSolver(problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
         )
-        assertEquals(listOf(0L, 1L, 2L, 3L, 0L), List(5) { result.sample.ints[it] })
+        assertEquals(listOf(0L, 1L, 2L, 3L, 0L), List(5) { result.assignment.ints[it] })
     }
 
     @Test
@@ -408,7 +409,7 @@ class ValuePrecedeChainPropagatorTest {
 
         var polls = 0
         val interruptControl = ExecutionControl(Cancellation { ++polls >= 3 })
-        val state = PropagationState(problem.bake())
+        val state = PropagationState(problem, Assumptions.None)
         assertNull(state.runToFixpoint(allFactors = true, cancellation = interruptControl))
         assertTrue(state.runCancelled)
 
