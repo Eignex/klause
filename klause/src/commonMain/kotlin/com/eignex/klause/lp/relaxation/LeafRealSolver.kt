@@ -728,31 +728,63 @@ private fun ReducedFloatLeafModel.extractReals(
     return relaxation.floatReals(fullPrimal, problem)
 }
 
-private fun ReducedFloatLeafModel.sourceObjective(
+private fun ReducedFloatLeafModel.measuredObjectiveLoss(
+    basePrimal: DoubleArray,
+    inwardPrimal: DoubleArray,
+    scale: Double,
+): MeasuredReal {
+    if (basePrimal.size < model.n || inwardPrimal.size < model.n || !scale.isFinite() || scale <= 0.0) {
+        return MeasuredReal.UNDECIDED
+    }
+    val sum = MeasuredReal.Sum()
+    for (j in 0 until model.n) {
+        val cost = model.costD(j)
+        val a = basePrimal[j]
+        val b = inwardPrimal[j]
+        if (!cost.isFinite() || !a.isFinite() || !b.isFinite()) return MeasuredReal.UNDECIDED
+        if (cost == 0.0 || a == b) continue
+        sum.addProduct(cost, MeasuredReal.exact(b) - MeasuredReal.exact(a))
+    }
+    val raw = sum.total()
+    return if (scale == 1.0) raw else raw * MeasuredReal.exact(scale).reciprocal()
+}
+
+private fun ReducedFloatLeafModel.measuredSourceObjective(
     relaxation: LpRelaxation,
-    baseObjective: Double,
-): Double {
-    val internal = if (objectiveOffset.isDecided && baseObjective.isFinite()) {
-        objectiveOffset + MeasuredReal.exact(baseObjective)
-    } else {
-        MeasuredReal.UNDECIDED
+    basePrimal: DoubleArray,
+): MeasuredReal {
+    if (!objectiveOffset.isDecided || basePrimal.size < model.n) return MeasuredReal.UNDECIDED
+    val sum = MeasuredReal.Sum().add(objectiveOffset)
+    for (j in 0 until model.n) {
+        val cost = model.costD(j)
+        val x = basePrimal[j]
+        if (!cost.isFinite() || !x.isFinite()) return MeasuredReal.UNDECIDED
+        if (cost != 0.0 && x != 0.0) sum.addProduct(cost, MeasuredReal.exact(x))
     }
     val exactObjective = relaxation.model.exactState?.model?.objective
-    val scaled = when {
-        !internal.isDecided -> MeasuredReal.UNDECIDED
-        exactObjective == null -> internal
-        else -> {
-            val scale = exactObjective.scale.approximation
-            val external = exactObjective.externalConstant.approximation
-            when {
-                !scale.isFinite() || scale <= 0.0 || !external.isFinite() -> MeasuredReal.UNDECIDED
-                scale == 1.0 -> internal + MeasuredReal.exact(external)
-                else -> internal * MeasuredReal.exact(scale).reciprocal() + MeasuredReal.exact(external)
-            }
+    val constant = measuredLong(relaxation.objectiveConstant)
+    return if (exactObjective == null) {
+        sum.add(constant).total()
+    } else {
+        val internal = sum.total()
+        val scale = exactObjective.scale.approximation
+        val external = exactObjective.externalConstant.approximation
+        when {
+            !internal.isDecided || !scale.isFinite() || scale <= 0.0 || !external.isFinite() -> MeasuredReal.UNDECIDED
+            scale == 1.0 -> MeasuredReal.Sum().add(internal).add(MeasuredReal.exact(external)).add(constant).total()
+            else -> MeasuredReal.Sum()
+                .add(internal * MeasuredReal.exact(scale).reciprocal())
+                .add(MeasuredReal.exact(external))
+                .add(constant)
+                .total()
         }
     }
-    val total = if (scaled.isDecided) scaled + measuredLong(relaxation.objectiveConstant) else MeasuredReal.UNDECIDED
-    return if (total.isDecided && total.value.isFinite()) total.value else Double.NaN
+}
+
+private fun MeasuredReal.minMagnitude(): Double = when {
+    !isDecided || !lower.isFinite() || !upper.isFinite() -> Double.NaN
+    lower <= 0.0 && upper >= 0.0 -> 0.0
+    else -> minOf(abs(lower), abs(upper))
 }
 
 @Suppress("LongParameterList")
@@ -770,15 +802,10 @@ private fun ReducedFloatLeafModel.inwardLeafResult(
     val point = extractReals(relaxation, problem, inward.primal)
     if (!target.accept(sample.copy(reals = point)) || cancellation()) return null
     val exactScale = relaxation.model.exactState?.model?.objective?.scale?.approximation ?: 1.0
-    val loss = if (exactScale.isFinite() && exactScale > 0.0) {
-        (inward.objective - base.objective) / exactScale
-    } else {
-        Double.NaN
-    }
-    val sourceBase = sourceObjective(relaxation, base.objective)
-    val optimal = base.objective.isFinite() && inward.objective.isFinite() && loss.isFinite() &&
-        sourceBase.isFinite() &&
-        loss <= leafInwardOptimumLossTolerance(context.feasibilityTolerance, tightTol, sourceBase)
+    val loss = measuredObjectiveLoss(base.primal, inward.primal, exactScale)
+    val sourceMagnitude = measuredSourceObjective(relaxation, base.primal).minMagnitude()
+    val optimal = loss.isDecided && loss.upper.isFinite() && sourceMagnitude.isFinite() &&
+        loss.upper <= leafInwardOptimumLossTolerance(context.feasibilityTolerance, tightTol, sourceMagnitude)
     return when {
         optimal -> LeafRealResult(LpVerdict.TOLERANCE_OPTIMUM, point)
         target.refused -> LeafRealResult(LpVerdict.FEASIBLE, point, toleranceCompletion = true)
