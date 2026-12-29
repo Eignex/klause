@@ -8,14 +8,11 @@ import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.meta.alns.NeighborhoodAllowance
 import com.eignex.klause.meta.alns.NeighborhoodAlns
-<<<<<<< HEAD
-import com.eignex.klause.portfolio.LocalSearchArm
-=======
 import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.meta.alns.NeighborhoodRepair
 import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.meta.alns.alnsNativeWork
->>>>>>> origin/main
+import com.eignex.klause.portfolio.LocalSearchArm
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.labelPrefix
@@ -61,16 +58,13 @@ internal abstract class QuadraticWorker(
     protected val sink = SolveStatsSink(statsBackend).also { it.start() }
     private var neighborhood: NeighborhoodAlns? = null
     private var localSearch: InstructionSlicedSearch? = null
-<<<<<<< HEAD
     private var localSearchArm: LocalSearchArm? = null
-=======
     private var repair: QuadraticRepair? = null
 
     // The incumbent the latest repair started from, and the best point that repair has found.
     protected var repairStart: QuadraticIncumbent? = null
         private set
     protected var repairPoint: QuadraticIncumbent? = null
->>>>>>> origin/main
     private val runtime = QuadraticWorkerRuntime(native, sense, { stats }, ::partial) {
         runAll(
             { traversal?.close() }, ::closeRepair, { neighborhood?.close() }, { localSearch?.close() }, sink::stop,
