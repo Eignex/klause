@@ -49,32 +49,10 @@ internal fun prepareSmtDocument(
         cancellation.polynomialSourceCheckpoint(1)
         val polymorphic = reduceSmtPolymorphism(captured, cancellation)
         cancellation.polynomialSourceCheckpoint(1)
-        val needsExposure = needsSmtGroundExposure(polymorphic, cancellation)
-        val lowered = exportSmtBitVectors(polymorphic, settings, cancellation, semantics) ?: run {
-            if (captured.original?.hasConstantArray == true) {
-                smtUnsupported("constant arrays need polynomial powers with fixed exponents")
-            }
-            val datatypes = exposeSmtGroundDatatypes(polymorphic, cancellation)
-            cancellation.polynomialSourceCheckpoint(1)
-            val exposed = if (needsExposure || datatypes.datatypes != null) {
-                exposeSmtGroundFunctions(datatypes, cancellation)
-            } else {
-                datatypes
-            }
-            cancellation.polynomialSourceCheckpoint(1)
-            val arrays = reduceSmtGroundArrays(exposed, cancellation)
-            cancellation.polynomialSourceCheckpoint(1)
-            val finishedDatatypes = finishSmtGroundDatatypes(arrays, cancellation)
-            cancellation.polynomialSourceCheckpoint(1)
-            val ground = reduceSmtGroundFunctions(finishedDatatypes, cancellation)
-            cancellation.polynomialSourceCheckpoint(1)
-            val exported = if (ground === polymorphic) null
-            else exportSmtBitVectors(ground, settings, cancellation, semantics)
-            exported ?: lowerSmtReduction(
-                eliminateSmtWords(ground, cancellation), unboundedIntLo, unboundedIntHi, settings, cancellation,
-                semantics, boundCancellation,
-            )
-        }
+        val lowered = exportSmtBitVectors(polymorphic, settings, cancellation, semantics) ?: lowerSmtReduction(
+            expandSmtScalars(polymorphic, cancellation), unboundedIntLo, unboundedIntHi, settings, cancellation,
+            semantics, boundCancellation,
+        )
         val problem = lowered.withSessionArm(commands, session)
         val linearObjective = problem.objective?.toLinearObjective()
         val hasObjective = linearObjective != null || problem.quadraticObjective != null
