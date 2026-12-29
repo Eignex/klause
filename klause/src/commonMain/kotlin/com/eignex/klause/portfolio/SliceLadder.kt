@@ -23,6 +23,7 @@ internal class SliceLadder(private val roster: SchedulingRoster, settings: Sched
     private val lastReward = DoubleArray(roster.workers.size)
     private val bestViolation = DoubleArray(roster.workers.size) { Double.NaN }
     private val catchUp = DoubleArray(roster.workers.size)
+    private var followUp = -1
     private var millis = limits.baseMillis
     private var work = limits.baseWork
     private var strideProgress = 0
@@ -31,12 +32,14 @@ internal class SliceLadder(private val roster: SchedulingRoster, settings: Sched
     fun resetRewards() {
         lastReward.fill(0.0)
         catchUp.fill(0.0)
+        followUp = -1
         bestViolation.fill(Double.NaN)
     }
 
     fun handleClosed(arm: Int) {
         catchUp[arm] = 0.0
         bestViolation[arm] = Double.NaN
+        if (followUp == arm) followUp = -1
     }
 
     fun observe(progress: PortfolioProgress, violation: Double?) {
@@ -57,11 +60,24 @@ internal class SliceLadder(private val roster: SchedulingRoster, settings: Sched
         val previous = bestViolation[arm]
         if (violation >= previous) return
         bestViolation[arm] = violation
-        if (!preparing && previous.isFinite()) catchUp[arm] = (previous - violation) / previous
+        if (preparing || !previous.isFinite()) return
+        val removed = previous - violation
+        catchUp[arm] = removed / previous
+        // At this pace another turn could cross feasibility, even without a shared record.
+        if (removed >= violation) followUp = arm
+    }
+
+    fun continuation(candidates: List<Int>): Int? {
+        val arm = followUp
+        if (arm !in candidates) return null
+        // A series of promising descents must still leave the other walks as much time.
+        val peers = candidates.sumOf { if (it == arm) 0.0 else elapsedNanos[it].toDouble() }
+        return arm.takeIf { elapsedNanos[it] < peers }
     }
 
     fun timeAllowance(arm: Int, base: Boolean, continuingCore: Boolean): Long {
         val progress = catchUp[arm]
+        if (followUp == arm) followUp = -1
         catchUp[arm] = 0.0
         if (base && !continuingCore) return limits.baseMillis
         if (workScheduled || roster.workers[arm].family != ArmFamily.LocalSearch) return millis
@@ -71,6 +87,7 @@ internal class SliceLadder(private val roster: SchedulingRoster, settings: Sched
         var fastest = Double.POSITIVE_INFINITY
         var fastestTime = 0L
         var leastTime = Long.MAX_VALUE
+        var ahead = 0
         var live = 0
         for (peer in roster.workers.indices) {
             if (roster.retired(peer) || elapsedNanos[peer] == 0L) continue
@@ -78,6 +95,7 @@ internal class SliceLadder(private val roster: SchedulingRoster, settings: Sched
                 fastest = nanosPerWork[peer]
                 fastestTime = elapsedNanos[peer]
             }
+            if (bestViolation[peer] < bestViolation[arm]) ahead++
             leastTime = minOf(leastTime, elapsedNanos[peer])
             live++
         }
@@ -86,11 +104,14 @@ internal class SliceLadder(private val roster: SchedulingRoster, settings: Sched
         // A stalled walk gets at most the time even its least-served peer has had. A productive
         // walk earns back a fraction of the remaining turn in proportion to its last reward.
         val shared = minOf(projected, leastTime.toDouble())
-        val rewarded = shared + lastReward[arm] * (projected - shared)
-        // A walk closing the gap may still trail the pool record. Let it continue once, up to
-        // the time the fastest walk has already received, without awarding shared credit.
-        val continuation = shared + progress * (projected - shared)
-        val targetNanos = maxOf(rewarded, minOf(continuation, fastestTime.toDouble()))
+        // Only the nearest challenger can extend a turn on private progress. The leader
+        // already earns shared credit and paying every improving walk crowds out fast peers.
+        val earned = if (ahead == 1) maxOf(lastReward[arm], progress) else lastReward[arm]
+        val rewarded = shared + earned * (projected - shared)
+        // A large drop can otherwise let a single descent consume the rest of the run.
+        val targetNanos = if (bestViolation[arm].isFinite() && fastestTime > 0L) {
+            minOf(rewarded, fastestTime.toDouble())
+        } else rewarded
         val targetMillis = ceil(targetNanos / 1.milliseconds.inWholeNanoseconds).toLong()
         return minOf(millis, maxOf(limits.probeMillis, targetMillis))
     }
