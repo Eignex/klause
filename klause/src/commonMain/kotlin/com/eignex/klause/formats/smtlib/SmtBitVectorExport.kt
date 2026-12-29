@@ -48,8 +48,7 @@ private val PARTIAL_OPERATIONS = listOf("@operation:div", "@operation:mod", "@op
 // The problem of a script that holds words, functions, arrays, datatypes or free sorts: what an incremental session
 // states for it, with every word operation taken down to its bits, every comparison of numbers to a linear row, and the
 // theories of its functions, arrays and datatypes stated by [SmtCongruenceExport]. The real functions, which no factor
-// of a problem states exactly, stand in a formula beside it. Null when the script holds none of the first, or a term
-// that the session cannot state. The ground reductions and [eliminateSmtWords] take those scripts.
+// of a problem states exactly, stand in a formula beside it. Null when the script holds none of the first.
 internal fun exportSmtBitVectors(
     ground: SmtReduction,
     settings: ProblemSettings,
@@ -69,12 +68,21 @@ internal fun exportSmtBitVectors(
     var functionCost: TranscendentalExpression? = null
     val guardsDomains = ground.original?.hasPartialLog == true
     SmtLibIncrementalBackend(cancellation, recorder = recorder, guardsDomains = guardsDomains).use { backend ->
-        if (!commands.all(backend::onSourceCommand)) return null
-        val session = backend.activeSession ?: return null
+        for (command in commands) {
+            if (!backend.onSourceCommand(command)) smtUnsupported("unsupported command '${titleOf(command)}'")
+        }
+        val session = checkNotNull(backend.activeSession)
         // Any assertion can fix an exponent, and a power with a value can be the exponent of another. So only the
         // powers left at the end count as unknown.
-        while (backend.hasOpenPowers) {
-            if (!backend.statePowers(SmtRootFacts(session, recorder, cancellation)::numberOf)) return null
+        while (backend.hasOpenPowers && !session.isRootUnsat()) {
+            if (backend.stateFixedPowers(SmtRootFacts(session, recorder, cancellation)::numberOf)) continue
+            if (backend.needsExponents) {
+                val facts = SmtCongruenceExport(session, recorder, backend::equality, backend::choice, cancellation)
+                    .closedFacts()
+                val consequences = SmtRootConsequences(session, recorder, facts)
+                if (backend.stateFixedPowers(consequences::numberOf) || consequences.stateLiterals()) continue
+            }
+            backend.stateUnknownPowers()
         }
         val terms = LinkedHashMap<String, SmtTerm>()
         for (command in commands) {
@@ -175,6 +183,10 @@ private fun functionProblem(
 private fun holdsSmtDeclarations(commands: List<SExpr>): Boolean = commands.any {
     it.headText in SORT_DECLARATIONS || (it.headText == "declare-fun" && declaredConstant(it) == null)
 }
+
+// The head of [command] and the symbol it is about, if any.
+private fun titleOf(command: SExpr): String =
+    (command as SExpr.SList).items.take(2).filterIsInstance<SExpr.Atom>().joinToString(" ") { it.text }
 
 // A command of the script with this head holds no term or sort.
 private fun isSmtControl(command: SExpr): Boolean =

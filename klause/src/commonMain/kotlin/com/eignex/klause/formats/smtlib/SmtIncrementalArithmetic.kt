@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 import com.eignex.klause.theory.smt.SmtFunctionSymbol
 import com.eignex.klause.theory.smt.SmtTerm
 import com.eignex.klause.theory.smt.SmtTermModel
@@ -68,6 +69,9 @@ internal class SmtIncrementalArithmetic(
     // The result of each power that got a name, by its operator and its operands.
     private val namedPowers = HashMap<Triple<String, Int, Int>, SmtTerm>()
     val hasOpenPowers: Boolean get() = openPowers.isNotEmpty()
+
+    // Whether a power is open that has no value without the value of its exponent.
+    val needsExponents: Boolean get() = openPowers.any { it.operator != "**" }
 
     private val rootFixedConstants = MutableIntObjectMap<BigFraction>()
     private val frames = arrayListOf(CacheFrame())
@@ -266,7 +270,7 @@ internal class SmtIncrementalArithmetic(
         val isReal = base.sort == SmtTermSort.Real || expectedSort == SmtTermSort.Real
         val alignedBase = if (isReal && base.sort == SmtTermSort.Int) termSession.toReal(base) else base
         val exponent = resolveRootConstant(args[1])
-        // Only an integer base has powers with a negative exponent, and the caller converts their values.
+        // Only the integer powers have a value at a negative exponent, and the caller converts it.
         if (exponent != null) return power(operator, if (exponent.signum() < 0) base else alignedBase, exponent)
         if (!termSession.recordsClauses) bail()
         // An integer power stays one where a real is expected, and the caller converts its result.
@@ -278,8 +282,8 @@ internal class SmtIncrementalArithmetic(
         }
     }
 
-    // States the powers whose exponent has a value by [numberOf], or all that are left when none has one.
-    fun statePowers(numberOf: (SmtTerm) -> BigFraction?) {
+    // States the powers whose exponent has a value by [numberOf], and answers whether there was one.
+    fun stateFixedPowers(numberOf: (SmtTerm) -> BigFraction?): Boolean {
         val open = openPowers.toList()
         openPowers.clear()
         for (waiting in open) {
@@ -293,7 +297,12 @@ internal class SmtIncrementalArithmetic(
                 termSession.assertPermanentLinearRelation(waiting.result, LinearOp.EQ, value)
             }
         }
-        if (openPowers.size < open.size) return
+        return openPowers.size < open.size
+    }
+
+    // States every power that is left for any exponent.
+    fun stateUnknownPowers() {
+        val open = openPowers.toList()
         openPowers.clear()
         for (waiting in open) {
             poll()
@@ -304,7 +313,9 @@ internal class SmtIncrementalArithmetic(
     // States an integer power by the cases of its definition. The size of the result is that of the exponential of the
     // exponent times the logarithm of the base, and its sign follows the parity of the exponent.
     private fun stateUnknownPower(power: OpenPower) {
-        if (power.operator != "**" || power.base.sort != SmtTermSort.Int) bail()
+        if (power.operator != "**") {
+            smtUnsupported("'${power.operator}' needs an exponent with a fixed value, and the script leaves one open")
+        }
         val base = power.base
         val exponent = power.exponent
         val result = power.result
@@ -355,7 +366,10 @@ internal class SmtIncrementalArithmetic(
         if (!exact.isInteger) bail()
         val exponent = exact.num
         if (exponent < BIG_ZERO) {
-            if (operator != "**" || alignedBase.sort != SmtTermSort.Int) bail()
+            if (operator != "**") {
+                if (!termSession.recordsClauses) bail()
+                smtUnsupported("'$operator' needs a nonnegative exponent, not $exponent")
+            }
             val zero = termSession.intConst(BIG_ZERO)
             val one = termSession.intConst(BIG_ONE)
             val minusOne = termSession.intConst(-BIG_ONE)
@@ -368,7 +382,10 @@ internal class SmtIncrementalArithmetic(
         }
         val constant = resolveRootConstant(alignedBase)
         // A number of more than Int.MAX_VALUE bits has no representation.
-        if (constant != null && bigIntOf(constant.maxBitLength() - 1L) * exponent >= bigIntOf(Int.MAX_VALUE)) bail()
+        if (constant != null && bigIntOf(constant.maxBitLength() - 1L) * exponent >= bigIntOf(Int.MAX_VALUE)) {
+            if (!termSession.recordsClauses) bail()
+            throw PolynomialSourceRepresentationDeclined("a value of '$operator' exceeds representable size")
+        }
         return raise(alignedBase, exponent)
     }
 
