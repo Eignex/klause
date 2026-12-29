@@ -161,6 +161,12 @@ internal object Compiler {
                     validateArrayShape(id, dims, startIndex)
                     val shape = ArrayShape(dims, startIndex)
                     arrayShapes[id] = shape // retained so `<matrix>` refs and slices reshape from the shape
+                    if (e.children.any { it.tag == "domain" } &&
+                        e.children.none { "others" in it.attr("for").splitWhitespace() }
+                    ) {
+                        declareSparseCells(e, id, shape)
+                        return
+                    }
                     val mixed = mixedCellDomains(e, id, shape)
                     val uniform = if (mixed == null) domainFor(e) else null
 
@@ -168,10 +174,8 @@ internal object Compiler {
                     var flat = 0
                     fun declareCells(prefix: String, d: Int) {
                         if (d == dims.size) {
-                            val dom = mixed?.get(flat) ?: uniform
+                            addVar(prefix, checkNotNull(mixed?.get(flat) ?: uniform))
                             flat++
-                            // A mixed array cell no `<domain>` lists is undefined, so it is not declared.
-                            if (dom != null) addVar(prefix, dom)
                             return
                         }
                         for (i in 0 until dims[d]) declareCells("$prefix[${startIndex + i}]", d + 1)
@@ -198,7 +202,35 @@ internal object Compiler {
             }
         }
 
-        // Null for a uniform array. `others` covers every cell no other child lists; an uncovered cell is null.
+        private val sparseArrays = HashMap<String, BaseCells>()
+
+        // A partial array can have more possible positions than fit in a flat index. Only the named cells exist.
+        private fun declareSparseCells(e: XmlElement, id: String, shape: ArrayShape) {
+            val selected = HashMap<String, IntDomain>()
+            for (part in e.children) {
+                if (part.tag != "domain") throw UnsupportedXcsp3Exception("array child '${part.tag}'")
+                val domain = domainFor(part)
+                for (token in part.attr("for").splitWhitespace()) {
+                    val specs = domainTargetSpecs(token, id, shape.dims)
+                    generateCells(id, specs, shape) { selected[it] = domain }
+                }
+            }
+            val cells = BaseCells()
+            sparseArrays[id] = cells
+            val indexed = selected.keys.map { it to bracketInts(it) }
+            for ((name, indices) in indexed.sortedWith { a, b -> compareCoordinates(a.second, b.second) }) {
+                cells.names.add(name)
+                cells.indices.add(indices)
+                addVar(name, selected.getValue(name))
+            }
+        }
+
+        private fun compareCoordinates(a: IntArray, b: IntArray): Int {
+            for (i in a.indices) if (a[i] != b[i]) return a[i].compareTo(b[i])
+            return 0
+        }
+
+        // Null for a uniform array. `others` covers every cell no other child lists.
         // The children are never read through the array's textContent, which would concatenate them into one union.
         private fun mixedCellDomains(e: XmlElement, id: String, shape: ArrayShape): Array<IntDomain?>? {
             if (e.children.none { it.tag == "domain" }) return null
@@ -619,7 +651,9 @@ internal object Compiler {
             for (name in varIds.keys) {
                 val br = name.indexOf('[')
                 if (br <= 0) continue
-                val bucket = index.getOrPut(name.substring(0, br)) { BaseCells() }
+                val base = name.substring(0, br)
+                if (base in sparseArrays) continue
+                val bucket = index.getOrPut(base) { BaseCells() }
                 bucket.names.add(name)
                 bucket.indices.add(bracketInts(name))
             }
@@ -637,36 +671,40 @@ internal object Compiler {
             // A declared array of matching rank generates exactly the selected names, row-major as declared, so
             // positional list semantics are preserved.
             val shape = arrayShapes[base]
+            val sparse = sparseArrays[base]
             if (shape != null && shape.dims.size == specs.size) {
-                val out = ArrayList<String>()
-                generateCells(specs, shape, 0, StringBuilder(base), out)
-                return out
+                if (sparse == null) {
+                    val out = ArrayList<String>()
+                    generateCells(base, specs, shape) { out.add(it) }
+                    return out
+                }
+                for (dim in specs.indices) axisRange(specs[dim], shape, dim, "array")
             }
-            val cells = cellsByBase[base] ?: return emptyList()
+            val cells = sparse ?: cellsByBase[base] ?: return emptyList()
             val out = ArrayList<String>()
             for (i in cells.names.indices) if (cellMatches(cells.indices[i], specs)) out.add(cells.names[i])
             return out
         }
 
-        // Keeps only declared names, row-major to match declareVar's cell order.
-        private fun generateCells(
-            specs: List<BracketSpec>,
-            shape: ArrayShape,
-            dim: Int,
-            sb: StringBuilder,
-            out: ArrayList<String>,
-        ) {
-            if (dim == specs.size) {
-                val name = sb.toString()
-                if (varIds.containsKey(name)) out.add(name)
-                return
+        private fun generateCells(base: String, specs: List<BracketSpec>, shape: ArrayShape, visit: (String) -> Unit) {
+            val axes = specs.mapIndexed { dim, spec -> axisRange(spec, shape, dim, "array") }
+            if (axes.any { it.isEmpty() }) return
+            // Only the requested cells need Int variable ids, regardless of the enclosing shape.
+            var capacity = Int.MAX_VALUE
+            for (axis in axes) capacity /= axis.last - axis.first + 1
+            if (capacity == 0) throw UnsupportedXcsp3Exception("array '$base' selection exceeds variable id range")
+
+            val name = StringBuilder(base)
+            fun generate(dim: Int) {
+                if (dim == axes.size) return visit(name.toString())
+                val mark = name.length
+                for (i in axes[dim]) {
+                    name.append('[').append(i).append(']')
+                    generate(dim + 1)
+                    name.setLength(mark)
+                }
             }
-            val mark = sb.length
-            for (i in axisRange(specs[dim], shape, dim, "array")) {
-                sb.append('[').append(i).append(']')
-                generateCells(specs, shape, dim + 1, sb, out)
-                sb.setLength(mark)
-            }
+            generate(0)
         }
 
         // Null when the tail is not a clean run of `[...]` groups.
