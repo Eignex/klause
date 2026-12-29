@@ -15,6 +15,7 @@ import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.intdomain.boundRestrictionWork
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
@@ -962,8 +963,7 @@ internal object SymmetryBreaking {
     private class SwapVerifier(private val incidence: SymmetryIncidence) {
         private val factors = incidence.problem.factors
         private val images = VertexImages(incidence)
-        private val factorStamp = IntArray(factors.size)
-        private var stamp = 0
+        private val factorMarks = GenerationMarks(factors.size)
         private val affectedFactors = ArrayList<Factor>()
         val movedVerts = IntArrayList()
 
@@ -1022,17 +1022,12 @@ internal object SymmetryBreaking {
         }
 
         private fun collectAffectedFactors(): Long {
-            if (stamp == Int.MAX_VALUE) {
-                factorStamp.fill(0)
-                stamp = 0
-            }
-            val currentStamp = ++stamp
+            factorMarks.clear()
             affectedFactors.clear()
             var weightSum = 0L
             for (i in 0 until movedVerts.size) {
                 incidence.incident[movedVerts[i]].forEach { fi ->
-                    if (factorStamp[fi] != currentStamp) {
-                        factorStamp[fi] = currentStamp
+                    if (factorMarks.add(fi)) {
                         affectedFactors.add(factors[fi])
                         weightSum += factors[fi].symmetryKeyWeight()
                     }

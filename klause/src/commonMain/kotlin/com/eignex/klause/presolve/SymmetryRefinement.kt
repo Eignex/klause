@@ -6,6 +6,7 @@ import com.eignex.klause.ir.LinearObjectiveCoefficients
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.LongArrayList
@@ -299,10 +300,9 @@ internal class RefinementPartition private constructor(
     var numCells = 0
         private set
 
-    private var stamp = 0
-    private val factorStamp = IntArray(problem.factors.size)
-    private val vertexStamp = IntArray(totalVars)
-    private val cellStamp = IntArray(totalVars)
+    private val factorMarks = GenerationMarks(problem.factors.size)
+    private val vertexMarks = GenerationMarks(totalVars)
+    private val cellMarks = GenerationMarks(totalVars)
     private val dirtyFactors = IntArrayList()
     private val dirtyCells = IntArrayList()
     private val dirtyCellMembers = arrayOfNulls<IntArrayList>(totalVars)
@@ -420,9 +420,8 @@ internal class RefinementPartition private constructor(
     ): RefineStatus {
         while (changedVertices.size > 0) {
             if (cancellation()) return RefineStatus.CANCELLED
-            val roundStamp = nextStamp()
-            if (!collectDirtyFactors(roundStamp, cancellation)) return RefineStatus.CANCELLED
-            if (!collectDirtyCells(roundStamp, cancellation)) return RefineStatus.CANCELLED
+            if (!collectDirtyFactors(cancellation)) return RefineStatus.CANCELLED
+            if (!collectDirtyCells(cancellation)) return RefineStatus.CANCELLED
             changedVertices.clear()
             if (dirtyCells.isEmpty()) break
             dirtyCells.sortByIntKey { cellStart[it] }
@@ -439,7 +438,8 @@ internal class RefinementPartition private constructor(
         return RefineStatus.EQUITABLE
     }
 
-    private fun collectDirtyFactors(roundStamp: Int, cancellation: ExecutionControl): Boolean {
+    private fun collectDirtyFactors(cancellation: ExecutionControl): Boolean {
+        factorMarks.clear()
         dirtyFactors.clear()
         for (i in 0 until changedVertices.size) {
             if ((i and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation()) return false
@@ -447,32 +447,29 @@ internal class RefinementPartition private constructor(
             val inc = incidence.incident[u]
             cancellation.charge(1L + inc.size.toLong())
             inc.forEach { fi ->
-                if (factorStamp[fi] != roundStamp) {
-                    factorStamp[fi] = roundStamp
-                    dirtyFactors.add(fi)
-                }
+                if (factorMarks.add(fi)) dirtyFactors.add(fi)
             }
         }
         return true
     }
 
-    private fun collectDirtyCells(roundStamp: Int, cancellation: ExecutionControl): Boolean {
+    private fun collectDirtyCells(cancellation: ExecutionControl): Boolean {
+        vertexMarks.clear()
+        cellMarks.clear()
         dirtyCells.clear()
         for (i in 0 until dirtyFactors.size) {
             if ((i and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation()) return false
             val factor = problem.factors[dirtyFactors[i]]
             cancellation.charge(1L + factor.intVars.size + factor.boolVars.size + factor.variables.reals.size)
-            incidence.forEachVertex(factor) { markDirtyVertex(it, roundStamp) }
+            incidence.forEachVertex(factor) { markDirtyVertex(it) }
         }
         return true
     }
 
-    private fun markDirtyVertex(w: Int, roundStamp: Int) {
+    private fun markDirtyVertex(w: Int) {
         val cid = cellOf[w]
-        if (cellLen[cid] <= 1 || vertexStamp[w] == roundStamp) return
-        vertexStamp[w] = roundStamp
-        if (cellStamp[cid] != roundStamp) {
-            cellStamp[cid] = roundStamp
+        if (cellLen[cid] <= 1 || !vertexMarks.add(w)) return
+        if (cellMarks.add(cid)) {
             dirtyCells.add(cid)
             val list = dirtyCellMembers[cid]
             if (list == null) {
@@ -561,7 +558,7 @@ internal class RefinementPartition private constructor(
             val cleanBucket = buckets.getValue(cleanSig)
             for (k in oldStart until oldStart + len) {
                 val g = lab[k]
-                if (vertexStamp[g] != stamp) cleanBucket.add(g)
+                if (g !in vertexMarks) cleanBucket.add(g)
             }
         }
 
@@ -605,7 +602,7 @@ internal class RefinementPartition private constructor(
     private fun findCleanVertex(start: Int, len: Int): Int {
         for (k in start until start + len) {
             val g = lab[k]
-            if (vertexStamp[g] != stamp) return g
+            if (g !in vertexMarks) return g
         }
         error("Expected at least one clean vertex in partially dirty cell")
     }
@@ -660,16 +657,6 @@ internal class RefinementPartition private constructor(
         trailOldLen.add(oldLen)
         trailFirstNew.add(firstNew)
         trailNewCount.add(newCount)
-    }
-
-    private fun nextStamp(): Int {
-        if (stamp == Int.MAX_VALUE) {
-            factorStamp.fill(0)
-            vertexStamp.fill(0)
-            cellStamp.fill(0)
-            stamp = 0
-        }
-        return ++stamp
     }
 
     companion object {

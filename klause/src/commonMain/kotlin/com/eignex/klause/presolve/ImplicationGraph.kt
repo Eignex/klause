@@ -11,6 +11,7 @@ import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.forEachPropagatedImplication
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.PollStride
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -378,8 +379,7 @@ internal object ImplicationGraph {
 
         var dropped = false
         val stack = IntArrayList()
-        val seenEpoch = IntArray(2 * nb)
-        var epoch = 0
+        val seen = GenerationMarks(2 * nb)
         for (k in 0 until binarySlots.size) {
             if (!work.visit()) break
             val slot = binarySlots[k]
@@ -387,11 +387,7 @@ internal object ImplicationGraph {
             val (e1, e2) = implicationEdges(c)
             live.addTo(e1.key, -1)
             live.addTo(e2.key, -1)
-            if (++epoch == 0) {
-                seenEpoch.fill(0)
-                epoch = 1
-            }
-            val isReachable = reachable(adj, live, e1.first, e1.second, stack, seenEpoch, epoch, work)
+            val isReachable = reachable(adj, live, e1.first, e1.second, stack, seen, work)
             if (isReachable == true) {
                 matrix.tombstone(slot, control)
                 dropped = true
@@ -468,13 +464,13 @@ internal object ImplicationGraph {
         source: Int,
         target: Int,
         stack: IntArrayList,
-        seenEpoch: IntArray,
-        epoch: Int,
+        seen: GenerationMarks,
         work: GraphWork,
     ): Boolean? {
         stack.clear()
         stack.add(source)
-        seenEpoch[source] = epoch
+        seen.clear()
+        seen.add(source)
         while (!stack.isEmpty()) {
             if (!work.visit()) return null
             val node = stack.last()
@@ -483,9 +479,9 @@ internal object ImplicationGraph {
             for (i in 0 until neighbours.size) {
                 if (!work.visit()) return null
                 val next = neighbours[i]
-                if (seenEpoch[next] != epoch && live.getOrDefault(Edge(node, next).key, 0) > 0) {
+                if (next !in seen && live.getOrDefault(Edge(node, next).key, 0) > 0) {
                     if (next == target) return true
-                    seenEpoch[next] = epoch
+                    seen.add(next)
                     stack.add(next)
                 }
             }

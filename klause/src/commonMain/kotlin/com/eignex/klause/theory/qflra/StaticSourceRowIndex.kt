@@ -116,8 +116,7 @@ internal class StaticSourceRowIndex(
     private val changedSourceBooleans = IntArrayList()
     private val changedSourceBooleanMarks = BooleanArray(model.numBoolVars)
     val pendingSourceRows = PendingIndices(preparedRows.size, all = false)
-    private var recheckRowStamps: IntArray = EMPTY_INT_ARRAY
-    private var recheckStamp = 0
+    private var recheckMarks = GenerationMarks(0)
     private val recheckRows = IntArrayList()
 
     fun markChangedIntVar(variable: Int) {
@@ -192,7 +191,7 @@ internal class StaticSourceRowIndex(
     }
 
     fun releaseRecheckBuffers() {
-        recheckRowStamps = EMPTY_INT_ARRAY
+        recheckMarks = GenerationMarks(0)
         recheckRows.clear()
     }
 
@@ -408,23 +407,11 @@ internal class StaticSourceRowIndex(
         includeRecurring: Boolean = true,
     ): IntArrayList? {
         val rows = sourceRowBoolRows
-        var stamps = recheckRowStamps
-        if (stamps.size < preparedRows.size) {
-            stamps = IntArray(preparedRows.size)
-            recheckRowStamps = stamps
-            recheckStamp = 0
-        }
-        var stamp = ++recheckStamp
-        if (stamp == 0) {
-            stamps.fill(0)
-            stamp = ++recheckStamp
-        }
+        recheckMarks.ensureCapacity(preparedRows.size)
+        recheckMarks.clear()
         recheckRows.clear()
         fun add(row: Int) {
-            if (stamps[row] != stamp) {
-                stamps[row] = stamp
-                recheckRows.add(row)
-            }
+            if (recheckMarks.add(row)) recheckRows.add(row)
         }
         val delta = boolTrail.size - fromTrail
         operationAccounting?.charge(delta.toLong() + 1L)
