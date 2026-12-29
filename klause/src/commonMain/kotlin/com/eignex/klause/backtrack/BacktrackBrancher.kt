@@ -115,6 +115,7 @@ internal class BacktrackBrancher(
     init {
         session.completeAtLeaves(leafColumns)
         variables.onSessionCreated(session)
+        intLiteralSelector?.onSessionAttached(session)
         session.collectConflictFactors = variables.needsConflictFactors()
         if (params.phaseSaving || params.targetPhasing) {
             val densePhase = phase.denseBoolPhase

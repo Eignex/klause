@@ -39,6 +39,10 @@ private class NeutralVariableSelector(private val branching: VariableBranching<B
         vsids?.ensureSized(session.branchingState)
     }
 
+    override fun onSessionAttached(session: PropagationSession) {
+        vsids?.ensureSized(session.branchingState)
+    }
+
     override fun pick(session: PropagationSession, rng: Random): VarRef? =
         branching.pick(session.branchingState, rng)
 

@@ -65,6 +65,8 @@ internal interface PrimitiveUnassignSelector {
 internal interface IntConflictLiteralSelector {
     val supportsIntConflictLiterals: Boolean
 
+    fun onSessionAttached(session: PropagationSession)
+
     fun pickBranch(
         session: PropagationSession,
         rng: Random,
@@ -100,6 +102,8 @@ internal fun VariableSelector.asIntConflictLiteralSelector(): IntConflictLiteral
     is LastConflict -> object : IntConflictLiteralSelector {
         override val supportsIntConflictLiterals: Boolean
             get() = this@asIntConflictLiteralSelector.supportsIntConflictLiterals
+        override fun onSessionAttached(session: PropagationSession) =
+            this@asIntConflictLiteralSelector.onSessionAttached(session)
         override fun pickBranch(
             session: PropagationSession,
             rng: Random,
@@ -126,6 +130,8 @@ internal fun VariableSelector.asIntConflictLiteralSelector(): IntConflictLiteral
     is TieredVariableSelector -> object : IntConflictLiteralSelector {
         override val supportsIntConflictLiterals: Boolean
             get() = this@asIntConflictLiteralSelector.supportsIntConflictLiterals
+        override fun onSessionAttached(session: PropagationSession) =
+            this@asIntConflictLiteralSelector.onSessionAttached(session)
         override fun pickBranch(
             session: PropagationSession,
             rng: Random,

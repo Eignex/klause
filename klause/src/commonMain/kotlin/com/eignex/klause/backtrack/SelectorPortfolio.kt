@@ -83,6 +83,10 @@ internal class SelectorPortfolio(
             for (arm in arms) arm.variableSelector.onSessionCreated(session)
         }
 
+        override fun onSessionAttached(session: PropagationSession) {
+            for (lit in literalArms) lit?.onSessionAttached(session)
+        }
+
         override fun pick(session: PropagationSession, rng: Random) = current.variableSelector.pick(session, rng)
 
         override fun pickBranch(

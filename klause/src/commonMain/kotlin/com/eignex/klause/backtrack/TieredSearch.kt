@@ -88,8 +88,8 @@ class TieredVariableSelector(
     // Built per problem from its search annotations, then used for one search; not reused.
     override fun fresh() = this
 
-    override fun onSessionCreated(session: PropagationSession) {
-        fallback.onSessionCreated(session)
+    internal fun onSessionAttached(session: PropagationSession) {
+        fallbackLiterals?.onSessionAttached(session)
     }
 
     override fun pick(session: PropagationSession, rng: Random): VarRef? {
@@ -147,7 +147,6 @@ class TieredVariableSelector(
     )
 
     override fun onConflict(varRef: VarRef) = fallback.onConflict(varRef)
-    override fun onConflict(varRef: VarRef?, conflict: BranchingConflict) = fallback.onConflict(varRef, conflict)
     override fun onConflict(varRef: VarRef, unsat: PropagationResult.Unsat) = fallback.onConflict(varRef, unsat)
     internal fun onConflictWithLiterals(
         varRef: VarRef?,

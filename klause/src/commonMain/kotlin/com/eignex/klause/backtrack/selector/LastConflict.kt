@@ -32,8 +32,8 @@ class LastConflict(internal val base: VariableSelector) : VariableSelector {
 
     private var pending: VarRef? = null
 
-    override fun onSessionCreated(session: PropagationSession) {
-        base.onSessionCreated(session)
+    internal fun onSessionAttached(session: PropagationSession) {
+        baseLiterals?.onSessionAttached(session)
     }
 
     override fun pick(session: PropagationSession, rng: Random): VarRef? {
