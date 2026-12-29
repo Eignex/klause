@@ -184,7 +184,10 @@ class SmtTermSession internal constructor(
 
     // The arrays and the datatypes of a recording session.
     internal val recordedArrays = SmtRecordedArrays()
-    internal val recordedDatatypes = SmtRecordedDatatypes()
+    internal val recordedDatatypes = SmtRecordedDatatypes {
+        combinedControl.charge(1L)
+        throwIfInterrupted()
+    }
     private val arraySelectEntries = ArrayList<SmtArraySelectEntry>()
     private val arrayStoreEntries = ArrayList<SmtArrayStoreEntry>()
     private val datatypeDeclarations = LinkedHashMap<Int, SmtDatatypeDeclaration>()

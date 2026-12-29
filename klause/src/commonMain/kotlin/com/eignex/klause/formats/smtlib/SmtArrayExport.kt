@@ -96,6 +96,8 @@ internal class SmtArrayExport(
 
     private val elements = HashMap<Pair<SmtArrayNode, Any>, SmtTerm>()
     private val storeKeys = HashMap<SmtArrayNode, Any>()
+    private val sortValues = HashMap<SmtTermSort, List<SmtTerm>>()
+    private val sortDepths = HashMap<SmtTermSort, Int>()
     private val dominators = HashMap<SmtArrayNode, Dominator>()
     private val truths = HashMap<Pair<SmtArrayNode, SmtArrayNode>, SmtTerm>()
 
@@ -579,7 +581,9 @@ internal class SmtArrayExport(
     private fun minimumCount(sort: SmtTermSort, limit: Int): Int = datatypes.valueCount(sort, limit, freeCount = 1)
 
     // Every value of a finite sort that has no more of them than a component has indices.
-    private fun valuesOf(sort: SmtTermSort): List<SmtTerm> = when (sort) {
+    private fun valuesOf(sort: SmtTermSort): List<SmtTerm> = sortValues.getOrPut(sort) { listValues(sort) }
+
+    private fun listValues(sort: SmtTermSort): List<SmtTerm> = when (sort) {
         SmtTermSort.Bool -> listOf(session.boolConst(false), session.boolConst(true))
         is SmtTermSort.BitVector -> List(1 shl sort.width) { value ->
             step()
@@ -616,8 +620,11 @@ internal class SmtArrayExport(
 
     private fun depthOf(sort: SmtTermSort): Int = when (sort) {
         is SmtTermSort.Array -> 1 + maxOf(depthOf(sort.index), depthOf(sort.element))
-        is SmtTermSort.Datatype -> datatypes.layoutOf(sort).takeIf { !it.isRecursive }?.constructors.orEmpty()
-            .maxOfOrNull { constructor -> constructor.fields.maxOfOrNull { depthOf(it.sort) } ?: 0 } ?: 0
+        is SmtTermSort.Datatype -> sortDepths.getOrPut(sort) {
+            step()
+            datatypes.layoutOf(sort).takeIf { !it.isRecursive }?.constructors.orEmpty()
+                .maxOfOrNull { constructor -> constructor.fields.maxOfOrNull { depthOf(it.sort) } ?: 0 } ?: 0
+        }
         else -> 0
     }
 

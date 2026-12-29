@@ -2,7 +2,9 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -196,6 +198,22 @@ class SmtDatatypeExportTest {
     }
 
     @Test
+    fun `values of a datatype whose fields share their sort should be counted in bounded work`() {
+        val script = "${nestedPairs("(l0 Bool) (r0 Bool)")} (declare-const x D24) (declare-const y D24)"
+
+        assertNotNull(exportOrNull("$script (assert (distinct x y))", boundedWork()))
+    }
+
+    @Test
+    fun `an index sort whose fields share their sort should be covered in bounded work`() {
+        val lets = (1..24).joinToString(" ") { "(let ((v$it (d$it v${it - 1} v${it - 1})))" }
+        val index = "(let ((v0 d0)) $lets v24${")".repeat(25)}"
+        val constants = "(= ((as const (Array D24 Int)) 0) (store ((as const (Array D24 Int)) 1) $index 0))"
+
+        assertNotNull(exportOrNull("${nestedPairs("")} (assert $constants)", boundedWork()))
+    }
+
+    @Test
     fun `a datatype beside a free sort with arguments should be left to the ground reduction`() {
         val script = "$COLOR (declare-const c Color) (assert (distinct c red))"
 
@@ -216,10 +234,22 @@ class SmtDatatypeExportTest {
     // Fails when the script would be reduced over its source terms instead.
     private fun export(script: String): SmtLibProblem = assertNotNull(exportOrNull(script), script)
 
-    private fun exportOrNull(script: String): SmtLibProblem? = exportSmtBitVectors(
-        captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never),
+    // Datatypes of which each but the first holds two values of the one before.
+    private fun nestedPairs(fields: String): String = "(declare-datatype D0 ((d0 $fields))) " +
+        (1..24).joinToString(" ") { "(declare-datatype D$it ((d$it (l$it D${it - 1}) (r$it D${it - 1}))))" }
+
+    private fun boundedWork(): ExecutionControl {
+        var work = 0L
+        return ExecutionControl(Cancellation { work >= 100_000L }, WorkMeter { work += it })
+    }
+
+    private fun exportOrNull(
+        script: String,
+        control: ExecutionControl = ExecutionControl.Never,
+    ): SmtLibProblem? = exportSmtBitVectors(
+        captureSmtSource(SExprReader(script).readAll(), control),
         ProblemSettings(),
-        ExecutionControl.Never,
+        control,
         smtLibSemantics.resolve(),
     )
 
