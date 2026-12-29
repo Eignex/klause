@@ -199,19 +199,18 @@ internal class ArithmeticExecution(
 
     private fun stepOutsideOperation(beforeDebit: () -> Unit) {
         stopped = false
-        checkpoint()
-        if (!metered) {
-            beforeDebit()
-            accounting?.charge(1L)
+        var grant: WorkReservation?
+        do {
+            // A refused grant can lead to a different owner or to accounting without admission.
             checkpoint()
-            return
-        }
-        val owner = checkNotNull(source)
-        var grant = owner.reserve(1)
-        while (grant == null) {
-            checkpoint()
-            grant = owner.reserve(1)
-        }
+            if (!metered) {
+                beforeDebit()
+                accounting?.charge(1L)
+                checkpoint()
+                return
+            }
+            grant = checkNotNull(source).reserve(1)
+        } while (grant == null)
         try {
             beforeDebit()
         } catch (failure: Throwable) {
