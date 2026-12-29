@@ -19,6 +19,7 @@ import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -30,6 +31,38 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DefinitionalSweepTest {
+    @Test
+    fun `classified clause scans should settle fewer grants without crossing the quota`() {
+        val problem = Problem(2, 0, emptyArray(), Array<Factor>(32) { Clause(intArrayOf(Lit.make(0, true))) })
+        val folds = listOf(BoolFoldDefinition(1, intArrayOf(Lit.make(0, true)), true))
+        var debits = 0
+        val parent = ExecutionControl(accounting = WorkMeter { debits++ })
+        val ordinary = ArithmeticBudget(parent, null)
+        assertNotNull(DefinitionalSweep.infer(problem, IntArray(0), folds, ordinary))
+        val individual = debits
+        debits = 0
+        val limit = ordinary.spent - 1
+        val budget = ArithmeticBudget(parent, limit)
+
+        val sweep = DefinitionalSweep.infer(problem, IntArray(0), folds, budget, clausesOnly = true)
+
+        assertNull(sweep)
+        assertEquals(limit, budget.spent)
+        assertTrue(debits < individual / 2)
+    }
+
+    @Test
+    fun `a scheduled scan without accounting should skip empty clause visits`() {
+        val problem = Problem(2, 0, emptyArray(), Array<Factor>(32) { Clause(intArrayOf(Lit.make(0, true))) })
+        val folds = listOf(BoolFoldDefinition(1, intArrayOf(Lit.make(0, true)), true))
+        var polls = 0
+        val stop = ExecutionControl.workScheduled(ExecutionControl { ++polls >= problem.numFactors })
+
+        val sweep = DefinitionalSweep.infer(problem, IntArray(0), folds, stop, clausesOnly = true)
+
+        assertNotNull(sweep)
+    }
+
     @Test
     fun `classified clause inference should retain the ordinary definition debit`() {
         val problem = Problem(3, 0, emptyArray(), arrayOf(Clause(intArrayOf(Lit.make(0, true)))))
