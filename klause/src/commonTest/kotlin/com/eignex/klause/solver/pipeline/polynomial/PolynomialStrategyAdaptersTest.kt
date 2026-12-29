@@ -501,24 +501,51 @@ class PolynomialStrategyAdaptersTest {
     }
 
     @Test
-    fun `multi core mixed polynomial portfolio should seat multiple local search arms`() {
+    fun `local search should certify a near boundary strict inequality rounded in binary64`() {
         val request = SmtLibPolynomial.parse(
-            "(declare-const x Real) (assert (= (* x x) 4)) (assert (> x 0))",
+            "(declare-const x Real) (assert (= (* x x) (/ 9007199254740993 9007199254740992))) (assert (> x 1))",
         ).realSource().pipelineRequest()
 
         val sat = assertIs<OpenTheoryResult.Sat>(
-            OpenTheoryPipeline.execute(
-                request,
-                seededParams(maxFlips = 200),
-                FiniteEngine.MIXED,
-                cores = 4,
-            ).result,
+            OpenTheoryPipeline.execute(request, seededParams(maxFlips = 200), FiniteEngine.LOCAL_SEARCH).result,
         )
 
         val arithmetic = AlgebraicArithmetic()
         val x = assertNotNull(sat.assignment.algebraicRealValue(0))
+        assertTrue(arithmetic.compare(x, arithmetic.rational(BigFraction.ONE)) > 0)
+    }
+
+    @Test
+    fun `buildPolynomialRealLocalSearchModel should memoize shared disjunctive subformulas linearly`() {
+        val chain = (1..20).joinToString(" ") { "(> x $it)" }
+        val request = SmtLibPolynomial.parse(
+            "(declare-const x Real) (assert (xor $chain))",
+        ).realSource().pipelineRequest()
+
+        val lowered = assertNotNull(buildPolynomialRealLocalSearchModel(request.resolvedModel(), Assumptions.None))
+
+        assertTrue(lowered.model.problem.numFactors < 500)
+    }
+
+    @Test
+    fun `multi core mixed polynomial portfolio should seat more distinct arms than a single core run`() {
+        val request = SmtLibPolynomial.parse(
+            "(declare-const x Real) (assert (= (* x x) 4)) (assert (> x 0))",
+        ).realSource().pipelineRequest()
+
+        val single = assertIs<OpenTheoryResult.Sat>(
+            OpenTheoryPipeline.execute(request, seededParams(maxFlips = 200), FiniteEngine.MIXED, cores = 1).result,
+        )
+        val quad = assertIs<OpenTheoryResult.Sat>(
+            OpenTheoryPipeline.execute(request, seededParams(maxFlips = 200), FiniteEngine.MIXED, cores = 4).result,
+        )
+
+        val arithmetic = AlgebraicArithmetic()
+        val x = assertNotNull(quad.assignment.algebraicRealValue(0))
         assertEquals(0, arithmetic.compare(x, arithmetic.rational(BigFraction.ofLong(2))))
-        assertTrue(sat.stats.portfolio.arms.size >= 4)
+        val singleDistinct = single.stats.portfolio.arms.map { it.label }.toSet().size
+        val quadDistinct = quad.stats.portfolio.arms.map { it.label }.toSet().size
+        assertTrue(quadDistinct > singleDistinct)
     }
 
     @Test

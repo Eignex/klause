@@ -299,6 +299,11 @@ private class PolynomialRealDagLowerer(shared: SharedPolynomialModel) {
     private val opaqueCoords = HashMap<Int, Int>()
     private val productCache = HashMap<Long, Int>()
     private val powerCache = HashMap<Long, Int>()
+    private data class VisitKey(val formula: PolynomialRealFormula, val negated: Boolean, val guard: Int)
+
+    private val posReps = HashMap<PolynomialRealFormula, Int>()
+    private val negReps = HashMap<PolynomialRealFormula, Int>()
+    private val visited = HashSet<VisitKey>()
     val realLowers = MutableList(source.numRealVars) { source.realLower[it] }
     val realUppers = MutableList(source.numRealVars) { source.realUpper[it] }
     val factors = ArrayList<Factor>()
@@ -311,6 +316,7 @@ private class PolynomialRealDagLowerer(shared: SharedPolynomialModel) {
     private fun allocBool(): Int = boolVarCount++
 
     fun lowerFormula(formula: PolynomialRealFormula, negated: Boolean, guard: Int) {
+        if (!visited.add(VisitKey(formula, negated, guard))) return
         when (formula) {
             is PolynomialRealFormula.Not -> lowerFormula(formula.operand, !negated, guard)
             is PolynomialRealFormula.And -> if (!negated) {
@@ -366,8 +372,8 @@ private class PolynomialRealDagLowerer(shared: SharedPolynomialModel) {
 
     private fun lowerSelection(selection: PolynomialSelection, negated: Boolean, guard: Int) {
         val condLit = Lit.make(allocBool(), true)
-        lowerFormula(selection.condition, negated = false, guard = condLit)
-        lowerFormula(selection.condition, negated = true, guard = Lit.negate(condLit))
+        factors += Clause(intArrayOf(Lit.negate(condLit), represent(selection.condition, negated = false)))
+        factors += Clause(intArrayOf(condLit, represent(selection.condition, negated = true)))
         val target = PolynomialExpression.Variable(selection.result)
         val thenAtom = PolynomialRealFormula.Atom(target, PolynomialRelation.EQ, selection.whenTrue)
         val elseAtom = PolynomialRealFormula.Atom(target, PolynomialRelation.EQ, selection.whenFalse)
@@ -392,19 +398,28 @@ private class PolynomialRealDagLowerer(shared: SharedPolynomialModel) {
                 val lits = IntArray(operands.size + if (guard == Lit.NONE) 0 else 1)
                 var pos = 0
                 if (guard != Lit.NONE) lits[pos++] = Lit.negate(guard)
-                for (op in operands) {
-                    val direct = asBoolLit(op, negated)
-                    if (direct != Lit.NONE) {
-                        lits[pos++] = direct
-                    } else {
-                        val selector = Lit.make(allocBool(), true)
-                        lits[pos++] = selector
-                        lowerFormula(op, negated, selector)
-                    }
-                }
+                for (op in operands) lits[pos++] = represent(op, negated)
                 factors += Clause(lits)
             }
         }
+    }
+
+    // Memoizes one Boolean representative per (formula, polarity) so shared DAG subformulas lower linearly.
+    private fun represent(formula: PolynomialRealFormula, negated: Boolean): Int {
+        var current = formula
+        var neg = negated
+        while (current is PolynomialRealFormula.Not) {
+            current = current.operand
+            neg = !neg
+        }
+        val direct = asBoolLit(current, neg)
+        if (direct != Lit.NONE) return direct
+        val cache = if (neg) negReps else posReps
+        cache[current]?.let { return it }
+        val rep = Lit.make(allocBool(), true)
+        cache[current] = rep
+        lowerFormula(current, neg, rep)
+        return rep
     }
 
     private fun asBoolLit(formula: PolynomialRealFormula, negated: Boolean): Int = when (formula) {
@@ -414,7 +429,7 @@ private class PolynomialRealDagLowerer(shared: SharedPolynomialModel) {
     }
 
     private fun lowerAtom(atom: PolynomialRealFormula.Atom, negated: Boolean, guard: Int) {
-        val (op, strict) = relationToLinearOp(if (negated) negateRelation(atom.relation) else atom.relation)
+        val op = relationToLinearOp(if (negated) negateRelation(atom.relation) else atom.relation)
         val coeffs = LinkedHashMap<Int, Double>()
         val rhs = DoubleArray(1)
         if (!accumulate(atom.left, 1.0, coeffs, rhs) || !accumulate(atom.right, -1.0, coeffs, rhs) ||
@@ -425,10 +440,12 @@ private class PolynomialRealDagLowerer(shared: SharedPolynomialModel) {
         }
         val nonZero = coeffs.entries.filter { it.value != 0.0 && it.value.isFinite() }
         if (nonZero.isEmpty()) {
-            if (!zeroSatisfies(op, strict, rhs[0]) && guard != Lit.NONE) factors += Clause(intArrayOf(Lit.negate(guard)))
+            if (!zeroSatisfies(op, rhs[0]) && guard != Lit.NONE) factors += Clause(intArrayOf(Lit.negate(guard)))
             return
         }
         val reification = if (guard == Lit.NONE) Linear.Reification.NONE else Linear.Reification.IMPLIED
+        // Strict inequalities stay closed in the binary64 guide so solutions within float rounding of a boundary
+        // still reach violation zero; exact completion enforces strictness inside the isolating box.
         factors += Linear.real(
             intVars = IntArray(0),
             intCoeffs = DoubleArray(0),
@@ -436,26 +453,24 @@ private class PolynomialRealDagLowerer(shared: SharedPolynomialModel) {
             realCoeffs = DoubleArray(nonZero.size) { nonZero[it].value },
             op = op,
             bound = rhs[0],
-            strict = strict,
+            strict = false,
             reification = reification,
             activatorLit = guard,
         )
     }
 
-    private fun relationToLinearOp(relation: PolynomialRelation): Pair<LinearOp, Boolean> = when (relation) {
-        PolynomialRelation.EQ -> LinearOp.EQ to false
-        PolynomialRelation.NE -> LinearOp.NE to false
-        PolynomialRelation.LE -> LinearOp.LE to false
-        PolynomialRelation.LT -> LinearOp.LE to true
-        PolynomialRelation.GE -> LinearOp.GE to false
-        PolynomialRelation.GT -> LinearOp.GE to true
+    private fun relationToLinearOp(relation: PolynomialRelation): LinearOp = when (relation) {
+        PolynomialRelation.EQ -> LinearOp.EQ
+        PolynomialRelation.NE -> LinearOp.NE
+        PolynomialRelation.LE, PolynomialRelation.LT -> LinearOp.LE
+        PolynomialRelation.GE, PolynomialRelation.GT -> LinearOp.GE
     }
 
-    private fun zeroSatisfies(op: LinearOp, strict: Boolean, rhs: Double): Boolean = when (op) {
+    private fun zeroSatisfies(op: LinearOp, rhs: Double): Boolean = when (op) {
         LinearOp.EQ -> 0.0 == rhs
         LinearOp.NE -> 0.0 != rhs
-        LinearOp.LE -> if (strict) 0.0 < rhs else 0.0 <= rhs
-        LinearOp.GE -> if (strict) 0.0 > rhs else 0.0 >= rhs
+        LinearOp.LE -> 0.0 <= rhs
+        LinearOp.GE -> 0.0 >= rhs
     }
 
     private fun negateRelation(relation: PolynomialRelation): PolynomialRelation = when (relation) {
