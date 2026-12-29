@@ -4,9 +4,9 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.propagation.startedSession
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchBoolValue
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
@@ -16,6 +16,7 @@ import com.eignex.klause.solver.search.SearchExactRealValue
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchResult
+import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.theory.euf.CongruenceClosureComponent
 import com.eignex.klause.theory.euf.EqualitySharingComponent
@@ -71,8 +72,7 @@ class IncrementalLiraComponentDifferenceTest {
                 ),
             )
 
-            val session = startedSession(1, cc, lira, sharer)
-            assertTrue(lira.beginQuery(session, ExecutionControl.Never, useDifferences = true))
+            val session = differenceSession(1, lira, cc, lira, sharer)
             val sat = assertIs<SearchResult.Satisfied>(session.solve(1))
 
             assertFalse(lira.lpUsed)
@@ -115,8 +115,7 @@ class IncrementalLiraComponentDifferenceTest {
             cc.separate(fy, fz)
             cc.separate(fx, fz)
 
-            val session = startedSession(0, cc, lira, sharer)
-            assertTrue(lira.beginQuery(session, ExecutionControl.Never, useDifferences = true))
+            val session = differenceSession(0, lira, cc, lira, sharer)
             assertIs<SearchResult.Exhausted>(session.solve(0))
             assertFalse(lira.lpUsed)
         }
@@ -162,8 +161,7 @@ class IncrementalLiraComponentDifferenceTest {
                 ),
             )
 
-            val session = startedSession(1, cc, lira, sharer)
-            assertTrue(lira.beginQuery(session, ExecutionControl.Never, useDifferences = true))
+            val session = differenceSession(1, lira, cc, lira, sharer)
 
             // Push conflicting branch, then pop and solve cleanly.
             assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(0, false))))
@@ -207,8 +205,7 @@ class IncrementalLiraComponentDifferenceTest {
                     return ComponentCheck.Feasible
                 }
             }
-            val session = startedSession(2, peer, lira)
-            assertTrue(lira.beginQuery(session, ExecutionControl.Never, useDifferences = true))
+            val session = differenceSession(2, lira, peer, lira)
 
             val sat = assertIs<SearchResult.Satisfied>(session.solve(2))
             assertFalse(lira.lpUsed)
@@ -246,8 +243,7 @@ class IncrementalLiraComponentDifferenceTest {
                 }
             }
 
-            val session = startedSession(0, driver, lira)
-            assertTrue(lira.beginQuery(session, ExecutionControl.Never, useDifferences = true))
+            val session = differenceSession(0, lira, driver, lira)
             val sat = assertIs<SearchResult.Satisfied>(session.solve(0))
 
             assertFalse(lira.lpUsed)
@@ -279,8 +275,7 @@ class IncrementalLiraComponentDifferenceTest {
             assertTrue(lira.addRow(listOf(intTerm(x, 2), intTerm(y, 2)), LinearOp.GE, BigFraction.of(3L, 1L)))
             assertTrue(lira.addRow(listOf(intTerm(x, 1), intTerm(y, 1)), LinearOp.LE, BigFraction.of(2L, 1L)))
 
-            val session = startedSession(1, lira)
-            assertTrue(lira.beginQuery(session, ExecutionControl.Never, useDifferences = true))
+            val session = differenceSession(1, lira, lira)
             val sat = assertIs<SearchResult.Satisfied>(session.solve(1))
 
             assertTrue(lira.lpUsed)
@@ -334,8 +329,7 @@ class IncrementalLiraComponentDifferenceTest {
                 }
             }
 
-            val session = startedSession(2, peer, lira)
-            assertTrue(lira.beginQuery(session, ExecutionControl.Never, useDifferences = true))
+            val session = differenceSession(2, lira, peer, lira)
             val sat = assertIs<SearchResult.Satisfied>(session.solve(2))
 
             assertTrue(lira.lpUsed)
@@ -374,8 +368,7 @@ class IncrementalLiraComponentDifferenceTest {
                 ),
             )
 
-            val session = startedSession(2, lira)
-            assertTrue(lira.beginQuery(session, ExecutionControl.Never, useDifferences = true))
+            val session = differenceSession(2, lira, lira)
             val sat = assertIs<SearchResult.Satisfied>(session.solve(2))
 
             assertFalse(lira.lpUsed)
@@ -410,8 +403,7 @@ class IncrementalLiraComponentDifferenceTest {
                 }
             }
 
-            val session = startedSession(0, driver, lira)
-            assertTrue(lira.beginQuery(session, ExecutionControl.Never, useDifferences = true))
+            val session = differenceSession(0, lira, driver, lira)
             val sat = assertIs<SearchResult.Satisfied>(session.solve(0))
 
             assertFalse(lira.lpUsed)
@@ -419,6 +411,17 @@ class IncrementalLiraComponentDifferenceTest {
             assertTrue(xv > BigFraction.ONE && xv <= BigFraction.of(3L, 2L))
             assertNotEquals(BigFraction.of(5L, 4L), xv)
         }
+    }
+
+    private fun differenceSession(
+        booleans: Int,
+        lira: IncrementalLiraComponent,
+        vararg components: SearchComponent,
+    ): SearchSession {
+        val session = SearchSession(components.asList(), atoms = SearchAtomRegistry(booleans))
+        assertTrue(lira.beginQuery(session, ExecutionControl.Never, useDifferences = true))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        return session
     }
 
     private fun intTerm(variable: Int, coeff: Long): SourceBoundTerm =
