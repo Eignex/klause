@@ -386,13 +386,7 @@ internal fun perturbPumpRounding(
             fracs.add(f)
         }
     }
-    val order = if (cols.size == 0) {
-        (0 until live.size).shuffled(rng).map { live[it] }
-    } else {
-        (0 until cols.size).sortedByDescending { fracs[it] }.map { cols[it] }
-    }
-    for (rank in 0 until minOf(count, order.size)) {
-        val col = order[rank]
+    for (col in pumpFlips(live, cols, fracs, count, rng)) {
         val v = relaxation.colVarId[col]
         if (relaxation.colIsBool[col]) {
             boolTarget[v] = !boolTarget[v]
@@ -409,16 +403,62 @@ internal fun perturbPumpRounding(
     }
 }
 
+// The coordinates a cycled pump flips: the most fractional ones, or random live ones when none is fractional.
+internal fun pumpFlips(
+    live: IntArrayList,
+    fractional: IntArrayList,
+    fractions: List<Double>,
+    count: Int,
+    rng: Random,
+): List<Int> = if (fractional.size == 0) {
+    (0 until live.size).shuffled(rng).take(count).map { live[it] }
+} else {
+    (0 until fractional.size).sortedByDescending { fractions[it] }.take(count).map { fractional[it] }
+}
+
 internal sealed interface PumpPinOutcome<out T> {
     data class Accepted<T>(val value: T) : PumpPinOutcome<T>
     data object Continue : PumpPinOutcome<Nothing>
     data object Stop : PumpPinOutcome<Nothing>
 }
 
-// Shared feasibility pump loop (Fischetti, Glover and Lodi, Math. Program. 104, 2005): alternates between an LP
-// iterate and its integer rounding, re-solving under the L1-distance objective toward the rounding and perturbing
-// on cycles. Callers supply the LP distance re-solve and pinning/acceptance callbacks so both `backtrack/lp` and
-// `bnb` retain their own work accounting, component decomposition, and witness verification.
+// Feasibility pump rounds (Fischetti, Glover and Lodi, Math. Program. 104, 2005): alternate between an LP iterate and
+// its integer rounding, perturbing a rounding seen before. `advance` leaves the caller with an accepted witness, or
+// returns the iterate closest to the targets; a null from either step ends the pump.
+@Suppress("LongParameterList")
+internal inline fun <P : Any, R : Any> pumpRounds(
+    initial: P,
+    rounds: Int,
+    maxRestarts: Int,
+    minFlip: Int,
+    randomSeed: Long,
+    stop: ExecutionControl,
+    roundedTargets: (step: Int, iterate: P) -> R?,
+    keyOf: (R) -> String,
+    perturb: (iterate: P, targets: R, flips: Int, rng: Random) -> Unit,
+    advance: (iterate: P, targets: R) -> P?,
+) {
+    val seen = HashSet<String>()
+    val rng = Random(randomSeed)
+    var restarts = 0
+    var iterate = initial
+    for (step in 0 until rounds) {
+        if (stop()) return
+        val targets = roundedTargets(step, iterate) ?: return
+        if (!seen.add(keyOf(targets))) {
+            if (++restarts > maxRestarts) return
+            val minFlipLong = minFlip.toLong()
+            val flips = saturatedAdd(minFlipLong, rng.nextLong(minFlipLong + 1L))
+                .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            perturb(iterate, targets, flips, rng)
+            seen.add(keyOf(targets))
+        }
+        iterate = advance(iterate, targets) ?: return
+    }
+}
+
+// The pump over a finite relaxation, re-solving under the L1-distance objective toward the rounding. Callers supply the
+// distance re-solve and the pinning, so each keeps its own work accounting, components and witness checks.
 @Suppress("LongParameterList")
 internal fun <T> runFeasibilityPump(
     problem: Problem,
@@ -437,50 +477,43 @@ internal fun <T> runFeasibilityPump(
     val seed = initialSeed?.takeIf {
         it.numIntVars == problem.numIntVars && it.numBoolVars == problem.numBoolVars
     }
-    var relaxation = initialRelaxation
-    var primal = initialPrimal
-    val seen = HashSet<String>()
-    val rng = Random(randomSeed)
-    var restarts = 0
-    repeat(rounds) { step ->
-        if (stop()) return null
-        val intTarget = LongArray(problem.numIntVars) { v ->
-            val col = relaxation.intColOf[v]
-            val d = problem.rootDomainOf(v)
-            if (step == 0 && seed != null) {
-                seed.intValue(v).coerceIn(d.min, d.max)
-            } else if (col in 0 until primal.size) {
-                round(primal[col]).toLong().coerceIn(d.min, d.max)
-            } else {
-                d.min
+    pumpRounds(
+        initialRelaxation to initialPrimal, rounds, maxRestarts, minFlip, randomSeed, stop,
+        roundedTargets = { step, (relaxation, primal) ->
+            val intTarget = LongArray(problem.numIntVars) { v ->
+                val col = relaxation.intColOf[v]
+                val d = problem.rootDomainOf(v)
+                if (step == 0 && seed != null) {
+                    seed.intValue(v).coerceIn(d.min, d.max)
+                } else if (col in 0 until primal.size) {
+                    round(primal[col]).toLong().coerceIn(d.min, d.max)
+                } else {
+                    d.min
+                }
             }
-        }
-        val boolTarget = BooleanArray(problem.numBoolVars) { b ->
-            val col = relaxation.boolColOf[b]
-            if (step == 0 && seed != null) {
-                seed.boolValue(b)
-            } else {
-                col in 0 until primal.size && primal[col] >= 0.5
+            val boolTarget = BooleanArray(problem.numBoolVars) { b ->
+                val col = relaxation.boolColOf[b]
+                if (step == 0 && seed != null) {
+                    seed.boolValue(b)
+                } else {
+                    col in 0 until primal.size && primal[col] >= 0.5
+                }
             }
-        }
-        if (!seen.add(pumpTargetKey(intTarget, boolTarget))) {
-            if (++restarts > maxRestarts) return null
-            val minFlipLong = minFlip.toLong()
-            val flips = saturatedAdd(minFlipLong, rng.nextLong(minFlipLong + 1L))
-                .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-            perturbPumpRounding(problem, relaxation, primal, intTarget, boolTarget, flips, rng, integralityTolerance)
-            seen.add(pumpTargetKey(intTarget, boolTarget))
-        }
-        when (val pin = tryPinAndAccept(relaxation, intTarget, boolTarget, stop)) {
+            intTarget to boolTarget
+        },
+        keyOf = { (ints, bools) -> pumpTargetKey(ints, bools) },
+        perturb = { (relaxation, primal), (ints, bools), flips, rng ->
+            perturbPumpRounding(problem, relaxation, primal, ints, bools, flips, rng, integralityTolerance)
+        },
+    ) { (relaxation, _), (ints, bools) ->
+        when (val pin = tryPinAndAccept(relaxation, ints, bools, stop)) {
             is PumpPinOutcome.Accepted -> return pin.value
             PumpPinOutcome.Stop -> return null
             PumpPinOutcome.Continue -> Unit
         }
         if (stop()) return null
-        val distance = buildPumpDistanceObjective(problem, relaxation, intTarget, boolTarget) ?: return null
-        val next = solveDistanceLp(distance, stop) ?: return null
-        relaxation = next.first
-        primal = next.second
+        val distance = buildPumpDistanceObjective(problem, relaxation, ints, bools) ?: return null
+        solveDistanceLp(distance, stop)
     }
     return null
 }
