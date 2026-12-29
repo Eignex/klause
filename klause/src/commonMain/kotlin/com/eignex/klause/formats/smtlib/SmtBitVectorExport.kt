@@ -31,7 +31,7 @@ internal const val SMT_BIT_PREFIX = "@klause.bit."
 //  - a division by a term that may be zero, whose value there is a function of the dividend;
 //  - a power whose exponent is not a constant within machine range;
 //  - an objective with a coefficient past the exact range of a linear objective.
-// The reduction to source terms takes those scripts.
+// [eliminateSmtWords] takes those scripts, over the same lowering of the words.
 internal fun exportSmtBitVectors(
     ground: SmtReduction,
     settings: ProblemSettings,
