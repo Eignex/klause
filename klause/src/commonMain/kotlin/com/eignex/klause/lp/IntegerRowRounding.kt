@@ -7,8 +7,8 @@ import com.eignex.util.numbers.BigFraction
 // Every activity of a row over integer columns is a multiple of its coefficients' common factor. Dividing by the
 // factor and moving each side inward to an integer keeps every integer point of the row.
 internal class IntegerRowRounding(terms: ExactOrderedTerms) {
-    private val scale = terms.commonFactor().reciprocal()
-    private val terms = if (scale == BigFraction.ONE) terms else
+    val scale: BigFraction = terms.commonFactor().reciprocal()
+    val terms: ExactOrderedTerms = if (scale == BigFraction.ONE) terms else
         ExactOrderedTerms(terms.columns, terms.coefficients.map { it * scale })
 
     // `direction` is read only for a `≠`. An equality the factor does not divide leaves two crossed rows.
