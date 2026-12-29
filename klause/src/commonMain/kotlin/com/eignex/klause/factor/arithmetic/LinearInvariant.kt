@@ -113,7 +113,9 @@ internal class LinearInvariant(
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
         if (boolVar != activatorVar) return 0
         val sum = state.longPayload[factorId]
-        return degreeFor(sum, !isActive(state), state.violationSoftCap) - state.factorDegree[factorId]
+        val active = isActive(state)
+        val cap = state.violationSoftCap
+        return degreeFor(sum, !active, cap) - degreeFor(sum, active, cap)
     }
 
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
@@ -123,7 +125,8 @@ internal class LinearInvariant(
         val old = state.assignment.intValue(intVar)
         val sum = state.longPayload[factorId]
         val newSum = sum + coeff * (newValue - old)
-        return degreeFor(newSum, active, state.violationSoftCap) - state.factorDegree[factorId]
+        val cap = state.violationSoftCap
+        return degreeFor(newSum, active, cap) - degreeFor(sum, active, cap)
     }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
