@@ -34,6 +34,7 @@ internal open class LearnedPolicyRows(
     private var chunkPages = IntArray(1)
     private var retiredHead: Page? = null
     private var retiredTail: Page? = null
+
     // Chunk c > 0 needs 2^ceil(log2(c)) slots after the first chunk. Each nonempty size class sets
     // one bit, so even sparse removals find the smallest sufficient directory without probing its tail.
     private val chunksByOrder = IntArray(Int.SIZE_BITS - PAGE_SHIFT - chunkShift + 1)
@@ -371,6 +372,7 @@ internal open class LearnedPolicyRows(
         const val TIER = 2
         const val STAGES = 4
         const val ORIGIN = 5
+
         // Compute the size class, update its count and mask, and read the highest occupied bit.
         const val CHUNK_ORDER_WORK = 4L
         const val GENERAL_CHUNK_SHIFT = 7
