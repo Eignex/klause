@@ -315,45 +315,18 @@ internal class PbAccumulator(initialVars: Int = 0) {
 
     private inline fun loadLongPb(size: Int, literals: IntArray, geBound: Long, weight: (Int) -> Long): Boolean {
         budget?.spend(work = size.toLong())
-        if (geBound == Long.MIN_VALUE) {
-            budget?.spend(bytes = size.toLong() * 40L)
-            return loadPb(Array(size) { bigIntOf(weight(it)) }, literals, bigIntOf(geBound))
-        }
-        clear()
-        compactRhs = geBound
-        var overflow = false
-        for (i in 0 until size) {
-            val literal = literals[i]
-            val w = weight(i)
-            if (w == Long.MIN_VALUE) {
-                overflow = true
-                break
-            }
-            val v = Lit.variable(literal)
-            ensureCompactCapacity(v)
-            val prev = compactCoef[v]
-            if (Lit.isPositive(literal)) {
-                val next = addExactOrNull(prev, w)
-                if (next == null || !putCompact(v, next)) {
-                    overflow = true
-                    break
-                }
-            } else {
-                val next = subExactOrNull(prev, w)
-                val nextRhs = subExactOrNull(compactRhs, w)
-                if (next == null || nextRhs == null || !putCompact(v, next)) {
-                    overflow = true
-                    break
-                }
-                compactRhs = nextRhs
+        if (geBound != Long.MIN_VALUE) {
+            clear()
+            compactRhs = geBound
+            var loaded = 0
+            while (loaded < size && addCompactTerm(literals[loaded], weight(loaded))) loaded++
+            if (loaded == size) {
+                if (addExactOrNull(compactRhs, compactNegativeSum) == null) promoteToWide()
+                return true
             }
         }
-        if (overflow) {
-            budget?.spend(bytes = size.toLong() * 40L)
-            return loadPb(Array(size) { bigIntOf(weight(it)) }, literals, bigIntOf(geBound))
-        }
-        if (addExactOrNull(compactRhs, compactNegativeSum) == null) promoteToWide()
-        return true
+        budget?.spend(bytes = size.toLong() * 40L)
+        return loadPb(Array(size) { bigIntOf(weight(it)) }, literals, bigIntOf(geBound))
     }
 
     fun loadPb(weights: Array<BigInt>, literals: IntArray, geBound: BigInt): Boolean {
@@ -378,7 +351,7 @@ internal class PbAccumulator(initialVars: Int = 0) {
         budget?.spend(work = literals.size.toLong())
         clear()
         compactRhs = 1L
-        if (literals.all(::addCompactLiteral)) return true
+        if (literals.all { addCompactTerm(it, 1L) }) return true
         return loadPb(Array(literals.size) { BIG_ONE }, literals, BIG_ONE)
     }
 
@@ -386,23 +359,24 @@ internal class PbAccumulator(initialVars: Int = 0) {
         budget?.spend(work = literals.size.toLong() + 1L)
         clear()
         compactRhs = 1L
-        if (literals.all(::addCompactLiteral) && addCompactLiteral(extraLit)) return true
+        if (literals.all { addCompactTerm(it, 1L) } && addCompactTerm(extraLit, 1L)) return true
         val all = literals.copyOf(literals.size + 1)
         all[literals.size] = extraLit
         return loadPb(Array(all.size) { BIG_ONE }, all, BIG_ONE)
     }
 
-    // Adds a clause literal with unit weight; false when a sum leaves the word range.
-    private fun addCompactLiteral(literal: Int): Boolean {
+    // Adds a weighted literal; false when a sum leaves the word range.
+    private fun addCompactTerm(literal: Int, weight: Long): Boolean {
+        if (weight == Long.MIN_VALUE) return false
         val v = Lit.variable(literal)
         ensureCompactCapacity(v)
         val prev = compactCoef[v]
         if (Lit.isPositive(literal)) {
-            val next = addExactOrNull(prev, 1L)
+            val next = addExactOrNull(prev, weight)
             return next != null && putCompact(v, next)
         }
-        val next = subExactOrNull(prev, 1L)
-        val nextRhs = subExactOrNull(compactRhs, 1L)
+        val next = subExactOrNull(prev, weight)
+        val nextRhs = subExactOrNull(compactRhs, weight)
         if (next == null || nextRhs == null || !putCompact(v, next)) return false
         compactRhs = nextRhs
         return true

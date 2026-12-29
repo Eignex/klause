@@ -132,28 +132,19 @@ internal fun wideEnforceInterval(
         }
         return true
     }
-    for (i in 0 until n) {
+
+    fun enforceSide(i: Int, room: BigInt, useLo: Boolean): Boolean {
         val c = coeffs[i]
-        if (c == BIG_ZERO) continue
-        val v = vars[i]
-        if (upper != null) {
-            val slack = upper - (sumLo - termLo[i])
-            val ok = if (c > BIG_ZERO) {
-                tightenMaxIfFits(state, v, floorDiv(slack, c)) { sideAnt(i, useLo = true) }
-            } else {
-                tightenMinIfFits(state, v, ceilDiv(slack, c)) { sideAnt(i, useLo = true) }
-            }
-            if (!ok) return false
+        return if (useLo == (c > BIG_ZERO)) {
+            tightenMaxIfFits(state, vars[i], floorDiv(room, c)) { sideAnt(i, useLo) }
+        } else {
+            tightenMinIfFits(state, vars[i], ceilDiv(room, c)) { sideAnt(i, useLo) }
         }
-        if (lower != null) {
-            val needed = lower - (sumHi - termHi[i])
-            val ok = if (c > BIG_ZERO) {
-                tightenMinIfFits(state, v, ceilDiv(needed, c)) { sideAnt(i, useLo = false) }
-            } else {
-                tightenMaxIfFits(state, v, floorDiv(needed, c)) { sideAnt(i, useLo = false) }
-            }
-            if (!ok) return false
-        }
+    }
+    for (i in 0 until n) {
+        if (coeffs[i] == BIG_ZERO) continue
+        if (upper != null && !enforceSide(i, upper - (sumLo - termLo[i]), useLo = true)) return false
+        if (lower != null && !enforceSide(i, lower - (sumHi - termHi[i]), useLo = false)) return false
     }
     return true
 }

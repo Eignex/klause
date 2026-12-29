@@ -52,7 +52,6 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
     private var compactTrackingValid = true
     private var seeded = false
     private var pendingPivot = -1
-    private var touchedCutoff = false
     private var hasCutoffBaseline = false
     private var compactCutoffBaseline = Long.MAX_VALUE
     private var wideCutoffBaseline: BigInt? = null
@@ -162,7 +161,6 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         currentLevelCount = 0
         seeded = false
         pendingPivot = -1
-        touchedCutoff = false
         hasCutoffBaseline = false
         compactCutoffBaseline = Long.MAX_VALUE
         wideCutoffBaseline = null
@@ -250,7 +248,6 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             }
             val cutoff = state.nativeEngine?.objectiveCutoff
             if (cutoff != null && cutoff.loadArithmeticReason(acc, budget, conflictLevel)) {
-                touchedCutoff = true
                 recordCutoffBaseline(acc, 1L)
                 return true
             }
@@ -260,7 +257,6 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             val pbs = state.nativeEngine?.pbRows
             if (pbs != null && pbs.loadArithmeticReason(seedNativePbRow, acc, budget)) {
                 if (state.nativeEngine.objectiveCutoff != null) {
-                    touchedCutoff = true
                     recordCutoffBaseline(acc, 1L)
                 }
                 return true
@@ -310,7 +306,6 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             val absB = if (b < 0L) -b else b
             if (absB > 1L) reason.divideKeepingCompact(pivot, absB) { lit -> state.litFalse(lit) }
             if (isCutoffRow) {
-                touchedCutoff = true
                 recordCutoffBaseline(reason, absA)
             }
             if (!acc.addScaled(reason, mulSelf = 1L, mulOther = absA) || !acc.hasSafeActivity()) {
@@ -336,7 +331,6 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         // pigeonhole counting structure survives.
         reason.divideKeeping(pivot, absB) { lit -> state.litFalse(lit) }
         if (isCutoffRow) {
-            touchedCutoff = true
             recordCutoffBaselineWide(reason, absA)
         }
         // acc + absA·reason cancels the pivot (opposite signs, |reason pivot| = 1). acc is not scaled.
@@ -426,7 +420,6 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                     val ok = admitSource(f.initialBoolWatchers) &&
                         f.loadPbReason(state, target, budget, conflictLevel, pivotVar, pivotPos)
                     if (ok && forcedLit == Lit.NONE) {
-                        touchedCutoff = true
                         recordCutoffBaseline(target, 1L)
                     }
                     ok
@@ -868,10 +861,10 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                 if (changed) acc.compactActiveZeroes()
             }
         }
-        if (!touchedCutoff || deficit <= 0L) return
+        if (!hasCutoffBaseline || deficit <= 0L) return
         val currentLimit = total - degree
-        val didLimitShrink = hasCutoffBaseline &&
-            (wideCutoffBaseline?.let { bigIntOf(currentLimit) < it } ?: (currentLimit < compactCutoffBaseline))
+        val didLimitShrink =
+            wideCutoffBaseline?.let { bigIntOf(currentLimit) < it } ?: (currentLimit < compactCutoffBaseline)
         if (didLimitShrink) return
         var maxFalseWeight = 0L
         var minFalseWeight = Long.MAX_VALUE
@@ -1041,10 +1034,10 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                 }
             }
         }
-        if (!touchedCutoff || deficit <= BIG_ZERO) return
+        if (!hasCutoffBaseline || deficit <= BIG_ZERO) return
         val currentLimit = total - degree
-        val baseline = if (hasCutoffBaseline) wideCutoffBaseline ?: bigIntOf(compactCutoffBaseline) else null
-        if (baseline != null && currentLimit < baseline) return
+        val baseline = wideCutoffBaseline ?: bigIntOf(compactCutoffBaseline)
+        if (currentLimit < baseline) return
         var maxFalseWeight = BIG_ZERO
         var minFalseWeight: BigInt? = null
         for (i in 0 until n) {

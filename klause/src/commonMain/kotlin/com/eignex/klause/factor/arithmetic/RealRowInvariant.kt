@@ -28,17 +28,11 @@ import kotlin.math.roundToLong
 // Uses a compensated TwoSum (double-double) accumulator so incremental updates stay O(1) without
 // catastrophic cancellation, falling back to direct re-summation only on non-finite overflow.
 internal class FloatLinearInvariant private constructor(
-    private val boolLits: IntArray,
+    factor: Linear,
     private val boolCoeffs: DoubleArray,
-    private val intVars: IntArray,
     private val intCoeffs: DoubleArray,
-    private val realVars: IntArray,
     private val realCoeffs: DoubleArray,
-    private val op: LinearOp,
-    private val bound: Double,
-    private val strict: Boolean,
-    private val reification: Linear.Reification,
-    private val activatorLit: Int,
+    statedBound: Double,
     private val interval: LinearRowSet.Interval<Double>?,
     private val toleranceMode: ToleranceMode,
 ) : Invariant, VariableJumpInvariant {
@@ -47,6 +41,15 @@ internal class FloatLinearInvariant private constructor(
         EXACT_ROUNDING,
         NUMERICAL,
     }
+
+    private val boolLits = factor.boolLits
+    private val intVars = factor.vars
+    private val realVars = factor.realVars
+    private val op = if (interval != null) LinearOp.EQ else factor.op
+    private val bound = if (interval != null) 0.0 else statedBound
+    private val strict = interval == null && factor.strict
+    private val reification = factor.reification
+    private val activatorLit = factor.activatorLit
 
     private val activatorVar: Int = if (activatorLit == Lit.NONE) -1 else Lit.variable(activatorLit)
     private val activeTruth: Boolean = activatorLit != Lit.NONE && Lit.isPositive(activatorLit)
@@ -260,26 +263,9 @@ internal class FloatLinearInvariant private constructor(
         val r = (hi - bound) + lo
         if (!r.isFinite()) return Double.POSITIVE_INFINITY
         return when (op) {
-            LinearOp.LE -> if (strict) {
-                if (exactStrictCheck) if (r < 0.0) 0.0 else maxOf(u, r)
-                else maxOf(0.0, r + tol)
-            } else if (r <= tol) {
-                0.0
-            } else {
-                r
-            }
-
-            LinearOp.GE -> if (strict) {
-                if (exactStrictCheck) if (r > 0.0) 0.0 else maxOf(u, -r)
-                else maxOf(0.0, tol - r)
-            } else if (-r <= tol) {
-                0.0
-            } else {
-                -r
-            }
-
+            LinearOp.LE -> sideShortfall(r, strict, tol, u)
+            LinearOp.GE -> sideShortfall(-r, strict, tol, u)
             LinearOp.EQ -> if (abs(r) <= tol) 0.0 else abs(r)
-
             LinearOp.NE -> if (abs(r) > tol) 0.0 else if (exactStrictCheck) 1.0 else tol
         }
     }
@@ -594,21 +580,10 @@ internal class FloatLinearInvariant private constructor(
             val boolCoeffs = DoubleArray(boolCount) { storage.discreteCoefficients.at(it) }
             val intCoeffs = DoubleArray(factor.vars.size) { storage.discreteCoefficients.at(boolCount + it) }
             val realCoeffs = storage.realCoefficients.toDoubleArray()
-            return FloatLinearInvariant(
-                boolLits = factor.boolLits,
-                boolCoeffs = boolCoeffs,
-                intVars = factor.vars,
-                intCoeffs = intCoeffs,
-                realVars = factor.realVars,
-                realCoeffs = realCoeffs,
-                op = if (storage.isRange) LinearOp.EQ else factor.op,
-                bound = if (storage.isRange) 0.0 else storage.primaryConstants.bound,
-                strict = !storage.isRange && factor.strict,
-                reification = factor.reification,
-                activatorLit = factor.activatorLit,
-                interval = if (storage.isRange) storage.intervalOrNull else null,
-                toleranceMode = if (factor.realVars.isEmpty()) ToleranceMode.STRICT_ZERO else ToleranceMode.NUMERICAL,
-            )
+            val interval = if (storage.isRange) storage.intervalOrNull else null
+            val toleranceMode = if (factor.realVars.isEmpty()) ToleranceMode.STRICT_ZERO else ToleranceMode.NUMERICAL
+            val bound = storage.primaryConstants.bound
+            return FloatLinearInvariant(factor, boolCoeffs, intCoeffs, realCoeffs, bound, interval, toleranceMode)
         }
 
         fun ofExactMixed(
@@ -642,19 +617,8 @@ internal class FloatLinearInvariant private constructor(
                 )
             }
             return FloatLinearInvariant(
-                boolLits = factor.boolLits,
-                boolCoeffs = boolCoeffs,
-                intVars = factor.vars,
-                intCoeffs = intCoeffs,
-                realVars = factor.realVars,
-                realCoeffs = realCoeffs,
-                op = if (scaledInterval != null) LinearOp.EQ else factor.op,
-                bound = if (scaledInterval != null) 0.0 else scaled(constants.exactBound),
-                strict = scaledInterval == null && factor.strict,
-                reification = factor.reification,
-                activatorLit = factor.activatorLit,
-                interval = scaledInterval,
-                toleranceMode = ToleranceMode.EXACT_ROUNDING,
+                factor, boolCoeffs, intCoeffs, realCoeffs, scaled(constants.exactBound), scaledInterval,
+                ToleranceMode.EXACT_ROUNDING,
             )
         }
 
