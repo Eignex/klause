@@ -547,6 +547,7 @@ class SmtLibSession private constructor(
 
     // Gives a session of its own the opening turn on the script. Unless that settles the query, [solve] goes on with
     // the paused session, which may still settle it there or hold a better model than [solve] answers with.
+    // When [solve] cannot hold the script, the session goes on alone.
     private fun solveOpened(
         snapshot: SmtSessionSnapshot,
         solve: (SmtSessionSnapshot) -> SmtSessionResult,
@@ -556,9 +557,10 @@ class SmtLibSession private constructor(
         return SmtLiveSession(script, controls.nodeBudget, idle = cancellation).use { live ->
             live.takeOpeningTurn(controls)
             val lowered = if (live.isSettled || controls.cancellation()) null
-            else attempt({ live.result().status != "unknown" }) {
+            else attempt({ live.finishAlone(controls) }) {
                 solve(SmtSessionSnapshot(snapshot.commands, session = live))
             }
+            if (lowered?.status == "unknown") live.finishAlone(controls)
             if (lowered != null && !live.outdoes(lowered)) return lowered
             live.result().also { onIncrementalResult?.invoke(it) }
         }
