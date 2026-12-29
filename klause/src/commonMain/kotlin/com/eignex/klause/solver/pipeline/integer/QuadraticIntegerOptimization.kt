@@ -54,7 +54,6 @@ import com.eignex.klause.theory.qfnia.integerBounds
 import com.eignex.klause.theory.qfnia.integerSeeds
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraAssignment
-import com.eignex.klause.theory.qfnra.tighten
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RetainedArithmeticCursor
@@ -357,7 +356,8 @@ internal class QuadraticIntegerOptimization(
                 ?: condition.lower[id]?.ceilInteger() ?: condition.upper[id]?.floorInteger() ?: bigIntOf(0)
             BigFraction.of(value, BIG_ONE)
         }
-        val candidate = resumeOwned(relaxation.prepare(intersect(condition, proposed, proposed), stop), own)
+        val rounded = condition.tightened(proposed, proposed, relaxation.arithmetic::step)
+        val candidate = resumeOwned(relaxation.prepare(rounded, stop), own)
         when (candidate) {
             is QuadraticRelaxationResult.Minimum -> {
                 ledger.accept(capture(candidate.assignment), heuristic = !global)
@@ -415,21 +415,6 @@ internal class QuadraticIntegerOptimization(
     private fun sourceValue(value: AlgebraicReal): AlgebraicReal =
         if (sense == ObjectiveSense.MINIMIZE) value else algebraic.negate(value)
 
-    private fun intersect(
-        condition: PolynomialCondition, lower: Map<Int, BigFraction>, upper: Map<Int, BigFraction>,
-    ): PolynomialCondition {
-        fun merge(existing: Map<Int, BigFraction>, added: Map<Int, BigFraction>, isUpper: Boolean) =
-            existing.toMutableMap().also { bounds ->
-                for ((id, value) in added) {
-                    relaxation.arithmetic.step()
-                    bounds.tighten(id, value, isUpper)
-                }
-            }
-        return PolynomialCondition(
-            condition.bools, merge(condition.lower, lower, false), merge(condition.upper, upper, true),
-        )
-    }
-
     override fun openNeighborhood(adaptive: Boolean): QuadraticNeighborhoodCursor {
         initialize()
         val worker = controls.strategy.localSearch
@@ -460,7 +445,7 @@ internal class QuadraticIntegerOptimization(
             if (neighborhood.bools.any { (id, value) -> root.bools[id]?.let { it != value } == true }) {
                 return@ExactNeighborhoodCompletion ExactNeighborhoodResult.Refuted
             }
-            val numeric = intersect(root, lower, upper)
+            val numeric = root.tightened(lower, upper, relaxation.arithmetic::step)
             val condition = PolynomialCondition(root.bools + neighborhood.bools, numeric.lower, numeric.upper)
             searchNeighborhood(condition, cancellation)
             if (neighborhoodPoint == null) neighborhoodPoint = ledger.incumbent?.takeIf { it !== previous }

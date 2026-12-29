@@ -191,14 +191,10 @@ internal class IncrementalBitVectorOpComponent(
         bTruth: Boolean,
         rLit: Int,
         expBit: Boolean,
-    ): ComponentCheck {
-        recordViolationAndMaybeBlast(context, entry)?.let { return it }
-        val clause = buildSmallConflictClause { add ->
-            if (aLit >= 0) addFalsifiedLit(aLit, aTruth, add)
-            if (bLit >= 0) addFalsifiedLit(bLit, bTruth, add)
-            add(if (expBit) rLit else (rLit xor 1))
-        }
-        return ComponentCheck.Infeasible(SearchExplanation(clause))
+    ): ComponentCheck = refute(context, entry) { add ->
+        if (aLit >= 0) addFalsifiedLit(aLit, aTruth, add)
+        if (bLit >= 0) addFalsifiedLit(bLit, bTruth, add)
+        add(if (expBit) rLit else (rLit xor 1))
     }
 
     private fun checkIteEntry(context: SearchContext, entry: LazyOpEntry): ComponentCheck? {
@@ -218,13 +214,11 @@ internal class IncrementalBitVectorOpComponent(
             if (cVal == null) return requestSplit(context, cLit, preferTrue = false)
             if (sVal == null) return requestSplit(context, sLit, preferTrue = false)
             if (rVal == null) return requestSplit(context, rLit, preferTrue = sEff)
-            recordViolationAndMaybeBlast(context, entry)?.let { return it }
-            val clause = buildSmallConflictClause { add ->
+            return refute(context, entry) { add ->
                 addFalsifiedLit(cLit, cEff, add)
                 addFalsifiedLit(sLit, sEff, add)
                 add(if (sEff) rLit else (rLit xor 1))
             }
-            return ComponentCheck.Infeasible(SearchExplanation(clause))
         }
         return null
     }
@@ -259,26 +253,22 @@ internal class IncrementalBitVectorOpComponent(
             if (aVal == null) return requestSplit(context, lhs[idx], preferTrue = false)
             if (bVal == null) return requestSplit(context, rhs[idx], preferTrue = false)
             if (rVal == null) return requestSplit(context, rLit, preferTrue = false)
-            recordViolationAndMaybeBlast(context, entry)?.let { return it }
-            val clause = buildSmallConflictClause { add ->
+            return refute(context, entry) { add ->
                 addFalsifiedLit(lhs[idx], aVal, add)
                 addFalsifiedLit(rhs[idx], bVal, add)
                 add(rLit xor 1)
             }
-            return ComponentCheck.Infeasible(SearchExplanation(clause))
         }
         val unassignedInput = findFirstUnassigned(context, lhs, lhs.size).let {
             if (it >= 0) it else findFirstUnassigned(context, rhs, rhs.size)
         }
         if (unassignedInput >= 0) return requestSplit(context, unassignedInput, preferTrue = false)
         if (rVal == null) return requestSplit(context, rLit, preferTrue = true)
-        recordViolationAndMaybeBlast(context, entry)?.let { return it }
-        val clause = buildSmallConflictClause { add ->
+        return refute(context, entry) { add ->
             for (lit in lhs) addFalsifiedLit(lit, literalTruth(context, lit), add)
             for (lit in rhs) addFalsifiedLit(lit, literalTruth(context, lit), add)
             add(rLit)
         }
-        return ComponentCheck.Infeasible(SearchExplanation(clause))
     }
 
     private fun checkReductionEntry(context: SearchContext, entry: LazyOpEntry): ComponentCheck? {
@@ -308,22 +298,18 @@ internal class IncrementalBitVectorOpComponent(
             val wVal = assignedTruth(context, lhs[idx])
             if (wVal == null) return requestSplit(context, lhs[idx], preferTrue = false)
             if (rVal == null) return requestSplit(context, rLit, preferTrue = expected)
-            recordViolationAndMaybeBlast(context, entry)?.let { return it }
-            val clause = buildSmallConflictClause { add ->
+            return refute(context, entry) { add ->
                 addFalsifiedLit(lhs[idx], wVal, add)
                 add(if (expected) rLit else (rLit xor 1))
             }
-            return ComponentCheck.Infeasible(SearchExplanation(clause))
         }
         val unassignedInput = findFirstUnassigned(context, lhs, lhs.size)
         if (unassignedInput >= 0) return requestSplit(context, unassignedInput, preferTrue = false)
         if (rVal == null) return requestSplit(context, rLit, preferTrue = expected)
-        recordViolationAndMaybeBlast(context, entry)?.let { return it }
-        val clause = buildSmallConflictClause { add ->
+        return refute(context, entry) { add ->
             for (lit in lhs) addFalsifiedLit(lit, literalTruth(context, lit), add)
             add(if (expected) rLit else (rLit xor 1))
         }
-        return ComponentCheck.Infeasible(SearchExplanation(clause))
     }
 
     private fun checkArithmeticEntry(context: SearchContext, entry: LazyOpEntry): ComponentCheck? {
@@ -422,6 +408,13 @@ internal class IncrementalBitVectorOpComponent(
         }
         return null
     }
+
+    private fun refute(
+        context: SearchContext,
+        entry: LazyOpEntry,
+        populate: ((Int) -> Unit) -> Unit,
+    ): ComponentCheck = recordViolationAndMaybeBlast(context, entry)
+        ?: ComponentCheck.Infeasible(SearchExplanation(buildSmallConflictClause(populate)))
 
     private fun buildSmallConflictClause(populate: ((Int) -> Unit) -> Unit): IntArray {
         val falseLit = trueLit xor 1

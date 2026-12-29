@@ -196,24 +196,12 @@ internal fun prepareIntegerCongruenceRefutation(
     val coupledCandidates = ArrayList<PreparedModSystem>()
     // Phase 1: fast propagation across all moduli before any coupled backtracking.
     for (m in moduli) {
-        arithmetic.step()
-        val prepared = prepareModSystem(equations, ranges, condition, m, arithmetic)
+        val prepared = propagatedModSystem(equations, ranges, condition, m, arithmetic)
         if (prepared == null) {
-            arithmetic.step()
             yield(true)
             return@sequence
         }
-        if (prepared.constraints.isNotEmpty()) {
-            val allMask = (1L shl m) - 1L
-            if (!propagateToFixpoint(prepared.constraints, prepared.domains, m, allMask, arithmetic)) {
-                arithmetic.step()
-                yield(true)
-                return@sequence
-            }
-            if (prepared.constraints.size > 1) {
-                coupledCandidates.add(prepared)
-            }
-        }
+        if (prepared.constraints.size > 1) coupledCandidates.add(prepared)
         yield(null)
     }
     // Phase 2: cooperative coupled component backtracking over surviving multi-constraint systems.
@@ -293,22 +281,26 @@ private fun refuteSinglePolynomialZero(
         return true
     }
     val equations = listOf(IntEquation(constant / content, dividedTerms(form.terms, content, arithmetic)))
-    val moduli = collectModuli(equations, emptyList(), arithmetic)
-    for (m in moduli) {
-        arithmetic.step()
-        val prepared = prepareModSystem(equations, emptyList(), condition, m, arithmetic)
-        if (prepared == null) {
-            arithmetic.step()
-            return true
-        }
-        if (prepared.constraints.isEmpty()) continue
-        val allMask = (1L shl m) - 1L
-        if (!propagateToFixpoint(prepared.constraints, prepared.domains, m, allMask, arithmetic)) {
-            arithmetic.step()
-            return true
-        }
+    return collectModuli(equations, emptyList(), arithmetic).any { m ->
+        propagatedModSystem(equations, emptyList(), condition, m, arithmetic) == null
     }
-    return false
+}
+
+// The residue system modulo `m` at its propagation fixpoint, or null when it has no solution.
+private fun propagatedModSystem(
+    equations: List<IntEquation>,
+    ranges: List<IntRangeConstraint>,
+    condition: PolynomialCondition,
+    m: Int,
+    arithmetic: PolynomialArithmetic,
+): PreparedModSystem? {
+    arithmetic.step()
+    val prepared = prepareModSystem(equations, ranges, condition, m, arithmetic)
+    if (prepared == null || !propagateToFixpoint(prepared, arithmetic)) {
+        arithmetic.step()
+        return null
+    }
+    return prepared
 }
 
 private fun dividedTerms(
@@ -487,18 +479,15 @@ private fun prepareModSystem(
     return PreparedModSystem(m, constraints, domains, numVars)
 }
 
-private fun propagateToFixpoint(
-    constraints: List<ModConstraint>,
-    domains: LongArray,
-    m: Int,
-    allMask: Long,
-    arithmetic: PolynomialArithmetic,
-): Boolean {
+private fun propagateToFixpoint(system: PreparedModSystem, arithmetic: PolynomialArithmetic): Boolean {
+    val domains = system.domains
+    val m = system.modulus
+    val allMask = (1L shl m) - 1L
     val values = IntArray(domains.size)
     var progress = true
     while (progress) {
         progress = false
-        for (constraint in constraints) {
+        for (constraint in system.constraints) {
             arithmetic.step()
             val status = propagateConstraint(constraint, domains, values, m, allMask, arithmetic)
             if (status < 0) return false

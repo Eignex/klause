@@ -6,10 +6,9 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.polynomial.ceilInteger
 import com.eignex.klause.ir.NonlinearIntegerProblem
-import com.eignex.klause.ir.PolynomialDistinct
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
-import com.eignex.klause.ir.PolynomialSelection
+import com.eignex.klause.ir.forEachDistinctNode
 import com.eignex.klause.theory.qfnra.MAX_SHARED_SUBRESULTANT_ENTRIES
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialTheoryService
@@ -544,7 +543,7 @@ internal class NonlinearIntegerCursor(
 
     private fun advanceQuery(fixed: Map<Int, BigFraction> = emptyMap()): QueryStep {
         val query = pendingQuery ?: run {
-            val queryCondition = if (fixed.isEmpty()) condition else conditioned(fixed)
+            val queryCondition = if (fixed.isEmpty()) condition else condition.tightened(fixed, fixed, arithmetic::step)
             arithmetic.execution.handoff {
                 // Keep slice pauses out of the query's own stop token so yield(null) pauses preserve its continuation.
                 invocation.prepareCheck(queryCondition).also { pendingQuery = it }
@@ -557,18 +556,6 @@ internal class NonlinearIntegerCursor(
             if (step != null) return QueryStep.Done(step)
             if (activeSlice() && !work()) return QueryStep.Paused
         }
-    }
-
-    private fun conditioned(fixed: Map<Int, BigFraction>): PolynomialCondition {
-        fun intersect(bounds: Map<Int, BigFraction>, upper: Boolean): Map<Int, BigFraction> {
-            val merged = bounds.toMutableMap()
-            for ((id, value) in fixed) {
-                arithmetic.step()
-                merged.tighten(id, value, upper)
-            }
-            return merged
-        }
-        return PolynomialCondition(condition.bools, intersect(condition.lower, false), intersect(condition.upper, true))
     }
 
     private fun integral(assignment: QfNraAssignment): Boolean = coordinates.all {
@@ -603,48 +590,13 @@ private fun integerNear(value: AlgebraicReal, arithmetic: PolynomialArithmetic):
 internal fun sourceIntegerHints(formula: PolynomialRealFormula, arithmetic: PolynomialArithmetic): List<BigInt> =
     arithmetic.execution.operation {
         val hints = linkedSetOf<BigInt>()
-        val formulas = ArrayDeque<PolynomialRealFormula>()
-        val expressions = ArrayDeque<PolynomialExpression>()
-        val seenFormulas = HashSet<PolynomialRealFormula>()
-        val seenExpressions = HashSet<PolynomialExpression>()
-        formulas.addLast(formula)
-        while (formulas.isNotEmpty()) {
-            arithmetic.step()
-            val node = formulas.removeLast()
-            if (!seenFormulas.add(node)) continue
-            when (node) {
-                is PolynomialRealFormula.Atom -> {
-                    expressions.addLast(node.left)
-                    expressions.addLast(node.right)
-                }
-                is PolynomialDistinct -> expressions.addAll(node.operands)
-                is PolynomialSelection -> {
-                    formulas.addLast(node.condition)
-                    expressions.addLast(node.whenTrue)
-                    expressions.addLast(node.whenFalse)
-                }
-                is PolynomialRealFormula.And -> formulas.addAll(node.operands)
-                is PolynomialRealFormula.Or -> formulas.addAll(node.operands)
-                is PolynomialRealFormula.Not -> formulas.addLast(node.operand)
-                else -> Unit
-            }
-        }
-        while (expressions.isNotEmpty()) {
-            arithmetic.step()
-            val node = expressions.removeLast()
-            if (!seenExpressions.add(node)) continue
-            when (node) {
-                is PolynomialExpression.Constant -> {
-                    val value = node.fraction().ceilInteger()
-                    hints.add(value)
-                    hints.add(value - BIG_ONE)
-                    hints.add(value + BIG_ONE)
-                    hints.add(-value)
-                }
-                is PolynomialExpression.Sum -> expressions.addAll(node.operands)
-                is PolynomialExpression.Product -> expressions.addAll(node.operands)
-                is PolynomialExpression.Power -> expressions.addLast(node.base)
-                is PolynomialExpression.Variable -> Unit
+        formula.forEachDistinctNode(arithmetic::step) { node ->
+            if (node is PolynomialExpression.Constant) {
+                val value = node.fraction().ceilInteger()
+                hints.add(value)
+                hints.add(value - BIG_ONE)
+                hints.add(value + BIG_ONE)
+                hints.add(-value)
             }
         }
         hints.toList()
