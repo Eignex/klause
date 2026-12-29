@@ -29,6 +29,20 @@ import kotlin.test.assertTrue
 class MatrixRowSweepTest {
 
     @Test
+    fun `numerical activity should preserve a real equality at a box endpoint for the LP`() {
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0),
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(1.0, 1.0),
+        ).withSourceSemantics(mpsSemantics.resolve())
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+
+        MatrixRowSweep.sweep(matrix, matrix.newCursor())
+
+        assertEquals(LinearOp.EQ, assertNotNull(matrix.rowOrNull(0)).relation)
+    }
+
+    @Test
     fun `changed-row cursor visits all rows on round one and only dirtied rows on later rounds`() {
         val factors = arrayOf<Factor>(
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
