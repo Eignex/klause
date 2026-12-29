@@ -121,10 +121,40 @@ infix fun IntTerm.ne(c: Int): BoolExpr = IntCompare(toIntExpr(), IntCmpOp.NE, In
 infix fun Int.ne(t: IntTerm): BoolExpr = IntCompare(IntLit(this), IntCmpOp.NE, t.toIntExpr())
 
 private fun flattenSum(left: IntExpr, right: IntExpr): IntExpr {
-    val children = mutableListOf<IntExpr>()
-    if (left is IntSum) children.addAll(left.children) else children.add(left)
-    if (right is IntSum) children.addAll(right.children) else children.add(right)
-    return IntSum(children)
+    val first = left.summands()
+    val second = right.summands()
+    // A flat List cannot address more than Int.MAX_VALUE entries. Keep the two exact subexpressions.
+    if (first.size > Int.MAX_VALUE - second.size) return IntSum(listOf(left, right))
+    return IntSum(SumTerms(first, second))
+}
+
+private fun IntExpr.summands(): List<IntExpr> = when {
+    this !is IntSum -> listOf(this)
+    children is SumTerms -> children
+    else -> children.toList()
+}
+
+// Each addition shares the operands. Reading the public flat list walks the tree once, even for a left fold.
+private class SumTerms(private val left: List<IntExpr>, private val right: List<IntExpr>) : AbstractList<IntExpr>() {
+    override val size = left.size + right.size
+
+    private val flat by lazy {
+        buildList(size) {
+            val pending = ArrayDeque<List<IntExpr>>()
+            pending.addLast(this@SumTerms)
+            while (pending.isNotEmpty()) {
+                when (val part = pending.removeLast()) {
+                    is SumTerms -> {
+                        pending.addLast(part.right)
+                        pending.addLast(part.left)
+                    }
+                    else -> addAll(part)
+                }
+            }
+        }
+    }
+
+    override fun get(index: Int): IntExpr = flat[index]
 }
 
 // `-Int.MIN_VALUE` has no Int representation, so that constant stays under an explicit `-1` scale
