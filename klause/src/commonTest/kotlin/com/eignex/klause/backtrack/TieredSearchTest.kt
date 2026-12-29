@@ -14,6 +14,7 @@ import com.eignex.klause.intColumns
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.propagation.PropagationProblem
@@ -21,6 +22,8 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.VarRef
 import kotlin.random.Random
 import kotlin.test.Test
@@ -110,22 +113,24 @@ class TieredSearchTest {
         val tier = SearchTier(intArrayOf(0), IntArray(0), TierVarSelect.InputOrder, IndomainMin)
         val tiered = TieredVariableSelector(listOf(tier), Vsids())
         assertTrue(tiered.tracksUnassign)
-        BacktrackBrancher(
+        val brancher = BacktrackBrancher(
             session = session,
             params = BacktrackParams(variableSelector = tiered, valueSelector = IndomainMin, randomSeed = 0L),
             sink = null,
         )
+        val context = SearchSession(emptyList())
         session.pinBool(0, true)
-        val first = assertNotNull(tiered.pick(session, rng))
-        val target = VarRef.Bool(if (first == VarRef.Bool(1)) 2 else 1)
-        tiered.onConflict(target, PropagationResult.Unsat())
-        session.pinBool(target.varId, true)
-        val second = assertNotNull(tiered.pick(session, rng))
-        assertNotEquals(target, second)
+        val first = assertIs<SearchDecision.Bool>(assertNotNull(brancher.nextBranch(context)).first())
+        val targetVar = if (Lit.variable(first.literal) == 1) 2 else 1
+        brancher.onConflict(SearchDecision.Bool(Lit.make(targetVar, true)))
+        session.pinBool(targetVar, true)
+        val second = assertIs<SearchDecision.Bool>(assertNotNull(brancher.nextBranch(context)).first())
+        assertNotEquals(targetVar, Lit.variable(second.literal))
 
         session.popLast()
 
-        assertEquals(target, tiered.pick(session, rng))
+        val restored = assertIs<SearchDecision.Bool>(assertNotNull(brancher.nextBranch(context)).first())
+        assertEquals(targetVar, Lit.variable(restored.literal))
     }
 
     @Test
@@ -135,20 +140,23 @@ class TieredSearchTest {
         )
         val tier = SearchTier(intArrayOf(0), IntArray(0), TierVarSelect.InputOrder, IndomainMin)
         val tiered = TieredVariableSelector(listOf(tier), Vsids())
-        BacktrackBrancher(
+        val brancher = BacktrackBrancher(
             session = session,
             params = BacktrackParams(variableSelector = tiered, valueSelector = IndomainMin, randomSeed = 0L),
             sink = null,
         )
+        val context = SearchSession(emptyList())
         session.pinBool(0, true)
-        assertNotNull(tiered.pick(session, rng))
-        tiered.onConflict(VarRef.IntVar(2), PropagationResult.Unsat())
+        assertNotNull(brancher.nextBranch(context))
+        brancher.onConflict(SearchDecision.IntEqual(2, 0))
         session.pinInt(2, 0)
-        assertNotEquals(VarRef.IntVar(2), tiered.pick(session, rng))
+        val second = assertIs<SearchDecision.IntAtMost>(assertNotNull(brancher.nextBranch(context)).first())
+        assertNotEquals(2, second.variable)
 
         session.popLast()
 
-        assertEquals(VarRef.IntVar(2), tiered.pick(session, rng))
+        val restored = assertIs<SearchDecision.IntAtMost>(assertNotNull(brancher.nextBranch(context)).first())
+        assertEquals(2, restored.variable)
     }
 
     @Test

@@ -1,6 +1,5 @@
 package com.eignex.klause.formats.flatzinc
 
-import com.eignex.klause.backtrack.ANNOTATION_LUBY_RESTART_BASE
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.TierVarSelect
@@ -85,7 +84,7 @@ class FlatZincSearchAnnotationTest {
     }
 
     @Test
-    fun `annotation params should enable luby restarts and phase saving and solve soundly`() {
+    fun `annotation params should enable adaptive restarts and phase saving and solve soundly`() {
         val src = """
             var 1..4: a;
             var 1..4: b;
@@ -99,7 +98,7 @@ class FlatZincSearchAnnotationTest {
         val program = parseFlatZinc(src)
         val params = toParams(program)
 
-        assertEquals(ANNOTATION_LUBY_RESTART_BASE, params.lubyRestartBase)
+        assertTrue(params.adaptiveRestart)
         assertTrue(params.phaseSaving)
 
         val objective = assertNotNull(program.linearObjective())
