@@ -305,39 +305,37 @@ internal class BasisCoefficient(index: Int, val value: Double) : BasisColumn(1, 
     val index: Int get() = lastIndex
 }
 
-internal tailrec fun BasisColumn.entry(index: Int): Double = when (this) {
-    is JoinedBasisColumn -> if (index <= left.lastIndex) left.entry(index) else right.entry(index)
-    is BasisCoefficient -> if (index == this.index) value else 0.0
-    is BasisSlice -> {
-        val found = indices.binarySearchInt(index, offset, offset + count)
-        if (found < 0) 0.0 else values[found]
-    }
+// Direct tests avoid a generated JVM type switch on every visited node during triangular solves.
+internal fun BasisColumn.entry(index: Int): Double {
+    var part = this
+    while (part is JoinedBasisColumn) part = if (index <= part.left.lastIndex) part.left else part.right
+    if (part is BasisCoefficient) return if (index == part.index) part.value else 0.0
+    part as BasisSlice
+    val found = part.indices.binarySearchInt(index, part.offset, part.offset + part.count)
+    return if (found < 0) 0.0 else part.values[found]
 }
 
-// Traverse whole subtrees in order for arithmetic. Only the slice spanning the diagonal needs a search.
-internal fun BasisColumn.scatterInto(work: BasisWorkspace, scale: Double, skip: Int = -1): Int = when (this) {
-    is JoinedBasisColumn -> left.scatterInto(work, scale, skip) + right.scatterInto(work, scale, skip)
-    is BasisCoefficient -> if (index == skip) {
-        0
+internal fun BasisColumn.scatterInto(work: BasisWorkspace, scale: Double, skip: Int = -1): Int {
+    if (this is JoinedBasisColumn) return left.scatterInto(work, scale, skip) + right.scatterInto(work, scale, skip)
+    if (this is BasisSlice) return scatterSlice(work, scale, skip)
+    this as BasisCoefficient
+    if (index != skip) work.set(index, work.values[index] + scale * value)
+    return if (index == skip) 0 else 1
+}
+
+private fun BasisSlice.scatterSlice(work: BasisWorkspace, scale: Double, skip: Int): Int {
+    val found = if (count > 0 && skip in indices[offset]..lastIndex) {
+        indices.binarySearchInt(skip, offset, offset + count)
     } else {
-        work.set(index, work.values[index] + scale * value)
-        1
+        -1
     }
-    is BasisSlice -> {
-        val found = if (count > 0 && skip in indices[offset]..lastIndex) {
-            indices.binarySearchInt(skip, offset, offset + count)
-        } else {
-            -1
-        }
-        if (found < 0) {
-            work.scatterUnchecked(scale, indices, values, offset, count)
-            count
-        } else {
-            work.scatterUnchecked(scale, indices, values, offset, found - offset)
-            work.scatterUnchecked(scale, indices, values, found + 1, offset + count - found - 1)
-            count - 1
-        }
+    if (found < 0) {
+        work.scatterUnchecked(scale, indices, values, offset, count)
+        return count
     }
+    work.scatterUnchecked(scale, indices, values, offset, found - offset)
+    work.scatterUnchecked(scale, indices, values, found + 1, offset + count - found - 1)
+    return count - 1
 }
 
 internal inline fun BasisColumn.forEachEntry(start: Int, read: (Int, Double) -> Unit) {

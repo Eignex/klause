@@ -380,14 +380,17 @@ internal class ForrestTomlinFactors private constructor(
         return BasisSlice(newIndices, newValues)
     }
 
-    private fun replace(source: BasisColumn, index: Int, value: Double): BasisColumn = when (source) {
-        is JoinedBasisColumn -> if (index <= source.left.lastIndex) {
-            join(replace(source.left, index, value), source.right)
-        } else {
-            join(source.left, replace(source.right, index, value))
+    private fun replace(source: BasisColumn, index: Int, value: Double): BasisColumn {
+        if (source is JoinedBasisColumn) {
+            return if (index <= source.left.lastIndex) {
+                join(replace(source.left, index, value), source.right)
+            } else {
+                join(source.left, replace(source.right, index, value))
+            }
         }
-        is BasisSlice -> replaceInSlice(source, index, value)
-        is BasisCoefficient -> when {
+        if (source is BasisSlice) return replaceInSlice(source, index, value)
+        source as BasisCoefficient
+        return when {
             value == 0.0 -> if (index == source.index) emptySlice else source
             index < source.index -> JoinedBasisColumn(BasisCoefficient(index, value), source)
             index > source.index -> JoinedBasisColumn(source, BasisCoefficient(index, value))
