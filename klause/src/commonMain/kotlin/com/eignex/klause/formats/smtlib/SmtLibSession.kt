@@ -519,6 +519,8 @@ class SmtLibSession private constructor(
         var committed = false
         val prepared: SmtSessionQueries
         val pairs: List<String>
+        val ofModel = ArrayList<SExpr.SList>()
+        val lasting = ArrayList<SExpr.SList>()
         try {
             prepared = sessionScope.withModelValues(abstracts) {
                 prepareSmtSessionQueries(sessionScope, terms.items, cancellation)
@@ -527,21 +529,22 @@ class SmtLibSession private constructor(
             pairs = prepared.terms.mapIndexed { index, term ->
                 "(${terms.items[index].smtText()} ${current.evaluate(smtWithDefinitions(term, definitions))})"
             }
+            val modelNames = abstracts.keys.mapTo(HashSet(), ::smtSymbol)
+            modelDefinitions.mapTo(modelNames, ::definedSymbol)
+            for (definition in prepared.definitions) {
+                val free = freeSmtSymbols(definition.items[4], sessionScope, cancellation)
+                if (free.any { it in modelNames }) {
+                    modelNames += definedSymbol(definition)
+                    ofModel += definition
+                } else {
+                    lasting += definition
+                }
+            }
             committed = true
         } finally {
             if (!committed) sessionScope.rollback(mark)
         }
-        val ofModel = abstracts.keys.mapTo(HashSet(), ::smtSymbol)
-        modelDefinitions.mapTo(ofModel, ::definedSymbol)
-        val lasting = ArrayList<SExpr.SList>()
-        for (definition in prepared.definitions) {
-            if (sessionSymbols(definition.items.drop(4)).any { it in ofModel }) {
-                ofModel += definedSymbol(definition)
-                modelDefinitions += definition
-            } else {
-                lasting += definition
-            }
-        }
+        modelDefinitions += ofModel
         addQueryDefinitions(lasting)
         queryDefinitions += prepared.definitions
         channels.regular(pairs.joinToString(" ", "(", ")"))

@@ -79,7 +79,7 @@ internal fun normalizeSmtSourceCommands(
                             if (value != null) index++
                             if (keyword == ":named") {
                                 val label = value as? SExpr.Atom ?: smtUnsupported(":named requires a symbol")
-                                if (!bound.isEmpty && freeAnnotationSymbols(body, scope, cancellation)
+                                if (!bound.isEmpty && freeSmtSymbols(body, scope, cancellation)
                                         .any { it in bound }) {
                                     smtUnsupported(":named requires a closed term")
                                 }
@@ -264,7 +264,7 @@ private fun annotationBindingNames(expression: SExpr?): Set<String> {
     }.toSet()
 }
 
-private fun freeAnnotationSymbols(
+internal fun freeSmtSymbols(
     root: SExpr,
     scope: SmtLibScope,
     cancellation: ExecutionControl,
