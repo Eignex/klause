@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch.movesource
 
+import com.eignex.klause.backtrack.PROPAGATION_WORK_PER_NODE
 import com.eignex.klause.localsearch.INITIALIZATION_BATCH
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
@@ -60,7 +61,10 @@ class GreedyInit {
             work?.charge(1L)
             if (i % INITIALIZATION_BATCH == 0) yield(null)
         }
-        yield(Pass(state, order, eligibility, work, refreshes))
+        // Keep cheap passes intact: truncating them changes the starting assignment for little
+        // saved work. Allow at least one unit of charged search work per candidate value.
+        val allowance = maxOf(refreshes, PROPAGATION_WORK_PER_NODE * state.tuning.greedyInitMaxTries)
+        yield(Pass(state, order, eligibility, work, allowance))
     }
 
     internal inner class Pass(
