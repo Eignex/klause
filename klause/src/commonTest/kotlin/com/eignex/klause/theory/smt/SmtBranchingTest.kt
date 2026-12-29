@@ -11,7 +11,7 @@ import kotlin.test.assertNull
 
 class SmtBranchingTest {
     @Test
-    fun `a retracted sparse atom should become eligible after dense activity growth`() {
+    fun `retracted atoms should become eligible after dense activity growth`() {
         val sparse = TRAIL_DENSE_BOOL_LIMIT
         var free = -1
         val state = object : BranchingState {
@@ -26,11 +26,14 @@ class SmtBranchingTest {
         focus.requireLiteral(0)
         focus.requireLiteral(sparse shl 1)
         focus.requireLiteral(1024 shl 1)
-        assertNull(focus.pick(state, rng))
+        for (variable in intArrayOf(sparse, 0)) {
+            free = -1
+            assertNull(focus.pick(state, rng))
 
-        free = sparse
-        branching.onUnassign(sparse)
+            free = variable
+            branching.onUnassign(variable)
 
-        assertEquals(VarRef.Bool(sparse), focus.pick(state, rng))
+            assertEquals(VarRef.Bool(variable), focus.pick(state, rng))
+        }
     }
 }
