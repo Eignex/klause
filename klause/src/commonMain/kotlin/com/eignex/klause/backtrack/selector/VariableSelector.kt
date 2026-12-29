@@ -4,6 +4,10 @@ import com.eignex.klause.backtrack.TieredVariableSelector
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.search.BranchingConflict
+import com.eignex.klause.solver.search.IntBranchChoice
+import com.eignex.klause.solver.search.IntConflictLiteralBuffer
+import com.eignex.klause.solver.search.IntLiteralOpenPredicate
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.solver.search.VariableBranching
 import kotlin.random.Random
@@ -55,6 +59,59 @@ internal interface SelectorNeeds {
 internal interface PrimitiveUnassignSelector {
     fun onUnassignBool(varId: Int)
     fun onUnassignInt(varId: Int)
+}
+
+internal interface IntConflictLiteralSelector {
+    val supportsIntConflictLiterals: Boolean
+
+    fun pickBranch(
+        session: PropagationSession,
+        rng: Random,
+        allowIntLiterals: Boolean,
+        out: IntBranchChoice,
+        openPredicate: IntLiteralOpenPredicate,
+    ): IntBranchChoice?
+
+    fun pickOpenIntLiteralForVar(
+        session: PropagationSession,
+        varId: Int,
+        out: IntBranchChoice,
+        openPredicate: IntLiteralOpenPredicate,
+    ): Boolean
+
+    fun onConflictWithLiterals(
+        varRef: VarRef?,
+        conflict: BranchingConflict,
+        unsat: PropagationResult.Unsat?,
+        intLiterals: IntConflictLiteralBuffer?,
+    )
+
+    fun onCommitIntLiteral(varId: Int, isEq: Boolean, threshold: Long, preferFirst: Boolean)
+}
+
+internal interface IntConflictLiteralValuePolicy {
+    fun allowsIntConflictLiteralBranching(): Boolean
+    fun guidedIntValue(varId: Int): Long? = null
+}
+
+internal fun ValueSelector.allowsIntConflictLiteralBranching(): Boolean = when (this) {
+    is IntConflictLiteralValuePolicy -> allowsIntConflictLiteralBranching()
+    IndomainRandom,
+    IndomainCompactDiffnEnds,
+    IndomainMin,
+    IndomainMax,
+    IndomainMiddle,
+    IndomainMedian,
+    IndomainSplit,
+    -> true
+    is SolutionGuided -> baseSelector.allowsIntConflictLiteralBranching()
+    else -> false
+}
+
+internal fun ValueSelector.guidedIntValueOrNull(varId: Int): Long? = when (this) {
+    is IntConflictLiteralValuePolicy -> guidedIntValue(varId)
+    is SolutionGuided -> guidedIntValue(varId)
+    else -> null
 }
 
 // A wrapper that only forwards unassignments resolves to the selector it wraps; one without a primitive hook gets

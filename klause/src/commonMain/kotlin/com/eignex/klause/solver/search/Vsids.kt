@@ -44,6 +44,8 @@ class Vsids(
     // tier holds the rest.
     private var first: DecisionHeap? = null
     private var second: DecisionHeap? = null
+    private var intLiterals: IntConflictLiteralPool? = null
+    private var intLiteralsOwner: BranchingState? = null
     private var numBoolCached: Int = 0
     private var numIntCached: Int = 0
 
@@ -66,9 +68,13 @@ class Vsids(
         } else if (isTiered(numBool, numInt)) {
             first = DecisionHeap.full(state, 0, firstCount, 0)
             second = DecisionHeap.full(state, firstCount, secondCount, numInt)
+            intLiterals = null
+            intLiteralsOwner = null
         } else {
             first = DecisionHeap.full(state, 0, numBool, numInt)
             second = null
+            intLiterals = null
+            intLiteralsOwner = null
         }
         numBoolCached = numBool
         numIntCached = numInt
@@ -89,6 +95,72 @@ class Vsids(
             ?: second.pick(state, keepBooleans = false, allowRefill = true)
     }
 
+    // Picks either the highest-activity open integer conflict literal or the next open variable, writing the
+    // choice into [out]. Returns null when every variable is decided.
+    internal fun pickWithIntLiteral(
+        state: BranchingState,
+        rng: Random,
+        out: IntBranchChoice,
+        openPredicate: IntLiteralOpenPredicate,
+    ): IntBranchChoice? {
+        ensureSized(state)
+        val pool = intLiterals
+        if (pool == null || pool.count == 0) {
+            return pick(state, rng)?.let(out::setVariable)
+        }
+        adoptIntLiterals(state, pool)
+        val litSlot = pool.peekBestOpen(openPredicate)
+        if (litSlot < 0) {
+            return pick(state, rng)?.let(out::setVariable)
+        }
+        val pickedVar = pick(state, rng) ?: return null
+        if (pickedVar is VarRef.Bool && scoreOfBool(pickedVar.varId) >= pool.scoreAt(litSlot)) {
+            return out.setVariable(pickedVar)
+        }
+        if (pickedVar is VarRef.Bool) onUnassignBool(pickedVar.varId)
+        return out.setIntLiteral(
+            varId = pool.varIdAt(litSlot),
+            isEq = pool.isEqAt(litSlot),
+            threshold = pool.thresholdAt(litSlot),
+            preferFirst = pool.preferFirstAt(litSlot),
+        )
+    }
+
+    // Picks the highest-activity currently open conflict literal for a specific integer variable [varId], or
+    // returns false when none is tracked or open.
+    internal fun pickBestOpenIntLiteralForVar(
+        state: BranchingState,
+        varId: Int,
+        out: IntBranchChoice,
+        openPredicate: IntLiteralOpenPredicate,
+    ): Boolean {
+        ensureSized(state)
+        val pool = intLiterals ?: return false
+        if (pool.count == 0) return false
+        adoptIntLiterals(state, pool)
+        val slot = pool.bestOpenForVar(varId, openPredicate)
+        if (slot < 0) return false
+        out.setIntLiteral(
+            varId = pool.varIdAt(slot),
+            isEq = pool.isEqAt(slot),
+            threshold = pool.thresholdAt(slot),
+            preferFirst = pool.preferFirstAt(slot),
+        )
+        return true
+    }
+
+    private fun adoptIntLiterals(state: BranchingState, pool: IntConflictLiteralPool) {
+        if (intLiteralsOwner === state) return
+        intLiteralsOwner = state
+        pool.restoreAll()
+    }
+
+    private fun scoreOfBool(varId: Int): Double {
+        val firstScore = first?.scoreOfBool(varId) ?: Double.NEGATIVE_INFINITY
+        if (firstScore != Double.NEGATIVE_INFINITY) return firstScore
+        return second?.scoreOfBool(varId) ?: Double.NEGATIVE_INFINITY
+    }
+
     override fun onRestart() {
         // Search can discard a proposed split at restart. Let the retracted trail compete first, except
         // when deferring a source Boolean could give a secondary atom priority over it.
@@ -98,6 +170,7 @@ class Vsids(
     override fun onUnassign(varRef: VarRef) {
         first?.offer(varRef)
         second?.offer(varRef)
+        if (varRef is VarRef.IntVar) intLiterals?.onUnassignInt(varRef.varId)
     }
 
     internal fun onUnassignBool(varId: Int) {
@@ -108,9 +181,22 @@ class Vsids(
     internal fun onUnassignInt(varId: Int) {
         first?.offerInt(varId)
         second?.offerInt(varId)
+        intLiterals?.onUnassignInt(varId)
+    }
+
+    internal fun onCommitIntLiteral(varId: Int, isEq: Boolean, threshold: Long, preferFirst: Boolean) {
+        intLiterals?.onCommit(varId, isEq, threshold, preferFirst)
     }
 
     override fun onConflict(varRef: VarRef?, conflict: BranchingConflict) {
+        onConflictWithIntLiterals(varRef, conflict, intLiteralBuffer = null)
+    }
+
+    internal fun onConflictWithIntLiterals(
+        varRef: VarRef?,
+        conflict: BranchingConflict,
+        intLiteralBuffer: IntConflictLiteralBuffer?,
+    ) {
         val first = first ?: return
         val second = second
         conflict.forEachImplicated(
@@ -124,6 +210,23 @@ class Vsids(
                 second?.raiseInt(it, increment)
             },
         )
+        if (intLiteralBuffer != null && !intLiteralBuffer.isEmpty() && numIntCached > 0) {
+            val pool = intLiterals ?: IntConflictLiteralPool(numIntCached).also { intLiterals = it }
+            pool.beginConflict()
+            val vars = intLiteralBuffer.vars
+            val thresholds = intLiteralBuffer.thresholds
+            val flags = intLiteralBuffer.flags
+            for (i in 0 until intLiteralBuffer.size) {
+                val f = flags[i]
+                pool.bump(
+                    varId = vars[i],
+                    isEq = (f and INT_CONFLICT_LIT_EQ) != 0,
+                    threshold = thresholds[i],
+                    preferFirst = (f and INT_CONFLICT_LIT_PREFER_FIRST) != 0,
+                    amount = increment,
+                )
+            }
+        }
         // Implicit multiplicative decay of every prior activity by `decay`, without touching the keys.
         increment /= decay
         if (increment > rescaleThreshold) rescaleAll(first, second)
@@ -134,6 +237,7 @@ class Vsids(
         val k = 1.0 / rescaleThreshold
         first.heap.scaleKeys(k)
         second?.heap?.scaleKeys(k)
+        intLiterals?.scaleKeys(k)
         increment *= k
     }
 

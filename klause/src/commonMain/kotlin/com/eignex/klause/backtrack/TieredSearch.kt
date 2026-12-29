@@ -1,14 +1,22 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.backtrack.selector.IntConflictLiteralSelector
+import com.eignex.klause.backtrack.selector.IntConflictLiteralValuePolicy
 import com.eignex.klause.backtrack.selector.ValueSelector
 import com.eignex.klause.backtrack.selector.VariableSelector
+import com.eignex.klause.backtrack.selector.allowsIntConflictLiteralBranching
 import com.eignex.klause.backtrack.selector.firstOpenVariable
+import com.eignex.klause.backtrack.selector.guidedIntValueOrNull
 import com.eignex.klause.backtrack.selector.highestOpenVariable
 import com.eignex.klause.backtrack.selector.randomOpenVariable
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.search.BranchingConflict
+import com.eignex.klause.solver.search.IntBranchChoice
+import com.eignex.klause.solver.search.IntConflictLiteralBuffer
+import com.eignex.klause.solver.search.IntLiteralOpenPredicate
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.util.numbers.saturatedSub
 import kotlin.random.Random
@@ -71,9 +79,19 @@ class TieredVariableSelector(
     val tiers: List<SearchTier>,
     /** Completes the variables no tier owns once every tier is assigned. */
     val fallback: VariableSelector,
-) : VariableSelector {
+) : VariableSelector,
+    IntConflictLiteralSelector {
+    private val fallbackLiterals: IntConflictLiteralSelector? = fallback as? IntConflictLiteralSelector
+
+    override val supportsIntConflictLiterals: Boolean
+        get() = fallbackLiterals?.supportsIntConflictLiterals == true
+
     // Built per problem from its search annotations, then used for one search; not reused.
     override fun fresh() = this
+
+    override fun onSessionCreated(session: PropagationSession) {
+        fallback.onSessionCreated(session)
+    }
 
     override fun pick(session: PropagationSession, rng: Random): VarRef? {
         for (tier in tiers) {
@@ -81,6 +99,27 @@ class TieredVariableSelector(
         }
         return fallback.pick(session, rng)
     }
+
+    override fun pickBranch(
+        session: PropagationSession,
+        rng: Random,
+        allowIntLiterals: Boolean,
+        out: IntBranchChoice,
+        openPredicate: IntLiteralOpenPredicate,
+    ): IntBranchChoice? {
+        for (tier in tiers) {
+            pickInTier(tier, session, rng)?.let { return out.setVariable(it) }
+        }
+        return fallbackLiterals?.pickBranch(session, rng, allowIntLiterals, out, openPredicate)
+            ?: fallback.pick(session, rng)?.let(out::setVariable)
+    }
+
+    override fun pickOpenIntLiteralForVar(
+        session: PropagationSession,
+        varId: Int,
+        out: IntBranchChoice,
+        openPredicate: IntLiteralOpenPredicate,
+    ): Boolean = fallbackLiterals?.pickOpenIntLiteralForVar(session, varId, out, openPredicate) ?: false
 
     private fun pickInTier(tier: SearchTier, session: PropagationSession, rng: Random): VarRef? =
         when (tier.varSelect) {
@@ -109,7 +148,24 @@ class TieredVariableSelector(
     )
 
     override fun onConflict(varRef: VarRef) = fallback.onConflict(varRef)
+    override fun onConflict(varRef: VarRef?, conflict: BranchingConflict) = fallback.onConflict(varRef, conflict)
     override fun onConflict(varRef: VarRef, unsat: PropagationResult.Unsat) = fallback.onConflict(varRef, unsat)
+    override fun onConflictWithLiterals(
+        varRef: VarRef?,
+        conflict: BranchingConflict,
+        unsat: PropagationResult.Unsat?,
+        intLiterals: IntConflictLiteralBuffer?,
+    ) {
+        val litFallback = fallbackLiterals
+        when {
+            litFallback != null -> litFallback.onConflictWithLiterals(varRef, conflict, unsat, intLiterals)
+            varRef != null && unsat != null -> fallback.onConflict(varRef, unsat)
+            else -> fallback.onConflict(varRef, conflict)
+        }
+    }
+    override fun onCommitIntLiteral(varId: Int, isEq: Boolean, threshold: Long, preferFirst: Boolean) {
+        fallbackLiterals?.onCommitIntLiteral(varId, isEq, threshold, preferFirst)
+    }
     override fun onCommit(varRef: VarRef) = fallback.onCommit(varRef)
     override fun onPropagation(implied: PropagationResult.Implied) = fallback.onPropagation(implied)
     override fun onRestart() = fallback.onRestart()
@@ -131,7 +187,10 @@ class TieredValueSelector(
     val fallback: ValueSelector,
     numBoolVars: Int,
     numIntVars: Int,
-) : ValueSelector {
+) : ValueSelector,
+    IntConflictLiteralValuePolicy {
+    override fun allowsIntConflictLiteralBranching(): Boolean = fallback.allowsIntConflictLiteralBranching()
+    override fun guidedIntValue(varId: Int): Long? = fallback.guidedIntValueOrNull(varId)
 
     // Built per problem (its ownership arrays are sized to the model) and used for one search; not reused.
     override fun fresh() = this

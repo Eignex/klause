@@ -78,3 +78,10 @@ internal const val EMA_RESTART_WARMUP_CONFLICTS: Int = 50
 // Minimum additive headroom when growing dynamic Boolean VSIDS heaps and phase-saving tables on atom registration,
 // avoiding repeated reallocation when the first few dynamic atoms are registered one at a time.
 internal const val DYNAMIC_BOOL_GROWTH_SLACK: Int = 16
+
+// Initial and maximum capacities of VSIDS's active integer conflict-literal pool. The pool grows by doubling up to
+// the maximum; reaching the maximum triggers deterministic compaction that retains the highest-activity half and
+// drops the coldest half, keeping recent conflict thresholds and equalities live without unbounded memory growth.
+// Variables with no open tracked literal fall back to the configured value selector.
+internal const val INT_CONFLICT_LITERAL_INITIAL_CAPACITY: Int = 64
+internal const val INT_CONFLICT_LITERAL_MAX_SLOTS: Int = 16_384
