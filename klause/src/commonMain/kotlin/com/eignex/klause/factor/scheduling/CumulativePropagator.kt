@@ -300,7 +300,6 @@ internal class CumulativePropagator(
         }
         val camax = capMax(state)
         var xMin = Long.MAX_VALUE
-        var xMax = Long.MIN_VALUE
         var surface = 0L
         for (p in 0 until m) {
             funded { state.checkFiniteWork() }
@@ -311,10 +310,12 @@ internal class CumulativePropagator(
             }
             val i = ids[k]
             if (est[k] < xMin) xMin = est[k]
-            if (lct[k] > xMax) xMax = lct[k]
+            // Both the ordered scan and the heap yield nondecreasing completion times.
+            val xMax = lct[k]
             val len = subExact(xMax, xMin)
+            val windowEnergy = mulExact(len, camax)
             if (len > 0L) {
-                val availSurf = subExact(mulExact(len, camax), surface)
+                val availSurf = subExact(windowEnergy, surface)
                 if (availSurf < 0L) return fail(energyView(state, -1, OVERLOAD, xMin, xMax))
                 val md = minDuration(state, i)
                 if (resourceVars.isNotEmpty() && md > 0) {
@@ -332,7 +333,7 @@ internal class CumulativePropagator(
                 }
             }
             surface = addExact(surface, mulExact(minDuration(state, i), minHeight(state, i)))
-            if (surface > mulExact(subExact(xMax, xMin), camax)) {
+            if (surface > windowEnergy) {
                 return fail(energyView(state, -1, OVERLOAD, xMin, xMax))
             }
         }
