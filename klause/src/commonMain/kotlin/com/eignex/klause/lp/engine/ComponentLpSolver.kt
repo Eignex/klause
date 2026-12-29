@@ -119,14 +119,7 @@ internal class ComponentLpSolver(
 
     override fun solve(warm: Basis?): FloatLpResult? {
         check(activeSolve == null) { "LP solve is suspended" }
-        queryAllowance?.let { allowance ->
-            return openSolve(allowance).use { cursor ->
-                when (val step = cursor.advance()) {
-                    is LpSolveStep.Completed -> step.value
-                    LpSolveStep.Paused -> error("synchronous LP solve suspended")
-                }
-            }
-        }
+        queryAllowance?.let { return openSolve(it).complete() }
         solveStarted = true
         return immediateLpSolve { invoke { s -> s.solve(null) } }
     }
