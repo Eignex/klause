@@ -98,10 +98,15 @@ internal class FlatZincLexer(private val reader: CharReader) {
 
     private fun readIdentOrKeyword(startLine: Int, startCol: Int): FznToken {
         val sb = StringBuilder()
-        while (!reader.eof() && (reader.peek().toChar().isLetterOrDigit() || reader.peek() == '_'.code)) {
-            sb.append(reader.peek().toChar())
-            advance()
+        while (true) {
+            val code = reader.peek()
+            if (code < 0) break
+            val c = code.toChar()
+            if (c != '_' && !c.isLetterOrDigit()) break
+            sb.append(c)
+            reader.advance()
         }
+        col += sb.length
         val name = sb.toString()
         return if (name in keywords) {
             FznToken.Kw(name, startLine, startCol)
