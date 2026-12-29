@@ -217,24 +217,24 @@ internal class InverseInvariant(
     private fun simulateViolations(state: LocalSearchState, intVar: Int, newValue: Long): Int =
         brokenPairs(state, f, g, fOffset, gOffset, intVar, newValue) +
             brokenPairs(state, g, f, gOffset, fOffset, intVar, newValue)
+}
 
-    // The entries of `from` that `to` does not map back, with `intVar` read as `newValue`.
-    private fun brokenPairs(
-        state: LocalSearchState, from: IntArray, to: IntArray, fromOffset: Int, toOffset: Int,
-        intVar: Int, newValue: Long,
-    ): Int {
-        var bad = 0
-        for (i in from.indices) {
-            val j = if (from[i] == intVar) newValue else state.assignment.intValue(from[i])
-            val target = j - toOffset
-            if (target !in to.indices) {
-                bad++
-                continue
-            }
-            val back = to[target.toInt()]
-            val backValue = if (back == intVar) newValue else state.assignment.intValue(back)
-            if (backValue != i.toLong() + fromOffset) bad++
+// The entries of `from` that `to` does not map back, with `intVar` read as `newValue`.
+internal fun brokenPairs(
+    state: LocalSearchState, from: IntArray, to: IntArray, fromOffset: Int, toOffset: Int,
+    intVar: Int, newValue: Long,
+): Int {
+    var bad = 0
+    for (i in from.indices) {
+        val j = if (from[i] == intVar) newValue else state.assignment.intValue(from[i])
+        val target = j - toOffset
+        if (target !in to.indices) {
+            bad++
+            continue
         }
-        return bad
+        val back = to[target.toInt()]
+        val backValue = if (back == intVar) newValue else state.assignment.intValue(back)
+        if (backValue != i.toLong() + fromOffset) bad++
     }
+    return bad
 }

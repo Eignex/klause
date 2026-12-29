@@ -38,18 +38,8 @@ internal class LexLessInvariant(private val xs: IntArray, private val ys: IntArr
         val yV = ys[k]
         val dx = state.rootDomains[xV]
         val dy = state.rootDomains[yV]
-        val needXLE = if (strict) b - 1 else b
-        val needYGE = if (strict) a + 1 else a
-        if (needXLE in dx) {
-            sink.addChannelingIntSet(state, xV, needXLE)
-        } else if (dx.min <= needXLE) {
-            sink.addChannelingIntSet(state, xV, dx.min)
-        }
-        if (needYGE in dy) {
-            sink.addChannelingIntSet(state, yV, needYGE)
-        } else if (dy.max >= needYGE) {
-            sink.addChannelingIntSet(state, yV, dy.max)
-        }
+        sink.proposeWithin(state, xV, limit = if (strict) b - 1 else b, lowering = true)
+        sink.proposeWithin(state, yV, limit = if (strict) a + 1 else a, lowering = false)
         if (xV != yV && b in dx && a in dy) {
             sink.addCompound(listOf(Move.IntSet(xV, b), Move.IntSet(yV, a)))
         }

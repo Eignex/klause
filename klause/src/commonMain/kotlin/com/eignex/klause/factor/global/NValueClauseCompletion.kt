@@ -188,13 +188,7 @@ internal class NValueClauseCompletion(
     }
 
     private fun retargetIndex(index: Int): Long? {
-        val occurrences = state.projection.intOccurrences[index]
-        if (occurrences.size > NVALUE_MAX_INDEX_OCCURRENCES) return null
-        val elements = ArrayList<Element>()
-        for (fid in occurrences) {
-            val element = (state.problem.factors[fid] as? Element)?.takeIf { !it.isReal } ?: continue
-            if (element.idx == index) elements += element
-        }
+        val elements = elementsIndexedBy(state, index) ?: return null
         val seen = LongHashSet()
         var target: Long? = null
         for (i in 0 until minOf(countedInts.size, NVALUE_COMPLETION_MAX_INDEX_POSITIONS)) {
@@ -203,20 +197,12 @@ internal class NValueClauseCompletion(
             val candidate = assignment.intValue(variable)
             if (candidate == assignment.intValue(index) || !seen.add(candidate)) continue
             if (seen.size > NVALUE_COMPLETION_MAX_TARGET_CLASSES) break
-            if (candidate !in state.rootDomains[index] || elements.any { !admitsIndex(it, candidate) }) continue
+            if (candidate !in state.rootDomains[index] ||
+                elements.any { !admitsIndex(state, assignment, it, candidate, sink) }
+            ) continue
             if (target == null || candidate < target) target = candidate
         }
         return target
-    }
-
-    private fun admitsIndex(element: Element, index: Long): Boolean {
-        val position = element.positionOrNone(index)
-        if (position < 0) return false
-        val value = element.entry(position) { assignment.intValue(it) }
-        if (value !in state.rootDomains[element.result]) return false
-        val maintained = network.elementResultDefinition(element.result)?.factor === element &&
-            state.moveSink.allowsDefinedInt(element.result) && sink.allowsDefinedInt(element.result)
-        return maintained || value == assignment.intValue(element.result)
     }
 
     private fun predicateRepair(row: Linear, desired: Boolean): Move.IntSet? {
@@ -331,4 +317,25 @@ internal class NValueClauseCompletion(
     }
 
     private fun holds(literal: Int): Boolean = Lit.evaluate(literal, assignment.boolValue(Lit.variable(literal)))
+}
+
+// The integer elements `index` selects from, or null when it occurs in too many factors to check a move against.
+internal fun elementsIndexedBy(state: LocalSearchState, index: Int): List<Element>? {
+    val occurrences = state.projection.intOccurrences[index]
+    if (occurrences.size > NVALUE_MAX_INDEX_OCCURRENCES) return null
+    return occurrences.map { state.problem.factors[it] }.filterIsInstance<Element>()
+        .filter { !it.isReal && it.idx == index }
+}
+
+// Whether `element` read at `index` keeps its result, or the network can carry the result along.
+internal fun admitsIndex(
+    state: LocalSearchState, assignment: Assignment, element: Element, index: Long, sink: MoveSink,
+): Boolean {
+    val position = element.positionOrNone(index)
+    if (position < 0) return false
+    val value = element.entry(position) { assignment.intValue(it) }
+    if (value !in state.rootDomains[element.result]) return false
+    val maintained = state.invariants?.elementResultDefinition(element.result)?.factor === element &&
+        state.moveSink.allowsDefinedInt(element.result) && sink.allowsDefinedInt(element.result)
+    return maintained || value == assignment.intValue(element.result)
 }

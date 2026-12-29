@@ -8,7 +8,10 @@ import com.eignex.klause.localsearch.attemptMoves
 import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntArrayList
 
-internal class SymmetricAllDifferentInvariant(private val xs: IntArray, indexOffset: Int) : RescoredInvariant() {
+internal class SymmetricAllDifferentInvariant(
+    private val xs: IntArray,
+    private val indexOffset: Int,
+) : RescoredInvariant() {
 
     private val indexRange = indexOffset.toLong()..(indexOffset.toLong() + xs.lastIndex)
 
@@ -77,18 +80,8 @@ internal class SymmetricAllDifferentInvariant(private val xs: IntArray, indexOff
     }
 
     // The positions whose value is not an index or does not map back.
-    override fun score(state: LocalSearchState, changed: Int, value: Long): Int {
-        var bad = 0
-        for (i in xs.indices) {
-            val v = if (xs[i] == changed) value else state.assignment.intValue(xs[i])
-            if (v !in indexRange) {
-                bad++
-                continue
-            }
-            val target = xs[(v - indexRange.first).toInt()]
-            val backVal = if (target == changed) value else state.assignment.intValue(target)
-            if (backVal != indexRange.first + i) bad++
-        }
-        return compressViolation(bad.toLong(), state.violationSoftCap)
-    }
+    override fun score(state: LocalSearchState, changed: Int, value: Long): Int = compressViolation(
+        brokenPairs(state, xs, xs, indexOffset, indexOffset, changed, value).toLong(),
+        state.violationSoftCap,
+    )
 }
