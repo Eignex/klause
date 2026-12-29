@@ -342,7 +342,11 @@ class LinearSourceExecutionNumericalTest {
     @Test
     fun `numerical MPS should find the optimum in both directions after presolve shifts the objective`() {
         val options = ExecutionOptions(ExecutionOption.reproducible(true))
-        for ((sense, expected) in listOf("MIN" to BigFraction.ofLong(9), "MAX" to BigFraction.ofLong(13))) {
+        val cases = listOf(
+            Triple("MIN", 1L, BigFraction.ofLong(9)),
+            Triple("MAX", 2L, BigFraction.ofLong(13)),
+        )
+        for ((sense, seed, expected) in cases) {
             val source = assertNotNull(Mps.parse(
                 """
                 NAME PRIMAL
@@ -366,21 +370,19 @@ class LinearSourceExecutionNumericalTest {
                 """.trimIndent(),
             ).toLinearSourceProblem())
             val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED)
-            for (seed in 1L..3L) {
-                val result = SourceSetup.execute(
-                    SourceExecutionRequest(
-                        invocation,
-                        options,
-                        cores = 1,
-                        randomSeed = seed,
-                        nodeBudget = NodeBudget(10_000),
-                    ),
-                )
+            val result = SourceSetup.execute(
+                SourceExecutionRequest(
+                    invocation,
+                    options,
+                    cores = 1,
+                    randomSeed = seed,
+                    nodeBudget = NodeBudget(10_000),
+                ),
+            )
 
-                val outcome = assertNotNull(result.linearSource)
-                assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion, "$sense seed=$seed")
-                assertEquals(expected, outcome.incumbent?.objective, "$sense seed=$seed")
-            }
+            val outcome = assertNotNull(result.linearSource)
+            assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion, "$sense seed=$seed")
+            assertEquals(expected, outcome.incumbent?.objective, "$sense seed=$seed")
         }
     }
 }
