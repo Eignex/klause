@@ -23,6 +23,69 @@ class ArithmeticExecutionTest {
     private val execution = ArithmeticExecution(token) { error("cancelled") }
 
     @Test
+    fun `a refused step should charge the replacement even when the first owner becomes available`() {
+        val held = assertNotNull(pool.reserve(100))
+        val replacement = ArithmeticBudget(ExecutionControl.Never, 10)
+        var refused = false
+        val first = object : ArithmeticWorkSource {
+            override val exhausted get() = pool.exhausted
+            override fun reserve(maximum: Int) = pool.reserve(maximum).also { refused = it == null }
+        }
+        val control = object : ExecutionControl() {
+            private var polls = 0
+            override val admission get() = if (refused) replacement.admission else first
+            override fun isCancelled(): Boolean {
+                if (++polls == 2) held.settle(0)
+                return polls > 4
+            }
+        }
+        val cursor = ArithmeticExecution(control) { error("cancelled") }
+
+        cursor.step()
+
+        assertEquals(1L, replacement.spent)
+        assertEquals(0L, pool.spent)
+    }
+
+    @Test
+    fun `a refused step should reach an accounting sink while the first owner stays busy`() {
+        val held = assertNotNull(pool.reserve(100))
+        var charged = 0L
+        val sink = WorkMeter { charged += it }
+        val control = object : ExecutionControl() {
+            private var polls = 0
+            override val admission get() = if (polls == 0) token.admission else null
+            override val accounting get() = if (polls == 0) null else sink
+            override fun isCancelled() = ++polls > 4
+        }
+        val cursor = ArithmeticExecution(control) { error("cancelled") }
+
+        cursor.step()
+        held.settle(0)
+
+        assertEquals(1L, charged)
+        assertEquals(0L, pool.spent)
+    }
+
+    @Test
+    fun `a refused step should stop on spending the last unit of the replacement budget`() {
+        val held = assertNotNull(pool.reserve(100))
+        val replacement = ArithmeticBudget(ExecutionControl.Never, 1)
+        val control = object : ExecutionControl() {
+            private var polls = 0
+            override val admission get() = if (polls == 0) token.admission else replacement.admission
+            override fun isCancelled() = ++polls > 4
+        }
+        val cursor = ArithmeticExecution(control) { error("cancelled") }
+
+        assertFailsWith<IllegalStateException> { cursor.step() }
+        held.settle(0)
+
+        assertTrue(replacement.limitReached)
+        assertEquals(0L, pool.spent)
+    }
+
+    @Test
     fun `settling partial credit should retain the containing checkpoint cadence`() {
         assertFailsWith<IllegalStateException> {
             execution.operation(8) {
