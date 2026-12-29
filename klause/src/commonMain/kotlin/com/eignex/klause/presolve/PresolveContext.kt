@@ -47,10 +47,12 @@ class PresolveContext(
             objectiveIntCoeffs = objective.presolveIntegerCoefficients(),
             objectiveBoolCoeffs = booleanObjectiveWeights(objective),
             linearObjective = objective,
-        ).also {
-            it.protectedRealVars = objective.presolveRealVars()
-            it.objectiveRealCoeffs = objective.realCoefficientValues.takeIf { arr -> arr.isNotEmpty() }
-        }
+        )
+    }
+
+    private fun protectReals(objective: LinearObjective) {
+        protectedRealVars = objective.presolveRealVars()
+        objectiveRealCoeffs = objective.realCoefficientValues.takeIf { it.isNotEmpty() }
     }
 
     internal fun withRealColumnReductions(
@@ -114,15 +116,11 @@ class PresolveContext(
         linearObjective = linearObjective,
         solutionCoverage = solutionCoverage,
     ).also {
-        it.protectedRealVars = if (linearObjective !== this.linearObjective && linearObjective != null) {
-            linearObjective.presolveRealVars()
+        if (linearObjective != null && linearObjective !== this.linearObjective) {
+            it.protectReals(linearObjective)
         } else {
-            this.protectedRealVars
-        }
-        it.objectiveRealCoeffs = if (linearObjective !== this.linearObjective && linearObjective != null) {
-            linearObjective.realCoefficientValues.takeIf { arr -> arr.isNotEmpty() }
-        } else {
-            this.objectiveRealCoeffs
+            it.protectedRealVars = this.protectedRealVars
+            it.objectiveRealCoeffs = this.objectiveRealCoeffs
         }
         it.allowRealColumnReductions = this.allowRealColumnReductions
     }
@@ -139,28 +137,16 @@ class PresolveContext(
             modelBreaksSymmetry: Boolean = false,
             transformObjective: Boolean = false,
             solutionCoverage: Boolean = false,
-        ): PresolveContext {
-            if (objective == null) {
-                return PresolveContext(
-                    solutionSetSensitive = solutionSetSensitive,
-                    modelBreaksSymmetry = modelBreaksSymmetry,
-                    solutionCoverage = solutionCoverage,
-                ).apply {
-                    allowRealColumnReductions = transformObjective && !solutionSetSensitive && !solutionCoverage
-                }
-            }
-            return PresolveContext(
-                solutionSetSensitive,
-                objective.presolveIntegerCoefficients(),
-                booleanObjectiveWeights(objective),
-                modelBreaksSymmetry,
-                linearObjective = objective.takeIf { transformObjective },
-                solutionCoverage = solutionCoverage,
-            ).apply {
-                protectedRealVars = objective.presolveRealVars()
-                objectiveRealCoeffs = objective.realCoefficientValues.takeIf { it.isNotEmpty() }
-                allowRealColumnReductions = transformObjective && !solutionSetSensitive && !solutionCoverage
-            }
+        ): PresolveContext = PresolveContext(
+            solutionSetSensitive,
+            objective?.presolveIntegerCoefficients().orEmpty(),
+            objective?.let(::booleanObjectiveWeights).orEmpty(),
+            modelBreaksSymmetry,
+            linearObjective = objective.takeIf { transformObjective },
+            solutionCoverage = solutionCoverage,
+        ).apply {
+            if (objective != null) protectReals(objective)
+            allowRealColumnReductions = transformObjective && !solutionSetSensitive && !solutionCoverage
         }
     }
 }

@@ -564,24 +564,15 @@ internal class FiniteBnbAdapter(
                         cancelledNodeLp(iters)
                     } else {
                         // Exact infeasibility declined on float candidate: retain sound inherited dual bound.
-                        fallbackNodeResult(node, floatRes, iters)
+                        node.fallbackNodeLp(iters, floatRes?.primal)
                     }
                 }
             }
 
             LpFloatTermination.OPTIMAL_CANDIDATE -> {
-                val res = floatRes ?: return fallbackNodeResult(node, null, iters)
+                val res = floatRes ?: return node.fallbackNodeLp(iters, primal = null)
                 val (certBound, exactBound) = computeDualBound(workingModel, res, stop)
-                val fullObj = res.objective + objectiveConstant
-                BnbNodeLpResult.Optimal(
-                    objective = fullObj,
-                    certifiedBound = certBound,
-                    exactBound = exactBound,
-                    primal = res.primal,
-                    duals = res.duals,
-                    basis = res.basis,
-                    iterations = iters,
-                )
+                res.toNodeLp(certBound, exactBound, iters, objective = res.objective + objectiveConstant)
             }
 
             LpFloatTermination.UNBOUNDED_CANDIDATE -> {
@@ -596,25 +587,10 @@ internal class FiniteBnbAdapter(
                 cancelledNodeLp(iters)
             } else {
                 // Non-fatal LP stop (work/iteration/numerical): preserve parent bound and keep branching.
-                fallbackNodeResult(node, floatRes, iters)
+                node.fallbackNodeLp(iters, floatRes?.primal)
             }
         }
     }
-
-    private fun fallbackNodeResult(
-        node: BnbNode,
-        floatRes: FloatLpResult?,
-        iters: Int,
-    ): BnbNodeLpResult.Optimal = BnbNodeLpResult.Optimal(
-        objective = node.dualBound,
-        certifiedBound = node.dualBound,
-        exactBound = node.exactDualBound,
-        primal = floatRes?.primal ?: DoubleArray(0),
-        duals = DoubleArray(0),
-        basis = null,
-        iterations = iters,
-        isFallback = true,
-    )
 
     private fun certifyInfeasibleExact(workingModel: LpModel?, stop: ExecutionControl): CertifiedLpResult? {
         if (workingModel == null || stop()) return null
@@ -1215,15 +1191,7 @@ internal class FiniteBnbAdapter(
                 val res = outcome.result ?: return null
                 val (rawBound, rawExact) = computeDualBound(workingModel, res, stop)
                 recordRestartDualBound(rawBound, rawExact)
-                BnbNodeLpResult.Optimal(
-                    objective = res.objective + objectiveConstant,
-                    certifiedBound = rawBound,
-                    exactBound = rawExact,
-                    primal = res.primal,
-                    duals = res.duals,
-                    basis = res.basis,
-                    iterations = outcome.pivots,
-                )
+                res.toNodeLp(rawBound, rawExact, outcome.pivots, objective = res.objective + objectiveConstant)
             }
             else -> null
         }

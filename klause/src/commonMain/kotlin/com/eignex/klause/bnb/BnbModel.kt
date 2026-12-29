@@ -4,6 +4,7 @@ import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.ExactLpNumber
+import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.result.TerminationReason
@@ -282,6 +283,27 @@ internal fun cancelledNodeLp(iterations: Int, paused: Boolean = false) = BnbNode
     reason = TerminationReason.Cancelled,
     iterations = iterations,
 )
+
+// The node LP's float optimum under a bound its caller derived from the duals.
+internal fun FloatLpResult.toNodeLp(
+    certifiedBound: Double,
+    exactBound: BigFraction?,
+    iterations: Int,
+    objective: Double = this.objective,
+) = BnbNodeLpResult.Optimal(objective, certifiedBound, exactBound, primal, duals, basis, iterations)
+
+// A node whose LP settled nothing: it keeps `bound` and goes on to branch, from `primal` when the solve left a point.
+internal fun BnbNode.fallbackNodeLp(iterations: Int, primal: DoubleArray?, bound: Double = dualBound) =
+    BnbNodeLpResult.Optimal(
+        objective = bound,
+        certifiedBound = bound,
+        exactBound = exactDualBound,
+        primal = primal ?: DoubleArray(0),
+        duals = DoubleArray(0),
+        basis = null,
+        iterations = iterations,
+        isFallback = true,
+    )
 
 internal sealed interface BnbIncumbentCheck {
     data class Feasible(
