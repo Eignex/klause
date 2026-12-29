@@ -268,6 +268,9 @@ class SourceMappingTest {
             first.sourceValue(second.sourceValue(BigFraction.ofLong(11))),
             composed.sourceValue(BigFraction.ofLong(11)),
         )
+        assertEquals(BigFraction.ofLong(11), composed.reducedValue(composed.sourceValue(BigFraction.ofLong(11))))
+        assertFalse(composed.isIdentity)
+        assertTrue(ObjectiveAdjustment().isIdentity)
     }
 
     @Test

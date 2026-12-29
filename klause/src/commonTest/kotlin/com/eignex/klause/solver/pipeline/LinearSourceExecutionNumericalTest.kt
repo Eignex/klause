@@ -31,6 +31,7 @@ import com.eignex.klause.solver.pipeline.finite.finiteRequest
 import com.eignex.klause.solver.pipeline.finite.leafToleranceModel
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceExecutionKind
@@ -336,5 +337,50 @@ class LinearSourceExecutionNumericalTest {
         assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
         assertEquals(BigFraction.ofLong(5), outcome.incumbent?.objective)
         assertTrue(outcome.nominalSourceExact)
+    }
+
+    @Test
+    fun `numerical MPS should find the optimum in both directions after presolve shifts the objective`() {
+        val options = ExecutionOptions(ExecutionOption.reproducible(true))
+        for ((sense, expected) in listOf("MIN" to BigFraction.ofLong(9), "MAX" to BigFraction.ofLong(13))) {
+            val source = assertNotNull(Mps.parse(
+                """
+                NAME PRIMAL
+                OBJSENSE
+                 $sense
+                ROWS
+                 N COST
+                 E COUPLED
+                COLUMNS
+                 M0 'MARKER' 'INTORG'
+                 I COST 1 COUPLED 1
+                 M1 'MARKER' 'INTEND'
+                 X COST 10 COUPLED 2
+                RHS
+                 RHS COUPLED 2 COST -3
+                BOUNDS
+                 BV B I
+                 LO B X 0.25
+                 UP B X 1.25
+                ENDATA
+                """.trimIndent(),
+            ).toLinearSourceProblem())
+            val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED)
+            for (seed in 1L..3L) {
+                val result = SourceSetup.execute(
+                    SourceExecutionRequest(
+                        invocation,
+                        options,
+                        cores = 1,
+                        randomSeed = seed,
+                        nodeBudget = NodeBudget(10_000),
+                    ),
+                )
+
+                val outcome = assertNotNull(result.linearSource)
+                assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion, "$sense seed=$seed")
+                assertEquals(expected, outcome.incumbent?.objective, "$sense seed=$seed")
+            }
+        }
     }
 }

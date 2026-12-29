@@ -17,7 +17,11 @@ internal class ObjectiveAdjustment(
         require(scale.signum() > 0) { "objective adjustment must preserve minimization order" }
     }
 
+    val isIdentity: Boolean get() = scale == BigFraction.ONE && offset.isZero
+
     fun sourceValue(reduced: BigFraction): BigFraction = scale * reduced + offset
+
+    fun reducedValue(source: BigFraction): BigFraction = (source - offset) * scale.reciprocal()
 
     fun then(next: ObjectiveAdjustment): ObjectiveAdjustment =
         ObjectiveAdjustment(scale * next.scale, scale * next.offset + offset)
