@@ -88,7 +88,9 @@ go deeper. Each turn ends when it runs out of time or work. If one local search 
 finish its moves in a fraction of the time, slower walks could take most of the
 run even with equal numbers of turns. The scheduler uses each walk’s latest cost
 per move to estimate how long the fastest active walk needs for the next work
-allowance. It limits their turns to that duration, allowing at least a short probe.
+allowance. It also checks how much time the least-served walk has had in total.
+A turn can take up to the smaller of those two durations, with room for at least
+a short probe.
 
 Choosing who goes next is a bandit problem: spend turns on what has worked, but keep
 checking whether something else has started to work better. Klause uses Thompson sampling

@@ -19,6 +19,7 @@ internal class SliceLadder(private val roster: SchedulingRoster, settings: Sched
     private val limits = settings.slices
     private val workScheduled = settings.workScheduled
     private val nanosPerWork = DoubleArray(roster.workers.size) { Double.POSITIVE_INFINITY }
+    private val elapsedNanos = LongArray(roster.workers.size)
     private var millis = limits.baseMillis
     private var work = limits.baseWork
     private var strideProgress = 0
@@ -26,9 +27,10 @@ internal class SliceLadder(private val roster: SchedulingRoster, settings: Sched
 
     fun observe(progress: PortfolioProgress) {
         if (workScheduled || roster.workers[progress.arm].family != ArmFamily.LocalSearch) return
-        if (progress.failed || progress.refuted || progress.preparing) return
-        if (progress.work <= 0L || progress.nanos <= 0L) return
-        nanosPerWork[progress.arm] = progress.nanos.toDouble() / progress.work
+        if (progress.failed || progress.refuted || progress.nanos <= 0L) return
+        val arm = progress.arm
+        elapsedNanos[arm] = saturatedAdd(elapsedNanos[arm], progress.nanos)
+        if (!progress.preparing && progress.work > 0L) nanosPerWork[arm] = progress.nanos.toDouble() / progress.work
     }
 
     fun timeAllowance(arm: Int, base: Boolean, continuingCore: Boolean): Long {
@@ -38,14 +40,19 @@ internal class SliceLadder(private val roster: SchedulingRoster, settings: Sched
         // A work-limited walk sets the time its peers can actually use on equal terms. Keep at least
         // a probe for startup and refresh the estimate even when the next turn ends on time.
         var fastest = Double.POSITIVE_INFINITY
+        var leastTime = Long.MAX_VALUE
         var live = 0
         for (peer in roster.workers.indices) {
-            if (roster.retired(peer) || roster.workers[peer].family != ArmFamily.LocalSearch) continue
+            if (roster.retired(peer) || elapsedNanos[peer] == 0L) continue
             fastest = minOf(fastest, nanosPerWork[peer])
+            leastTime = minOf(leastTime, elapsedNanos[peer])
             live++
         }
-        if (live < 2 || !fastest.isFinite()) return millis
-        val projected = ceil(fastest * work / 1.milliseconds.inWholeNanoseconds).toLong()
+        if (live < 2) return millis
+        // A short early turn can be followed by a much larger work grant. Keep a single turn
+        // within the time even the least-served walk has had across all its turns.
+        val targetNanos = minOf(fastest * work, leastTime.toDouble())
+        val projected = ceil(targetNanos / 1.milliseconds.inWholeNanoseconds).toLong()
         return minOf(millis, maxOf(limits.probeMillis, projected))
     }
 
