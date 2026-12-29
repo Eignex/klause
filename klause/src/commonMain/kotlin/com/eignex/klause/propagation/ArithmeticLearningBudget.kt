@@ -1,5 +1,7 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.solver.search.LearnedKind
+import com.eignex.klause.solver.search.LearnedStage
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.magnitudeBitLength
 
@@ -9,6 +11,72 @@ internal data class ArithmeticLearningLimits(
 ) {
     init {
         require(work >= 0 && allocationBytes >= 0)
+    }
+}
+
+// Tracks consecutive non-admitting integer-row attempts and spaces retries exponentially up to [maxStride].
+// Admission is observed via the session's learned lifecycle so rows rejected after derivation also trigger backoff,
+// while any admitted row resets the stride to 1.
+internal class IntegerLearningBackoff(
+    private val warmupMisses: Int = INTEGER_LEARNING_BACKOFF_WARMUP,
+    private val maxStride: Int = INTEGER_LEARNING_BACKOFF_MAX_STRIDE,
+) {
+    private var lastAdmitted = 0L
+    private var pendingDerivation = false
+    private var consecutiveMisses = 0
+    private var stride = 1
+    private var remainingSkips = 0
+
+    init {
+        require(warmupMisses >= 1 && maxStride >= 1)
+    }
+
+    inline fun attempt(
+        state: PropagationState,
+        derive: () -> ConflictAnalyzer.AnalysisResult.LearnedIntegerRow?,
+    ): ConflictAnalyzer.AnalysisResult.LearnedIntegerRow? {
+        if (!shouldAttempt(state)) {
+            state.declineIntegerRow(IntegerLearningDecline.Backoff)
+            return null
+        }
+        val row = derive()
+        recordAttempt(row != null)
+        return row
+    }
+
+    fun shouldAttempt(state: PropagationState): Boolean {
+        val admitted = state.learned.lifecycle.count(LearnedKind.Integer, LearnedStage.Admitted)
+        if (admitted > lastAdmitted) {
+            lastAdmitted = admitted
+            pendingDerivation = false
+            consecutiveMisses = 0
+            stride = 1
+            remainingSkips = 0
+            return true
+        }
+        if (pendingDerivation) {
+            pendingDerivation = false
+            recordMiss()
+        }
+        val skip = remainingSkips > 0
+        if (skip) remainingSkips--
+        return !skip
+    }
+
+    fun recordAttempt(derived: Boolean) {
+        if (derived) {
+            pendingDerivation = true
+        } else {
+            recordMiss()
+        }
+    }
+
+    private fun recordMiss() {
+        if (consecutiveMisses < warmupMisses) consecutiveMisses++
+        if (consecutiveMisses >= warmupMisses && stride < maxStride) {
+            stride = if (stride > maxStride / 2) maxStride else stride * 2
+        }
+        remainingSkips = stride - 1
     }
 }
 

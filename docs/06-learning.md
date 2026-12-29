@@ -113,7 +113,9 @@ from the same conflict, as each may prune where the other does not.
 Integer row learning is on by default for models with integer variables, across both
 complete search and mixed portfolios, while pure Boolean models use pseudo-Boolean rows
 instead. Conflicts that cannot combine linear reasons, or that exceed their per-conflict
-allowance, fall back to the clause alone.
+allowance, fall back to the clause alone. When repeated conflicts admit no integer rows,
+Klause backs off and probes only at widening intervals, resuming immediately if a probe
+admits a row.
 
 ## Dedicated and shared clause engines
 
