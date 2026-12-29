@@ -2,6 +2,7 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.theory.smt.SmtTermModel
+import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
@@ -9,6 +10,8 @@ import com.eignex.util.numbers.BigFraction
 internal class SmtModelParts(
     val declarations: List<Pair<SmtSourceDeclaration, SmtValue>>,
     val captured: Map<String, SmtValue>,
+    // The irrational numbers among the captured values.
+    val authorities: Map<SmtValue.Real, ExactRealValue>,
     val freeSorts: Map<String, Int>,
     val datatypes: SmtDatatypes,
 )

@@ -40,6 +40,7 @@ import com.eignex.klause.theory.euf.DatatypeModelSnapshot
 import com.eignex.klause.theory.euf.DatatypeTheoryComponent
 import com.eignex.klause.theory.euf.EqualitySharingComponent
 import com.eignex.klause.theory.qflra.IncrementalLiraComponent
+import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
@@ -2583,9 +2584,12 @@ class SmtTermSession internal constructor(
             booleans = boolVals,
             integers = integers,
             reals = reals,
-            linearValue = { termId -> affineSnapshot.getOrNull(termId)?.evaluate(integers, reals) },
             classes = classes,
             constructors = constructors,
+            integerValue = { termId -> affineSnapshot.getOrNull(termId)?.evaluate(integers, reals) },
+            realValue = { termId ->
+                affineSnapshot.getOrNull(termId)?.let { SmtModelReal.Rational(it.evaluate(integers, reals)) }
+            },
         )
         return SmtModelSynthesis(terms, assignment).model()
     }
@@ -2597,8 +2601,14 @@ class SmtTermSession internal constructor(
     internal fun recordedModel(
         booleans: BooleanArray,
         integers: Array<BigInt>,
-        reals: Array<BigFraction>,
+        reals: SmtModelReals,
     ): SmtTermModel {
+        val realValues = HashMap<Int, SmtModelReal>()
+        fun integerValue(termId: Int): BigFraction =
+            requireNotNull(termAffine[termId]).evaluate(integers, emptyArray<BigFraction>())
+        fun realValue(termId: Int): SmtModelReal = realValues.getOrPut(termId) {
+            requireNotNull(termAffine[termId]).evaluate(integers, reals)
+        }
         val nodes = IntArray(termSorts.size) { -1 }
         val representatives = IntArrayList()
         val sorts = IntArrayList()
@@ -2607,7 +2617,7 @@ class SmtTermSession internal constructor(
             for (term in terms) {
                 val node = representatives.size
                 nodes[term.id] = node
-                val identity = requireNotNull(termAffine[term.id]).evaluate(integers, reals)
+                val identity = integerValue(term.id)
                 representatives.add(nodeOfIdentity.getOrPut(identity) { node })
                 sorts.add(sortIds.getValue(sort))
             }
@@ -2615,11 +2625,10 @@ class SmtTermSession internal constructor(
         fun valueOf(term: SmtTerm): Any = when (term.sort) {
             SmtTermSort.Bool -> booleans.truth(termBoolLit[term.id])
             is SmtTermSort.BitVector -> booleans.bitString(requireNotNull(termBits[term.id]))
-            else -> requireNotNull(termAffine[term.id]).evaluate(integers, reals)
+            SmtTermSort.Real -> realValue(term.id)
+            else -> integerValue(term.id)
         }
-        val datatypeValues = recordedDatatypes.values(
-            numberAt = { requireNotNull(termAffine[it.id]).evaluate(integers, reals).num.toLong() }, ::valueOf,
-        )
+        val datatypeValues = recordedDatatypes.values({ integerValue(it.id).num.toLong() }, ::valueOf)
         val valueClasses = HashMap<Int, SmtDatatypeValue>()
         val classOfValue = HashMap<Any, Int>()
         fun addDatatypeTerm(termId: Int, key: Any, value: SmtDatatypeValue) {
@@ -2634,9 +2643,8 @@ class SmtTermSession internal constructor(
         }
         if (recordedDatatypes.isDeclared) {
             for ((termId, sort) in termSorts.withIndex()) {
-                val affine = termAffine[termId]
-                if (sort !is SmtTermSort.Datatype || affine == null) continue
-                val constructor = affine.evaluate(integers, reals).num.toLong().toInt()
+                if (sort !is SmtTermSort.Datatype || termAffine[termId] == null) continue
+                val constructor = integerValue(termId).num.toLong().toInt()
                 val value = SmtDatatypeValue(recordedDatatypes.layoutOf(sort), constructor)
                 addDatatypeTerm(termId, sort to constructor, value)
             }
@@ -2677,10 +2685,12 @@ class SmtTermSession internal constructor(
         val assignment = SmtModelAssignment(
             booleans = booleans,
             integers = integers,
-            reals = reals,
-            linearValue = { termId -> termAffine[termId]?.evaluate(integers, reals) },
+            // Only a value for a declared datatype keeps clear of them, and [terms] lists none.
+            reals = emptyArray(),
             classes = CongruenceModel(representatives.toIntArray(), sorts.toIntArray()),
             constructors = DatatypeModelSnapshot(MutableIntObjectMap(), emptyList()),
+            integerValue = ::integerValue,
+            realValue = ::realValue,
         )
         return SmtModelSynthesis(terms, assignment).model()
     }
@@ -2742,6 +2752,21 @@ class SmtTermSession internal constructor(
                 acc += coeff * value
             }
             return acc
+        }
+
+        fun evaluate(integers: Array<BigInt>, reals: SmtModelReals): SmtModelReal {
+            var rational = constant
+            val roots = ArrayList<Pair<BigFraction, AlgebraicReal>>()
+            for ((key, coeff) in terms) {
+                if (!key.isReal) {
+                    rational += coeff * BigFraction.ofInteger(integers[key.varId])
+                    continue
+                }
+                val value = reals.column(key.varId) ?: continue
+                val point = value.rational
+                if (point == null) roots.add(coeff to value) else rational += coeff * point
+            }
+            return reals.sum(rational, roots)
         }
 
         companion object {

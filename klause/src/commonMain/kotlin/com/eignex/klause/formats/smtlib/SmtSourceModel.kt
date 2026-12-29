@@ -223,6 +223,11 @@ internal interface SmtSortCardinalities {
     fun cardinality(sort: SmtSort, cap: Int): Int?
 }
 
+// Takes the numbers behind the irrational terms of a value, which a later check of the same candidate reads back.
+internal interface SmtRealAuthorities {
+    fun retain(authorities: Map<SmtValue.Real, ExactRealValue>)
+}
+
 /** A source-owned recipe which never depends on a mutable compiler environment. */
 fun interface SmtReconstruction {
     /** Reconstruct a value from one checked solver assignment. */
@@ -327,7 +332,7 @@ internal fun <T> withSmtModelValues(
     val active = HashSet<String>()
     val sourceCancellation = cancellation
     val nativeReal = exactReal
-    val values = object : SmtSnapshotWordValues, SmtSortCardinalities {
+    val values = object : SmtSnapshotWordValues, SmtSortCardinalities, SmtRealAuthorities {
         override val wordResults = HashMap<SmtSnapshotWordDefinition, String>()
         override fun cardinality(sort: SmtSort, cap: Int): Int? =
             problem.originalSource?.typed?.datatypes?.cardinality(sort, cap, sourceCancellation)
@@ -359,6 +364,9 @@ internal fun <T> withSmtModelValues(
         }
         override fun exactReal(value: SmtValue.Real): ExactRealValue? =
             realAuthorities[value.term] ?: smtRationalValue(value.term, cancellation)
+        override fun retain(authorities: Map<SmtValue.Real, ExactRealValue>) {
+            for ((value, number) in authorities) realAuthorities[value.term] = number
+        }
         override fun value(name: String): SmtValue {
             checkpoint()
             val canonical = smtSymbol(name)

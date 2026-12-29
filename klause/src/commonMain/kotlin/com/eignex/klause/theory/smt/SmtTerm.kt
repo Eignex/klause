@@ -212,7 +212,8 @@ class SmtTermModel internal constructor(
     private val boolValues: BooleanArray,
     private val termBoolLiteral: IntArray,
     private val termCcNode: IntArray,
-    private val termAffineEvaluator: (Int) -> BigFraction?,
+    private val termInteger: (Int) -> BigFraction?,
+    private val termReal: (Int) -> SmtModelReal?,
     private val congruence: CongruenceModel,
     private val functionApps: Map<Int, List<Pair<List<SmtTerm>, SmtTerm>>>,
     /** All `select` terms recorded in the session up to this check. */
@@ -239,15 +240,21 @@ class SmtTermModel internal constructor(
     /** Exact integer value assigned to an `Int`-sorted [term]. */
     fun intValue(term: SmtTerm): BigInt {
         require(term.sort == SmtTermSort.Int) { "expected Int term, got ${term.sort}" }
-        val value = termAffineEvaluator(term.id) ?: error("no exact integer value for term ${term.id}")
+        val value = termInteger(term.id) ?: error("no exact integer value for term ${term.id}")
         check(value.isInteger) { "non-integral value $value for Int term ${term.id}" }
         return value.num
     }
 
     /** Exact rational value assigned to a `Real`-sorted [term]. */
-    fun realValue(term: SmtTerm): BigFraction {
+    fun realValue(term: SmtTerm): BigFraction = when (val number = realNumber(term)) {
+        is SmtModelReal.Rational -> number.value
+        is SmtModelReal.Algebraic -> error("the value of term ${term.id} may be irrational")
+    }
+
+    // The value of a real [term], which is irrational only in the model of a recorded problem.
+    internal fun realNumber(term: SmtTerm): SmtModelReal {
         require(term.sort == SmtTermSort.Real) { "expected Real term, got ${term.sort}" }
-        return termAffineEvaluator(term.id) ?: error("no exact real value for term ${term.id}")
+        return termReal(term.id) ?: error("no exact real value for term ${term.id}")
     }
 
     /** Bitstring (MSB-first `'0'`/`'1'`) assigned to a `BitVector`-sorted [term]. */
@@ -278,7 +285,7 @@ class SmtTermModel internal constructor(
         return when (a.sort) {
             SmtTermSort.Bool -> boolValue(a) == boolValue(b)
             SmtTermSort.Int -> intValue(a) == intValue(b)
-            SmtTermSort.Real -> realValue(a) == realValue(b)
+            SmtTermSort.Real -> realNumber(a) == realNumber(b)
             is SmtTermSort.BitVector -> bitVectorValue(a) == bitVectorValue(b)
             is SmtTermSort.Array -> {
                 val repA = canonicalArrayRepresentative(a)
