@@ -4,6 +4,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
 import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
@@ -56,7 +57,7 @@ internal class LpBoundTrail(initial: LpExactState) {
         val before = state.assertionTrail
         if (token.admission?.exhausted == true || token.pollStop() || column !in 0 until state.model.numVars ||
             (column >= state.model.n && !state.rows.row(column - state.model.n).active) || witness < 0L ||
-            (witness <= state.assertionWitnessCeiling && containsWitness(before, witness)) ||
+            state.containsWitness(witness) ||
             state.boundRevision == Long.MAX_VALUE
         ) {
             return false
@@ -81,7 +82,7 @@ internal class LpBoundTrail(initial: LpExactState) {
         if (!projectable && token()) return LpBoundBatchResult.Declined(0)
         val before = state.assertionTrail
         val numVars = state.model.numVars
-        var witnessCeiling = state.assertionWitnessCeiling
+        var witnessCeiling = -1L
         var witnesses: LongHashSet? = null
         var lower: MutableIntObjectMap<LpBoundAssertion>? = null
         var upper: MutableIntObjectMap<LpBoundAssertion>? = null
@@ -97,14 +98,17 @@ internal class LpBoundTrail(initial: LpExactState) {
             }
             if (pollFailed || assertion.column !in 0 until numVars || assertion.depth != state.depth ||
                 (assertion.column >= state.model.n && !state.rows.row(assertion.column - state.model.n).active) ||
-                assertion.witness < 0L || state.boundRevision > Long.MAX_VALUE - count - 1L
+                assertion.witness < 0L || state.containsWitness(assertion.witness) ||
+                state.boundRevision > Long.MAX_VALUE - count - 1L
             ) {
                 return LpBoundBatchResult.Declined(count + 1)
             }
             if (witnesses != null || assertion.witness <= witnessCeiling) {
                 val seen = witnesses ?: LongHashSet().also { index ->
-                    for (i in 0 until before.size) index.add(before[i].witness)
-                    for (prior in 0 until count) index.add(assertions[prior].witness)
+                    for (prior in 0 until count) {
+                        if (token.pollStop()) return LpBoundBatchResult.Declined(count + 1)
+                        index.add(assertions[prior].witness)
+                    }
                     witnesses = index
                 }
                 if (!seen.add(assertion.witness)) return LpBoundBatchResult.Declined(count + 1)
@@ -174,9 +178,9 @@ internal class LpBoundTrail(initial: LpExactState) {
         }
         if (changedRows.isNotEmpty()) {
             if (state.rowRevision == Long.MAX_VALUE) return false
-            val removed = HashSet<Int>()
+            val removed = IntHashSet()
             for (row in changedRows) if (beforeRows.row(row).active && !rows.row(row).active) removed.add(row)
-            if (!canDeactivate(removed, assertions)) return false
+            if (!canDeactivate(removed, assertions, token)) return false
         }
         val dropped = beforeAssertions.size - retained
         val changedColumns = distinctAscending(dropped + changedRows.size) {
@@ -330,46 +334,36 @@ internal class LpBoundTrail(initial: LpExactState) {
 
     fun deactivate(id: Long, token: ExecutionControl = ExecutionControl.Never): Boolean = deactivate(setOf(id), token)
 
-    fun deactivate(ids: Set<Long>, token: ExecutionControl = ExecutionControl.Never): Boolean {
-        if (token()) return false
-        val indices = rowIndices(ids) ?: return false
-        val changed = indices.filterTo(HashSet()) {
-            state.rows.row(it).active || state.rows.row(it).suspendedAt != null
+    fun deactivate(ids: Set<Long>, token: ExecutionControl = ExecutionControl.Never): Boolean =
+        hide(ids, null, token)
+
+    fun suspend(ids: Set<Long>, token: ExecutionControl = ExecutionControl.Never): Boolean =
+        state.depth != 0 && hide(ids, state.depth, token)
+
+    private fun hide(ids: Set<Long>, depth: Int?, token: ExecutionControl): Boolean {
+        if (token() || ids.size > state.rows.size) return false
+        val indices = IntHashSet(ids.size)
+        for (id in ids) {
+            if (token.pollStop()) return false
+            val index = state.rows.index(id)
+            if (index < 0) return false
+            val row = state.rows.row(index)
+            if (row.active || (depth == null && row.suspendedAt != null)) indices.add(index)
         }
-        return hide(changed, token) { state.rows.deactivate(changed) }
-    }
-
-    fun suspend(ids: Set<Long>, token: ExecutionControl = ExecutionControl.Never): Boolean {
-        if (token() || state.depth == 0) return false
-        val indices = rowIndices(ids) ?: return false
-        val active = indices.filterTo(HashSet()) { state.rows.row(it).active }
-        return hide(active, token) { state.rows.suspend(active, state.depth) }
-    }
-
-    private inline fun hide(indices: Set<Int>, token: ExecutionControl, rows: () -> LpScopedRows): Boolean {
         if (indices.isEmpty()) return true
-        if (state.boundRevision == Long.MAX_VALUE || !canDeactivate(indices, state.assertionTrail)) return false
-        val changedColumns = IntArray(indices.size).also { out ->
+        if (state.boundRevision == Long.MAX_VALUE || !canDeactivate(indices, state.assertionTrail, token)) return false
+        return try {
+            val changed = IntArray(indices.size)
             var write = 0
-            for (row in indices) out[write++] = state.model.n + row
-            out.sort()
+            val rows = state.rows.hide(depth, token) { row ->
+                val selected = row in indices
+                if (selected) changed[write++] = state.model.n + row
+                selected
+            }
+            commit(state.withHiddenRows(rows, changed, token), token)
+        } catch (_: LpRowEditStop) {
+            false
         }
-        return commit(
-            state.derive(
-                rows = rows(),
-                boundRevision = state.boundRevision + 1L,
-                rowRevision = state.rowRevision + 1L,
-                changedColumns = changedColumns,
-            ),
-            token,
-        )
-    }
-
-    private fun rowIndices(ids: Set<Long>): Set<Int>? {
-        if (ids.isEmpty()) return emptySet()
-        val indices = HashSet<Int>()
-        for (index in 0 until state.rows.size) if (state.rows.row(index).id in ids) indices.add(index)
-        return indices.takeIf { it.size == ids.size }
     }
 
     fun compact(token: ExecutionControl = ExecutionControl.Never): Boolean =
@@ -442,11 +436,19 @@ internal class LpBoundTrail(initial: LpExactState) {
             state.objectiveRevision < Long.MAX_VALUE &&
             state.rowRevision < Long.MAX_VALUE
 
-    private fun canDeactivate(indices: Set<Int>, assertions: List<LpBoundAssertion>): Boolean {
+    private fun canDeactivate(
+        indices: IntHashSet,
+        assertions: List<LpBoundAssertion>,
+        token: ExecutionControl,
+    ): Boolean {
         if (indices.isEmpty()) return true
         if (state.rowRevision == Long.MAX_VALUE) return false
-        if (indices.any { !state.model.objective.cost(state.model.n + it).value.isZero }) return false
-        return assertions.none { it.column >= state.model.n && it.column - state.model.n in indices }
+        indices.forEach {
+            if (token.pollStop() || !state.model.objective.cost(state.model.n + it).value.isZero) return false
+        }
+        return assertions.none {
+            token.pollStop() || (it.column >= state.model.n && it.column - state.model.n in indices)
+        }
     }
 
     private fun commit(next: LpExactState, token: ExecutionControl): Boolean {
@@ -454,9 +456,4 @@ internal class LpBoundTrail(initial: LpExactState) {
         state = next
         return true
     }
-}
-
-private fun containsWitness(assertions: LpAssertionTrail, witness: Long): Boolean {
-    for (index in 0 until assertions.size) if (assertions[index].witness == witness) return true
-    return false
 }

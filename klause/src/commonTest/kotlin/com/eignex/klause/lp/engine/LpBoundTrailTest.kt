@@ -75,6 +75,26 @@ class LpBoundTrailTest {
     }
 
     @Test
+    fun `a partial backjump should retain weaker witnesses and release the discarded suffix`() {
+        val trail = LpBoundTrail(exactModel(listOf(exactColumn())))
+        val side = ExactLpSide(ExactLpNumber.of(1L))
+        val retained = listOf(9L, 3L, Long.MAX_VALUE, 0L)
+        val updates = retained.map { LpBoundAssertion(0, false, side, it, 0) }
+        assertIs<LpBoundBatchResult.Applied>(trail.assertBounds(updates))
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(0, false, side, 4L))
+        assertTrue(trail.assertBound(0, false, side, 2L))
+        val sibling = LpBoundTrail(trail.state)
+
+        assertTrue(trail.pop(0))
+
+        for (id in retained) assertFalse(trail.assertBound(0, false, side, id))
+        assertTrue(trail.assertBound(0, false, side, 2L))
+        assertTrue(trail.assertBound(0, false, side, 4L))
+        assertFalse(sibling.assertBound(0, false, side, 4L))
+    }
+
+    @Test
     fun `bounded cancellation should not delay an exhausted edit allowance`() {
         val zero = ExactLpNumber.of(0L)
         val model = exactModel(listOf(exactColumn()))
