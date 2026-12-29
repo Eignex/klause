@@ -13320,7 +13320,6 @@ public final class com/eignex/klause/solver/search/BooleanProofTasks {
 	public final fun getSize ()I
 	public final fun loseWorker (I)V
 	public final fun release (Lcom/eignex/klause/solver/search/BooleanTaskLease;)Z
-	public final fun replaceContext (Lcom/eignex/klause/solver/search/BooleanProofContext;)V
 }
 
 public abstract interface class com/eignex/klause/solver/search/BooleanSearchResult {
