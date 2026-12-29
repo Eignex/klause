@@ -169,7 +169,7 @@ internal class CumulativePropagator(
             state.undo.size != trail || state.propagations != propagations || state.currentLevel != level ||
                 state.undoLogging != logging ||
                 subsets != state.cumulativeUnarySubsets ||
-                !state.undoLogging && (state.dirtyInts.size != dirtyInts || state.dirtyBools.size != dirtyBools)
+                (!state.undoLogging && (state.dirtyInts.size != dirtyInts || state.dirtyBools.size != dirtyBools))
 
         fun advance(state: PropagationState, factorId: Int): Boolean {
             if (paused && stale(state)) restore()
