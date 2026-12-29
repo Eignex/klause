@@ -75,6 +75,7 @@ internal class ElementInvariant(
         }
         var firstMatch = -1
         for (p in 0 until len) {
+            state.checkScoringWork()
             if (entry(state, p) == resultVal) {
                 val cand = indexOffset.toLong() + p
                 if (cand != idxVal && cand in idxDom && sink.addElementIndexSet(state, idx, cand)) {
