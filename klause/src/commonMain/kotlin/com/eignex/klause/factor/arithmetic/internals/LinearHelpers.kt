@@ -11,6 +11,7 @@ import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.LAZY_PAYLOAD
 import com.eignex.klause.propagation.LinearBoundReasonScratch
+import com.eignex.klause.propagation.PROPAGATION_PREPARATION_BATCH_SIZE
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.RETAINED_REASON_TERMS
 import com.eignex.klause.propagation.ReasonScratch
@@ -486,7 +487,7 @@ private class CompactProgress : Trailed {
 
     fun resume(state: PropagationState): CompactScan? {
         if (state.undo.size != trail || state.propagations != propagations || state.currentLevel != level ||
-            !state.undoLogging && state.dirtyInts.size != dirty
+            (!state.undoLogging && state.dirtyInts.size != dirty)
         ) {
             restore()
         }
@@ -508,7 +509,7 @@ private class CompactProgress : Trailed {
 }
 
 private class CompactScan(val interruptible: Boolean) {
-    var scanned = 0
+    private var scanned = 0
     var sumLo = 0L
     var sumHi = 0L
     var loOverflow = false
@@ -521,9 +522,23 @@ private class CompactScan(val interruptible: Boolean) {
     var exclusion: WideExclusion? = null
     var reason: ExclusionReason? = null
 
+    // The queue polls between fires. Polling across short fires can abort a trial that must
+    // restart from its first row on every slice. A long fire polls in preparation-sized batches.
+    private var untilPoll = PROPAGATION_PREPARATION_BATCH_SIZE
+
+    fun visit(state: PropagationState) {
+        if (interruptible && state.work >= state.workLimit) throw FinitePropagationInterrupted()
+        if (untilPoll == 0) {
+            untilPoll = PROPAGATION_PREPARATION_BATCH_SIZE
+            state.finiteWork.checkNow(PROPAGATION_PREPARATION_BATCH_SIZE)
+        }
+        untilPoll--
+        state.work++
+    }
+
     fun sum(state: PropagationState, coeffs: LongArray, vars: IntArray) {
         while (scanned < vars.size && !productOverflow) {
-            state.visitLinearTerm(interruptible)
+            visit(state)
             val i = scanned++
             val d = state.intDomains[vars[i]]
             val c = coeffs[i]
@@ -564,16 +579,6 @@ private class CompactScan(val interruptible: Boolean) {
     }
 }
 
-private fun PropagationState.visitLinearTerm(interruptible: Boolean) {
-    if (interruptible) {
-        checkFiniteWork()
-    } else {
-        // Composite factors own the payload and may run several rows before they can yield.
-        finiteWork.check()
-        work++
-    }
-}
-
 private class OverflowActivity {
     val lo = Int128()
     val hi = Int128()
@@ -597,7 +602,7 @@ private fun CompactScan.linearFeasible128(
     val lo = activity.lo
     val hi = activity.hi
     while (activity.next < vars.size) {
-        state.visitLinearTerm(interruptible)
+        visit(state)
         val i = activity.next++
         val d = state.intDomains[vars[i]]
         val c = coeffs[i]
@@ -685,11 +690,12 @@ internal fun propagateLinearInterval(
     termIndex: IntArray? = null,
 ): Boolean {
     if (hasLower && hasUpper && lower > upper) return false
-    val fid = if (factorId >= 0) factorId else state.currentFactor
-    val owner = if (fid in 0 until state.totalFactorCount) state.factorAt(fid) else null
-    val standalone = factorId >= 0 && (owner is LinearPropagator || owner is LinearIntervalPropagator)
-    val progress = if (standalone) state.refPayload[fid] as? CompactProgress else null
-    val scan = progress?.resume(state) ?: CompactScan(interruptible = standalone || owner == null)
+    // Composite factors own the payload and may run several rows before they can yield.
+    val owner = if (factorId in 0 until state.totalFactorCount) state.factorAt(factorId) else null
+    val standalone = owner is LinearPropagator || owner is LinearIntervalPropagator
+    val progress = if (standalone) state.refPayload[factorId] as? CompactProgress else null
+    val direct = factorId < 0 && state.currentFactor < 0
+    val scan = progress?.resume(state) ?: CompactScan(interruptible = standalone || direct)
     return try {
         scan.sum(state, coeffs, vars)
         val ok = scan.enforce(
@@ -700,7 +706,7 @@ internal fun propagateLinearInterval(
         ok
     } catch (stop: FinitePropagationInterrupted) {
         if (standalone) {
-            val slot = progress ?: CompactProgress().also { state.refPayload[fid] = it }
+            val slot = progress ?: CompactProgress().also { state.refPayload[factorId] = it }
             slot.park(state, scan)
         }
         throw stop
@@ -832,7 +838,7 @@ private fun CompactScan.excludeNotEqualValues(
     if (pending != null && !pending.exclude(state, vars)) return false
     reason = null
     while (next < vars.size) {
-        state.visitLinearTerm(interruptible)
+        visit(state)
         val i = next++
         val c = coeffs[i]
         if (c == 0L) continue
@@ -872,7 +878,7 @@ private fun CompactScan.excludeWideValue(
     val wide = exclusion ?: WideExclusion(bound).also { exclusion = it }
     val residual = wide.residual
     while (wide.next < vars.size) {
-        state.visitLinearTerm(interruptible)
+        visit(state)
         val i = wide.next++
         val c = coeffs[i]
         if (c == 0L) continue
@@ -1008,8 +1014,12 @@ private fun tightenLinearTerms(
     fun loReason(i: Int, budget: Long) = reason(i, useLo = true, budget)
     fun hiReason(i: Int, budget: Long) = reason(i, useLo = false, budget)
     for (i in (scan?.next ?: 0) until vars.size) {
-        state.visitLinearTerm(scan?.interruptible ?: false)
-        scan?.next = i + 1
+        if (scan == null) {
+            state.work++
+        } else {
+            scan.visit(state)
+            scan.next = i + 1
+        }
         val c = coeffs[i]
         if (c == 0L) continue
         val v = vars[i]
