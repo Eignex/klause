@@ -4,10 +4,8 @@ import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.ComponentResult
@@ -108,7 +106,14 @@ class IntegerConflictLearnerBackoffTest : RuntimeInitializedTest() {
     @Test
     fun `cancellation during derivation should not advance backoff`() {
         val width = 24
-        val native = wideConflictWithStallPairSession(width)
+        val native = summedDoublingSession(
+            width = width,
+            columns = arrayOf(IntDomain(0, 3), IntDomain(0, 2)),
+            factors = listOf(
+                Linear(intArrayOf(1, 2), intArrayOf(width + 2, width + 3), LinearOp.LE, 3),
+                Linear(intArrayOf(-1, -2), intArrayOf(width + 2, width + 3), LinearOp.LE, -3),
+            ),
+        )
         var armed = false
         var polls = 0
         val cp = CpSearchComponent(native)
@@ -178,33 +183,6 @@ class IntegerConflictLearnerBackoffTest : RuntimeInitializedTest() {
         ),
         pbLearning = false,
     ).apply { enableIntegerRowLearning() }
-
-    private fun wideConflictWithStallPairSession(width: Int): PropagationSession {
-        val factors = Array<Factor>(width + 3) { index ->
-            when {
-                index < width -> Linear(intArrayOf(2, -1), intArrayOf(0, index + 1), LinearOp.LE, 0)
-                index == width -> Linear(
-                    IntArray(width + 1) { if (it == width) -1 else 1 },
-                    IntArray(width + 1) { it + 1 },
-                    LinearOp.LE,
-                    0,
-                )
-                index == width + 1 -> Linear(intArrayOf(1, 2), intArrayOf(width + 2, width + 3), LinearOp.LE, 3)
-                else -> Linear(intArrayOf(-1, -2), intArrayOf(width + 2, width + 3), LinearOp.LE, -3)
-            }
-        }
-        val domains = Array(width + 4) {
-            IntDomain(0, when (it) {
-                0 -> 6
-                width + 1 -> 288
-                width + 2 -> 3
-                width + 3 -> 2
-                else -> 12
-            })
-        }
-        return PropagationSession(Problem(0, width + 4, domains, factors), pbLearning = false)
-            .apply { enableIntegerRowLearning() }
-    }
 
     private fun stalledOptimizationProblem() = doublingProblem(
         z = IntDomain(0, 15),
