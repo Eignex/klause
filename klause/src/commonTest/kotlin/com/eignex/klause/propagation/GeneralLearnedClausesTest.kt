@@ -70,7 +70,7 @@ class GeneralLearnedClausesTest {
         assertIs<PropagationResult.Implied>(session.pinIntAtMost(1, 4))
         assertIs<PropagationResult.Implied>(session.pinBool(2, true))
         val unsat = assertIs<PropagationResult.Unsat>(session.pinIntAtLeast(0, 5))
-        val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(unsat.learned)
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(unsat.learnedClause)
         assertTrue(learned.asserting)
         assertTrue(learned.literals.isNotEmpty())
         assertTrue(learned.backjumpLevel < 5)
@@ -181,7 +181,7 @@ class GeneralLearnedClausesTest {
 
         // Trigger a conflict through the remapped lazy atom reason and verify 1UIP succeeds soundly.
         val unsat = assertIs<PropagationResult.Unsat>(session.pinBool(3, true))
-        val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(unsat.learned)
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(unsat.learnedClause)
         assertTrue(learned.asserting)
         assertTrue(learned.literals.isNotEmpty())
     }
