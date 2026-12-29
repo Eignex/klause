@@ -40,7 +40,6 @@ private val PARTIAL_OPERATIONS = listOf("@operation:div", "@operation:mod", "@op
 // states for it, with every word operation taken down to its bits, every comparison of numbers to a linear row, and the
 // theories of its functions, arrays and datatypes stated by [SmtCongruenceExport]. Null when the script holds none of
 // these, or something else that no factor of a problem stands for:
-//  - a datatype whose fields hold it at ever further arguments;
 //  - a real function, whose domain is a condition on the source term;
 //  - a power whose exponent is not a constant within machine range;
 //  - an objective with a coefficient past the exact range of a linear objective.

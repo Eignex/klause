@@ -9,6 +9,7 @@ import com.eignex.klause.theory.smt.SmtCheckCounts
 import com.eignex.klause.theory.smt.SmtDatatypeConstructor
 import com.eignex.klause.theory.smt.SmtDatatypeDeclaration
 import com.eignex.klause.theory.smt.SmtDatatypeField
+import com.eignex.klause.theory.smt.SmtDatatypeLayout
 import com.eignex.klause.theory.smt.SmtFunctionSymbol
 import com.eignex.klause.theory.smt.SmtIncrementalQueryControls
 import com.eignex.klause.theory.smt.SmtModelReal
@@ -56,7 +57,7 @@ internal class SmtLibIncrementalBackend(
     // Takes what the session states, which then only lowers.
     recorder: ProblemRecorder? = null,
 ) : AutoCloseable {
-    private val termSession = SmtTermSession(cancellation, recorder)
+    private val termSession = SmtTermSession(cancellation, recorder, datatypeLayout = ::datatypeLayout)
     private var activeQueryStop: ExecutionControl = ExecutionControl.Never
     private val bitVectors = SmtIncrementalBitVectors(
         termSession = termSession,
@@ -597,7 +598,10 @@ internal class SmtLibIncrementalBackend(
             is SmtSort.Uninterpreted -> {
                 if (datatypes.instance(sort) != null) {
                     val dtSort = makeDatatypeTermSort(sort, pendingDatatypes)
-                    if (dtSort !in pendingDatatypes && !termSession.isDatatypeDeclared(dtSort)) {
+                    // A recording session asks for the layout of a sort once a term reaches it.
+                    val isDescribed = termSession.recordsClauses || dtSort in pendingDatatypes ||
+                        termSession.isDatatypeDeclared(dtSort)
+                    if (!isDescribed) {
                         val depth = sortDepth(sort)
                         // Indirect non-uniform polymorphic recursion through an enclosing sort can expand unboundedly.
                         if (pendingDatatypes.any { pending ->
@@ -679,15 +683,7 @@ internal class SmtLibIncrementalBackend(
         for ((dtSort, smtSort) in collected) {
             if (termSession.isDatatypeDeclared(dtSort)) continue
             val instance = datatypes.instance(smtSort) ?: bail()
-            val constructors = instance.constructors.map { ctor ->
-                SmtDatatypeConstructor(
-                    name = ctor.name,
-                    fields = ctor.fields.map { field ->
-                        SmtDatatypeField(field.name, toTermSort(field.sort, pending))
-                    },
-                )
-            }
-            declarations.add(SmtDatatypeDeclaration(dtSort, constructors))
+            declarations.add(SmtDatatypeDeclaration(dtSort, constructorsOf(instance, pending)))
         }
         if (declarations.isNotEmpty()) {
             try {
@@ -696,6 +692,26 @@ internal class SmtLibIncrementalBackend(
                 bail()
             }
         }
+    }
+
+    private fun constructorsOf(
+        instance: SmtDatatypeInstance,
+        pending: Set<SmtTermSort.Datatype> = emptySet(),
+    ): List<SmtDatatypeConstructor> = instance.constructors.map { ctor ->
+        SmtDatatypeConstructor(
+            name = ctor.name,
+            fields = ctor.fields.map { field -> SmtDatatypeField(field.name, toTermSort(field.sort, pending)) },
+        )
+    }
+
+    private fun datatypeLayout(sort: SmtTermSort.Datatype): SmtDatatypeLayout {
+        val instance = checkNotNull(datatypes.instance(termSortToSmtSort.getValue(sort)))
+        return SmtDatatypeLayout(
+            sort,
+            constructorsOf(instance),
+            isRecursive = datatypes.recursive(instance.sort),
+            returning = datatypes.returning(instance).mapTo(HashSet()) { toTermSort(it) },
+        )
     }
 
     private fun toSmtSort(termSort: SmtTermSort): SmtSort = when (termSort) {
@@ -1408,9 +1424,8 @@ internal class SmtLibIncrementalBackend(
                 SmtSort.Real -> SmtValue.Real("0.0")
                 is SmtSort.BitVector -> SmtValue.BitVector("0".repeat(sort.width))
                 is SmtSort.Uninterpreted -> {
-                    val instance = modelDatatypes.instance(sort)
-                    if (instance != null) {
-                        minimalDatatypeValue(modelDatatypes, instance, defaultValueFor)
+                    if (modelDatatypes.instance(sort) != null) {
+                        modelDatatypes.defaultValue(sort, defaultValueFor)
                     } else {
                         abstractValue(sort, -1)
                     }
@@ -1543,7 +1558,7 @@ internal class SmtLibIncrementalBackend(
         val recordedDatatypes = SmtRecordedDatatypeValues(
             termModel.datatypeClasses, modelDatatypes,
             SmtRetainedValues(emptyMap(), freeSorts, modelDatatypes, ExecutionControl.Never, authorities),
-            termModel::representative, termSession.recordedDatatypes::layoutOf, ::toSmtSort, defaultValueFor,
+            termModel::representative, ::toSmtSort, defaultValueFor,
         ) { valueOfTerm(it, toSmtSort(it.sort)) }
         valueOfTerm = { term: SmtTerm, smtSort: SmtSort ->
             when (smtSort) {
@@ -1622,63 +1637,6 @@ internal class SmtLibIncrementalBackend(
         arithmetic.recordOperationInterpretations(termModel, captured, valueOfTerm)
 
         return SmtModelParts(declarations, captured, authorities, freeSorts, modelDatatypes)
-    }
-
-    private fun minimalDatatypeValue(
-        modelDatatypes: SmtDatatypes,
-        root: SmtDatatypeInstance,
-        defaultFor: (SmtSort) -> SmtValue,
-    ): SmtValue.Application {
-        val resolved = LinkedHashMap<SmtSort.Uninterpreted, SmtValue.Application>()
-        val groupNames = modelDatatypes.group(root.sort)
-        val pending = LinkedHashMap<SmtSort.Uninterpreted, SmtDatatypeInstance>()
-        val queue = ArrayDeque<SmtDatatypeInstance>()
-        pending[root.sort] = root
-        queue.addLast(root)
-        while (queue.isNotEmpty()) {
-            val inst = queue.removeFirst()
-            for (ctor in inst.constructors) {
-                for (field in ctor.fields) {
-                    val named = field.sort as? SmtSort.Uninterpreted ?: continue
-                    if (smtSymbol(named.name) in groupNames && named !in pending) {
-                        val dep = modelDatatypes.instance(named) ?: continue
-                        pending[named] = dep
-                        queue.addLast(dep)
-                    }
-                }
-            }
-        }
-        var progress = true
-        while (progress && root.sort !in resolved) {
-            progress = false
-            for ((sort, inst) in pending) {
-                if (sort in resolved) continue
-                for (c in inst.constructors.indices) {
-                    val ctor = inst.constructors[c]
-                    val args = ArrayList<SmtValue>(ctor.fields.size)
-                    var ok = true
-                    for (field in ctor.fields) {
-                        val named = field.sort as? SmtSort.Uninterpreted
-                        if (named != null && named in pending) {
-                            val v = resolved[named]
-                            if (v == null) {
-                                ok = false
-                                break
-                            }
-                            args.add(v)
-                        } else {
-                            args.add(defaultFor(field.sort))
-                        }
-                    }
-                    if (ok) {
-                        resolved[sort] = SmtValue.Application(modelDatatypes.constructorName(inst, c), args)
-                        progress = true
-                        break
-                    }
-                }
-            }
-        }
-        return resolved[root.sort] ?: bail()
     }
 
     private fun sortDepth(sort: SmtSort): Int {

@@ -572,8 +572,8 @@ internal class SmtDatatypeExport(
         }
     }
 
-    // The nodes with a field of their own group and the node that stands for it, without those that no cycle through
-    // fields and connected nodes can pass.
+    // The nodes with a field that can lead back to their sort and the node that stands for it, without those that no
+    // cycle through fields and connected nodes can pass.
     private fun cyclicEdges(): List<Triple<SmtDatatypeNode, SmtDatatypePosition, SmtDatatypeNode>> {
         var edges = ArrayList<Triple<SmtDatatypeNode, SmtDatatypePosition, SmtDatatypeNode>>()
         for (node in datatypes.nodes) {
@@ -581,7 +581,7 @@ internal class SmtDatatypeExport(
             for ((position, field) in node.fields) {
                 step()
                 val held = datatypes.nodeOrNull(field)?.resolved() ?: continue
-                if (held.layout.sort in node.layout.group && canBe(node, position.constructor)) {
+                if (held.layout.sort in node.layout.returning && canBe(node, position.constructor)) {
                     edges.add(Triple(node, position, held))
                 }
             }

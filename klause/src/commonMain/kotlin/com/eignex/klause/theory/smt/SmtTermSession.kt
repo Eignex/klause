@@ -80,11 +80,13 @@ import kotlin.random.Random
  *   hold to its caller, and answers no query.
  * @param eagerWordClauses The clauses that may state words at once. Past them an operation or equality is stated when
  *   the search needs it.
+ * @param datatypeLayout Lays out the datatype sorts that the terms of a recording session reach.
  */
 class SmtTermSession internal constructor(
     private val cancellation: ExecutionControl,
     private val recorder: ProblemRecorder?,
     private val eagerWordClauses: Long = SmtTuning.EAGER_BV_CLAUSE_BUDGET,
+    datatypeLayout: ((SmtTermSort.Datatype) -> SmtDatatypeLayout)? = null,
 ) : AutoCloseable {
     /** Open a session with the standard search configuration. */
     constructor(cancellation: ExecutionControl = ExecutionControl.Never) : this(cancellation, recorder = null)
@@ -185,7 +187,7 @@ class SmtTermSession internal constructor(
 
     // The arrays and the datatypes of a recording session.
     internal val recordedArrays = SmtRecordedArrays()
-    internal val recordedDatatypes = SmtRecordedDatatypes {
+    internal val recordedDatatypes = SmtRecordedDatatypes(datatypeLayout) {
         combinedControl.charge(1L)
         throwIfInterrupted()
     }
@@ -1459,6 +1461,7 @@ class SmtTermSession internal constructor(
      */
     fun declareDatatypes(declarations: List<SmtDatatypeDeclaration>) {
         checkOpen()
+        check(recorder == null) { "a recording session lays datatypes out as terms reach them" }
         require(declarations.isNotEmpty()) { "datatype group must not be empty" }
         val groupIds = ArrayList<Int>(declarations.size)
         for (decl in declarations) {
@@ -1479,7 +1482,7 @@ class SmtTermSession internal constructor(
             }
             groupSpecs.add(sortId to ctorSpecs)
         }
-        if (recorder != null) recordedDatatypes.declare(declarations) else datatypes.registerDatatypeGroup(groupSpecs)
+        datatypes.registerDatatypeGroup(groupSpecs)
         for (i in declarations.indices) {
             datatypeDeclarations[groupIds[i]] = declarations[i]
         }
@@ -1487,12 +1490,15 @@ class SmtTermSession internal constructor(
 
     // The sort id of a declared datatype with one of its constructors.
     private fun constructorOf(sort: SmtTermSort.Datatype, constructorIndex: Int): Pair<Int, SmtDatatypeConstructor> {
-        val sortId = sortIds[sort] ?: error("undeclared datatype sort $sort")
-        val decl = datatypeDeclarations[sortId] ?: error("undeclared datatype sort $sort")
-        require(constructorIndex in decl.constructors.indices) {
+        val constructors = if (recorder != null) {
+            recordedDatatypes.layoutOf(sort).constructors
+        } else {
+            sortIds[sort]?.let { datatypeDeclarations[it] }?.constructors ?: error("undeclared datatype sort $sort")
+        }
+        require(constructorIndex in constructors.indices) {
             "constructor index $constructorIndex out of bounds for $sort"
         }
-        return sortId to decl.constructors[constructorIndex]
+        return internSortId(sort) to constructors[constructorIndex]
     }
 
     /** Apply constructor [constructorIndex] of declared datatype [sort] to [args]. */
