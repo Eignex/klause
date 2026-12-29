@@ -1,22 +1,17 @@
 package com.eignex.klause.factor.global
 
 import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
-import com.eignex.klause.factor.global.internals.ReginGraphScratch
-import com.eignex.klause.factor.global.internals.ReginReachability
+import com.eignex.klause.factor.global.internals.ReginCache
+import com.eignex.klause.factor.global.internals.ReginValueIndex
 import com.eignex.klause.factor.global.internals.computeBoundsAllDifferent
 import com.eignex.klause.factor.global.internals.fixedHallReason
-import com.eignex.klause.factor.global.internals.forEachMatchedArc
-import com.eignex.klause.factor.global.internals.reginHallViolator
-import com.eignex.klause.factor.global.internals.reginHopcroftKarp
-import com.eignex.klause.factor.global.internals.reginTarjanScc
-import com.eignex.klause.factor.global.internals.retainMatchingRows
+import com.eignex.klause.factor.global.internals.reginIncremental
 import com.eignex.klause.factor.global.internals.withHallScratch
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.forEachValue
-import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.LAZY_PAYLOAD
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
@@ -26,7 +21,6 @@ import com.eignex.klause.propagation.exclusionLiteral
 import com.eignex.klause.propagation.inDomainAt
 import com.eignex.klause.propagation.lazyReasonSlots
 import com.eignex.util.arrays.emptyIntArray
-import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -36,35 +30,45 @@ import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.subExactOrNull
 import com.eignex.util.numbers.toLongExact
 
-internal class AffineMatchingScratch(val n: Int) {
-    val sources = Array(n) { emptyLongArray() }
-    val ids = Array(n) { emptyIntArray() }
-    val words = MutableLongIntMap()
-    private var byOffset = emptyIntArray()
-    val matchVar = IntArray(n)
-    val distance = IntArray(n)
-    val queue = IntArray(n)
+internal class AffineMatchingScratch {
+    val owners = MutableLongIntMap()
+}
 
-    var origin = 0L
+// Coordinates are anchored at the root so a hole, a new bound or undo cannot
+// change the meaning of an id in the reversible matching.
+private class AffineValueIndex(
+    domains: Array<IntDomain>,
+    private val offsets: List<BigInt>,
+    private val shifts: LongArray?,
+) : ReginValueIndex {
+    private val wide = if (shifts == null) HashMap<BigInt, Int>() else null
+    private val words = MutableLongIntMap()
+    private val origin: Long
+    private val compact: IntArray
+    override var size = 0
         private set
 
-    fun compactIds(domains: Array<IntDomain>, shifts: LongArray): IntArray? {
-        var lower = Long.MAX_VALUE
-        var upper = Long.MIN_VALUE
-        for (i in domains.indices) {
-            lower = minOf(lower, domains[i].min + shifts[i])
-            upper = maxOf(upper, domains[i].max + shifts[i])
+    init {
+        origin = if (shifts == null) 0L else domains.indices.minOf { domains[it].min + shifts[it] }
+        val extent = if (shifts == null) -1L else domains.indices.maxOf { domains[it].max + shifts[it] } - origin
+        // A negative extent includes a distance that overflows Long.
+        compact = if (extent in 0L until RETAINED_AFFINE_GRAPH_NODES.toLong()) IntArray(extent.toInt() + 1) { -1 }
+        else emptyIntArray()
+    }
+
+    override fun idFor(row: Int, source: Long): Int {
+        if (shifts == null) return checkNotNull(wide).getOrPut(bigIntOf(source) + offsets[row]) { size++ }
+        val value = source + shifts[row]
+        if (compact.isNotEmpty()) {
+            val k = (value - origin).toInt()
+            val old = compact[k]
+            return if (old >= 0) old else size++.also { compact[k] = it }
         }
-        // A negative difference means the distance between the endpoints overflowed Long.
-        val extent = upper - lower
-        if (extent !in 0L until RETAINED_AFFINE_GRAPH_NODES.toLong()) return null
-        origin = lower
-        val size = extent.toInt() + 1
-        if (byOffset.size < size) byOffset = IntArray(size)
-        byOffset.fill(-1, 0, size)
-        return byOffset
+        val old = words.getOrDefault(value, -1)
+        return if (old >= 0) old else size++.also { words.put(value, it) }
     }
 }
 
@@ -96,11 +100,6 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
     private val wordOffsets = if (offsets.all { it.fitsLong() }) {
         LongArray(vars.size) { offsets[it].toLongExact() }
     } else null
-
-    private class Cache {
-        var domains: Array<IntDomain>? = null
-        var matched: LongArray? = null
-    }
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? = state.failureReason
 
@@ -214,32 +213,61 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         val n = vars.size
         if (n < 2) return true
-        val cache = (state.refPayload[factorId] as? Cache) ?: Cache().also { state.refPayload[factorId] = it }
-        if (cache.domains?.let { old -> vars.indices.all { old[it] === state.intDomains[vars[it]] } } ==
-            true
-        ) {
-            return true
-        }
-        val domains = Array(n) { state.intDomains[vars[it]] }
-        val enumerable = domains.all { it.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) != null }
-        val result = if (enumerable && wordOffsets != null && translationsFit(domains, wordOffsets)) {
-            matching(state, cache, domains, wordOffsets)
-        } else {
-            val lo = List(n) { bigIntOf(domains[it].min) + offsets[it] }
-            val hi = List(n) { bigIntOf(domains[it].max) + offsets[it] }
-            val origin = lo.reduce { a, b -> if (a < b) a else b }
-            val ceiling = hi.reduce { a, b -> if (a > b) a else b }
-            val compact = (ceiling - origin).fitsLong()
-            if (enumerable) {
-                // Even translations outside Long can share a compact coordinate system.
-                val bases = if (compact) LongArray(n) { (lo[it] - origin).toLongExact() } else null
-                matching(state, cache, domains, bases, relative = true)
-            } else {
-                bounds(state, lo, hi, origin, compact)
+        val cache = (state.refPayload[factorId] as? ReginCache) ?: run {
+            val roots = Array(n) { state.rootDomains[vars[it]] }
+            val shifts = wordOffsets?.takeIf { translationsFit(roots, it) }
+            val index = AffineValueIndex(roots, offsets, shifts)
+            ReginCache(index) { current, hall -> reason(current, hall, hall = true) }.also {
+                state.refPayload[factorId] = it
             }
         }
-        cache.domains = if (result && vars.indices.all { domains[it] === state.intDomains[vars[it]] }) domains else null
-        return result
+        if (cache.fixpointHolds(state, vars)) return true
+        val domains = Array(n) { state.intDomains[vars[it]] }
+        if (domains.all { it.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) != null }) {
+            if (cache.needsFixedPass(state, vars)) {
+                if (wordOffsets != null && translationsFit(domains, wordOffsets)) {
+                    if (!filterFixedWords(state, domains, wordOffsets)) return false
+                } else {
+                    val lo = List(n) { bigIntOf(domains[it].min) + offsets[it] }
+                    val hi = List(n) { bigIntOf(domains[it].max) + offsets[it] }
+                    if (!fixed(state, lo, hi)) return false
+                }
+            }
+            val hall = reginIncremental(state, vars, cache, emptyIntArray(), null) ?: return true
+            return fail(state, hall, hall = true)
+        }
+        val lo = List(n) { bigIntOf(domains[it].min) + offsets[it] }
+        val hi = List(n) { bigIntOf(domains[it].max) + offsets[it] }
+        val origin = lo.reduce { a, b -> if (a < b) a else b }
+        val ceiling = hi.reduce { a, b -> if (a > b) a else b }
+        return bounds(state, lo, hi, origin, (ceiling - origin).fitsLong())
+    }
+
+    private fun filterFixedWords(state: PropagationState, domains: Array<IntDomain>, shifts: LongArray): Boolean {
+        val scratch = state.affineMatchingScratch ?: AffineMatchingScratch().also { state.affineMatchingScratch = it }
+        val owners = scratch.owners
+        owners.clear()
+        for (i in vars.indices) {
+            if (!domains[i].isFixed) continue
+            val value = domains[i].min + shifts[i]
+            val previous = owners.getOrDefault(value, -1)
+            if (previous >= 0) return fail(state, intArrayOf(previous, i), hall = true)
+            owners.put(value, i)
+        }
+        for (i in vars.indices) {
+            if (domains[i].isFixed) continue
+            var clash = -1
+            owners.forEach { value, owner ->
+                val source = subExactOrNull(value, shifts[i])
+                if (clash < 0 && source != null && source in state.intDomains[vars[i]] &&
+                    !state.excludeIntValue(vars[i], source, reason(state, intArrayOf(owner), hall = true))
+                ) {
+                    clash = owner
+                }
+            }
+            if (clash >= 0) return fail(state, intArrayOf(clash, i))
+        }
+        return true
     }
 
     private fun bounds(
@@ -306,97 +334,4 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
         domains.indices.all { i ->
             addExactOrNull(domains[i].min, shifts[i]) != null && addExactOrNull(domains[i].max, shifts[i]) != null
         }
-
-    private fun matching(
-        state: PropagationState,
-        cache: Cache,
-        domains: Array<IntDomain>,
-        shifts: LongArray?,
-        relative: Boolean = false,
-    ): Boolean {
-        val n = vars.size
-        val scratch = if (retainMatchingRows(n) { domains[it].values.size }) {
-            state.affineMatchingScratch?.takeIf { it.n == n }
-                ?: AffineMatchingScratch(n).also { state.affineMatchingScratch = it }
-        } else {
-            AffineMatchingScratch(n)
-        }
-        val sourceValues = scratch.sources
-        val values = scratch.ids
-        val compact = if (shifts != null && !relative) scratch.compactIds(domains, shifts) else null
-        val origin = scratch.origin
-        val words = scratch.words
-        if (compact == null) words.clear()
-        val wide = if (shifts == null) HashMap<BigInt, Int>() else null
-        var count = 0
-        for (i in vars.indices) {
-            val span = domains[i].values
-            if (sourceValues[i].size != span.size) {
-                sourceValues[i] = LongArray(span.size)
-                values[i] = IntArray(span.size)
-            }
-            val start = if (relative) domains[i].min else 0L
-            var k = 0
-            span.forEachValue { source ->
-                sourceValues[i][k] = source
-                values[i][k++] = if (shifts != null) {
-                    val value = shifts[i] + (source - start)
-                    if (compact != null) {
-                        val index = (value - origin).toInt()
-                        val old = compact[index]
-                        if (old >= 0) old else count++.also { compact[index] = it }
-                    } else {
-                        val old = words.getOrDefault(value, -1)
-                        if (old >= 0) old else count++.also { words.put(value, it) }
-                    }
-                } else {
-                    checkNotNull(wide).getOrPut(bigIntOf(source) + offsets[i]) { count++ }
-                }
-            }
-        }
-        val all = IntArray(n) { it }
-        if (count < n) return fail(state, all, hall = true)
-        val matchVar = scratch.matchVar
-        matchVar.fill(-1)
-        val matchVal = IntArray(count) { -1 }
-        cache.matched?.let { old ->
-            for (i in vars.indices) {
-                val k = sourceValues[i].indexOf(old[i])
-                if (k < 0) continue
-                val id = values[i][k]
-                if (matchVal[id] >= 0) continue
-                matchVar[i] = id
-                matchVal[id] = i
-            }
-        }
-        if (!reginHopcroftKarp(n, values, matchVar, matchVal, scratch.distance, scratch.queue, state)) {
-            return fail(state, reginHallViolator(values, matchVar, matchVal, state = state), hall = true)
-        }
-        val total = n + count
-        val graph = if (total <= RETAINED_AFFINE_GRAPH_NODES) {
-            state.affineDistinctGraph ?: ReginGraphScratch().also { state.affineDistinctGraph = it }
-        } else {
-            ReginGraphScratch()
-        }
-        val (adj, reverse) = graph.buffers(total)
-        forEachMatchedArc(n, values, { matchVar[it] }) { from, to ->
-            adj[from].add(to)
-            reverse[to].add(from)
-        }
-        val reached = ReginReachability(n, total)
-        reached.markFreePaths(reverse) { matchVal[it] < 0 }
-        val scc = state.reginTarjanScc(adj, total)
-        val reasons = if (state.currentLevel == 0) null else HashMap<Int, IntArray?>()
-        for (i in vars.indices) {
-            for (k in values[i].indices) {
-                val id = values[i][k]
-                val node = n + id
-                if (matchVar[i] == id || reached[node] || scc[i] == scc[node]) continue
-                val ant = reasons?.getOrPut(scc[node]) { reason(state, reached.hall(node, adj), hall = true) }
-                if (!state.excludeIntValue(vars[i], sourceValues[i][k], ant)) return fail(state, all)
-            }
-        }
-        cache.matched = LongArray(n) { i -> sourceValues[i][values[i].indexOf(matchVar[i])] }
-        return true
-    }
 }

@@ -1,8 +1,10 @@
 package com.eignex.klause.factor.global
 
+import com.eignex.klause.factor.global.internals.ExceptValueIndex
 import com.eignex.klause.factor.global.internals.ReginCache
 import com.eignex.klause.factor.global.internals.boundsAllDifferentFilter
 import com.eignex.klause.factor.global.internals.explainBoundsHall
+import com.eignex.klause.factor.global.internals.filterFixedDistinctness
 import com.eignex.klause.factor.global.internals.hallReason
 import com.eignex.klause.factor.global.internals.reginFilter
 import com.eignex.klause.ir.Lit
@@ -78,9 +80,20 @@ internal class AllDifferentPropagator(
             !state.intDomains[filteredVars[0]].isFixed && !state.intDomains[filteredVars[1]].isFixed
         ) return true
         val cache = (state.refPayload[factorId] as? ReginCache)
-            ?: ReginCache().also { state.refPayload[factorId] = it }
+            ?: ReginCache(if (exceptSet.isEmpty()) null else ExceptValueIndex(exceptValues)).also {
+                state.refPayload[factorId] = it
+            }
         cache.conflictVars = null
-        val hall = reginFilter(state, filteredVars, exceptValues, cache, presencePremises(state))
+        if (cache.fixpointHolds(state, filteredVars)) return true
+        val premises = presencePremises(state)
+        if (cache.needsFixedPass(state, filteredVars)) {
+            val clash = filterFixedDistinctness(state, filteredVars, exceptValues, premises)
+            if (clash != null) {
+                cache.conflictVars = clash
+                return false
+            }
+        }
+        val hall = reginFilter(state, filteredVars, exceptValues, cache, premises)
         if (hall != null) {
             cache.conflictVars = hall
             return false

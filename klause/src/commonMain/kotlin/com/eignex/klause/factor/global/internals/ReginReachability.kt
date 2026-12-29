@@ -59,21 +59,25 @@ private val ROOT_HALL_REASON = IntArray(0)
 // component has one Hall set and one reason.
 internal class ReginHallCuts(
     private val state: PropagationState,
-    private val vars: IntArray,
+    private val inc: ReginIncrementalState,
     private val reach: ReginReachability,
     private val adj: Array<IntArrayList>,
     private val premises: IntArray,
     private val mirror: ReginDeletionMirror?,
+    private val affineReason: ((PropagationState, IntArray) -> IntArray?)?,
 ) {
     private val halls = MutableIntObjectMap<IntArray>()
     private val reasons = MutableIntObjectMap<IntArray>()
 
     // Removes `value`, node `node` of `component`, from variable `i`: null, or the variables in conflict.
     fun exclude(i: Int, value: Long, node: Int, component: Int): IntArray? {
-        val hall = halls.getOrPut(component) { reach.hall(node, adj, vars) }
-        val cached = reasons.getOrPut(component) { hallReason(state, hall, premises) ?: ROOT_HALL_REASON }
+        val hall = halls.getOrPut(component) { reach.hall(node, adj, inc.hallVars) }
+        val cached = reasons.getOrPut(component) {
+            val ant = if (affineReason == null) hallReason(state, hall, premises) else affineReason.invoke(state, hall)
+            ant ?: ROOT_HALL_REASON
+        }
         val reason = if (cached === ROOT_HALL_REASON) null else cached
-        val held = state.excludeIntValue(vars[i], value, reason) && mirror?.remove(i, value, reason) != false
-        return if (held) null else hall + vars[i]
+        val held = state.excludeIntValue(inc.vars[i], value, reason) && mirror?.remove(i, value, reason) != false
+        return if (held) null else hall + inc.hallVars[i]
     }
 }
