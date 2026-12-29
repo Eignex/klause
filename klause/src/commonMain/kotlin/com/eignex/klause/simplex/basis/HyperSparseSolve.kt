@@ -76,15 +76,6 @@ internal class BasisWorkspace(val size: Int) {
         }
     }
 
-    fun load(colIndices: IntArray, colValues: DoubleArray, offset: Int, count: Int) {
-        clear()
-        // Factor slices are finite by construction; identity scatter only copies them into an empty workspace.
-        this.count = SparseSlices.scatterAxpyUnchecked(
-            1.0, colIndices, offset, colValues, offset, count,
-            values, marks, 1, indices, 0, this.count,
-        )
-    }
-
     fun load(vector: IndexedVector, position: IntArray? = null) {
         clear()
         vector.forEachStored { i, value ->
@@ -234,15 +225,14 @@ internal class HyperSparseSolve(
         }
     }
 
-    private fun nextDependency(j: Int, depth: Int): Int = matrix.readColumn(j) { indices, values, offset, count ->
+    private fun nextDependency(j: Int, depth: Int): Int {
         val cursor = reachWorkspace.cursor
-        while (cursor[depth] < count) {
-            val entry = offset + cursor[depth]++
+        matrix.forEachEntry(j, cursor[depth]) { i, value ->
+            cursor[depth]++
             reachEntries++
-            val i = indices[entry]
-            if (i != j && values[entry] != 0.0 && !reachWorkspace.seen[i]) return i
+            if (i != j && value != 0.0 && !reachWorkspace.seen[i]) return i
         }
-        -1
+        return -1
     }
 
     private fun findDiagonalIndex(colIndices: IntArray, colOffset: Int, colCount: Int, j: Int): Int {
@@ -262,10 +252,20 @@ internal class HyperSparseSolve(
         val rhs = work.values[j]
         if (rhs == 0.0) return 0
         val override = matrix.overrideOrNull(j)
-        val colIndices = override?.indices ?: matrix.baseIndices
-        val colValues = override?.values ?: matrix.baseValues
-        val colOffset = override?.offset ?: matrix.baseOffset(j)
-        val colCount = override?.count ?: matrix.baseCount(j)
+        if (override != null && override !is BasisSlice) {
+            val value = if (unitDiagonal) rhs else rhs / override.entry(j)
+            val products = override.scatterInto(work, -value, j)
+            work.set(j, value)
+            return products.toLong()
+        }
+        return eliminateFlat(j, rhs, override as BasisSlice?, work)
+    }
+
+    private fun eliminateFlat(j: Int, rhs: Double, slice: BasisSlice?, work: BasisWorkspace): Long {
+        val colIndices = slice?.indices ?: matrix.baseIndices
+        val colValues = slice?.values ?: matrix.baseValues
+        val colOffset = slice?.offset ?: matrix.baseOffset(j)
+        val colCount = slice?.count ?: matrix.baseCount(j)
         if (colCount == 0) {
             work.set(j, if (unitDiagonal) rhs else rhs / 0.0)
             return 0
@@ -288,26 +288,106 @@ internal class HyperSparseSolve(
     }
 }
 
+internal sealed interface BasisColumn {
+    val count: Int
+    val height: Int
+    val lastIndex: Int
+}
+
 internal class BasisSlice(
     val indices: IntArray,
     val values: DoubleArray,
     val offset: Int = 0,
-    val count: Int = indices.size,
-)
+    override val count: Int = indices.size,
+) : BasisColumn {
+    override val height: Int get() = 0
+    override val lastIndex: Int get() = indices[offset + count - 1]
+}
+
+// Both children are nonempty. Subtree sizes let a suspended reach resume at its next entry.
+internal class JoinedBasisColumn(val left: BasisColumn, val right: BasisColumn) : BasisColumn {
+    override val count = left.count + right.count
+    override val height = 1 + maxOf(left.height, right.height)
+    override val lastIndex = right.lastIndex
+}
+
+internal class BasisCoefficient(val index: Int, val value: Double) : BasisColumn {
+    override val count: Int get() = 1
+    override val height: Int get() = 0
+    override val lastIndex: Int get() = index
+}
+
+internal fun BasisColumn.entry(index: Int): Double = when (this) {
+    is JoinedBasisColumn -> if (index <= left.lastIndex) left.entry(index) else right.entry(index)
+    is BasisCoefficient -> if (index == this.index) value else 0.0
+    is BasisSlice -> {
+        val found = indices.binarySearchInt(index, offset, offset + count)
+        if (found < 0) 0.0 else values[found]
+    }
+}
+
+// Traverse whole subtrees in order for arithmetic. Only the slice spanning the diagonal needs a search.
+internal fun BasisColumn.scatterInto(work: BasisWorkspace, scale: Double, skip: Int = -1): Int = when (this) {
+    is JoinedBasisColumn -> left.scatterInto(work, scale, skip) + right.scatterInto(work, scale, skip)
+    is BasisCoefficient -> if (index == skip) {
+        0
+    } else {
+        work.set(index, work.values[index] + scale * value)
+        1
+    }
+    is BasisSlice -> {
+        val found = if (count > 0 && skip in indices[offset]..lastIndex) {
+            indices.binarySearchInt(skip, offset, offset + count)
+        } else {
+            -1
+        }
+        if (found < 0) {
+            work.scatterUnchecked(scale, indices, values, offset, count)
+            count
+        } else {
+            work.scatterUnchecked(scale, indices, values, offset, found - offset)
+            work.scatterUnchecked(scale, indices, values, found + 1, offset + count - found - 1)
+            count - 1
+        }
+    }
+}
+
+internal inline fun BasisColumn.forEachEntry(start: Int, read: (Int, Double) -> Unit) {
+    var position = start
+    while (position < count) {
+        var part = this
+        var skip = position
+        while (part is JoinedBasisColumn) {
+            if (skip < part.left.count) {
+                part = part.left
+            } else {
+                skip -= part.left.count
+                part = part.right
+            }
+        }
+        if (part is BasisCoefficient) {
+            read(part.index, part.value)
+        } else {
+            part as BasisSlice
+            for (k in part.offset + skip until part.offset + part.count) read(part.indices[k], part.values[k])
+        }
+        position += part.count - skip
+    }
+}
 
 private const val PAGE_SIZE = 1 shl BASIS_OVERRIDE_PAGE_SHIFT
 private const val PAGE_MASK = PAGE_SIZE - 1
 
 private class BasisOverrides(private val size: Int) {
     private val pages =
-        arrayOfNulls<Array<BasisSlice?>>(((size.toLong() + PAGE_MASK) ushr BASIS_OVERRIDE_PAGE_SHIFT).toInt())
+        arrayOfNulls<Array<BasisColumn?>>(((size.toLong() + PAGE_MASK) ushr BASIS_OVERRIDE_PAGE_SHIFT).toInt())
     private val edited = IntArrayList()
 
-    operator fun get(j: Int): BasisSlice? = pages[j ushr BASIS_OVERRIDE_PAGE_SHIFT]?.get(j and PAGE_MASK)
+    operator fun get(j: Int): BasisColumn? = pages[j ushr BASIS_OVERRIDE_PAGE_SHIFT]?.get(j and PAGE_MASK)
 
-    operator fun set(j: Int, slice: BasisSlice) {
+    operator fun set(j: Int, slice: BasisColumn) {
         val index = j ushr BASIS_OVERRIDE_PAGE_SHIFT
-        val page = pages[index] ?: arrayOfNulls<BasisSlice>(PAGE_SIZE).also { pages[index] = it }
+        val page = pages[index] ?: arrayOfNulls<BasisColumn>(PAGE_SIZE).also { pages[index] = it }
         val slot = j and PAGE_MASK
         if (page[slot] == null) edited.add(j)
         page[slot] = slice
@@ -344,31 +424,28 @@ internal class BasisTriangularMatrix private constructor(
         require(matrix.rows == matrix.cols)
     }
 
-    fun overrideOrNull(j: Int): BasisSlice? = overrides?.get(j)
+    fun overrideOrNull(j: Int): BasisColumn? = overrides?.get(j)
     fun baseOffset(j: Int): Int = basePointers[j]
     fun baseCount(j: Int): Int = basePointers[j + 1] - basePointers[j]
 
-    // Reads the entries of column `j` as (indices, values, offset, count) from `override`, or from the base arrays
-    // where there is none, without allocating a slice.
-    inline fun <R> readColumn(
-        j: Int,
-        override: BasisSlice? = overrideOrNull(j),
-        read: (IntArray, DoubleArray, Int, Int) -> R,
-    ): R = read(
-        override?.indices ?: baseIndices,
-        override?.values ?: baseValues,
-        override?.offset ?: baseOffset(j),
-        override?.count ?: baseCount(j),
-    )
+    inline fun forEachEntry(j: Int, start: Int = 0, read: (Int, Double) -> Unit) {
+        val column = overrideOrNull(j)
+        if (column == null) {
+            for (k in baseOffset(j) + start until baseOffset(j + 1)) read(baseIndices[k], baseValues[k])
+        } else {
+            column.forEachEntry(start, read)
+        }
+    }
 
     fun columnCount(j: Int): Int = overrides?.get(j)?.count ?: baseCount(j)
 
-    fun entry(j: Int, row: Int): Double = readColumn(j) { indices, values, offset, count ->
-        val found = indices.binarySearchInt(row, offset, offset + count)
-        if (found < 0) 0.0 else values[found]
+    fun entry(j: Int, row: Int): Double {
+        overrideOrNull(j)?.let { return it.entry(row) }
+        val found = baseIndices.binarySearchInt(row, baseOffset(j), baseOffset(j + 1))
+        return if (found < 0) 0.0 else baseValues[found]
     }
 
-    operator fun set(j: Int, slice: BasisSlice) {
+    operator fun set(j: Int, slice: BasisColumn) {
         val edits = overrides ?: BasisOverrides(size).also { overrides = it }
         edits[j] = slice
     }
