@@ -48,8 +48,8 @@ internal class RewardLedger(
         total[signal.ordinal][arm] += amount
     }
 
-    // Each signal the arm earns and the pool has earned this phase scores `own / (own + others)` on rates; the
-    // reward in `[0, 1]` is the mean over those signals.
+    // Each signal the arm can earn and the pool has earned this phase contributes its relative rate,
+    // scaled by the fraction removed for violation. Reward is the mean over those signals.
     fun settle(arm: Int, work: Long): Double {
         val segmentWork = work.coerceAtLeast(1L)
         spentByArm[arm] += segmentWork
@@ -77,7 +77,11 @@ internal class RewardLedger(
             val othersWork = (0 until arms).sumOf { if (it != arm && eligible(it, signal)) spentByArm[it] else 0L }
             val ownRate = own / segmentWork
             val othersRate = if (othersWork > 0L) (earned[s] - earnedByArm[s][arm]) / othersWork else 0.0
-            if (ownRate > 0.0) share += ownRate / (ownRate + othersRate)
+            if (ownRate <= 0.0) continue
+            val relativeRate = ownRate / (ownRate + othersRate)
+            // A lone record setter wins the rate comparison even for a tiny reduction. Only the fraction
+            // of the remaining violation removed is evidence of progress toward the first witness.
+            share += if (signal == Signal.Violation) relativeRate * own.coerceAtMost(1.0) else relativeRate
         }
         return if (signals == 0) 0.0 else share / signals
     }
