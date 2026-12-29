@@ -12,6 +12,26 @@ import kotlin.test.assertEquals
 
 class Xcsp3ExpressionsTest {
     @Test
+    fun `asserted iff requires all operands to agree`() {
+        val parsed = parse(
+            "<intension>iff(x,y,z)</intension>",
+            """<var id="x">0..1</var><var id="y">0..1</var><var id="z">0..1</var>""",
+        )
+
+        assertEquals(setOf(listOf(0L, 0L, 0L), listOf(1L, 1L, 1L)), solutions(parsed, 3))
+    }
+
+    @Test
+    fun `negated iff accepts exactly the disagreements`() {
+        val parsed = parse(
+            "<intension>not(iff(x,y,0))</intension>",
+            """<var id="x">0..1</var><var id="y">0..1</var>""",
+        )
+
+        assertEquals(setOf(listOf(0L, 1L), listOf(1L, 0L), listOf(1L, 1L)), solutions(parsed, 2))
+    }
+
+    @Test
     fun `membership lowering is independent of interval width`() {
         for (constraint in listOf(
             "<intension>in(x,{1..END,2000000})</intension>",
