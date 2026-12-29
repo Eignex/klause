@@ -222,8 +222,10 @@ participating constraints as a conflict core to the Boolean search.
 In principle the procedure always answers. In practice it runs against the caller's time
 and work budget — with large exact matrices switching to sparse elimination rather than
 hitting a fixed polynomial-size cap — and when that budget ends or representation limits
-overflow, the answer is `UNKNOWN`. A refutation is claimed only when every region has been
-covered.
+overflow, the answer is `UNKNOWN`. In mixed search, [local search](07-local-search.md)
+with continuous polish and rational or isolating-box snapping runs alongside CAD whenever
+free variables exist, certifying witnesses through the exact solver while leaving all
+refutations to CAD.
 
 ## Transcendental functions
 

@@ -287,20 +287,68 @@ class PolynomialStrategyAdaptersTest {
     }
 
     @Test
-    fun `mixed polynomial portfolio should run only complete search without free discrete variables`() {
+    fun `mixed polynomial portfolio should seat local search on pure real models unlike fully fixed ones`() {
+        val fixedDiscrete = unitProduct(IntDomain(1, 1)).pipelineRequest()
         val pureReal = SmtLibPolynomial.parse(
             "(declare-const x Real) (assert (= (* x x) 2))",
         ).realSource().pipelineRequest()
-        val fixedDiscrete = unitProduct(IntDomain(1, 1)).pipelineRequest()
 
-        for (request in listOf(pureReal, fixedDiscrete)) {
-            val result = assertIs<OpenTheoryResult.Sat>(
-                OpenTheoryPipeline.execute(request, engine = FiniteEngine.MIXED).result,
-            )
+        val fixedResult = assertIs<OpenTheoryResult.Sat>(
+            OpenTheoryPipeline.execute(fixedDiscrete, engine = FiniteEngine.MIXED).result,
+        )
+        val pureRealResult = assertIs<OpenTheoryResult.Sat>(
+            OpenTheoryPipeline.execute(pureReal, engine = FiniteEngine.MIXED).result,
+        )
 
-            assertNotNull(result.assignment.algebraicRealValue(0))
-            assertEquals(1, result.stats.portfolio.arms.size)
-        }
+        assertNotNull(fixedResult.assignment.algebraicRealValue(0))
+        assertNotNull(pureRealResult.assignment.algebraicRealValue(0))
+        assertTrue(pureRealResult.stats.portfolio.arms.size > fixedResult.stats.portfolio.arms.size)
+    }
+
+    @Test
+    fun `local search should certify a pure real rational polynomial solution`() {
+        val request = SmtLibPolynomial.parse(
+            "(declare-const x Real) (declare-const y Real) " +
+                "(assert (= (+ (* x x) (* y y)) 25)) (assert (= (- x y) 1)) (assert (> x 0))",
+        ).realSource().pipelineRequest()
+
+        val sat = assertIs<OpenTheoryResult.Sat>(
+            OpenTheoryPipeline.execute(request, seededParams(maxFlips = 200), FiniteEngine.LOCAL_SEARCH).result,
+        )
+
+        val x = assertNotNull(sat.assignment.algebraicRealValue(0)).rational
+        val y = assertNotNull(sat.assignment.algebraicRealValue(1)).rational
+        assertEquals(4.0, x?.toDouble())
+        assertEquals(3.0, y?.toDouble())
+    }
+
+    @Test
+    fun `local search should certify a pure real irrational polynomial root via isolating box`() {
+        val request = SmtLibPolynomial.parse(
+            "(declare-const x Real) (assert (= (* x x) 2)) (assert (> x 0))",
+        ).realSource().pipelineRequest()
+
+        val sat = assertIs<OpenTheoryResult.Sat>(
+            OpenTheoryPipeline.execute(request, seededParams(maxFlips = 200), FiniteEngine.LOCAL_SEARCH).result,
+        )
+
+        val root = assertNotNull(sat.assignment.algebraicRealValue(0))
+        assertTrue(root.guideDouble > 1.41 && root.guideDouble < 1.42)
+    }
+
+    @Test
+    fun `snapRational should recover simple exact fractions by continued fractions`() {
+        val oneThird = com.eignex.util.numbers.BigFraction.of(
+            com.eignex.util.numbers.bigIntOf(1L),
+            com.eignex.util.numbers.bigIntOf(3L),
+        )
+        val minusThreeHalves = com.eignex.util.numbers.BigFraction.of(
+            com.eignex.util.numbers.bigIntOf(-3L),
+            com.eignex.util.numbers.bigIntOf(2L),
+        )
+        assertEquals(oneThird, snapRational(1.0 / 3.0))
+        assertEquals(minusThreeHalves, snapRational(-1.5))
+        assertEquals(com.eignex.util.numbers.BigFraction.ZERO, snapRational(0.0))
     }
 
     // The real column is one and equals its product with the first integer column, which must therefore be one.

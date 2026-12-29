@@ -113,11 +113,14 @@ internal class PolynomialStrategyAdapters(
         val binding = EngineInvocation(plan, identity, objective, sourceAssumptions = params.assumptions)
         val operation = if (objective == null) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE
         val admission = plan.capabilities.admission(engine, operation)
-        // Heuristic arms currently explore only the finite projection; without free discrete variables
-        // they repeat the complete arm's single polynomial check without resumable progress.
+        val hasFreeReals = (0 until model.source.numRealVars).any {
+            model.source.realLower[it] < model.source.realUpper[it]
+        }
+        // Without any free discrete or continuous variables, heuristic arms have no coordinates to search.
         val selected = if (engine == FiniteEngine.MIXED &&
             ExecutionStrategy.COMPLETE in admission.arms &&
-            !hasFreeDiscreteVars()
+            !hasFreeDiscreteVars() &&
+            !hasFreeReals
         ) {
             listOf(ExecutionStrategy.COMPLETE)
         } else admission.portfolioArms(engine)
