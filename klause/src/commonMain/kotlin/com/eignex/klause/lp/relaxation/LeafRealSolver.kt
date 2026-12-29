@@ -717,10 +717,10 @@ private fun ReducedFloatLeafModel.inwardLeafResult(
     val loss = inward.objective - base.objective
     val optimal = base.objective.isFinite() && inward.objective.isFinite() && loss.isFinite() &&
         loss <= leafInwardOptimumLossTolerance(context.feasibilityTolerance, tightTol, base.objective)
-    return if (optimal) {
-        LeafRealResult(LpVerdict.TOLERANCE_OPTIMUM, point)
-    } else {
-        LeafRealResult(LpVerdict.FEASIBLE, point, toleranceCompletion = true)
+    return when {
+        optimal -> LeafRealResult(LpVerdict.TOLERANCE_OPTIMUM, point)
+        target.refused -> LeafRealResult(LpVerdict.FEASIBLE, point, toleranceCompletion = true)
+        else -> null
     }
 }
 
