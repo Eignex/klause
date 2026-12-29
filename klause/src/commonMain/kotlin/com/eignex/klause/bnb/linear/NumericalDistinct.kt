@@ -5,6 +5,7 @@ import com.eignex.klause.factor.global.internals.computeBoundsAllDifferent
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
+import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
@@ -12,10 +13,12 @@ import com.eignex.util.numbers.BigFraction
 
 // The LP relaxes the global. A node can be refuted by its integer ranges, and a point that violates
 // the chosen polarity needs a split even when every LP column is integral.
-internal class NumericalDistinct(factor: AllDifferent) {
-    private val activator = factor.activator
-    private val operands = factor.operands
-    val work = operands.sumOf { 1L + it.size }
+internal class NumericalDistinct private constructor(
+    private val activator: Int,
+    private val operands: List<AllDifferent.Operand>,
+    private val fixedTruth: Boolean?,
+) {
+    private data class Terms(val references: List<Int>, val coefficients: List<BigFraction>)
 
     private class Range(val lower: BigFraction, val upper: BigFraction, val integral: Boolean)
 
@@ -25,7 +28,7 @@ internal class NumericalDistinct(factor: AllDifferent) {
         stop: ExecutionControl,
     ): Boolean? {
         val positive = activator == LinearRow.ALWAYS || booleans.getValue(activator)
-        if (operands.size < 2) return !positive
+        fixedTruth?.let { return it != positive }
         val ranges = ArrayList<Range>()
         val fixed = HashSet<BigFraction>()
         for (operand in operands) {
@@ -93,6 +96,7 @@ internal class NumericalDistinct(factor: AllDifferent) {
     // could form the required collision.
     fun violation(sample: Sample, stop: ExecutionControl): List<AllDifferent.Operand>? {
         val positive = activator == LinearRow.ALWAYS || sample.boolValue(activator)
+        fixedTruth?.let { return if (it == positive) null else emptyList() }
         val seen = HashMap<BigFraction, AllDifferent.Operand>()
         for (operand in operands) {
             if (stop.stoppedAfter(1L + operand.size)) return null
@@ -103,5 +107,23 @@ internal class NumericalDistinct(factor: AllDifferent) {
             if (previous != null) return if (positive) listOf(previous, operand) else null
         }
         return if (positive) null else operands
+    }
+
+    companion object {
+        fun capture(factor: AllDifferent, funding: SourceLpFunding, stop: ExecutionControl): NumericalDistinct? {
+            val operands = factor.operands
+            // The terms are canonical. Parallel expressions coincide everywhere or nowhere, even
+            // for unbounded variables. Only their constant offsets decide which.
+            val offsets = HashMap<Terms, MutableSet<BigFraction>>()
+            for (operand in operands) {
+                funding.charge(1L + operand.size)
+                if (funding.paused || stop()) return null
+                val terms = Terms(operand.references.toList(), operand.coefficients)
+                if (!offsets.getOrPut(terms) { HashSet() }.add(operand.constant)) {
+                    return NumericalDistinct(factor.activator, operands, fixedTruth = false)
+                }
+            }
+            return NumericalDistinct(factor.activator, operands, true.takeIf { offsets.size <= 1 })
+        }
     }
 }
