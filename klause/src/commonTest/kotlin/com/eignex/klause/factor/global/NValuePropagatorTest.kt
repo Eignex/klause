@@ -10,16 +10,20 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.AtomKind
+import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.factorAt
+import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.recordingState
+import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -312,5 +316,25 @@ class NValuePropagatorTest {
             val start = (i / 2) * 10L
             assertEquals(IntDomain(start + 2, start + 4), state.intDomains[i])
         }
+    }
+
+    @Test
+    fun `a sibling should discard a paused kernel with disjoint windows`() {
+        val problem = nvalueProblem(Array(32) { IntDomain(0, 1) }, IntDomain(1, 1), NValue.Mode.AtMost)
+        val state = recordingState(problem, level = 1)
+        val mark = state.mark()
+        check(state.setInt(0, 0) && state.setInt(1, 1))
+        state.currentFactor = 0
+        state.workLimit = state.work + 48
+        assertFailsWith<FinitePropagationInterrupted> { state.factorAt(0).propagate(state, 0) }
+
+        state.undoTo(mark)
+        state.currentLevel = 1
+        check(state.setInt(0, 1))
+        state.currentFactor = 0
+        state.workLimit = Long.MAX_VALUE
+        assertTrue(state.factorAt(0).propagate(state, 0))
+
+        assertEquals(IntDomain(1, 1), state.intDomains[1])
     }
 }
