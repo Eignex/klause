@@ -9,6 +9,7 @@ import com.eignex.klause.bnb.SpatialBnbConfig
 import com.eignex.klause.bnb.SpatialBnbGraphBuild
 import com.eignex.klause.bnb.SpatialColumnSpec
 import com.eignex.klause.bnb.SpatialWitnessChecker
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.meta.alns.NeighborhoodAlns
 import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.meta.alns.NeighborhoodRepair
@@ -19,6 +20,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
@@ -26,7 +28,8 @@ import kotlin.math.round
 
 // Adaptive large neighborhood search repair oracle for numerical nonlinear models: fixes unselected discrete
 // columns (or tightens unselected continuous boxes into a widening trust region around the live incumbent) and
-// runs a short, node-capped float `NumericalSpatialBnbSearch` subproblem under the active cutoff.
+// runs a bounded float `NumericalSpatialBnbSearch` subproblem under the active cutoff, retaining unfinished
+// repairs and initial bootstrap search across portfolio slice pauses.
 @Suppress("LongParameterList")
 internal class NumericalSpatialNeighborhood(
     private val build: SpatialBnbGraphBuild,
@@ -36,11 +39,11 @@ internal class NumericalSpatialNeighborhood(
     private val budget: NodeBudget?,
     private val stop: ExecutionControl,
     private val makeChecker: (SpatialBnbGraphBuild) -> SpatialWitnessChecker,
-    private val readIncumbent: () -> Sample?,
+    private val readIncumbentWithObjective: () -> Pair<Sample, Double>?,
     private val readReducedIncumbent: () -> Sample?,
     private val readCutoff: () -> Double,
     private val readExactCutoff: () -> BigFraction?,
-) : NeighborhoodRepair {
+) : NeighborhoodRepair, AutoCloseable {
     private val eliminated: BooleanArray = BooleanArray(build.graph.numColumns).also { mask ->
         for (def in build.graph.eliminatedLinearDefs) {
             if (def.targetColumn in mask.indices) mask[def.targetColumn] = true
@@ -73,12 +76,29 @@ internal class NumericalSpatialNeighborhood(
     private var activeRadius: Double = 1.0
     private var subproblemNodes: Long = 0L
     private var accumulatedStats: SolveStats = SolveStats.EMPTY
-    private var lastWitness: Sample? = null
+    private var activeSearch: NumericalSpatialBnbSearch? = null
+    private var activeBootstrap: Boolean = false
+    private var activeRemainingNodes: Long = 0L
+    private var activeNodesCharged: Long = 0L
+    private var activeBeforeIncumbent: Sample? = null
+    private var activeBeforeCutoff: Double = Double.POSITIVE_INFINITY
+    private var pendingWitness: Sample? = null
+    private var pendingObjective: Double = Double.POSITIVE_INFINITY
+    private var acceptedWitness: Sample? = null
+    private var acceptedObjective: Double = Double.POSITIVE_INFINITY
+
+    var exhausted: Boolean = false
+        private set
 
     private fun isFreeSourceReal(col: Int): Boolean {
         val spec = build.graph.columns[col]
         val realIdx = col - build.realOffset
         return spec.kind == BnbColumnKind.REAL && realIdx in 0 until build.sourceRealCount && spec.lower < spec.upper
+    }
+
+    fun objectiveOf(sample: Sample): Double {
+        check(sample === acceptedWitness) { "requested objective for an unaccepted spatial ALNS witness" }
+        return acceptedObjective
     }
 
     fun open(
@@ -97,76 +117,125 @@ internal class NumericalSpatialNeighborhood(
         maximumInstructions = maximumInstructions,
         nativeWork = { subproblemNodes },
         completionStats = { accumulatedStats },
+        onClose = ::close,
         coordinateCount = decisionCols.size,
         releaseFirst = true,
         releaseProposal = { selected, radius, _ ->
             selectedCols = selected
-            activeRadius = radius.toDouble().coerceIn(1.0, 1e18)
+            activeRadius = radius.toDouble().coerceIn(1.0, config.tuning.spatialAlnsMaxRadius)
             NeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
         },
         acceptWitness = { sample ->
-            val accepted = sample === lastWitness
-            if (accepted) lastWitness = null
+            val accepted = sample === pendingWitness
+            if (accepted) {
+                acceptedWitness = sample
+                acceptedObjective = pendingObjective
+                pendingWitness = null
+            }
             accepted
         },
         stopOnFirstWitness = stopOnFirstWitness,
+        completionExhausted = { exhausted },
         statsBackend = "numerical-spatial-alns",
     )
 
     override fun check(condition: NeighborhoodCondition, cancellation: ExecutionControl): NeighborhoodResult {
-        val activeStop = stop or cancellation
         val remaining = budget?.decisionsLeft() ?: Long.MAX_VALUE
-        if (activeStop() || remaining <= 0L) {
-            return if (activeStop()) NeighborhoodResult.Paused else NeighborhoodResult.Undecided
+        if (stop() || cancellation() || remaining <= 0L) {
+            return if (stop() || cancellation()) NeighborhoodResult.Paused else NeighborhoodResult.Undecided
         }
-        val subLimit = minOf(config.tuning.spatialAlnsSubproblemNodes, remaining)
+        val search = activeSearch ?: openSubproblem()
+        val stepNodes = if (activeBootstrap) remaining else minOf(activeRemainingNodes, remaining)
+        val pause = Cancellation { cancellation() }
+        search.runSlice(SliceAllowance(stop, Long.MAX_VALUE, stepNodes, pause = pause)) {}
+        val totalNodes = search.stats.search.nodes.sum.toLong()
+        val spent = (totalNodes - activeNodesCharged).coerceAtLeast(0L)
+        activeNodesCharged = totalNodes
+        if (spent > 0L) {
+            subproblemNodes += spent
+            if (!activeBootstrap) activeRemainingNodes = (activeRemainingNodes - spent).coerceAtLeast(0L)
+        }
+        val after = readIncumbentWithObjective()
+        val improved = after != null && (
+            after.first !== activeBeforeIncumbent ||
+                (!config.satisfactionOnly && after.second < activeBeforeCutoff)
+            )
+        if (improved) {
+            val pair = checkNotNull(after)
+            closeActiveSearch(ensureCharge = spent == 0L)
+            pendingWitness = pair.first
+            pendingObjective = pair.second
+            return NeighborhoodResult.Witness(pair.first)
+        }
+        return finishOrPause(search, cancellation, spent)
+    }
+
+    private fun openSubproblem(): NumericalSpatialBnbSearch {
         val center = readReducedIncumbent()
+        val bootstrap = center == null
         val (subBuild, subAssumptions) = restrictedSubproblem(center)
-        // Use a local sub-budget capped by `subLimit` so `NeighborhoodAlns` bills `subproblemNodes` once.
+        val before = readIncumbentWithObjective()
+        activeBootstrap = bootstrap
+        activeRemainingNodes = if (bootstrap) Long.MAX_VALUE else config.tuning.spatialAlnsSubproblemNodes
+        activeNodesCharged = 0L
+        activeBeforeIncumbent = before?.first
+        activeBeforeCutoff = before?.second ?: Double.POSITIVE_INFINITY
+        // Pass `stop` as lifetime so ephemeral slice pauses keep the B&B tree and LP basis open for resumption.
         val subBacktrack = backtrack.copy(
             assumptions = subAssumptions,
-            nodeBudget = NodeBudget(subLimit),
-            cancellation = activeStop,
+            nodeBudget = null,
+            cancellation = stop,
         )
-        val beforeIncumbent = readIncumbent()
-        val beforeCutoff = readCutoff()
-        val workerSink = SolveStatsSink("alns-spatial-repair", LpRoute.STANDALONE)
-        val terminal = NumericalSpatialBnbSearch(
+        return NumericalSpatialBnbSearch(
             build = subBuild,
             bakedFinite = bakedFinite,
             backtrack = subBacktrack,
-            sink = workerSink,
+            sink = SolveStatsSink("alns-spatial-repair", LpRoute.STANDALONE),
             config = config,
             witnessChecker = makeChecker(subBuild),
             checkUnboundedRay = null,
             extraPrimalProposals = null,
-            lifetimeStop = activeStop,
+            lifetimeStop = stop,
             externalCutoff = readCutoff,
             externalExactCutoff = readExactCutoff,
-        ).use { search ->
-            val reached = search.runToEnd(subLimit)
-            val spent = search.stats.search.nodes.sum.toLong().coerceAtLeast(1L)
-            subproblemNodes += spent
-            accumulatedStats = accumulatedStats.mergedWith(search.stats)
-            reached
+        ).also { activeSearch = it }
+    }
+
+    private fun finishOrPause(
+        search: NumericalSpatialBnbSearch,
+        cancellation: ExecutionControl,
+        spent: Long,
+    ): NeighborhoodResult {
+        val terminal = search.terminal
+        val capped = !activeBootstrap && activeRemainingNodes <= 0L
+        if (terminal == null && !search.isDone && !capped && !stop()) {
+            return NeighborhoodResult.Paused
         }
-        val afterIncumbent = readIncumbent()
-        val afterCutoff = readCutoff()
-        val improved = afterIncumbent != null && (
-            afterIncumbent !== beforeIncumbent ||
-                (!config.satisfactionOnly && afterCutoff < beforeCutoff)
-            )
+        val wasBootstrap = activeBootstrap
+        closeActiveSearch(ensureCharge = spent == 0L)
         return when {
-            improved -> {
-                lastWitness = afterIncumbent
-                NeighborhoodResult.Witness(checkNotNull(afterIncumbent))
-            }
-            terminal is BnbTerminal.Infeasible || terminal is BnbTerminal.ExhaustedByCutoff ->
+            terminal is BnbTerminal.Infeasible || terminal is BnbTerminal.ExhaustedByCutoff -> {
+                if (wasBootstrap) exhausted = true
                 NeighborhoodResult.Refuted
-            activeStop() -> NeighborhoodResult.Paused
+            }
+            wasBootstrap && terminal is BnbTerminal.Optimal -> {
+                exhausted = true
+                NeighborhoodResult.Refuted
+            }
+            stop() || cancellation() -> NeighborhoodResult.Paused
             else -> NeighborhoodResult.Undecided
         }
     }
+
+    private fun closeActiveSearch(ensureCharge: Boolean = false) {
+        val current = activeSearch ?: return
+        activeSearch = null
+        if (ensureCharge) subproblemNodes += 1L
+        accumulatedStats = accumulatedStats.mergedWith(current.stats)
+        current.close()
+    }
+
+    override fun close() = closeActiveSearch()
 
     private fun restrictedSubproblem(center: Sample?): Pair<SpatialBnbGraphBuild, Assumptions> {
         if (center == null || decisionCols.isEmpty()) return build to backtrack.assumptions

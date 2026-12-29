@@ -480,14 +480,14 @@ class FactorQuadraticNumericalExecutionTest : RuntimeInitializedTest() {
     @Test
     fun `alns on discrete numerical quadratic objective should find an improving incumbent`() {
         val problem = Problem(0, 2, arrayOf(IntDomain(0, 3), IntDomain(0, 3)), emptyArray()).numerical()
-        val x0 = QuadraticVariable.Integer(SourceIntId(0))
-        val x1 = QuadraticVariable.Integer(SourceIntId(1))
+        val x0 = QuadraticVariable.Int(SourceIntId(0))
+        val x1 = QuadraticVariable.Int(SourceIntId(1))
         val objective = QuadraticObjectiveSpec(
             listOf(
                 QuadraticObjectiveTerm(SemanticRational.ONE, x0, x0),
                 QuadraticObjectiveTerm(SemanticRational.ONE, x1, x1),
-                QuadraticObjectiveTerm(SemanticRational.of(-2), x0, x1),
-                QuadraticObjectiveTerm(SemanticRational.of(-2), x0),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(-2), x0, x1),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(-2), x0),
             ),
         )
 

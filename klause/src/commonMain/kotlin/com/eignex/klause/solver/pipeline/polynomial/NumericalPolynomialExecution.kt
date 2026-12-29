@@ -594,7 +594,9 @@ private class NumericalPolynomialExecution(
 
     private fun currentExactCutoff(): BigFraction? = incumbentLock.withLock { exactValue }
 
-    private fun currentIncumbentSample(): Sample? = incumbentLock.withLock { incumbent }
+    private fun currentIncumbentWithObjective(): Pair<Sample, Double>? = incumbentLock.withLock {
+        incumbent?.let { it to value }
+    }
 
     private fun currentReducedIncumbentSample(): Sample? = incumbentLock.withLock { incumbentReduced }
 
@@ -839,7 +841,7 @@ private class NumericalPolynomialExecution(
                         budget = alnsBudget,
                         stop = stop,
                         makeChecker = alnsChecker,
-                        readIncumbent = ::currentIncumbentSample,
+                        readIncumbentWithObjective = ::currentIncumbentWithObjective,
                         readReducedIncumbent = ::currentReducedIncumbentSample,
                         readCutoff = ::currentCutoff,
                         readExactCutoff = ::currentExactCutoff,
@@ -851,8 +853,8 @@ private class NumericalPolynomialExecution(
                         lsObjective,
                         stop,
                         timeout = params.timeout,
-                        exhausted = { alnsBudget?.exhausted() == true },
-                        objectiveValue = { currentCutoff() },
+                        exhausted = { neighborhood.exhausted || alnsBudget?.exhausted() == true },
+                        objectiveValue = neighborhood::objectiveOf,
                         open = {
                             neighborhood.open(
                                 seed = if (sequentialMixed) baseSeed else slot.seed,
