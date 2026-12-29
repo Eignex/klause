@@ -45,6 +45,25 @@ class TranscendentalTheoryServiceTest {
     }
 
     @Test
+    fun `a row over an irrational function result should not lose the witness`() {
+        val x = TranscendentalExpression.Variable(SourceRealId(0))
+        val y = TranscendentalExpression.Variable(SourceRealId(1))
+        val z = TranscendentalExpression.Variable(SourceRealId(2))
+        val row = TranscendentalExpression.Sum(listOf(y, TranscendentalExpression.Product(listOf(constant(-1), z))))
+        val formula = TranscendentalFormula.And(listOf(
+            atom(x, PolynomialRelation.GE, constant(1)),
+            atom(x, PolynomialRelation.LE, constant(2)),
+            atom(TranscendentalExpression.Function(TranscendentalFunction.EXP, x), PolynomialRelation.EQ, y),
+            atom(row, PolynomialRelation.EQ, constant(0)),
+        ))
+        val source = TranscendentalProblem(formula, emptyMap(), mapOf("x" to 0, "y" to 1, "z" to 2), emptyMap())
+
+        val result = TranscendentalTheoryService(source).check()
+
+        assertIs<TranscendentalCheckResult.Witness>(result)
+    }
+
+    @Test
     fun `exponential positivity should refute an unrestricted source`() {
         val x = TranscendentalExpression.Variable(SourceRealId(0))
         val exp = TranscendentalExpression.Function(TranscendentalFunction.EXP, x)

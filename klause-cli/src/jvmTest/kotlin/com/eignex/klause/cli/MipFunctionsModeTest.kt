@@ -510,6 +510,16 @@ class MipFunctionsModeTest {
         assertPrints(output, "s SATISFIABLE", "v X=0 Y=1")
     }
 
+    @Test
+    fun `an exact exponential should share an irrational result with an ordinary row`() {
+        val output = solveMip(
+            lpSource("y = EXP ( x )", "1 <= x <= 2", "y free", "z free", row = "y - z = 0"),
+            "--exact", *functionWork, suffix = ".lp",
+        )
+
+        assertPrints(output, "s SATISFIABLE")
+    }
+
     private fun curveSource(
         name: String,
         curve: String,
