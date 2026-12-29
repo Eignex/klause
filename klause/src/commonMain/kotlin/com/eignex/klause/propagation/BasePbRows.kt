@@ -285,7 +285,11 @@ internal class BasePbCatalog(
                 for (lit in rowLiterals) literalCounts[lit]++
             }
 
-            fun complete(offsets: IntArray, postings: LongArray, firstWeights: LongArray): BasePbCatalog = BasePbCatalog(
+            fun complete(
+                offsets: IntArray,
+                postings: LongArray,
+                firstWeights: LongArray,
+            ): BasePbCatalog = BasePbCatalog(
                 factorIds = factorIds.toIntArray(),
                 limits = limits.toLongArray(),
                 weights = weights.toTypedArray(),
