@@ -181,4 +181,27 @@ class WeightedClauseCoalescingTest {
         val extended = assertNotNull(relaxation.extend(point, ExecutionControl.Never))
         assertEquals(objective.evaluateExact(point), relaxation.objective.evaluateExact(extended))
     }
+
+    @Test
+    fun `coalesced non uniform unit clauses should retain guarded route through presolve replan`() {
+        val doc = Dimacs.parseWcnf(
+            """
+            p wcnf 4 8 100
+            100 3 1 0
+            100 4 2 0
+            100 -3 -4 1 2 0
+            1 -1 0
+            1 -2 0
+            1 3 0
+            1 4 0
+            1 4 0
+            """.trimIndent() + "\n",
+        )
+        val invocation = prepareSource(SourceAttachment(doc), ExecutionOperation.OPTIMIZE)
+        val solved = assertFinite(SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions())))
+        val completed = assertIs<FiniteSolveOutcome.Completed>(solved.outcome)
+        assertEquals(FiniteSolveVerdict.OPTIMAL, completed.verdict)
+        val sample = assertNotNull(completed.bestSample)
+        assertEquals(BigFraction.ONE, assertNotNull(invocation.exactObjectiveValue)(sample))
+    }
 }

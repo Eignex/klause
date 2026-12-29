@@ -285,8 +285,12 @@ internal object FinitePipeline {
             request.presolveBudget.observePreparation(
                 PresolvePreparationStage.SOURCE_ENCODER, PresolveLane.FINITE, model, request.solveCancellation,
             ) { token, observation ->
-                model.replan(request.preparedPlan, projections, token, remappedWeighted)
-                    .withPresolvedObjective(outcome.objective ?: objective, request.preparedPlan.maximize, observation)
+                model.replan(
+                    request.preparedPlan,
+                    projections,
+                    token,
+                    remappedWeighted ?: request.preparedPlan.sourceWeightedClauses,
+                ).withPresolvedObjective(outcome.objective ?: objective, request.preparedPlan.maximize, observation)
             }
         }
         val finalObjective = outcome.objective ?: objective
