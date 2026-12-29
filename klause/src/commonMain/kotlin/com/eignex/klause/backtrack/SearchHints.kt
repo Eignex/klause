@@ -30,7 +30,7 @@ fun SearchHints.toBacktrackParams(numBoolVars: Int, numIntVars: Int): BacktrackP
         variableSelector = fallbackVarSelector.toVariableSelector()
             .let { fallback -> TieredVariableSelector(this.tiers.map { it.toSearchTier() }, fallback = fallback) },
         valueSelector = toValueSelector(numBoolVars, numIntVars),
-        lubyRestartBase = ANNOTATION_LUBY_RESTART_BASE,
+        adaptiveRestart = true,
         phaseSaving = true,
     )
 

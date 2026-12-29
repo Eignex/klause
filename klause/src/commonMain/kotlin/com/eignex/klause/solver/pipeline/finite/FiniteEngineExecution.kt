@@ -330,7 +330,7 @@ private fun executeSourceWeightedMinimum(
 private fun FiniteExecutionRequest.fixedAnnotation(): BacktrackParams? =
     searchHints?.copy(solutionGuided = false)
         ?.toBacktrackParams(problem.numBoolVars, problem.numIntVars)
-        ?.copy(lubyRestartBase = null, phaseSaving = false)
+        ?.copy(adaptiveRestart = false, phaseSaving = false)
 
 private fun executeFixed(request: FiniteExecutionRequest, callbacks: FiniteSolveCallbacks): FiniteExecution {
     val weighted = request.preparedPlan.weightedClauses?.let(::WeightedClauseObjective)
