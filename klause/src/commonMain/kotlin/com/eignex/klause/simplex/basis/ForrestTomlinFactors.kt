@@ -384,11 +384,11 @@ internal class ForrestTomlinFactors private constructor(
         private val touched = IntArrayList()
 
         // A staged row is scattered at most once and must never displace a published read view on rejection.
-        private val scratch = BasisReadBuffer(0)
+        private val scratch = BasisReadBuffer()
 
-        fun readOverride(index: Int): BasisRead? {
+        fun readOverride(index: Int): BasisReadBuffer? {
             val staged = replacements[index] ?: return published.readOverride(index)
-            return if (staged is BasisSlice) staged else scratch.pack(staged)
+            return scratch.pack(staged)
         }
 
         operator fun set(index: Int, slice: BasisColumn) {
