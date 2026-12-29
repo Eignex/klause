@@ -128,9 +128,32 @@ internal fun composeOpenBlocks(
     blocks: List<IndependentSourceProjection>,
     values: OpenSourceObjective?,
     publication: SourcePublicationObserver,
-    workingModel: Problem = request.model,
-    workingObjective: LinearObjective? = request.minimizedObjective,
-    gapTolerance: OptimalityTolerance? = request.gapTolerance,
+    solve: (Int, TheoryParams) -> OpenTheoryExecution,
+): OpenTheoryExecution = composeOpenBlocks(
+    request = request,
+    layout = layout,
+    params = params,
+    blocks = blocks,
+    values = values,
+    publication = publication,
+    workingModel = request.model,
+    workingObjective = request.minimizedObjective,
+    gapTolerance = request.gapTolerance,
+    objectiveAdjustment = ObjectiveAdjustment(),
+    solve = solve,
+)
+
+@Suppress("LongParameterList")
+internal fun composeOpenBlocks(
+    request: OpenTheoryRequest,
+    layout: IndependentLayout,
+    params: TheoryParams,
+    blocks: List<IndependentSourceProjection>,
+    values: OpenSourceObjective?,
+    publication: SourcePublicationObserver,
+    workingModel: Problem,
+    workingObjective: LinearObjective?,
+    gapTolerance: OptimalityTolerance?,
     objectiveAdjustment: ObjectiveAdjustment = ObjectiveAdjustment(),
     solve: (Int, TheoryParams) -> OpenTheoryExecution,
 ): OpenTheoryExecution {

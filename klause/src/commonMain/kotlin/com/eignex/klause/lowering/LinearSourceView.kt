@@ -53,6 +53,8 @@ internal class LinearSourceView(
     val elementaryCoordinates: List<QuadraticSourceDefinition.Elementary> = emptyList(),
     val sourceRowByFactor: IntArray = emptyIntArray(),
     val sourceRowScaleByFactor: Array<BigInt> = emptyArray(),
+    val fixedConstantAuxIndex: Int = -1,
+    val fixedConstantAuxValue: Double = 0.0,
 ) {
     fun sourceRowIndex(factorIndex: Int): Int =
         if (factorIndex in sourceRowByFactor.indices) sourceRowByFactor[factorIndex] else -1
@@ -402,6 +404,8 @@ internal fun lowerLinearSource(
     return LinearSourceView(
         source, model, objective, columns, sourceIntegers, sourceReals, exact, constraintsExact, objectiveScale,
         constraintFactorCount, sourceRowByFactor = sourceRowByFactor, sourceRowScaleByFactor = sourceRowScaleByFactor,
+        fixedConstantAuxIndex = loweredObjective?.fixedConstantAuxIndex ?: -1,
+        fixedConstantAuxValue = loweredObjective?.fixedConstantAuxValue ?: 0.0,
     ).takeUnless { stop() }
 }
 
