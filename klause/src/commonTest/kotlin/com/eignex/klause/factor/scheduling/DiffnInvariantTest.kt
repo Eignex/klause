@@ -9,6 +9,7 @@ import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Move
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.random.Random
@@ -18,6 +19,69 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DiffnInvariantTest {
+
+    @Test
+    fun `a cancelled position or size scan should leave the overlap available for retry`() {
+        val n = 640
+        val factor = Diffn(
+            xs = IntArray(n) { it },
+            ys = IntArray(n) { if (it == 0) n else n + 1 },
+            widths = LongArray(n),
+            heights = LongArray(n) { 1L },
+            widthVars = IntArray(n) { if (it == 0) n + 2 else n + 3 },
+            nonStrict = true,
+        )
+        val problem = Problem(0, n + 4, Array(n + 4) { IntDomain(0, n.toLong()) }, listOf(factor))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        val values = LongArray(n + 4) {
+            when (it) {
+                in 2 until n -> it.toLong()
+                n + 2, n + 3 -> 1L
+                else -> 0L
+            }
+        }
+        state.assignAndRecompute(*values)
+
+        for (move in listOf(Move.IntSet(0, 1L), Move.IntSet(n, 1L), Move.IntSet(n + 2, 0L))) {
+            var visits = 0L
+            val control = ExecutionControl(Cancellation { visits >= n / 4 }, WorkMeter { visits += it })
+
+            val delta = state.probe.scoringUnder(control) { state.netDelta(move) }
+
+            assertNull(delta, "$move")
+            assertEquals(1L, state.cost)
+            assertEquals(1, state.factors[0].violationDegree(state, 0))
+            assertEquals(-1L, state.netDelta(move))
+        }
+    }
+
+    @Test
+    fun `a shared coordinate recount should stop beyond collection and retry from the original count`() {
+        val n = 128
+        for (lastWidth in listOf(1L, 0L)) {
+            val factor = Diffn(
+                xs = IntArray(n) { if (it == 1) 0 else it },
+                ys = IntArray(n) { n },
+                widths = LongArray(n) { if (it == n - 1) lastWidth else 1L },
+                heights = LongArray(n) { 1L },
+            )
+            val problem = Problem(0, n + 1, Array(n + 1) { IntDomain(0, n.toLong()) }, listOf(factor))
+            val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+            state.assignAndRecompute(*LongArray(n + 1) { if (it == n) 0L else it.toLong() })
+            val move = Move.IntSet(0, 2L)
+            var visits = 0L
+            val control = ExecutionControl(Cancellation { visits >= 4L * n }, WorkMeter { visits += it })
+
+            val delta = state.probe.scoringUnder(control) { state.netDelta(move) }
+
+            assertNull(delta, "lastWidth=$lastWidth")
+            assertEquals(1L, state.cost)
+            assertEquals(1, state.factors[0].violationDegree(state, 0))
+            assertEquals(2L, state.netDelta(move))
+            state.apply(move)
+            assertEquals(3L, state.cost)
+        }
+    }
 
     // Probing and apply share the affected-pair formula, so only a full recount can catch a shared error.
     private fun assertDeltaMatchesRecompute(
