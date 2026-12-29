@@ -372,8 +372,6 @@ private class MatrixRoundHost(
         pass.namespaceEligible(problem) && (isFinite || pass.sourceEligible(problem))
 
     override fun runPass(pass: PresolvePass, slice: ExecutionControl?): PassOutcome {
-        countChanges(watchControl)
-        if (pendingChanges != null) return PassOutcome.INTERRUPTED
         val token = (slice ?: ctx.cancellation).let { ctx.presolveBudget?.observeStops(it) ?: it }
         return ctx.presolveBudget.observeRoundPass(
             pass,
@@ -428,27 +426,18 @@ private class MatrixRoundHost(
                 invocation.outputOccurrences = m.liveTermCount
             }
             ctx = ctx.withObjective(m.objective)
-            pendingChanges = passCursor
-            countChanges(token, invocation)
+            countChanges(m, passCursor, invocation)
             PassOutcome.CHANGED
         }
     }
 
-    // A pass can commit edits with too little of its slice left to count them. Before the scheduler
-    // compares progress or starts another pass, finish the batch on its own phase-level control.
-    private var pendingChanges: MatrixChangeCursor? = null
-
-    private fun countChanges(control: ExecutionControl, invocation: PresolveInvocation? = null) {
-        val cursor = pendingChanges ?: return
-        val m = checkNotNull(matrix)
-        val start = cursor.copy()
-        fun defer() = cursor.restoreFrom(start)
-
-        val touchedSlots = m.drainChangedSlotIds(cursor, control) ?: return defer()
-        val touchedBools = m.drainChangedBoolCols(cursor, control) ?: return defer()
-        val touchedInts = m.drainChangedIntCols(cursor, control) ?: return defer()
-        val touchedReals = m.drainChangedRealCols(cursor, control) ?: return defer()
-        pendingChanges = null
+    // Scheduler accounting belongs to the enclosing presolve grant. The transform can spend its
+    // entire slice, but its yield must be recorded before the invocation's cooldown is computed.
+    private fun countChanges(m: PresolveMatrix, cursor: MatrixChangeCursor, invocation: PresolveInvocation?) {
+        val touchedSlots = m.drainChangedSlotIds(cursor, watchControl) ?: return
+        val touchedBools = m.drainChangedBoolCols(cursor, watchControl) ?: return
+        val touchedInts = m.drainChangedIntCols(cursor, watchControl) ?: return
+        val touchedReals = m.drainChangedRealCols(cursor, watchControl) ?: return
 
         var deltaUnits = touchedSlots.size.toLong()
         while (reportedPinnedBool.size < m.numBoolVars) reportedPinnedBool.add(false)
@@ -499,10 +488,7 @@ private class MatrixRoundHost(
         }
     }
 
-    override fun changedUnits(): Long {
-        countChanges(watchControl)
-        return changed
-    }
+    override fun changedUnits(): Long = changed
 }
 
 private fun PresolveBudget?.repeatsSource(
