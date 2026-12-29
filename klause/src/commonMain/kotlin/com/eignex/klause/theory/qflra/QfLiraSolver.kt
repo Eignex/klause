@@ -173,7 +173,7 @@ class ExactLiraSearchComponent internal constructor(
         projections: PreparedFactorProjections,
         finiteIntegerVariables: IntArray = intArrayOf(),
         modelContribution: ((ExactLiraAssignment, SearchModel) -> Unit)? = null,
-    ) : this(legacyExactLiraSource(requireNotNull(projections.linearTheoryModel(EncodingTarget.LINEAR)) {
+    ) : this(exactLiraSource(requireNotNull(projections.linearTheoryModel(EncodingTarget.LINEAR)) {
         "unsupported selected exact linear encoding"
     }.also { projections.requireSource(model) }), modelContribution, finiteIntegerVariables.copyOf())
 
@@ -469,9 +469,6 @@ class ExactLiraSearchComponent internal constructor(
     }
 
     init {
-        require(preparedSource.validated || model.supportsExactLira() || model.supportsExactLra()) {
-            "unsupported exact linear component"
-        }
         nodesByLevel.put(0, root)
         for ((index, factor) in model.factors.withIndex()) {
             if ((factor.linearForm as? LinearForm.Disjunction)?.rows?.isEmpty() == true) {
@@ -1136,11 +1133,7 @@ class ExactLiraSearchComponent internal constructor(
             val address = prepared.address
             val boolGuard = rowIndex.boolGuardedByFactor[address.factor]
             val asserted = node.rowAssertions[address]
-            if (boolGuard != null) {
-                if (index != boolGuard.payloadPreparedIndex || !boolGuard.isActive(bools)) continue
-            } else if (prepared.disjunction && asserted == null) {
-                continue
-            }
+            if (!rowIndex.selects(index, node, bools)) continue
             val truth = node.rowTruth(prepared, bools) ?: continue
             val comparison = prepared.form.comparison(truth, isTrue)
             val leaves = prepared.booleans.map { variable ->
@@ -1731,12 +1724,7 @@ class ExactLiraSearchComponent internal constructor(
             val prepared = preparedRows[index]
             operationAccounting?.charge(prepared.booleans.size.toLong() + 1L)
             if (lpStop.poll()) return false
-            val boolGuard = rowIndex.boolGuardedByFactor[prepared.address.factor]
-            if (boolGuard != null) {
-                if (index != boolGuard.payloadPreparedIndex || !boolGuard.isActive(bools)) continue
-            } else if (prepared.disjunction && prepared.address !in node.rowAssertions) {
-                continue
-            }
+            if (!rowIndex.selects(index, node, bools)) continue
             if (!accepts(index, prepared)) return false
         }
         return true

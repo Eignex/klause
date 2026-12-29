@@ -45,7 +45,7 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.theory.qflra.ExactLiraReduction
 import com.eignex.klause.theory.qflra.ExactLiraReductionCache
 import com.eignex.klause.theory.qflra.SearchNode
-import com.eignex.klause.theory.qflra.legacyExactLiraSource
+import com.eignex.klause.theory.qflra.exactLiraSource
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -186,7 +186,7 @@ class LpTuningTest {
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 5),
         )
-        val prepared = legacyExactLiraSource(model)
+        val prepared = exactLiraSource(model)
 
         val defaultResult = ExactLiraReductionCache(
             model,

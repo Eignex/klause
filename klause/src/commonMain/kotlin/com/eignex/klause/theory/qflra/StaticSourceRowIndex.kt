@@ -180,15 +180,15 @@ internal class StaticSourceRowIndex(
         return invalidated
     }
 
-    private fun isRowStillActive(index: Int, node: SearchNode, bools: IntArray): Boolean {
+    private fun isRowStillActive(index: Int, node: SearchNode, bools: IntArray): Boolean =
+        selects(index, node, bools) && node.rowTruth(preparedRows[index], bools) != null
+
+    // A Boolean-guarded factor is selected through its payload row alone, any other disjunction by a chosen row.
+    fun selects(index: Int, node: SearchNode, bools: IntArray): Boolean {
         val prepared = preparedRows[index]
-        val boolGuard = boolGuardedByFactor[prepared.address.factor]
-        if (boolGuard != null) {
-            if (index != boolGuard.payloadPreparedIndex || !boolGuard.isActive(bools)) return false
-        } else if (prepared.disjunction && prepared.address !in node.rowAssertions) {
-            return false
-        }
-        return node.rowTruth(prepared, bools) != null
+        val guard = boolGuardedByFactor[prepared.address.factor]
+            ?: return !prepared.disjunction || prepared.address in node.rowAssertions
+        return index == guard.payloadPreparedIndex && guard.isActive(bools)
     }
 
     fun releaseRecheckBuffers() {
