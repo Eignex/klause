@@ -188,23 +188,13 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
     private fun findAffectedNodes(seedInts: IntArray, seedBools: IntArray, assignment: Assignment?): IntArray {
         val marked = IntHashSet()
         val work = IntArrayDeque()
-        fun seedInt(v: Int) {
-            if (v < 0) return
-            for (i in intReaders[v]) {
-                val node = nodeArr[i]
-                if (assignment != null && node is ElementResultDefinition && !node.reads(v, assignment)) continue
-                if (marked.add(i)) work.addLast(i)
-            }
-        }
-        fun seedBool(v: Int) {
-            if (v >= 0) for (i in boolReaders[v]) if (marked.add(i)) work.addLast(i)
-        }
-        for (v in seedInts) seedInt(v)
-        for (v in seedBools) seedBool(v)
+        fun seed(v: Int, isBool: Boolean) =
+            forEachLiveReader(v, isBool, assignment) { if (marked.add(it)) work.addLast(it) }
+        for (v in seedInts) seed(v, isBool = false)
+        for (v in seedBools) seed(v, isBool = true)
         while (work.isNotEmpty()) {
-            val i = work.removeFirst()
-            val n = nodeArr[i]
-            if (n.outIsBool) seedBool(n.out) else seedInt(n.out)
+            val n = nodeArr[work.removeFirst()]
+            seed(n.out, n.outIsBool)
         }
         return marked.toSortedIntArray()
     }
@@ -235,31 +225,27 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
         if (traversal.reuses(seedInts, intCount, seedBools, boolCount)) return traversal.nodes
         traversal.clear()
         val work = traversal.nodes
-        fun seedInt(v: Int) {
-            if (v < 0) return
-            if (assignment == null || !hasDynamicReaders) {
-                for (i in intReaders[v]) traversal.add(i)
-                return
-            }
-            for (i in intReaders[v]) {
-                val node = nodeArr[i]
-                if (node is ElementResultDefinition && !node.reads(v, assignment)) continue
-                traversal.add(i)
-            }
-        }
-        fun seedBool(v: Int) {
-            if (v >= 0) for (i in boolReaders[v]) traversal.add(i)
-        }
-        for (p in 0 until intCount) seedInt(seedInts[p])
-        for (p in 0 until boolCount) seedBool(seedBools[p])
+        fun seed(v: Int, isBool: Boolean) = forEachLiveReader(v, isBool, assignment, traversal::add)
+        for (p in 0 until intCount) seed(seedInts[p], isBool = false)
+        for (p in 0 until boolCount) seed(seedBools[p], isBool = true)
         var position = 0
         while (position < work.size) {
             val n = nodeArr[work[position++]]
-            if (n.outIsBool) seedBool(n.out) else seedInt(n.out)
+            seed(n.out, n.outIsBool)
         }
         traversal.orderNodes()
         traversal.remember(seedInts, intCount, seedBools, boolCount)
         return work
+    }
+
+    // With an assignment, an element definition reads only its index and the cell it selects.
+    private inline fun forEachLiveReader(v: Int, isBool: Boolean, assignment: Assignment?, visit: (Int) -> Unit) {
+        if (v < 0) return
+        val cells = if (isBool || !hasDynamicReaders) null else assignment
+        for (i in if (isBool) boolReaders[v] else intReaders[v]) {
+            if (cells != null && (nodeArr[i] as? ElementResultDefinition)?.reads(v, cells) == false) continue
+            visit(i)
+        }
     }
 }
 

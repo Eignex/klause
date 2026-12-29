@@ -98,15 +98,10 @@ internal class BooleanObjectiveDelta private constructor(
 
     private inline fun value(term: Int, poll: () -> Unit, boolOf: (Int) -> Boolean): Long {
         val fold = folds[term] ?: return if (boolOf(terms[term])) 1L else 0L
-        for (literal in fold.literalValues) {
+        return fold.objectiveValue {
             poll()
-            if (boolOf(Lit.variable(literal)) != Lit.isPositive(literal)) {
-                if (fold.isAnd) return 0L
-            } else if (!fold.isAnd) {
-                return 1L
-            }
+            boolOf(it)
         }
-        return if (fold.isAnd) 1L else 0L
     }
 
     companion object {

@@ -77,28 +77,17 @@ internal class LocalSearchRunControl(
                 return outer.admitsNativeConstruction(problem, token)
             }
 
-            override fun construction(entries: Long) {
-                this@LocalSearchRunControl.charge(entries)
-                when (val outer = outerAccounting()) {
-                    is RootWorkMeter -> outer.construction(entries)
-                    null -> Unit
-                    else -> if (outer !== this@LocalSearchRunControl) outer.charge(entries)
-                }
-            }
+            override fun construction(entries: Long) = forward(entries) { it.construction(entries) }
+            override fun propagation(units: Long) = forward(units) { it.propagation(units) }
+            override fun charge(units: Long) = forward(units) { it.charge(units) }
+        }
 
-            override fun propagation(units: Long) {
-                this@LocalSearchRunControl.charge(units)
-                when (val outer = outerAccounting()) {
-                    is RootWorkMeter -> outer.propagation(units)
-                    null -> Unit
-                    else -> if (outer !== this@LocalSearchRunControl) outer.charge(units)
-                }
-            }
-
-            override fun charge(units: Long) {
-                this@LocalSearchRunControl.charge(units)
-                val outer = outerAccounting()
-                if (outer != null && outer !== this@LocalSearchRunControl) outer.charge(units)
+        private inline fun forward(units: Long, toRootMeter: (RootWorkMeter) -> Unit) {
+            this@LocalSearchRunControl.charge(units)
+            when (val outer = outerAccounting()) {
+                is RootWorkMeter -> toRootMeter(outer)
+                null, this@LocalSearchRunControl -> Unit
+                else -> outer.charge(units)
             }
         }
 

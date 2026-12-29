@@ -4036,17 +4036,13 @@ sealed interface com.eignex.klause.localsearch/AcceptanceCriterion { // com.eign
 }
 
 sealed interface com.eignex.klause.localsearch/AspirationCriterion { // com.eignex.klause.localsearch/AspirationCriterion|null[0]
-    abstract fun admitsTabu(com.eignex.klause.localsearch/LocalSearchState, com.eignex.klause.solution/Move): kotlin/Boolean // com.eignex.klause.localsearch/AspirationCriterion.admitsTabu|admitsTabu(com.eignex.klause.localsearch.LocalSearchState;com.eignex.klause.solution.Move){}[0]
-
     final object AllowAllWhenAllTabu : com.eignex.klause.localsearch/AspirationCriterion { // com.eignex.klause.localsearch/AspirationCriterion.AllowAllWhenAllTabu|null[0]
-        final fun admitsTabu(com.eignex.klause.localsearch/LocalSearchState, com.eignex.klause.solution/Move): kotlin/Boolean // com.eignex.klause.localsearch/AspirationCriterion.AllowAllWhenAllTabu.admitsTabu|admitsTabu(com.eignex.klause.localsearch.LocalSearchState;com.eignex.klause.solution.Move){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.localsearch/AspirationCriterion.AllowAllWhenAllTabu.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.localsearch/AspirationCriterion.AllowAllWhenAllTabu.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.localsearch/AspirationCriterion.AllowAllWhenAllTabu.toString|toString(){}[0]
     }
 
     final object OrImproving : com.eignex.klause.localsearch/AspirationCriterion { // com.eignex.klause.localsearch/AspirationCriterion.OrImproving|null[0]
-        final fun admitsTabu(com.eignex.klause.localsearch/LocalSearchState, com.eignex.klause.solution/Move): kotlin/Boolean // com.eignex.klause.localsearch/AspirationCriterion.OrImproving.admitsTabu|admitsTabu(com.eignex.klause.localsearch.LocalSearchState;com.eignex.klause.solution.Move){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.localsearch/AspirationCriterion.OrImproving.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.localsearch/AspirationCriterion.OrImproving.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.localsearch/AspirationCriterion.OrImproving.toString|toString(){}[0]
@@ -10218,9 +10214,6 @@ final class com.eignex.klause.localsearch.schedule/WeightSchedule { // com.eigne
     final val relaxes // com.eignex.klause.localsearch.schedule/WeightSchedule.relaxes|{}relaxes[0]
         final fun <get-relaxes>(): kotlin/Boolean // com.eignex.klause.localsearch.schedule/WeightSchedule.relaxes.<get-relaxes>|<get-relaxes>(){}[0]
 
-    final fun applyTo(kotlin/DoubleArray, kotlin/DoubleArray, kotlin/IntArray, kotlin.random/Random) // com.eignex.klause.localsearch.schedule/WeightSchedule.applyTo|applyTo(kotlin.DoubleArray;kotlin.DoubleArray;kotlin.IntArray;kotlin.random.Random){}[0]
-    final fun bumpAndRelax(kotlin/DoubleArray, kotlin/DoubleArray, kotlin/IntArray, kotlin.random/Random) // com.eignex.klause.localsearch.schedule/WeightSchedule.bumpAndRelax|bumpAndRelax(kotlin.DoubleArray;kotlin.DoubleArray;kotlin.IntArray;kotlin.random.Random){}[0]
-    final fun maintain(kotlin/Long, kotlin/Long, kotlin/DoubleArray, kotlin/DoubleArray, kotlin/IntArray, kotlin.random/Random) // com.eignex.klause.localsearch.schedule/WeightSchedule.maintain|maintain(kotlin.Long;kotlin.Long;kotlin.DoubleArray;kotlin.DoubleArray;kotlin.IntArray;kotlin.random.Random){}[0]
     final fun observeStep(kotlin/Long, kotlin/Long) // com.eignex.klause.localsearch.schedule/WeightSchedule.observeStep|observeStep(kotlin.Long;kotlin.Long){}[0]
 
     final object Companion { // com.eignex.klause.localsearch.schedule/WeightSchedule.Companion|null[0]
@@ -10819,7 +10812,6 @@ final class com.eignex.klause.localsearch/TabuFilter { // com.eignex.klause.loca
     final fun component2(): com.eignex.klause.localsearch/AspirationCriterion // com.eignex.klause.localsearch/TabuFilter.component2|component2(){}[0]
     final fun copy(kotlin/Int = ..., com.eignex.klause.localsearch/AspirationCriterion = ...): com.eignex.klause.localsearch/TabuFilter // com.eignex.klause.localsearch/TabuFilter.copy|copy(kotlin.Int;com.eignex.klause.localsearch.AspirationCriterion){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.localsearch/TabuFilter.equals|equals(kotlin.Any?){}[0]
-    final fun filter(com.eignex.klause.localsearch/LocalSearchState, kotlin.collections/List<com.eignex.klause.solution/Move>): kotlin.collections/List<com.eignex.klause.solution/Move> // com.eignex.klause.localsearch/TabuFilter.filter|filter(com.eignex.klause.localsearch.LocalSearchState;kotlin.collections.List<com.eignex.klause.solution.Move>){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.localsearch/TabuFilter.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.localsearch/TabuFilter.toString|toString(){}[0]
 

@@ -15,14 +15,17 @@ class WeightScheduleTest {
         val inc = 2.0
         val w = doubleArrayOf(5.0, 1.0, 3.0)
         val base = doubleArrayOf(1.0, 1.0, 1.0)
-        val violated = intArrayOf(0, 2)
+        val violated = IntSwapSet(3).apply {
+            add(0)
+            add(2)
+        }
         // FeasibilityJump arithmetic: decay every weight toward base, then bump.
         val expected = DoubleArray(w.size) { base[it] + (w[it] - base[it]) * decay }
         expected[0] += inc
         expected[2] += inc
 
         val ws = WeightSchedule.feasibilityJump(weightBumpAfter = 1, weightIncrement = inc, weightDecay = decay)
-        ws.bumpAndRelax(w, base, violated, Random(0))
+        ws.bumpAtLocalMinimum(1L, w, base, violated, Random(0))
         for (i in w.indices) assertEquals(expected[i], w[i], "weight $i")
     }
 
@@ -32,7 +35,7 @@ class WeightScheduleTest {
         val baseWeight = 2.0
         val w = doubleArrayOf(5.0, 1.0)
         val base = doubleArrayOf(1.0, 1.0)
-        val violated = intArrayOf(0)
+        val violated = IntSwapSet(1).apply { add(0) }
         // Cbls: bump first, then w ← (1-smoothFactor)·w + smoothFactor·baseWeight·base.
         val expected = doubleArrayOf(5.0 + 1.0, 1.0).also {
             for (i in it.indices) it[i] = (1.0 - smoothFactor) * it[i] + smoothFactor * baseWeight * base[i]
@@ -44,7 +47,7 @@ class WeightScheduleTest {
             smoothFactor = smoothFactor,
             baseWeight = baseWeight,
         )
-        ws.bumpAndRelax(w, base, violated, Random(0))
+        ws.bumpAtLocalMinimum(1L, w, base, violated, Random(0))
         for (i in w.indices) assertEquals(expected[i], w[i], 1e-9, "weight $i")
     }
 
@@ -54,11 +57,14 @@ class WeightScheduleTest {
         val w = doubleArrayOf(0.0)
         val base = doubleArrayOf(0.0)
         val rng = Random(0)
-        ws.maintain(step = 0L, cost = 10L, weights = w, base = base, violated = intArrayOf(0), rng = rng)
-        ws.maintain(step = 1L, cost = 10L, weights = w, base = base, violated = intArrayOf(0), rng = rng)
-        ws.maintain(step = 2L, cost = 10L, weights = w, base = base, violated = intArrayOf(0), rng = rng)
+        val violated = IntSwapSet(1).apply { add(0) }
+        for (step in 0L..2L) {
+            ws.observeStep(step, 10L)
+            ws.applyTo(w, base, violated, rng)
+        }
         assertEquals(0.0, w[0], 1e-12) // 2 stalled steps < bumpAfter
-        ws.maintain(step = 3L, cost = 10L, weights = w, base = base, violated = intArrayOf(0), rng = rng)
+        ws.observeStep(3L, 10L)
+        ws.applyTo(w, base, violated, rng)
         assertEquals(1.0, w[0], 1e-12) // 3rd stalled step triggers the bump
     }
 
@@ -93,7 +99,7 @@ class WeightScheduleTest {
         ws.observeStep(0L, cost, 0.0)
 
         ws.observeStep(1L, cost - 1, 0.9)
-        ws.applyTo(w, doubleArrayOf(1.0), intArrayOf(0), Random(0))
+        ws.applyTo(w, doubleArrayOf(1.0), IntSwapSet(1).apply { add(0) }, Random(0))
 
         assertEquals(1.0, w[0])
     }
@@ -106,7 +112,7 @@ class WeightScheduleTest {
         ws.observeStep(0L, 23L, 0.9)
 
         ws.observeStep(1L, 23L, 0.8)
-        ws.applyTo(w, doubleArrayOf(1.0), intArrayOf(0), Random(0))
+        ws.applyTo(w, doubleArrayOf(1.0), IntSwapSet(1).apply { add(0) }, Random(0))
 
         assertEquals(1.0, w[0])
     }
@@ -117,12 +123,16 @@ class WeightScheduleTest {
         val w = doubleArrayOf(0.0)
         val base = doubleArrayOf(0.0)
         val rng = Random(0)
-        ws.maintain(0L, 10L, w, base, intArrayOf(0), rng)
-        ws.maintain(5L, 10L, w, base, intArrayOf(0), rng) // bumps (stalled)
+        val violated = IntSwapSet(1).apply { add(0) }
+        ws.observeStep(0L, 10L)
+        ws.applyTo(w, base, violated, rng)
+        ws.observeStep(5L, 10L)
+        ws.applyTo(w, base, violated, rng) // bumps (stalled)
         val afterBump = w[0]
         assertTrue(afterBump > 0.0)
         // Restart: step rewinds below the last seen step. The trackers re-anchor; no bump this step.
-        ws.maintain(0L, 8L, w, base, intArrayOf(0), rng)
+        ws.observeStep(0L, 8L)
+        ws.applyTo(w, base, violated, rng)
         assertEquals(afterBump, w[0], 1e-12)
     }
 }

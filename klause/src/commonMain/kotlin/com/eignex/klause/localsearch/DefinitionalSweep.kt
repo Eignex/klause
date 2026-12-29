@@ -607,10 +607,10 @@ class DefinitionalSweep internal constructor(
         val deltaTermsFit = compactFolds == null ||
             BooleanObjectiveDelta.supportsTerms(boolTerms.size, compactFolds.size)
         val result = FunctionalObjective(
-            terms, termCoeffs, constant, minimize, emptyList(), leaves.toIntArray(),
+            terms, termCoeffs, constant, minimize, leaves.toIntArray(),
             if (deltaTermsFit) boolTerms else emptyIntArray(),
             if (deltaTermsFit) boolTermCoeffs else emptyLongArray(),
-            emptyList(), boolLeaves.toIntArray(), cone,
+            boolLeaves.toIntArray(), cone,
             booleanCostSweep = if (captureBooleanCosts) {
                 completeBooleanCostSweep(terms, boolTerms, boolTermCoeffs, cancellation)
             } else null,

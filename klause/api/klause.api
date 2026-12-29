@@ -5892,12 +5892,10 @@ public final class com/eignex/klause/localsearch/AdaptivePerturbationRestart : c
 }
 
 public abstract interface class com/eignex/klause/localsearch/AspirationCriterion {
-	public abstract fun admitsTabu (Lcom/eignex/klause/localsearch/LocalSearchState;Lcom/eignex/klause/solution/Move;)Z
 }
 
 public final class com/eignex/klause/localsearch/AspirationCriterion$AllowAllWhenAllTabu : com/eignex/klause/localsearch/AspirationCriterion {
 	public static final field INSTANCE Lcom/eignex/klause/localsearch/AspirationCriterion$AllowAllWhenAllTabu;
-	public fun admitsTabu (Lcom/eignex/klause/localsearch/LocalSearchState;Lcom/eignex/klause/solution/Move;)Z
 	public fun equals (Ljava/lang/Object;)Z
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -5905,7 +5903,6 @@ public final class com/eignex/klause/localsearch/AspirationCriterion$AllowAllWhe
 
 public final class com/eignex/klause/localsearch/AspirationCriterion$OrImproving : com/eignex/klause/localsearch/AspirationCriterion {
 	public static final field INSTANCE Lcom/eignex/klause/localsearch/AspirationCriterion$OrImproving;
-	public fun admitsTabu (Lcom/eignex/klause/localsearch/LocalSearchState;Lcom/eignex/klause/solution/Move;)Z
 	public fun equals (Ljava/lang/Object;)Z
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -6493,7 +6490,6 @@ public final class com/eignex/klause/localsearch/TabuFilter {
 	public final fun copy (ILcom/eignex/klause/localsearch/AspirationCriterion;)Lcom/eignex/klause/localsearch/TabuFilter;
 	public static synthetic fun copy$default (Lcom/eignex/klause/localsearch/TabuFilter;ILcom/eignex/klause/localsearch/AspirationCriterion;ILjava/lang/Object;)Lcom/eignex/klause/localsearch/TabuFilter;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun filter (Lcom/eignex/klause/localsearch/LocalSearchState;Ljava/util/List;)Ljava/util/List;
 	public final fun getAspiration ()Lcom/eignex/klause/localsearch/AspirationCriterion;
 	public final fun getTenure ()I
 	public fun hashCode ()I
@@ -6786,8 +6782,6 @@ public final class com/eignex/klause/localsearch/schedule/WeightSchedule {
 	public fun <init> ()V
 	public fun <init> (IDDDDZ)V
 	public synthetic fun <init> (IDDDDZILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun applyTo ([D[D[ILkotlin/random/Random;)V
-	public final fun bumpAndRelax ([D[D[ILkotlin/random/Random;)V
 	public final fun getBumpAfter ()I
 	public final fun getIncrement ()D
 	public final fun getRelaxBeforeBump ()Z
@@ -6795,7 +6789,6 @@ public final class com/eignex/klause/localsearch/schedule/WeightSchedule {
 	public final fun getRelaxProbability ()D
 	public final fun getRelaxTargetScale ()D
 	public final fun getRelaxes ()Z
-	public final fun maintain (JJ[D[D[ILkotlin/random/Random;)V
 	public final fun observeStep (JJ)V
 }
 

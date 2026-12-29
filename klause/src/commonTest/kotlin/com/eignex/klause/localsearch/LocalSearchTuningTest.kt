@@ -48,7 +48,6 @@ class LocalSearchTuningTest {
         wideState.shaping.objective = FunctionalObjective(
             objectiveVar = 0,
             minimize = true,
-            nodes = emptyList(),
             leafVars = intArrayOf(0),
         )
         val wideSink = MoveSink()

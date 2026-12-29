@@ -79,9 +79,7 @@ internal class ConditionalProductRepair(
         coordinated.add(Move.IntSet(channel, 0L))
         coordinated.contribute(state, variable, target)
         coordinated.carryBinaryChannels(state, sink)
-        val before = sink.size
-        sink.addChannelingCompound(state, coordinated.toParts())
-        return sink.size > before
+        return sink.countAdded { addChannelingCompound(state, coordinated.toParts()) } > 0
     }
 }
 

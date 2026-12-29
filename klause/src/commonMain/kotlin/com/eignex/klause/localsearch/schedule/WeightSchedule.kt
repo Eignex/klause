@@ -12,7 +12,7 @@ import kotlin.random.Random
  * Covers bump with probabilistic smoothing (after F. Hutter, D. A. D. Tompkins, H. H. Hoos, "Scaling and
  * probabilistic smoothing: efficient dynamic local search for SAT", CP 2002,
  * https://doi.org/10.1007/3-540-46135-3_16) and bump with geometric decay. The weight arrays live in the
- * search state, so [applyTo] hands them in. A zero [relaxProbability] never draws the RNG.
+ * search state, so the caller hands them in. A zero [relaxProbability] never draws the RNG.
  */
 class WeightSchedule(
     /** Steps without a strict cost drop before a bump fires. */
@@ -53,16 +53,11 @@ class WeightSchedule(
         }
     }
 
-    /** Apply an armed bump and its relax pass; [violated] holds the violated factor ids, [base] the seeds. */
-    fun applyTo(weights: DoubleArray, base: DoubleArray, violated: IntArray, rng: Random) {
-        if (takeBump()) bumpAndRelax(weights, base, violated, rng)
-    }
-
+    // Apply an armed bump and its relax pass; violated holds the violated factor ids, base the seeds.
     internal fun applyTo(weights: DoubleArray, base: DoubleArray, violated: IntIndexedCollection, rng: Random) {
-        if (!takeBump()) return
-        bumpAndRelax(weights, base, rng) {
-            for (i in 0 until violated.size) weights[violated[i]] += increment
-        }
+        if (!pendingBump) return
+        pendingBump = false
+        bumpAndRelax(weights, base, violated, rng)
     }
 
     // Immediate escalation at a local minimum where no candidate was emitted; re-anchors so the next pick
@@ -75,36 +70,14 @@ class WeightSchedule(
         rng: Random,
     ) {
         pendingBump = false
-        bumpAndRelax(weights, base, rng) {
-            for (i in 0 until violated.size) weights[violated[i]] += increment
-        }
+        bumpAndRelax(weights, base, violated, rng)
         progress.restartAt(nextStep)
     }
 
-    private fun takeBump(): Boolean {
-        val armed = pendingBump
-        pendingBump = false
-        return armed
-    }
-
-    /** Per-step convenience for strategies that maintain weights inline: stall-detect then apply. */
-    fun maintain(step: Long, cost: Long, weights: DoubleArray, base: DoubleArray, violated: IntArray, rng: Random) {
-        observeStep(step, cost)
-        applyTo(weights, base, violated, rng)
-    }
-
-    /** The unconditional bump and relax, for strategies with their own stall control flow. */
-    fun bumpAndRelax(weights: DoubleArray, base: DoubleArray, violated: IntArray, rng: Random) {
-        bumpAndRelax(weights, base, rng) {
-            for (fid in violated) weights[fid] += increment
-        }
-    }
-
-    private inline fun bumpAndRelax(weights: DoubleArray, base: DoubleArray, rng: Random, bump: () -> Unit) {
-        val relaxNow = relaxKeep < 1.0 && relaxProbability > 0.0 &&
-            (relaxProbability >= 1.0 || rng.nextDouble() < relaxProbability)
+    private fun bumpAndRelax(weights: DoubleArray, base: DoubleArray, violated: IntIndexedCollection, rng: Random) {
+        val relaxNow = relaxes && (relaxProbability >= 1.0 || rng.nextDouble() < relaxProbability)
         if (relaxBeforeBump && relaxNow) relax(weights, base)
-        bump()
+        for (i in 0 until violated.size) weights[violated[i]] += increment
         if (!relaxBeforeBump && relaxNow) relax(weights, base)
     }
 
