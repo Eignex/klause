@@ -1,5 +1,7 @@
 package com.eignex.klause.factor.arithmetic.internals
 
+import com.eignex.klause.factor.arithmetic.LinearIntervalPropagator
+import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -17,6 +19,7 @@ import com.eignex.klause.propagation.boundAt
 import com.eignex.klause.propagation.boundEstablishment
 import com.eignex.klause.propagation.boundEstablishmentLevel
 import com.eignex.klause.propagation.checkFiniteWork
+import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.lazyReasonSlots
 import com.eignex.klause.propagation.longAt
 import com.eignex.klause.propagation.putLong
@@ -472,9 +475,115 @@ private fun liftable(state: PropagationState, v: Int, citeMin: Boolean, level: I
     return reason < 0 && decisions.size == level && decisions[level - 1] == state.problem.numBoolVars + v
 }
 
+// A paused row may wait behind other factors. A changed trail or another deduction invalidates
+// its partial activity. Trailing the slot also catches siblings at the same undo depth.
+private class CompactProgress : Trailed {
+    private var pending: CompactScan? = null
+    private var trail = 0
+    private var propagations = 0L
+    private var level = 0
+    private var dirty = 0
+
+    fun resume(state: PropagationState): CompactScan? {
+        if (state.undo.size != trail || state.propagations != propagations || state.currentLevel != level ||
+            !state.undoLogging && state.dirtyInts.size != dirty
+        ) {
+            restore()
+        }
+        return pending
+    }
+
+    fun park(state: PropagationState, scan: CompactScan) {
+        if (pending == null && state.undoLogging) state.logReversible(this)
+        pending = scan
+        trail = state.undo.size
+        propagations = state.propagations
+        level = state.currentLevel
+        dirty = state.dirtyInts.size
+    }
+
+    override fun restore() {
+        pending = null
+    }
+}
+
+private class CompactScan(val interruptible: Boolean) {
+    var scanned = 0
+    var sumLo = 0L
+    var sumHi = 0L
+    var loOverflow = false
+    var hiOverflow = false
+    var productOverflow = false
+    var maxTermWidth = 0L
+    var termWidthOverflow = false
+    var next = 0
+    var feasibility: OverflowActivity? = null
+    var exclusion: WideExclusion? = null
+    var reason: ExclusionReason? = null
+
+    fun sum(state: PropagationState, coeffs: LongArray, vars: IntArray) {
+        while (scanned < vars.size && !productOverflow) {
+            state.visitLinearTerm(interruptible)
+            val i = scanned++
+            val d = state.intDomains[vars[i]]
+            val c = coeffs[i]
+            val min = d.min
+            val max = d.max
+            // Signed 32-bit operands fit both endpoint products in a word.
+            val productBits = (c xor (c shr 63)) or (min xor (min shr 63)) or (max xor (max shr 63))
+            if (productBits ushr 31 != 0L && (mulOverflows(c, min) || mulOverflows(c, max))) {
+                productOverflow = true
+                return
+            }
+            val a = c * min
+            val b = c * max
+            val lo = if (a <= b) a else b
+            val hi = if (a <= b) b else a
+            if (!termWidthOverflow) {
+                termWidthOverflow = subOverflows(hi, lo)
+                if (!termWidthOverflow && hi - lo > maxTermWidth) maxTermWidth = hi - lo
+            }
+            loOverflow = loOverflow || addOverflows(sumLo, lo)
+            hiOverflow = hiOverflow || addOverflows(sumHi, hi)
+            sumLo += lo
+            sumHi += hi
+        }
+    }
+
+    // Skipping the second pass saves the reads but still owes its visit debits.
+    fun skipPass(state: PropagationState, size: Int): Boolean {
+        val remaining = size - next
+        if (interruptible && state.workLimit - state.work < remaining) {
+            val paid = (state.workLimit - state.work).coerceAtLeast(0L)
+            state.work += paid
+            next += paid.toInt()
+            throw FinitePropagationInterrupted()
+        }
+        state.work += remaining
+        return true
+    }
+}
+
+private fun PropagationState.visitLinearTerm(interruptible: Boolean) {
+    if (interruptible) {
+        checkFiniteWork()
+    } else {
+        // Composite factors own the payload and may run several rows before they can yield.
+        finiteWork.check()
+        work++
+    }
+}
+
+private class OverflowActivity {
+    val lo = Int128()
+    val hi = Int128()
+    var next = 0
+    var checked = false
+}
+
 // Detects definite violation only, so an overflowing state is still rejected exactly; tightening resumes once
 // the domains narrow back into 64 bits.
-private fun linearFeasible128(
+private fun CompactScan.linearFeasible128(
     state: PropagationState,
     coeffs: LongArray,
     vars: IntArray,
@@ -483,10 +592,13 @@ private fun linearFeasible128(
     hasLower: Boolean,
     hasUpper: Boolean,
 ): Boolean {
-    val lo = Int128()
-    val hi = Int128()
-    for (i in vars.indices) {
-        state.work++
+    val activity = feasibility ?: OverflowActivity().also { feasibility = it }
+    if (activity.checked) return true
+    val lo = activity.lo
+    val hi = activity.hi
+    while (activity.next < vars.size) {
+        state.visitLinearTerm(interruptible)
+        val i = activity.next++
         val d = state.intDomains[vars[i]]
         val c = coeffs[i]
         if (c >= 0L) {
@@ -497,6 +609,7 @@ private fun linearFeasible128(
             hi.addProduct(c, d.min)
         }
     }
+    activity.checked = true
     if (hasUpper) lo.addProduct(-1L, upper)
     if (hasLower) hi.addProduct(-1L, lower)
     if (lo.overflow || hi.overflow) return true
@@ -572,43 +685,48 @@ internal fun propagateLinearInterval(
     termIndex: IntArray? = null,
 ): Boolean {
     if (hasLower && hasUpper && lower > upper) return false
-    val n = vars.size
-    var sumLo = 0L
-    var sumHi = 0L
-    var loOverflow = false
-    var hiOverflow = false
-    var maxTermWidth = 0L
-    var termWidthOverflow = false
-    for (i in 0 until n) {
-        val d = state.intDomains[vars[i]]
-        val c = coeffs[i]
-        val min = d.min
-        val max = d.max
-        // Signed 32-bit operands fit both endpoint products in a word.
-        val productBits = (c xor (c shr 63)) or (min xor (min shr 63)) or (max xor (max shr 63))
-        if (productBits ushr 31 != 0L && (mulOverflows(c, min) || mulOverflows(c, max))) {
-            state.work += i + 1
-            if (excludesPoint) return excludeWideValue(state, coeffs, vars, upper, extraLit, includeExtraLit)
-            return linearFeasible128(state, coeffs, vars, lower, upper, hasLower, hasUpper)
+    val fid = if (factorId >= 0) factorId else state.currentFactor
+    val owner = if (fid in 0 until state.totalFactorCount) state.factorAt(fid) else null
+    val standalone = factorId >= 0 && (owner is LinearPropagator || owner is LinearIntervalPropagator)
+    val progress = if (standalone) state.refPayload[fid] as? CompactProgress else null
+    val scan = progress?.resume(state) ?: CompactScan(interruptible = standalone || owner == null)
+    return try {
+        scan.sum(state, coeffs, vars)
+        val ok = scan.enforce(
+            state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint,
+            extraLit, includeExtraLit, factorId, termIndex,
+        )
+        progress?.restore()
+        ok
+    } catch (stop: FinitePropagationInterrupted) {
+        if (standalone) {
+            val slot = progress ?: CompactProgress().also { state.refPayload[fid] = it }
+            slot.park(state, scan)
         }
-        val a = c * min
-        val b = c * max
-        val lo = if (a <= b) a else b
-        val hi = if (a <= b) b else a
-        if (!termWidthOverflow) {
-            termWidthOverflow = subOverflows(hi, lo)
-            if (!termWidthOverflow && hi - lo > maxTermWidth) maxTermWidth = hi - lo
-        }
-        loOverflow = loOverflow || addOverflows(sumLo, lo)
-        hiOverflow = hiOverflow || addOverflows(sumHi, hi)
-        sumLo += lo
-        sumHi += hi
+        throw stop
     }
-    state.work += n
-    if (loOverflow || hiOverflow) {
-        // Re-check exactly so a violated row is still rejected, in particular at a fully pinned leaf.
+}
+
+@Suppress("LongParameterList")
+private fun CompactScan.enforce(
+    state: PropagationState,
+    coeffs: LongArray,
+    vars: IntArray,
+    lower: Long,
+    upper: Long,
+    hasLower: Boolean,
+    hasUpper: Boolean,
+    excludesPoint: Boolean,
+    extraLit: Int,
+    includeExtraLit: Boolean,
+    factorId: Int,
+    termIndex: IntArray?,
+): Boolean {
+    if (productOverflow || loOverflow || hiOverflow) {
+        // A product overflow loses both sides. A sum overflow can leave one side usable.
         if (excludesPoint) return excludeWideValue(state, coeffs, vars, upper, extraLit, includeExtraLit)
-        if (!linearFeasible128(state, coeffs, vars, lower, upper, hasLower, hasUpper)) return false
+        val feasible = linearFeasible128(state, coeffs, vars, lower, upper, hasLower, hasUpper)
+        if (!feasible || productOverflow) return feasible
     }
     if (excludesPoint) {
         if (sumLo == upper && sumHi == lower) return false
@@ -617,10 +735,9 @@ internal fun propagateLinearInterval(
         if (upper !in sumLo..sumHi ||
             (!termWidthOverflow && (subOverflows(sumHi, sumLo) || sumHi - sumLo > maxTermWidth))
         ) {
-            state.work += n
-            return true
+            return skipPass(state, vars.size)
         }
-        return excludeNotEqualValues(state, coeffs, vars, upper, sumLo, sumHi, extraLit, includeExtraLit)
+        return excludeNotEqualValues(state, coeffs, vars, upper, extraLit, includeExtraLit)
     }
     if ((hasUpper && !loOverflow && sumLo > upper) || (hasLower && !hiOverflow && sumHi < lower)) return false
     if (!loOverflow && !hiOverflow && !termWidthOverflow) {
@@ -628,10 +745,8 @@ internal fun propagateLinearInterval(
             (!subOverflows(upper, sumLo) && upper - sumLo >= maxTermWidth)
         val hiSlackCoversTerms = !hasLower ||
             (!subOverflows(sumHi, lower) && sumHi - lower >= maxTermWidth)
-        // Every term can span its full activity range without tightening. Retain the pass's visit debits.
         if (loSlackCoversTerms && hiSlackCoversTerms) {
-            state.work += n
-            return true
+            return skipPass(state, vars.size)
         }
     }
     return tightenLinearTerms(
@@ -650,6 +765,7 @@ internal fun propagateLinearInterval(
         includeExtraLit,
         factorId,
         termIndex,
+        scan = this,
     )
 }
 
@@ -703,19 +819,21 @@ internal fun propagateWordSafeLinearUpperBoundFrom(
 
 // The `≠` pass and the bound-tightening pass are their own methods so each compiles apart from the summing loop: in one
 // body every loop entered on-stack recompiled the whole of it.
-@Suppress("LongParameterList")
-private fun excludeNotEqualValues(
+private fun CompactScan.excludeNotEqualValues(
     state: PropagationState,
     coeffs: LongArray,
     vars: IntArray,
     bound: Long,
-    sumLo: Long,
-    sumHi: Long,
     extraLit: Int,
     includeExtraLit: Boolean,
 ): Boolean {
-    for (i in vars.indices) {
-        state.work++
+    if (exclusion != null) return excludeWideValue(state, coeffs, vars, bound, extraLit, includeExtraLit)
+    val pending = reason
+    if (pending != null && !pending.exclude(state, vars)) return false
+    reason = null
+    while (next < vars.size) {
+        state.visitLinearTerm(interruptible)
+        val i = next++
         val c = coeffs[i]
         if (c == 0L) continue
         val v = vars[i]
@@ -742,7 +860,7 @@ private fun excludeNotEqualValues(
 
 // With two unfixed nonzero terms, each value of either term has support from the other.
 // Accumulate only the fixed contributions, which can exceed even 128 bits before cancelling.
-private fun excludeWideValue(
+private fun CompactScan.excludeWideValue(
     state: PropagationState,
     coeffs: LongArray,
     vars: IntArray,
@@ -750,21 +868,23 @@ private fun excludeWideValue(
     extraLit: Int,
     includeExtraLit: Boolean,
 ): Boolean {
-    val residual = ExactIntSum()
-    residual.set(bound)
-    var free = -1
-    for (i in vars.indices) {
-        state.work++
+    reason?.let { return it.exclude(state, vars) }
+    val wide = exclusion ?: WideExclusion(bound).also { exclusion = it }
+    val residual = wide.residual
+    while (wide.next < vars.size) {
+        state.visitLinearTerm(interruptible)
+        val i = wide.next++
         val c = coeffs[i]
         if (c == 0L) continue
         val domain = state.intDomains[vars[i]]
         if (domain.isFixed) {
             residual.subtractProduct(c, domain.min)
         } else {
-            if (free >= 0) return true
-            free = i
+            if (wide.free >= 0) return true
+            wide.free = i
         }
     }
+    val free = wide.free
     if (free < 0) return !residual.isZero()
     val c = coeffs[free]
     val forbidden = if (residual.fitsLong()) {
@@ -775,7 +895,13 @@ private fun excludeWideValue(
     return excludeLinearValue(state, vars, free, forbidden, extraLit, includeExtraLit)
 }
 
-private fun excludeLinearValue(
+private class WideExclusion(bound: Long) {
+    val residual = ExactIntSum().also { it.set(bound) }
+    var free = -1
+    var next = 0
+}
+
+private fun CompactScan.excludeLinearValue(
     state: PropagationState,
     vars: IntArray,
     index: Int,
@@ -786,12 +912,56 @@ private fun excludeLinearValue(
     val v = vars[index]
     if (forbidden !in state.intDomains[v]) return true
     // Conflict analysis never reads a root reason.
-    val reason = if (state.currentLevel == 0) {
-        null
-    } else {
-        collectLinearTightenAntecedents(state, vars, index, extraLit, includeExtraLit)
+    if (state.currentLevel == 0) return state.excludeIntValue(v, forbidden, null)
+    if (!interruptible) {
+        val premises = collectLinearTightenAntecedents(state, vars, index, extraLit, includeExtraLit)
+        return state.excludeIntValue(v, forbidden, premises)
     }
-    return state.excludeIntValue(v, forbidden, reason)
+    val pending = ExclusionReason(index, forbidden, extraLit, includeExtraLit)
+    reason = pending
+    val ok = pending.exclude(state, vars)
+    reason = null
+    return ok
+}
+
+// A disequality cites both endpoints of every other pinned term. Keep both passes resumable
+// so no exclusion reaches the trail with only a prefix of its premises.
+private class ExclusionReason(
+    private val index: Int,
+    private val forbidden: Long,
+    extraLit: Int,
+    includeExtraLit: Boolean,
+) {
+    private val seen = IntHashSet()
+    private val out = IntArrayList()
+    private var checked = 0
+    private var aboveRoot = false
+    private var cited = 0
+
+    init {
+        if (includeExtraLit) {
+            seen.add(extraLit)
+            out.add(extraLit)
+        }
+    }
+
+    fun exclude(state: PropagationState, vars: IntArray): Boolean {
+        while (!aboveRoot && checked < vars.size) {
+            state.checkFiniteWork()
+            val j = checked++
+            aboveRoot = j != index && state.intLevel[vars[j]] > 0
+        }
+        while (cited < vars.size) {
+            state.checkFiniteWork()
+            val j = cited++
+            if (j == index) continue
+            val v = vars[j]
+            if (aboveRoot && state.intLevel[v] <= 0) continue
+            citeBound(state, v, lower = true, seen, out)
+            citeBound(state, v, lower = false, seen, out)
+        }
+        return state.excludeIntValue(vars[index], forbidden, if (out.isEmpty()) null else out.toIntArray())
+    }
 }
 
 @Suppress("LongParameterList")
@@ -811,6 +981,7 @@ private fun tightenLinearTerms(
     includeExtraLit: Boolean,
     factorId: Int,
     termIndex: IntArray? = null,
+    scan: CompactScan? = null,
 ): Boolean {
     val rootFact = state.currentLevel == 0
     // A sum's reason costs O(arity) to build, and lifting it materializes order atoms that every later bound move
@@ -836,8 +1007,9 @@ private fun tightenLinearTerms(
     }
     fun loReason(i: Int, budget: Long) = reason(i, useLo = true, budget)
     fun hiReason(i: Int, budget: Long) = reason(i, useLo = false, budget)
-    for (i in vars.indices) {
-        state.work++
+    for (i in (scan?.next ?: 0) until vars.size) {
+        state.visitLinearTerm(scan?.interruptible ?: false)
+        scan?.next = i + 1
         val c = coeffs[i]
         if (c == 0L) continue
         val v = vars[i]
