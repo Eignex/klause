@@ -74,8 +74,9 @@ object PortfolioBuilder {
             problem, scenario, objective as? LinearObjective, lsObjective, definitionalSweep, onEvent, profile,
             scorer = scorer,
         )
-        val count = if (scenario.singleContinuousWalk(profile.problemClass)) factories.size
-        else maxOf(factories.size, scenario.cores)
+        val single = scenario.automaticLocalSearch && profile.problemClass == ProblemClass.Continuous &&
+            factories.size == 1
+        val count = if (single) 1 else maxOf(factories.size, scenario.cores)
         return materializeBound(count, binding) { index ->
             factories[index % factories.size].materialize(index, scenario.seed, scenario.nodeBudget)
         }

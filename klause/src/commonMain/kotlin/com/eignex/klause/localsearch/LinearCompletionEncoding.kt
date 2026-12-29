@@ -10,6 +10,15 @@ import com.eignex.klause.theory.finiteLinearModel
 import com.eignex.klause.theory.linearTheoryModel
 import com.eignex.klause.util.ExecutionControl
 
+internal fun PreparedFactorProjections.hasFixedLinearRows(cancellation: ExecutionControl): Boolean? {
+    if (providers.encoder !== BuiltInEncoderProvider) return false
+    for (factor in problem.factors) {
+        if (cancellation()) return null
+        if (factor.variables.reals.isNotEmpty() && (factor !is Linear || !factor.isUnconditional)) return false
+    }
+    return true
+}
+
 internal class LinearCompletionEncoding(private val encoders: PreparedFactorProjections) {
     private var reusable: Boolean? = null
     private var encoded: Problem? = null
@@ -19,14 +28,7 @@ internal class LinearCompletionEncoding(private val encoders: PreparedFactorProj
         if (cancellation()) return null
         encoded?.let { return it }
         if (reusable == null) {
-            var independent = encoders.providers.encoder === BuiltInEncoderProvider
-            for (factor in encoders.problem.factors) {
-                if (cancellation()) return null
-                if (factor.variables.reals.isNotEmpty() && (factor !is Linear || !factor.isUnconditional)) {
-                    independent = false
-                }
-            }
-            reusable = independent
+            reusable = encoders.hasFixedLinearRows(cancellation) ?: return null
         }
         if (reusable != true) return encoders.finiteLinearModel(sample, cancellation)
         val indices = encoders.problem.factors.indices.filter {

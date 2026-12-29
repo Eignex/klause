@@ -26,12 +26,12 @@ import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PreparedSourceHints
 import com.eignex.klause.portfolio.ProblemFacts
 import com.eignex.klause.portfolio.SourceWorkerBinding
+import com.eignex.klause.portfolio.automaticLocalSearch
 import com.eignex.klause.portfolio.binaryIntegers
 import com.eignex.klause.portfolio.continuousMajority
 import com.eignex.klause.portfolio.isLinearBnbModel
 import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.portfolio.scoreVerifier
-import com.eignex.klause.portfolio.singleContinuousWalk
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.execution.PortfolioObservers
@@ -137,7 +137,8 @@ internal fun FinitePipeline.portfolioExecutor(
         (scenario.btPool?.size ?: 1) == 1 && isLinearBnbModel(problem) &&
         !problem.statesRealChoices() && roster.singleLpRecipe()
     val factories = if (rootOnly) roster.take(1) else roster
-    val singleLane = rootOnly || scenario.singleContinuousWalk(profile.problemClass)
+    val singleLane = rootOnly || (scenario.automaticLocalSearch && profile.problemClass == ProblemClass.Continuous &&
+        factories.size == 1)
     return PortfolioInvocation(
         preparedPlan,
         factories,

@@ -10,6 +10,7 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.WeightedClauseSource
+import com.eignex.klause.localsearch.hasFixedLinearRows
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.LpConfig
@@ -18,11 +19,13 @@ import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.presolve.binaryChannelLiteral
+import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
+import com.eignex.klause.util.ExecutionControl
 
 // What an arm needs from a model to do anything its siblings do not. A curated pool builds an arm only on
 // a model that offers all of them, and gives the slot to the next arm in its order.
@@ -62,6 +65,7 @@ internal class ProblemFacts(
     val extensionalSupports: Boolean = false,
     val realColumns: Boolean = profile.realColumns,
     val linearObjective: Boolean = true,
+    val singleContinuousLeaf: Boolean = false,
     val construction: WorkerConstructionCost = WorkerConstructionCost(0, 0),
     private val observer: ((String, WorkerEligibility) -> Unit)? = null,
     private val relaxation: (LpEmphasis) -> Boolean,
@@ -120,6 +124,9 @@ internal class ProblemFacts(
                     problem.numRealVars, problem.factors.size),
                 observer = observer,
                 linearObjective = scorer == null,
+                singleContinuousLeaf = scorer == null && profile.problemClass == ProblemClass.Continuous &&
+                    problem.numBoolVars == 0 && problem.numIntVars == 0 && problem.numRealVars > 0 &&
+                    problem.selectedFactorProjections().hasFixedLinearRows(ExecutionControl.Never) == true,
                 binaryIntegers = binary,
                 binaryEqualityObjective = (binary && problem.hasBinaryEqualityObjective(linear)) ||
                     binarySource?.let {
@@ -175,6 +182,7 @@ internal class ProblemFacts(
         ): ProblemFacts = ProblemFacts(
             ProblemProfile(problemClass, kind == Kind.COP, wide = false, scheduling = false),
             linearObjective = linearObjective,
+            singleContinuousLeaf = linearObjective && problemClass == ProblemClass.Continuous,
         ) { true }
     }
 }
