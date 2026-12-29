@@ -361,9 +361,12 @@ internal class ElementPropagator(
         }
         // Index by result ordinal: two adjacent candidates can be a whole signed word apart.
         val pending = PendingResults(state, span, tightenedRes.holeCount == 0L)
+        val seenCells = IntHashSet()
         for (k in 0 until positions.size) {
             state.checkFiniteWork()
-            pending.cover(state.intDomains[arr[positions[k]].toInt()])
+            val cell = arr[positions[k]].toInt()
+            if (!seenCells.add(cell)) continue
+            pending.cover(state.intDomains[cell])
             if (pending.empty) return true
         }
         val ex = state.elementExclusions()
