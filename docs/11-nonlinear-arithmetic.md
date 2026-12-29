@@ -273,10 +273,14 @@ The middle case does occur. Minimize `y` subject to `x*y = 1` and `y > 0`: every
 value is possible and 0 is not. Klause reports an unattained limit of 0 and does not
 present some tiny positive number as optimal.
 
-Integers are handled by branching, with the real optimum as a bound. Unboundedness needs
-care here. With the constraint `x*x = 2*y*y`, `x` can grow forever over the reals, but the
-only integer solution is `x = y = 0`. An unbounded relaxation therefore proves nothing
-about the integer problem by itself.
+Integers are handled by branching, with the real optimum as a bound, on the
+[best-bound frontier](05-search.md#the-best-bound-frontier). A branch may hold real points
+without end and no integer one, and a search that had to finish it first would never reach
+the others. A solution found elsewhere closes such a branch once its bound is no better.
+
+Unboundedness needs care here. With the constraint `x*x = 2*y*y`, `x` can grow forever over
+the reals, but the only integer solution is `x = y = 0`. An unbounded relaxation therefore
+proves nothing about the integer problem by itself.
 
 In numerical mode the box search looks for a straight ray from a solution. Minimize `z` with
 `x*y = z` over unbounded integers. At `x = 1`, `y = 0`, `z = 0`, holding `x` fixed makes the
