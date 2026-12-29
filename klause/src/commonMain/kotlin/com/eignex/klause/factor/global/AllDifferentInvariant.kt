@@ -28,8 +28,16 @@ internal class AllDifferentInvariant(
 ) : CountedInvariant() {
     // The swap limit makes the first occurrence order significant.
     private val swapHolders = if (occurrencesByVar.size == vars.size) vars else vars.distinct().toIntArray()
+    private val plainPair = vars.size == 2 && vars[0] != vars[1] && presents.isEmpty() && exceptValues.isEmpty()
+
+    private fun pairExcess(state: LocalSearchState): Int =
+        if (state.assignment.intValue(vars[0]) == state.assignment.intValue(vars[1])) 1 else 0
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
+        if (plainPair) {
+            state.intPayload[factorId] = pairExcess(state)
+            return
+        }
         val counts = MutableLongIntMap()
         var excess = 0
         for (i in vars.indices) {
@@ -45,6 +53,15 @@ internal class AllDifferentInvariant(
     private fun countsOf(state: LocalSearchState, factorId: Int) = state.refPayload[factorId] as MutableLongIntMap
 
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
+        if (plainPair) {
+            val other = when (intVar) {
+                vars[0] -> vars[1]
+                vars[1] -> vars[0]
+                else -> return 0
+            }
+            val after = if (newValue == state.assignment.intValue(other)) 1 else 0
+            return after - state.intPayload[factorId]
+        }
         val counts = countsOf(state, factorId)
         val old = state.assignment.intValue(intVar)
         if (old == newValue) return 0
@@ -64,6 +81,10 @@ internal class AllDifferentInvariant(
     }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
+        if (plainPair) {
+            state.intPayload[factorId] = pairExcess(state)
+            return
+        }
         val counts = countsOf(state, factorId)
         val cur = state.assignment.intValue(intVar)
         if (cur == oldValue) return
@@ -203,11 +224,16 @@ internal class AllDifferentInvariant(
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         if (!isViolated(state, factorId)) return
-        val counts = countsOf(state, factorId)
+        val counts = if (plainPair) null else countsOf(state, factorId)
         // Collect the duplicated values and scan them value-ascending, so the reservoir pick draws
         // from the rng in a stable order (the count map's iteration order is unspecified).
         val dupValues = LongArrayList()
-        counts.forEach { v, count -> if (count > 1) dupValues.add(v) }
+        // A violated pair has just one duplicate and no other occupied value.
+        if (counts == null) {
+            dupValues.add(state.assignment.intValue(vars[0]))
+        } else {
+            counts.forEach { v, count -> if (count > 1) dupValues.add(v) }
+        }
         if (dupValues.isEmpty()) return
         dupValues.sort()
         var value = 0L
@@ -229,14 +255,14 @@ internal class AllDifferentInvariant(
         val d = state.rootDomains[occupant]
         val targets = ValueSample(ALL_DIFFERENT_REPAIR_TARGETS, state.rng)
         d.forEachCandidate(state) { target ->
-            if (target != value && counts.getOrDefault(target, 0) == 0) targets.offer(target)
+            if (target != value && (counts == null || counts.getOrDefault(target, 0) == 0)) targets.offer(target)
         }
         if (targets.propose(state, occupant, sink)) return
         var swapsAdded = 0
         for (holder in swapHolders) {
             if (swapsAdded >= ALL_DIFFERENT_MAX_REPAIR_SWAPS) break
             val wLong = state.assignment.intValue(holder)
-            if (wLong == value || wLong !in d || counts.getOrDefault(wLong, 0) != 1) continue
+            if (wLong == value || wLong !in d || counts?.getOrDefault(wLong, 0) != 1) continue
             if (holder == occupant) continue
             val hd = state.rootDomains[holder]
             if (value !in hd) continue
