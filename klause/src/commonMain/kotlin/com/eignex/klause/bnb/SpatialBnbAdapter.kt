@@ -827,7 +827,6 @@ internal class SpatialBnbAdapter(
                 totalAdded += cuts.size
                 tangentCutsAdded += lazyCuts.size
                 quadraticCutsAdded += quadCuts.size
-                sink.lp.observeCuts(cuts.size)
                 val prevObjective = rounds.current.objective
                 rounds.resolve(cuts, stop)?.let { return it }
                 if (rounds.finished) break
@@ -871,6 +870,7 @@ internal class SpatialBnbAdapter(
         fun resolve(cuts: List<BnbLocalRow>, stop: ExecutionControl): BnbNodeLpResult? {
             driver.applyNodeEdits(emptyList(), cuts, stop).lpRejection(stop)
                 ?.let { return it.rejectedLp(exactCertified = !numericalMode, iterations) }
+            sink.lp.observeCuts(cuts.size)
             return absorb(solveNodeLp(node, current.basis, stop), stop)
         }
 
@@ -1074,10 +1074,7 @@ internal class SpatialBnbAdapter(
             }
             if (cuts.isEmpty()) break
             tangentCutsAdded += tangentCuts.size + lazyMcCormickCuts.size
-            if (quadCuts.isNotEmpty()) {
-                quadraticCutsAdded += quadCuts.size
-                sink.lp.observeCuts(quadCuts.size)
-            }
+            quadraticCutsAdded += quadCuts.size
             rounds.resolve(cuts, stop)?.let { return it }
             if (rounds.finished) break
         }
