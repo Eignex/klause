@@ -101,7 +101,6 @@ class LocalSearchProbeTest {
         assertEquals(before, state.assignment.snapshot())
     }
 
-
     @Test
     fun `small probes after a wide definition probe should preserve exact scores and assignment`() {
         val width = 2_048
