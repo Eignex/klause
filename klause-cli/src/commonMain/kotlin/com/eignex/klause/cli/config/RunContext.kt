@@ -59,7 +59,7 @@ internal class RunContext(
     debugEnabledByEnv: Boolean = false,
     debugStatsFactory: () -> CliDebugStats = ::platformDebugStats,
     nodeBudgetOverride: NodeBudget? = null,
-    phaseTimeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic,
+    private val phaseTimeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic,
 ) {
     val params: CliEngineParams = options.resolveParams()
 
@@ -105,9 +105,7 @@ internal class RunContext(
         if (params.reproducible) ExecutionControl.workScheduled(raw) else raw
     }
 
-    // One work allowance for routing and the source preparation after it; null when the cap is disabled.
-    // Milliseconds derived from `-t` convert to work, so `-t` scales deterministic effort. The shared elapsed
-    // ceiling stops preparation when the work calibration underestimates its cost.
+    // Both phases draw from the same work allowance, even when required admission outlasts optional routing.
     private val presolveAllowanceLazy = lazy {
         val explicit = processProperty(CliKnobs.presolveBudgetMs)?.toLongOrNull()
         val fraction = processProperty(CliKnobs.presolveBudgetFraction)?.toDoubleOrNull()
@@ -122,25 +120,29 @@ internal class RunContext(
             AllowanceSetting.Unlimited -> null
             is AllowanceSetting.Remaining -> PresolveBudget(setting.units)
         }
-        val timeCancel = presolveTimeCancellationOverride ?: if (params.reproducible || budgetMs <= 0L) {
-            ExecutionControl.Never
-        } else {
-            ExecutionControl.until(phaseTimeSource.markNow() + budgetMs.milliseconds)
-        }
-        budget to timeCancel
+        budget to budgetMs
     }
 
     internal val presolveAllowanceInitialized: Boolean get() = presolveAllowanceLazy.isInitialized()
 
     val presolveBudget: PresolveBudget? get() = presolveAllowanceLazy.value.first
 
-    val presolveTimeCancellation: ExecutionControl get() = presolveAllowanceLazy.value.second
+    // The elapsed ceiling protects search from underpriced work in each phase. Routing and lowering
+    // can use the entire routing window before presolve gets its first chance to run.
+    private fun phaseTimeCancellation(): ExecutionControl {
+        presolveTimeCancellationOverride?.let { return it }
+        val budgetMs = presolveAllowanceLazy.value.second
+        if (params.reproducible || budgetMs <= 0L) return ExecutionControl.Never
+        return ExecutionControl.until(phaseTimeSource.markNow() + budgetMs.milliseconds)
+    }
+
+    val presolveTimeCancellation: ExecutionControl by lazy { phaseTimeCancellation() }
 
     val routingToken: ExecutionControl by lazy {
         if (!params.openBoundProof) {
             ExecutionControl { true }
         } else {
-            val phaseStop = presolveTimeCancellation or invocationStop
+            val phaseStop = phaseTimeCancellation() or invocationStop
             presolveBudget?.let { routingSlice(it, phaseStop) } ?: phaseStop
         }
     }
