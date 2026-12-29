@@ -83,7 +83,11 @@ internal fun SymbolicLocalSearchModel.searchParams(
 ).withLifetimeCancellation(stop)
 
 // A search for a source point, whose samples are the source witnesses behind the candidates.
-internal class SymbolicSatisfaction(private val engine: LocalSearchEngine, private val params: LocalSearchParams) {
+internal class SymbolicSatisfaction(
+    private val engine: LocalSearchEngine,
+    private val params: LocalSearchParams,
+    private val stopReason: () -> TerminationReason? = { null },
+) {
     fun solve(): SolveResult = engine.solve(params, warm = null).withSourceWitness()
 
     fun open(): InstructionSlicedSolve {
@@ -102,7 +106,7 @@ internal class SymbolicSatisfaction(private val engine: LocalSearchEngine, priva
             }
 
             private fun stopNow(): SolveResult {
-                val reason = if (params.cancellation.deadline()?.hasPassedNow() == true) {
+                val reason = stopReason() ?: if (params.cancellation.deadline()?.hasPassedNow() == true) {
                     TerminationReason.Timeout
                 } else {
                     TerminationReason.Cancelled
