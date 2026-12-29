@@ -504,11 +504,6 @@ class ArrayTheoryComponent(
         return 0
     }
 
-    private fun SearchContext.cancelledAfterStep(): Boolean {
-        executionControls.cancellation.charge(1L)
-        return cancelled()
-    }
-
     private class ExtensionalityCheckState {
         var readsByArrayRep: MutableIntObjectMap<ArrayReads>? = null
         var checkedRepPairs: LongHashSet? = null

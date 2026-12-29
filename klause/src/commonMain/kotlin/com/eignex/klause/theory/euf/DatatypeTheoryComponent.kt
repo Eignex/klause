@@ -531,8 +531,7 @@ class DatatypeTheoryComponent(
         val collapsedReps = IntHashSet()
         var impliedAny = false
         while (collapseCursor < activeTrueTesterTerms.size) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return ComponentCheck.Indeterminate
+            if (context.cancelledAfterStep()) return ComponentCheck.Indeterminate
             val term = activeTrueTesterTerms[collapseCursor]
             val rep = cc.representative(term)
             val chosenCtor = trueTesterOfTerm.getOrDefault(term, -1)
@@ -568,8 +567,7 @@ class DatatypeTheoryComponent(
         var collapsedSingleCtor = false
         val collapsedSingleReps = IntHashSet()
         while (splitCursor < splitTrackedTerms.size) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return ComponentCheck.Indeterminate
+            if (context.cancelledAfterStep()) return ComponentCheck.Indeterminate
             val term = splitTrackedTerms[splitCursor]
             val rep = cc.representative(term)
             val sortId = cc.sortOf(term)
@@ -1102,8 +1100,7 @@ class DatatypeTheoryComponent(
         if (count == 0) return MutableIntObjectMap()
         val selectsByArrayRep = MutableIntObjectMap<ArrayList<ArraySelectEdge>>()
         for (i in 0 until count) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return null
+            if (context.cancelledAfterStep()) return null
             val term = arrayTheory.selectTerm(i)
             val termSort = cc.sortOf(term)
             if (sorts[termSort] == null && !arrayTheory.isArraySort(termSort)) continue
@@ -1144,8 +1141,7 @@ class DatatypeTheoryComponent(
             stackEdgeTo.add(-1)
 
             while (stackNode.size > 0) {
-                context.executionControls.cancellation.charge(1L)
-                if (context.cancelled()) return ComponentCheck.Indeterminate
+                if (context.cancelledAfterStep()) return ComponentCheck.Indeterminate
                 val depth = stackNode.size - 1
                 val curRep = stackNode[depth]
                 val edgeIdx = stackEdgeIdx[depth]
@@ -1348,8 +1344,7 @@ class DatatypeTheoryComponent(
         // An item that [visit] leaves by returning from the caller stays at the head.
         inline fun drain(context: SearchContext, visit: () -> Unit): ComponentResult {
             while (isNotEmpty()) {
-                context.executionControls.cancellation.charge(1L)
-                if (context.cancelled()) return ComponentResult.Indeterminate
+                if (context.cancelledAfterStep()) return ComponentResult.Indeterminate
                 visit()
                 advance()
             }
