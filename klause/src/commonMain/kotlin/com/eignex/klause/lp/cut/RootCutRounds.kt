@@ -87,6 +87,7 @@ internal fun <R> LpScopedSolver.separateRootCuts(
     workLimit: Long = tuning.rootCutWorkLimit,
     checkTailingOff: Boolean = true,
     progress: RootCutProgress = RootCutProgress(),
+    stopBeforeRound: (RootCutPoint<R>) -> Boolean = { false },
     resolve: (RootCutRound, RootCutPoint<R>) -> RootCutStep<R>?,
 ): R {
     val rootWorkLimit = workLimit.coerceAtLeast(0L)
@@ -105,6 +106,10 @@ internal fun <R> LpScopedSolver.separateRootCuts(
             return current.result
         }
         if (stop()) return current.result
+        if (stopBeforeRound(current)) {
+            progress.completed = true
+            return current.result
+        }
         val workingModel = state.ownerWorkingModel()
         if (workingModel == null) {
             progress.completed = true

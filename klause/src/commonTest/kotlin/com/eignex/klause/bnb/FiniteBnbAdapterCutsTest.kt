@@ -323,7 +323,7 @@ class FiniteBnbAdapterCutsTest {
             ).complete(),
         ).adapter
 
-        val expectedBound = openAdapter().use { adapter ->
+        val (expectedBound, expectedRounds) = openAdapter().use { adapter ->
             val root = rootNode(id = 0L)
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
             val lp = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
@@ -331,10 +331,10 @@ class FiniteBnbAdapterCutsTest {
                 adapter.separateRootCuts(root, lp, ExecutionControl.Never),
             )
             assertTrue(
-                adapter.rootCutRoundsRun >= 2,
+                adapter.rootCutRoundsRun > 1,
                 "expected multiple root cut rounds, got ${adapter.rootCutRoundsRun}",
             )
-            tightened.objective
+            tightened.objective to adapter.rootCutRoundsRun
         }
 
         openAdapter().use { adapter ->
@@ -367,8 +367,8 @@ class FiniteBnbAdapterCutsTest {
             }
 
             val tightened = assertIs<BnbNodeLpResult.Optimal>(finalResult)
-            assertTrue(pausedSlices >= 2, "expected multiple paused cut slices, got $pausedSlices")
-            assertTrue(adapter.rootCutRoundsRun in 2..4, "unexpected rounds ${adapter.rootCutRoundsRun}")
+            assertTrue(pausedSlices > 1, "expected multiple paused cut slices, got $pausedSlices")
+            assertEquals(expectedRounds, adapter.rootCutRoundsRun)
             assertTrue(
                 tightened.objective > initialLp.objective + 1e-6,
                 "expected resumed root cuts to tighten bound above ${initialLp.objective}, got ${tightened.objective}",
@@ -423,9 +423,9 @@ class FiniteBnbAdapterCutsTest {
                 }
                 val opt = assertIs<BnbTerminal.Optimal>(terminal)
                 assertEquals(-2.0, opt.objective, 1e-6)
-                assertTrue(pausedSlices >= 2, "expected multiple deferred slices, got $pausedSlices")
-                assertTrue(it.rootCutRoundsRun >= 2, "expected resumed root cut rounds, got ${it.rootCutRoundsRun}")
-                assertTrue(it.rootCutsAddedCount >= 2, "expected resumed root cuts, got ${it.rootCutsAddedCount}")
+                assertTrue(pausedSlices > 1, "expected multiple deferred slices, got $pausedSlices")
+                assertTrue(it.rootCutRoundsRun > 1, "expected resumed root cut rounds, got ${it.rootCutRoundsRun}")
+                assertTrue(it.rootCutsAddedCount > 1, "expected resumed root cuts, got ${it.rootCutsAddedCount}")
             }
         }
     }
@@ -473,8 +473,12 @@ class FiniteBnbAdapterCutsTest {
         val problem = fractionalCutProblem()
         val objective = fractionalCutObjective()
         val lpConfig = LpConfig(LpEmphasis.DEFAULT)
-        val lpTuning = LpTuning(cut = CutTuning(maxRootCutsPerRound = 1, maxRootCuts = 2, defaultRootCutRounds = 5))
-        val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(
+        val cutCap = 2
+        val roundCap = 5
+        val lpTuning = LpTuning(
+            cut = CutTuning(maxRootCutsPerRound = 1, maxRootCuts = cutCap, defaultRootCutRounds = roundCap),
+        )
+        fun openAdapter() = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(
             FiniteBnbAdapter.opening(
                 problem = problem,
                 objective = objective,
@@ -490,15 +494,25 @@ class FiniteBnbAdapterCutsTest {
             ).complete(),
         ).adapter
 
-        adapter.use {
+        val (expectedBound, expectedCuts, expectedRounds) = openAdapter().use { adapter ->
             val root = rootNode(id = 0L)
-            assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(root, ExecutionControl.Never))
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
+            val lp = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
+            val tightened = assertIs<BnbNodeLpResult.Optimal>(
+                adapter.separateRootCuts(root, lp, ExecutionControl.Never),
+            )
+            Triple(tightened.objective, adapter.rootCutsAddedCount, adapter.rootCutRoundsRun)
+        }
+
+        openAdapter().use { adapter ->
+            val root = rootNode(id = 0L)
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
             var targetRound = 1
             var result: BnbNodeLpResult.Optimal? = null
             for (slice in 0 until 10) {
-                val lp = assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(root, null, ExecutionControl.Never))
-                val sliceStop = ExecutionControl { it.rootCutRoundsRun >= targetRound }
-                when (val step = it.separateRootCuts(root, lp, ExecutionControl.Never, sliceStop)) {
+                val lp = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
+                val sliceStop = ExecutionControl { adapter.rootCutRoundsRun >= targetRound }
+                when (val step = adapter.separateRootCuts(root, lp, ExecutionControl.Never, sliceStop)) {
                     is BnbNodeLpResult.Indeterminate -> {
                         assertTrue(step.paused)
                         targetRound++
@@ -510,10 +524,13 @@ class FiniteBnbAdapterCutsTest {
                     else -> error("unexpected root cut result $step")
                 }
             }
-            assertIs<BnbNodeLpResult.Optimal>(result)
-            assertEquals(2, it.rootCutsAddedCount)
-            assertEquals(2, it.rootCutRoundsRun)
-            assertFalse(it.deferRootCutsForNextSlice())
+            val tightened = assertIs<BnbNodeLpResult.Optimal>(result)
+            assertTrue(adapter.rootCutsAddedCount in 1..cutCap)
+            assertTrue(adapter.rootCutRoundsRun in 1..roundCap)
+            assertEquals(expectedBound, tightened.objective, 1e-6)
+            assertEquals(expectedCuts, adapter.rootCutsAddedCount)
+            assertEquals(expectedRounds, adapter.rootCutRoundsRun)
+            assertFalse(adapter.deferRootCutsForNextSlice())
         }
     }
 
@@ -537,5 +554,9 @@ class FiniteBnbAdapterCutsTest {
             is SteppingMark -> mark.compareTo(other.mark)
             else -> mark.compareTo(other)
         }
+
+        override fun equals(other: Any?): Boolean = other is SteppingMark && mark == other.mark
+
+        override fun hashCode(): Int = mark.hashCode()
     }
 }

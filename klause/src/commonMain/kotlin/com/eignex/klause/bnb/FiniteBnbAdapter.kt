@@ -826,8 +826,25 @@ internal class FiniteBnbAdapter(
         tuning = lpTuning.cut,
         checkTailingOff = objective != null,
         progress = progress,
+        stopBeforeRound = { point -> deferOnStop && isIntegralRootOptimum(point, cutStop) },
         resolve = { round, point -> resolveRootCuts(node, round, point, cutStop, globalStop, deferOnStop) },
     )
+
+    @Suppress("ReturnCount")
+    private fun isIntegralRootOptimum(point: RootCutPoint<BnbNodeLpResult>, stop: ExecutionControl): Boolean {
+        val optimal = point.result as? BnbNodeLpResult.Optimal ?: return false
+        if (optimal.isFallback || !isLpDiscreteIntegral(optimal.primal)) return false
+        val outcome = tryVerifyRoundedPoint(optimal, stop) as? LeafOutcome.Feasible ?: return false
+        if (objective == null) return true
+        if (!outcome.optimalCompletion) return false
+        if (numericalMode) {
+            return optimal.objective.isFinite() &&
+                outcome.check.objective <= optimal.objective + objectiveClosureTolerance
+        }
+        val exactObj = outcome.check.exactObjective ?: return false
+        val exactBound = optimal.exactBound ?: return false
+        return exactObj <= exactBound
+    }
 
     // Single bounded local cut round at shallow/periodic tree nodes using the live basis.
     override fun separateNodeCuts(
