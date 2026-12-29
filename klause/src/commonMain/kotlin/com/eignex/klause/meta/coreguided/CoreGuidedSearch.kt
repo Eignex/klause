@@ -283,6 +283,7 @@ internal class CoreGuidedSearch(
             true)
     override val initialWork: Long = work
     override val canReseed: Boolean get() = false
+
     // A disjoint query can be deep in its tree while earlier cores wait for relaxation.
     override val preparationPending: Boolean
         get() = !closed && candidate == null && (transitionPreparation != null || flushPreparation != null ||
