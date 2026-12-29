@@ -7,6 +7,7 @@ import com.eignex.klause.arithmetic.transcendental.inverseNear
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.bnb.BnbColumnKind
+import com.eignex.klause.bnb.BnbConfig
 import com.eignex.klause.bnb.BnbSolve
 import com.eignex.klause.bnb.BnbTerminal
 import com.eignex.klause.bnb.ExternalBnbIncumbent
@@ -171,10 +172,7 @@ internal fun executeNumericalPolynomial(
     )
     return publication.execute {
         val spent = try {
-            val search = backtrack.copy(nodeBudget = budget, cancellation = stop)
-            if (concurrent && engine != FiniteEngine.LOCAL_SEARCH) {
-                executionScope(effectiveCores) { numerical.traverse(search, it) }
-            } else numerical.traverse(search, null)
+            numerical.traverse(backtrack.copy(nodeBudget = budget, cancellation = stop))
         } catch (_: PolynomialInterrupted) {
             false
         } catch (failure: PolynomialResourceLimit) {
@@ -242,7 +240,7 @@ private class NumericalPolynomialExecution(
         }
     }
 
-    fun traverse(backtrack: BacktrackParams, scope: ExecutionScope?): Boolean {
+    fun traverse(backtrack: BacktrackParams): Boolean {
         if (stop() || budget?.exhausted() == true || costs.any { !it.isFinite() }) return false
         val originalSelected = invocation.preparedPlan?.finiteFactorProjections?.forEngineView(model.finite)
         val relaxesDiscreteRows = quadraticSource != null && model.source.semantics.relaxesRows(0)
@@ -427,7 +425,7 @@ private class NumericalPolynomialExecution(
 
                 if (engine == FiniteEngine.LOCAL_SEARCH) {
                     return runPortfolio(
-                        scope = scope,
+                        scope = null,
                         presolvedBuild = presolvedBuild,
                         reducedObjective = reducedObjective,
                         bnbBuild = null,
@@ -520,37 +518,44 @@ private class NumericalPolynomialExecution(
                 val hasDiscreteDecisions = presolvedBuild.graph.columns.any {
                     it.kind != BnbColumnKind.REAL && it.lower < it.upper
                 }
-                if (engine == FiniteEngine.MIXED && hasDiscreteDecisions) {
-                    return runPortfolio(
+
+                fun runSpatial(scope: ExecutionScope?): Boolean {
+                    if (engine == FiniteEngine.MIXED && hasDiscreteDecisions) {
+                        return runPortfolio(
+                            scope = scope,
+                            presolvedBuild = presolvedBuild,
+                            reducedObjective = reducedObjective,
+                            bnbBuild = build,
+                            bakedFinite = baked,
+                            backtrack = backtrack,
+                            config = config,
+                            lsCompletion = makeLsCompletion(),
+                            bnbChecker = checker,
+                            rayChecker = rayChecker,
+                        )
+                    }
+                    val terminal = NumericalSpatialBnbSearch(
                         scope = scope,
-                        presolvedBuild = presolvedBuild,
-                        reducedObjective = reducedObjective,
-                        bnbBuild = build,
+                        build = build,
                         bakedFinite = baked,
                         backtrack = backtrack,
+                        sink = sink,
                         config = config,
-                        lsCompletion = makeLsCompletion(),
-                        bnbChecker = checker,
-                        rayChecker = rayChecker,
-                    )
+                        witnessChecker = checker,
+                        checkUnboundedRay = rayChecker,
+                        extraPrimalProposals = null,
+                        lifetimeStop = stop,
+                        externalCutoff = ::currentCutoff,
+                        externalExactCutoff = ::currentExactCutoff,
+                    ).use { search ->
+                        search.runToEnd().also { spatialHelperStats = search.helperSnapshot }
+                    }
+                    return recordBnbTerminal(terminal)
                 }
-                val terminal = NumericalSpatialBnbSearch(
-                    scope = scope,
-                    build = build,
-                    bakedFinite = baked,
-                    backtrack = backtrack,
-                    sink = sink,
-                    config = config,
-                    witnessChecker = checker,
-                    checkUnboundedRay = rayChecker,
-                    extraPrimalProposals = null,
-                    lifetimeStop = stop,
-                    externalCutoff = ::currentCutoff,
-                    externalExactCutoff = ::currentExactCutoff,
-                ).use { search ->
-                    search.runToEnd().also { spatialHelperStats = search.helperSnapshot }
-                }
-                return recordBnbTerminal(terminal)
+
+                // A short discrete search stays on one tree worker. The mixed portfolio still owns its lanes.
+                val shortPlunge = hasDiscreteDecisions && budget != null && budget.limit <= BnbConfig().plungeLimit
+                return if (cores > 1 && !shortPlunge) executionScope(cores, ::runSpatial) else runSpatial(null)
             }
             SpatialBnbGraphResult.Unsupported -> return false
         }
