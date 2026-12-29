@@ -37,13 +37,11 @@ internal interface OperandBox<B : OperandBox<B>> {
 // Every function encloses its image. A point argument is a degenerate box, and an argument outside the domain of a
 // function yields the empty box. The numerical and the exact arithmetic each implement the primitives; everything
 // that follows from them is defined once here and in the table.
-internal abstract class BoxArithmetic<T : Any, B : OperandBox<B>, C : Any> {
-    abstract val empty: B
+internal abstract class BoxArithmetic<T : Any, B : OperandBox<B>, C : Any> : MonomialBoxArithmetic<B>() {
     abstract val entire: B
     abstract val zero: B
     abstract val one: B
     abstract val unit: B
-    abstract val nonnegative: B
     abstract val pi: B
     abstract val halfPi: B
 
@@ -56,17 +54,8 @@ internal abstract class BoxArithmetic<T : Any, B : OperandBox<B>, C : Any> {
     abstract fun pointValue(box: B): BigFraction?
 
     abstract fun add(a: B, b: B): B
-    abstract fun multiply(a: B, b: B): B
-    abstract fun square(box: B): B
     abstract fun reciprocal(box: B): B
-    abstract fun quotient(numerator: B, denominator: B): B
     abstract fun sqrt(box: B): B
-
-    // `box^exponent` for a positive exponent under which the power increases over the whole box.
-    protected abstract fun increasingPower(box: B, exponent: Int): B
-
-    // The nonnegative `degree`-th root of a nonnegative box.
-    abstract fun root(box: B, degree: Int): B
 
     // Encloses the even or the odd integers of a box.
     protected abstract fun integers(box: B, odd: Boolean): B
@@ -92,12 +81,9 @@ internal abstract class BoxArithmetic<T : Any, B : OperandBox<B>, C : Any> {
     fun intPower(box: B, exponent: Int): B = when {
         box.isEmpty -> empty
         exponent == 0 -> one
-        exponent == 1 -> box
-        exponent == 2 -> square(box)
         exponent == Int.MIN_VALUE -> reciprocal(multiply(intPower(box, Int.MAX_VALUE), box))
         exponent < 0 -> reciprocal(intPower(box, -exponent))
-        (exponent and 1) == 0 -> increasingPower(box.magnitude(), exponent)
-        else -> increasingPower(box, exponent)
+        else -> positivePower(box, exponent)
     }
 
     // A fractional power is real only over nonnegative bases.
