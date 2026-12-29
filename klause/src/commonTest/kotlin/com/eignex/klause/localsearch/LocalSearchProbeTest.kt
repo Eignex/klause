@@ -1,20 +1,106 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.util.Cancellation
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 class LocalSearchProbeTest {
+    @Test
+    fun `a stopped transitive reader scan should leave the next probe complete`() {
+        val width = 512
+        val state = LocalSearchState(LocalSearchModel.open(boolProblem(width + 2)), Random(3))
+        state.invariants = InvariantNetwork(
+            List(width + 1) { i ->
+                val input = if (i == 0) 0 else 1
+                DefinitionalSweep.SweepNode.BoolFold(i + 1, intArrayOf(Lit.make(input, true)), true)
+            },
+            0,
+            width + 2,
+        )
+        state.recompute()
+        val before = state.assignment.snapshot()
+        val move = Move.BoolFlip(0)
+        var visits = 0L
+        val stop = ExecutionControl(Cancellation { visits >= width / 2 }, WorkMeter {
+            assertEquals(false, state.assignment.boolValue(0))
+            visits += it
+        })
+
+        val result = state.probe.scoringUnder(stop) { state.evaluateMove(move) }
+
+        assertNull(result)
+        assertEquals(before, state.assignment.snapshot())
+        state.evaluateMove(move) { assertEquals(true, state.assignment.boolValue(width + 1)) }
+        assertEquals(before, state.assignment.snapshot())
+    }
+
+    @Test
+    fun `a cached definition cone should stop while saving coordinates`() {
+        val width = 512
+        val state = LocalSearchState(LocalSearchModel.open(boolProblem(width + 1)), Random(3))
+        state.invariants = InvariantNetwork(
+            List(width) { DefinitionalSweep.SweepNode.BoolFold(it + 1, intArrayOf(Lit.make(0, true)), true) },
+            0,
+            width + 1,
+        )
+        state.recompute()
+        val move = Move.BoolFlip(0)
+        state.evaluateMove(move)
+        val before = state.assignment.snapshot()
+        var visits = 0L
+        val stop = ExecutionControl(Cancellation { visits > width }, WorkMeter {
+            assertEquals(false, state.assignment.boolValue(0))
+            visits += it
+        })
+
+        val result = state.probe.scoringUnder(stop) { state.evaluateMove(move) }
+
+        assertNull(result)
+        assertEquals(before, state.assignment.snapshot())
+    }
+
+    @Test
+    fun `stopping a real reader scan should leave all outputs available on retry`() {
+        val width = 64
+        val problem = realProblem(
+            *Array(width) { Product.real(0, 0, it + 1) },
+            realLower = DoubleArray(width + 1),
+            realUpper = DoubleArray(width + 1) { 4.0 },
+        )
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(1))
+        state.realOperators = assertNotNull(RealOperatorDefinitions.detect(problem, state.realDefinitions))
+        state.recompute()
+        val before = state.assignment.snapshot()
+        val move = Move.RealSet(0, 2.0)
+        var visits = 0L
+        val stop = ExecutionControl(Cancellation { visits >= width / 2 }, WorkMeter { visits += it })
+
+        val result = state.probe.scoringUnder(stop) { state.evaluateMove(move) }
+
+        assertNull(result)
+        assertEquals(before, state.assignment.snapshot())
+        state.evaluateMove(move) { assertEquals(4.0, state.assignment.realValue(width)) }
+        assertEquals(before, state.assignment.snapshot())
+    }
+
 
     @Test
     fun `small probes after a wide definition probe should preserve exact scores and assignment`() {
