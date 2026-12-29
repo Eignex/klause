@@ -12,6 +12,7 @@ import com.eignex.klause.theory.euf.ClassTerms
 import com.eignex.klause.theory.euf.CongruenceClosure
 import com.eignex.klause.theory.euf.CongruenceClosureComponent
 import com.eignex.klause.theory.euf.implyProven
+import com.eignex.klause.theory.euf.publishAll
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongIntMap
@@ -161,81 +162,70 @@ internal class BitVectorDomainComponent(
         return checkArrangement(context)
     }
 
+    // Links every pair the completed words and the classes disagree on, then lets the search propagate once. A split
+    // waits until nothing else is left to publish.
     private fun checkArrangement(context: SearchContext): ComponentCheck {
         checkByRep.clear()
         checkByValue.clear()
-        try {
-            for (i in entries.indices) {
+        clearSplit()
+        val published = try {
+            publishAll({ entries.size }) { i ->
                 context.executionControls.cancellation.charge(1L)
                 if (context.cancelled()) return ComponentCheck.Indeterminate
-                val entry = entries[i]
-                val value = evalBvKey(entry)
-                val rep = cc.representative(entry.ccNode)
-                val existingRep = checkByRep[rep]
-                if (existingRep == null) {
-                    checkByRep.put(rep, entry to value)
-                } else if (existingRep.second != value) {
-                    return reconcileSameClassMismatch(context, existingRep.first, entry)
-                }
-                val sameVal = checkByValue[value]
-                if (sameVal == null) {
-                    checkByValue[value] = entry
-                } else if (!cc.areEqual(sameVal.ccNode, entry.ccNode)) {
-                    return reconcileSameValueSplit(context, sameVal, entry)
-                }
+                arrange(context, entries[i])
             }
-            return ComponentCheck.Feasible
         } finally {
             checkByRep.clear()
             checkByValue.clear()
         }
+        if (published != null) {
+            clearSplit()
+            if (published !is ComponentCheck.Feasible) return published
+            val flushed = flushPendingClauses(context)
+            if (flushed !is ComponentResult.Consistent) return flushed.toCheck()
+        }
+        if (published != null || splitPending) context.requestPropagation()
+        return ComponentCheck.Feasible
     }
 
-    private fun reconcileSameClassMismatch(
-        context: SearchContext,
-        first: BvEntry,
-        second: BvEntry,
-    ): ComponentCheck {
+    // Compares a word with the first one of its class, and the first word of a class with the first one of its value.
+    // Those links reach every pair without naming each. Answers null when nothing was published.
+    private fun arrange(context: SearchContext, entry: BvEntry): ComponentCheck? {
+        val value = evalBvKey(entry)
+        val rep = cc.representative(entry.ccNode)
+        val ofClass = checkByRep[rep]
+        if (ofClass != null) {
+            return if (ofClass.second == value) null else linkClassMismatch(context, ofClass.first, entry)
+        }
+        checkByRep.put(rep, entry to value)
+        val ofValue = checkByValue[value]
+        if (ofValue != null) return linkSameValue(context, ofValue, entry)
+        checkByValue[value] = entry
+        return null
+    }
+
+    private fun linkClassMismatch(context: SearchContext, first: BvEntry, second: BvEntry): ComponentCheck {
         val eqLit = equalityLiteral(context, first.ccNode, second.ccNode)
             ?: return ComponentCheck.Indeterminate
-        val flushed = flushPendingClauses(context)
-        if (flushed !is ComponentResult.Consistent) return flushed.toCheck()
-        if (context.litTruth(eqLit) == true) {
-            context.requestPropagation()
-            return ComponentCheck.Feasible
-        }
         return classNodes.assertEquality(context, eqLit, first.ccNode, second.ccNode)?.toCheck()
             ?: ComponentCheck.Indeterminate
     }
 
-    private fun reconcileSameValueSplit(
-        context: SearchContext,
-        first: BvEntry,
-        second: BvEntry,
-    ): ComponentCheck {
+    private fun linkSameValue(context: SearchContext, first: BvEntry, second: BvEntry): ComponentCheck? {
         val pairKey = CongruenceClosure.unorderedPair(first.ccNode, second.ccNode)
         val alreadyLinked = sharedEqLiterals.getOrDefault(pairKey, -1) >= 0
         val eqLit = equalityLiteral(context, first.ccNode, second.ccNode)
             ?: return ComponentCheck.Indeterminate
-        val flushed = flushPendingClauses(context)
-        if (flushed !is ComponentResult.Consistent) return flushed.toCheck()
-        if (!alreadyLinked) {
-            context.requestPropagation()
-            return ComponentCheck.Feasible
-        }
+        if (!alreadyLinked) return ComponentCheck.Feasible
         val equal = context.litTruth(eqLit)
-        if (equal == null) {
-            if (cc.areDisequal(first.ccNode, second.ccNode)) {
-                val proof = cc.explainDisequality(first.ccNode, second.ccNode)
-                    ?: return ComponentCheck.Indeterminate
-                return context.implyProven(eqLit xor 1, proof, falsified = false).toCheck()
-            }
-            splitOn(eqLit)
-            context.requestPropagation()
-            return ComponentCheck.Feasible
+        if (equal != null) return if (equal) ComponentCheck.Feasible else null
+        if (cc.areDisequal(first.ccNode, second.ccNode)) {
+            val proof = cc.explainDisequality(first.ccNode, second.ccNode)
+                ?: return ComponentCheck.Indeterminate
+            return context.implyProven(eqLit xor 1, proof, falsified = false).toCheck()
         }
-        if (equal) context.requestPropagation()
-        return ComponentCheck.Feasible
+        if (!splitPending) splitOn(eqLit)
+        return null
     }
 
     private fun assertClassEqualities(ctx: SearchContext): ComponentResult {
