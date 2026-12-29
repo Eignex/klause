@@ -56,6 +56,7 @@ internal class NumericalSpatialBnbSearch(
 ), ReseedGuard {
 
     private val discrete = build.graph.columns.any { it.kind != BnbColumnKind.REAL && it.lower < it.upper }
+
     // A short discrete budget can run out before a second lane reaches a useful leaf.
     private val treeScope = scope?.takeUnless {
         discrete && nodeBudget != null && nodeBudget.limit <= BnbConfig().plungeLimit
