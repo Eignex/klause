@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.arithmetic.internals
 
+import com.eignex.klause.factor.table.ConflictTable
 import com.eignex.klause.intColumns
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Lit
@@ -12,6 +13,7 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -70,6 +72,29 @@ class LinearHelpersHoleReasonsTest {
             )
             assertContentEquals(expected, reason)
         }
+    }
+
+    @Test
+    fun `queued factors finish independent explanations before pruning`() {
+        val root = intDomainFromSurvivors(LongArray(129) { it * 2L })
+        val first = ConflictTable(intArrayOf(0), longArrayOf(12))
+        val second = ConflictTable(intArrayOf(1), longArrayOf(24))
+        val state = recordingState(intProblem(arrayOf(root, root), first, second))
+        state.beginRootFixpoint().forEach { }
+        state.workLimit = state.work + 32
+        assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
+        assertTrue(12L in state.intDomains[0])
+
+        repeat(24) {
+            if (state.rootFixpointPending) {
+                state.workLimit = state.work + 32
+                assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
+            }
+        }
+
+        assertFalse(state.rootFixpointPending)
+        assertFalse(12L in state.intDomains[0])
+        assertFalse(24L in state.intDomains[1])
     }
 
     @Test
