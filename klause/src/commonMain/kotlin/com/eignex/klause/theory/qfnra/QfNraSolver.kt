@@ -415,7 +415,9 @@ internal class QfNraQuery(
         val reducedFormula = formulaReduction.formula
         var refuted = false
         val witness = work.probe {
-            refuted = refutePolynomialSigns(reducedFormula, arithmetic, MAX_WITNESS_ATOMS, MAX_WITNESS_TERMS) ||
+            val conjuncts = reducedFormula.conjunctiveAtoms(arithmetic, MAX_WITNESS_ATOMS)
+            refuted = (conjuncts != null &&
+                preparePolynomialSignRefutation(conjuncts, realCount, arithmetic).complete()) ||
                 refutePolynomialConsequences(reducedFormula, arithmetic, MAX_WITNESS_ATOMS, MAX_WITNESS_TERMS,
                     MAX_WITNESS_BITS) ||
                 reducedFormula.refuteBooleans(arithmetic, MAX_WITNESS_ATOMS, MAX_WITNESS_TERMS, MAX_WITNESS_BITS)
