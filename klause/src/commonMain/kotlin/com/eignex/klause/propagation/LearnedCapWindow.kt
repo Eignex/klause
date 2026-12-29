@@ -71,7 +71,7 @@ private fun PropagationState.generalCapPolicy(
         }
         val shared = scope?.references?.takeIf { it.storeSize == learned.size }
         val scanWork = booleanReasons.scanWork + intMinReason.size + intMaxReason.size + undo.size * 3L +
-            learned.pendingAttach.size
+            learned.pendingAttach.size + (generalLearnedClauses?.referenceScanWork ?: 0L)
         if (unfunded || (shared == null && references == null && !scan.supports(scanWork, 0L))) {
             return hasLearnedReason(baseFactorCount + index, budget)
         }

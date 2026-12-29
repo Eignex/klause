@@ -192,7 +192,7 @@ internal fun isFlatClauseLazyReason(reason: IntArray?): Boolean =
 
 internal fun flatClauseLazyIndex(reason: IntArray): Int = reason[LAZY_PAYLOAD]
 
-internal fun remapFlatClauseMarker(reason: IntArray?, remap: IntArray) {
+internal fun stageRemapFlatClauseMarker(reason: IntArray?, remap: IntArray) {
     if (!isLazyReason(reason)) return
     val marker = requireNotNull(reason)
     var offset = 0
@@ -200,8 +200,30 @@ internal fun remapFlatClauseMarker(reason: IntArray?, remap: IntArray) {
         when (marker[offset + 1]) {
             FLAT_LEARNED_CLAUSE -> {
                 val oldIdx = marker[offset + LAZY_PAYLOAD]
-                if (oldIdx in remap.indices && remap[oldIdx] >= 0) {
-                    marker[offset + LAZY_PAYLOAD] = remap[oldIdx]
+                if (oldIdx >= 0 && oldIdx in remap.indices && remap[oldIdx] >= 0) {
+                    marker[offset + LAZY_PAYLOAD] = remap[oldIdx].inv()
+                }
+                return
+            }
+            EXTENDED -> {
+                val count = marker[offset + HEADER]
+                offset = offset + HEADER + 1 + count
+            }
+            else -> return
+        }
+    }
+}
+
+internal fun finishRemapFlatClauseMarker(reason: IntArray?) {
+    if (!isLazyReason(reason)) return
+    val marker = requireNotNull(reason)
+    var offset = 0
+    while (offset + HEADER <= marker.size && marker[offset] == LAZY_MARKER) {
+        when (marker[offset + 1]) {
+            FLAT_LEARNED_CLAUSE -> {
+                val encoded = marker[offset + LAZY_PAYLOAD]
+                if (encoded < 0) {
+                    marker[offset + LAZY_PAYLOAD] = encoded.inv()
                 }
                 return
             }

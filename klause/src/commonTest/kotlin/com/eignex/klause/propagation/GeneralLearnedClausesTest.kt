@@ -153,21 +153,23 @@ class GeneralLearnedClausesTest {
     }
 
     @Test
-    fun `mid search compaction remaps live lazy atom reasons without corrupting conflict analysis`() {
-        val problem = Problem(4, 2, arrayOf(IntDomain(0, 10), IntDomain(0, 10)), emptyArray())
+    fun `mid search compaction remaps aliased lazy atom reasons strictly once`() {
+        val problem = Problem(5, 2, arrayOf(IntDomain(0, 10), IntDomain(0, 10)), emptyArray())
         val session = PropagationSession(problem, nativeSat = false)
         val xGe5 = session.boundGeLit(0, 5, positive = true)
+        val yLe3 = session.boundLeLit(1, 3, positive = true)
         val yGe6 = session.boundGeLit(1, 6, positive = true)
         val yLe5 = session.boundLeLit(1, 5, positive = true)
-        // Dummy clause at index 0 to be dropped by compaction so index 1 shifts to index 0.
-        session.addLearnedClause(Clause(intArrayOf(Lit.make(3, true), Lit.make(3, false))), lbd = 9)
-        // 5-literal clause at index 1 forces y >= 6 via lazy atom reason.
+        // Row 0 is dropped so kept rows shift down: row 1 -> 0 and row 2 -> 1.
+        session.addLearnedClause(Clause(intArrayOf(Lit.make(0, true), Lit.make(4, true))), lbd = 9)
+        // Kept decoy row at index 1 (shifts to 0) references unassigned b4.
+        session.addLearnedClause(Clause(intArrayOf(Lit.make(4, false), yLe3)), lbd = 2, permanent = true)
+        // 5-literal clause at index 2 (shifts to 1) forces y >= 6 via a lazy marker aliased across atoms.ant and
+        // intMinAntecedents. Double-remapping 2 -> 1 -> 0 would point it at the b4 decoy row instead.
         session.addLearnedClause(
             Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false), Lit.negate(xGe5), yGe6)),
             lbd = 4,
         )
-        // Conflict trigger at index 2 once y >= 6 and b3 is true: (!b3 \/ y <= 5).
-        session.addLearnedClause(Clause(intArrayOf(Lit.make(3, false), yLe5)), lbd = 2, permanent = true)
 
         assertIs<PropagationResult.Implied>(session.pinBool(0, true))
         assertIs<PropagationResult.Implied>(session.pinBool(1, true))
@@ -175,15 +177,53 @@ class GeneralLearnedClausesTest {
         assertIs<PropagationResult.Implied>(session.pinIntAtLeast(0, 5))
         assertEquals(6L, session.intDomain(1).min)
 
-        // Compact while the lazy atom reason from index 1 is live on the trail, dropping index 0.
+        // Compact while the aliased lazy atom reason from index 2 is live on the trail, dropping only index 0.
         session.forgetLearnedClauses { index, _ -> index != 0 }
         assertEquals(2, session.learnedClauseCount)
 
-        // Trigger a conflict through the remapped lazy atom reason and verify 1UIP succeeds soundly.
-        val unsat = assertIs<PropagationResult.Unsat>(session.pinBool(3, true))
+        // Conflict at level 4 forces 1UIP to resolve y >= 6 through the remapped lazy atom reason.
+        val unsat = assertIs<PropagationResult.Unsat>(
+            session.addLearnedClause(Clause(intArrayOf(Lit.negate(xGe5), yLe5)), lbd = 2),
+        )
         val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(unsat.learnedClause)
         assertTrue(learned.asserting)
-        assertTrue(learned.literals.isNotEmpty())
+        assertEquals(3, learned.backjumpLevel)
+        assertTrue(learned.literals.none { Lit.variable(it) == 4 })
+
+        session.popToLevel(learned.backjumpLevel)
+        assertIs<PropagationResult.Implied>(session.addLearned(learned))
+        assertEquals(4L, session.intDomain(0).max)
+        assertNull(session.boolValue(4))
+    }
+
+    @Test
+    fun `imported flat clauses and units surface through pending attachments and propagatePendingUnits`() {
+        val problem = Problem(2, 2, arrayOf(IntDomain(0, 10), IntDomain(0, 10)), emptyArray())
+        val producer = PropagationSession(problem, nativeSat = false)
+        val consumer = PropagationSession(problem, nativeSat = false)
+        val xLe4 = producer.boundLeLit(0, 4, positive = true)
+        producer.addLearnedClause(Clause(intArrayOf(Lit.make(0, false), xLe4)), lbd = 2)
+
+        val exported = producer.exportGlueClauses(maxLbd = 2, maxLen = 4)
+        assertEquals(1, exported.size)
+        assertEquals(0, consumer.pendingClauseAttachments)
+        assertFalse(consumer.hasPendingUnits)
+
+        assertTrue(consumer.tryImportClause(exported.single(), origin = 3))
+        assertEquals(1, consumer.pendingClauseAttachments)
+        assertFalse(consumer.hasPendingUnits)
+
+        // Import a unit integer-atom clause (y >= 7) and settle both pending unit and pending binary attachment.
+        val unitYGe7 = SharedClause(intArrayOf(), longArrayOf(1L, 0L, 7L, 0L), lbd = 1)
+        assertTrue(consumer.tryImportClause(unitYGe7, origin = 4))
+        assertTrue(consumer.hasPendingUnits)
+        assertIs<PropagationResult.Implied>(consumer.propagatePendingUnits())
+        assertEquals(7L, consumer.intDomain(1).min)
+        assertEquals(0, consumer.pendingClauseAttachments)
+        assertFalse(consumer.hasPendingUnits)
+
+        assertIs<PropagationResult.Implied>(consumer.pinBool(0, true))
+        assertEquals(4L, consumer.intDomain(0).max)
     }
 
     @Test

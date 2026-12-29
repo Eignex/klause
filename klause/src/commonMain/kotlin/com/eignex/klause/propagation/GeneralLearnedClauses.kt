@@ -71,6 +71,15 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
 
     private val reasonSlice = ReasonSlice()
 
+    val pendingAttachmentCount: Int
+        get() = pendingAttach.size - pendingAttachHead
+
+    val hasPendingUnits: Boolean
+        get() = unitsPending
+
+    val referenceScanWork: Long
+        get() = atomReasonIndex.size.toLong() + pendingAttachmentCount + (rechecks.size - recheckHead)
+
     val hasPending: Boolean
         get() = pendingAttachHead < pendingAttach.size ||
             recheckHead < rechecks.size ||
@@ -1030,9 +1039,11 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
             budget.atomicCopy(column)
         }
         if (liveLazyAtomReasons > 0) {
+            var holeReasons = 0L
+            state.boundHistory.forEachHoleReason { holeReasons++ }
             budget.atomic(
-                state.atoms.ant.size.toLong() + state.atoms.undoAnt.size + state.intMinAntecedents.size * 2L +
-                    state.undo.size * 2L + 16L,
+                (state.atoms.ant.size.toLong() + state.atoms.undoAnt.size + state.intMinAntecedents.size * 2L +
+                    state.undo.size * 2L + holeReasons) * 2L + 16L,
             )
         }
     }
@@ -1134,33 +1145,40 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         }
     }
 
-    private fun remapLiveLazyAtomReasons(remap: IntArray) {
+    private inline fun forEachLiveAtomReason(action: (IntArray?) -> Unit) {
         val atoms = state.atoms
         for (i in atoms.ant.indices) {
             state.work++
-            remapFlatClauseMarker(atoms.ant[i], remap)
+            action(atoms.ant[i])
         }
         for (i in atoms.undoAnt.indices) {
             state.work++
-            remapFlatClauseMarker(atoms.undoAnt[i], remap)
+            action(atoms.undoAnt[i])
         }
         for (i in state.intMinAntecedents.indices) {
             state.work++
-            remapFlatClauseMarker(state.intMinAntecedents[i], remap)
-            remapFlatClauseMarker(state.intMaxAntecedents[i], remap)
+            action(state.intMinAntecedents[i])
+            action(state.intMaxAntecedents[i])
         }
         val undo = state.undo
         for (i in 0 until undo.size) {
             if (undo.tagAt(i) == 1) {
                 state.work++
-                remapFlatClauseMarker(undo.minAnt[i], remap)
-                remapFlatClauseMarker(undo.maxAnt[i], remap)
+                action(undo.minAnt[i])
+                action(undo.maxAnt[i])
             }
         }
         state.boundHistory.forEachHoleReason { reason ->
             state.work++
-            remapFlatClauseMarker(reason, remap)
+            action(reason)
         }
+    }
+
+    private fun remapLiveLazyAtomReasons(remap: IntArray) {
+        // Two-pass bit-inversion handles aliased marker arrays (shared across `atoms.ant`, `intMinAntecedents`,
+        // `undo`, and `boundHistory`) so each array is remapped strictly once without allocating a visited set.
+        forEachLiveAtomReason { stageRemapFlatClauseMarker(it, remap) }
+        forEachLiveAtomReason { finishRemapFlatClauseMarker(it) }
         state.lazyReasonMemo.clear()
     }
 

@@ -729,7 +729,13 @@ class PropagationSession private constructor(
         return null
     }
 
-    internal val pendingClauseAttachments: Int get() = state.learned.pendingAttach.size
+    internal val pendingClauseAttachments: Int
+        get() = state.learned.pendingAttach.size + (state.generalLearnedClauses?.pendingAttachmentCount ?: 0)
+
+    internal val hasPendingUnits: Boolean
+        get() = state.nativeEngine?.hasPendingUnits ?: (
+            state.learned.unitsPending || state.generalLearnedClauses?.hasPendingUnits == true
+        )
 
     internal fun abandonRestartClauseFixpoint() {
         state.deferUnfiredAttachments()
@@ -1410,8 +1416,7 @@ class PropagationSession private constructor(
 
     internal fun propagatePendingUnits(): PropagationResult {
         bakedUnsat?.let { return it }
-        val pending = state.nativeEngine?.hasPendingUnits ?: state.learned.unitsPending
-        return if (pending) propagateAtCurrentLevel { true } else PropagationResult.Implied.EMPTY
+        return if (hasPendingUnits) propagateAtCurrentLevel { true } else PropagationResult.Implied.EMPTY
     }
 
     /** Request a bounded learned-store compaction, preserving permanent, live and historical reasons.

@@ -1059,7 +1059,7 @@ internal class FiniteBnbAdapter(
         clauseExchangeStarted = true
         val before = session.pendingClauseAttachments
         ex.onSearchStart(session)
-        if (session.pendingClauseAttachments > before || session.explanationState.learned.unitsPending) {
+        if (session.pendingClauseAttachments > before || session.hasPendingUnits) {
             importedPeerClauses = true
             if (objective != null) importedPeerDeductions = true
             when (settleImportedClauses(session, stop)) {
@@ -1343,7 +1343,7 @@ internal class FiniteBnbAdapter(
         } else {
             ex.onRestart(session)
         }
-        if (session.pendingClauseAttachments <= before && !session.explanationState.learned.unitsPending) {
+        if (session.pendingClauseAttachments <= before && !session.hasPendingUnits) {
             return false
         }
         importedPeerClauses = true
