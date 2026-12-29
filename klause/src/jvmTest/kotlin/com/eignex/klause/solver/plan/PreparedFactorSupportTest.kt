@@ -106,7 +106,7 @@ class PreparedFactorSupportTest(
         val nativeOnly = setOf(
             "exactRealEquality", "realFunction", "xor", "gaussianXor", "reifiedCardinality", "allDifferentTuples",
             "globalCardinality", "nValue", "reified", "binPacking", "sort", "valuePrecede", "lexLess", "inverse",
-            "symmetricAllDifferent", "circuit", "rootedTree", "cumulative", "diffn", "table",
+            "symmetricAllDifferent", "circuit", "rootedTree", "cumulative", "diffn", "boxPacking", "table",
             "conflictTable", "regular", "sparseRegular", "mdd", "symmetryHandling",
         )
         val kind = name.substringBeforeLast("-")

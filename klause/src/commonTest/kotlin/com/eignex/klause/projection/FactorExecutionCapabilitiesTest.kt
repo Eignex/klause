@@ -127,7 +127,7 @@ class FactorExecutionCapabilitiesTest {
             Circuit(intArrayOf(0, 1), true) to filteringLp,
             Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1) to filteringLp,
             Cumulative.unary(intArrayOf(0, 1), longArrayOf(1, 1)) to filteringLp,
-            BoxPacking(3, intArrayOf(0, 1, 2, 3, 4, 5), intArrayOf(3, 4, 5, 0, 1, 2), true) to filtering,
+            BoxPacking(3, intArrayOf(0, 1, 2, 3, 1, 2), intArrayOf(3, 3, 3, 2, 2, 2), true) to filtering,
             Diffn(intArrayOf(0, 1), intArrayOf(2, 3), longArrayOf(1, 1), longArrayOf(1, 1)) to filteringLp,
             LexLess(intArrayOf(0), intArrayOf(1), true) to filtering,
             Sort(intArrayOf(0, 1), intArrayOf(2, 3)) to filtering,
