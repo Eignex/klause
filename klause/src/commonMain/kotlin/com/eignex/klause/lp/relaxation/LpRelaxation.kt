@@ -321,7 +321,7 @@ internal inline fun LpRelaxation.solveLeaf(
     sink: LpStatsSink?,
     solve: (((FloatLpResult) -> Boolean)?) -> CertifiedLpResult,
     retryInfeasible: () -> Unit,
-    polish: ((Sample) -> Boolean) -> LeafRealResult?,
+    polish: (FloatLeafRetry) -> LeafRealResult?,
 ): LeafRealResult {
     val accept = toleranceCheck.floatingOptimumAcceptance()
     val unscaled = toleranceCheck.unscaledOptimumAcceptance()

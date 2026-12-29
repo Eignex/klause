@@ -633,7 +633,9 @@ private fun addReducedRow(
     }
 }
 
-// Returns the acceptance predicate for a reduced-model tighter-tolerance retry when either:
+internal class FloatLeafRetry(val accept: (Sample) -> Boolean, val refused: Boolean)
+
+// Use a reduced-model tighter-tolerance retry when either:
 // (1) a numerical leaf optimum only passed via scaled-row slack (failing `unscaled`), so polishing tries to find an
 //     unscaled-feasible point without withdrawing the scaled optimum if none exists, or
 // (2) source acceptance refused the first float optimum completely.
@@ -647,17 +649,17 @@ internal fun retryTargetForFloatLeaf(
     unscaled: ((Sample) -> Boolean)?,
     refused: Boolean,
     numericalDeductions: Boolean,
-): ((Sample) -> Boolean)? {
+): FloatLeafRetry? {
     if (!numericalDeductions) return null
     val floatOptimum = certified.floatOptimum
     if (certified.verdict == LpVerdict.TOLERANCE_OPTIMUM && floatOptimum != null && unscaled != null) {
         val candidate = sample.copy(reals = relaxation.floatReals(floatOptimum.primal, problem))
-        return if (!unscaled(candidate)) unscaled else null
+        return if (!unscaled(candidate)) FloatLeafRetry(unscaled, refused = false) else null
     }
     if (refused && accept != null &&
         (certified.verdict == LpVerdict.INDETERMINATE || certified.verdict == LpVerdict.CERTIFIED_BOUND)
     ) {
-        return accept
+        return FloatLeafRetry(accept, refused = true)
     }
     return null
 }
@@ -667,7 +669,7 @@ private inline fun polishRefusedFloatLeaf(
     relaxation: LpRelaxation,
     problem: Problem,
     sample: Sample,
-    accept: (Sample) -> Boolean,
+    target: FloatLeafRetry,
     cancellation: ExecutionControl,
     context: LpSolveContext,
     pricing: LpPricingOptions,
@@ -692,13 +694,15 @@ private inline fun polishRefusedFloatLeaf(
     val fullPrimal = reduced.fixedValues.copyOf()
     for (k in reduced.sourceColumns.indices) fullPrimal[reduced.sourceColumns[k]] = result.primal[k]
     val reals = relaxation.floatReals(fullPrimal, problem)
-    if (accept(sample.copy(reals = reals)) && !cancellation()) {
+    if (target.accept(sample.copy(reals = reals)) && !cancellation()) {
         return LeafRealResult(LpVerdict.TOLERANCE_OPTIMUM, reals)
     }
+    // An optimum accepted with scaled slack takes precedence over a rounded, more costly point.
+    if (!target.refused) return null
     for (increase in listOf(true, false)) {
         if (cancellation()) return null
         val point = reduced.inwardPoint(relaxation, result, reals, increase, tightTol, cancellation) ?: continue
-        if (accept(sample.copy(reals = point)) && !cancellation()) {
+        if (target.accept(sample.copy(reals = point)) && !cancellation()) {
             return LeafRealResult(LpVerdict.TOLERANCE_OPTIMUM, point)
         }
     }
@@ -760,14 +764,14 @@ internal fun retryRefusedFloatLeaf(
     relaxation: LpRelaxation,
     problem: Problem,
     sample: Sample,
-    accept: (Sample) -> Boolean,
+    target: FloatLeafRetry,
     cancellation: ExecutionControl,
     context: LpSolveContext,
     pricing: LpPricingOptions,
     sink: LpStatsSink?,
     workLimit: Long = 0L,
 ): LeafRealResult? = polishRefusedFloatLeaf(
-    relaxation, problem, sample, accept, cancellation, context, pricing, workLimit,
+    relaxation, problem, sample, target, cancellation, context, pricing, workLimit,
 ) { solver ->
     try {
         solver.solve()
@@ -782,14 +786,14 @@ internal fun openRetryRefusedFloatLeaf(
     relaxation: LpRelaxation,
     problem: Problem,
     sample: Sample,
-    accept: (Sample) -> Boolean,
+    target: FloatLeafRetry,
     cancellation: ExecutionControl,
     context: LpSolveContext,
     pricing: LpPricingOptions,
     sink: LpStatsSink?,
 ): LpSolveCursor<LeafRealResult?> = LpSolveCursor {
     polishRefusedFloatLeaf(
-        relaxation, problem, sample, accept, cancellation, context, pricing, workLimit = 0L,
+        relaxation, problem, sample, target, cancellation, context, pricing, workLimit = 0L,
     ) { solver ->
         val observer = sink?.certificationObserver(LpRoute.STANDALONE)
         var reported = LpSolveMetrics()

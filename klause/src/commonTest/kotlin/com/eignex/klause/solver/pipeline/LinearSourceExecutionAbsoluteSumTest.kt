@@ -8,6 +8,7 @@ import com.eignex.klause.ir.sourceTerms
 import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.solver.execution.LinearSourceConclusion
 import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.prepareSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -24,7 +25,7 @@ class LinearSourceExecutionAbsoluteSumTest {
             mpsSemantics(SourceTolerance(absolute = oneOver(10_000_000))), emptySet(),
             listOf(LinearSourceExtension.AbsoluteSum(2, listOf(0, 1))),
         )
-        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE)
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
 
         val outcome = assertNotNull(invocation.solveFinite().linearSource)
 
