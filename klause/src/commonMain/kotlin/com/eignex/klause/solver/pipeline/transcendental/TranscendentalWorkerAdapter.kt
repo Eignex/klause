@@ -12,6 +12,12 @@ import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchEngine
+import com.eignex.klause.meta.alns.NeighborhoodAlns
+import com.eignex.klause.meta.alns.NeighborhoodCondition
+import com.eignex.klause.meta.alns.NeighborhoodRepair
+import com.eignex.klause.meta.alns.NeighborhoodResult
+import com.eignex.klause.meta.alns.neighborhoodAlnsWorker
+import com.eignex.klause.meta.alns.tightestBounds
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioWorker
@@ -29,12 +35,6 @@ import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.witnessCertificate
-import com.eignex.klause.solver.neighborhood.ExactNeighborhood
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCompletion
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
-import com.eignex.klause.solver.neighborhood.exactNeighborhoodWorker
-import com.eignex.klause.solver.neighborhood.tightestBounds
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TranscendentalAssignment
 import com.eignex.klause.solver.open.TranscendentalTheoryExecution
@@ -81,7 +81,7 @@ internal class TranscendentalWorkerAdapter(
     private val binding: EngineInvocation? = null,
     private val composition: SharedTranscendentalModel? = null,
     private val tuning: EngineTuning = EngineTuning.DEFAULT,
-) : AutoCloseable, ExactNeighborhoodCompletion {
+) : AutoCloseable, NeighborhoodRepair {
     private val started = TimeSource.Monotonic.markNow()
     private val external = params.timeout.withAccounting(params.cancellation) or params.cancellation
     private val nodeBudget = params.nodeBudget ?: params.strategy.nodeBudget
@@ -190,7 +190,7 @@ internal class TranscendentalWorkerAdapter(
                     solved ?: SolveResult.Unknown(reason(), handle.stats)
                 }
             }.also { it.family = ArmFamily.LocalSearch }
-            else -> exactNeighborhoodWorker(
+            else -> neighborhoodAlnsWorker(
                 "${strategy.labelPrefix}+exact-transcendental", strategy.arm,
                 strategy.family,
                 objective = null, lifetime = external or params.strategy.localSearch.cancellation,
@@ -369,17 +369,17 @@ internal class TranscendentalWorkerAdapter(
                 upper[coord] = value
             }
             val before = service.work
-            val checked = check(ExactNeighborhoodCondition(bools, lower, upper), cancellation)
+            val checked = check(NeighborhoodCondition(bools, lower, upper), cancellation)
             val work = (service.work - before).coerceAtLeast(1L)
             when (checked) {
-                is ExactNeighborhoodResult.Witness -> {
+                is NeighborhoodResult.Witness -> {
                     val witness = checked.sample
                     val reals = DoubleArray(built.sourceRealCount) { witness.approximateRealValue(it) }
                     val projected = candidate.copy(reals = reals).also { it.completedSourceWitness = witness }
                     Completion.Witness(projected, work)
                 }
-                ExactNeighborhoodResult.Refuted -> Completion.Refuted(work = work)
-                ExactNeighborhoodResult.Undecided, ExactNeighborhoodResult.Paused -> Completion.Undecided(work = work)
+                NeighborhoodResult.Refuted -> Completion.Refuted(work = work)
+                NeighborhoodResult.Undecided, NeighborhoodResult.Paused -> Completion.Undecided(work = work)
             }
         }
         val lsEngine = LocalSearchEngine(
@@ -414,10 +414,10 @@ internal class TranscendentalWorkerAdapter(
         } else OpenTheoryResult.Unknown(reason(), SolveStats.EMPTY)
     }
 
-    private fun neighborhood(): ExactNeighborhood {
+    private fun neighborhood(): NeighborhoodAlns {
         val local = params.strategy.localSearch
         val moves = minOf(local.maxFlips, params.strategy.alnsIterations.toLong())
-        return ExactNeighborhood(source.boolCount, initialCenters(), this,
+        return NeighborhoodAlns(source.boolCount, initialCenters(), this,
             coordinateValues = { sample -> centers(sample) }, seed = local.randomSeed ?: 0,
             nodeBudget = nodeBudget?.allowance, maximumMoves = moves,
             maximumInstructions = local.maxInstructions ?: Long.MAX_VALUE, nativeWork = { service.work })
@@ -433,13 +433,13 @@ internal class TranscendentalWorkerAdapter(
     }
 
     override fun check(
-        condition: ExactNeighborhoodCondition,
+        condition: NeighborhoodCondition,
         cancellation: ExecutionControl,
-    ): ExactNeighborhoodResult {
+    ): NeighborhoodResult {
         require(condition.cutoff == null) { "transcendental satisfaction has no objective cutoff" }
         val pins = root.rational
         if (condition.bools.any { (id, value) -> pins.bools[id]?.let { it != value } == true }) {
-            return ExactNeighborhoodResult.Refuted
+            return NeighborhoodResult.Refuted
         }
         val lower = tightestBounds(condition.lower, pins.lower, true)
         val upper = tightestBounds(condition.upper, pins.upper, false)
@@ -447,9 +447,9 @@ internal class TranscendentalWorkerAdapter(
             root.lowerStrict.filter { lower[it] == pins.lower[it] }.toSet(),
             root.upperStrict.filter { upper[it] == pins.upper[it] }.toSet())
         return when (val result = service.check(scoped, cancellation)) {
-            is TranscendentalCheckResult.Witness -> ExactNeighborhoodResult.Witness(capture(result.value))
-            TranscendentalCheckResult.Refuted -> ExactNeighborhoodResult.Refuted
-            TranscendentalCheckResult.Unknown -> ExactNeighborhoodResult.Undecided
+            is TranscendentalCheckResult.Witness -> NeighborhoodResult.Witness(capture(result.value))
+            TranscendentalCheckResult.Refuted -> NeighborhoodResult.Refuted
+            TranscendentalCheckResult.Unknown -> NeighborhoodResult.Undecided
         }
     }
 

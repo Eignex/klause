@@ -6,6 +6,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialResource
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.meta.alns.alnsNativeInstructions
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.PolynomialTheoryParams
@@ -102,7 +103,7 @@ class QuadraticWorkerRuntimeTest {
 
         handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1) {}
 
-        assertEquals(quadraticNativeInstructions(5), (handle as InstructionSlicedSearch).chargedInstructions)
+        assertEquals(alnsNativeInstructions(5), (handle as InstructionSlicedSearch).chargedInstructions)
         assertSame(partial, handle.completion)
         assertEquals(5L, native.work)
     }

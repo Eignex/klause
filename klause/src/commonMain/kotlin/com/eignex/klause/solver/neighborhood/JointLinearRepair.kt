@@ -19,6 +19,12 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.optimization.LinearAuthority
 import com.eignex.klause.lp.optimization.atScope
 import com.eignex.klause.lp.optimization.checkWitness
+import com.eignex.klause.meta.alns.NeighborhoodAlns
+import com.eignex.klause.meta.alns.NeighborhoodCondition
+import com.eignex.klause.meta.alns.NeighborhoodProposal
+import com.eignex.klause.meta.alns.NeighborhoodRepair
+import com.eignex.klause.meta.alns.NeighborhoodResult
+import com.eignex.klause.meta.alns.coordinateValues
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -35,7 +41,7 @@ import kotlin.math.round
 import kotlin.time.TimeSource
 
 internal data class JointRepairAttempt(
-    val result: ExactNeighborhoodResult,
+    val result: NeighborhoodResult,
     val reason: TerminationReason? = null,
     val feasiblePoint: Sample? = null,
     val bound: SourceEvidence? = null,
@@ -67,7 +73,7 @@ internal class JointLinearRepair(
     private val onComparison: ((JointRepairComparison) -> Unit)? = null,
     onObservation: ((JointRepairObservation) -> Unit)? = null,
     private val tuning: EngineTuning = EngineTuning.DEFAULT,
-) : ExactNeighborhoodCompletion, AutoCloseable {
+) : NeighborhoodRepair, AutoCloseable {
     private class CheckedCenter(val sample: Sample, val value: BigFraction?)
 
     private val stop = params.timeout.withAccounting(params.cancellation) or params.cancellation
@@ -98,9 +104,9 @@ internal class JointLinearRepair(
     private var rootPreparationPending = false
     private var query: LinearAuthorityInvocation? = null
     private var anchor: Sample? = null
-    private var pending: ExactNeighborhoodCondition? = null
-    private val refutedConditions = ArrayDeque<ExactNeighborhoodCondition>()
-    private var queryRefutationKey: ExactNeighborhoodCondition? = null
+    private var pending: NeighborhoodCondition? = null
+    private val refutedConditions = ArrayDeque<NeighborhoodCondition>()
+    private var queryRefutationKey: NeighborhoodCondition? = null
     private var queryRefutationScope: SourceScope? = null
     private var querySawExternal = false
     private var queryFreedIntegers = 0
@@ -213,8 +219,8 @@ internal class JointLinearRepair(
             cuts.mapKeys { (key, _) -> "jointRepair" + key.removePrefix("numerical") }
     }
 
-    fun search(seed: Long = params.randomSeed): ExactNeighborhood =
-        ExactNeighborhood(
+    fun search(seed: Long = params.randomSeed): NeighborhoodAlns =
+        NeighborhoodAlns(
             model.numBoolVars, List(model.numIntVars + model.numRealVars) { BigFraction.ZERO }, this, objective,
             coordinateValues = model::coordinateValues, seed = seed,
             nodeBudget = params.nodeBudget?.allowance,
@@ -231,7 +237,7 @@ internal class JointLinearRepair(
                     observedSchedulingRound = round
                 }
             },
-            proposal = ExactNeighborhoodProposal { centers, bools, count, round, radius, cutoff ->
+            proposal = NeighborhoodProposal { centers, bools, count, round, radius, cutoff ->
                 val current = checkedExternalCenter(cutoff)
                 val pooled = current?.sample
                 pooled?.let { sample ->
@@ -322,21 +328,21 @@ internal class JointLinearRepair(
         return value
     }
 
-    override fun check(condition: ExactNeighborhoodCondition, cancellation: ExecutionControl): ExactNeighborhoodResult =
+    override fun check(condition: NeighborhoodCondition, cancellation: ExecutionControl): NeighborhoodResult =
         attempt(condition, cancellation).result
 
-    fun attempt(condition: ExactNeighborhoodCondition, cancellation: ExecutionControl): JointRepairAttempt {
+    fun attempt(condition: NeighborhoodCondition, cancellation: ExecutionControl): JointRepairAttempt {
         val result = advanceAttempt(condition, cancellation)
-        if (result.result != ExactNeighborhoodResult.Paused) {
+        if (result.result != NeighborhoodResult.Paused) {
             observation?.event(proposalSequence, observationQuery, "result", when (result.result) {
-                is ExactNeighborhoodResult.Witness -> "checked-source-witness"
-                ExactNeighborhoodResult.Refuted -> "regional-refutation"
+                is NeighborhoodResult.Witness -> "checked-source-witness"
+                NeighborhoodResult.Refuted -> "regional-refutation"
                 else -> "undecided-${result.reason}"
             })
-            if (queryFreedIntegers > 2 && (result.result == ExactNeighborhoodResult.Refuted ||
-                    result.result is ExactNeighborhoodResult.Witness)) {
+            if (queryFreedIntegers > 2 && (result.result == NeighborhoodResult.Refuted ||
+                    result.result is NeighborhoodResult.Witness)) {
                 observe("jointRepairLargerNeighborhoodCompletions")
-                if (result.result is ExactNeighborhoodResult.Witness) {
+                if (result.result is NeighborhoodResult.Witness) {
                     observe("jointRepairLargerNeighborhoodCheckedIncumbents")
                 }
             }
@@ -344,27 +350,27 @@ internal class JointLinearRepair(
         return result
     }
 
-    private fun advanceAttempt(condition: ExactNeighborhoodCondition,
+    private fun advanceAttempt(condition: NeighborhoodCondition,
         cancellation: ExecutionControl): JointRepairAttempt {
         check(!closed)
         if (stop() || exhausted) return stoppedAttempt()
-        if (cancellation()) return JointRepairAttempt(ExactNeighborhoodResult.Paused)
+        if (cancellation()) return JointRepairAttempt(NeighborhoodResult.Paused)
         if (pending != condition) {
             retire()
             val key = refutationKey(condition, cancellation)
             val reused = key != null && refutedConditions.any { it == key }
             if (stop() || exhausted) return stoppedAttempt()
-            if (cancellation()) return JointRepairAttempt(ExactNeighborhoodResult.Paused)
+            if (cancellation()) return JointRepairAttempt(NeighborhoodResult.Paused)
             if (reused) {
                 queryFreedIntegers = 0
                 observe("jointRepairRepeatedQueriesSkipped")
                 observation?.event(proposalSequence, 0L, "reuse", "checked-regional-refutation")
                 compare("reuse", "checked-refutation")
-                return JointRepairAttempt(ExactNeighborhoodResult.Refuted, TerminationReason.SearchExhausted)
+                return JointRepairAttempt(NeighborhoodResult.Refuted, TerminationReason.SearchExhausted)
             }
             val captured = key ?: condition
             val bounds = queryCondition(captured, cancellation) ?: return if (cancellation() && !stop())
-                JointRepairAttempt(ExactNeighborhoodResult.Paused) else stoppedAttempt()
+                JointRepairAttempt(NeighborhoodResult.Paused) else stoppedAttempt()
             val pinnedIntegers = captured.lower.count { (id, value) ->
                 id < model.numIntVars && captured.upper[id] == value
             }
@@ -424,7 +430,7 @@ internal class JointLinearRepair(
                 mark.elapsedNow().inWholeNanoseconds
             if (publicationLifetime == null && cancellation() && !stop()) {
                 observe("jointRepairPublicationPauses")
-                return JointRepairAttempt(ExactNeighborhoodResult.Paused, feasiblePoint = sample,
+                return JointRepairAttempt(NeighborhoodResult.Paused, feasiblePoint = sample,
                     bound = snapshot.bound)
             }
             val accepted = checked == SourceEvidenceCheck.Checked
@@ -436,10 +442,10 @@ internal class JointLinearRepair(
                 anchor = sample
                 refutedConditions.clear()
                 observe("jointRepairCheckedIncumbents")
-                return JointRepairAttempt(ExactNeighborhoodResult.Witness(sample),
+                return JointRepairAttempt(NeighborhoodResult.Witness(sample),
                     feasiblePoint = sample, bound = snapshot.bound)
             }
-            return JointRepairAttempt(ExactNeighborhoodResult.Undecided, when {
+            return JointRepairAttempt(NeighborhoodResult.Undecided, when {
                 params.timeout() -> TerminationReason.Timeout
                 stop() -> TerminationReason.Cancelled
                 else -> TerminationReason.Unsupported
@@ -452,13 +458,13 @@ internal class JointLinearRepair(
             if (minimized != null && minimized >= condition.cutoff) {
                 observe("jointRepairCutoffClosures")
                 retire()
-                return JointRepairAttempt(ExactNeighborhoodResult.Refuted, TerminationReason.SearchExhausted,
+                return JointRepairAttempt(NeighborhoodResult.Refuted, TerminationReason.SearchExhausted,
                     snapshot.incumbent, snapshot.bound)
             }
         }
         if (result == null) {
             observe("jointRepairPauses")
-            return JointRepairAttempt(ExactNeighborhoodResult.Paused, feasiblePoint = snapshot.incumbent,
+            return JointRepairAttempt(NeighborhoodResult.Paused, feasiblePoint = snapshot.incumbent,
                 bound = snapshot.bound)
         }
         val refuted = result.terminal?.claim == SourceClaim.Refutation
@@ -469,19 +475,19 @@ internal class JointLinearRepair(
         retire()
         if (completedKey != null) rememberRefutation(completedKey, cancellation)
         return JointRepairAttempt(
-            if (refuted) ExactNeighborhoodResult.Refuted
-            else ExactNeighborhoodResult.Undecided,
+            if (refuted) NeighborhoodResult.Refuted
+            else NeighborhoodResult.Undecided,
             if (result.terminal?.claim is SourceClaim.Ray) TerminationReason.Unsupported else result.reason,
             result.incumbent, result.bound)
     }
 
-    private fun stoppedAttempt() = JointRepairAttempt(ExactNeighborhoodResult.Undecided, when {
+    private fun stoppedAttempt() = JointRepairAttempt(NeighborhoodResult.Undecided, when {
         params.timeout() -> TerminationReason.Timeout
         stop() -> TerminationReason.Cancelled
         else -> TerminationReason.BudgetExhausted
     })
 
-    private fun queryCondition(condition: ExactNeighborhoodCondition,
+    private fun queryCondition(condition: NeighborhoodCondition,
         cancellation: ExecutionControl): SourceCondition? {
         val original = source.scope.condition
         val entries = 1L + original.coordinateRestrictionCount + condition.bools.size +
@@ -517,8 +523,8 @@ internal class JointLinearRepair(
         return result.takeUnless { stop() || cancellation() || funding.exhausted }
     }
 
-    private fun refutationKey(condition: ExactNeighborhoodCondition,
-        cancellation: ExecutionControl): ExactNeighborhoodCondition? {
+    private fun refutationKey(condition: NeighborhoodCondition,
+        cancellation: ExecutionControl): NeighborhoodCondition? {
         if (anchor != null || condition.cutoff != null) return null
         val entries = condition.bools.size.toLong() + condition.lower.size + condition.upper.size
         if (entries > REPAIR_MAX_REFUTATION_ENTRIES || stop() || cancellation()) return null
@@ -549,7 +555,7 @@ internal class JointLinearRepair(
             upper = condition.upper.toMap())
     }
 
-    private fun rememberRefutation(key: ExactNeighborhoodCondition, cancellation: ExecutionControl) {
+    private fun rememberRefutation(key: NeighborhoodCondition, cancellation: ExecutionControl) {
         if (stop() || cancellation() || anchor != null ||
             funding.remainingWork <= 1L || funding.remainingAllocation <= 64L) return
         budget.observe(preparation = 1L)

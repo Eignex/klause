@@ -7,6 +7,8 @@ import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.formats.smtlib.integerSource
 import com.eignex.klause.ir.NonlinearIntegerProblem
+import com.eignex.klause.meta.alns.NeighborhoodCondition
+import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
@@ -17,8 +19,6 @@ import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.incumbent.witnessCertificate
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.PolynomialStrategyParams
@@ -122,11 +122,11 @@ class NonlinearIntegerTheoryRequestTest {
             sourceAssumptions = params.polynomial.strategy.assumptions,
         )
         val invocation = NonlinearIntegerInvocation(request, params, FiniteEngine.LOCAL_SEARCH, binding)
-        val condition = ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
+        val condition = NeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
 
         val result = invocation.check(condition, ExecutionControl.Never)
 
-        val sample = assertIs<ExactNeighborhoodResult.Witness>(result).sample
+        val sample = assertIs<NeighborhoodResult.Witness>(result).sample
         val publication = assertIs<CompletedEnginePublication.Witness>(sample.witnessCertificate?.publication)
         assertSame(binding, publication.invocation)
         assertEquals("2", publication.sample.exactIntValue(0).toString())

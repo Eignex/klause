@@ -5,9 +5,9 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.meta.alns.NeighborhoodCondition
+import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.projection.FactorProjectionProviders
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
 import com.eignex.klause.solver.pipeline.linear.OpenExactNeighborhood
 import com.eignex.klause.solver.pipeline.linear.search
 import com.eignex.klause.solver.plan.ComponentPlan
@@ -66,7 +66,7 @@ internal fun OpenExactNeighborhood.checkAt(
     booleans: Map<Int, Boolean> = emptyMap(),
     point: Map<Int, BigFraction> = emptyMap(),
     stop: ExecutionControl = ExecutionControl.Never,
-): ExactNeighborhoodResult = check(ExactNeighborhoodCondition(booleans, point, point), stop)
+): NeighborhoodResult = check(NeighborhoodCondition(booleans, point, point), stop)
 
 // The truth value of the formula at a point that fixes every variable of its atoms.
 internal fun truthAt(formula: PolynomialRealFormula, fixed: Map<Int, Long>, bools: IntArray = intArrayOf()): Int {

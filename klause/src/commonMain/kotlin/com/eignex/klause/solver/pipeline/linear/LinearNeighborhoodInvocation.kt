@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline.linear
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.meta.alns.neighborhoodAlnsWorker
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
@@ -15,7 +16,6 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.execution.openResult
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
-import com.eignex.klause.solver.neighborhood.exactNeighborhoodWorker
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.SourcePublicationObserver
@@ -51,7 +51,7 @@ internal fun linearNeighborhoodInvocation(
             lateinit var worker: PortfolioWorker
             val adapter = slot.own(OpenExactNeighborhood(source, local, objective, prepared, lpTuning,
                 invocation = { worker.evidenceInvocation }))
-            worker = exactNeighborhoodWorker("alns/exact-neighborhood",
+            worker = neighborhoodAlnsWorker("alns/exact-neighborhood",
                 index, ArmFamily.Lns,
                 objective, stop, timeout = params.timeout, exhausted = { adapter.exhausted },
                 declined = { adapter.declined },

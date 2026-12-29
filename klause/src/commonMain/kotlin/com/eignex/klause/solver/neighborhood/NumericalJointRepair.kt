@@ -15,6 +15,11 @@ import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.relaxation.forProblem
+import com.eignex.klause.meta.alns.NeighborhoodAlns
+import com.eignex.klause.meta.alns.NeighborhoodCondition
+import com.eignex.klause.meta.alns.NeighborhoodProposal
+import com.eignex.klause.meta.alns.NeighborhoodRepair
+import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheorySolveState
@@ -81,7 +86,7 @@ internal class NumericalJointRepair(
     private var rootHasFractional = false
     private var nextDiveIndex = 0
     private var activeDive: FirstWitnessDive? = null
-    private var proposal: ExactNeighborhoodCondition? = null
+    private var proposal: NeighborhoodCondition? = null
     private var proposalDirection = NumericalDiveDirection.NEAREST
     private var isDiveProposal = false
     private var proposalNodes = 0
@@ -124,10 +129,10 @@ internal class NumericalJointRepair(
         params.sourceLpOperations == 0
     private val work: Long get() = funding.spent / LP_WORK_PER_NODE + (selection?.visitedEntries ?: 0L)
 
-    fun neighborhood(): ExactNeighborhood = ExactNeighborhood(
+    fun neighborhood(): NeighborhoodAlns = NeighborhoodAlns(
         boolCount = 0,
         centers = List(integerCount) { BigFraction.ZERO },
-        completion = ExactNeighborhoodCompletion { _, _ -> error("joint repair requires a live work grant") },
+        repair = NeighborhoodRepair { _, _ -> error("joint repair requires a live work grant") },
         objective = objective,
         coordinateValues = ::integers,
         seed = params.randomSeed,
@@ -149,12 +154,12 @@ internal class NumericalJointRepair(
         completionExhausted = { exhausted },
         centerPreparationPending = { !exhausted && rootCenter == null },
         continuePausedCompletion = { true },
-        completeWithinWork = ::complete,
-        proposal = ExactNeighborhoodProposal { centers, bools, count, round, radius, cutoff ->
+        repairWithinWork = ::complete,
+        proposal = NeighborhoodProposal { centers, bools, count, round, radius, cutoff ->
             val shared = external()?.let { it to objective.evaluateExact(it) }
                 ?.takeIf { (_, value) -> cutoff == null || value < cutoff }
             if (cutoff == null && shared == null && round > 0L && rootHasFractional) {
-                nextFirstWitnessDive(bools)?.let { return@ExactNeighborhoodProposal it }
+                nextFirstWitnessDive(bools)?.let { return@NeighborhoodProposal it }
             }
             activeDive = null
             requireNotNull(selection).propose(
@@ -255,21 +260,21 @@ internal class NumericalJointRepair(
         return true
     }
 
-    private fun complete(condition: ExactNeighborhoodCondition, slice: ExecutionControl,
-        allowance: () -> Long): ExactNeighborhoodResult {
+    private fun complete(condition: NeighborhoodCondition, slice: ExecutionControl,
+        allowance: () -> Long): NeighborhoodResult {
         val quantum = quantum(allowance())
-        if (slice() || quantum == 0L) return ExactNeighborhoodResult.Paused
+        if (slice() || quantum == 0L) return NeighborhoodResult.Paused
         if (proposal !== condition) startProposal(condition)
         val frame = frontier.last()
         val step = funding.withinWorkAllowance(quantum) {
             if (band != null) completeBand(slice, condition.cutoff)
             else advanceNominal(frame, slice, quantum, condition)
         }
-        if (step == NumericalRepairStep.Paused) return ExactNeighborhoodResult.Paused
+        if (step == NumericalRepairStep.Paused) return NeighborhoodResult.Paused
         return settleFrontierStep(frame, step)
     }
 
-    private fun startProposal(condition: ExactNeighborhoodCondition) {
+    private fun startProposal(condition: NeighborhoodCondition) {
         val lower = condition.lower.mapKeys { (id, _) -> SourceCoordinate(SourceCoordinate.Kind.Integer, id) }
         val upper = condition.upper.mapKeys { (id, _) -> SourceCoordinate(SourceCoordinate.Kind.Integer, id) }
         frontier.clear()
@@ -288,7 +293,7 @@ internal class NumericalJointRepair(
         frame: SourceCondition,
         slice: ExecutionControl,
         quantum: Long,
-        condition: ExactNeighborhoodCondition,
+        condition: NeighborhoodCondition,
     ): NumericalRepairStep {
         val nominal = requireNotNull(search).repair(
             frame, lifetime, slice, quantum, quantum < maximumQueryWork,
@@ -310,14 +315,14 @@ internal class NumericalJointRepair(
         }
     }
 
-    private fun settleFrontierStep(frame: SourceCondition, step: NumericalRepairStep): ExactNeighborhoodResult {
+    private fun settleFrontierStep(frame: SourceCondition, step: NumericalRepairStep): NeighborhoodResult {
         frontier.removeLast()
         proposalNodes++
         if (step is NumericalRepairStep.Witness) {
             accepted++
             preIncumbentFailedProposals = 0
             frontier.clear()
-            return ExactNeighborhoodResult.Witness(step.sample)
+            return NeighborhoodResult.Witness(step.sample)
         }
         if (step is NumericalRepairStep.Branch) {
             if (!isDiveProposal || (proposalNodes < diveNodeLimit && proposalBacktracks < REPAIR_DIVE_MAX_BACKTRACKS)) {
@@ -351,12 +356,12 @@ internal class NumericalJointRepair(
                     preIncumbentFailedProposals = 0
                 }
             }
-            return ExactNeighborhoodResult.Undecided
+            return NeighborhoodResult.Undecided
         }
-        return ExactNeighborhoodResult.Paused
+        return NeighborhoodResult.Paused
     }
 
-    private fun nextFirstWitnessDive(bools: BooleanArray): ExactNeighborhoodCondition? {
+    private fun nextFirstWitnessDive(bools: BooleanArray): NeighborhoodCondition? {
         val point = rootRelaxation ?: return null
         val boolMap = bools.indices.associateWith { bools[it] }
         while (nextDiveIndex < FirstWitnessDive.entries.size) {
@@ -365,10 +370,10 @@ internal class NumericalJointRepair(
                 val pins = rensPins(point)
                 if (pins.isEmpty() || pins.size == integerCount) continue
                 activeDive = dive
-                return ExactNeighborhoodCondition(boolMap, pins, pins, null)
+                return NeighborhoodCondition(boolMap, pins, pins, null)
             }
             activeDive = dive
-            return ExactNeighborhoodCondition(boolMap, emptyMap(), emptyMap(), null)
+            return NeighborhoodCondition(boolMap, emptyMap(), emptyMap(), null)
         }
         return null
     }

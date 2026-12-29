@@ -6,6 +6,8 @@ import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.meta.alns.NeighborhoodCondition
+import com.eignex.klause.meta.alns.NeighborhoodProposal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.emptyIntArray
@@ -20,7 +22,7 @@ internal class JointRepairNeighborhood private constructor(
     private val integers: Int,
     private val rows: List<IntArray>,
     private val occurrences: Array<IntArray>,
-) : ExactNeighborhoodProposal {
+) : NeighborhoodProposal {
     private var seeds = (0 until integers).toList()
     var selectedIntegers: Long = 0
         private set
@@ -37,7 +39,7 @@ internal class JointRepairNeighborhood private constructor(
     override fun propose(
         centers: List<BigFraction>, bools: BooleanArray, count: Int, round: Long,
         radius: BigFraction, cutoff: BigFraction?,
-    ): ExactNeighborhoodCondition {
+    ): NeighborhoodCondition {
         val freed = if (round == 0L || seeds.isEmpty()) emptySet() else {
             val width = minOf(integers, maxOf(2, count), REPAIR_MAX_FREE_INTEGERS)
             connected(seeds[((round - 1) % seeds.size).toInt()], width)
@@ -45,7 +47,7 @@ internal class JointRepairNeighborhood private constructor(
         selectedIntegers += freed.size
         val pins = (0 until integers).filter { it !in freed }.associateWith { centers[it] }
         // The full continuous residual stays free: an omitted boundary row could invalidate a local repair.
-        return ExactNeighborhoodCondition(bools.indices.associateWith { bools[it] }, pins, pins, cutoff)
+        return NeighborhoodCondition(bools.indices.associateWith { bools[it] }, pins, pins, cutoff)
     }
 
     private fun connected(root: Int, count: Int): Set<Int> {

@@ -18,6 +18,7 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
+import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.bake
@@ -25,7 +26,6 @@ import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
@@ -124,9 +124,9 @@ class EncoderTest {
         val plan = source.prepareExecutionPlan(providers)
         val queries = OpenExactNeighborhood(source, TheoryParams(), preparedSource = plan)
         val witness = queries.use {
-            assertIs<ExactNeighborhoodResult.Refuted>(it.checkAt(point = mapOf(0 to BigFraction.ZERO)))
-            assertIs<ExactNeighborhoodResult.Undecided>(it.checkAt(stop = ExecutionControl { true }))
-            assertIs<ExactNeighborhoodResult.Witness>(it.checkAt(point = mapOf(0 to BigFraction.ONE))).sample
+            assertIs<NeighborhoodResult.Refuted>(it.checkAt(point = mapOf(0 to BigFraction.ZERO)))
+            assertIs<NeighborhoodResult.Undecided>(it.checkAt(stop = ExecutionControl { true }))
+            assertIs<NeighborhoodResult.Witness>(it.checkAt(point = mapOf(0 to BigFraction.ONE))).sample
         }
 
         assertEquals(listOf(BigFraction.ONE), witness.exactReals)
@@ -381,8 +381,8 @@ class EncoderTest {
             val refuted = it.checkAt(mapOf(0 to true))
             val sibling = it.checkAt(mapOf(0 to false))
 
-            assertIs<ExactNeighborhoodResult.Refuted>(refuted)
-            assertFalse(assertIs<ExactNeighborhoodResult.Witness>(sibling).sample.boolValue(0))
+            assertIs<NeighborhoodResult.Refuted>(refuted)
+            assertFalse(assertIs<NeighborhoodResult.Witness>(sibling).sample.boolValue(0))
         }
     }
 

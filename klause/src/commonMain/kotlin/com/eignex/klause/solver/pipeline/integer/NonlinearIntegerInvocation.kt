@@ -5,6 +5,12 @@ import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchEngine
+import com.eignex.klause.meta.alns.NeighborhoodAlns
+import com.eignex.klause.meta.alns.NeighborhoodCondition
+import com.eignex.klause.meta.alns.NeighborhoodRepair
+import com.eignex.klause.meta.alns.NeighborhoodResult
+import com.eignex.klause.meta.alns.neighborhoodAlnsWorker
+import com.eignex.klause.meta.alns.tightestBounds
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioWorker
@@ -21,12 +27,6 @@ import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.witnessCertificate
-import com.eignex.klause.solver.neighborhood.ExactNeighborhood
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCompletion
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
-import com.eignex.klause.solver.neighborhood.exactNeighborhoodWorker
-import com.eignex.klause.solver.neighborhood.tightestBounds
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest
@@ -159,7 +159,7 @@ internal class NonlinearIntegerInvocation(
     ),
     private val tuning: EngineTuning = EngineTuning.DEFAULT,
     private val scope: ExecutionScope? = null,
-) : ExactNeighborhoodCompletion {
+) : NeighborhoodRepair {
     private val source = request.problem
     private val plan = request.preparedPlan
     private val polynomial = params.polynomial
@@ -289,7 +289,7 @@ internal class NonlinearIntegerInvocation(
                 }
             }.also { it.family = ArmFamily.LocalSearch }.bindEvidence(identity, provesResults = false)
         }
-        return exactNeighborhoodWorker(
+        return neighborhoodAlnsWorker(
             "${strategy.labelPrefix}+exact-nia",
             strategy.arm,
             family = strategy.family,
@@ -343,17 +343,17 @@ internal class NonlinearIntegerInvocation(
                 upper[id] = value
             }
             val before = neighborhoodQueries
-            val checked = checkCondition(ExactNeighborhoodCondition(bools, lower, upper), cancellation, shared)
+            val checked = checkCondition(NeighborhoodCondition(bools, lower, upper), cancellation, shared)
             val work = (neighborhoodQueries - before).coerceAtLeast(1L)
             when (checked) {
-                is ExactNeighborhoodResult.Witness -> {
+                is NeighborhoodResult.Witness -> {
                     val witness = checked.sample
                     val reals = DoubleArray(built.sourceRealCount) { witness.approximateRealValue(it) }
                     val projected = candidate.copy(reals = reals).also { it.completedSourceWitness = witness }
                     Completion.Witness(projected, work)
                 }
-                ExactNeighborhoodResult.Refuted -> Completion.Refuted(work = work)
-                ExactNeighborhoodResult.Undecided, ExactNeighborhoodResult.Paused -> Completion.Undecided(work = work)
+                NeighborhoodResult.Refuted -> Completion.Refuted(work = work)
+                NeighborhoodResult.Undecided, NeighborhoodResult.Paused -> Completion.Undecided(work = work)
             }
         }
         val lsEngine = LocalSearchEngine(
@@ -387,12 +387,12 @@ internal class NonlinearIntegerInvocation(
         seed: Long,
         maximumMoves: Long,
         maximumInstructions: Long = Long.MAX_VALUE,
-    ): ExactNeighborhood {
+    ): NeighborhoodAlns {
         val centers = source.integerSeeds(stop) {
             native = native.copy(workSpent = saturatedAdd(native.workSpent, 1))
             external.charge(1)
         }.mapIndexed { id, value -> pins.lower[plan.integerCoordinate(id)] ?: value }
-        return ExactNeighborhood(
+        return NeighborhoodAlns(
             source.boolCount, centers,
             { condition, cancellation -> checkCondition(condition, cancellation, shared) },
             coordinateValues = { sample ->
@@ -421,21 +421,21 @@ internal class NonlinearIntegerInvocation(
         tuning = tuning,
     )
 
-    override fun check(condition: ExactNeighborhoodCondition, cancellation: ExecutionControl): ExactNeighborhoodResult =
+    override fun check(condition: NeighborhoodCondition, cancellation: ExecutionControl): NeighborhoodResult =
         checkCondition(condition, cancellation, sharedState = null)
 
     private fun checkCondition(
-        condition: ExactNeighborhoodCondition,
+        condition: NeighborhoodCondition,
         cancellation: ExecutionControl,
         sharedState: NonlinearIntegerSharedState?,
-    ): ExactNeighborhoodResult {
+    ): NeighborhoodResult {
         require(condition.cutoff == null) { "nonlinear integer satisfaction has no objective cutoff" }
         fun remap(values: Map<Int, BigFraction>): Map<Int, BigFraction> = values.mapKeys { (id, _) ->
             require(id in source.integerCoordinates.indices) { "nonlinear neighborhood coordinate out of range" }
             plan.integerCoordinate(id)
         }
         if (condition.bools.any { (id, value) -> pins.bools[id]?.let { it != value } == true }) {
-            return ExactNeighborhoodResult.Refuted
+            return NeighborhoodResult.Refuted
         }
         val constrained = PolynomialCondition(
             condition.bools + pins.bools,
@@ -449,9 +449,9 @@ internal class NonlinearIntegerInvocation(
             sharedState,
         )
         return when (val result = checked) {
-            is QfNraResult.Satisfiable -> ExactNeighborhoodResult.Witness(sample(result.assignment))
-            is QfNraResult.Unsatisfiable -> ExactNeighborhoodResult.Refuted
-            is QfNraResult.Unknown -> ExactNeighborhoodResult.Undecided
+            is QfNraResult.Satisfiable -> NeighborhoodResult.Witness(sample(result.assignment))
+            is QfNraResult.Unsatisfiable -> NeighborhoodResult.Refuted
+            is QfNraResult.Unknown -> NeighborhoodResult.Undecided
         }
     }
 

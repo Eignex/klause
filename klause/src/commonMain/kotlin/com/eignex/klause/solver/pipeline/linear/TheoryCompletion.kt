@@ -6,9 +6,9 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.meta.alns.NeighborhoodCondition
+import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
@@ -68,10 +68,10 @@ internal class TheoryCompletion(
             if (conflict) return Completion.Refuted(work = 1L)
         }
         val before = adapter.work
-        val result = adapter.check(ExactNeighborhoodCondition(pins, lower, upper), cancellation)
+        val result = adapter.check(NeighborhoodCondition(pins, lower, upper), cancellation)
         val work = ceil((adapter.work - before).coerceAtLeast(0) * LS_INSTRUCTIONS_PER_WORK).toLong().coerceAtLeast(1L)
         return when (result) {
-            is ExactNeighborhoodResult.Witness -> {
+            is NeighborhoodResult.Witness -> {
                 val sample = if (wideIntPins.isEmpty()) {
                     result.sample
                 } else {
@@ -79,8 +79,8 @@ internal class TheoryCompletion(
                 }
                 Completion.Witness(sample, work)
             }
-            ExactNeighborhoodResult.Refuted -> Completion.Refuted(work = work)
-            ExactNeighborhoodResult.Undecided, ExactNeighborhoodResult.Paused -> Completion.Undecided(work)
+            NeighborhoodResult.Refuted -> Completion.Refuted(work = work)
+            NeighborhoodResult.Undecided, NeighborhoodResult.Paused -> Completion.Undecided(work)
         }
     }
 

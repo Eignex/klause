@@ -14,9 +14,9 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.realProblem
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.polynomialRequest
@@ -53,7 +53,7 @@ class DivModEncoderTest {
         val relation = source.factors.filterIsInstance<DivMod>().single()
         val queries = OpenExactNeighborhood(source, TheoryParams(), preparedSource = source.prepareExecutionPlan())
 
-        val sample = queries.use { assertIs<ExactNeighborhoodResult.Witness>(it.checkAt()).sample }
+        val sample = queries.use { assertIs<NeighborhoodResult.Witness>(it.checkAt()).sample }
 
         assertEquals(bigIntOf(Long.MIN_VALUE), sample.exactIntValue(parsed.intVarNames.getValue("a")))
         assertEquals(parseBigInt("9223372036854775808"), sample.exactIntValue(relation.quotient))
@@ -96,7 +96,7 @@ class DivModEncoderTest {
 
         val result = queries.use { it.checkAt() }
 
-        assertIs<ExactNeighborhoodResult.Refuted>(result)
+        assertIs<NeighborhoodResult.Refuted>(result)
     }
 
     @Test
@@ -109,9 +109,9 @@ class DivModEncoderTest {
         val queries = OpenExactNeighborhood(source, TheoryParams(), preparedSource = plan)
         queries.use {
             val five = mapOf(index to BigFraction.ofLong(5))
-            assertIs<ExactNeighborhoodResult.Refuted>(it.checkAt(point = five))
+            assertIs<NeighborhoodResult.Refuted>(it.checkAt(point = five))
             val eight = mapOf(index to BigFraction.ofLong(8))
-            val sample = assertIs<ExactNeighborhoodResult.Witness>(it.checkAt(point = eight)).sample
+            val sample = assertIs<NeighborhoodResult.Witness>(it.checkAt(point = eight)).sample
 
             assertEquals(8L, sample.intValue(index))
             assertEquals(2L, sample.intValue(factor.remainder))
@@ -130,7 +130,7 @@ class DivModEncoderTest {
         val factor = source.factors.filterIsInstance<DivMod>().single { it.isWide }
         val queries = OpenExactNeighborhood(source, TheoryParams(), preparedSource = source.prepareExecutionPlan())
 
-        val sample = queries.use { assertIs<ExactNeighborhoodResult.Witness>(it.checkAt()).sample }
+        val sample = queries.use { assertIs<NeighborhoodResult.Witness>(it.checkAt()).sample }
 
         assertEquals(DivisionConvention.EUCLIDEAN, factor.convention)
         assertEquals(bigIntOf(2), sample.exactIntValue(parsed.intVarNames.getValue("a")))

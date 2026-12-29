@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.neighborhood
+package com.eignex.klause.meta.alns
 
 import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.engine.SliceAllowance
@@ -13,8 +13,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-class ExactNeighborhoodWorkerTest {
-    private fun refutingWorker(onCheck: () -> Unit = {}) = exactNeighborhoodWorker(
+class NeighborhoodAlnsWorkerTest {
+    private fun refutingWorker(onCheck: () -> Unit = {}) = neighborhoodAlnsWorker(
         label = "alns/exact-neighborhood",
         armId = 0,
         family = ArmFamily.Lns,
@@ -23,13 +23,13 @@ class ExactNeighborhoodWorkerTest {
         exhausted = { false },
     ) {
         var nativeWork = 0L
-        ExactNeighborhood(
+        NeighborhoodAlns(
             boolCount = 0,
             centers = listOf(BigFraction.ZERO),
-            completion = ExactNeighborhoodCompletion { _, _ ->
+            repair = NeighborhoodRepair { _, _ ->
                 onCheck()
                 nativeWork += 10
-                ExactNeighborhoodResult.Refuted
+                NeighborhoodResult.Refuted
             },
             coordinateValues = { emptyList() },
             nativeWork = { nativeWork },

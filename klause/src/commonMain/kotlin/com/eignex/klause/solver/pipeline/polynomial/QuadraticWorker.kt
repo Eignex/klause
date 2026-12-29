@@ -6,6 +6,7 @@ import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.QuadraticObjectiveSpec
+import com.eignex.klause.meta.alns.NeighborhoodAlns
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.labelPrefix
@@ -41,7 +42,7 @@ internal abstract class QuadraticWorker(
     protected val assumptions = quadraticAssumptions(controls, engine)
     protected val scope = plan.quadraticEngineInvocation(objective, sense, assumptions)
     protected val sink = SolveStatsSink(statsBackend).also { it.start() }
-    private var neighborhood: QuadraticNeighborhoodCursor? = null
+    private var neighborhood: NeighborhoodAlns? = null
     private var localSearch: InstructionSlicedSearch? = null
     private val runtime = QuadraticWorkerRuntime(native, sense, { stats }, ::partial) {
         runAll({ traversal?.close() }, { neighborhood?.close() }, { localSearch?.close() }, sink::stop)
@@ -69,7 +70,7 @@ internal abstract class QuadraticWorker(
 
     protected abstract fun advanceComplete(global: ExecutionControl, millis: Long, work: Long)
 
-    protected abstract fun openNeighborhood(): QuadraticNeighborhoodCursor
+    protected abstract fun openNeighborhood(): NeighborhoodAlns
 
     protected abstract fun openLocalSearch(): InstructionSlicedSearch
 
@@ -116,7 +117,7 @@ internal abstract class QuadraticWorker(
 
     protected fun partial(): QuadraticOptimizationResult = ledger.partial()
 
-    private fun retainedNeighborhood(): QuadraticNeighborhoodCursor =
+    private fun retainedNeighborhood(): NeighborhoodAlns =
         neighborhood ?: openNeighborhood().also { neighborhood = it }
 
     private fun retainedLocalSearch(): InstructionSlicedSearch =

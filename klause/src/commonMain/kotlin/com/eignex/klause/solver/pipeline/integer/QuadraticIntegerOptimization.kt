@@ -29,13 +29,16 @@ import com.eignex.klause.ir.children
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchEngine
+import com.eignex.klause.meta.alns.NeighborhoodAllowance
+import com.eignex.klause.meta.alns.NeighborhoodAlns
+import com.eignex.klause.meta.alns.NeighborhoodCondition
+import com.eignex.klause.meta.alns.NeighborhoodRepair
+import com.eignex.klause.meta.alns.NeighborhoodResult
+import com.eignex.klause.meta.alns.alnsNativeInstructions
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCompletion
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
 import com.eignex.klause.solver.objective.evaluateExact
 import com.eignex.klause.solver.objective.openPolynomial
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
@@ -48,8 +51,6 @@ import com.eignex.klause.solver.open.QuadraticPublicationObserver
 import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
-import com.eignex.klause.solver.pipeline.polynomial.QuadraticNeighborhoodAllowance
-import com.eignex.klause.solver.pipeline.polynomial.QuadraticNeighborhoodCursor
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticPortfolioInvocation
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticRelaxationResult
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticSourceRelaxation
@@ -57,7 +58,6 @@ import com.eignex.klause.solver.pipeline.polynomial.QuadraticWorker
 import com.eignex.klause.solver.pipeline.polynomial.buildNonlinearIntegerLocalSearchModel
 import com.eignex.klause.solver.pipeline.polynomial.localSearchObjective
 import com.eignex.klause.solver.pipeline.polynomial.quadraticAssumptions
-import com.eignex.klause.solver.pipeline.polynomial.quadraticNativeInstructions
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.PreparedSourcePlan
@@ -617,7 +617,7 @@ internal class QuadraticIntegerOptimization(
             }
             if (previous != null && built.sourceRealCount > 0) {
                 tryExactPoint(candidate, built)?.let { exactPoint ->
-                    val work = quadraticNativeInstructions((native.work - before).coerceAtLeast(0L)).coerceAtLeast(1L)
+                    val work = alnsNativeInstructions((native.work - before).coerceAtLeast(0L)).coerceAtLeast(1L)
                     if (ledger.improves(exactPoint)) {
                         ledger.accept(exactPoint, heuristic = true)
                         completionMoves++
@@ -640,7 +640,7 @@ internal class QuadraticIntegerOptimization(
             }
             val condition = PolynomialCondition(root.bools + bools, numeric.lower, numeric.upper)
             searchNeighborhood(condition, cancellation)
-            val work = quadraticNativeInstructions((native.work - before).coerceAtLeast(0L)).coerceAtLeast(1L)
+            val work = alnsNativeInstructions((native.work - before).coerceAtLeast(0L)).coerceAtLeast(1L)
             val point = neighborhoodPoint ?: ledger.incumbent?.takeIf { it !== previous }
             if (point != null) {
                 ledger.accept(point, heuristic = true)
@@ -708,7 +708,7 @@ internal class QuadraticIntegerOptimization(
         } else null
     }
 
-    override fun openNeighborhood(): QuadraticNeighborhoodCursor {
+    override fun openNeighborhood(): NeighborhoodAlns {
         initialize()
         val worker = controls.strategy.localSearch
         val maximum = minOf(params.maximumMoves, controls.strategy.alnsIterations.toLong())
@@ -725,7 +725,7 @@ internal class QuadraticIntegerOptimization(
             }
         }
         var previous: QuadraticIncumbent? = null
-        val completion = ExactNeighborhoodCompletion { neighborhood, cancellation ->
+        val repair = NeighborhoodRepair { neighborhood, cancellation ->
             previous = ledger.incumbent
             neighborhoodPoint = null
             fun coordinate(id: Int): Int = if (id < source.integerCoordinates.size) source.integerCoordinates[id]
@@ -733,19 +733,25 @@ internal class QuadraticIntegerOptimization(
             val lower = neighborhood.lower.mapKeys { coordinate(it.key) }
             val upper = neighborhood.upper.mapKeys { coordinate(it.key) }
             if (neighborhood.bools.any { (id, value) -> root.bools[id]?.let { it != value } == true }) {
-                return@ExactNeighborhoodCompletion ExactNeighborhoodResult.Refuted
+                return@NeighborhoodRepair NeighborhoodResult.Refuted
             }
             val numeric = root.tightened(lower, upper, relaxation.arithmetic::step)
             val condition = PolynomialCondition(root.bools + neighborhood.bools, numeric.lower, numeric.upper)
             searchNeighborhood(condition, cancellation)
             if (neighborhoodPoint == null) neighborhoodPoint = ledger.incumbent?.takeIf { it !== previous }
-            neighborhoodPoint?.let { ExactNeighborhoodResult.Witness(it.sample) } ?: ExactNeighborhoodResult.Undecided
+            neighborhoodPoint?.let { NeighborhoodResult.Witness(it.sample) } ?: NeighborhoodResult.Undecided
         }
         val intCount = source.integerCoordinates.size
         val total = source.boolCount + intCount + source.realCoordinates.size
-        return QuadraticNeighborhoodCursor(total, worker.randomSeed ?: 1L,
-            QuadraticNeighborhoodAllowance(maximum, worker.moveLimit,
-                budget?.allowance), stop, { native.work }, propose = { released, radius, random ->
+        return NeighborhoodAlns(
+            boolCount = 0,
+            centers = emptyList(),
+            repair = repair,
+            seed = worker.randomSeed ?: 1L,
+            allowance = NeighborhoodAllowance(maximum, worker.moveLimit, budget?.allowance),
+            nativeWork = { native.work },
+            coordinateCount = total,
+            releaseProposal = { released, radius, random ->
                 readIncumbent()?.let { ledger.accept(it, heuristic = true) }
                 val lower = mutableMapOf<Int, BigFraction>()
                 val upper = mutableMapOf<Int, BigFraction>()
@@ -769,13 +775,17 @@ internal class QuadraticIntegerOptimization(
                     lower[intCount + id] = value.lowerBound - spread
                     upper[intCount + id] = value.upperBound + spread
                 }
-                ExactNeighborhoodCondition(bools, lower, upper)
-            }, completion = completion, accept = {
+                NeighborhoodCondition(bools, lower, upper)
+            },
+            releaseFirst = true,
+            acceptWitness = {
                 val point = requireNotNull(neighborhoodPoint)
                 val improved = ledger.incumbent !== previous
                 ledger.accept(point, heuristic = true)
                 improved
-            }, releaseFirst = true)
+            },
+            statsBackend = "quadratic-alns",
+        )
     }
 
     override fun neighborhoodStop(): ExecutionControl =

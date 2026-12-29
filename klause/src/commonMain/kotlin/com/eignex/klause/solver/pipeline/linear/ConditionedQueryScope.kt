@@ -1,11 +1,11 @@
 package com.eignex.klause.solver.pipeline.linear
 
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
+import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 
 internal class ConditionedQueryScope(private val lifetime: ExecutionControl) : AutoCloseable {
-    private val conditions = ArrayList<ExactNeighborhoodCondition>()
+    private val conditions = ArrayList<NeighborhoodCondition>()
     private var invocation = lifetime
     private var closed = false
 
@@ -18,14 +18,14 @@ internal class ConditionedQueryScope(private val lifetime: ExecutionControl) : A
     }
 
     fun <T> withCondition(
-        condition: ExactNeighborhoodCondition,
+        condition: NeighborhoodCondition,
         cancellation: ExecutionControl,
-        action: (List<ExactNeighborhoodCondition>) -> T,
+        action: (List<NeighborhoodCondition>) -> T,
     ): T {
         check(!closed) { "conditioned query owner is closed" }
         val previous = invocation
         invocation = previous.withAccounting(cancellation).includingStop( cancellation)
-        conditions += ExactNeighborhoodCondition(condition.bools.toMap(), condition.lower.toMap(),
+        conditions += NeighborhoodCondition(condition.bools.toMap(), condition.lower.toMap(),
             condition.upper.toMap(), condition.cutoff)
         return try {
             action(conditions.toList())

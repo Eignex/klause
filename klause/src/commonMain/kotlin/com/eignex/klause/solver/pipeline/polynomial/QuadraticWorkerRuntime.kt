@@ -6,6 +6,8 @@ import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.meta.alns.NeighborhoodAlns
+import com.eignex.klause.meta.alns.alnsNativeInstructions
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.result.QuadraticIncumbent
@@ -88,8 +90,8 @@ internal class QuadraticWorkerRuntime(
 
     fun neighborhoodHandle(
         cancellation: ExecutionControl,
-        retained: () -> QuadraticNeighborhoodCursor?,
-        prepare: () -> QuadraticNeighborhoodCursor,
+        retained: () -> NeighborhoodAlns?,
+        prepare: () -> NeighborhoodAlns,
     ): QuadraticPortfolioSearch = object : QuadraticPortfolioSearch, InstructionSlicedSearch, ReseedGuard {
         override val canReseed: Boolean get() = false
         override val completion: QuadraticOptimizationResult? get() = terminal
@@ -106,7 +108,7 @@ internal class QuadraticWorkerRuntime(
                     prepare()
                 } finally {
                     neighborhoodPreparationInstructions += minOf(
-                        quadraticNativeInstructions((native.work - before).coerceAtLeast(0)),
+                        alnsNativeInstructions((native.work - before).coerceAtLeast(0)),
                         Long.MAX_VALUE - neighborhoodPreparationInstructions,
                     )
                 }
@@ -114,7 +116,7 @@ internal class QuadraticWorkerRuntime(
             val stop = native.polynomial or cancellation or allowance.global
             val segment = stop or if (allowance.millis == Long.MAX_VALUE) ExecutionControl.Never
             else ExecutionControl.after(allowance.millis.milliseconds)
-            val done = cursor.advance(segment, allowance.units, allowance.global)
+            val done = cursor.advance(segment, allowance.units, repairCancellation = stop)
             if (done || stop()) terminal = partial()
         }
         override fun close() = this@QuadraticWorkerRuntime.close()
@@ -142,7 +144,7 @@ internal class QuadraticWorkerRuntime(
                     prepare()
                 } finally {
                     neighborhoodPreparationInstructions += minOf(
-                        quadraticNativeInstructions((native.work - before).coerceAtLeast(0)),
+                        alnsNativeInstructions((native.work - before).coerceAtLeast(0)),
                         Long.MAX_VALUE - neighborhoodPreparationInstructions,
                     )
                 }

@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.pipeline.linear
 
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
+import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -12,7 +12,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 
 class ConditionedQueryScopeTest {
-    private val free = ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
+    private val free = NeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
 
     @Test
     fun `a condition should capture caller buffers before nested queries`() {
@@ -20,11 +20,11 @@ class ConditionedQueryScopeTest {
         val bounds = mutableMapOf(0 to BigFraction.ONE)
         val scope = ConditionedQueryScope(ExecutionControl.Never)
 
-        scope.withCondition(ExactNeighborhoodCondition(pins, bounds, emptyMap()), ExecutionControl.Never) { outer ->
+        scope.withCondition(NeighborhoodCondition(pins, bounds, emptyMap()), ExecutionControl.Never) { outer ->
             pins[0] = false
             bounds.clear()
             scope.withCondition(
-                ExactNeighborhoodCondition(emptyMap(), emptyMap(), mapOf(0 to BigFraction.ONE)),
+                NeighborhoodCondition(emptyMap(), emptyMap(), mapOf(0 to BigFraction.ONE)),
                 ExecutionControl.Never,
             ) { nested ->
                 assertEquals(2, nested.size)
@@ -38,7 +38,7 @@ class ConditionedQueryScopeTest {
     @Test
     fun `a failed query should retract its conditions and invocation stop`() {
         val scope = ConditionedQueryScope(ExecutionControl.Never)
-        val condition = ExactNeighborhoodCondition(mapOf(0 to true), emptyMap(), emptyMap())
+        val condition = NeighborhoodCondition(mapOf(0 to true), emptyMap(), emptyMap())
         assertFailsWith<IllegalArgumentException> {
             scope.withCondition(condition, ExecutionControl { true }) {
                 assertTrue(scope.stop())

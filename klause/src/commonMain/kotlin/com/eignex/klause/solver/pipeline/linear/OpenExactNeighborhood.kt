@@ -9,6 +9,11 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.meta.alns.NeighborhoodAlns
+import com.eignex.klause.meta.alns.NeighborhoodCondition
+import com.eignex.klause.meta.alns.NeighborhoodRepair
+import com.eignex.klause.meta.alns.NeighborhoodResult
+import com.eignex.klause.meta.alns.coordinateValues
 import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.solution.Sample
@@ -19,11 +24,6 @@ import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.incumbent.witnessCertificate
-import com.eignex.klause.solver.neighborhood.ExactNeighborhood
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCompletion
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
-import com.eignex.klause.solver.neighborhood.coordinateValues
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheorySolveState
 import com.eignex.klause.solver.open.TheoryParams
@@ -51,7 +51,7 @@ internal class OpenExactNeighborhood(
     preparedSource: PreparedSourcePlan? = null,
     private val lpTuning: LpTuning = LpTuning.DEFAULT,
     private val invocation: () -> EngineInvocation? = { null },
-) : ExactNeighborhoodCompletion, AutoCloseable {
+) : NeighborhoodRepair, AutoCloseable {
     private val basePreparation = preparedSource
     private val witnessProjection = PropagationProblem(model,
         preparedSource?.factorProjections?.forEngineView(model) ?: model.selectedFactorProjections())
@@ -115,20 +115,20 @@ internal class OpenExactNeighborhood(
         }
     }
 
-    fun <T> withCondition(condition: ExactNeighborhoodCondition, cancellation: ExecutionControl, action: () -> T): T =
+    fun <T> withCondition(condition: NeighborhoodCondition, cancellation: ExecutionControl, action: () -> T): T =
         queries.withCondition(condition, cancellation, action)
 
     fun checkPoint(sample: Sample, cancellation: ExecutionControl): Verification<Sample, Unit> =
         queries.checkPoint(sample, cancellation)
 
     override fun check(
-        condition: ExactNeighborhoodCondition,
+        condition: NeighborhoodCondition,
         cancellation: ExecutionControl,
-    ): ExactNeighborhoodResult {
+    ): NeighborhoodResult {
         val result = queries.check(condition, cancellation)
-        if (result !is ExactNeighborhoodResult.Witness) return result
+        if (result !is NeighborhoodResult.Witness) return result
         val stop = params.timeout.withAccounting(cancellation) or params.cancellation or cancellation
-        if (stop()) return ExactNeighborhoodResult.Undecided
+        if (stop()) return NeighborhoodResult.Undecided
         val sample = result.sample
         val checked = try {
             if (sample.exactInts?.any { !it.fitsLong() } == true ||
@@ -139,10 +139,10 @@ internal class OpenExactNeighborhood(
                 verifyOpenWitness(model, sample, stop, witnessProjection)
             }
         } catch (_: CancellationException) {
-            return ExactNeighborhoodResult.Undecided
+            return NeighborhoodResult.Undecided
         }
         val authoritative = if (checked is Verification.Indeterminate && !stop()) checkPoint(sample, stop) else checked
-        if (authoritative !is Verification.Accepted || stop()) return ExactNeighborhoodResult.Undecided
+        if (authoritative !is Verification.Accepted || stop()) return NeighborhoodResult.Undecided
         sample.witnessCertificate = invocation()?.let { binding ->
             require(binding.model.matches(ModelIdentity.of(model, objective)) &&
                 (binding.sourceModel.sameModel(ModelIdentity.of(model)) || binding.preparedPlan.model === model)) {
@@ -159,13 +159,13 @@ internal class OpenExactNeighborhood(
     fun search(
         seed: Long = 0,
         maximumMoves: Long = Long.MAX_VALUE,
-        completion: ExactNeighborhoodCompletion = this,
+        completion: NeighborhoodRepair = this,
         maximumImprovementMoves: Long? = null,
         nativeWork: () -> Long = { work },
         completionStats: () -> SolveStats = { stats },
         onClose: () -> Unit = ::close,
-    ): ExactNeighborhood =
-        ExactNeighborhood(model.numBoolVars, centers(), completion, objective,
+    ): NeighborhoodAlns =
+        NeighborhoodAlns(model.numBoolVars, centers(), completion, objective,
             coordinateValues = model::coordinateValues, seed = seed,
             nodeBudget = params.nodeBudget?.allowance, maximumMoves = minOf(maximumMoves, params.maxFlips),
             maximumInstructions = params.maxInstructions ?: Long.MAX_VALUE,

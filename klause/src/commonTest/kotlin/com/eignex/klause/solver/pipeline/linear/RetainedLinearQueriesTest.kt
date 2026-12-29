@@ -8,6 +8,8 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.meta.alns.NeighborhoodCondition
+import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.reifiedRealRow
@@ -16,8 +18,6 @@ import com.eignex.klause.solver.execution.PlannedSearch
 import com.eignex.klause.solver.execution.PreparedSearchRegistration
 import com.eignex.klause.solver.execution.PreparedSearchRegistrations
 import com.eignex.klause.solver.incumbent.Verification
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
-import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
 import com.eignex.klause.solver.neighborhood.pinned
 import com.eignex.klause.solver.neighborhood.unrestricted
 import com.eignex.klause.solver.open.TheoryParams
@@ -175,7 +175,7 @@ class RetainedLinearQueriesTest {
         queries.use {
             val result = it.check(unrestricted, ExecutionControl.Never)
 
-            assertEquals(true, assertIs<ExactNeighborhoodResult.Witness>(result).sample.boolValue(0))
+            assertEquals(true, assertIs<NeighborhoodResult.Witness>(result).sample.boolValue(0))
             assertTrue(it.stats.openHints.componentSelections > 0)
         }
     }
@@ -200,7 +200,7 @@ class RetainedLinearQueriesTest {
         queries.use {
             val result = it.check(unrestricted, ExecutionControl.Never)
 
-            assertEquals(false, assertIs<ExactNeighborhoodResult.Witness>(result).sample.boolValue(0))
+            assertEquals(false, assertIs<NeighborhoodResult.Witness>(result).sample.boolValue(0))
             assertEquals(listOf(true, false), checked)
         }
     }
@@ -228,12 +228,12 @@ class RetainedLinearQueriesTest {
                 resources,
                 SearchCandidateHints { true.takeIf { live && !stop() } }).also { search = it }
         }
-        val first = assertIs<ExactNeighborhoodResult.Witness>(queries.check(unrestricted, ExecutionControl.Never))
+        val first = assertIs<NeighborhoodResult.Witness>(queries.check(unrestricted, ExecutionControl.Never))
 
         assertEquals(true, first.sample.boolValue(0))
         assertNull(search.candidateHints.preferredBool(0))
-        assertIs<ExactNeighborhoodResult.Undecided>(queries.check(unrestricted, ExecutionControl { true }))
-        val second = assertIs<ExactNeighborhoodResult.Witness>(queries.check(unrestricted, ExecutionControl.Never))
+        assertIs<NeighborhoodResult.Undecided>(queries.check(unrestricted, ExecutionControl { true }))
+        val second = assertIs<NeighborhoodResult.Witness>(queries.check(unrestricted, ExecutionControl.Never))
         queries.close()
 
         assertEquals(true, second.sample.boolValue(0))
@@ -246,8 +246,8 @@ class RetainedLinearQueriesTest {
         val queries = plannedQueries(model, TheoryParams(nodeBudget = NodeBudget(1)))
 
         queries.use {
-            assertIs<ExactNeighborhoodResult.Witness>(it.check(unrestricted, ExecutionControl.Never))
-            assertIs<ExactNeighborhoodResult.Undecided>(it.check(unrestricted, ExecutionControl.Never))
+            assertIs<NeighborhoodResult.Witness>(it.check(unrestricted, ExecutionControl.Never))
+            assertIs<NeighborhoodResult.Undecided>(it.check(unrestricted, ExecutionControl.Never))
         }
     }
 
@@ -300,7 +300,7 @@ class RetainedLinearQueriesTest {
                 assertFalse(it.prepareBooleanCenter(ExecutionControl.Never))
                 val result = it.check(unrestricted, ExecutionControl.Never)
 
-                assertEquals(ExactNeighborhoodResult.Undecided, result)
+                assertEquals(NeighborhoodResult.Undecided, result)
                 assertTrue(it.declined)
                 assertTrue(it.exhausted)
                 assertEquals(1, openings)
@@ -362,11 +362,11 @@ class RetainedLinearQueriesTest {
         val queries = plannedQueries(model)
 
         queries.use {
-            val atMostZero = ExactNeighborhoodCondition(emptyMap(), emptyMap(), mapOf(0 to BigFraction.ZERO))
-            assertIs<ExactNeighborhoodResult.Refuted>(it.check(atMostZero, ExecutionControl.Never))
+            val atMostZero = NeighborhoodCondition(emptyMap(), emptyMap(), mapOf(0 to BigFraction.ZERO))
+            assertIs<NeighborhoodResult.Refuted>(it.check(atMostZero, ExecutionControl.Never))
             val result = it.check(unrestricted, ExecutionControl.Never)
 
-            val sample = assertIs<ExactNeighborhoodResult.Witness>(result).sample
+            val sample = assertIs<NeighborhoodResult.Witness>(result).sample
             assertEquals("1/3", sample.exactReals?.single().toString())
         }
     }
@@ -378,20 +378,20 @@ class RetainedLinearQueriesTest {
         val huge = BigFraction.ofInteger(parseBigInt("1" + "0".repeat(1300)))
 
         queries.use {
-            assertIs<ExactNeighborhoodResult.Witness>(
-                it.check(ExactNeighborhoodCondition(emptyMap(), emptyMap(), mapOf(0 to huge)), ExecutionControl.Never),
+            assertIs<NeighborhoodResult.Witness>(
+                it.check(NeighborhoodCondition(emptyMap(), emptyMap(), mapOf(0 to huge)), ExecutionControl.Never),
             )
             var spent = 0L
             val tightWork = ExecutionControl({ spent >= 10L }, WorkMeter { spent += it })
             for ((condition, stop) in listOf(
-                ExactNeighborhoodCondition(emptyMap(), mapOf(0 to BigFraction.ONE), mapOf(0 to huge)) to tightWork,
-                ExactNeighborhoodCondition(emptyMap(), mapOf(0 to BigFraction.ONE), emptyMap()) to
+                NeighborhoodCondition(emptyMap(), mapOf(0 to BigFraction.ONE), mapOf(0 to huge)) to tightWork,
+                NeighborhoodCondition(emptyMap(), mapOf(0 to BigFraction.ONE), emptyMap()) to
                     ExecutionControl { true },
             )) {
-                assertIs<ExactNeighborhoodResult.Undecided>(it.check(condition, stop))
+                assertIs<NeighborhoodResult.Undecided>(it.check(condition, stop))
                 val result = it.check(pinned(0 to BigFraction.ZERO), ExecutionControl.Never)
 
-                val sample = assertIs<ExactNeighborhoodResult.Witness>(result).sample
+                val sample = assertIs<NeighborhoodResult.Witness>(result).sample
                 assertEquals(BigFraction.ZERO, sample.exactReals?.single())
             }
         }

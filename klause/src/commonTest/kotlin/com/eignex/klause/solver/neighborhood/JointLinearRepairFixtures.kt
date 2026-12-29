@@ -10,6 +10,9 @@ import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.meta.alns.NeighborhoodAlns
+import com.eignex.klause.meta.alns.NeighborhoodCondition
+import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
@@ -41,18 +44,18 @@ internal fun Problem.minimizedSource(objective: LinearObjective): SourceProofCon
 
 // Checks `condition` and repeats a paused check up to 64 times.
 internal fun JointLinearRepair.checkRepeatedly(
-    condition: ExactNeighborhoodCondition,
+    condition: NeighborhoodCondition,
     cancellation: ExecutionControl = ExecutionControl.Never,
-): ExactNeighborhoodResult {
+): NeighborhoodResult {
     var result = check(condition, cancellation)
-    repeat(64) { if (result == ExactNeighborhoodResult.Paused) result = check(condition, cancellation) }
+    repeat(64) { if (result == NeighborhoodResult.Paused) result = check(condition, cancellation) }
     return result
 }
 
-internal val unrestricted = ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
+internal val unrestricted = NeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
 
-internal fun pinned(vararg pins: Pair<Int, BigFraction>): ExactNeighborhoodCondition =
-    mapOf(*pins).let { ExactNeighborhoodCondition(emptyMap(), it, it) }
+internal fun pinned(vararg pins: Pair<Int, BigFraction>): NeighborhoodCondition =
+    mapOf(*pins).let { NeighborhoodCondition(emptyMap(), it, it) }
 
 internal fun coupledBinaries(reals: Int): Problem = realProblem(
     Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
@@ -69,7 +72,7 @@ internal fun disjointPairs(count: Int, op: LinearOp, realLower: Double): Problem
     realUpper = DoubleArray(count) { 1.0 },
 )
 
-internal fun ExactNeighborhood.minimizeToEnd(work: Long): MinimizeResult = use {
+internal fun NeighborhoodAlns.minimizeToEnd(work: Long): MinimizeResult = use {
     while (!it.advance(ExecutionControl.Never, work)) Unit
     it.minimizeResult(TerminationReason.BudgetExhausted)
 }

@@ -41,7 +41,7 @@ internal object CliProfile {
             "com.eignex.klause.solver.pipeline.linear.RetainedLinearQueries.prepareBooleanCenter",
         ),
         "neighborhood entry" to listOf(
-            "com.eignex.klause.solver.neighborhood.ExactNeighborhood.advance",
+            "com.eignex.klause.meta.alns.NeighborhoodAlns.advance",
             "com.eignex.klause.solver.pipeline.linear.OpenExactNeighborhood.check",
         ),
         "presolve probe entry" to listOf(
