@@ -188,6 +188,12 @@ internal class IncrementalBitVectorOpComponent(
         val lhs = entry.lhs
         val rhs = entry.rhs
         val kind = entry.kind
+        if (lhs.size <= Long.SIZE_BITS && rhs.size <= Long.SIZE_BITS &&
+            (kind == LazyBvOpKind.MUL || kind == LazyBvOpKind.ADD ||
+                kind == LazyBvOpKind.SUB || kind == LazyBvOpKind.NEG)
+        ) {
+            return wrappingMismatch(context, entry, root)
+        }
         val bitwise = kind == LazyBvOpKind.AND || kind == LazyBvOpKind.OR || kind == LazyBvOpKind.XOR
         val selected = if (kind == LazyBvOpKind.ITE && truth(context, entry.condLit, root)) lhs else rhs
         val word = !bitwise && kind != LazyBvOpKind.ITE
@@ -196,12 +202,8 @@ internal class IncrementalBitVectorOpComponent(
         val expected = if (word) evaluateExact(kind, a, b, lhs.size) else BIG_ZERO
         var chunkIndex = -1
         var chunk = 0L
-        var clause: IntArray? = null
-        for (i in entry.result.indices) {
-            val literal = entry.result[i]
-            val assigned = context.boolValue(literal ushr 1)
-            if (root && assigned == null) continue
-            val bit = when (kind) {
+        return checkResult(context, entry, root, { i ->
+            when (kind) {
                 LazyBvOpKind.AND -> truth(context, lhs[i], root) && truth(context, rhs[i], root)
                 LazyBvOpKind.OR -> truth(context, lhs[i], root) || truth(context, rhs[i], root)
                 LazyBvOpKind.XOR -> truth(context, lhs[i], root) != truth(context, rhs[i], root)
@@ -216,10 +218,42 @@ internal class IncrementalBitVectorOpComponent(
                     (chunk ushr (i % Long.SIZE_BITS)) and 1L != 0L
                 }
             }
+        }) { i, bit -> buildConflictClause(context, entry, a, b, i, bit, root) }
+    }
+
+    // Wrapping arithmetic preserves the low bits at every width up to and including a full word.
+    private fun wrappingMismatch(context: SearchContext, entry: LazyOpEntry, root: Boolean): IntArray? {
+        val a = packWord(context, entry.lhs, root, 0, entry.lhs.size)
+        val b = if (entry.kind.unary) 0L else packWord(context, entry.rhs, root, 0, entry.rhs.size)
+        val result = when (entry.kind) {
+            LazyBvOpKind.MUL -> a * b
+            LazyBvOpKind.ADD -> a + b
+            LazyBvOpKind.SUB -> a - b
+            LazyBvOpKind.NEG -> -a
+            else -> error("expected a wrapping operation")
+        }
+        return checkResult(context, entry, root, { i -> (result ushr i) and 1L != 0L }) { i, bit ->
+            buildConflictClause(context, entry, bigIntOf(a.toULong()), bigIntOf(b.toULong()), i, bit, root)
+        }
+    }
+
+    private inline fun checkResult(
+        context: SearchContext,
+        entry: LazyOpEntry,
+        root: Boolean,
+        expected: (Int) -> Boolean,
+        conflict: (Int, Boolean) -> IntArray,
+    ): IntArray? {
+        var clause: IntArray? = null
+        for (i in entry.result.indices) {
+            val literal = entry.result[i]
+            val assigned = context.boolValue(literal ushr 1)
+            if (root && assigned == null) continue
+            val bit = expected(i)
             if (assigned == null) {
                 checkNotNull(completedValues)[literal ushr 1] = bit
             } else if (assigned != bit && clause == null) {
-                clause = buildConflictClause(context, entry, a, b, i, bit, root)
+                clause = conflict(i, bit)
             }
         }
         return clause
@@ -512,14 +546,18 @@ internal class IncrementalBitVectorOpComponent(
         return assignedTruth(context, lit) ?: !Lit.isPositive(lit)
     }
 
+    private fun packWord(context: SearchContext, bits: IntArray, root: Boolean, start: Int, width: Int): Long {
+        var word = 0L
+        for (i in start until start + width) {
+            if (truth(context, bits[i], root)) word = word or (1L shl (i - start))
+        }
+        return word
+    }
+
     private fun unsigned(context: SearchContext, bits: IntArray, root: Boolean): BigInt {
         fun pack(start: Int, width: Int): BigInt {
             if (width <= Long.SIZE_BITS) {
-                var word = 0L
-                for (i in start until start + width) {
-                    if (truth(context, bits[i], root)) word = word or (1L shl (i - start))
-                }
-                return bigIntOf(word.toULong())
+                return bigIntOf(packWord(context, bits, root, start, width).toULong())
             }
             // A balanced merge avoids copying a growing prefix for each word.
             val lowWidth = (width - 1).takeHighestOneBit()

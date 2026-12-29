@@ -14,6 +14,19 @@ import kotlin.test.assertIs
 
 class IncrementalBitVectorOpComponentTest {
     @Test
+    fun `a full word product keeps its low bits after unsigned overflow`() {
+        SmtTermSession().use { s ->
+            val all = s.bvLiterals(s.bvConst("1".repeat(64)))
+            val high = s.bvLiterals(s.bvConst("1" + "0".repeat(62) + "1"))
+            val product = s.bvFromLiterals(s.registerLazyBvOp(LazyBvOpKind.MUL, all, high))
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(s.checkSat(maxDecisions = 0))
+
+            assertEquals("0" + "1".repeat(63), sat.model.bitVectorValue(product))
+        }
+    }
+
+    @Test
     fun `a commutative operation should retain both operands when the caller reuses its buffers`() {
         SmtTermSession().use { s ->
             val left = s.bvLiterals(s.bvConst("0011")).copyOf()
