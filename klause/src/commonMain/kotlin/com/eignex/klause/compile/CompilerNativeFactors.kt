@@ -21,8 +21,8 @@ import com.eignex.klause.model.NValueExpr
 import com.eignex.klause.model.VariableCumulativeExpr
 import com.eignex.util.collections.LongArrayList
 
-// An open side keeps the full signed-word box as its finite fallback, so no lane reads an invented endpoint
-// as tighter than the representable range.
+// The box is storage for finite lanes. Only the side flags distinguish an absent bound from a declared
+// signed-word endpoint when deriving auxiliary domains.
 internal fun Lowering.declareIntDomain(spec: IntDomainSpec): Int {
     val runs = spec.values
     val domain = if (runs == null) {

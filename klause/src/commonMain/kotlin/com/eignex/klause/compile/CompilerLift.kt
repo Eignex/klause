@@ -63,6 +63,8 @@ internal fun Lowering.liftDivMod(num: IntExpr, den: IntExpr, returnRemainder: Bo
     val a = divModOperands.getOrPut(num) { materializeIntVar(lift(num)) }
     val b = divModOperands.getOrPut(den) { materializeIntVar(lift(den)) }
     require(0 !in intDomains[b]) { "div/mod requires denominator domain to exclude 0; got ${intDomains[b]}" }
+    val openDivisor = problemBuilder.isOpen(b)
+    val open = problemBuilder.isOpen(a) || openDivisor
     val res = divModRelations.retain(
         a,
         b,
@@ -71,9 +73,11 @@ internal fun Lowering.liftDivMod(num: IntExpr, den: IntExpr, returnRemainder: Bo
         quotient = null,
         remainder = null,
         freshInt = { d -> newIntVar(d) },
-        requireQuotient = !returnRemainder,
+        requireQuotient = !returnRemainder || open,
+        openDivisor = openDivisor,
         freshBool = { newBoolVar() },
     )
+    if (open) markOpenDivision(a, b, res)
     factors += res.factors
     val resultId = if (returnRemainder) res.remainder else res.quotient
     return IntColumn(resultId)
@@ -88,6 +92,7 @@ internal fun Lowering.liftMul(left: IntExpr, right: IntExpr): IntExpr {
     val b = materializeIntVar(r)
     val aDom = intDomains[a]
     val bDom = intDomains[b]
+    if (problemBuilder.isOpen(a) || problemBuilder.isOpen(b)) return liftOpenProduct(a, b)
     val productDomain = productBounds(aDom, bDom) ?: throw CheckedLongOverflowException(
         "IntMul cannot materialize a product outside the signed 64-bit range: $aDom * $bDom",
     )
@@ -101,19 +106,28 @@ internal fun Lowering.materializeIntVar(expr: IntExpr): Int = when (expr) {
 
     else -> {
         val form = affine(expr).withoutZeroTerms()
-        require(form.columns.none(problemBuilder::isOpen)) { "cannot materialize an expression over an open integer" }
-        problemBuilder.newIntExpression(form, domainOf(form), freshInt = { newIntVar(it) })
+        if (form.columns.any(problemBuilder::isOpen)) {
+            materializeOpenAffine(form)
+        } else {
+            problemBuilder.newIntExpression(form, domainOf(form))
+        }
     }
 }
 
 internal fun Lowering.liftAbs(child: IntExpr): IntExpr {
-    val lifted = lift(child)
-    val d = domainOf(affine(lifted))
+    val operand = materializeIntVar(lift(child))
+    val d = intDomains[operand]
+    if (problemBuilder.isOpen(operand)) {
+        val result = newIntVar(IntDomain(0L, Long.MAX_VALUE))
+        markOpenInt(result, lower = false, upper = true)
+        problemBuilder.intAbs(operand, result)
+        return IntColumn(result)
+    }
     val absolute = requireNotNull(absBounds(d)) {
         "IntAbs cannot materialize an absolute value outside the signed 64-bit range: $d"
     }
     val aux = newIntVar(IntDomain(0L, absolute.max))
-    problemBuilder.intAbs(materializeIntVar(lifted), aux)
+    problemBuilder.intAbs(operand, aux)
     return IntColumn(aux)
 }
 
