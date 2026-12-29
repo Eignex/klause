@@ -218,7 +218,7 @@ class SmtBitVectorReductionTest {
             )
         }
 
-    // Lowers the source terms the reduction leaves, as a script that mixes words with numbers does.
+    // Lowers the source terms the reduction leaves, as a script with words and transcendental functions does.
     private fun lower(
         source: String,
         control: ExecutionControl = ExecutionControl.Never,
