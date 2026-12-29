@@ -35,6 +35,18 @@ class AmplNlWitnessCheckerTest {
     }
 
     @Test
+    fun `numerical row construction can stop while sizing an inactive branch`() {
+        val branch = "o11 1 ".repeat(512) + "v0"
+        val source = singleRowModel("o35 n1 v0 $branch", "4 1", "4 1")
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 800L }, WorkMeter { work += it })
+
+        assertFailsWith<CancellationException> {
+            AmplNl.checkWitness(source, doubleArrayOf(1.0), cancellation = control)
+        }
+    }
+
+    @Test
     fun `a binary witness must respect the implicit range even with free written bounds`() {
         val source = nlHeaderRows("1 0 0 0 0", discrete = "1 0 0 0 0") + """
             b
