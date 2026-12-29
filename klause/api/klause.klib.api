@@ -10035,6 +10035,46 @@ final class com.eignex.klause.localsearch.movesource/ConfiguredSource { // com.e
         final fun <get-stallGated>(): kotlin/Boolean // com.eignex.klause.localsearch.movesource/ConfiguredSource.stallGated.<get-stallGated>|<get-stallGated>(){}[0]
 }
 
+final class com.eignex.klause.localsearch.movesource/ContinuousManifoldDescent : com.eignex.klause.localsearch.movesource/MoveSource { // com.eignex.klause.localsearch.movesource/ContinuousManifoldDescent|null[0]
+    constructor <init>(kotlin/Int = ...) // com.eignex.klause.localsearch.movesource/ContinuousManifoldDescent.<init>|<init>(kotlin.Int){}[0]
+
+    final val id // com.eignex.klause.localsearch.movesource/ContinuousManifoldDescent.id|{}id[0]
+        final fun <get-id>(): com.eignex.klause.localsearch.movesource/MoveSourceId // com.eignex.klause.localsearch.movesource/ContinuousManifoldDescent.id.<get-id>|<get-id>(){}[0]
+    final val phase // com.eignex.klause.localsearch.movesource/ContinuousManifoldDescent.phase|{}phase[0]
+        final fun <get-phase>(): com.eignex.klause.localsearch.movesource/Phase // com.eignex.klause.localsearch.movesource/ContinuousManifoldDescent.phase.<get-phase>|<get-phase>(){}[0]
+    final val pool // com.eignex.klause.localsearch.movesource/ContinuousManifoldDescent.pool|{}pool[0]
+        final fun <get-pool>(): com.eignex.klause.localsearch.movesource/Pool // com.eignex.klause.localsearch.movesource/ContinuousManifoldDescent.pool.<get-pool>|<get-pool>(){}[0]
+
+    final fun generate(com.eignex.klause.localsearch/LocalSearchState, com.eignex.klause.localsearch/MoveSink) // com.eignex.klause.localsearch.movesource/ContinuousManifoldDescent.generate|generate(com.eignex.klause.localsearch.LocalSearchState;com.eignex.klause.localsearch.MoveSink){}[0]
+
+    final object Companion { // com.eignex.klause.localsearch.movesource/ContinuousManifoldDescent.Companion|null[0]
+        final val ID // com.eignex.klause.localsearch.movesource/ContinuousManifoldDescent.Companion.ID|{}ID[0]
+            final fun <get-ID>(): com.eignex.klause.localsearch.movesource/MoveSourceId // com.eignex.klause.localsearch.movesource/ContinuousManifoldDescent.Companion.ID.<get-ID>|<get-ID>(){}[0]
+
+        final fun tunedDefault(): com.eignex.klause.localsearch.movesource/ContinuousManifoldDescent // com.eignex.klause.localsearch.movesource/ContinuousManifoldDescent.Companion.tunedDefault|tunedDefault(){}[0]
+    }
+}
+
+final class com.eignex.klause.localsearch.movesource/ContinuousPolish : com.eignex.klause.localsearch.movesource/MoveSource { // com.eignex.klause.localsearch.movesource/ContinuousPolish|null[0]
+    constructor <init>(kotlin/Int = ...) // com.eignex.klause.localsearch.movesource/ContinuousPolish.<init>|<init>(kotlin.Int){}[0]
+
+    final val id // com.eignex.klause.localsearch.movesource/ContinuousPolish.id|{}id[0]
+        final fun <get-id>(): com.eignex.klause.localsearch.movesource/MoveSourceId // com.eignex.klause.localsearch.movesource/ContinuousPolish.id.<get-id>|<get-id>(){}[0]
+    final val phase // com.eignex.klause.localsearch.movesource/ContinuousPolish.phase|{}phase[0]
+        final fun <get-phase>(): com.eignex.klause.localsearch.movesource/Phase // com.eignex.klause.localsearch.movesource/ContinuousPolish.phase.<get-phase>|<get-phase>(){}[0]
+    final val pool // com.eignex.klause.localsearch.movesource/ContinuousPolish.pool|{}pool[0]
+        final fun <get-pool>(): com.eignex.klause.localsearch.movesource/Pool // com.eignex.klause.localsearch.movesource/ContinuousPolish.pool.<get-pool>|<get-pool>(){}[0]
+
+    final fun generate(com.eignex.klause.localsearch/LocalSearchState, com.eignex.klause.localsearch/MoveSink) // com.eignex.klause.localsearch.movesource/ContinuousPolish.generate|generate(com.eignex.klause.localsearch.LocalSearchState;com.eignex.klause.localsearch.MoveSink){}[0]
+
+    final object Companion { // com.eignex.klause.localsearch.movesource/ContinuousPolish.Companion|null[0]
+        final val ID // com.eignex.klause.localsearch.movesource/ContinuousPolish.Companion.ID|{}ID[0]
+            final fun <get-ID>(): com.eignex.klause.localsearch.movesource/MoveSourceId // com.eignex.klause.localsearch.movesource/ContinuousPolish.Companion.ID.<get-ID>|<get-ID>(){}[0]
+
+        final fun tunedDefault(): com.eignex.klause.localsearch.movesource/ContinuousPolish // com.eignex.klause.localsearch.movesource/ContinuousPolish.Companion.tunedDefault|tunedDefault(){}[0]
+    }
+}
+
 final class com.eignex.klause.localsearch.movesource/Frontier : com.eignex.klause.localsearch.movesource/MoveSource { // com.eignex.klause.localsearch.movesource/Frontier|null[0]
     constructor <init>(kotlin/Int, kotlin/Int) // com.eignex.klause.localsearch.movesource/Frontier.<init>|<init>(kotlin.Int;kotlin.Int){}[0]
 

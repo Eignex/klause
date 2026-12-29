@@ -6590,6 +6590,38 @@ public final class com/eignex/klause/localsearch/movesource/ConfiguredSource {
 	public final fun getStallGated ()Z
 }
 
+public final class com/eignex/klause/localsearch/movesource/ContinuousManifoldDescent : com/eignex/klause/localsearch/movesource/MoveSource {
+	public static final field Companion Lcom/eignex/klause/localsearch/movesource/ContinuousManifoldDescent$Companion;
+	public fun <init> ()V
+	public fun <init> (I)V
+	public synthetic fun <init> (IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun generate (Lcom/eignex/klause/localsearch/LocalSearchState;Lcom/eignex/klause/localsearch/MoveSink;)V
+	public fun getId-Y89aO88 ()Ljava/lang/String;
+	public fun getPhase ()Lcom/eignex/klause/localsearch/movesource/Phase;
+	public fun getPool ()Lcom/eignex/klause/localsearch/movesource/Pool;
+}
+
+public final class com/eignex/klause/localsearch/movesource/ContinuousManifoldDescent$Companion {
+	public final fun getID-Y89aO88 ()Ljava/lang/String;
+	public final fun tunedDefault ()Lcom/eignex/klause/localsearch/movesource/ContinuousManifoldDescent;
+}
+
+public final class com/eignex/klause/localsearch/movesource/ContinuousPolish : com/eignex/klause/localsearch/movesource/MoveSource {
+	public static final field Companion Lcom/eignex/klause/localsearch/movesource/ContinuousPolish$Companion;
+	public fun <init> ()V
+	public fun <init> (I)V
+	public synthetic fun <init> (IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun generate (Lcom/eignex/klause/localsearch/LocalSearchState;Lcom/eignex/klause/localsearch/MoveSink;)V
+	public fun getId-Y89aO88 ()Ljava/lang/String;
+	public fun getPhase ()Lcom/eignex/klause/localsearch/movesource/Phase;
+	public fun getPool ()Lcom/eignex/klause/localsearch/movesource/Pool;
+}
+
+public final class com/eignex/klause/localsearch/movesource/ContinuousPolish$Companion {
+	public final fun getID-Y89aO88 ()Ljava/lang/String;
+	public final fun tunedDefault ()Lcom/eignex/klause/localsearch/movesource/ContinuousPolish;
+}
+
 public final class com/eignex/klause/localsearch/movesource/Frontier : com/eignex/klause/localsearch/movesource/MoveSource {
 	public static final field Companion Lcom/eignex/klause/localsearch/movesource/Frontier$Companion;
 	public fun <init> (II)V
