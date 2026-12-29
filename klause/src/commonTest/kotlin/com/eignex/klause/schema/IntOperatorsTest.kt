@@ -3,6 +3,7 @@ package com.eignex.klause.schema
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.compile.compile
+import com.eignex.klause.model.IntExpr
 import com.eignex.klause.model.IntLit
 import com.eignex.klause.model.IntRef
 import com.eignex.klause.model.IntScale
@@ -14,6 +15,26 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class IntOperatorsTest {
+    @Test
+    fun `concatenated sums should snapshot supplied lists and preserve order and repeats`() {
+        val x = IntRef("x")
+        val supplied = mutableListOf<IntExpr>(IntLit(1), x)
+        val prefix = IntSum(supplied) + x
+        val sum = (IntLit(0) + prefix) + (prefix + IntLit(2))
+        supplied.clear()
+
+        assertEquals(IntSum(listOf(IntLit(0), IntLit(1), x, x, IntLit(1), x, x, IntLit(2))), sum)
+        assertEquals(IntSum(listOf(IntLit(1), x, x)), prefix)
+    }
+
+    @Test
+    fun `a long left fold should expose one ordered list of summands`() {
+        var sum: IntExpr = IntLit(0)
+        for (i in 1..1024) sum += i
+
+        assertEquals((0..1024).map { IntLit(it) }, assertIs<IntSum>(sum).children)
+    }
+
     @Test
     fun `negating an Int MIN_VALUE literal should keep its exact magnitude`() {
         assertEquals(IntScale(-1, IntLit(Int.MIN_VALUE)), -IntLit(Int.MIN_VALUE))
