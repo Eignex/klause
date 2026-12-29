@@ -553,9 +553,13 @@ private class NumericalPolynomialExecution(
                     return recordBnbTerminal(terminal)
                 }
 
-                // A short discrete search stays on one tree worker. The mixed portfolio still owns its lanes.
-                val shortPlunge = hasDiscreteDecisions && budget != null && budget.limit <= BnbConfig().plungeLimit
-                return if (cores > 1 && !shortPlunge) executionScope(cores, ::runSpatial) else runSpatial(null)
+                // Lifted products alone do not make a discrete source a continuous search.
+                val realSource = quadraticSource?.view?.sourceRealCoordinates?.isNotEmpty() ?: !discreteSource
+                val roomToPlunge = !hasDiscreteDecisions || budget == null ||
+                    budget.limit / cores >= BnbConfig().plungeLimit
+                return if (cores > 1 && realSource && roomToPlunge) {
+                    executionScope(cores, ::runSpatial)
+                } else runSpatial(null)
             }
             SpatialBnbGraphResult.Unsupported -> return false
         }
