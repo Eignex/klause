@@ -57,7 +57,9 @@ class CongruenceClosureComponent : SearchComponent {
     private val canonicalEqLiterals = MutableLongIntMap()
     private val lateEqWatches = ArrayList<LateEqWatch>()
     private val pendingRecheckWatches = IntArrayList()
-    private var nextMergeWatch = 0
+    private val mergeGroups = MergeCursor()
+    private val mergeDiseqs = MergeCursor()
+    private val mergeWatches = MergeCursor()
 
     // The activation's undo record carries both the watch index and its original decision level.
     private val diseqActivations = IntArrayList()
@@ -410,7 +412,7 @@ class CongruenceClosureComponent : SearchComponent {
             watchUndoE.truncateTo(newUndoSize)
         }
         if (cc.currentLevel > decisionLevel) {
-            nextMergeWatch = 0
+            resetMergeCursors()
             cc.retract(decisionLevel)
         }
         if (unconditionalEqualities.isNotEmpty()) {
@@ -603,79 +605,94 @@ class CongruenceClosureComponent : SearchComponent {
         return null
     }
 
-    private fun checkMerge(repA: Int, repB: Int, level: Int): Boolean {
-        // Check distinct interpreted constants only for groups present in the absorbed class.
-        val groupsA = distinctGroupsByRep[repA]
-        if (groupsA.size > 0) {
-            val groupsB = distinctGroupsByRep[repB]
-            for (i in 0 until groupsA.size) {
-                val group = groupsA[i]
-                val groupMap = distinctRepByGroup[group] ?: continue
-                val termA = groupMap.getOrDefault(repA, -1)
-                if (termA < 0) continue
-                val termB = groupMap.getOrDefault(repB, -1)
-                if (termB >= 0 && termB != termA) {
-                    val proof = cc.explainEquality(termA, termB, ::chargeContext) ?: IntArray(0)
-                    pendingConflict = SearchExplanation(proof)
-                    return false
-                }
-                groupMap.remove(repA)
-                groupMap.put(repB, termA)
-                if (termB < 0) groupsB.add(group)
-                pushWatchUndo(level, WATCH_UNDO_DISTINCT_MOVE, group, repA, repB, termA, termB)
-            }
+    private fun moveDistinctGroup(group: Int, repA: Int, repB: Int, level: Int): SearchExplanation? {
+        val groupMap = distinctRepByGroup[group] ?: return null
+        val termA = groupMap.getOrDefault(repA, -1)
+        if (termA < 0) return null
+        val termB = groupMap.getOrDefault(repB, -1)
+        if (termB >= 0 && termB != termA) {
+            return SearchExplanation(cc.explainEquality(termA, termB, ::chargeContext) ?: IntArray(0))
         }
+        groupMap.remove(repA)
+        groupMap.put(repB, termA)
+        if (termB < 0) distinctGroupsByRep[repB].add(group)
+        pushWatchUndo(level, WATCH_UNDO_DISTINCT_MOVE, group, repA, repB, termA, termB)
+        return null
+    }
 
-        // Check active disequalities attached to the absorbed class.
-        val diseqsA = diseqsByRep[repA]
-        if (diseqsA.size > 0) {
-            val diseqsB = diseqsByRep[repB]
-            val oldDiseqSizeB = diseqsB.size
-            for (i in 0 until diseqsA.size) {
-                val idx = diseqsA[i]
-                val diseq = eqWatches[idx]
-                if (cc.areEqual(diseq.lhs, diseq.rhs)) {
-                    pendingConflict = buildDiseqConflict(diseq)
-                    diseqsB.truncateTo(oldDiseqSizeB)
-                    return false
+    // The pending union owns all three cursors. Completed passes stay at their ends across later pauses.
+    private class MergeCursor(var next: Int = 0)
+
+    private fun resetMergeCursors() {
+        mergeGroups.next = 0
+        mergeDiseqs.next = 0
+        mergeWatches.next = 0
+    }
+
+    private inline fun MergeCursor.transfer(
+        entries: IntArrayList,
+        context: SearchContext,
+        visit: (Int) -> SearchExplanation?,
+    ): MergeResult {
+        while (next < entries.size) {
+            val start = next
+            val end = start + minOf(entries.size - start, EUF_CHARGE_FLUSH_THRESHOLD.toInt())
+            for (i in start until end) {
+                val conflict = visit(entries[i])
+                if (conflict != null) {
+                    chargeContext((i - start + 1).toLong())
+                    pendingConflict = conflict
+                    resetMergeCursors()
+                    return MergeResult.Conflict
                 }
-                diseqsB.add(idx)
             }
-            if (diseqsB.size != oldDiseqSizeB) {
-                pushWatchUndo(level, WATCH_UNDO_DISEQ_MERGE, repB, oldDiseqSizeB)
-            }
+            next = end
+            chargeContext((end - start).toLong())
+            if (context.cancelled()) return MergeResult.Paused
         }
-
-        return true
+        return MergeResult.Complete
     }
 
     private fun handleMerge(repA: Int, repB: Int, context: SearchContext): MergeResult {
         val level = context.decisionLevel
-        if (nextMergeWatch == 0 && !checkMerge(repA, repB, level)) return MergeResult.Conflict
-        val watchesA = eqWatchesByRep[repA]
+        val groups = mergeGroups.transfer(distinctGroupsByRep[repA], context) { group ->
+            moveDistinctGroup(group, repA, repB, level)
+        }
+        if (groups != MergeResult.Complete) return groups
+
+        // Late registrations can append to the survivor between slices. Trail each range in insertion order.
+        val diseqsB = diseqsByRep[repB]
+        val oldDiseqSizeB = diseqsB.size
+        val diseqs = mergeDiseqs.transfer(diseqsByRep[repA], context) { idx ->
+            val diseq = eqWatches[idx]
+            if (cc.areEqual(diseq.lhs, diseq.rhs)) {
+                buildDiseqConflict(diseq)
+            } else {
+                if (diseqsB.size == oldDiseqSizeB) {
+                    pushWatchUndo(level, WATCH_UNDO_DISEQ_MERGE, repB, oldDiseqSizeB)
+                }
+                diseqsB.add(idx)
+                null
+            }
+        }
+        if (diseqs != MergeResult.Complete) return diseqs
+
         val watchesB = eqWatchesByRep[repB]
         val oldWatchSizeB = watchesB.size
-        while (nextMergeWatch < watchesA.size) {
-            val count = minOf(watchesA.size - nextMergeWatch, EUF_CHARGE_FLUSH_THRESHOLD.toInt())
-            val end = nextMergeWatch + count
-            for (i in nextMergeWatch until end) {
-                val idx = watchesA[i]
-                val watch = eqWatches[idx]
-                if (!cc.areEqual(watch.lhs, watch.rhs)) {
-                    // A late watch may be registered between slices. Trail each copied range in insertion order.
-                    if (watchesB.size == oldWatchSizeB) {
-                        pushWatchUndo(level, WATCH_UNDO_EQ_MERGE, repB, oldWatchSizeB)
-                    }
-                    watchesB.add(idx)
-                } else if (context.litTruth(watch.literal) != true) {
-                    queuePropagation(watch.literal, watch.lhs, watch.rhs)
+        val watches = mergeWatches.transfer(eqWatchesByRep[repA], context) { idx ->
+            val watch = eqWatches[idx]
+            if (!cc.areEqual(watch.lhs, watch.rhs)) {
+                if (watchesB.size == oldWatchSizeB) {
+                    pushWatchUndo(level, WATCH_UNDO_EQ_MERGE, repB, oldWatchSizeB)
                 }
+                watchesB.add(idx)
+            } else if (context.litTruth(watch.literal) != true) {
+                queuePropagation(watch.literal, watch.lhs, watch.rhs)
             }
-            nextMergeWatch = end
-            chargeContext(count.toLong())
-            if (context.cancelled()) return MergeResult.Paused
+            null
         }
-        nextMergeWatch = 0
+        if (watches != MergeResult.Complete) return watches
+        resetMergeCursors()
         for (i in mergeListeners.indices) mergeListeners[i](repA, repB)
         return MergeResult.Complete
     }
