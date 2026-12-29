@@ -339,4 +339,92 @@ class OpbDecoderTest {
         assertEquals(-2L, assertNotNull(invocation.sourceObjective).evaluateLong(sample))
         assertEquals(false, sample.boolValue(0))
     }
+
+    @Test
+    fun `large penalties with a representable optimum should optimize to zero`() {
+        val cost = 1L shl 62
+        val document = Opb.parse("soft: ${Long.MAX_VALUE}; [$cost] 1 x1 >= 1; [$cost] 1 x2 >= 1;")
+
+        val invocation = prepareSource(SourceAttachment(document), ExecutionOperation.OPTIMIZE)
+        val solved = assertFinite(SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions())))
+        val completed = assertIs<FiniteSolveOutcome.Completed>(solved.outcome)
+
+        assertEquals(FiniteSolveVerdict.OPTIMAL, completed.verdict)
+        val sample = assertNotNull(completed.bestSample)
+        assertTrue(sample.boolValue(0) && sample.boolValue(1))
+        assertEquals(0L, assertNotNull(invocation.sourceObjective).evaluateLong(sample))
+    }
+
+    @Test
+    fun `large soft equality costs should charge violations on either side of the bound`() {
+        val cost = 1L shl 62
+        for (sum in 0..2) {
+            val document = Opb.parse(
+                "soft: ${Long.MAX_VALUE}; [$cost] 1 x1 1 x2 = 1; [$cost] 1 x3 1 x4 = 1; " +
+                    "1 x1 1 x2 = $sum; 1 x3 1 x4 = 1;",
+            )
+
+            val invocation = prepareSource(SourceAttachment(document), ExecutionOperation.OPTIMIZE)
+            val solved = assertFinite(SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions())))
+            val completed = assertIs<FiniteSolveOutcome.Completed>(solved.outcome)
+
+            val sample = assertNotNull(completed.bestSample)
+            val actual = assertNotNull(invocation.sourceObjective).evaluateLong(sample)
+            assertEquals(if (sum == 1) 0L else cost, actual)
+        }
+    }
+
+    @Test
+    fun `unary preferences should share source literals and charge constant violations once`() {
+        val document = Opb.parse(
+            "soft: 10; [2] 1 x1 >= 1; [3] 1 ~x2 >= 1; [4] -2 x1 <= -2; " +
+                "[1] 1 x1 = 0; [2] 9223372036854775808 x2 = 1; [9] 1 ~x1 >= 0;",
+        )
+
+        val ready = prepareReady(document)
+        val problem = assertIs<Problem>(ready.attachment.originalSource)
+        val objective = assertNotNull(ready.objective)
+
+        assertEquals(2, problem.numBoolVars)
+        assertEquals(listOf(-5L, 3L), objective.boolWeightValues.toList())
+        assertEquals(8L, objective.constant)
+        val top = assertIs<PseudoBoolean>(problem.factors.single())
+        assertEquals(7L, top.bound)
+    }
+
+    @Test
+    fun `repeated penalties beyond a word should still enforce the strict ceiling`() {
+        val cost = 1L shl 62
+        val document = Opb.parse("soft: ${Long.MAX_VALUE}; [$cost] 1 x1 = 0; [$cost] 1 x1 = 0; min: -1 x1;")
+
+        val invocation = prepareSource(SourceAttachment(document), ExecutionOperation.OPTIMIZE)
+
+        val solved = assertFinite(SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions())))
+        val completed = assertIs<FiniteSolveOutcome.Completed>(solved.outcome)
+        assertEquals(false, assertNotNull(completed.bestSample).boolValue(0))
+    }
+
+    @Test
+    fun `complementary products should cancel before allocating objective gates`() {
+        val document = Opb.parse(
+            "min: 9223372036854775808 x2 x1 x1 -1 x1 x2; " +
+                "min: ${Long.MAX_VALUE} x1 ~x2 -${Long.MAX_VALUE} x1 +2 x1 ~x1;",
+        )
+
+        val ready = prepareReady(document)
+        val problem = assertIs<Problem>(ready.attachment.originalSource)
+
+        assertEquals(2, problem.numBoolVars)
+        assertTrue(problem.factors.isEmpty())
+        assertEquals(listOf(0L, 0L), assertNotNull(ready.objective).boolWeightValues.toList())
+    }
+
+    @Test
+    fun `complementary products should reduce to a unit across successive degrees`() {
+        val document = Opb.parse("1 x1 x2 x3 1 ~x2 x3 x1 1 ~x3 x1 >= 1;")
+
+        val problem = assertIs<Problem>(prepareReady(document).attachment.originalSource)
+
+        assertEquals(listOf(Lit.make(0, true)), assertIs<Clause>(problem.factors.single()).literals.toList())
+    }
 }
