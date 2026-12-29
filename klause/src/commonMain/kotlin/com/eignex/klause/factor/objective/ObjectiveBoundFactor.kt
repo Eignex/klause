@@ -20,6 +20,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntIntMap
+import com.eignex.util.collections.IntSwapSet
 import kotlin.math.abs
 import kotlin.math.ceil
 
@@ -134,9 +135,19 @@ internal class ObjectiveBoundInvariant(
     }
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
+        val previous = state.refPayload[factorId] as ObjectiveRepairPool?
+        val pool = previous?.reset() ?: repairPool(boolVars.size, intVars.size, 0)
+        state.refPayload[factorId] = pool
         var sum = 0L
-        for (i in boolVars.indices) if (state.assignment.boolValue(boolVars[i])) sum += boolWeights[i]
-        for (i in intVars.indices) sum += intCoeffs[i] * state.assignment.intValue(intVars[i])
+        for (i in boolVars.indices) {
+            val value = state.assignment.boolValue(boolVars[i])
+            if (value) sum += boolWeights[i]
+            pool?.updateBool(i, value, boolWeights[i])
+        }
+        for (i in intVars.indices) {
+            sum += intCoeffs[i] * state.assignment.intValue(intVars[i])
+            pool?.updateInt(i, state, intVars[i], intCoeffs[i])
+        }
         state.longPayload[factorId] = sum
     }
 
@@ -160,19 +171,91 @@ internal class ObjectiveBoundInvariant(
     }
 
     override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
-        val w = boolWeightOf(boolVar)
-        // The assignment is already flipped, so the current value is the post-flip one.
-        val newVal = if (state.assignment.boolValue(boolVar)) 1 else 0
-        state.longPayload[factorId] += w * (2 * newVal - 1)
+        val i = boolIndex[boolVar]
+        if (i < 0) return
+        val value = state.assignment.boolValue(boolVar)
+        state.longPayload[factorId] += if (value) boolWeights[i] else -boolWeights[i]
+        val pool = state.refPayload[factorId] as ObjectiveRepairPool?
+        pool?.updateBool(i, value, boolWeights[i])
     }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
-        state.longPayload[factorId] += intCoeffOf(intVar) * (state.assignment.intValue(intVar) - oldValue)
+        val i = intIndex[intVar]
+        if (i < 0) return
+        state.longPayload[factorId] += intCoeffs[i] * (state.assignment.intValue(intVar) - oldValue)
+        val pool = state.refPayload[factorId] as ObjectiveRepairPool?
+        pool?.updateInt(i, state, intVar, intCoeffs[i])
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         if (state.longPayload[factorId] <= bound.value) return
-        proposeLoweringSteps(state, boolVars, boolWeights, intVars, intCoeffs, sink, 0) {}
+        val pool = state.refPayload[factorId] as ObjectiveRepairPool?
+        proposeLoweringSteps(state, boolVars, boolWeights, intVars, intCoeffs, sink, pool, 0) {}
+    }
+}
+
+// Near an incumbent a dense objective may have only a handful of lowering terms. Sampling the
+// whole row can miss all of them. Maintain their positions alongside the sum for wide rows.
+private fun repairPool(bools: Int, ints: Int, reals: Int): ObjectiveRepairPool? =
+    if (bools.toLong() + ints + reals > LINEAR_REPAIR_SAMPLE_CAP) ObjectiveRepairPool(bools, ints, reals) else null
+
+private class ObjectiveRepairPool(bools: Int, ints: Int, reals: Int) {
+    private val flips = IntSwapSet(bools)
+    private val steps = IntSwapSet(ints)
+    private val shifts = IntSwapSet(reals)
+
+    private val ordered = IntArray(LINEAR_REPAIR_SAMPLE_CAP)
+
+    fun reset(): ObjectiveRepairPool = apply {
+        flips.clear()
+        steps.clear()
+        shifts.clear()
+    }
+
+    // Swap removal changes order. Restore the original tie order when every repair fits.
+    private inline fun inOrder(terms: IntSwapSet, action: (Int) -> Unit) {
+        for (i in 0 until terms.size) ordered[i] = terms[i]
+        ordered.sort(0, terms.size)
+        for (i in 0 until terms.size) action(ordered[i])
+    }
+
+    inline fun propose(state: LocalSearchState, flip: (Int) -> Unit, step: (Int) -> Unit, shift: (Int) -> Unit) {
+        val discrete = flips.size.toLong() + steps.size
+        val size = discrete + shifts.size
+        if (size <= LINEAR_REPAIR_SAMPLE_CAP) {
+            inOrder(flips, flip)
+            inOrder(steps, step)
+            inOrder(shifts, shift)
+            return
+        }
+        forEachObjectiveIndex(state, size) { index ->
+            when {
+                index < flips.size -> flip(flips[index.toInt()])
+                index < discrete -> step(steps[(index - flips.size).toInt()])
+                else -> shift(shifts[(index - discrete).toInt()])
+            }
+        }
+    }
+
+    fun updateBool(i: Int, value: Boolean, weight: Long) {
+        if (weight != 0L && value == (weight > 0L)) flips.add(i) else flips.remove(i)
+    }
+
+    fun updateInt(i: Int, state: LocalSearchState, variable: Int, weight: Long) {
+        val domain = state.rootDomains[variable]
+        val value = state.assignment.intValue(variable)
+        val lowers = if (weight > 0L) value > domain.min else value < domain.max
+        if (lowers) steps.add(i) else steps.remove(i)
+    }
+
+    fun updateReal(i: Int, state: LocalSearchState, variable: Int, weight: Double) {
+        val value = state.assignment.realValue(variable)
+        val lowers = if (weight > 0.0) {
+            value > state.problem.realLower[variable]
+        } else {
+            value < state.problem.realUpper[variable]
+        }
+        if (lowers) shifts.add(i) else shifts.remove(i)
     }
 }
 
@@ -192,23 +275,22 @@ private inline fun proposeLoweringSteps(
     intVars: IntArray,
     intCoeffs: LongArray,
     sink: MoveSink,
+    pool: ObjectiveRepairPool?,
     realCount: Int,
     lowerReal: (Int) -> Unit,
 ) {
-    val discreteCount = boolVars.size.toLong() + intVars.size
-    forEachObjectiveIndex(state, discreteCount + realCount) { index ->
-        when {
-            index < boolVars.size -> {
-                val i = index.toInt()
-                sink.addLoweringFlip(state, boolVars[i], boolWeights[i])
-            }
-            index < discreteCount -> {
-                val i = (index - boolVars.size).toInt()
-                sink.addLoweringStep(state, intVars[i], intCoeffs[i])
-            }
-            else -> lowerReal((index - discreteCount).toInt())
-        }
+    if (pool == null) {
+        for (i in boolVars.indices) sink.addLoweringFlip(state, boolVars[i], boolWeights[i])
+        for (i in intVars.indices) sink.addLoweringStep(state, intVars[i], intCoeffs[i])
+        for (i in 0 until realCount) lowerReal(i)
+        return
     }
+    pool.propose(
+        state,
+        { i -> sink.addChannelingBoolFlip(state, boolVars[i]) },
+        { i -> sink.addLoweringStep(state, intVars[i], intCoeffs[i]) },
+        lowerReal,
+    )
 }
 
 // For sums a `Long` cannot carry exactly. The ratchet only steers search and every incumbent is evaluated from its
@@ -226,8 +308,9 @@ internal class FloatObjectiveBoundInvariant(
     private val intIndex = IntIntMap.build(intVars, IntArray(intVars.size) { it }, absent = -1)
     private val realIndex = IntIntMap.build(realVars, IntArray(realVars.size) { it }, absent = -1)
 
-    // The running sum, boxed once per factor so the state needs no floating-point payload of its own.
-    private fun cell(state: LocalSearchState, factorId: Int): DoubleArray = state.refPayload[factorId] as DoubleArray
+    private class Cell(var sum: Double, val pool: ObjectiveRepairPool?)
+
+    private fun cell(state: LocalSearchState, factorId: Int): Cell = state.refPayload[factorId] as Cell
 
     private fun degree(state: LocalSearchState, sum: Double): Int {
         val overshoot = sum - bound.realLimit
@@ -236,17 +319,29 @@ internal class FloatObjectiveBoundInvariant(
     }
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
+        val previous = state.refPayload[factorId] as Cell?
+        val pool = previous?.pool?.reset() ?: repairPool(boolVars.size, intVars.size, realVars.size)
         var sum = 0.0
-        for (i in boolVars.indices) if (state.assignment.boolValue(boolVars[i])) sum += boolWeights[i].toDouble()
-        for (i in intVars.indices) sum += intCoeffs[i].toDouble() * state.assignment.intValue(intVars[i]).toDouble()
-        for (i in realVars.indices) sum += realCoeffs[i] * state.assignment.realValue(realVars[i])
-        state.refPayload[factorId] = doubleArrayOf(sum)
+        for (i in boolVars.indices) {
+            val value = state.assignment.boolValue(boolVars[i])
+            if (value) sum += boolWeights[i].toDouble()
+            pool?.updateBool(i, value, boolWeights[i])
+        }
+        for (i in intVars.indices) {
+            sum += intCoeffs[i].toDouble() * state.assignment.intValue(intVars[i]).toDouble()
+            pool?.updateInt(i, state, intVars[i], intCoeffs[i])
+        }
+        for (i in realVars.indices) {
+            sum += realCoeffs[i] * state.assignment.realValue(realVars[i])
+            pool?.updateReal(i, state, realVars[i], realCoeffs[i])
+        }
+        state.refPayload[factorId] = Cell(sum, pool)
     }
 
     override fun isViolated(state: LocalSearchState, factorId: Int): Boolean =
-        cell(state, factorId)[0] > bound.realLimit
+        cell(state, factorId).sum > bound.realLimit
 
-    override fun violationDegree(state: LocalSearchState, factorId: Int): Int = degree(state, cell(state, factorId)[0])
+    override fun violationDegree(state: LocalSearchState, factorId: Int): Int = degree(state, cell(state, factorId).sum)
 
     private fun boolStep(boolVar: Int, flippedFrom: Boolean): Double {
         val i = boolIndex[boolVar]
@@ -259,37 +354,50 @@ internal class FloatObjectiveBoundInvariant(
     private fun realCoeff(realVar: Int): Double = realIndex[realVar].let { if (it < 0) 0.0 else realCoeffs[it] }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int =
-        degree(state, cell(state, factorId)[0] + boolStep(boolVar, state.assignment.boolValue(boolVar))) -
+        degree(state, cell(state, factorId).sum + boolStep(boolVar, state.assignment.boolValue(boolVar))) -
             state.factorDegree[factorId]
 
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
         val step = intCoeff(intVar) * (newValue - state.assignment.intValue(intVar)).toDouble()
-        return degree(state, cell(state, factorId)[0] + step) - state.factorDegree[factorId]
+        return degree(state, cell(state, factorId).sum + step) - state.factorDegree[factorId]
     }
 
     override fun deltaIfRealSet(state: LocalSearchState, factorId: Int, realVar: Int, newValue: Double): Int {
         val step = realCoeff(realVar) * (newValue - state.assignment.realValue(realVar))
-        return degree(state, cell(state, factorId)[0] + step) - state.factorDegree[factorId]
+        return degree(state, cell(state, factorId).sum + step) - state.factorDegree[factorId]
     }
 
-    // The assignment is already flipped, so the pre-flip value is the opposite of the current one.
     override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
-        cell(state, factorId)[0] += boolStep(boolVar, !state.assignment.boolValue(boolVar))
+        val i = boolIndex[boolVar]
+        if (i < 0) return
+        val value = state.assignment.boolValue(boolVar)
+        val cell = cell(state, factorId)
+        cell.sum += if (value) boolWeights[i].toDouble() else -boolWeights[i].toDouble()
+        cell.pool?.updateBool(i, value, boolWeights[i])
     }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
-        cell(state, factorId)[0] += intCoeff(intVar) * (state.assignment.intValue(intVar) - oldValue).toDouble()
+        val i = intIndex[intVar]
+        if (i < 0) return
+        val cell = cell(state, factorId)
+        cell.sum += intCoeffs[i].toDouble() * (state.assignment.intValue(intVar) - oldValue).toDouble()
+        cell.pool?.updateInt(i, state, intVar, intCoeffs[i])
     }
 
     override fun applyRealSet(state: LocalSearchState, factorId: Int, realVar: Int, oldValue: Double) {
-        cell(state, factorId)[0] += realCoeff(realVar) * (state.assignment.realValue(realVar) - oldValue)
+        val i = realIndex[realVar]
+        if (i < 0) return
+        val cell = cell(state, factorId)
+        cell.sum += realCoeffs[i] * (state.assignment.realValue(realVar) - oldValue)
+        cell.pool?.updateReal(i, state, realVar, realCoeffs[i])
     }
 
     // Each continuous term moves by the whole overshoot.
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
-        val overshoot = cell(state, factorId)[0] - bound.realLimit
+        val cell = cell(state, factorId)
+        val overshoot = cell.sum - bound.realLimit
         if (overshoot <= 0.0) return
-        proposeLoweringSteps(state, boolVars, boolWeights, intVars, intCoeffs, sink, realVars.size) { i ->
+        proposeLoweringSteps(state, boolVars, boolWeights, intVars, intCoeffs, sink, cell.pool, realVars.size) { i ->
             val r = realVars[i]
             val target = state.assignment.realValue(r) - overshoot / realCoeffs[i]
             val clamped = target.coerceIn(state.problem.realLower[r], state.problem.realUpper[r])
