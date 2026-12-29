@@ -4,6 +4,7 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.GenerationMarks
+import com.eignex.klause.util.stableMergeSort
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 
@@ -87,32 +88,12 @@ internal object BoundedVariableElimination {
             degrees[v] = deg.toLong()
         }
         if (control()) return null
-        var order = candidates.toIntArray()
-        var scratch = IntArray(order.size)
-        var width = 1
-        while (width < order.size) {
-            var lo = 0
-            while (lo < order.size) {
-                val mid = minOf(lo.toLong() + width, order.size.toLong()).toInt()
-                val hi = minOf(mid.toLong() + width, order.size.toLong()).toInt()
-                var left = lo
-                var right = mid
-                for (out in lo until hi) {
-                    if (control.stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) return null
-                    scratch[out] = if (left < mid && (right >= hi || degrees[order[left]] <= degrees[order[right]])) {
-                        order[left++]
-                    } else {
-                        order[right++]
-                    }
-                }
-                lo = hi
-            }
-            val previous = order
-            order = scratch
-            scratch = previous
-            if (width > order.size / 2) break
-            width *= 2
-        }
+        val order = stableMergeSort(
+            candidates.toIntArray(),
+            IntArray(candidates.size),
+            leftFirst = { a, b -> degrees[a] <= degrees[b] },
+            placed = { if (control.stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) return null },
+        )
         return if (control()) null else order
     }
 
