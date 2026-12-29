@@ -299,7 +299,8 @@ private const val PAGE_SIZE = 1 shl BASIS_OVERRIDE_PAGE_SHIFT
 private const val PAGE_MASK = PAGE_SIZE - 1
 
 private class BasisOverrides(private val size: Int) {
-    private val pages = arrayOfNulls<Array<BasisSlice?>>(((size.toLong() + PAGE_MASK) ushr BASIS_OVERRIDE_PAGE_SHIFT).toInt())
+    private val pages =
+        arrayOfNulls<Array<BasisSlice?>>(((size.toLong() + PAGE_MASK) ushr BASIS_OVERRIDE_PAGE_SHIFT).toInt())
     private val edited = IntArrayList()
 
     operator fun get(j: Int): BasisSlice? = pages[j ushr BASIS_OVERRIDE_PAGE_SHIFT]?.get(j and PAGE_MASK)
