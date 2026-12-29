@@ -141,6 +141,8 @@ internal class BoolWatchPositionIndex(private val baseLimit: Int = 0, private va
         when {
             row.firstKey == literal -> row.first = pack(literal, value)
             row.secondKey == literal -> row.second = pack(literal, value)
+            (row.firstKey < 0 || row.secondKey < 0) && row.overflow != null &&
+                read(row, literal, -1, record = true) >= 0 -> update(row, literal, value)
             row.firstKey < 0 -> {
                 row.first = pack(literal, value)
                 size++
