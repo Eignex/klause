@@ -16,6 +16,7 @@ import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.IntIntMap
 
@@ -135,21 +136,17 @@ class Cumulative(
         sink.intVars(resourceVars)
     }
 
+    private val scopeSize = cumulativeScopeSize(starts.size, durationVars.size, resourceVars.size, capacityVar)
+
     override val variables: VarList = MixedVars(
-        spanInts = run {
-            val extra = (if (durationVars.isNotEmpty()) durationVars.size else 0) +
-                (if (resourceVars.isNotEmpty()) resourceVars.size else 0) +
-                (if (capacityVar >= 0) 1 else 0)
-            if (extra == 0) {
-                starts
-            } else {
-                val out = IntArray(starts.size + extra)
-                var k = 0
-                for (v in starts) out[k++] = v
-                if (durationVars.isNotEmpty()) for (v in durationVars) out[k++] = v
-                if (resourceVars.isNotEmpty()) for (v in resourceVars) out[k++] = v
-                if (capacityVar >= 0) out[k++] = capacityVar
-                out
+        spanInts = when {
+            scopeSize == null -> distinctIntScope()
+            scopeSize == starts.size -> starts
+            else -> IntArray(scopeSize).also { out ->
+                starts.copyInto(out)
+                durationVars.copyInto(out, starts.size)
+                resourceVars.copyInto(out, starts.size + durationVars.size)
+                if (capacityVar >= 0) out[out.lastIndex] = capacityVar
             }
         },
         boolVars = presents.litVars(),
@@ -165,18 +162,22 @@ class Cumulative(
     val unary: Boolean =
         capacityVar < 0 && capacity == 1L && resourceVars.isEmpty() && resources.all { it == 1L }
 
-    private val startPos: IntIntMap = IntIntMap.build(starts, IntArray(starts.size) { it }, absent = -1)
-    private val durPos: IntIntMap = IntIntMap.build(durationVars, IntArray(durationVars.size) { it }, absent = -1)
-    private val resPos: IntIntMap = IntIntMap.build(resourceVars, IntArray(resourceVars.size) { it }, absent = -1)
+    private val startPos = positions(starts)
+    private val durPos = positions(durationVars)
+    private val resPos = positions(resourceVars)
+
+    // Avoid task-sized index arrays in the compact case. The map retains the last occurrence.
+    private fun positions(role: IntArray): IntIntMap? =
+        if (scopeSize == null) null else IntIntMap.build(role, IntArray(role.size) { it }, absent = -1)
 
     /** Index of [varId] in [starts], or `-1` if it is not a start variable. */
-    fun startPosOf(varId: Int): Int = startPos[varId]
+    fun startPosOf(varId: Int): Int = startPos?.get(varId) ?: starts.lastIndexOf(varId)
 
     /** Index of [varId] in `durationVars`, or `-1` if it is not a duration variable. */
-    fun durPosOf(varId: Int): Int = durPos[varId]
+    fun durPosOf(varId: Int): Int = durPos?.get(varId) ?: durationVars.lastIndexOf(varId)
 
     /** Index of [varId] in `resourceVars`, or `-1` if it is not a resource variable. */
-    fun resPosOf(varId: Int): Int = resPos[varId]
+    fun resPosOf(varId: Int): Int = resPos?.get(varId) ?: resourceVars.lastIndexOf(varId)
 
     // Coordinates filling more than one slot: a write to one of them moves several footprints at once.
     internal val repeatedIntVars: IntHashSet by lazy {
@@ -212,4 +213,39 @@ class Cumulative(
             durationVars = durationVars,
         )
     }
+}
+
+// Leave room for the array header on runtimes that cannot allocate Int.MAX_VALUE elements.
+private const val MAX_SCOPE_SLOTS = Int.MAX_VALUE - 8
+
+internal fun cumulativeScopeSize(starts: Int, durations: Int, resources: Int, capacityVar: Int): Int? {
+    val count = starts.toLong() + durations + resources + if (capacityVar >= 0) 1 else 0
+    return if (count <= MAX_SCOPE_SLOTS) count.toInt() else null
+}
+
+// Scope scans need membership. Task positions and multiplicity live in the separate role arrays.
+// Split ids into two halves so a sparse high id needs only one page of bits.
+internal fun Cumulative.distinctIntScope(): IntArray {
+    val pageSize = 1 shl Short.SIZE_BITS
+    val pages = arrayOfNulls<Bits>(pageSize)
+    val capacityRole = if (capacityVar >= 0) intArrayOf(capacityVar) else emptyIntArray()
+    val roles = arrayOf(starts, durationVars, resourceVars, capacityRole)
+    for (role in roles) for (id in role) {
+        val page = id ushr Short.SIZE_BITS
+        val bits = pages[page] ?: Bits(pageSize).also { pages[page] = it }
+        bits.set(id and (pageSize - 1))
+    }
+    val count = pages.sumOf { it?.cardinality()?.toLong() ?: 0L }
+    require(count <= MAX_SCOPE_SLOTS) { "Cumulative scope has $count distinct integer variables" }
+    val scope = IntArray(count.toInt())
+    var index = 0
+    for (role in roles) for (id in role) {
+        val bits = checkNotNull(pages[id ushr Short.SIZE_BITS])
+        val offset = id and (pageSize - 1)
+        if (bits[offset]) {
+            scope[index++] = id
+            bits.clear(offset)
+        }
+    }
+    return scope
 }
