@@ -38,6 +38,7 @@ import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BigFraction
+import kotlin.time.Duration
 
 private sealed interface OpenBlockTarget {
     class Open(val request: OpenTheoryRequest) : OpenBlockTarget
@@ -121,6 +122,7 @@ internal fun composeOpenBlocks(
     val stop = params.cancellation.includingStop(params.timeout)
     val objective = request.minimizedObjective
     val budget = SharedTheoryBudget(params)
+    val ceiling = request.presolveCancellation.phaseCeiling
     val blockSignatures = arrayOfNulls<String>(blocks.size)
     var presolve: PresolveStats? = null
     var ray = false
@@ -135,6 +137,7 @@ internal fun composeOpenBlocks(
         val controls = budget.nextShare(remaining)
             .shortenDeadline(1.0 / remaining, OPEN_BLOCK_MIN_DEADLINE)
             .copy(nodeBudget = params.nodeBudget?.trackedChild())
+        val ceilingLeft = ceiling?.left
         val turn = when (val solved = solve(index, controls)) {
             is OpenTheoryExecution.Satisfy -> solved.result.blockTurn(if (objective == null) "SAT" else "OPTIMAL")
             is OpenTheoryExecution.Optimize -> {
@@ -146,6 +149,10 @@ internal fun composeOpenBlocks(
             }
         }
         budget.debit(controls, turn.stats)
+        // Presolve pays for its own time in a block, not for the search behind it.
+        if (ceiling != null && ceilingLeft != null) {
+            ceiling.exclude(ceilingLeft - ceiling.left - (turn.stats.presolve?.effort?.elapsed ?: Duration.ZERO))
+        }
         presolve = mergeBlockPresolve(presolve, turn.stats.presolve)
         blockSignatures[index] = turn.stats.presolve?.modelSignature
         turn

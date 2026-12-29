@@ -135,6 +135,7 @@ private fun FlatZincCompiler.booleanDefinition(c: FznConstraint, output: Int): D
 
 private fun FlatZincCompiler.definitionIntId(e: FznExpr): Int? {
     if (evalIntConstOrNull(e) != null) return null
+    if (e is FznExpr.Ident) return intVars[e.name]
     return runCatching { resolveIntVar(e) }.getOrNull()
 }
 

@@ -80,14 +80,17 @@ internal class IncrementalBitVectorOpComponent(
         } else {
             lhs to rhs
         }
-        val key = OpKey(kind, condLit, canonLhs.toList(), canonRhs.toList())
+        // The key and the deferred operation share one immutable snapshot of the caller's bits.
+        val key = OpKey(
+            kind, condLit, canonLhs.copyOf(), if (canonRhs.isEmpty()) EMPTY_INT_ARRAY else canonRhs.copyOf(),
+        )
         entryByKey[key]?.let { return it.result }
         val resultWidth = if (kind.predicate) 1 else canonLhs.size
         val result = IntArray(resultWidth) { allocateLit() }
         val entry = LazyOpEntry(
             kind = kind,
-            lhs = canonLhs.copyOf(),
-            rhs = if (canonRhs.isEmpty()) EMPTY_INT_ARRAY else canonRhs.copyOf(),
+            lhs = key.lhs,
+            rhs = key.rhs,
             condLit = condLit,
             result = result,
         )
@@ -360,7 +363,7 @@ internal class IncrementalBitVectorOpComponent(
                     val (quotient, remainder) = circuit.unsignedDivRem(lhsList, rhsList)
                     val divides = entry.kind == LazyBvOpKind.UDIV
                     val siblingKind = if (divides) LazyBvOpKind.UREM else LazyBvOpKind.UDIV
-                    val sibling = entryByKey[OpKey(siblingKind, -1, entry.lhs.toList(), entry.rhs.toList())]
+                    val sibling = entryByKey[OpKey(siblingKind, -1, entry.lhs, entry.rhs)]
                     if (sibling != null && !sibling.blasted) {
                         bindBitEquality(sibling.result, if (divides) remainder else quotient, state::emit)
                         pairedEntry = sibling
@@ -567,12 +570,19 @@ internal class IncrementalBitVectorOpComponent(
 
     private enum class BlastOutcome { BLASTED, SKIPPED, CANCELLED }
 
-    private data class OpKey(
+    private class OpKey(
         val kind: LazyBvOpKind,
         val condLit: Int,
-        val lhs: List<Int>,
-        val rhs: List<Int>,
-    )
+        val lhs: IntArray,
+        val rhs: IntArray,
+    ) {
+        override fun equals(other: Any?): Boolean =
+            other is OpKey && kind == other.kind && condLit == other.condLit &&
+                lhs.contentEquals(other.lhs) && rhs.contentEquals(other.rhs)
+
+        override fun hashCode(): Int =
+            ((kind.hashCode() * 31 + condLit) * 31 + lhs.contentHashCode()) * 31 + rhs.contentHashCode()
+    }
 
     private class LazyOpEntry(
         val kind: LazyBvOpKind,

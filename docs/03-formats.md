@@ -240,7 +240,9 @@ Conversions between words and integers stay exact. A word read as an integer is 
 of its bits. Turning an unbounded integer into an 8-bit word introduces a quotient `k` with
 `x = word + 256k`, and neither `x` nor `k` receives an invented bound. A few scripts hold
 something that no row or product can say, such as a logarithm or a division by a term that may
-be zero. Those write their circuits as source terms, which the arithmetic front ends then read.
+be zero. The session then takes only the words out: it states the same circuits as clauses, and
+what is left is a script over Booleans and numbers for the arithmetic front ends to read. A word
+operation therefore has one meaning, whatever stands beside it.
 
 **Arrays and functions are reduced to the terms that occur.** A function symbol without a
 definition may be any function, as long as equal arguments give equal results. Only
@@ -268,7 +270,8 @@ operations, or the assertions of a script that holds words, are evaluated on the
 reported. A session evaluates every active assertion and assumption, exactly as written, on
 the values it rebuilt. If one of them is false, something between the script and its search
 went wrong, and the answer is `unknown` instead of `sat`. An assertion whose value a session
-cannot compute leaves the answer as the search gave it.
+cannot compute leaves the answer as the search gave it. The same goes for the scripts whose
+remaining terms the arithmetic front ends read, since those check their own terms.
 
 **A script is a conversation.** Files contain commands: assert this, check, push a scope,
 add something, check again, pop. For quantifier-free scripts over uninterpreted functions,

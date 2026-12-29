@@ -31,6 +31,7 @@ import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.global.Sort
 import com.eignex.klause.factor.global.SymmetricAllDifferent
 import com.eignex.klause.factor.global.ValuePrecede
+import com.eignex.klause.factor.scheduling.BoxPacking
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.symmetry.SymmetryHandling
@@ -197,6 +198,7 @@ internal fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
         intArrayOf(0, 1), longArrayOf(2, 3), longArrayOf(1, 1), 2,
         durationVars = intArrayOf(2, 3), resourceVars = intArrayOf(4, 5), capacityVar = 5,
     ),
+    "boxPacking" to BoxPacking(3, intArrayOf(0, 1, 2, 3, 4, 5), intArrayOf(3, 4, 5, 0, 1, 2), true),
     "diffn" to Diffn(intArrayOf(0, 1), intArrayOf(2, 3), longArrayOf(1, 2), longArrayOf(2, 1), nonStrict = true),
     "element" to Element(0, 1, longArrayOf(Long.MIN_VALUE, 0, Long.MAX_VALUE), false, 0),
     "element" to Element(0, 1, longArrayOf(2, 3), true),

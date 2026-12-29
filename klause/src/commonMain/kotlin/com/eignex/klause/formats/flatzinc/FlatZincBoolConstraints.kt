@@ -127,8 +127,7 @@ internal fun FlatZincCompiler.emitArrayBoolElement(c: FznConstraint, varArray: B
         val arrLits = evalBoolVarArray(c.args[1])
         LongArray(arrLits.size) { booleanElementView(arrLits[it]).toLong() }
     } else {
-        val arrConst = evalBoolConstArray(c.args[1])
-        LongArray(arrConst.size) { if (arrConst[it]) 1L else 0L }
+        evalBoolConstArray(c.args[1])
     }
     if (arr.isEmpty()) {
         postFalseFactor()
@@ -168,10 +167,9 @@ internal fun FlatZincCompiler.emitLexLessBool(c: FznConstraint, strict: Boolean)
 internal fun FlatZincCompiler.emitTableBool(c: FznConstraint) {
     expectArity(c, 2)
     val xLits = evalBoolVarArray(c.args[0])
-    val tuplesBool = evalBoolConstArray(c.args[1])
-    if (!hasTableRows("table_bool", xLits.size, tuplesBool.size)) return
+    val tuples = evalBoolConstArray(c.args[1])
+    if (!hasTableRows("table_bool", xLits.size, tuples.size)) return
     val xs = channelBoolsToInts(xLits)
-    val tuples = LongArray(tuplesBool.size) { if (tuplesBool[it]) 1L else 0L }
     factors.add(Table(xs, tuples))
 }
 

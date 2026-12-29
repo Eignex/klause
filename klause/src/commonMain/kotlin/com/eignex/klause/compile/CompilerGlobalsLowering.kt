@@ -55,9 +55,15 @@ private fun Lowering.postNativeMdd(
         }
         return IntDomain(least, most)
     }
-    val seqIds = IntArray(seqExpr.size) { materializeBoundedMddTerm(seqExpr[it], layerRange(it, 1)) }
+    val shared = layerStarts.size == 2
+    val symbols = if (shared) layerRange(0, 1) else null
+    val seqIds = IntArray(seqExpr.size) { materializeBoundedMddTerm(seqExpr[it], symbols ?: layerRange(it, 1)) }
     val costId = if (costExpr == null) {
         -1
+    } else if (shared) {
+        // Both weights and the sequence length fit in Int, so these products fit in Long.
+        val weights = layerRange(0, 3)
+        materializeBoundedMddTerm(costExpr, IntDomain(weights.min * seqExpr.size, weights.max * seqExpr.size))
     } else {
         var minTotal = BIG_ZERO
         var maxTotal = BIG_ZERO
@@ -153,12 +159,11 @@ internal fun Lowering.assertCostRegular(expr: CostRegularExpr) {
         return
     }
     val layerArr = layer.toLongArray()
-    val layerSize = layerArr.size
     postNativeMdd(
         seqExpr = expr.seq,
         numStatesPerLayer = IntArray(n + 1) { numStates },
-        layerStarts = IntArray(n + 1) { it * layerSize },
-        transitions = LongArray(n * layerSize) { layerArr[it % layerSize] },
+        layerStarts = intArrayOf(0, layerArr.size),
+        transitions = layerArr,
         initial = expr.initial - 1,
         accepting = accepting,
         recordStride = 4,

@@ -23,6 +23,7 @@ import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.ResumableLpSolver
 import com.eignex.klause.lp.engine.Sense
+import com.eignex.klause.lp.engine.VarStatus
 import com.eignex.klause.lp.engine.newLpSolver
 import com.eignex.klause.lp.engine.strongerThan
 import com.eignex.klause.projection.selectedFactorProjections
@@ -44,6 +45,9 @@ import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.saturatedAdd
+import kotlin.math.abs
+import kotlin.math.nextDown
+import kotlin.math.nextUp
 
 internal fun ((Sample) -> Boolean)?.openLeafToleranceSolve(
     sample: () -> Sample,
@@ -629,7 +633,9 @@ private fun addReducedRow(
     }
 }
 
-// Returns the acceptance predicate for a reduced-model tighter-tolerance retry when either:
+internal class FloatLeafRetry(val accept: (Sample) -> Boolean, val refused: Boolean)
+
+// Use a reduced-model tighter-tolerance retry when either:
 // (1) a numerical leaf optimum only passed via scaled-row slack (failing `unscaled`), so polishing tries to find an
 //     unscaled-feasible point without withdrawing the scaled optimum if none exists, or
 // (2) source acceptance refused the first float optimum completely.
@@ -643,17 +649,17 @@ internal fun retryTargetForFloatLeaf(
     unscaled: ((Sample) -> Boolean)?,
     refused: Boolean,
     numericalDeductions: Boolean,
-): ((Sample) -> Boolean)? {
+): FloatLeafRetry? {
     if (!numericalDeductions) return null
     val floatOptimum = certified.floatOptimum
     if (certified.verdict == LpVerdict.TOLERANCE_OPTIMUM && floatOptimum != null && unscaled != null) {
         val candidate = sample.copy(reals = relaxation.floatReals(floatOptimum.primal, problem))
-        return if (!unscaled(candidate)) unscaled else null
+        return if (!unscaled(candidate)) FloatLeafRetry(unscaled, refused = false) else null
     }
     if (refused && accept != null &&
         (certified.verdict == LpVerdict.INDETERMINATE || certified.verdict == LpVerdict.CERTIFIED_BOUND)
     ) {
-        return accept
+        return FloatLeafRetry(accept, refused = true)
     }
     return null
 }
@@ -663,7 +669,7 @@ private inline fun polishRefusedFloatLeaf(
     relaxation: LpRelaxation,
     problem: Problem,
     sample: Sample,
-    accept: (Sample) -> Boolean,
+    target: FloatLeafRetry,
     cancellation: ExecutionControl,
     context: LpSolveContext,
     pricing: LpPricingOptions,
@@ -688,9 +694,69 @@ private inline fun polishRefusedFloatLeaf(
     val fullPrimal = reduced.fixedValues.copyOf()
     for (k in reduced.sourceColumns.indices) fullPrimal[reduced.sourceColumns[k]] = result.primal[k]
     val reals = relaxation.floatReals(fullPrimal, problem)
-    return if (accept(sample.copy(reals = reals)) && !cancellation()) {
-        LeafRealResult(LpVerdict.TOLERANCE_OPTIMUM, reals)
-    } else null
+    if (target.accept(sample.copy(reals = reals)) && !cancellation()) {
+        return LeafRealResult(LpVerdict.TOLERANCE_OPTIMUM, reals)
+    }
+    // An optimum accepted with scaled slack takes precedence over a rounded, more costly point.
+    if (!target.refused) return null
+    for (increase in listOf(true, false)) {
+        if (cancellation()) return null
+        val point = reduced.inwardPoint(relaxation, result, reals, increase, tightTol, cancellation) ?: continue
+        if (target.accept(sample.copy(reals = point)) && !cancellation()) {
+            return LeafRealResult(LpVerdict.TOLERANCE_OPTIMUM, point)
+        }
+    }
+    return null
+}
+
+// A tight result band can round outwards even after the reduced solve. Round basic real columns
+// towards the interior, allowing at most one representable step in the minimized objective. Try each
+// cost sign independently so a tight input endpoint need not move along with the result.
+private fun ReducedFloatLeafModel.inwardPoint(
+    relaxation: LpRelaxation,
+    result: FloatLpResult,
+    reals: DoubleArray,
+    increase: Boolean,
+    tolerance: Double,
+    cancellation: ExecutionControl,
+): DoubleArray? {
+    if (!result.objective.isFinite() || result.duals.size != model.m || result.basis.status.size < model.n) return null
+    val limit = minOf(tolerance, result.objective.nextUp() - result.objective)
+    val point = reals.copyOf()
+    var loss = 0.0
+    for (column in sourceColumns.indices) {
+        if (cancellation.stoppedAfter()) return null
+        if (result.basis.status[column] != VarStatus.BASIC) continue
+        val source = sourceColumns[column]
+        val id = relaxation.colRealId.getOrElse(source) { -1 }
+        if (id < 0) continue
+        val sign = relaxation.colRealSign[source]
+        // A source objective can be backed by an equality. Transfer its price to the real terms.
+        var price = model.costD(column)
+        if (price == 0.0) {
+            model.forEachInColumnD(column) { row, coefficient ->
+                if (cancellation.stoppedAfter()) return null
+                val slack = model.n + row
+                if (model.hasFiniteLower(slack) && model.hasFiniteUpper(slack) &&
+                    model.lowerD(slack) == model.upperD(slack)
+                ) price -= coefficient * result.duals[row]
+            }
+        }
+        val cost = sign * price
+        if (cost == 0.0 || (cost > 0) != increase) continue
+        val value = reals[id]
+        val rounded = if (increase) value.nextUp() else value.nextDown()
+        val delta = rounded - value
+        val primal = result.primal[column] + sign * delta
+        if (!rounded.isFinite() || abs(delta) > tolerance ||
+            (model.hasFiniteLower(column) && primal < model.lowerD(column)) ||
+            (model.hasFiniteUpper(column) && primal > model.upperD(column))
+        ) continue
+        loss += cost * delta
+        if (!loss.isFinite() || loss > limit) return null
+        point[id] = rounded
+    }
+    return point.takeIf { loss > 0.0 }
 }
 
 @Suppress("LongParameterList")
@@ -698,14 +764,14 @@ internal fun retryRefusedFloatLeaf(
     relaxation: LpRelaxation,
     problem: Problem,
     sample: Sample,
-    accept: (Sample) -> Boolean,
+    target: FloatLeafRetry,
     cancellation: ExecutionControl,
     context: LpSolveContext,
     pricing: LpPricingOptions,
     sink: LpStatsSink?,
     workLimit: Long = 0L,
 ): LeafRealResult? = polishRefusedFloatLeaf(
-    relaxation, problem, sample, accept, cancellation, context, pricing, workLimit,
+    relaxation, problem, sample, target, cancellation, context, pricing, workLimit,
 ) { solver ->
     try {
         solver.solve()
@@ -720,14 +786,14 @@ internal fun openRetryRefusedFloatLeaf(
     relaxation: LpRelaxation,
     problem: Problem,
     sample: Sample,
-    accept: (Sample) -> Boolean,
+    target: FloatLeafRetry,
     cancellation: ExecutionControl,
     context: LpSolveContext,
     pricing: LpPricingOptions,
     sink: LpStatsSink?,
 ): LpSolveCursor<LeafRealResult?> = LpSolveCursor {
     polishRefusedFloatLeaf(
-        relaxation, problem, sample, accept, cancellation, context, pricing, workLimit = 0L,
+        relaxation, problem, sample, target, cancellation, context, pricing, workLimit = 0L,
     ) { solver ->
         val observer = sink?.certificationObserver(LpRoute.STANDALONE)
         var reported = LpSolveMetrics()

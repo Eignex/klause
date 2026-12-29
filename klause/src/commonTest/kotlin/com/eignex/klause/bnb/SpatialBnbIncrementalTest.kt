@@ -21,6 +21,40 @@ import kotlin.test.assertTrue
 
 class SpatialBnbIncrementalTest {
     @Test
+    fun `a root completion can backtrack from equal proportions to a feasible split`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                real("x", 0.0, 20.0), real("p", 0.0, 1.0), real("q", 0.0, 1.0),
+                real("xp", 0.0, 20.0), real("xq", 0.0, 20.0),
+            ),
+            linearRows = listOf(
+                SpatialLinearRow(intArrayOf(1, 2), doubleArrayOf(1.0, 1.0), lower = 1.0, upper = 1.0),
+                SpatialLinearRow(intArrayOf(3), doubleArrayOf(1.0), lower = 2.0, upper = 2.0),
+                SpatialLinearRow(intArrayOf(4), doubleArrayOf(1.0), lower = 3.0, upper = 3.0),
+            ),
+            ops = listOf(
+                SpatialOpNode(0, NonlinearOperator.Product, intArrayOf(0, 1), 3),
+                SpatialOpNode(1, NonlinearOperator.Product, intArrayOf(2, 0), 4),
+            ),
+            objective = SpatialObjective(doubleArrayOf(1.0, 0.0, 0.0, 0.0, 0.0)),
+        )
+        val config = SpatialBnbConfig(tuning = BnbTuning(polishMaxRounds = 0))
+        val checker = accepting(exact = false) { pt ->
+            pt[0].takeIf {
+                abs(pt[1] + pt[2] - 1.0) <= 1e-7 &&
+                    abs(pt[0] * pt[1] - 2.0) <= 1e-7 && abs(pt[0] * pt[2] - 3.0) <= 1e-7
+            }
+        }
+        val lp = relaxationOptimum(4.0, doubleArrayOf(4.0, 0.3, 0.7, 2.0, 3.0))
+
+        val outcome = openAdapter(graph, config, checker).use {
+            it.checkPrimalPoint(rootNode(), lp, ExecutionControl.Never)
+        }
+
+        assertEquals(5.0, assertIs<BnbIncumbentCheck.Feasible>(outcome).objective, 1e-7)
+    }
+
+    @Test
     fun `incremental sync closes mixed integer square model cleanly without re-appending on unchanged branch`() {
         // min w + b s.t. w = x^2, x in [1, 2], b in {0, 1}, x + b >= 1.5.
         // Optimum: x = 1, b = 1 -> 2.0 (or x = 1.5, b = 0 -> 2.25).

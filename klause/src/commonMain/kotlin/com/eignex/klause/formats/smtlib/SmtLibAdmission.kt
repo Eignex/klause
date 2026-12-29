@@ -61,7 +61,7 @@ internal fun prepareSmtDocument(
         val ground = reduceSmtGroundFunctions(finishedDatatypes, cancellation)
         cancellation.polynomialSourceCheckpoint(1)
         val problem = exportSmtBitVectors(ground, settings, cancellation, semantics) ?: lowerSmtReduction(
-            lowerSmtBitVectors(ground, cancellation), unboundedIntLo, unboundedIntHi, settings, cancellation,
+            eliminateSmtWords(ground, cancellation), unboundedIntLo, unboundedIntHi, settings, cancellation,
             semantics, boundCancellation,
         )
         val linearObjective = problem.objective?.toLinearObjective()

@@ -118,7 +118,7 @@ object BuiltInPropagationProjectionProvider : PropagationProjectionProvider {
         is Table, is RootedTree, is Mdd, is Regular, is SparseRegular, is GlobalCardinality, is NValue,
         is SymmetricAllDifferent, is Inverse, is ValuePrecede -> domain
         is Circuit, is Cumulative, is Reified, is BinPacking, is ConflictTable,
-        is Diffn, is ComparisonClause, is Xor,
+        is Diffn, is BoxPacking, is ComparisonClause, is Xor,
         is LexLess, is Sort, is AllDifferentTuples, is GaussianXor, is SymmetryHandling -> filtering
         is Propagator -> custom
         else -> null

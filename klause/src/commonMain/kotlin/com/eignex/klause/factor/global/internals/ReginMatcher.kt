@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.global.internals
 
 import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
+import com.eignex.klause.factor.global.RETAINED_AFFINE_GRAPH_NODES
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationState
@@ -11,8 +12,9 @@ import com.eignex.klause.util.StrongComponentScratch
 import com.eignex.klause.util.labelStrongComponents
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongHashSet
-import com.eignex.util.collections.MutableIntLongMap
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongIntMap
 
 internal fun interface ReginDeletionMirror {
@@ -28,17 +30,13 @@ internal fun interface ReginDeletionMirror {
 // Reachability walks the reverse graph from free values: a free value is a sink in the forward orientation,
 // so a forward walk would reach nothing and wrongly prune every slack edge.
 //
-// Each value in `exceptSet` becomes `n` capacity-1 copies, turning `alldifferent_except` into a pure
-// alldifferent over the expanded universe; excepted values are never pruned and the copies keep the
-// pigeonhole shortcut from misfiring.
-//
 // Antecedents come from `hallReason` over the sharp Hall set, citing bounds and holes as
 // `collectHoleAndBoundAntecedents` does, so learned clauses stay sound under holes.
 internal fun reginFilter(
     state: PropagationState,
     filteredVars: IntArray,
     exceptSet: LongHashSet,
-    cache: ReginCache? = null,
+    cache: ReginCache,
     premises: IntArray = emptyIntArray(),
     tag: Int = 0,
     mirror: ReginDeletionMirror? = null,
@@ -56,131 +54,44 @@ internal fun reginFilter(
         else filterFixedDistinctness(state, filteredVars, exceptSet, premises)
     }
 
-    // The previous fixpoint still holds when no domain changed. The cached refs only miss after a backtrack
-    // restores a different IntDomain, never falsely match, so they need no snapshot.
-    if (cache != null && cache.fixpointHolds(state, filteredVars)) return null
-
-    if (cache != null && exceptSet.isEmpty()) return reginIncremental(state, filteredVars, cache, premises, mirror)
-
-    return reginFallbackFilter(state, filteredVars, exceptSet, cache, premises, n)
+    if (cache.fixpointHolds(state, filteredVars)) return null
+    return reginIncremental(state, filteredVars, cache, premises, mirror)
 }
 
-@Suppress("LongParameterList")
-private fun reginFallbackFilter(
-    state: PropagationState,
-    filteredVars: IntArray,
-    exceptSet: LongHashSet,
-    cache: ReginCache?,
-    premises: IntArray,
-    n: Int,
-): IntArray? {
-    // Each except value gets n contiguous capacity-1 copy ids so up to n variables share it.
-    val ids = ValueIds()
-    val exceptBase = MutableLongIntMap() // except value → first of its n copy ids
-    val valuesPerVar = Array(n) { i ->
-        val d = state.intDomains[filteredVars[i]]
-        val list = IntArrayList()
-        d.values.forEach { v ->
-            if (v in exceptSet) {
-                var base = exceptBase.getOrDefault(v, -1)
-                if (base < 0) {
-                    base = ids.valueOfId.size
-                    repeat(n) { ids.valueOfId.add(v) }
-                    exceptBase.put(v, base)
-                }
-                for (c in 0 until n) list.add(base + c)
-            } else {
-                list.add(ids.idFor(v))
-            }
-        }
-        list.toIntArray()
-    }
-    val numValues = ids.valueOfId.size
-    if (numValues < n) return filteredVars
-
-    val matchVar = IntArray(n) { -1 }
-    val matchVal = IntArray(numValues) { -1 }
-    // Warm start from the previous matching's surviving edges: pruning is matching-independent, so this
-    // changes speed, not results.
-    if (cache != null) {
-        for (i in 0 until n) {
-            if (!cache.matchedValue.containsKey(filteredVars[i])) continue
-            val prev = cache.matchedValue.getOrDefault(filteredVars[i], 0L)
-            if (prev !in state.intDomains[filteredVars[i]]) continue
-            if (prev in exceptSet) {
-                val base = exceptBase.getOrDefault(prev, -1)
-                if (base < 0) continue
-                for (c in 0 until n) {
-                    if (matchVal[base + c] == -1) {
-                        matchVar[i] = base + c
-                        matchVal[base + c] = i
-                        break
-                    }
-                }
-            } else {
-                val id = ids.find(prev)
-                if (id < 0) continue
-                if (matchVal[id] == -1) {
-                    matchVar[i] = id
-                    matchVal[id] = i
-                }
-            }
-        }
-    }
-    if (!reginHopcroftKarp(n, valuesPerVar, matchVar, matchVal, IntArray(n), IntArray(n), state)) {
-        return reginHallViolator(valuesPerVar, matchVar, matchVal, filteredVars, state)
-    }
-
-    val total = n + numValues
-    val (adj, radj) = cache?.graph?.buffers(total)
-        ?: (Array(total) { IntArrayList() } to Array(total) { IntArrayList() })
-    forEachMatchedArc(n, valuesPerVar, { matchVar[it] }) { from, to ->
-        adj[from].add(to)
-        radj[to].add(from)
-    }
-
-    val reachedFromFree = ReginReachability(n, total)
-    reachedFromFree.markFreePaths(radj) { matchVal[it] == -1 }
-    val sccId = state.reginTarjanScc(adj, total)
-
-    // An unmatched edge in a different SCC and unreachable from a free value is in no maximum matching.
-    val cuts = ReginHallCuts(state, filteredVars, reachedFromFree, adj, premises, mirror = null)
-    for (i in 0 until n) {
-        for (vid in valuesPerVar[i]) {
-            if (matchVar[i] == vid) continue
-            val value = ids.valueOfId[vid]
-            if (value in exceptSet) continue
-            val valNode = n + vid
-            if (sccId[i] == sccId[valNode]) continue
-            if (reachedFromFree[valNode]) continue
-            val conflict = cuts.exclude(i, value, valNode, sccId[valNode])
-            if (conflict != null) return conflict
-        }
-    }
-    if (cache != null) {
-        cache.matchedValue.clear()
-        for (i in 0 until n) {
-            if (matchVar[i] != -1) cache.matchedValue.put(filteredVars[i], ids.valueOfId[matchVar[i]])
-        }
-        cache.recordFixpoint(state, filteredVars)
-    }
-    return null
+internal interface ReginValueIndex {
+    val size: Int
+    fun idFor(row: Int, source: Long): Int
 }
 
-// Warm-start state per factor. The matching is only a seed that reginFilter revalidates and completes, so it
-// drifts across backtracks without a snapshot; staleness costs augmenting searches, never correctness.
-internal class ReginCache {
-    // Variable id → matched value.
-    val matchedValue = MutableIntLongMap()
+// Excepted values have private nodes per position. No other row can compete for them.
+internal class ExceptValueIndex(private val except: LongHashSet) : ReginValueIndex {
+    private val shared = ValueIds()
+    private val privateIds = MutableIntObjectMap<MutableLongIntMap>()
+    override val size: Int get() = shared.valueOfId.size
 
-    // The variables and domain refs at the last fixpoint; a stale entry only misses, never falsely matches.
+    override fun idFor(row: Int, source: Long): Int {
+        if (source !in except) return shared.idFor(source)
+        val local = privateIds.getOrPut(row) { MutableLongIntMap() }
+        val id = local.getOrDefault(source, -1)
+        if (id >= 0) return id
+        val next = size
+        local.put(source, next)
+        shared.valueOfId.add(source)
+        return next
+    }
+}
+
+internal class ReginCache(
+    private val index: ReginValueIndex? = null,
+    val affineReason: ((PropagationState, IntArray) -> IntArray?)? = null,
+) {
+    private val ids = ValueIds()
+    private val size: Int get() = index?.size ?: ids.valueOfId.size
+
+    fun idFor(row: Int, value: Long): Int = index?.idFor(row, value) ?: ids.idFor(value)
+
     private var lastVars: IntArray? = null
     private var lastDoms: Array<IntDomain?> = emptyArray()
-
-    // Per-variable value-id rows cached by IntDomain ref so unchanged variables skip domain walks on re-fire.
-    private var cachedRowVars: IntArray? = null
-    private var cachedRowDoms: Array<IntDomain?> = emptyArray()
-    private var cachedRows: Array<IntArray> = emptyArray()
 
     fun fixpointHolds(state: PropagationState, vars: IntArray): Boolean {
         val lv = lastVars ?: return false
@@ -196,48 +107,135 @@ internal class ReginCache {
         for (i in vars.indices) lastDoms[i] = state.intDomains[vars[i]]
     }
 
+    private var rows: ReginRows? = null
+    var matching: ReginMatching? = null
+    var seed: IntArray? = null
+        private set
+
     fun valuesPerVar(state: PropagationState, vars: IntArray): Array<IntArray> {
-        val n = vars.size
-        val retain = retainMatchingRows(n) { state.intDomains[vars[it]].values.size }
-        if (!retain) return Array(n) { ids.idsOf(state.intDomains[vars[it]]) }
-        val rv = cachedRowVars
-        if (rv == null || (rv !== vars && !rv.contentEquals(vars)) || cachedRows.size != n) {
-            cachedRowVars = vars.copyOf()
-            cachedRowDoms = arrayOfNulls(n)
-            cachedRows = Array(n) { emptyIntArray() }
+        val old = rows
+        if (old != null && old.holds(state, vars)) return old.advance(state, this)
+        // Layer distances depend on every edge. Completed matches can still seed
+        // a different graph once each edge has been checked against its new row.
+        matching?.let { seed = it.matchVar }
+        matching = null
+        if (old != null && (old.vars === vars || old.vars.contentEquals(vars))) {
+            old.refresh(state)
+            return old.advance(state, this)
         }
-        for (i in 0 until n) {
-            val dom = state.intDomains[vars[i]]
-            if (cachedRowDoms[i] === dom) continue
-            cachedRows[i] = ids.idsOf(dom, cachedRows[i])
-            cachedRowDoms[i] = dom
-        }
-        return cachedRows
+        val fresh = ReginRows(state, vars)
+        rows = fresh
+        return fresh.advance(state, this)
     }
 
-    // A grow-only value universe gives values stable node ids across fires, which carrying reversible graph
-    // state across fires requires.
-    val ids = ValueIds()
+    fun aliasesChanged(state: PropagationState): Boolean {
+        val built = checkNotNull(rows)
+        return checkNotNull(inc).aliased && !built.holds(state, built.vars)
+    }
+
+    private val fixed = IntArrayList()
+
+    // A surviving singleton was already excluded from all its peers. Undo restores
+    // both the exclusions and the domain references that justify skipping them.
+    fun newlyFixed(state: PropagationState, vars: IntArray): IntArrayList {
+        fixed.clear()
+        if (rows?.holds(state, vars) == true) return fixed
+        val prior = inc?.takeIf { it.valid.value != 0 && (it.vars === vars || it.vars.contentEquals(vars)) }
+        for (i in vars.indices) {
+            val current = state.intDomains[vars[i]]
+            if (!current.isFixed) continue
+            val old = prior?.domRef?.get(i)?.value
+            if (old == null || !old.isFixed || old.min != current.min) fixed.add(i)
+        }
+        return fixed
+    }
+
+    fun source(i: Int, k: Int, vid: Int): Long =
+        if (index == null) ids.valueOfId[vid] else checkNotNull(rows).domains[i].values.valueAt(k)
+
+    fun finish() {
+        seed = null
+        matching = null
+        val built = rows ?: return
+        if (!retainMatchingRows(built.vars.size) { built.values[it].size }) rows = null
+    }
 
     private var inc: ReginIncrementalState? = null
 
     // Recreated when the variable set changes or the universe outgrows its capacity; a fresh state starts
     // invalid, forcing a rebuild.
     fun incrementalForKnownValues(state: PropagationState, vars: IntArray): ReginIncrementalState {
-        val need = ids.valueOfId.size
+        val need = size
         val cur = inc
         if (cur == null || (cur.vars !== vars && !cur.vars.contentEquals(vars)) || cur.valueCap < need) {
             val cap = maxOf(need, cur?.valueCap ?: 0)
-            return ReginIncrementalState(state, vars, cap).also { inc = it }
+            return ReginIncrementalState(state, vars, cap, affineReason != null).also { inc = it }
         }
         return cur
     }
 
-    val graph = ReginGraphScratch()
+    private val graph = ReginGraphScratch()
+
+    fun graph(state: PropagationState, total: Int): ReginGraphScratch {
+        if (affineReason == null) return graph
+        if (total > RETAINED_AFFINE_GRAPH_NODES) return ReginGraphScratch()
+        return state.affineDistinctGraph ?: ReginGraphScratch().also { state.affineDistinctGraph = it }
+    }
 
     // The Hall violator of the latest propagate failure, read right after by the analyzer. It lives in the
     // per-session cache, not the factor, so workers sharing one Problem never read another session's reason.
     var conflictVars: IntArray? = null
+}
+
+// A paused row and its matching belong to this exact vector of immutable domains.
+private class ReginRows(state: PropagationState, val vars: IntArray) {
+    val domains = Array(vars.size) { state.intDomains[vars[it]] }
+    val values = Array(vars.size) { emptyIntArray() }
+    private var row = 0
+    private var edge = 0
+    private var source = 0L
+    private var filling = false
+
+    fun holds(state: PropagationState, current: IntArray): Boolean =
+        (vars === current || vars.contentEquals(current)) &&
+            vars.indices.all { domains[it] === state.intDomains[vars[it]] }
+
+    fun refresh(state: PropagationState) {
+        if (filling) values[row] = emptyIntArray()
+        for (i in vars.indices) {
+            val current = state.intDomains[vars[i]]
+            if (domains[i] === current) continue
+            domains[i] = current
+            values[i] = emptyIntArray()
+        }
+        row = 0
+        edge = 0
+        filling = false
+    }
+
+    fun advance(state: PropagationState, cache: ReginCache): Array<IntArray> {
+        while (row < vars.size) {
+            val domain = domains[row]
+            if (values[row].isEmpty()) {
+                values[row] = IntArray(domain.values.size)
+                source = domain.min
+                filling = true
+            } else if (!filling) {
+                row++
+                continue
+            }
+            val ids = values[row]
+            while (edge < ids.size) {
+                state.checkFiniteWork()
+                ids[edge++] = cache.idFor(row, source)
+                if (edge < ids.size) source = domain.higher(source)
+            }
+            row++
+            filling = false
+            edge = 0
+        }
+        return values
+    }
 }
 
 // Bound both the outer array and the sum of live row lengths. Larger matchings use transient rows.
@@ -276,7 +274,9 @@ internal class ReginGraphScratch {
 
 // Matching and SCC labels on the undo trail, so a backtrack restores them in O(changes). Variable i is
 // node i, value-id j is node n + j.
-internal class ReginIncrementalState(state: PropagationState, val vars: IntArray, val valueCap: Int) {
+internal class ReginIncrementalState(state: PropagationState, val vars: IntArray, val valueCap: Int, affine: Boolean) {
+    val aliased = IntHashSet().let { seen -> vars.any { !seen.add(it) } }
+    val hallVars = if (affine) IntArray(vars.size) { it } else vars
     val n = vars.size
     val total = n + valueCap
 
@@ -286,6 +286,9 @@ internal class ReginIncrementalState(state: PropagationState, val vars: IntArray
     // -1 when unmatched or free.
     val matchVar = RevIntArray(state, n, -1)
     val matchVal = RevIntArray(state, valueCap, -1)
+
+    // A free-path proof can certify every edge without computing the partition.
+    val labelsValid = RevInt(state, 0)
 
     // Each component labelled by its minimum node id.
     val sccId = RevIntArray(state, total, -1)
@@ -311,8 +314,6 @@ internal class ReginAugmentScratch(numVars: Int, numVals: Int) {
         stamp = next
         return next
     }
-
-    fun isVisited(vid: Int): Boolean = visitedStamp[vid] == stamp
 }
 
 // All-different needs every variable matched. On failure it recovers a Hall violator from a free variable.
@@ -341,68 +342,118 @@ internal fun reginMaximumMatching(
     queueScratch: IntArray,
     state: PropagationState? = null,
     iterScratch: IntArray? = null,
-): Int {
-    val unmatchedLayer = Int.MAX_VALUE
-    var iterStack = iterScratch
-    while (true) {
-        // Layer variables by BFS distance from the free variables over alternating edges; a free
-        // value reached in the sweep means an augmenting path of the current shortest length exists.
-        var qHead = 0
-        var qTail = 0
+): Int = ReginMatching(n, valuesPerVar, matchVar, matchVal, distScratch, queueScratch, iterScratch).advance(state)
+
+// The queue doubles as the explicit DFS stack between breadth-first sweeps. An edge is
+// consumed only after its work check succeeds, including deep in an augmenting path.
+internal class ReginMatching(
+    private val n: Int,
+    private val rows: Array<IntArray>,
+    val matchVar: IntArray,
+    val matchVal: IntArray,
+    private val distance: IntArray = IntArray(n),
+    private val queue: IntArray = IntArray(n),
+    private var stack: IntArray? = null,
+) {
+    private var head = 0
+    private var tail = 0
+    private var edge = 0
+    private var unmatched = 0
+    private var found = false
+    private var root = -1
+    private var depth = -1
+
+    init {
+        seed()
+    }
+
+    private fun seed() {
+        head = 0
+        tail = 0
+        found = false
         for (i in 0 until n) {
             if (matchVar[i] == -1) {
-                distScratch[i] = 0
-                queueScratch[qTail++] = i
+                distance[i] = 0
+                queue[tail++] = i
             } else {
-                distScratch[i] = unmatchedLayer
+                distance[i] = Int.MAX_VALUE
             }
         }
-        val unmatched = qTail
-        var augmentingPathExists = false
-        while (qHead < qTail) {
-            val u = queueScratch[qHead++]
-            val vids = valuesPerVar[u]
-            for (k in vids.indices) {
+        unmatched = tail
+    }
+
+    fun advance(state: PropagationState?): Int {
+        while (true) {
+            if (root < 0) {
+                breadthFirst(state)
+                if (!found) return n - unmatched
+                root = 0
+            }
+            val iter = stack ?: IntArray(n).also { stack = it }
+            while (root < n) {
+                if (matchVar[root] == -1) augment(state, iter)
+                root++
+            }
+            root = -1
+            seed()
+        }
+    }
+
+    private fun breadthFirst(state: PropagationState?) {
+        while (head < tail) {
+            val u = queue[head]
+            val row = rows[u]
+            while (edge < row.size) {
                 state?.checkFiniteWork()
-                val holder = matchVal[vids[k]]
-                if (holder == -1) {
-                    augmentingPathExists = true
-                } else if (distScratch[holder] == unmatchedLayer) {
-                    distScratch[holder] = distScratch[u] + 1
-                    queueScratch[qTail++] = holder
+                val holder = matchVal[row[edge++]]
+                if (holder < 0) {
+                    found = true
+                } else if (distance[holder] == Int.MAX_VALUE) {
+                    distance[holder] = distance[u] + 1
+                    queue[tail++] = holder
                 }
             }
+            head++
+            edge = 0
         }
-        if (!augmentingPathExists) return n - unmatched
-        val iter = iterStack ?: IntArray(n).also { iterStack = it }
-        for (i in 0 until n) {
-            if (matchVar[i] == -1) {
-                reginHkAugment(i, valuesPerVar, matchVar, matchVal, distScratch, queueScratch, iter, state)
+    }
+
+    private fun augment(state: PropagationState?, iter: IntArray) {
+        if (depth < 0) {
+            depth = 0
+            queue[0] = root
+            iter[0] = 0
+        }
+        while (depth >= 0) {
+            val u = queue[depth]
+            if (iter[depth] == rows[u].size) {
+                distance[u] = Int.MAX_VALUE
+                depth--
+                continue
+            }
+            state?.checkFiniteWork()
+            val holder = matchVal[rows[u][iter[depth]++]]
+            if (holder < 0) {
+                while (depth >= 0) {
+                    val variable = queue[depth]
+                    val chosen = rows[variable][iter[depth] - 1]
+                    matchVar[variable] = chosen
+                    matchVal[chosen] = variable
+                    depth--
+                }
+                return
+            }
+            if (distance[holder] == distance[u] + 1) {
+                depth++
+                queue[depth] = holder
+                iter[depth] = 0
             }
         }
     }
-}
 
-// After a failed `reginHopcroftKarp`, the first unmatched variable and the occupants of every value its search visits:
-// their domains lie within those values. Positions are mapped through `vars` when given.
-internal fun reginHallViolator(
-    valuesPerVar: Array<IntArray>,
-    matchVar: IntArray,
-    matchVal: IntArray,
-    vars: IntArray? = null,
-    state: PropagationState? = null,
-): IntArray {
-    val first = matchVar.indexOf(-1)
-    val scratch = ReginAugmentScratch(valuesPerVar.size, matchVal.size)
-    val stamp = scratch.nextStamp()
-    reginTryAugment(first, valuesPerVar, matchVar, matchVal, scratch, stamp, state)
-    val hall = IntArrayList()
-    hall.add(vars?.get(first) ?: first)
-    for (vid in matchVal.indices) {
-        val holder = matchVal[vid]
-        if (scratch.isVisited(vid) && holder >= 0) hall.add(vars?.get(holder) ?: holder)
-    }
-    return hall.toIntArray()
+    // After the last unsuccessful sweep every reached value has a reached holder.
+    // The free roots make this set of variables strictly larger than its neighborhood.
+    fun hall(vars: IntArray): IntArray = IntArray(tail) { vars[queue[it]] }
 }
 
 // The matching graph's arcs in row order: matched value→var, unmatched var→value. Variables are nodes 0 until n and
@@ -424,18 +475,18 @@ internal inline fun forEachMatchedArc(
 // Alternating-path DFS from a free variable, on explicit stacks so long chains stay stack-safe. On success the path is
 // flipped into the matching: each stacked variable takes the value its cursor last read.
 @Suppress("LongParameterList")
-private inline fun reginAugment(
+internal fun reginTryAugment(
     start: Int,
     valuesPerVar: Array<IntArray>,
     matchVar: IntArray,
     matchVal: IntArray,
-    varStack: IntArray,
-    iterStack: IntArray,
-    state: PropagationState?,
-    claims: (vid: Int) -> Boolean,
-    descends: (from: Int, holder: Int) -> Boolean,
-    exhausted: (Int) -> Unit,
+    scratch: ReginAugmentScratch,
+    stamp: Int,
+    state: PropagationState? = null,
 ): Boolean {
+    val varStack = scratch.varStack
+    val iterStack = scratch.iterStack
+    val visited = scratch.visitedStamp
     var depth = 0
     varStack[0] = start
     iterStack[0] = 0
@@ -447,7 +498,8 @@ private inline fun reginAugment(
         while (!descended && iterStack[depth] < vids.size) {
             state?.checkFiniteWork()
             val vid = vids[iterStack[depth]++]
-            if (!claims(vid)) continue
+            if (visited[vid] == stamp) continue
+            visited[vid] = stamp
             holder = matchVal[vid]
             if (holder == -1) {
                 for (d in depth downTo 0) {
@@ -457,57 +509,17 @@ private inline fun reginAugment(
                 }
                 return true
             }
-            descended = descends(u, holder)
+            descended = true
         }
         if (descended) {
             depth++
             varStack[depth] = holder
             iterStack[depth] = 0
         } else {
-            exhausted(u)
             depth--
         }
     }
     return false
-}
-
-// Follows the BFS layers in `dist` and marks a dead-ended variable, so a later free variable in the same phase
-// skips it.
-@Suppress("LongParameterList")
-private fun reginHkAugment(
-    start: Int,
-    valuesPerVar: Array<IntArray>,
-    matchVar: IntArray,
-    matchVal: IntArray,
-    dist: IntArray,
-    varStack: IntArray,
-    iterStack: IntArray,
-    state: PropagationState?,
-): Boolean = reginAugment(
-    start, valuesPerVar, matchVar, matchVal, varStack, iterStack, state,
-    claims = { true },
-    descends = { from, holder -> dist[holder] == dist[from] + 1 },
-    exhausted = { dist[it] = Int.MAX_VALUE },
-)
-
-// Reads each value at most once per `stamp`.
-@Suppress("LongParameterList")
-internal fun reginTryAugment(
-    start: Int,
-    valuesPerVar: Array<IntArray>,
-    matchVar: IntArray,
-    matchVal: IntArray,
-    scratch: ReginAugmentScratch,
-    stamp: Int,
-    state: PropagationState? = null,
-): Boolean {
-    val visited = scratch.visitedStamp
-    return reginAugment(
-        start, valuesPerVar, matchVar, matchVal, scratch.varStack, scratch.iterStack, state,
-        claims = { vid -> (visited[vid] != stamp).also { visited[vid] = stamp } },
-        descends = { _, _ -> true },
-        exhausted = {},
-    )
 }
 
 internal class ReginTarjanScratch(capacity: Int) {

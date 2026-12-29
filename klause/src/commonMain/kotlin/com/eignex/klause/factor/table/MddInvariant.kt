@@ -49,8 +49,9 @@ internal class MddInvariant(
         symbol in transitions[p + 1]..recordHi(p)
 
     private inline fun forEachRecord(layer: Int, visit: (Int) -> Unit) {
-        var record = layerStarts[layer]
-        val end = layerStarts[layer + 1]
+        val block = layerStarts.mddBlock(layer)
+        var record = layerStarts[block]
+        val end = layerStarts[block + 1]
         while (record < end) {
             visit(record)
             record += recordStride
@@ -661,8 +662,9 @@ internal class MddInvariant(
             var found = false
             var ff = -1
             var fw = 0L
-            var p = layerStarts[i]
-            val end = layerStarts[i + 1]
+            val block = layerStarts.mddBlock(i)
+            var p = layerStarts[block]
+            val end = layerStarts[block + 1]
             while (p < end) {
                 val from = transitions[p].toInt()
                 if (transitions[p + 2].toInt() == t && from < fwd[i].size && fwd[i][from]) {

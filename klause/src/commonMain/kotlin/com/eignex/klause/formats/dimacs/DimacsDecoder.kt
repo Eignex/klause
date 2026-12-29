@@ -60,9 +60,9 @@ internal fun lowerWcnfDocument(
             fixedCost += soft.weight
             continue
         }
-        val normalized = normalizedSoftClause(soft.literals.copyOf())
-        if (normalized != null) {
-            softLiterals.add(normalized)
+        val literals = Lit.distinctOrNull(soft.literals)
+        if (literals != null) {
+            softLiterals.add(literals)
             softWeights.add(soft.weight)
         }
     }
@@ -111,18 +111,4 @@ private fun validateClauseLiterals(literals: IntArray, numBoolVars: Int, factorI
             "factor $factorId references Boolean variable $variable outside [0, $numBoolVars)"
         }
     }
-}
-
-private fun normalizedSoftClause(literals: IntArray): IntArray? {
-    if (literals.size == 1) return literals
-    literals.sort()
-    var size = 1
-    for (i in 1 until literals.size) {
-        val literal = literals[i]
-        val previous = literals[size - 1]
-        if (literal == previous) continue
-        if (literal == Lit.negate(previous)) return null
-        literals[size++] = literal
-    }
-    return if (size == literals.size) literals else literals.copyOf(size)
 }

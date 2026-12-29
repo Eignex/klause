@@ -332,10 +332,10 @@ data class CostRegularExpr(
     val symbolOffset: Int = 1,
 ) : BoolExpr {
     init {
-        require(transitions.size == numStates * numSymbols) {
+        require(transitions.size.toLong() == numStates.toLong() * numSymbols) {
             "cost_regular: transitions must be Q×S"
         }
-        require(weights.size == numStates * numSymbols) {
+        require(weights.size == transitions.size) {
             "cost_regular: weights must be Q×S"
         }
     }
@@ -776,7 +776,7 @@ data class GccExprOpt(
     val high: List<Int>,
     /** When true, present variables may only take values in [cover]. */
     val closed: Boolean,
-    /** Presence literal per element, parallel to [xs]. */
+    /** Presence literal per element, or an empty list when all elements are mandatory. */
     val presents: List<BoolExpr>,
 ) : BoolExpr {
     init {
@@ -785,7 +785,7 @@ data class GccExprOpt(
         require(low.size == cover.size && high.size == cover.size) {
             "GccExprOpt: low/high must match cover arity"
         }
-        require(presents.size == xs.size) { "GccExprOpt: presents must match xs arity" }
+        require(presents.isEmpty() || presents.size == xs.size) { "GccExprOpt: presents must match xs arity" }
     }
 }
 

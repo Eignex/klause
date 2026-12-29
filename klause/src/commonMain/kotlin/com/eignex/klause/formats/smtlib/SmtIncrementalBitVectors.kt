@@ -146,7 +146,7 @@ internal class SmtIncrementalBitVectors(
     fun applyOperator(operator: String, args: List<SmtTerm>): SmtTerm {
         if (operator in SMT_WORD_TO_INT_OPERATORS) {
             if (args.size != 1 || args[0].sort !is SmtTermSort.BitVector) bail()
-            return bvToInt(termSession.bvLiterals(args[0]), signed = operator == "sbv_to_int")
+            return bvToInt(args[0], signed = operator == "sbv_to_int")
         }
         val word = SMT_WORD_OPERATORS[operator]
         if (word == null && operator != "concat") bail()
@@ -211,7 +211,7 @@ internal class SmtIncrementalBitVectors(
             val width = parsePositiveWidth(rawIndices[0])
             val bv = termSession.declareConst(".bv.i2bv", SmtTermSort.BitVector(width))
             val quotient = termSession.declareConst(".bv.i2bv.q", SmtTermSort.Int)
-            val bvInt = bvToInt(termSession.bvLiterals(bv), signed = false)
+            val bvInt = bvToInt(bv, signed = false)
             val modulus = BIG_ONE shl width
             val rhs = termSession.add(listOf(bvInt, termSession.mul(modulus, quotient)))
             termSession.assertPermanent(termSession.eq(args[0], rhs))
@@ -222,29 +222,43 @@ internal class SmtIncrementalBitVectors(
         return bvTerm(circuit.applyIndexed(operator, rawIndices, bits, { checkWidth(it) }, { bail() }))
     }
 
-    private fun bvToInt(bits: IntArray, signed: Boolean): SmtTerm {
-        val zeroLit = termSession.falseLiteral
-        val oneLit = termSession.trueLiteral
-        var constSum = BIG_ZERO
-        val summands = ArrayList<SmtTerm>()
-        for (i in bits.indices) {
+    // The integer a word stands for: [constant], and beside it the weight of each open bit that holds.
+    class WordInteger(val constant: BigInt, val bits: List<Int>, val weights: List<BigInt>)
+
+    fun integerValue(word: SmtTerm, signed: Boolean): WordInteger {
+        val literals = termSession.bvLiterals(word)
+        var constant = BIG_ZERO
+        val bits = ArrayList<Int>()
+        val weights = ArrayList<BigInt>()
+        for (i in literals.indices) {
             poll()
-            val bit = resolve(bits[i])
-            if (bit == zeroLit) continue
-            val weight = if (signed && i == bits.lastIndex) -(BIG_ONE shl i) else (BIG_ONE shl i)
-            if (bit == oneLit) {
-                constSum += weight
+            val bit = resolve(literals[i])
+            if (bit == termSession.falseLiteral) continue
+            val weight = if (signed && i == literals.lastIndex) -(BIG_ONE shl i) else (BIG_ONE shl i)
+            if (bit == termSession.trueLiteral) {
+                constant += weight
             } else {
-                val bitInt = bitToIntCache[bit] ?: termSession.ite(
-                    termSession.boolTermOf(bit),
-                    termSession.intConst(BIG_ONE),
-                    termSession.intConst(BIG_ZERO),
-                ).also { bitToIntCache.put(bit, it) }
-                summands.add(termSession.mul(weight, bitInt))
+                bits.add(bit)
+                weights.add(weight)
             }
         }
-        if (summands.isEmpty()) return termSession.intConst(constSum)
-        if (constSum != BIG_ZERO) summands.add(termSession.intConst(constSum))
+        return WordInteger(constant, bits, weights)
+    }
+
+    private fun bvToInt(word: SmtTerm, signed: Boolean): SmtTerm {
+        val value = integerValue(word, signed)
+        val summands = ArrayList<SmtTerm>()
+        for (i in value.bits.indices) {
+            val bit = value.bits[i]
+            val bitInt = bitToIntCache[bit] ?: termSession.ite(
+                termSession.boolTermOf(bit),
+                termSession.intConst(BIG_ONE),
+                termSession.intConst(BIG_ZERO),
+            ).also { bitToIntCache.put(bit, it) }
+            summands.add(termSession.mul(value.weights[i], bitInt))
+        }
+        if (summands.isEmpty()) return termSession.intConst(value.constant)
+        if (value.constant != BIG_ZERO) summands.add(termSession.intConst(value.constant))
         return if (summands.size == 1) summands[0] else termSession.add(summands)
     }
 

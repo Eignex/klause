@@ -1,5 +1,6 @@
 package com.eignex.klause.compile
 
+import com.eignex.klause.factor.Reified
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
@@ -7,6 +8,7 @@ import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.table.ConflictTable
 import com.eignex.klause.factor.table.Table
+import com.eignex.klause.factor.table.TupleTable
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -20,6 +22,7 @@ import com.eignex.klause.lowering.linearDomain
 import com.eignex.klause.lowering.postContradiction
 import com.eignex.klause.lowering.reifyExactRealLinear
 import com.eignex.klause.lowering.reifyRealLinear
+import com.eignex.klause.lowering.toWide
 import com.eignex.klause.model.AllDifferent
 import com.eignex.klause.model.AllDifferentOpt
 import com.eignex.klause.model.And
@@ -83,7 +86,6 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 import com.eignex.klause.factor.circuit.Circuit as CircuitFactor
 import com.eignex.klause.factor.global.AllDifferent as AllDifferentFactor
-import com.eignex.klause.factor.global.GlobalCardinality as GccFactor
 import com.eignex.klause.factor.global.Increasing as IncreasingFactor
 import com.eignex.klause.factor.global.Inverse as InverseFactor
 import com.eignex.klause.factor.global.NValue as NValueFactor
@@ -99,7 +101,9 @@ internal fun Lowering.assertExpr(expr: BoolExpr) {
             for (child in expr.children) assertExpr(child)
         }
 
-        is Implies -> assertExpr(Or(listOf(negate(expr.left), expr.right)))
+        is Implies -> if (!assertGuardedUnary(expr)) {
+            assertExpr(Or(listOf(negate(expr.left), expr.right)))
+        }
 
         is Iff -> {
             val left = lowerToLit(expr.left)
@@ -119,7 +123,16 @@ internal fun Lowering.assertExpr(expr: BoolExpr) {
 
         is CardinalityExpr -> assertCardinality(expr.children, expr.min, expr.max)
 
-        is Not, is BoolRef, is BoolLiteral, is NominalEq -> {
+        is Not -> {
+            val child = expr.child
+            if (child is TableConstraint) {
+                assertTable(child.copy(negative = !child.negative))
+            } else {
+                factors += Clause(intArrayOf(lowerToLit(expr)))
+            }
+        }
+
+        is BoolRef, is BoolLiteral, is NominalEq -> {
             factors += Clause(intArrayOf(lowerToLit(expr)))
         }
 
@@ -204,17 +217,29 @@ internal fun Lowering.assertExpr(expr: BoolExpr) {
     }
 }
 
+internal fun Lowering.assertTable(t: TableConstraint) = lowerTable<Unit>(
+    t,
+    constant = { if (!it) factors.postContradiction(newBoolVar()) },
+    expanded = { assertExpr(it) },
+    native = { factors += it },
+)
+
+internal fun Lowering.reifyTable(t: TableConstraint): Int = lowerTable(
+    t,
+    constant = { if (it) trueLit() else falseLit() },
+    expanded = { lowerToLit(it) },
+    native = { body -> reifyWith { Reified(it, body) } },
+)
+
 @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
-internal fun Lowering.assertTable(t: TableConstraint) {
+private inline fun <T> Lowering.lowerTable(
+    t: TableConstraint,
+    constant: (Boolean) -> T,
+    expanded: (BoolExpr) -> T,
+    native: (TupleTable) -> T,
+): T {
+    if (t.tuples.isEmpty()) return constant(t.negative)
     val arity = t.terms.size
-    if (arity == 0) {
-        if (t.negative == t.tuples.isNotEmpty()) factors.postContradiction(newBoolVar())
-        return
-    }
-    if (t.tuples.isEmpty()) {
-        if (!t.negative) factors.postContradiction(newBoolVar())
-        return
-    }
     val lifted = t.terms.map { lift(it) }
     val constPos = IntArrayList()
     val constVal = IntArrayList()
@@ -232,15 +257,13 @@ internal fun Lowering.assertTable(t: TableConstraint) {
         val matched = t.tuples.any { row ->
             (0 until constPos.size).all { k -> row[constPos[k]] == constVal[k] }
         }
-        if (matched == t.negative) factors.postContradiction(newBoolVar())
-        return
+        return constant(matched != t.negative)
     }
     // Keep the comparison decomposition when any term reads an open integer (Table/ConflictTable have no
     // enforcing theory encoder) or is an affine expression whose bounds leave 64 bits.
     for (k in 0 until varPos.size) {
         if (!canMaterializeFiniteIntTerm(lifted[varPos[k]])) {
-            assertExpr(expandTableLifted(lifted, t.tuples, t.negative))
-            return
+            return expanded(expandTableLifted(lifted, t.tuples, t.negative))
         }
     }
     val rawXs = IntArray(varPos.size) { materializeIntVar(lifted[varPos[it]]) }
@@ -262,6 +285,9 @@ internal fun Lowering.assertTable(t: TableConstraint) {
         }
     }
     val xs = uniqueXs.toIntArray()
+    if (t.tuples.size.toLong() * xs.size > Int.MAX_VALUE) {
+        return expanded(expandTableLifted(lifted, t.tuples, t.negative))
+    }
     val flat = LongArrayList(t.tuples.size * xs.size)
     for (row in t.tuples) {
         var matches = true
@@ -283,21 +309,16 @@ internal fun Lowering.assertTable(t: TableConstraint) {
         if (!matches) continue
         for (k in 0 until uniqueSourcePos.size) flat.add(row[uniqueSourcePos[k]].toLong())
     }
-    if (flat.isEmpty()) {
-        if (!t.negative) factors.postContradiction(newBoolVar())
-        return
-    }
-    factors += if (t.negative) ConflictTable(xs, flat.toLongArray()) else Table(xs, flat.toLongArray())
+    if (flat.isEmpty()) return constant(t.negative)
+    return native(if (t.negative) ConflictTable(xs, flat.toLongArray()) else Table(xs, flat.toLongArray()))
 }
 
-internal fun Lowering.expandTable(t: TableConstraint): BoolExpr =
-    expandTableLifted(t.terms.map { lift(it) }, t.tuples, t.negative)
-
 private fun expandTableLifted(lifted: List<IntExpr>, rawTuples: List<List<Int>>, negative: Boolean): BoolExpr {
+    val supports = Array(lifted.size) { HashMap<Int, IntCompare>() }
     val tuples = rawTuples.map { tup ->
         And(
             lifted.indices.map { i ->
-                IntCompare(lifted[i], IntCmpOp.EQ, IntLit(tup[i]))
+                supports[i].getOrPut(tup[i]) { IntCompare(lifted[i], IntCmpOp.EQ, IntLit(tup[i])) }
             },
         )
     }
@@ -313,21 +334,23 @@ internal fun Lowering.canMaterializeFiniteIntTerm(expr: IntExpr): Boolean {
     return form.columns.none(problemBuilder::isOpen) && linearDomain(form, intDomains) != null
 }
 
-internal fun Lowering.assertCardinality(children: List<BoolExpr>, min: Int, max: Int) {
-    val lits = lowerAllBool(children)
-    val lo = maxOf(0, min)
-    val hi = minOf(lits.size, max)
+internal fun Lowering.assertCardinality(children: List<BoolExpr>, min: Int, max: Int) =
+    assertCardinality(lowerAllBool(children), min.toLong(), max.toLong())
+
+internal fun Lowering.assertCardinality(lits: IntArray, min: Long, max: Long) {
+    val lo = maxOf(0L, min)
+    val hi = minOf(lits.size.toLong(), max)
     if (lo > hi) {
         factors.postContradiction(newBoolVar())
         return
     }
-    if (lo == 0 && hi == lits.size) return
-    factors += Cardinality(lits, lo, hi)
+    if (lo == 0L && hi == lits.size.toLong()) return
+    factors += Cardinality(lits, lo.toInt(), hi.toInt())
 }
 
 internal fun Lowering.assertFloatLinear(constraint: FloatLinearConstraint) {
     val variables = IntArray(constraint.varNames.size) { realVarIdByName.getValue(constraint.varNames[it]) }
-    val (operation, strict) = floatComparison(constraint.op)
+    val (operation, strict) = linearComparison(constraint.op)
     if (constraint.exactCoeffs != null || constraint.exactBound != null) {
         val exactCoeffs = exactFloatCoeffs(constraint)
         val exactBound = exactFloatBound(constraint)
@@ -346,7 +369,7 @@ internal fun Lowering.assertFloatLinear(constraint: FloatLinearConstraint) {
 
 internal fun Lowering.reifyFloatLinear(constraint: FloatLinearConstraint): Int {
     val variables = IntArray(constraint.varNames.size) { realVarIdByName.getValue(constraint.varNames[it]) }
-    val (operation, strict) = floatComparison(constraint.op)
+    val (operation, strict) = linearComparison(constraint.op)
     if (constraint.exactCoeffs != null || constraint.exactBound != null) {
         return reifyExactRealLinear(
             exactFloatCoeffs(constraint), variables, operation, exactFloatBound(constraint), strict,
@@ -365,7 +388,7 @@ private fun exactFloatBound(constraint: FloatLinearConstraint): BigFraction =
         "real linear bound must be finite, got ${constraint.bound}"
     }
 
-private fun floatComparison(operation: IntCmpOp): Pair<LinearOp, Boolean> = when (operation) {
+internal fun linearComparison(operation: IntCmpOp): Pair<LinearOp, Boolean> = when (operation) {
     IntCmpOp.LE -> LinearOp.LE to false
     IntCmpOp.LT -> LinearOp.LE to true
     IntCmpOp.GE -> LinearOp.GE to false
@@ -376,16 +399,18 @@ private fun floatComparison(operation: IntCmpOp): Pair<LinearOp, Boolean> = when
 
 internal fun Lowering.assertAllDifferent(terms: List<IntExpr>) {
     val lifted = terms.map { lift(it) }
-    // The global factor needs distinct bare columns; anything else falls back to pairwise NE.
-    distinctColumnIdsOrNull(lifted)?.let { ids ->
-        factors += AllDifferentFactor(ids)
-        return
-    }
-    for (i in lifted.indices) {
-        for (j in i + 1 until lifted.size) {
-            assertExpr(IntCompare(lifted[i], IntCmpOp.NE, lifted[j]))
-        }
-    }
+    val ids = distinctColumnIdsOrNull(lifted)
+    factors += if (ids == null) AllDifferentFactor(distinctOperands(lifted)) else AllDifferentFactor(ids)
+}
+
+internal fun distinctOperands(terms: List<IntExpr>): List<AllDifferentFactor.Operand> = terms.map { term ->
+    val form = affine(term).toWide()
+    val variables = form.coeffs.keys.toIntArray()
+    AllDifferentFactor.Operand(
+        IntArray(variables.size) { Term.ofIntVar(variables[it]) },
+        variables.map { BigFraction.ofInteger(form.coeffs.getValue(it)) },
+        BigFraction.ofInteger(form.constant),
+    )
 }
 
 // Channeling globals need concrete var ids, so a lifted residual is materialised as a pinned aux var.
@@ -461,7 +486,17 @@ internal fun cumulativeOf(
 internal fun Lowering.assertAllDifferentOpt(expr: AllDifferentOpt) {
     val lifted = expr.terms.map { lift(it) }
     val presentLits = lowerAllBool(expr.presents)
-    distinctColumnIdsOrNull(lifted)?.let { ids ->
+    if (lifted.all { canMaterializeFiniteIntTerm(it) }) {
+        // Matching requires distinct coordinates. Aliased positions can still have independent presences.
+        val seen = HashSet<Int>()
+        val ids = IntArray(lifted.size) { i ->
+            val column = materializeIntVar(lifted[i])
+            if (seen.add(column)) column else {
+                val copy = newIntVar(intDomains[column])
+                factors += Linear(intArrayOf(1, -1), intArrayOf(copy, column), LinearOp.EQ, 0)
+                copy
+            }
+        }
         factors += AllDifferentFactor(ids, presents = presentLits)
         return
     }
@@ -503,18 +538,6 @@ internal fun NValueMode.toFactorMode(): NValueFactor.Mode = when (this) {
     NValueMode.EQ -> NValueFactor.Mode.Eq
     NValueMode.AT_LEAST -> NValueFactor.Mode.AtLeast
     NValueMode.AT_MOST -> NValueFactor.Mode.AtMost
-}
-
-internal fun Lowering.assertGccOpt(expr: GccExprOpt) {
-    val xsIds = liftToColumns(expr.xs, "gccOpt", term = "xs")
-    factors += GccFactor(
-        xs = xsIds,
-        cover = expr.cover.map { it.toLong() }.toLongArray(),
-        countLow = expr.low.toIntArray(),
-        countHigh = expr.high.toIntArray(),
-        closed = expr.closed,
-        presents = lowerAllBool(expr.presents),
-    )
 }
 
 internal fun Lowering.assertDisjunctive(expr: DisjunctiveExpr) {
@@ -560,6 +583,7 @@ internal fun Lowering.assertRegular(expr: RegularExpr) {
 }
 
 internal fun Lowering.assertIntCompare(expr: IntCompare) {
+    if (lowerSetComparison(expr, reified = false) != null) return
     val (row, op) = comparisonRow(expr)
     when (row) {
         is LinRelation.LongRel -> when (row.vars.size) {

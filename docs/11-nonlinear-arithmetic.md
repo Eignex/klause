@@ -91,12 +91,22 @@ it is not, the LP's infeasibility claim is checked against the envelopes in floa
 before the box is closed. If the check fails, the box stays open, keeps its inherited dual
 bound, tests its midpoint and is split.
 
-The LP's point lies on the envelopes and only close to the curves. A few Newton steps using
-analytic partial derivatives move it onto all the equations and curves together, followed by
-projected objective-descent steps along the active-constraint manifold when an objective is
-present, and the result counts as a solution when the source model accepts it within its
-tolerance. Without those steps the search would have to split until the envelopes are as
-tight as the tolerance, which a box may never reach.
+When two rows share a sum, combining them can tighten several products at once. For
+example, `a + b ≤ x` and `a + b = 2y` imply `2yz ≤ xz` for any nonnegative `z`. The LP
+can use that cut even when it has no columns for `az` or `bz`. The cut allows for the
+tolerances of both rows over the original box.
+
+The LP's point can lie on the envelopes yet miss the curves. A few Newton steps move the
+point towards the equations together. For a product used only in a row, the step can move
+the factors and recompute the product. With an objective, the search also tries to descend
+along the active constraints.
+
+Suppose two streams must split in the same proportions. Separate envelopes can send most
+of one stream left and the other right. When fixing the shares makes every product linear,
+the search tries equal shares at the root and moves them towards the LP's split if needed.
+A separate LP finds the remaining flows. Its bounds apply only to the trial split, so it
+cannot rule out a box. Either repair supplies a solution only if the source model accepts
+the point within its tolerance.
 
 There are three situations where the search gets stuck. A box can become so small that
 splitting it means nothing at the given precision. It can lie past the largest number
@@ -156,7 +166,9 @@ objectives, with the bounds and gap of that search. When mixed search runs on a 
 model with discrete decisions, [local search](07-local-search.md) runs alongside box
 search with continuous-polish recipes, checking every candidate under source tolerances
 and feeding incumbents to box search while leaving all proofs to it. Purely continuous
-models and explicit backtracking run without local search; requesting local search
+models and explicit backtracking run without local search. On one core the tree gets
+the first short turn, so a quick proof can finish before the walk starts. If the
+problem stays open, each search resumes where it left off. Requesting local search
 directly runs those recipes alone without claiming proofs.
 
 ## Polynomial reals

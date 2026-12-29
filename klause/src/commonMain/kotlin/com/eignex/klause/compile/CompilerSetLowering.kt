@@ -1,38 +1,32 @@
 package com.eignex.klause.compile
 
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.SetLayout
 import com.eignex.klause.lowering.assertDifference
 import com.eignex.klause.lowering.assertDisjoint
 import com.eignex.klause.lowering.assertInInterval
-import com.eignex.klause.lowering.assertIntersection
 import com.eignex.klause.lowering.assertSetEquality
 import com.eignex.klause.lowering.assertSubset
-import com.eignex.klause.lowering.assertUnion
-import com.eignex.klause.lowering.channelBoolTo01
 import com.eignex.klause.lowering.postContradiction
+import com.eignex.klause.lowering.postSetMembership
+import com.eignex.klause.lowering.reifyAndOfLits
 import com.eignex.klause.lowering.reifyDisjoint
 import com.eignex.klause.lowering.reifyInInterval
+import com.eignex.klause.lowering.reifyOrOfLits
 import com.eignex.klause.lowering.reifySetEquality
 import com.eignex.klause.lowering.reifySubset
-import com.eignex.klause.lowering.tseitinAnd
 import com.eignex.klause.lowering.tseitinOr
 import com.eignex.klause.model.And
 import com.eignex.klause.model.BoolExpr
 import com.eignex.klause.model.BoolLiteral
 import com.eignex.klause.model.IntCmpOp
-import com.eignex.klause.model.IntColumn
 import com.eignex.klause.model.IntCompare
 import com.eignex.klause.model.IntExpr
 import com.eignex.klause.model.IntLit
 import com.eignex.klause.model.Or
-import com.eignex.klause.model.SetCard
 import com.eignex.klause.model.SetDiff
 import com.eignex.klause.model.SetDisjoint
 import com.eignex.klause.model.SetEq
@@ -45,20 +39,26 @@ import com.eignex.klause.model.SetNominalLiteral
 import com.eignex.klause.model.SetRef
 import com.eignex.klause.model.SetSubsetOf
 import com.eignex.klause.model.SetUnion
+import com.eignex.klause.util.IdentityKey
 import com.eignex.util.collections.LongArrayList
 
-private enum class SetSort {
+internal enum class SetSort {
     INT,
     NOMINAL,
 }
 
-private class MaterializedSet(val layout: SetLayout, val sort: SetSort)
+internal data class SetMembership(val intersection: Boolean, val indicators: List<Int>)
+
+internal class MaterializedSet(val layout: SetLayout, val sort: SetSort)
 
 private fun requireSameSort(left: MaterializedSet, right: MaterializedSet) {
     require(left.sort == right.sort) { "cannot mix integer and nominal sets" }
 }
 
-private fun Lowering.materializeSet(expr: SetExpr): MaterializedSet = when (expr) {
+internal fun Lowering.materializeSet(expr: SetExpr): MaterializedSet =
+    materializedSets.getOrPut(IdentityKey(expr)) { defineSet(expr) }
+
+private fun Lowering.defineSet(expr: SetExpr): MaterializedSet = when (expr) {
     is SetRef -> {
         val layout = setLayouts[expr.name]
             ?: error("Unknown set variable '${expr.name}'")
@@ -70,16 +70,15 @@ private fun Lowering.materializeSet(expr: SetExpr): MaterializedSet = when (expr
 
     is SetNominalLiteral -> MaterializedSet(pinnedSetLayout(expr.labels.map(::nominalLabelId)), SetSort.NOMINAL)
 
-    is SetUnion -> combineSets(expr.left, expr.right) { l, r, universe ->
-        newSetLayout(universe).also { assertUnion(l, r, it) }
-    }
+    is SetUnion, is SetIntersect -> combineSets(expr)
 
-    is SetIntersect -> combineSets(expr.left, expr.right) { l, r, universe ->
-        newSetLayout(universe).also { assertIntersection(l, r, it) }
-    }
-
-    is SetDiff -> combineSets(expr.left, expr.right) { l, r, _ ->
-        newSetLayout(l.universe).also { assertDifference(l, r, it) }
+    is SetDiff -> {
+        val left = materializeSet(expr.left)
+        val right = materializeSet(expr.right)
+        requireSameSort(left, right)
+        val layout = newSetLayout(left.layout.universe)
+        assertDifference(left.layout, right.layout, layout)
+        MaterializedSet(layout, left.sort)
     }
 }
 
@@ -91,24 +90,64 @@ private fun Lowering.pinnedSetLayout(members: List<Int>): SetLayout =
         for (id in layout.indicatorBoolIds) factors += Clause(intArrayOf(Lit.make(id, positive = true)))
     }
 
-private inline fun Lowering.combineSets(
-    left: SetExpr,
-    right: SetExpr,
-    combine: (left: SetLayout, right: SetLayout, universe: IntArray) -> SetLayout,
-): MaterializedSet {
-    val l = materializeSet(left)
-    val r = materializeSet(right)
-    requireSameSort(l, r)
-    return MaterializedSet(combine(l.layout, r.layout, unionUniverse(l.layout.universe, r.layout.universe)), l.sort)
+private fun Lowering.combineSets(root: SetExpr): MaterializedSet {
+    val intersection = root is SetIntersect
+    val operands = setOperands(root, intersection)
+    val first = operands.first()
+    val members = HashMap<Int, MutableList<Int>>()
+    for (operand in operands) {
+        requireSameSort(first, operand)
+        val layout = operand.layout
+        for (i in layout.universe.indices) {
+            members.getOrPut(layout.universe[i]) { mutableListOf() }.add(layout.indicatorBoolIds[i])
+        }
+    }
+
+    // Every layout has unique members. Count operands before collapsing aliases of the same indicator.
+    val universe = members.keys.filter { !intersection || members.getValue(it).size == operands.size }.toIntArray()
+    universe.sort()
+    val indicators = IntArray(universe.size) { i ->
+        val inputs = members.getValue(universe[i])
+        if (inputs.size == 1) inputs.single() else combineMembership(inputs.distinct(), intersection)
+    }
+    return MaterializedSet(SetLayout(universe, indicators), first.sort)
 }
 
-private fun unionUniverse(a: IntArray, b: IntArray): IntArray {
-    val merged = LinkedHashSet<Int>(a.size + b.size)
-    for (v in a) merged.add(v)
-    for (v in b) merged.add(v)
-    val out = merged.toIntArray()
-    out.sort()
-    return out
+private fun Lowering.setOperands(root: SetExpr, intersection: Boolean): List<MaterializedSet> {
+    val operands = mutableListOf<MaterializedSet>()
+    val pending = ArrayDeque<SetExpr>()
+    val seen = HashSet<IdentityKey>()
+    pending.addLast(root)
+    while (pending.isNotEmpty()) {
+        val node = pending.removeLast()
+        val key = IdentityKey(node)
+        if (!seen.add(key)) continue
+        val cached = materializedSets[key]
+        when {
+            cached != null -> operands.add(cached)
+            intersection && node is SetIntersect -> {
+                pending.addLast(node.right)
+                pending.addLast(node.left)
+            }
+            !intersection && node is SetUnion -> {
+                pending.addLast(node.right)
+                pending.addLast(node.left)
+            }
+            else -> operands.add(materializeSet(node))
+        }
+    }
+    return operands
+}
+
+private fun Lowering.combineMembership(inputs: List<Int>, intersection: Boolean): Int {
+    if (inputs.size == 1) return inputs.single()
+    return setMemberships.getOrPut(SetMembership(intersection, inputs)) {
+        val lits = IntArray(inputs.size) { Lit.make(inputs[it], true) }
+        val id = newBoolVar()
+        val result = Lit.make(id, true)
+        if (intersection) reifyAndOfLits(lits, result) else reifyOrOfLits(lits, result)
+        id
+    }
 }
 
 private fun Lowering.layoutsOfOneSort(left: SetExpr, right: SetExpr): Pair<SetLayout, SetLayout> {
@@ -172,9 +211,6 @@ private fun Lowering.assertSetInLiteral(elem: IntExpr, set: SetLiteral) {
     factors += Table(intArrayOf(x), live.toLongArray())
 }
 
-// Emits `x ∈ S` via native Element (plus a dense Table for non-contiguous universes) instead of
-// exploding into one reified equality and conjunction per universe element.
-@Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
 internal fun Lowering.assertSetIn(expr: SetIn) {
     if (expr.set is SetLiteral) {
         assertSetInLiteral(expr.elem, expr.set)
@@ -200,34 +236,15 @@ internal fun Lowering.assertSetIn(expr: SetIn) {
         assertExpr(membershipDisjunction(lifted, layout))
         return
     }
-    val x = materializeIntVar(lifted)
-    val live = layout.within(intDomains[x])
-    val k = live.size
-    if (k == 0) {
-        factors.postContradiction(newBoolVar())
-        return
-    }
-    if (k == 1) {
-        factors += Linear(longArrayOf(1L), intArrayOf(x), LinearOp.EQ, live.universe[0].toLong())
-        factors += Clause(intArrayOf(Lit.make(live.indicatorBoolIds[0], positive = true)))
-        return
-    }
-    val arr = LongArray(k) { setIndicatorIntVar(live.indicatorBoolIds[it]).toLong() }
-    val one = constIntVar(1L)
-    val first = live.universe[0].toLong()
-    val last = live.universe[k - 1].toLong()
-    if (last - first == (k - 1).toLong()) {
-        factors += Element(idx = x, result = one, arr = arr, arrIsVars = true, indexOffset = first.toInt())
-        return
-    }
-    val pos = newIntVar(IntDomain(0L, (k - 1).toLong()))
-    val tuples = LongArray(k * 2)
-    for (i in 0 until k) {
-        tuples[i * 2] = live.universe[i].toLong()
-        tuples[i * 2 + 1] = i.toLong()
-    }
-    factors += Table(intArrayOf(x, pos), tuples)
-    factors += Element(idx = pos, result = one, arr = arr, arrIsVars = true, indexOffset = 0)
+    postMembership(materializeIntVar(lifted), layout, null)
+}
+
+private fun Lowering.postMembership(x: Int, layout: SetLayout, target: Int?) {
+    postSetMembership(
+        x, intDomains[x], layout, target,
+        view = { setIndicatorIntVar(Lit.variable(it)) },
+        column = { lo, hi -> if (lo == hi) constIntVar(lo) else newIntVar(IntDomain(lo, hi)) },
+    )
 }
 
 internal fun Lowering.assertSetNominalIn(expr: SetNominalIn) {
@@ -278,7 +295,6 @@ private fun Lowering.reifySetInLiteral(elem: IntExpr, set: SetLiteral): Int {
     return if (runLits.size == 1) runLits[0] else tseitinOr(runLits)
 }
 
-@Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
 internal fun Lowering.reifySetIn(expr: SetIn): Int {
     if (expr.set is SetLiteral) return reifySetInLiteral(expr.elem, expr.set)
     val set = materializeSet(expr.set)
@@ -293,37 +309,9 @@ internal fun Lowering.reifySetIn(expr: SetIn): Int {
         return if (idx < 0) falseLit() else Lit.make(layout.indicatorBoolIds[idx], positive = true)
     }
     if (!canMaterializeFiniteIntTerm(lifted)) return lowerToLit(membershipDisjunction(lifted, layout))
-    val x = materializeIntVar(lifted)
-    val dom = intDomains[x]
-    val live = layout.within(dom)
-    val k = live.size
-    if (k == 0) return falseLit()
-    if (k == 1) {
-        val v = live.universe[0].toLong()
-        val indLit = Lit.make(live.indicatorBoolIds[0], positive = true)
-        if (dom.min == v && dom.max == v) return indLit
-        return tseitinAnd(listOf(reifySingleVar(x, 1, LinearOp.EQ, v), indLit))
-    }
-    val first = live.universe[0].toLong()
-    val last = live.universe[k - 1].toLong()
-    // Element requires `idx` inside the array range, so use it only when `x`'s domain is already covered.
-    if (last - first == (k - 1).toLong() && dom.min >= first && dom.max <= last) {
-        val arr = LongArray(k) { setIndicatorIntVar(live.indicatorBoolIds[it]).toLong() }
-        val resultVar = newIntVar(IntDomain(0L, 1L))
-        val resultBool = newBoolVar()
-        channelBoolTo01(factors, resultBool, resultVar, whenTrue = true)
-        factors += Element(idx = x, result = resultVar, arr = arr, arrIsVars = true, indexOffset = first.toInt())
-        return Lit.make(resultBool, positive = true)
-    }
-    val branchLits = List(k) { i ->
-        tseitinAnd(
-            listOf(
-                reifySingleVar(x, 1, LinearOp.EQ, live.universe[i].toLong()),
-                Lit.make(live.indicatorBoolIds[i], positive = true),
-            ),
-        )
-    }
-    return tseitinOr(branchLits)
+    val target = Lit.make(newBoolVar(), true)
+    postMembership(materializeIntVar(lifted), layout, target)
+    return target
 }
 
 internal fun Lowering.reifySetNominalIn(expr: SetNominalIn): Int = nominalMembership(expr) ?: falseLit()
@@ -347,18 +335,6 @@ private inline fun Lowering.reifyRelation(
 ): Int {
     val (l, r) = layoutsOfOneSort(left, right)
     return Lit.make(newBoolVar(), positive = true).also { reify(l, r, it) }
-}
-
-internal fun Lowering.liftSetCard(expr: SetCard): IntColumn {
-    val layout = materializeSet(expr.set).layout
-    val n = layout.size
-    val aux = newIntVar(IntDomain(0, n.toLong()))
-    // A PB factor cannot equate to an int var, so each indicator is channeled to a 0/1 int first.
-    val indicatorIntVars = IntArray(n) { i -> setIndicatorIntVar(layout.indicatorBoolIds[i]) }
-    val coeffs = IntArray(n + 1) { if (it < n) 1 else -1 }
-    val vars = IntArray(n + 1) { if (it < n) indicatorIntVars[it] else aux }
-    factors += Linear(coeffs, vars, LinearOp.EQ, 0)
-    return IntColumn(aux)
 }
 
 private fun indicatorBoolExpr(boolId: Int): BoolExpr = BoolLiteral(Lit.make(boolId, positive = true))

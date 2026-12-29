@@ -41,8 +41,9 @@ internal fun PreparedLinearSource.leafToleranceModel(
     return prepare@{ stop ->
         model.load()?.let { return@prepare it }
         val bands = source.absoluteToleranceLeaf(stop) ?: return@prepare null
+        // The residual rows replace the declarations, but sign choices must still line up with the pinned leaf.
         val widened = lowerLinearSource(bands, view.model.settings, numerical = false, stop,
-            allowIntegralRealBounds = false) ?: return@prepare null
+            allowIntegralRealBounds = false, signDeclarations = source) ?: return@prepare null
         val residual = Term.realVar(widened.columns.last())
         val workingReals = preparation.problem.numRealVars
         val objectiveCoordinate = widened.model.numRealVars - 1

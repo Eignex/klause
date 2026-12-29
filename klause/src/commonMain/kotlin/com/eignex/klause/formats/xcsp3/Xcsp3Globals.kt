@@ -12,6 +12,7 @@ import com.eignex.klause.factor.global.Increasing
 import com.eignex.klause.factor.global.Inverse
 import com.eignex.klause.factor.global.LexLess
 import com.eignex.klause.factor.global.NValue
+import com.eignex.klause.factor.scheduling.BoxPacking
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.table.Element
@@ -811,17 +812,14 @@ internal fun Compiler.Builder.noOverlap(e: XmlElement) {
     )
 }
 
-// XCSP3 Semantics 37. `zeroIgnored="false"` is not expressible and is rejected.
 internal fun Compiler.Builder.noOverlapMulti(e: XmlElement, originsText: String) {
-    if (e.attr("zeroIgnored").equals("false", ignoreCase = true)) {
-        throw UnsupportedXcsp3Exception("noOverlap: zeroIgnored=false not supported for boxes")
-    }
+    val ignoreZero = statedBoolean(e, null, "noOverlap", "zeroIgnored") ?: true
     val origins = tupleRows(originsText) { ref(it) }
     val lengthTokens = tupleTokenRows(requireNotNull(e.child("lengths")).textContent)
     require(origins.size == lengthTokens.size) { "noOverlap: <origins>/<lengths> box count mismatch" }
     if (origins.isEmpty()) return
     val nDim = origins[0].size
-    require(origins.all { it.size == nDim } && lengthTokens.all { it.size == nDim }) {
+    require(nDim > 0 && origins.all { it.size == nDim } && lengthTokens.all { it.size == nDim }) {
         "noOverlap: inconsistent box dimensionality"
     }
     if (nDim == 2) {
@@ -840,33 +838,21 @@ internal fun Compiler.Builder.noOverlapMulti(e: XmlElement, originsText: String)
                 heightVars = if (constHeights != null) null else IntArray(lengthTokens.size) {
                     singleTermVar(lengthTokens[it][1])
                 },
-                nonStrict = true,
+                nonStrict = ignoreZero,
             ),
         )
         return
     }
-    val lengths = lengthTokens.map { row -> IntArray(nDim) { singleTermVar(row[it]) } }
-    // A zero length exempts the entire box, even when it lies strictly inside another box.
-    val zeroLengths = lengths.map { sides ->
-        sides.filter { 0L in domains[it] }.map { reifyLinear(intArrayOf(1), intArrayOf(it), LinearOp.EQ, 0) }
-    }
-    for (i in origins.indices) {
-        for (j in i + 1 until origins.size) {
-            val seps = ArrayList<Int>(2 * nDim + zeroLengths[i].size + zeroLengths[j].size)
-            seps.addAll(zeroLengths[i])
-            seps.addAll(zeroLengths[j])
-            for (k in 0 until nDim) {
-                // box i entirely before box j in dim k: x[i,k] + len[i,k] ≤ x[j,k]
-                seps.add(reifyLe3(origins[i][k], lengths[i][k], origins[j][k]))
-                seps.add(reifyLe3(origins[j][k], lengths[j][k], origins[i][k]))
-            }
-            factors.add(Clause(seps.toIntArray()))
-        }
-    }
+    val cells = origins.size * nDim
+    factors.add(
+        BoxPacking(
+            nDim,
+            IntArray(cells) { origins[it / nDim][it % nDim] },
+            IntArray(cells) { singleTermVar(lengthTokens[it / nDim][it % nDim]) },
+            nonStrict = ignoreZero,
+        ),
+    )
 }
-
-internal fun Compiler.Builder.reifyLe3(a: Int, b: Int, c: Int): Int =
-    reifyLinear(intArrayOf(1, 1, -1), intArrayOf(a, b, c), LinearOp.LE, 0)
 
 private inline fun tupleRows(text: String, resolve: (String) -> Int): List<IntArray> {
     val rows = ArrayList<IntArray>()

@@ -26,7 +26,7 @@ import com.eignex.klause.model.SetUnion
  * Use the infix set operators (`inSet`, `subsetOf`, `disjointFrom`, `union`, `intersect`,
  * `diff`, `eq`, `ne`) and [card] / [size] for cardinality. Set-valued combinators ([SetUnion] /
  * [SetIntersect] / [SetDiff] / [SetLiteral]) return a [SetExpr] tree that the compiler
- * materialises into fresh indicator bools at lowering time.
+ * lowers by reusing existing indicators and defining new ones for combined membership.
  */
 class IntSetHandle(
     /** Name of the set variable. */

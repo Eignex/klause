@@ -140,6 +140,8 @@ internal class Lowering(
     internal val continuousColumns = HashMap<IdentityKey, Int>()
     internal val divModOperands = HashMap<WideLinComb, Int>()
     internal val divModRelations = com.eignex.klause.lowering.DivModRelationIndex()
+    internal val materializedSets = HashMap<IdentityKey, MaterializedSet>()
+    internal val setMemberships = HashMap<SetMembership, Int>()
     internal val setIndicatorIntVars = MutableIntIntMap()
     internal val constIntVars = MutableLongIntMap()
     val nominalIndicators = mutableMapOf<String, Map<String, Int>>()
@@ -173,7 +175,7 @@ internal class Lowering(
         return newIntVar(IntDomain(value, value)).also { constIntVars.put(value, it) }
     }
 
-    // Shares one 0/1 integer channel per indicator Boolean across set membership and cardinality constraints.
+    // Shares one 0/1 integer channel per indicator Boolean across set membership constraints.
     internal fun setIndicatorIntVar(boolId: Int): Int {
         val start = factors.size
         val existing = setIndicatorIntVars.getOrDefault(boolId, -1)
@@ -311,7 +313,7 @@ internal class Lowering(
 
         is SetEq -> reifySetEq(expr)
 
-        is TableConstraint -> lowerToLit(expandTable(expr))
+        is TableConstraint -> reifyTable(expr)
 
         is PseudoBooleanExpr -> {
             val lits = lowerAllBool(expr.lits)
@@ -345,18 +347,21 @@ internal class Lowering(
         return Lit.make(aux, positive = true)
     }
 
-    fun reifyCardinality(children: List<BoolExpr>, min: Int, max: Int): Int {
-        val lits = lowerAllBool(children)
-        val lo = maxOf(0, min)
-        val hi = minOf(lits.size, max)
+    fun reifyCardinality(children: List<BoolExpr>, min: Int, max: Int): Int =
+        reifyCardinality(lowerAllBool(children), min.toLong(), max.toLong())
+
+    internal fun reifyCardinality(lits: IntArray, min: Long, max: Long): Int {
+        val lo = maxOf(0L, min)
+        val hi = minOf(lits.size.toLong(), max)
         return when {
             lo > hi -> falseLit()
-            lo == 0 && hi == lits.size -> trueLit()
-            else -> reifyWith { ReifiedCardinality(it, lits, lo, hi) }
+            lo == 0L && hi == lits.size.toLong() -> trueLit()
+            else -> reifyWith { ReifiedCardinality(it, lits, lo.toInt(), hi.toInt()) }
         }
     }
 
     fun reifyIntCompare(expr: IntCompare): Int {
+        lowerSetComparison(expr, reified = true)?.let { return it }
         val (row, op) = comparisonRow(expr)
         return when (row) {
             is LinRelation.WideRel -> reifyLinear(row.coeffs, row.vars, op, row.bound)

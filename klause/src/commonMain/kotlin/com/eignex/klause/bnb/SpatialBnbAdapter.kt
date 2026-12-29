@@ -220,6 +220,8 @@ internal class SpatialBnbAdapter(
         SpatialQuadraticCuts.build(graph, hasOperatorResidualSlack)
     }
     private val productOpCount: Int = graph.ops.count { it.operator == NonlinearOperator.Product }
+    private var tryRootSplit = !hasDiscreteColumns && graph.guardedRows.isEmpty() &&
+        productOpCount > 0 && productOpCount == graph.ops.size
     private val useLazyMcCormick: Boolean =
         numericalMode && productOpCount > config.tuning.spatialLazyMcCormickThreshold
     private val operatorMonotonicity: Array<EstimatorNeed> by lazy(LazyThreadSafetyMode.NONE) {
@@ -1399,6 +1401,13 @@ internal class SpatialBnbAdapter(
             if (!bestLocalIncumbentObjective.isFinite() && !stop() &&
                 (node.depth == 0 || integralMultistartChecks++ % config.tuning.spatialMultistartPolishCadence == 0L)
             ) {
+                if (node.depth == 0 && tryRootSplit) {
+                    tryRootSplit = false
+                    val split = SpatialProductCompletion(graph, solveContext, sink, spatialNodeLpAllowance())
+                    split.propose(base, config.feasibilityTolerance, stop) { point ->
+                        tryPoint(point) ?: tryRepaired(point) ?: tryPolished(point, ::tryPoint, ::tryRepaired, stop)
+                    }?.let { return it }
+                }
                 tryMultistartContinuousPolish(base, ::tryPoint, ::tryRepaired, stop)?.let { return it }
             }
         }

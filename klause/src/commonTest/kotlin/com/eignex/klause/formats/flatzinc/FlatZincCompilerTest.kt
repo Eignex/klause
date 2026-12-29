@@ -5,6 +5,9 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.table.Element
+import com.eignex.klause.factor.table.Table
+import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
@@ -17,9 +20,107 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class FlatZincCompilerTest {
+    @Test
+    fun `array declarations reject inconsistent shapes and element kinds`() {
+        for (declaration in listOf(
+            "array [1..1] of int: bad = [0,1];",
+            "array [1..2] of bool: bad = [true];",
+            "array [1..1] of var int: bad = 1;",
+            "array [1..1] of int: bad = [true];",
+            "array [1..1] of set of {1,3}: bad = [1..3];",
+            "array [1..1] of int: p = [2]; array [1..1] of 0..1: bad = p;",
+            "array [1..0] of set of bool: bad = [];",
+            "array [1..1] of int: p = [1]; array [1..2] of int: bad = p;",
+            "array [1..0] of var float: p = []; array [1..0] of var int: bad = p;",
+            "array [1..1] of var bool: p = [true]; array [1..1] of var int: bad = p;",
+            "array [1..1] of int: p = [1]; int: bad = p;",
+        )) {
+            val error = assertFailsWith<FlatZincParseException>(declaration) {
+                parseFlatZinc("$declaration solve satisfy;")
+            }
+
+            assertTrue("bad" in error.message.orEmpty(), declaration)
+        }
+    }
+
+    @Test
+    fun `integer arguments reject columns from other array types`() {
+        for (element in listOf("float", "bool")) {
+            for (call in listOf("int_eq(other[1],1)", "int_lin_eq([1],other,1)")) {
+                val model = "var 0..1: i; var $element: x; array [1..1] of var $element: other = [x];"
+
+                val error = assertFailsWith<FlatZincParseException> {
+                    parseFlatZinc("$model constraint $call; solve satisfy;")
+                }
+
+                assertTrue("other" in error.message.orEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun `a named array initializer preserves repeated columns and narrows their domains`() {
+        val program = parseFlatZinc(
+            """
+            var 0..2: x;
+            array [1..2] of var int: a = [x,x];
+            array [1..2] of var 1..2: b = a;
+            solve satisfy;
+            """.trimIndent(),
+        )
+
+        val solutions = BacktrackSolver(program.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.ints[program.intVarsByName.getValue("x")] }.sorted().toList()
+
+        assertEquals(listOf(1L, 2L), solutions)
+    }
+
+    @Test
+    fun `tables and constant element definitions borrow the same integer parameter`() {
+        val program = parseFlatZinc(
+            """
+            array [1..4] of int: rows = [1,2,2,1];
+            var 1..2: a; var 1..2: b; var 1..2: c; var 1..2: d;
+            var 1..4: i; var 1..2: v :: is_defined_var;
+            constraint klause_table_int([a,b],rows);
+            constraint klause_table_int([c,d],rows);
+            constraint array_int_element(i,rows,v) :: defines_var(v);
+            solve satisfy;
+            """.trimIndent(),
+        )
+
+        val tables = program.problem.factors.filterIsInstance<Table>()
+        val element = program.problem.factors.filterIsInstance<Element>().single()
+        val hint = program.definitionHints.filterIsInstance<DefinitionHint.Element>().single()
+
+        assertSame(tables.first().tuples, tables.last().tuples)
+        assertSame(tables.first().tuples, element.arr)
+        assertSame(element.arr, hint.values)
+    }
+
+    @Test
+    fun `Boolean tables and lookups share a converted parameter through a named alias`() {
+        val program = parseFlatZinc(
+            """
+            array [1..4] of bool: rows = [true,false,false,true];
+            array [1..4] of bool: alias = rows;
+            var bool: a; var bool: b; var 1..4: i;
+            constraint table_bool([a,b],rows);
+            constraint array_bool_element(i,alias,a);
+            solve satisfy;
+            """.trimIndent(),
+        )
+
+        val table = program.problem.factors.filterIsInstance<Table>().single()
+        val element = program.problem.factors.filterIsInstance<Element>().single()
+
+        assertSame(table.tuples, element.arr)
+    }
+
     @Test
     fun `ranged float aliases should reject excluded values of the original variable`() {
         val aliases = listOf(

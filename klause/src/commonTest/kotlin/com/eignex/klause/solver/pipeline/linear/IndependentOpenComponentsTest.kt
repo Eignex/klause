@@ -10,7 +10,9 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
+import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.effortStats
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
@@ -40,6 +42,7 @@ import com.eignex.klause.solver.source.independentOpenComponents
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.validation.verifyOpenWitness
 import com.eignex.klause.stats.OpenTheoryWorkStats
+import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.BuiltInEncoderProvider
@@ -52,9 +55,11 @@ import com.eignex.kumulant.stat.summary.SumResult
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 
@@ -396,6 +401,35 @@ class IndependentOpenComponentsTest {
         }
 
         assertIs<OpenTheoryResult.Sat>(assertIs<OpenTheoryExecution.Satisfy>(execution).result)
+    }
+
+    // Composes the two blocks of a pair under a presolve ceiling of one second, spending the first block's two
+    // seconds partly on presolve, and tells whether presolve may still run in the second block.
+    private fun presolvesSecondBlock(presolve: Duration): Boolean {
+        val clock = TestTimeSource()
+        val stop = ExecutionControl.phaseUntil(clock.markNow() + 1.seconds) or ExecutionControl { false }
+        val request = OpenTheoryRequest(openPairAbove(2, 3)).withPresolve(
+            PresolveConfig.DEFAULT,
+            cancellation = PresolveBudget(1_000L).orSpent(stop).withAccounting(ExecutionControl.Never),
+        )
+        val stats = SolveStats(presolve = PresolveStats(effort = PresolveConfig.DEFAULT.effortStats(null, presolve)))
+        var presolves = false
+
+        composeBlocks(request, TheoryParams()) { index, _ ->
+            if (index == 0) clock += 2.seconds else presolves = !request.presolveCancellation()
+            OpenTheoryExecution.Satisfy(OpenTheoryResult.Sat(blockPoint(3L), stats))
+        }
+        return presolves
+    }
+
+    @Test
+    fun `solving one block should leave the presolve time of the next`() {
+        assertTrue(presolvesSecondBlock(presolve = 0.seconds))
+    }
+
+    @Test
+    fun `the presolve of one block should count against the next`() {
+        assertFalse(presolvesSecondBlock(presolve = 2.seconds))
     }
 
     @Test

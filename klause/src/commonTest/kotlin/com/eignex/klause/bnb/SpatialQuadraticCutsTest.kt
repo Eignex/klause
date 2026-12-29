@@ -6,6 +6,8 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.lp.Lp
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.lp.cut.CutTuning
+import com.eignex.klause.lp.cut.RltCut
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solver.execution.SourceAnswer
@@ -30,6 +32,43 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class SpatialQuadraticCutsTest {
+
+    @Test
+    fun `product cuts carry a bound through a shared sum and retain both source margins`() {
+        val margin = requireNotNull(BigFraction.ofDouble(0.0625))
+        val graph = SpatialExpressionGraph(
+            columns = listOf("x", "y", "z", "a", "b", "xz", "yz").map { real(it, 0.0, 1.0) },
+            linearRows = listOf(
+                SpatialLinearRow(
+                    intArrayOf(0, 3, 4), doubleArrayOf(-1.0, 1.0, 1.0), upper = 0.0,
+                    readsSlack = true, exactRowAbsTol = margin,
+                ),
+                SpatialLinearRow(
+                    intArrayOf(1, 3, 4), doubleArrayOf(2.0, -1.0, -1.0), lower = 0.0, upper = 0.0,
+                    readsSlack = true, exactRowAbsTol = margin,
+                ),
+            ),
+            ops = listOf(
+                SpatialOpNode(0, NonlinearOperator.Product, intArrayOf(0, 2), 5, readsSlack = false),
+                SpatialOpNode(1, NonlinearOperator.Product, intArrayOf(1, 2), 6, readsSlack = false),
+            ),
+            objective = null,
+        )
+        val relaxed = doubleArrayOf(0.5, 0.25, 0.5, 0.25, 0.25, 0.0, 0.25)
+        val admitted = doubleArrayOf(0.5, 0.3125, 1.0, 0.25, 0.3125, 0.5, 0.3125)
+        val cuts = mutableListOf<RltCut>()
+
+        SpatialQuadraticCuts.build(graph, hasOperatorSlack = false).separate(
+            relaxed, Array(graph.numColumns) { graph.columns[it].numericalBox() }, emptyArray(),
+            numericalMode = true, feasibilityTolerance = 1e-7, maxLpBits = BnbTuning.DEFAULT.spatialMaxLpBits,
+            maxCuts = 8, workLimit = 10_000L, stop = ExecutionControl.Never, tuning = CutTuning.DEFAULT,
+            bqpSeenKeys = null, rltSeenKeys = null, onBqpCut = {}, onRltCut = { cuts += it },
+        )
+
+        fun RltCut.activity(point: DoubleArray) = columns.indices.sumOf { coefficients[it] * point[columns[it]] }
+        assertTrue(cuts.any { it.activity(relaxed) > it.rhs })
+        assertTrue(cuts.all { it.activity(admitted) <= it.rhs })
+    }
 
     @Test
     fun `root BQP cuts tighten McCormick relaxation bound on binary triangle QUBO with mirror links`() {

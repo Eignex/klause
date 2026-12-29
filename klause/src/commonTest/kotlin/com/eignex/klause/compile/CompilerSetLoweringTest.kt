@@ -2,6 +2,7 @@ package com.eignex.klause.compile
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.formats.json.JsonSchema
@@ -37,6 +38,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class CompilerSetLoweringTest {
     @Test
@@ -164,8 +166,7 @@ class CompilerSetLoweringTest {
         ).compile()
         assertEquals(1, contiguous.problem.factors.filterIsInstance<Element>().size)
         assertEquals(0, contiguous.problem.factors.filterIsInstance<Table>().size)
-        // 1 declared x + 3 shared 0/1 indicator channels + 1 const(1) + 1 card aux = 6 int vars.
-        assertEquals(6, contiguous.problem.numIntVars)
+        assertTrue(contiguous.problem.factors.any { it is Cardinality })
         val contiguousSamples = BacktrackSolver(contiguous.problem.bake())
             .enumerate(BacktrackParams(randomSeed = 0L)).toList()
         assertEquals(

@@ -20,9 +20,12 @@ import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 
+internal fun IntArray.mddBlock(layer: Int): Int = if (size == 2) 0 else layer
+
 /**
  * Acceptance by a layered multi-valued decision diagram with `seq.size + 1` state layers. Layer `i` of
- * [transitions] spans `layerStarts(i) until layerStarts(i+1)`. When [recordStride] is 4, each record carries a
+ * [transitions] spans `layerStarts(i) until layerStarts(i+1)`, or the same block for every layer
+ * when [layerStarts] has two entries. When [recordStride] is 4, each record carries a
  * weight and the weights along the accepted path sum to [cost]. When [symbolHi] is non-null, record `r` accepts
  * any integer in `[transitions(r * recordStride + 1), symbolHi(r)]`.
  *
@@ -37,7 +40,7 @@ class Mdd(
     val seq: IntArray,
     /** Number of states in each layer (length `seq.size + 1`). */
     val numStatesPerLayer: IntArray,
-    /** Prefix-sum index into [transitions] per layer. */
+    /** Offsets into [transitions] per layer, or one start and end for a repeated block. */
     val layerStarts: IntArray,
     /** Flat records `(src, symbol, dst[, weight])` of stride [recordStride]; `src` and `dst` fit [Int]. */
     val transitions: LongArray,
@@ -56,7 +59,12 @@ class Mdd(
     init {
         require(seq.isNotEmpty()) { "Mdd: empty seq" }
         require(numStatesPerLayer.size == seq.size + 1) { "Mdd: numStatesPerLayer must be seq.size+1" }
-        require(layerStarts.size == seq.size + 1) { "Mdd: layerStarts must be seq.size+1" }
+        if (layerStarts.size == 2 && seq.size > 1) {
+            require(recordStride == 4 && layerStarts[0] == 0 && layerStarts[1] == transitions.size)
+            require(numStatesPerLayer.all { it == numStatesPerLayer[0] })
+        } else {
+            require(layerStarts.size == seq.size + 1) { "Mdd: layerStarts must be seq.size+1" }
+        }
         require(recordStride == 3 || recordStride == 4) { "Mdd: stride must be 3 or 4" }
         require(transitions.size % recordStride == 0) { "Mdd: transitions length not a multiple of stride" }
         if (recordStride == 4) require(cost >= 0) { "Mdd: cost-MDD requires cost var" }
@@ -164,6 +172,8 @@ class Mdd(
 
     @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "LongMethod", "ReturnCount")
     internal fun structuralReduce(domains: Array<IntDomain>, control: ExecutionControl): FactorReduction {
+        // Layer-local renumbering would expand a shared automaton. Propagation filters its live states.
+        if (layerStarts.size == 2 && seq.size > 1) return Unchanged
         val records = transitions.size / recordStride
         if (records == 0 || initial !in 0 until numStatesPerLayer[0]) {
             return Unchanged

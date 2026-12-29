@@ -2,6 +2,9 @@ package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.Cardinality
+import com.eignex.klause.factor.table.Element
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import kotlin.test.Test
@@ -11,6 +14,81 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class FlatZincSetConstraintsTest {
+
+    @Test
+    fun `covered set lookups share their indicator channels`() {
+        val program = parseFlatZinc(
+            """
+            var set of 1..4: s; var 1..4: x; var 1..4: y; var bool: r;
+            constraint set_in(x,s) :: klause_redundant;
+            constraint set_in_reif(y,s,r);
+            solve satisfy;
+            """.trimIndent(),
+        )
+
+        val problem = program.problem
+        val lookups = problem.factors.filterIsInstance<Element>()
+        val implied = checkNotNull(problem.impliedFactorMask)
+
+        assertTrue(lookups.first() !== lookups.last())
+        assertEquals(lookups.first().arr.toList(), lookups.last().arr.toList())
+        assertTrue(problem.factors.indices.none { problem.factors[it] is Linear && implied[it] })
+    }
+
+    @Test
+    fun `a reified sparse lookup permits false outside the set universe`() {
+        val program = parseFlatZinc(
+            """
+            var set of {1,3}: s = {1,3}; var 0..3: x; var bool: r;
+            constraint set_in_reif(x,s,r);
+            solve satisfy;
+            """.trimIndent(),
+        )
+
+        val pairs = BacktrackSolver(program.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.ints[program.intVarsByName.getValue("x")] to it.bools[program.boolVarsByName.getValue("r")] }
+            .toSet()
+
+        assertEquals(setOf(0L to false, 1L to true, 2L to false, 3L to true), pairs)
+    }
+
+    @Test
+    fun `a sparse asserted lookup uses only reachable indicators`() {
+        val program = parseFlatZinc(
+            "var set of {1,3,7}: s; var 0..4: x; constraint set_in(x,s); solve satisfy;",
+        )
+
+        val values = BacktrackSolver(program.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.ints[program.intVarsByName.getValue("x")] }.toSet()
+
+        assertEquals(setOf(1L, 3L), values)
+        assertEquals(values.size, program.problem.factors.filterIsInstance<Element>().single().size)
+    }
+
+    @Test
+    fun `a variable union counts repeated part indicators with multiplicity`() {
+        val program = parseFlatZinc(
+            """
+            var set of {1}: a; var set of {1,2}: u;
+            constraint set_partition_into([a,a],u);
+            solve satisfy;
+            """.trimIndent(),
+        )
+
+        val solution = BacktrackSolver(program.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).single()
+
+        assertTrue(program.setVarsByName.getValue("u").indicatorBoolIds.none(solution::boolValue))
+        assertTrue(program.problem.factors.filterIsInstance<Cardinality>().any { it.min == 1 && it.max == 1 })
+    }
+
+    @Test
+    fun `an uncovered constant partition range is infeasible without expansion`() {
+        val result = solveFlatZinc(
+            "var set of {1}: s; constraint set_partition_into([s],-2147483648..2147483647); solve satisfy;",
+        )
+
+        assertIs<SolveResult.Unsat>(result)
+    }
 
     @Test
     fun `a set universe should allocate one indicator per distinct value`() {
@@ -165,6 +243,11 @@ class FlatZincSetConstraintsTest {
     @Test
     fun `set ordering should compare sorted elements when the universes differ`() {
         val cases = listOf(
+            Triple("var set of {-2147483648,1}: s = {}; var set of {-2147483648,1}: t = {1};", true, true),
+            Triple(
+                "var set of {-2147483648,1}: s = {-2147483648,1}; var set of {-2147483648}: t = {-2147483648};",
+                false, false,
+            ),
             Triple("var set of {1, 3, 4}: s = {1, 4}; var set of {2, 3}: t = {2};", true, true),
             Triple("var set of {2, 3}: s = {2}; var set of {1, 3, 4}: t = {1, 4};", false, false),
             Triple("var set of {1, 3}: s = {}; var set of {2, 3}: t = {2};", true, true),

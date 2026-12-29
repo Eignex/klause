@@ -61,6 +61,8 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
 
     is Cumulative -> cumulativeInvariantProjection()
 
+    is BoxPacking -> BoxPackingInvariant(this)
+
     is Diffn -> DiffnInvariant(xs, ys, widths, heights, widthVars, heightVars, nonStrict, n, ::varToRectOf)
 
     is Element -> if (isReal) RealElementInvariant(this) else ElementInvariant(idx, result, arr, arrIsVars, indexOffset)

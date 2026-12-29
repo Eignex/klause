@@ -2,81 +2,64 @@ package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.SetLayout
 import com.eignex.klause.lowering.addClause
 import com.eignex.klause.lowering.forEachMember
-import com.eignex.klause.lowering.literal
 import com.eignex.klause.model.PbOp
-import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.MutableIntIntMap
 
 internal fun FlatZincCompiler.emitArraySetElement(c: FznConstraint, varArray: Boolean) =
     emitSetSelection(c, varArray)
 
 internal fun FlatZincCompiler.emitAllDisjoint(c: FznConstraint) {
     expectArity(c, 1)
-    emitAllDisjoint(resolveSetVarArray(c.args[0]))
-}
-
-private fun FlatZincCompiler.emitAllDisjoint(sets: List<SetLayout>) {
+    val sets = resolveSetVarArray(c.args[0])
     if (sets.size < 2) return
-    val bucketByElement = MutableIntIntMap()
-    val literalsByElement = ArrayList<IntArrayList>()
-    for (set in sets) {
-        set.forEachMember { element, lit ->
-            val bucket = bucketByElement.getOrDefault(element, -1)
-            if (bucket >= 0) {
-                literalsByElement[bucket].add(lit)
-            } else {
-                bucketByElement.put(element, literalsByElement.size)
-                literalsByElement.add(IntArrayList().also { it.add(lit) })
-            }
-        }
-    }
-    for (literals in literalsByElement) {
-        if (literals.size >= 2) {
-            factors.add(Cardinality.atMostOne(literals.toIntArray()))
-        }
+    for (literals in membershipBuckets(sets).values) {
+        if (literals.size >= 2) factors.add(Cardinality.atMostOne(literals.toIntArray()))
     }
 }
 
-// The indicators for [element] in the sets that can hold it.
-private fun membershipLiterals(sets: List<SetLayout>, element: Int): IntArray =
-    sets.mapNotNull { it.literal(element) }.toIntArray()
+private fun membershipBuckets(sets: List<SetLayout>): MutableMap<Int, IntArrayList> {
+    val buckets = linkedMapOf<Int, IntArrayList>()
+    for (set in sets) {
+        set.forEachMember { element, lit -> buckets.getOrPut(element) { IntArrayList() }.add(lit) }
+    }
+    return buckets
+}
 
 internal fun FlatZincCompiler.emitSetPartitionInto(c: FznConstraint) {
     expectArity(c, 2)
-    val sets = resolveSetVarArray(c.args[0])
-    emitAllDisjoint(sets)
-    val uExpr = c.args[1]
-    val universe: IntArray = if (uExpr is FznExpr.Ident && setVarsByName.containsKey(uExpr.name)) {
-        val u = setVarsByName.getValue(uExpr.name).layout
-        u.forEachMember { e, inU ->
-            val parts = membershipLiterals(sets, e)
-            addClause(Lit.negate(inU), *parts)
-            for (part in parts) addClause(Lit.negate(part), inU)
-        }
-        u.universe
-    } else {
-        val uniq = resolveSetLiteral(uExpr)
-        for (e in uniq) {
-            val parts = membershipLiterals(sets, e)
-            if (parts.isEmpty()) {
-                postFalseFactor()
+    val buckets = membershipBuckets(resolveSetVarArray(c.args[0]))
+    val constant = tryResolveCompactSet(c.args[1])
+    if (constant != null) {
+        var covered = 0L
+        for ((element, literals) in buckets) {
+            if (element.toLong() in constant) {
+                factors.add(Cardinality.exactlyOne(literals.toIntArray()))
+                covered++
             } else {
-                factors.add(Clause(parts))
+                factors.add(Cardinality(literals.toIntArray(), min = 0, max = 0))
             }
         }
-        uniq
+        if (constant.sizeOrNull(covered) != covered) postFalseFactor()
+        return
     }
-    for (s in sets) {
-        s.forEachMember { e, inS -> if (universe.binarySearchInt(e) < 0) addClause(Lit.negate(inS)) }
+    val union = resolveSetVar(c.args[1])
+    union.forEachMember { element, inUnion ->
+        val parts = buckets.remove(element)
+        if (parts == null) {
+            addClause(Lit.negate(inUnion))
+        } else {
+            // Sum(parts) = inUnion, including repeated positions of the same part.
+            parts.add(Lit.negate(inUnion))
+            factors.add(Cardinality.exactlyOne(parts.toIntArray()))
+        }
     }
+    for (outside in buckets.values) factors.add(Cardinality(outside.toIntArray(), min = 0, max = 0))
 }
 
 internal fun FlatZincCompiler.emitSetCard(c: FznConstraint) {

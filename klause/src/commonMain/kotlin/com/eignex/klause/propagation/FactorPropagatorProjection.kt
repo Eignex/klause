@@ -52,6 +52,8 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is Cumulative -> cumulativePropagator()
 
+    is BoxPacking -> BoxPackingPropagator(this)
+
     is Diffn -> DiffnPropagator(
         intVars, xs, ys, widths, heights, widthVars, heightVars, nonStrict, n, varSize, preparation?.diffnEnds(this),
     )

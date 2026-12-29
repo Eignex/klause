@@ -1,11 +1,13 @@
 package com.eignex.klause.factor.global
 
+import com.eignex.klause.factor.global.internals.ExceptValueIndex
 import com.eignex.klause.factor.global.internals.ReginCache
 import com.eignex.klause.factor.global.internals.boundsAllDifferentFilter
 import com.eignex.klause.factor.global.internals.explainBoundsHall
 import com.eignex.klause.factor.global.internals.hallReason
 import com.eignex.klause.factor.global.internals.reginFilter
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.OptionalPresence
 import com.eignex.klause.propagation.PropagationState
@@ -13,6 +15,7 @@ import com.eignex.klause.propagation.Propagator
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
+import com.eignex.util.collections.MutableLongIntMap
 
 internal class AllDifferentPropagator(
     private val vars: IntArray,
@@ -78,13 +81,77 @@ internal class AllDifferentPropagator(
             !state.intDomains[filteredVars[0]].isFixed && !state.intDomains[filteredVars[1]].isFixed
         ) return true
         val cache = (state.refPayload[factorId] as? ReginCache)
-            ?: ReginCache().also { state.refPayload[factorId] = it }
+            ?: ReginCache(if (exceptSet.isEmpty()) null else ExceptValueIndex(exceptValues)).also {
+                state.refPayload[factorId] = it
+            }
         cache.conflictVars = null
-        val hall = reginFilter(state, filteredVars, exceptValues, cache, presencePremises(state))
+        if (cache.fixpointHolds(state, filteredVars)) return true
+        val premises = presencePremises(state)
+        val singles = cache.newlyFixed(state, filteredVars)
+        if (!singles.isEmpty()) {
+            val conflict = filterFixed(state, filteredVars, singles, premises)
+            if (conflict != null) {
+                cache.conflictVars = conflict
+                return false
+            }
+            if (singles.size == filteredVars.size) return true
+        }
+        val hall = reginFilter(state, filteredVars, exceptValues, cache, premises)
         if (hall != null) {
             cache.conflictVars = hall
             return false
         }
         return true
+    }
+
+    private fun filterFixed(
+        state: PropagationState,
+        active: IntArray,
+        singles: IntArrayList,
+        premises: IntArray,
+    ): IntArray? {
+        // A whole batch can become present at once. Index its owners so even an
+        // entirely fixed constraint takes one pass to check for duplicates.
+        val owners = if (singles.size > 1) MutableLongIntMap() else null
+        if (owners != null) {
+            for (variable in active) {
+                state.finiteWork.check()
+                val domain = state.intDomains[variable]
+                if (!domain.isFixed || domain.min in exceptValues) continue
+                val other = owners.getOrDefault(domain.min, -1)
+                if (other >= 0) return intArrayOf(other, variable)
+                owners.put(domain.min, variable)
+            }
+            if (singles.size == active.size) return null
+        }
+        for (i in active.indices) {
+            val target = active[i]
+            val domain = state.intDomains[target]
+            if (owners != null) {
+                if (domain.isFixed) continue
+                val span = domain.spanOrNull(singles.size.toLong())
+                if (span != null) {
+                    span.forEachValue { value ->
+                        state.finiteWork.check()
+                        val owner = owners.getOrDefault(value, -1)
+                        if (owner >= 0 &&
+                            !state.excludeIntValue(target, value, hallReason(state, intArrayOf(owner), premises))
+                        ) return intArrayOf(owner, target)
+                    }
+                    continue
+                }
+            }
+            for (k in 0 until singles.size) {
+                state.finiteWork.check()
+                val row = singles[k]
+                val owner = active[row]
+                val value = state.intDomains[owner].min
+                if (i == row || value in exceptValues || value !in domain) continue
+                if (domain.isFixed ||
+                    !state.excludeIntValue(target, value, hallReason(state, intArrayOf(owner), premises))
+                ) return intArrayOf(owner, target)
+            }
+        }
+        return null
     }
 }
