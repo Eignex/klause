@@ -5,10 +5,6 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialRemainder
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.ir.PolynomialRelation
-import com.eignex.klause.theory.qfnra.PolynomialSigns.NEGATIVE_SIGN
-import com.eignex.klause.theory.qfnra.PolynomialSigns.NONZERO_SIGNS
-import com.eignex.klause.theory.qfnra.PolynomialSigns.POSITIVE_SIGN
-import com.eignex.klause.theory.qfnra.PolynomialSigns.ZERO_SIGN
 import com.eignex.klause.theory.qfnra.PolynomialSigns.negateSigns
 import com.eignex.klause.theory.qfnra.PolynomialSigns.relationSigns
 import com.eignex.klause.util.awaitResult
@@ -145,12 +141,5 @@ private fun prepareEqualityRemainders(
 
 private class ConjunctiveSigns(val polynomial: Polynomial, val positive: Boolean, var signs: Int)
 
-private fun conjunctionRelation(signs: Int): PolynomialRelation = when (signs) {
-    NEGATIVE_SIGN -> PolynomialRelation.LT
-    ZERO_SIGN -> PolynomialRelation.EQ
-    NEGATIVE_SIGN or ZERO_SIGN -> PolynomialRelation.LE
-    POSITIVE_SIGN -> PolynomialRelation.GT
-    NONZERO_SIGNS -> PolynomialRelation.NE
-    ZERO_SIGN or POSITIVE_SIGN -> PolynomialRelation.GE
-    else -> error("empty polynomial conjunction signs")
-}
+private fun conjunctionRelation(signs: Int): PolynomialRelation =
+    PolynomialRelation.entries.first { relationSigns(it) == signs }
