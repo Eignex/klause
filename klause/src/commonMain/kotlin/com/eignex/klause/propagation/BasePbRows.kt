@@ -27,6 +27,7 @@ internal class BasePbCatalog(
     val initialCheckRows: IntArray,
     val watchOffsets: IntArray,
     val watchPostings: LongArray,
+    val firstWeights: LongArray,
 ) {
     val rowCount: Int get() = factorIds.size
 
@@ -86,14 +87,20 @@ internal class BasePbCatalog(
             }
             offsets[literalCount] = total
             val postings = LongArray(total)
+            val firstWeights = LongArray(builder.rowCount)
             yield(null)
             for (lit in 0 until literalCount) counts[lit] = offsets[lit]
             val literals = builder.literals
             for (rowId in literals.indices) {
                 val rowLits = literals[rowId]
+                val weights = builder.weights[rowId]
+                if (weights.isNotEmpty()) firstWeights[rowId] = weights[0]
                 for (term in rowLits.indices) {
                     val lit = rowLits[term]
-                    postings[counts[lit]++] = PbSlackRows.packPosting(rowId, term)
+                    // The high word holds a positive weight or the inverted term index for a wider weight.
+                    val weight = weights[term]
+                    val payload = if (weight <= Int.MAX_VALUE) weight.toInt() else term.inv()
+                    postings[counts[lit]++] = PbSlackRows.packPosting(rowId, payload)
                 }
                 visits += rowLits.size + 1
                 if (visits >= PROPAGATION_PREPARATION_BATCH_SIZE) {
@@ -101,7 +108,7 @@ internal class BasePbCatalog(
                     yield(null)
                 }
             }
-            yield(builder.complete(offsets, postings))
+            yield(builder.complete(offsets, postings, firstWeights))
         }
 
         private class Builder(problem: Problem) {
@@ -111,7 +118,7 @@ internal class BasePbCatalog(
             private val termCoeffs = LongArrayList()
             private val factorIds = IntArrayList()
             private val limits = LongArrayList()
-            private val weights = ArrayList<LongArray>()
+            val weights = ArrayList<LongArray>()
             val literals = ArrayList<IntArray>()
             private val initialCheckRows = IntArrayList()
             val literalCounts = IntArray(2 * problem.numBoolVars)
@@ -278,7 +285,7 @@ internal class BasePbCatalog(
                 for (lit in rowLiterals) literalCounts[lit]++
             }
 
-            fun complete(offsets: IntArray, postings: LongArray): BasePbCatalog = BasePbCatalog(
+            fun complete(offsets: IntArray, postings: LongArray, firstWeights: LongArray): BasePbCatalog = BasePbCatalog(
                 factorIds = factorIds.toIntArray(),
                 limits = limits.toLongArray(),
                 weights = weights.toTypedArray(),
@@ -286,6 +293,7 @@ internal class BasePbCatalog(
                 initialCheckRows = initialCheckRows.toIntArray(),
                 watchOffsets = offsets,
                 watchPostings = postings,
+                firstWeights = firstWeights,
             )
         }
     }
@@ -300,6 +308,7 @@ internal class BasePbRows(
 ) : TrailedSlackRows(state) {
     private val slack = catalog.limits.copyOf()
     private val prefix = IntArray(catalog.rowCount)
+    private val nextWeight = catalog.firstWeights.copyOf()
 
     var bcpHead: Int = 0
     private var initialCheckCursor: Int = 0
@@ -384,7 +393,6 @@ internal class BasePbRows(
         cancelIsPause: Boolean,
     ): IntArray? {
         val initialRows = catalog.initialCheckRows
-        val allWeights = catalog.weights
         var visited = 0
         while (initialCheckCursor < initialRows.size) {
             if (budgetExhausted()) return null
@@ -397,9 +405,7 @@ internal class BasePbRows(
             val rowId = initialRows[initialCheckCursor]
             val rowSlack = slack[rowId]
             if (rowSlack < 0L) return recordConflict(rowId, -rowSlack - 1L)
-            val weights = allWeights[rowId]
-            val p = prefix[rowId]
-            if (p < weights.size && weights[p] > rowSlack) {
+            if (nextWeight[rowId] > rowSlack) {
                 undoFrame { if (!pinHeavierThan(rowId, rowSlack, cancellation, floor, cancelIsPause)) return null }
             }
             initialCheckCursor++
@@ -441,10 +447,11 @@ internal class BasePbRows(
                 consumeStep()
                 val posting = postings[i]
                 val rowId = posting.toInt()
-                val weights = allWeights[rowId]
+                val payload = (posting ushr 32).toInt()
+                val weight = if (payload >= 0) payload.toLong() else allWeights[rowId][payload.inv()]
                 work++
                 val oldSlack = slack[rowId]
-                val newSlack = oldSlack - weights[(posting ushr 32).toInt()]
+                val newSlack = oldSlack - weight
                 logSlack(rowId, oldSlack)
                 slack[rowId] = newSlack
                 if (newSlack < 0L) {
@@ -452,8 +459,7 @@ internal class BasePbRows(
                     return recordConflict(rowId, -newSlack - 1L)
                 }
                 i++
-                val p = prefix[rowId]
-                if (p < weights.size && weights[p] > newSlack) {
+                if (nextWeight[rowId] > newSlack) {
                     state.work += work
                     work = 0L
                     if (!pinHeavierThan(rowId, newSlack, cancellation, floor, cancelIsPause)) {
@@ -519,9 +525,15 @@ internal class BasePbRows(
         }
         if (next != oldPrefix) {
             logPrefix(rowId, oldPrefix)
-            prefix[rowId] = next
+            setPrefix(rowId, next)
         }
         return completed
+    }
+
+    private fun setPrefix(rowId: Int, position: Int) {
+        prefix[rowId] = position
+        val weights = catalog.weights[rowId]
+        nextWeight[rowId] = if (position < weights.size) weights[position] else 0L
     }
 
     private fun recordConflict(rowId: Int, excess: Long): IntArray {
@@ -574,6 +586,6 @@ internal class BasePbRows(
 
     override fun restore() = restoreFrame(
         restoreSlack = { rowId, oldSlack -> slack[rowId] = oldSlack },
-        restorePrefix = { rowId, oldPrefix -> prefix[rowId] = oldPrefix },
+        restorePrefix = ::setPrefix,
     )
 }
