@@ -87,9 +87,7 @@ internal fun exportSmtBitVectors(
                 node.number?.let { constants.observe(it, session) }
                 for (field in node.fields.values) constants.observe(field, session)
             }
-            sessionValues = SessionValues(
-                backend, ground.declarations, recorder, constants, applicationColumns(applications, session),
-            )
+            sessionValues = SessionValues(backend, recorder, constants, applicationColumns(applications, session))
         }
         backend.objective?.let {
             maximize = it.maximize
@@ -266,14 +264,13 @@ private class ExportedConstants(private val cancellation: ExecutionControl) {
 // witness, all at once, and the model values keep them under one name.
 private class SessionValues(
     private val backend: SmtLibIncrementalBackend,
-    declarations: List<SmtSourceDeclaration>,
     private val recorder: ProblemRecorder,
     private val constants: ExportedConstants,
     // The applications of each function over numbers, by its name.
     private val applications: Map<String, List<SmtApplicationColumns>>,
 ) : SmtReconstruction {
     private val names = ArrayList<String>()
-    val declared: List<Pair<SmtSourceDeclaration, SmtReconstruction>> = declarations
+    val declared: List<Pair<SmtSourceDeclaration, SmtReconstruction>> = backend.declarations
         .filter { it.parameters.isNotEmpty() || it.result is SmtSort.Uninterpreted || it.result is SmtSort.Array }
         .map { it to functionRecipe(it) }
     val recipes: Map<String, SmtReconstruction> = declared.associate { (declaration, recipe) ->
