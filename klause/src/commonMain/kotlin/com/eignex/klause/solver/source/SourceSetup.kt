@@ -6,6 +6,7 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
+import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.encodingPreparationScope
 import com.eignex.klause.projection.withPreparationStop
@@ -278,7 +279,11 @@ object SourceSetup {
         if (activeRequest.quadraticObjective != null || exactNormalization) {
             return prepareFactorQuadratic(activeRequest, projections, polynomialStop, stop, onLpStats)
         }
-        val weighted = activeRequest.source.weightedClauses
+        val weighted = activeRequest.source.weightedClauses?.let { source ->
+            if (source.numOriginalBoolVars == problem.numBoolVars) source else WeightedClauseSource(
+                problem, problem.numBoolVars, source.softLiterals, source.softWeights, source.fixedCost,
+            )
+        }
         val units = weighted?.prepareUnitCosts(stop)
         if (weighted != null && units?.definitions != null) {
             units.selectGuardedRoute(activeRequest, weighted, projections, stop)?.let { return it }

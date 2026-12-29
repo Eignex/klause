@@ -99,7 +99,10 @@ internal fun lowerWcnfDocument(
     )
 }
 
-private fun BooleanSourceLayout.Builder.includeClauses(clauses: List<IntArray>, cancellation: ExecutionControl): Boolean {
+private fun BooleanSourceLayout.Builder.includeClauses(
+    clauses: List<IntArray>,
+    cancellation: ExecutionControl,
+): Boolean {
     for (clause in clauses) {
         if (cancellation.stoppedAfter(clause.size.toLong().coerceAtLeast(1L))) return false
         includeLiterals(clause)
