@@ -13,11 +13,13 @@ import com.eignex.klause.factor.global.internals.reginTarjanScc
 import com.eignex.klause.factor.global.internals.retainMatchingRows
 import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.values
+import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.OptionalPresence
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.ReasonLiterals
+import com.eignex.klause.propagation.RevLong
 import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.util.arrays.argsortBy
@@ -35,8 +37,30 @@ internal class NValuePropagator(
     private val exceptValues: Set<Long>,
 ) : InterruptiblePropagator {
 
-    private class NValueGate : CpGate() {
+    private class NValueGate(state: PropagationState) : CpGate() {
         var scratch: MatchingScratch? = null
+        private val ticket = RevLong(state, 0)
+        private var generation = 0L
+        private var kernel: Iterator<Boolean?>? = null
+
+        fun resume(): Iterator<Boolean?>? {
+            if (ticket.value != generation) kernel = null
+            return kernel
+        }
+
+        fun advance(steps: Iterator<Boolean?>): Boolean {
+            val result = steps.next()
+            if (result == null) {
+                // Undo must invalidate the cursor without keeping the sort buffers on the trail.
+                if (kernel == null) ticket.set(++generation)
+                kernel = steps
+                started = false
+                throw FinitePropagationInterrupted()
+            }
+            kernel = null
+            started = true
+            return result
+        }
     }
 
     private class MatchingScratch(n: Int) {
@@ -82,8 +106,14 @@ internal class NValuePropagator(
         // kernel filtering cannot count every position as a required representative.
         if (presents.isNotEmpty() || exceptValues.isNotEmpty()) return propagateGreedy(state)
 
-        val gate = (state.refPayload[factorId] as? NValueGate) ?: NValueGate().also {
+        val gate = (state.refPayload[factorId] as? NValueGate) ?: NValueGate(state).also {
             state.refPayload[factorId] = it
+        }
+        gate.resume()?.let { steps ->
+            val feasible = gate.advance(steps)
+            // A wake during a paused pass can narrow a position already scanned, or require fresh matching.
+            if (feasible && state.hasIntEventDirtyVars(factorId)) state.propEnq(factorId)
+            return feasible
         }
         if (state.cpGateShouldSkip(factorId)) return true
 
@@ -99,10 +129,7 @@ internal class NValuePropagator(
             }
         }
         // atMost / eq: bound consistency over kernels of disjoint value windows.
-        if (mode != NValue.Mode.AtLeast) {
-            if (!kernelBoundConsistency(state)) return false
-        }
-        return true
+        return mode == NValue.Mode.AtLeast || gate.advance(iterator { yield(kernelBoundConsistency(state)) })
     }
 
     private fun propagateMatching(state: PropagationState, matching: Matching): Boolean {
@@ -271,11 +298,23 @@ internal class NValuePropagator(
         return true
     }
 
+    // Suspend inside the inline comparator so the sort keeps its merge cursors. A bound publication
+    // interrupted during atom wakes is safe to retry after the queue completes the committed move.
+    private suspend inline fun <T> SequenceScope<Boolean?>.funded(operation: () -> T): T {
+        while (true) {
+            try {
+                return operation()
+            } catch (_: FinitePropagationInterrupted) {
+                yield(null)
+            }
+        }
+    }
+
     // N. Beldiceanu, "Pruning for the minimum constraint family and for the number of distinct values
     // constraint family", CP 2001, https://doi.org/10.1007/3-540-45578-7_15. A kernel is a maximal set of
     // pairwise-disjoint `[lb, ub]` windows; its size lower-bounds the count, and when it equals `n.max` each
     // variable is squeezed into its group's window. Bounds-only, so interior holes are ignored.
-    private fun kernelBoundConsistency(state: PropagationState): Boolean {
+    private suspend fun SequenceScope<Boolean?>.kernelBoundConsistency(state: PropagationState): Boolean {
         val nv = xs.size
         val minVal = LongArray(nv)
         val maxVal = LongArray(nv)
@@ -285,6 +324,7 @@ internal class NValuePropagator(
         while (loop) {
             loop = false
             for (i in 0 until nv) {
+                funded { state.checkFiniteWork() }
                 minVal[i] = state.intDomains[xs[i]].min
                 maxVal[i] = state.intDomains[xs[i]].max
             }
@@ -300,7 +340,7 @@ internal class NValuePropagator(
 
     // Returns -1 on conflict, 1 if it narrowed a domain, 0 otherwise.
     @Suppress("LongParameterList", "ReturnCount")
-    private fun kernelPass(
+    private suspend fun SequenceScope<Boolean?>.kernelPass(
         state: PropagationState,
         nv: Int,
         minVal: LongArray,
@@ -312,6 +352,7 @@ internal class NValuePropagator(
         // Index tie-break keeps the grouping deterministic across fires. Bounds are compared directly
         // because negating Long.MIN_VALUE cannot reverse its order.
         val order = argsortBy(nv, indices, scratch) { a, b ->
+            funded { state.checkFiniteWork() }
             val byBound = if (lowerPass) minVal[a].compareTo(minVal[b]) else maxVal[b].compareTo(maxVal[a])
             if (byBound != 0) byBound else b.compareTo(a)
         }
@@ -324,6 +365,7 @@ internal class NValuePropagator(
         var max = Long.MIN_VALUE
         var nbKer = 0
         for (idx in 0 until nv) {
+            funded { state.checkFiniteWork() }
             val node = order[idx]
             if (idx == 0) {
                 min = minVal[node]
@@ -349,6 +391,7 @@ internal class NValuePropagator(
         val kernel = ReasonLiterals()
         val step = if (lowerPass) 1 else -1
         for (g in 0 until closer.size) {
+            funded { state.checkFiniteWork() }
             val x = xs[closer[g]]
             if (g < edge.size) kernel.add(bound(state, x, !lowerPass, edge[g]))
             if (g > 0) kernel.add(bound(state, x, lowerPass, edge[g - 1] + step))
@@ -357,18 +400,20 @@ internal class NValuePropagator(
         var status = 0
         if (state.intDomains[n].min < nbKer) {
             val ant = if (state.currentLevel == 0) null else kernelLits
-            if (!state.tightenIntMin(n, nbKer.toLong(), ant)) return if (failOn(state, ant, n)) 0 else -1
+            if (!funded { state.tightenIntMin(n, nbKer.toLong(), ant) }) {
+                failOn(state, ant, n)
+                return -1
+            }
             status = 1
         }
         // As many groups as values allowed: no variable may leave its group's window.
         if (state.intDomains[n].max == nbKer.toLong()) {
-            val base = ReasonLiterals().apply {
-                addAll(kernelLits)
-                add(bound(state, n, false, nbKer.toLong()))
-            }.literals()
+            kernel.add(bound(state, n, false, nbKer.toLong()))
+            val base = kernel.literals()
             val stamp = IntArrayList()
             var group = 0
             for (idx in 0 until nv) {
+                funded { state.checkFiniteWork() }
                 val node = order[idx]
                 if (kerRep[node]) {
                     val frontier = if (lowerPass) minVal[node] else maxVal[node]
@@ -394,7 +439,7 @@ internal class NValuePropagator(
     // A group member that cannot reach the next group's frontier is clamped to the group's tightest shared
     // bound. Returns -1 on conflict, 1 if it narrowed a domain, 0 otherwise.
     @Suppress("LongParameterList")
-    private fun squeeze(
+    private suspend fun SequenceScope<Boolean?>.squeeze(
         state: PropagationState,
         base: IntArray,
         stamp: IntArrayList,
@@ -420,6 +465,7 @@ internal class NValuePropagator(
         var limit = if (lowerPass) Long.MIN_VALUE else Long.MAX_VALUE
         var setter = -1
         for (i in 0 until stamp.size) {
+            funded { state.checkFiniteWork() }
             val vid = xs[stamp[i]]
             if (precedes(far(vid), frontier) && precedes(limit, near(vid))) {
                 limit = near(vid)
@@ -428,21 +474,29 @@ internal class NValuePropagator(
         }
         if (setter < 0) return 0
         for (i in 0 until stamp.size) {
+            funded { state.checkFiniteWork() }
             val vid = xs[stamp[i]]
             if (!precedes(far(vid), frontier) || !precedes(near(vid), limit)) continue
             val ant = if (state.currentLevel == 0) {
                 null
             } else {
-                ReasonLiterals().apply {
-                    addAll(base)
-                    confined(vid, this)
-                    confined(setter, this)
-                    add(bound(state, setter, lowerPass, limit))
-                }.literals()
+                val reason = ReasonLiterals()
+                for (literal in base) {
+                    funded { state.checkFiniteWork() }
+                    reason.add(literal)
+                }
+                confined(vid, reason)
+                confined(setter, reason)
+                reason.add(bound(state, setter, lowerPass, limit))
+                reason.literals()
             }
-            val held =
+            val held = funded {
                 if (lowerPass) state.tightenIntMin(vid, limit, ant) else state.tightenIntMax(vid, limit, ant)
-            if (!held) return if (failOn(state, ant, vid)) 0 else -1
+            }
+            if (!held) {
+                failOn(state, ant, vid)
+                return -1
+            }
             status = 1
         }
         return status
