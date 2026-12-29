@@ -167,15 +167,22 @@ class Product private constructor(
         }
     }
 
+    private fun realScope(): IntArray = when {
+        a == b && a == result -> intArrayOf(a)
+        a == b -> intArrayOf(a, result)
+        result == a || result == b -> intArrayOf(a, b)
+        else -> intArrayOf(a, b, result)
+    }
+
     override val variables: VarList = when (kind) {
         Kind.INTEGER -> SpanIntVars(intArrayOf(a, b, result))
         Kind.MIXED -> MixedVars(spanInts = intArrayOf(a), reals = intArrayOf(b, result))
         Kind.REAL -> finiteChoices?.takeIf { it.hasGuards }?.let { choices ->
             MixedVars(
                 boolVars = IntArray(choices.size) { Lit.variable(choices.literalAt(it)) }.distinct().toIntArray(),
-                reals = intArrayOf(a, b, result).distinct().toIntArray(),
+                reals = realScope(),
             )
-        } ?: RealVars(intArrayOf(a, b, result).distinct().toIntArray())
+        } ?: RealVars(realScope())
     }
 }
 

@@ -44,6 +44,7 @@ class ProductContinuousTest {
         for ((factor, expected) in listOf(
             Product.real(0, 0, 1) to intArrayOf(0, 1),
             Product.real(0, 1, 0) to intArrayOf(0, 1),
+            Product.real(2, 1, 1) to intArrayOf(2, 1),
             Product.real(0, 0, 0) to intArrayOf(0),
         )) {
             assertContentEquals(expected, factor.variables.reals)
