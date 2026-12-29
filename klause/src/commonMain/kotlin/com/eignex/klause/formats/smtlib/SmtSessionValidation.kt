@@ -178,7 +178,7 @@ internal fun smtWithDefinitions(term: SExpr, definitions: List<SExpr.SList>): SE
         smtForm("let", SExpr.SList(listOf(binding)), wrapped)
     }
 
-private fun sessionSymbols(expressions: List<SExpr>): MutableSet<String> {
+internal fun sessionSymbols(expressions: List<SExpr>): MutableSet<String> {
     val names = HashSet<String>()
     expressions.forEachAtom({}) { names += smtSymbol(it.text) }
     return names
