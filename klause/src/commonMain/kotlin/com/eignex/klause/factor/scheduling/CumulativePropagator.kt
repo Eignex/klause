@@ -228,7 +228,10 @@ internal class CumulativePropagator(
         return false
     }
 
-    private suspend fun SequenceScope<Boolean?>.fixedParameters(state: PropagationState, progress: Progress): Boolean {
+    private suspend inline fun SequenceScope<Boolean?>.fixedParameters(
+        state: PropagationState,
+        progress: Progress,
+    ): Boolean {
         if (capacityVar >= 0 && !state.intDomains[capacityVar].isFixed) return false
         if (durationVars.isEmpty() && resourceVars.isEmpty()) return true
         for (i in 0 until n) {
@@ -499,6 +502,8 @@ internal class CumulativePropagator(
         val tree = CumulativeThetaTree(m, cap)
         val sorting = SchedulingSortScratch(m)
         val omega by lazy(LazyThreadSafetyMode.NONE) { OmegaScratch(m) }
+        var windows: EdgeFindingOmegas? = null
+        var next = 0
     }
 
     private suspend fun SequenceScope<Boolean?>.edgeFindingPass(
@@ -583,8 +588,8 @@ internal class CumulativePropagator(
         tree.clear()
         val sorting = buffers.sorting
         val lctOrder = sorting.prepareSweep(tree, ests, lcts)
-        var omegas: EdgeFindingOmegas? = null
-
+        buffers.windows = null
+        var thetaEnergy = 0L
         var k = 0
         while (k < m) {
             funded { state.checkFiniteWork() }
@@ -593,46 +598,93 @@ internal class CumulativePropagator(
                 funded { state.checkFiniteWork() }
                 val j = lctOrder[k]
                 tree.activate(j, ests[j], energies[j])
+                thetaEnergy += energies[j]
                 k++
             }
             val envTheta = tree.envOfTheta()
             if (envTheta > effCap * tau) return fail(state) { thetaOverload(reverse, tau) }
-            for (ki in k until m) {
-                funded { state.checkFiniteWork() }
-                val i = lctOrder[ki]
-                val envWith = tree.envIfActivated(i, ests[i], energies[i])
-                if (envWith <= effCap * tau) continue
-                val windows = omegas ?: EdgeFindingOmegas(
-                    lctOrder, sorting.descendingStartRanks(lctOrder, ests), ests, lcts, energies,
-                    buffers.omega,
-                ).also { omegas = it }
-                val task = taskIds[i]
-                val newEst = windows.earliestStartAfter(k, progress.res[task], effCap) ?: continue
-                val omegaStart = windows.windowStart
-                val omegaEnd = windows.windowEnd
-                if (reverse) {
-                    val newMax = try {
-                        subExact(subExact(0, newEst), progress.dur[task])
-                    } catch (_: CheckedLongOverflowException) {
-                        continue
-                    }
-                    val tightened = funded {
-                        tightenMax(state, starts[task], newMax) {
-                            packed(REVERSE_EDGE, task, tau, omegaStart, omegaEnd)
-                        }
-                    }
-                    if (!tightened) return false
-                } else {
-                    val tightened = funded {
-                        tightenMin(state, starts[task], newEst) {
-                            packed(EDGE, task, tau, omegaStart, omegaEnd)
-                        }
-                    }
-                    if (!tightened) return false
-                }
+            buffers.next = k
+            val ok = funded {
+                scanCandidates(state, progress, buffers, lctOrder, reverse, k, tau, effCap, envTheta, thetaEnergy)
             }
+            if (!ok) return false
         }
         return true
+    }
+
+    // The quadratic loop needs only the next completion rank across grants. Repeating a
+    // tightening interrupted during atom maintenance is safe once the queue finishes it.
+    @Suppress("LongParameterList")
+    private fun scanCandidates(
+        state: PropagationState,
+        progress: Progress,
+        buffers: EdgeBuffers,
+        order: IntArray,
+        reverse: Boolean,
+        k: Int,
+        tau: Long,
+        cap: Long,
+        envTheta: Long,
+        thetaEnergy: Long,
+    ): Boolean {
+        val ests = buffers.ests
+        val energies = buffers.energies
+        val limit = cap * tau
+        var lastDemand = 0L
+        var bound: Long? = null
+        while (buffers.next < ests.size) {
+            state.checkFiniteWork()
+            val i = order[buffers.next]
+            val est = ests[i]
+            val energy = energies[i]
+            // Each omega passed its own completion check, so its bound is at most tau.
+            // A suffix including i either starts at i or adds its energy to a theta suffix.
+            if (est < tau && (envTheta + energy > limit || cap * est + energy + thetaEnergy > limit) &&
+                buffers.tree.envIfActivated(i, est, energy) > limit
+            ) {
+                val windows = buffers.windows ?: EdgeFindingOmegas(
+                    order, buffers.sorting.descendingStartRanks(order, ests), ests, buffers.lcts, energies,
+                    buffers.omega,
+                ).also { buffers.windows = it }
+                val task = progress.ids[i]
+                val demand = progress.res[task]
+                // Equal demands in this window share both the bound and its winning reason.
+                if (demand != lastDemand) {
+                    bound = windows.earliestStartAfter(k, demand, cap)
+                    lastDemand = demand
+                }
+                if (bound != null && bound > est &&
+                    !tightenEdge(state, task, reverse, tau, bound, progress.dur[task], windows)
+                ) return false
+            }
+            buffers.next++
+        }
+        return true
+    }
+
+    @Suppress("LongParameterList")
+    private fun tightenEdge(
+        state: PropagationState,
+        task: Int,
+        reverse: Boolean,
+        tau: Long,
+        newEst: Long,
+        duration: Long,
+        windows: EdgeFindingOmegas,
+    ): Boolean {
+        if (!reverse) {
+            return tightenMin(state, starts[task], newEst) {
+                packed(EDGE, task, tau, windows.windowStart, windows.windowEnd)
+            }
+        }
+        val newMax = try {
+            subExact(subExact(0, newEst), duration)
+        } catch (_: CheckedLongOverflowException) {
+            return true
+        }
+        return tightenMax(state, starts[task], newMax) {
+            packed(REVERSE_EDGE, task, tau, windows.windowStart, windows.windowEnd)
+        }
     }
 
     private inner class View(state: PropagationState, atTrail: Int, atLevel: Int) : TaskView(state, atTrail, atLevel) {
