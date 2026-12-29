@@ -4,6 +4,7 @@ import com.eignex.klause.arithmetic.nonlinear.ExactBox
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.RealBox
+import com.eignex.klause.arithmetic.nonlinear.affineValue
 import com.eignex.klause.arithmetic.nonlinear.outwardAddUpper
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
@@ -119,15 +120,7 @@ internal class SpatialObjective(
     val constant: Double = 0.0,
     val exactConstant: BigFraction = BigFraction.ofDouble(constant) ?: BigFraction.ZERO,
 ) {
-    fun evaluateNumerical(point: DoubleArray): Double {
-        var total = constant
-        val limit = minOf(coefficients.size, point.size)
-        for (i in 0 until limit) {
-            val c = coefficients[i]
-            if (c != 0.0) total += c * point[i]
-        }
-        return total
-    }
+    fun evaluateNumerical(point: DoubleArray): Double = affineValue(coefficients, constant, point)
 
     fun exactCoeff(index: Int): BigFraction =
         exactCoefficients?.get(index) ?: (BigFraction.ofDouble(coefficients[index]) ?: BigFraction.ZERO)

@@ -40,11 +40,6 @@ internal const val REDUCED_COST_GAP_ROUNDOFF_UNITS: Double = 4.0
 internal fun reducedCostGapRoundingMargin(cutoff: Double, constant: Double, lowerBound: Double): Double =
     REDUCED_COST_GAP_ROUNDOFF_UNITS * UNIT_ROUNDOFF * (abs(cutoff) + abs(constant) + abs(lowerBound))
 
-// Spatial point polish: the error at which a point is settled (~9 * UNIT_ROUNDOFF, binary64 precision floor) and
-// central-difference slope width (~cbrt(UNIT_ROUNDOFF), balancing O(h²) truncation against O(u/h) rounding).
-internal const val POLISH_SETTLED: Double = 1e-15
-internal const val POLISH_SLOPE_WIDTH: Double = 1e-6
-
 // Numerical minimum box width floor for spatial branching: 1e-3x feasibility tolerance, floored at 1e-12,
 // scaled by box magnitude. Boxes at or below this width are not split further and become UnresolvedLeaf when
 // no other splittable column remains.
@@ -111,19 +106,6 @@ internal const val PSEUDOCOST_SCORE_FLOOR: Double = 1e-6
 // (fixed-node MINLP/QFNRA A/B over 1e-6..1e-2, 2 seeds, tied verdicts and objectives); smaller moves are
 // ignored without re-enqueuing, except when leaving zero or collapsing to a point or empty box.
 internal const val SPATIAL_MIN_EXACT_IMPROVEMENT: Double = 1e-4
-
-// Spatial point polish ends conjugate gradients early once relative gradient norm drops below this share
-// (fixed-node MINLP/QFNRA A/B over 1e-10..1e-6, 2 seeds, tied verdicts and objectives).
-internal const val POLISH_GRADIENT_DECREASE: Double = 1e-8
-
-// Minimum relative objective improvement required for a projected objective-descent step in spatial point
-// polish to be accepted (avoids accepting rounding-noise steps along flat manifolds).
-internal const val POLISH_OBJECTIVE_IMPROVE_TOL: Double = 1e-9
-
-// Armijo sufficient-decrease slope for damped backtracking Newton steps in spatial point polish (1/5 of
-// `polishRequiredDecrease`, standard c1 = 0.1): when a full Newton step overshoots curved nonconvex constraints,
-// a halved step `alpha` is accepted once the residual drops by at least `POLISH_DAMPED_DECREASE_FRACTION * alpha`.
-internal const val POLISH_DAMPED_DECREASE_FRACTION: Double = 0.1
 
 // Relative safety padding for incumbent-cutoff FBBT in numerical spatial B&B: widens `c^T x + d <= cutoff`
 // outward by at least `max(feasibilityTolerance, SPATIAL_CUTOFF_FBBT_REL_MARGIN * max(1, |cutoff|))` so
