@@ -12,28 +12,14 @@ internal class PolynomialEquationalProjection(
 )
 
 internal fun equationalSection(
-    equations: List<Polynomial>,
-    family: List<Polynomial>,
+    equation: Polynomial,
     arithmetic: PolynomialArithmetic,
 ): PolynomialEquationalProjection? {
-    if (equations.isEmpty()) return null
-    val occurrences = MutableIntIntMap()
-    for (polynomial in family) {
-        for (variable in polynomial.variables) {
-            arithmetic.step()
-            occurrences.addTo(variable, 1)
-        }
-    }
-    var best: SectionPivot? = null
-    for (polynomial in equations) {
+    arithmetic.step()
+    return linearPivots(equation, arithmetic).map {
         arithmetic.step()
-        for (pivot in linearPivots(polynomial, arithmetic)) {
-            arithmetic.step()
-            val candidate = SectionPivot(polynomial, pivot, occurrences.getOrDefault(pivot.variable, 1))
-            if (best == null || candidate < best) best = candidate
-        }
-    }
-    return best?.section(arithmetic)
+        SectionPivot(equation, it, occurrences = 1)
+    }.minOrNull()?.section(arithmetic)
 }
 
 // A term `c * variable` whose variable occurs in no other term of its equation.

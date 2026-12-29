@@ -181,7 +181,7 @@ internal class PolynomialFormulaReduction private constructor(
                         arithmetic.step()
                         val variable = equation.variables.singleOrNull() ?: continue
                         if (equation.degree(variable) != 1) continue
-                        val graph = equationalSection(listOf(equation), emptyList(), arithmetic) ?: continue
+                        val graph = equationalSection(equation, arithmetic) ?: continue
                         val previous = replacements.put(graph.variable, graph.replacement)
                         if (previous != null && previous != graph.replacement) {
                             inconsistent = true

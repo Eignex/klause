@@ -113,7 +113,13 @@ internal fun preparePolynomialObjectiveImage(
                 normalized.atoms.map { it.polynomial }, realCount + 1, arithmetic,
             ))
             work.projected = projection.polynomialCount
-            val roots = distinctRoots(projection, 0, 0, emptyMap(), algebraic, arithmetic)
+            val boundaries = mutableListOf<AlgebraicReal>()
+            for (polynomial in projection.polynomials(0)) {
+                arithmetic.step()
+                val specialized = algebraic.specialize(polynomial, 0, emptyMap())
+                if (!specialized.isZero) boundaries.addAll(awaitResult(algebraic.prepareRoots(specialized)))
+            }
+            val roots = sortedDistinct(boundaries, algebraic, arithmetic)
             var result: PolynomialObjectiveResult? = null
             for (cell in 0..2 * roots.size) {
                 arithmetic.step()
