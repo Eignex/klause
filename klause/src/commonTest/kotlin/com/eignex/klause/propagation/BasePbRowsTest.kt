@@ -42,6 +42,21 @@ class BasePbRowsTest {
     }
 
     @Test
+    fun `backtracking should restore wide slack across a narrow forced prefix`() {
+        val wide = 1L shl 34
+        val row = PseudoBoolean(longArrayOf(wide, wide, 3, 2), pos(0, 1, 2, 3), PbOp.GE, wide + 1)
+        val session = PropagationSession(boolProblem(4, row), nativeSat = false)
+
+        assertIs<PropagationResult.Implied>(session.pinBool(0, false))
+        assertIs<PropagationResult.Implied>(session.pinBool(2, false))
+        assertEquals(true, session.boolValue(3))
+        session.popToLevel(0)
+        assertIs<PropagationResult.Implied>(session.pinBool(1, false))
+
+        assertEquals(listOf(true, false, null, null), (0..3).map(session::boolValue))
+    }
+
+    @Test
     fun `base PB GE LE and EQ rows should propagate and restore slack across backtracking`() {
         // f0: 3*x0 + 2*x1 + 2*x2 >= 4  (GE, limit 3)
         // f1: 2*x1 + 3*x3 + 1*x4 <= 3  (LE, limit 3)

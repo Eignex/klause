@@ -184,6 +184,7 @@ internal fun solveIndependentBlocks(
         nodeBudget = nodeBudget,
         maximumCandidates = maximumCandidates,
         maximumMoves = maximumMoves,
+        maximumInstructions = if (engine.usesLocalSearch) params.strategy.localSearch.maxInstructions else null,
         engine = engine,
     )
     val composer = BlockComposer(blocks)
@@ -258,8 +259,10 @@ internal class BlockBudgetShare(
     val nodeBudget: NodeBudget?,
     val maximumCandidates: Long,
     val maximumMoves: Long,
+    val maximumInstructions: Long? = null,
 )
 
+@Suppress("LongParameterList")
 private class BlockBudget(
     val stop: ExecutionControl,
     val timeout: ExecutionControl,
@@ -268,11 +271,13 @@ private class BlockBudget(
     private val nodeBudget: NodeBudget?,
     maximumCandidates: Long,
     maximumMoves: Long,
+    maximumInstructions: Long?,
     private val engine: FiniteEngine,
 ) {
     private val work = maximumWork?.let(::SharedAllowance)
     private val candidates = SharedAllowance(maximumCandidates)
     private val moves = SharedAllowance(maximumMoves)
+    private val instructions = maximumInstructions?.let(::SharedAllowance)
 
     val workLeft: Long? get() = work?.left
 
@@ -288,6 +293,7 @@ private class BlockBudget(
             },
             candidates.share(parts),
             moves.share(parts),
+            instructions?.share(parts),
         )
     }
 
@@ -295,16 +301,22 @@ private class BlockBudget(
         val stats = execution.result.stats
         val undecided = execution.result is OpenTheoryResult.Unknown
         val nodes = maxOf(stats.search.nodes.sum.toLong(), if (undecided) share.maximumCandidates else 1L)
-        val flips = maxOf(stats.ls.moves.sum.toLong(), if (undecided) share.maximumMoves else 0L)
+        val lsMoves = stats.ls.moves.sum.toLong()
+        val flips = maxOf(lsMoves, if (undecided) share.maximumMoves else 0L)
         work?.debit(execution.stats.workSpent)
         candidates.debit(minOf(nodes, share.maximumCandidates))
         moves.debit(minOf(flips, share.maximumMoves))
+        share.maximumInstructions?.let { granted ->
+            val spent = maxOf(lsMoves, if (undecided) granted else 0L)
+            instructions?.debit(minOf(spent, granted))
+        }
     }
 
     fun exhausted(): Boolean {
         val usesBacktrack = !engine.isWitnessOnly
+        val lsSpent = moves.left <= 0L || instructions?.let { it.left <= 0L } == true
         val strategySpent = (usesBacktrack || engine.usesLocalSearch) &&
-            (!usesBacktrack || candidates.left <= 0L) && (!engine.usesLocalSearch || moves.left <= 0L)
+            (!usesBacktrack || candidates.left <= 0L) && (!engine.usesLocalSearch || lsSpent)
         return stop() || workLeft?.let { it <= 0L } == true ||
             nodeBudget?.allowance?.exhausted() == true || strategySpent
     }
@@ -422,7 +434,7 @@ internal fun PolynomialTheoryParams.forBlock(share: BlockBudgetShare): Polynomia
         ),
         localSearch = strategy.localSearch.copy(
             maxFlips = minOf(strategy.localSearch.maxFlips, share.maximumMoves),
-            maxInstructions = strategy.localSearch.maxInstructions?.let { minOf(it, share.maximumMoves) },
+            maxInstructions = share.maximumInstructions,
             nodeBudget = share.nodeBudget,
         ),
     ),
@@ -455,11 +467,7 @@ private fun blockTheoryParams(
     alnsIterations = params.strategy.alnsIterations,
     randomSeed = params.strategy.backtrack.randomSeed ?: params.strategy.localSearch.randomSeed ?: 0L,
     maxFlips = minOf(params.activeLocalSearchCap(engine), share.maximumMoves),
-    maxInstructions = if (engine.usesLocalSearch) {
-        params.strategy.localSearch.maxInstructions?.let { minOf(it, share.maximumMoves) }
-    } else {
-        null
-    },
+    maxInstructions = if (engine.usesLocalSearch) share.maximumInstructions else null,
 )
 
 private fun blockIncompleteReason(

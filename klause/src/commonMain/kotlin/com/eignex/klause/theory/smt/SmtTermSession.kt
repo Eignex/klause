@@ -240,10 +240,7 @@ class SmtTermSession(
         ).session(cancellation = combinedControl, atoms = atoms)
         when (search.initialize()) {
             ComponentResult.Consistent -> Unit
-            ComponentResult.Indeterminate -> {
-                throwIfInterrupted()
-                error("failed to initialize SMT search session")
-            }
+            ComponentResult.Indeterminate -> failed("failed to initialize SMT search session")
             is ComponentResult.Conflict -> error("failed to initialize SMT search session")
         }
 
@@ -832,12 +829,12 @@ class SmtTermSession(
                 val ccB = termCcNode[rhs.id]
                 if (ccA >= 0 && ccB >= 0) {
                     sharer.equalityLiteral(search, ccA, ccB)
-                        ?: error("failed to allocate shared arithmetic equality literal")
+                        ?: failed("failed to allocate shared arithmetic equality literal")
                 } else {
                     val diff = requireNotNull(termAffine[lhs.id]) - requireNotNull(termAffine[rhs.id])
                     if (diff.terms.isEmpty()) return boolConst(diff.constant == BigFraction.ZERO)
                     lira.equalityLiteral(search, diff.toBoundTerms(), diff.constant.negated())
-                        ?: error("failed to allocate linear equality literal")
+                        ?: failed("failed to allocate linear equality literal")
                 }
             }
 
@@ -845,10 +842,8 @@ class SmtTermSession(
                 val ccA = termCcNode[lhs.id]
                 val ccB = termCcNode[rhs.id]
                 if (ccA >= 0 && ccB >= 0) {
-                    bvDomain.equalityLiteral(search, ccA, ccB) ?: run {
-                        throwIfInterrupted()
-                        error("failed to allocate shared bitvector equality literal")
-                    }
+                    bvDomain.equalityLiteral(search, ccA, ccB)
+                        ?: failed("failed to allocate shared bitvector equality literal")
                 } else {
                     return bvBitsEqualTerm(requireNotNull(termBits[lhs.id]), requireNotNull(termBits[rhs.id]))
                 }
@@ -857,7 +852,7 @@ class SmtTermSession(
             is SmtTermSort.Uninterpreted, is SmtTermSort.Array, is SmtTermSort.Datatype -> {
                 val ccA = ensureCcNode(lhs)
                 val ccB = ensureCcNode(rhs)
-                cc.equalityLiteral(search, ccA, ccB) ?: error("failed to allocate EUF equality literal")
+                cc.equalityLiteral(search, ccA, ccB) ?: failed("failed to allocate EUF equality literal")
             }
         }
         syncAllocatedBools(lit)
@@ -1127,10 +1122,8 @@ class SmtTermSession(
         val nullary = datatypes.nullaryNodeOf(sortId, constructorIndex)
         val lit = datatypes.getOrRegisterTesterLiteral(sortId, constructorIndex, argNode) {
             if (nullary >= 0) {
-                cc.equalityLiteral(search, argNode, nullary) ?: run {
-                    throwIfInterrupted()
-                    error("failed to allocate nullary tester equality literal")
-                }
+                cc.equalityLiteral(search, argNode, nullary)
+                    ?: failed("failed to allocate nullary tester equality literal")
             } else {
                 allocateBoolLit()
             }
@@ -1556,11 +1549,14 @@ class SmtTermSession(
         if (combinedControl()) throw CancellationException("SMT session interrupted")
     }
 
+    // A component that stops early gives the same null or false as one that cannot take the term.
+    private fun failed(message: String): Nothing {
+        throwIfInterrupted()
+        error(message)
+    }
+
     private fun allocateBoolLit(): Int {
-        val variable = search.allocateBoolean() ?: run {
-            throwIfInterrupted()
-            error("failed to allocate dynamic Boolean variable")
-        }
+        val variable = search.allocateBoolean() ?: failed("failed to allocate dynamic Boolean variable")
         if (variable + 1 > allocatedBoolCount) allocatedBoolCount = variable + 1
         return variable shl 1
     }

@@ -93,6 +93,14 @@ class SearchSession(
     private var conflictOwner: SearchComponent? = null
     private var lastQueryRootConflict: SearchExplanation? = null
     private var lastPushCreatedLevel = false
+
+    // True from a retraction in which a component asked for propagation until that propagation is complete. Whatever it
+    // derives holds at the level returned to, so it is recorded there and not at the next decision, whose own
+    // retraction would undo it for good.
+    internal var owesPropagation = false
+        private set
+    private var retracting = false
+    private var settledConflict: ComponentResult.Conflict? = null
     private var unassignListener: TrailUnassignListener? = null
     private val learnedUnassignments = TrailUnassignListener { variable, value ->
         learning.unassigned(variable)
@@ -194,6 +202,7 @@ class SearchSession(
 
     override fun requestPropagation() {
         selfPublicationsPending = true
+        if (retracting) owesPropagation = true
         if (inLeafCheck) leafStateChanged = true
     }
 
@@ -478,7 +487,19 @@ class SearchSession(
     fun push(decision: SearchDecision): ComponentResult {
         checkBindingCurrent()
         lastPushCreatedLevel = false
-        return recordAndDispatch(decision)
+        if (!owesPropagation) return recordAndDispatch(decision)
+        val settled = settleRetraction()
+        if (settled !is ComponentResult.Consistent) return settled
+        val result = recordAndDispatch(decision)
+        // Settling may already have made the decision true, and the caller still has its subtree to search.
+        if (result is ComponentResult.Consistent && !lastPushCreatedLevel) enterDecision(decision)
+        return result
+    }
+
+    // A conflict here refutes the current level, so every decision below it answers the same.
+    private fun settleRetraction(): ComponentResult {
+        settledConflict?.let { return it }
+        return propagate().also { if (it is ComponentResult.Conflict) settledConflict = it }
     }
 
     internal fun lastPushCreatedLevel(): Boolean = lastPushCreatedLevel
@@ -575,7 +596,14 @@ class SearchSession(
         if (bindingTop > 0 && decisionLevel < bindingTop) bindingStale = true
         trail.retractTo(decisionLevel, if (learning.hasReasons) learnedUnassignments else unassignListener)
         learning.onRetraction(trail.boolTrail.size, decisionLevel)
-        singleComponent?.retract(decisionLevel) ?: components.forEach { it.retract(decisionLevel) }
+        owesPropagation = false
+        settledConflict = null
+        retracting = true
+        try {
+            singleComponent?.retract(decisionLevel) ?: components.forEach { it.retract(decisionLevel) }
+        } finally {
+            retracting = false
+        }
     }
 
     /** Run all components until each has observed the current shared state once. */
@@ -615,7 +643,10 @@ class SearchSession(
             if (trail.pendingAssertions.isNotEmpty()) continue
             val result = runComponents(components, stopOnPublication = true) { it.propagate(this) }
             if (result !is ComponentResult.Consistent) return result
-            if (trail.pendingAssertions.isEmpty() && !selfPublicationsPending) return ComponentResult.Consistent
+            if (trail.pendingAssertions.isEmpty() && !selfPublicationsPending) {
+                owesPropagation = false
+                return ComponentResult.Consistent
+            }
         }
     }
 

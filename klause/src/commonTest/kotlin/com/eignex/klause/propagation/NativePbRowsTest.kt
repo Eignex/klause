@@ -141,6 +141,27 @@ class NativePbRowsTest {
     }
 
     @Test
+    fun `compaction should restore the wide slack of a moved row after backtracking`() {
+        val wide = 1L shl 34
+        val session = PropagationSession(
+            Problem(6, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(0, false))))),
+            nativeSat = false,
+            pbLearning = true,
+        )
+        session.admit(longArrayOf(wide, wide, wide), positive(0, 3, 4), degree = 1, lbd = 8)
+        session.admit(longArrayOf(wide, wide, 1), positive(0, 1, 2), degree = wide + 1, lbd = 8, permanent = true)
+        session.admit(longArrayOf(wide, wide, wide), positive(0, 4, 5), degree = 1, lbd = 8)
+        assertIs<PropagationResult.Implied>(session.pinBool(0, false))
+        assertEquals(true, session.boolValue(1))
+
+        assertTrue(session.compactLearnedClauses(Long.MAX_VALUE, Long.MAX_VALUE, { false }) { _, _ -> false })
+        session.popToLevel(0)
+        assertIs<PropagationResult.Implied>(session.pinBool(1, false))
+
+        assertEquals(true, session.boolValue(0))
+    }
+
+    @Test
     fun `PB rows should keep propagating and reducing after repeated reductions and compaction in either store`() {
         for (native in listOf(true, false)) {
             val session = PropagationSession(

@@ -89,7 +89,7 @@ internal class FiniteCompanionArms private constructor(
 
     companion object {
         const val NUMERICAL_TRAVERSAL = "numerical/finite-companion"
-        const val JOINT_REPAIR = "ls/finite-joint-companion"
+        const val JOINT_REPAIR = "alns/finite-joint-companion"
 
         @Suppress("LongParameterList")
         fun assemble(
@@ -175,7 +175,7 @@ private class NumericalRepairArm(
     fun factory(plan: PreparedSourcePlan, arm: Int): PortfolioArmFactory {
         val identity = ModelIdentity.of(model, objective)
         val binding = EngineInvocation(plan, identity, objective)
-        return PortfolioArmFactory(plan, arm, ArmFamily.LocalSearch,
+        return PortfolioArmFactory(plan, arm, ArmFamily.Lns,
             binding = { SourceWorkerBinding(binding, sharingInvocation = binding, provesResults = false) }) { slot ->
             val cost = requirements.construction
             val limits = params.withinCost(cost, slot, cancellation)
@@ -186,9 +186,9 @@ private class NumericalRepairArm(
                 incumbents.exchange.current()?.assignment
             }
             val label = FiniteCompanionArms.JOINT_REPAIR
-            val worker = exactNeighborhoodWorker(label, arm, ArmFamily.LocalSearch, objective,
+            val worker = exactNeighborhoodWorker(label, arm, ArmFamily.Lns, objective,
                 limits.cancellation, limits.timeout,
-                { repair.exhausted }, open = { repair.neighborhood(adaptive = false) })
+                { repair.exhausted }, open = { repair.neighborhood() })
             val activeMillis = requireNotNull(cost.activeMillis)
             val active = activeMillis.milliseconds
             val activeWork = companionWorkAllowance(activeMillis)

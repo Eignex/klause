@@ -134,23 +134,20 @@ to an exact Boolean, finite-domain, or sign partition split and grows the allowa
 resulting children so no deduction is lost given enough budget.
 
 Satisfiable instances are often easier to guess than to derive. Alongside the systematic
-branching, rounding a real solution or running concurrent exact neighborhood arms in a
-mixed portfolio — fixing or tightening integer neighborhoods and asking the polynomial
-procedure to complete the reals — can find a solution early. A rounded solution is simply
-checked, and a failed neighborhood guess rules out nothing beyond that guess.
+branching, rounding a real solution or running concurrent local search and adaptive large
+neighborhood arms in a mixed portfolio — exploring discrete and continuous assignments with
+exact polynomial completion — can find a solution early. A rounded or completed candidate is
+simply checked, and a failed guess rules out nothing beyond that guess.
 
 In numerical mode, open nonlinear integer models — including quadratic objectives over
 factor models — use the box search of the previous section, where the final check still
 computes the integer part exactly. That route also optimizes linear and quadratic
-objectives, with the bounds and gap of that search. When mixed search is selected on a
-numerical model with discrete decisions, a floating-point local search arm runs alongside
-box search in the portfolio: it walks the presolved expression graph directly using
-constraint repair, discrete descent and continuous polish, checks every candidate against
-the source model under source tolerances, and hands accepted incumbents to box search while
-leaving all optimality and infeasibility proofs to box search. On purely continuous models
-mixed search stays on box search alone, and explicit backtracking always runs without local
-search; requesting local search directly runs the floating-point walk on its own without
-claiming proofs.
+objectives, with the bounds and gap of that search. When mixed search runs on a numerical
+model with discrete decisions, [local search](07-local-search.md) runs alongside box
+search with continuous-polish recipes, checking every candidate under source tolerances
+and feeding incumbents to box search while leaving all proofs to it. Purely continuous
+models and explicit backtracking run without local search; requesting local search
+directly runs those recipes alone without claiming proofs.
 
 ## Polynomial reals
 
@@ -273,10 +270,14 @@ The middle case does occur. Minimize `y` subject to `x*y = 1` and `y > 0`: every
 value is possible and 0 is not. Klause reports an unattained limit of 0 and does not
 present some tiny positive number as optimal.
 
-Integers are handled by branching, with the real optimum as a bound. Unboundedness needs
-care here. With the constraint `x*x = 2*y*y`, `x` can grow forever over the reals, but the
-only integer solution is `x = y = 0`. An unbounded relaxation therefore proves nothing
-about the integer problem by itself.
+Integers are handled by branching, with the real optimum as a bound, on the
+[best-bound frontier](05-search.md#the-best-bound-frontier). A branch may hold real points
+without end and no integer one, and a search that had to finish it first would never reach
+the others. A solution found elsewhere closes such a branch once its bound is no better.
+
+Unboundedness needs care here. With the constraint `x*x = 2*y*y`, `x` can grow forever over
+the reals, but the only integer solution is `x = y = 0`. An unbounded relaxation therefore
+proves nothing about the integer problem by itself.
 
 In numerical mode the box search looks for a straight ray from a solution. Minimize `z` with
 `x*y = z` over unbounded integers. At `x = 1`, `y = 0`, `z = 0`, holding `x` fixed makes the

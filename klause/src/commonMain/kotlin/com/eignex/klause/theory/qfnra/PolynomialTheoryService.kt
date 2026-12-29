@@ -46,18 +46,45 @@ internal class PolynomialCondition(
         return PolynomialCondition(nextBools, nextLower, nextUpper)
     }
 
+    // The tighter of both bounds everywhere, or this condition itself when no bound moves.
     fun tightened(
-        lower: Map<Int, BigFraction>, upper: Map<Int, BigFraction>, step: () -> Unit,
+        lower: Map<Int, BigFraction>, upper: Map<Int, BigFraction>, step: () -> Unit = {},
     ): PolynomialCondition {
+        if (lower.isEmpty() && upper.isEmpty()) return this
+        var moved = false
         fun merge(existing: Map<Int, BigFraction>, added: Map<Int, BigFraction>, isUpper: Boolean) =
             existing.toMutableMap().also { bounds ->
                 for ((id, value) in added) {
                     step()
-                    bounds.tighten(id, value, isUpper)
+                    if (bounds.tighten(id, value, isUpper)) moved = true
                 }
             }
-        return PolynomialCondition(bools, merge(this.lower, lower, false), merge(this.upper, upper, true))
+        val nextLower = merge(this.lower, lower, false)
+        val nextUpper = merge(this.upper, upper, true)
+        return if (moved) PolynomialCondition(bools, nextLower, nextUpper) else this
     }
+
+    // Tightened to the integers that [lower] and [upper] leave for [coordinates].
+    fun tightenedToIntegers(
+        coordinates: Collection<Int>,
+        lower: Map<Int, BigFraction>,
+        upper: Map<Int, BigFraction>,
+        step: () -> Unit,
+    ): PolynomialCondition {
+        val ceilings = LinkedHashMap<Int, BigFraction>()
+        val floors = LinkedHashMap<Int, BigFraction>()
+        for (id in coordinates) {
+            step()
+            lower[id]?.let { ceilings[id] = it.ceil() }
+            upper[id]?.let { floors[id] = it.floor() }
+        }
+        return tightened(ceilings, floors)
+    }
+
+    fun bounded(id: Int, value: BigFraction, upper: Boolean): PolynomialCondition =
+        if (upper) tightened(emptyMap(), mapOf(id to value)) else tightened(mapOf(id to value), emptyMap())
+
+    fun fixed(id: Int, value: BigFraction): PolynomialCondition = mapOf(id to value).let { tightened(it, it) }
 
     override fun equals(other: Any?): Boolean = other is PolynomialCondition &&
         bools == other.bools && lower == other.lower && upper == other.upper

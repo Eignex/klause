@@ -125,6 +125,34 @@ class RefactorPolicyTest {
     }
 
     @Test
+    fun `a tall solve should count only its own pivots toward a basis worth of updates`() {
+        val policy = RefactorPolicy()
+        policy.startSolve(rows = 96, columns = 48)
+        policy.recordFactorization(factorNnz = 100, buildWork = 500L, pivotSpread = 0.5)
+        repeat(32) { policy.recordAcceptedUpdate(10L) }
+        policy.startSolve(rows = 96, columns = 48)
+        repeat(95) { policy.recordAcceptedUpdate(10L) }
+
+        assertNull(policy.chooseAtSafePoint(127, factorNnz = 180))
+        policy.recordAcceptedUpdate(10L)
+        assertEquals(EngineRefactorTrigger.SYNTHETIC_WORK, policy.chooseAtSafePoint(128, factorNnz = 180))
+    }
+
+    @Test
+    fun `a sustained tall solve should wait until measured work covers the latest rebuild`() {
+        val policy = RefactorPolicy()
+        policy.startSolve(rows = 96, columns = 40)
+        policy.recordFactorization(factorNnz = 100, buildWork = 500L, pivotSpread = 0.5)
+        repeat(100) { policy.recordAcceptedUpdate(10L) }
+        policy.recordFactorization(factorNnz = 120, buildWork = 800L, pivotSpread = 0.5)
+        repeat(79) { policy.recordAcceptedUpdate(10L) }
+
+        assertNull(policy.chooseAtSafePoint(79, factorNnz = 180))
+        policy.recordAcceptedUpdate(10L)
+        assertEquals(EngineRefactorTrigger.SYNTHETIC_WORK, policy.chooseAtSafePoint(80, factorNnz = 180))
+    }
+
+    @Test
     fun `a high column ratio with few nonbasic columns should keep the full interval`() {
         val policy = RefactorPolicy()
         policy.startSolve(rows = 100, columns = 611)

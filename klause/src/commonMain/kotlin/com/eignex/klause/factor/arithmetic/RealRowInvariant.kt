@@ -128,6 +128,11 @@ internal class FloatLinearInvariant private constructor(
 
     internal val realColumns: IntArray get() = realVars
     internal val realWeights: DoubleArray get() = realCoeffs
+    internal val boolLiterals: IntArray get() = boolLits
+    internal val boolWeights: DoubleArray get() = boolCoeffs
+    internal val intColumns: IntArray get() = intVars
+    internal val intWeights: DoubleArray get() = intCoeffs
+    internal val rowBound: Double get() = bound
     internal val isConditional: Boolean get() = reification != Linear.Reification.NONE
 
     // Whether the row fixes its sum at the current discrete assignment, so its reals move only together.

@@ -157,7 +157,6 @@ internal class OpenExactNeighborhood(
     override fun close() = queries.close()
 
     fun search(
-        adaptive: Boolean,
         seed: Long = 0,
         maximumMoves: Long = Long.MAX_VALUE,
         completion: ExactNeighborhoodCompletion = this,
@@ -167,7 +166,7 @@ internal class OpenExactNeighborhood(
         onClose: () -> Unit = ::close,
     ): ExactNeighborhood =
         ExactNeighborhood(model.numBoolVars, centers(), completion, objective,
-            coordinateValues = model::coordinateValues, adaptive = adaptive, seed = seed,
+            coordinateValues = model::coordinateValues, seed = seed,
             nodeBudget = params.nodeBudget?.allowance, maximumMoves = minOf(maximumMoves, params.maxFlips),
             maximumInstructions = params.maxInstructions ?: Long.MAX_VALUE,
             maximumImprovementMoves = maximumImprovementMoves, nativeWork = nativeWork,

@@ -91,6 +91,10 @@ internal class SmtLibScope(
 
     internal fun hasGlobal(name: String): Boolean = name in globals
 
+    internal fun forget(name: String) {
+        globals.remove(name)
+    }
+
     internal fun clearObjectiveSeen() {
         objectiveSeen = false
     }

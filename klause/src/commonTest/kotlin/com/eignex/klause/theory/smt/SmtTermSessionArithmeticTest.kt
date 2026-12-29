@@ -1,6 +1,9 @@
 package com.eignex.klause.theory.smt
 
+import com.eignex.klause.util.ExecutionControl
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -32,6 +35,23 @@ class SmtTermSessionArithmeticTest {
             s.assertFormula(s.or(listOf(s.lt(z, x), s.lt(z, y))))
 
             assertIs<SmtTermCheckResult.Unsatisfiable>(s.checkSat(maxDecisions = 0))
+        }
+    }
+
+    @Test
+    fun `an equality built after the stop should report the interruption`() {
+        var stopped = false
+        SmtTermSession(ExecutionControl { stopped }).use { s ->
+            val sort = SmtTermSort.Uninterpreted("U")
+            val f = s.declareFun("f", listOf(SmtTermSort.Int), sort)
+            val (x, y) = List(2) { s.declareConst("x$it", SmtTermSort.Int) }
+            val (shared, other) = List(2) { s.declareConst("s$it", SmtTermSort.Int) }.onEach { s.apply(f, listOf(it)) }
+            val (u, v) = List(2) { s.declareConst("u$it", sort) }
+            stopped = true
+
+            for ((lhs, rhs) in listOf(x to y, shared to other, u to v)) {
+                assertFailsWith<CancellationException>("${lhs.sort}") { s.eq(lhs, rhs) }
+            }
         }
     }
 }

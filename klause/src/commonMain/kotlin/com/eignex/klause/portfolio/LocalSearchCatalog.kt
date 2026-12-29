@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.AcceptanceCriterion
 import com.eignex.klause.localsearch.AspirationCriterion
 import com.eignex.klause.localsearch.CONTINUOUS_POLISH_BASIN_CADENCE
@@ -133,13 +134,24 @@ object LocalSearchCatalog {
         return lead.filter { it in order } + order.filter { it !in lead }
     }
 
-    // Nonlinear real / MINLP routes lead with the continuous-polish and manifold-descent recipes.
-    internal fun nonlinearArms(kind: Kind): List<LocalSearchArm> {
-        val lead = listOf(
+    // Nonlinear real / MINLP routes lead with continuous-polish and manifold-descent recipes: basin-hopping first
+    // on optimization so incumbents intensify, and fresh multi-starts first on satisfaction.
+    internal fun nonlinearLeadArms(kind: Kind): List<LocalSearchArm> = if (kind == Kind.COP) {
+        listOf(
+            LocalSearchArm.CblsBasinContinuousPolish,
+            LocalSearchArm.CblsContinuousPolish,
+            LocalSearchArm.FeasibilityJumpContinuousPolish,
+        )
+    } else {
+        listOf(
             LocalSearchArm.CblsContinuousPolish,
             LocalSearchArm.FeasibilityJumpContinuousPolish,
             LocalSearchArm.CblsBasinContinuousPolish,
         )
+    }
+
+    internal fun nonlinearArms(kind: Kind): List<LocalSearchArm> {
+        val lead = nonlinearLeadArms(kind)
         val order = rankedArms(kind)
         return lead.filter { it in order } + order.filter { it !in lead }
     }
@@ -183,6 +195,31 @@ object LocalSearchCatalog {
         require(count >= 1) { "count must be ≥ 1" }
         val order = rankedArms(kind, problemClass)
         return List(count) { make(order[it % order.size]) }
+    }
+
+    internal fun diverse(kind: Kind, count: Int, profile: ProblemProfile): List<LocalSearchRecipe> {
+        require(count >= 1) { "count must be ≥ 1" }
+        val order = rankedArms(kind, profile)
+        return List(count) { make(order[it % order.size]) }
+    }
+
+    internal fun leadRecipe(
+        problem: Problem,
+        optimizing: Boolean,
+        preferNonlinear: Boolean = false,
+        linearObjective: Boolean = true,
+    ): LocalSearchRecipe {
+        val kind = if (optimizing) Kind.COP else Kind.CSP
+        val order = if (preferNonlinear && problem.numRealVars > 0) {
+            nonlinearArms(kind)
+        } else {
+            rankedArms(kind, problemProfileOf(problem, optimizing))
+        }
+        val arm = order.first { arm ->
+            (ArmNeed.RealColumns !in arm.needs || problem.numRealVars > 0) &&
+                (ArmNeed.LinearObjective !in arm.needs || linearObjective)
+        }
+        return make(arm)
     }
 }
 

@@ -304,6 +304,41 @@ class QuadraticIntegerOptimizationTest {
         assertEquals(whole.result.stats.search.nodes.sum, result.stats.search.nodes.sum)
     }
 
+    @Test
+    fun `a Boolean case without integer points should not keep the search from the other case`() {
+        // Without p, y and w lie half a unit apart: real points at every size and no integer ones.
+        val y = PolynomialExpression.Variable(SourceRealId(0))
+        val w = PolynomialExpression.Variable(SourceRealId(1))
+        val p = PolynomialRealFormula.BooleanVariable(SourceBoolId(0))
+        val halfApart = PolynomialRealFormula.Atom(
+            PolynomialExpression.Sum(listOf(
+                y, PolynomialExpression.Product(listOf(PolynomialExpression.Constant.of(parseBigInt("-1")), w)),
+            )),
+            PolynomialRelation.EQ,
+            PolynomialExpression.Constant.of(BIG_ONE, parseBigInt("2")),
+        )
+        val source = NonlinearIntegerProblem(
+            PolynomialRealFormula.And(listOf(
+                PolynomialRealFormula.Or(listOf(p, halfApart)),
+                PolynomialRealFormula.Or(listOf(
+                    PolynomialRealFormula.Not(p),
+                    PolynomialRealFormula.And(listOf(
+                        columnAtom(0, PolynomialRelation.GE, BIG_ONE), columnAtom(1, PolynomialRelation.GE, BIG_ONE),
+                    )),
+                )),
+            )),
+            2, 1, mapOf("y" to 0, "w" to 1), emptyMap(), mapOf("p" to 0),
+        )
+        val params = integerParams(BacktrackParams(randomSeed = 0L, nodeBudget = NodeBudget(64)))
+
+        val execution = OpenTheoryPipeline.minimize(
+            source.pipelineRequest(), squares(integerVariable(0), integerVariable(1)), params, FiniteEngine.BACKTRACK,
+        )
+
+        val result = assertIs<QuadraticOptimizationResult.Optimal>(execution.result)
+        assertEquals(BigFraction.ofLong(2), result.incumbent.value.rational)
+    }
+
     private fun squareMinusSelf() = QuadraticObjectiveSpec(
         squares(integerVariable()).terms + QuadraticObjectiveTerm(SemanticRational.ofLong(-1), integerVariable()),
     )

@@ -13,7 +13,6 @@ import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PureIntegerAtomTightening
 import com.eignex.klause.theory.qfnra.integerForm
 import com.eignex.klause.theory.qfnra.isPureInteger
-import com.eignex.klause.theory.qfnra.tighten
 import com.eignex.klause.theory.qfnra.tightenPureIntegerAtom
 import com.eignex.klause.util.LocalCoordinates
 import com.eignex.util.collections.IntArrayDeque
@@ -37,6 +36,15 @@ internal class NonlinearIntegerRefutation(
     val lower: Map<Int, BigFraction> = emptyMap(),
     val upper: Map<Int, BigFraction> = emptyMap(),
 )
+
+// A resumable refutation of the pure-integer atoms that hold at a node.
+internal fun interface IntegerRefuter {
+    // True on refutation, false once there is nothing left to try, or null while work remains.
+    fun step(): Boolean?
+
+    // The bounds proved since the last call.
+    fun drainTightened(): NonlinearIntegerRefutation = NonlinearIntegerRefutation(infeasible = false)
+}
 
 private class PureIntTerm(monomial: Monomial, coeff: BigInt, locals: LocalCoordinates) {
     val vars = IntArray(monomial.variableCount) { locals.local(monomial.variableAt(it)) }
@@ -65,7 +73,7 @@ internal class NonlinearIntegerRefuter private constructor(
     private val boxes: Array<ExactBox>,
     private val arithmetic: PolynomialArithmetic,
     private var refuted: Boolean = false,
-) {
+) : IntegerRefuter {
     private val integers = IntegerBoxArithmetic(INTEGER_INTERVAL_MAX_BITS, arithmetic::step)
     private val emitted = boxes.copyOf()
     private val varToAtoms = Array(boxes.size) { IntArrayList() }
@@ -136,10 +144,9 @@ internal class NonlinearIntegerRefuter private constructor(
         return true
     }
 
-    // Advances one initialization or worklist propagation step.
-    // Returns true on refutation, false once the worklist reaches fixpoint, or null while work remains.
+    // Advances one initialization or worklist propagation step, down to the fixpoint of the worklist.
     @Suppress("ReturnCount")
-    fun step(): Boolean? {
+    override fun step(): Boolean? {
         if (refuted) return true
         if (finished) return false
         arithmetic.step()
@@ -168,7 +175,7 @@ internal class NonlinearIntegerRefuter private constructor(
         return true
     }
 
-    fun drainTightened(): NonlinearIntegerRefutation {
+    override fun drainTightened(): NonlinearIntegerRefutation {
         if (refuted) return NonlinearIntegerRefutation(infeasible = true)
         val lower = LinkedHashMap<Int, BigFraction>()
         val upper = LinkedHashMap<Int, BigFraction>()
@@ -376,15 +383,7 @@ internal fun refuteFastNonlinearIntegerRegion(
     }
     val cheap = refuter.drainTightened()
     if (cheap.infeasible) return true
-    val effectiveCondition = if (cheap.lower.isEmpty() && cheap.upper.isEmpty()) {
-        condition
-    } else {
-        val nextLo = condition.lower.toMutableMap()
-        val nextHi = condition.upper.toMutableMap()
-        for ((coord, bound) in cheap.lower) nextLo.tighten(coord, bound, upper = false)
-        for ((coord, bound) in cheap.upper) nextHi.tighten(coord, bound, upper = true)
-        PolynomialCondition(condition.bools, nextLo, nextHi)
-    }
+    val effectiveCondition = condition.tightened(cheap.lower, cheap.upper)
     return refuteFastIntegerCongruence(atoms, integerCoordinates, effectiveCondition, arithmetic)
 }
 

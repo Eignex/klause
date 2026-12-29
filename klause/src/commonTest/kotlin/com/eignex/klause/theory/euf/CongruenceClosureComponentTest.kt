@@ -449,4 +449,48 @@ class CongruenceClosureComponentTest {
         assertEquals(listOf(Lit.make(1, false)), assertNotNull(firstNested).toList())
         assertEquals(listOf(Lit.make(0, false)), outer.toList())
     }
+
+    @Test
+    fun `a merge of terms added deep in the search should survive a partial retraction`() {
+        val cc = CongruenceClosureComponent()
+        val f = cc.addFunctionSymbol()
+        val a = cc.addConstant()
+        val b = cc.addConstant()
+        assertTrue(cc.addEqualityLiteral(Lit.make(0, true), a, b))
+        val session = startedSession(4, cc)
+        session.push(SearchDecision.Bool(Lit.make(0, true)))
+        session.push(SearchDecision.Bool(Lit.make(1, true)))
+        session.push(SearchDecision.Bool(Lit.make(2, true)))
+        val fa = cc.addApplication(f, intArrayOf(a))
+        val fb = cc.addApplication(f, intArrayOf(b))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertTrue(cc.areEqual(fa, fb))
+
+        session.popTo(2)
+        assertIs<ComponentResult.Consistent>(session.propagate())
+
+        assertTrue(cc.areEqual(fa, fb))
+    }
+
+    @Test
+    fun `a merge redone after a retraction should survive the retraction of the next decision`() {
+        val cc = CongruenceClosureComponent()
+        val f = cc.addFunctionSymbol()
+        val a = cc.addConstant()
+        val b = cc.addConstant()
+        assertTrue(cc.addEqualityLiteral(Lit.make(0, true), a, b))
+        assertTrue(cc.addEqualityLiteral(Lit.make(1, true), cc.addConstant(), cc.addConstant()))
+        val session = startedSession(3, cc)
+        session.push(SearchDecision.Bool(Lit.make(0, true)))
+        session.push(SearchDecision.Bool(Lit.make(1, true)))
+        val fa = cc.addApplication(f, intArrayOf(a))
+        val fb = cc.addApplication(f, intArrayOf(b))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        session.popTo(1)
+
+        session.push(SearchDecision.Bool(Lit.make(2, true)))
+        session.popTo(1)
+
+        assertTrue(cc.areEqual(fa, fb))
+    }
 }

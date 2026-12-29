@@ -370,9 +370,13 @@ class LocalSearchState private constructor(
 
     internal fun startingReal(r: Int): Double = 0.0.coerceIn(problem.realLower[r], problem.realUpper[r])
 
-    // Only a walk that grades real coordinates itself needs varied ones, and any other walk keeps its random sequence.
+    // Only walks that grade real coordinates directly or maintain nonlinear real operators diversify reals on restart.
     private fun restartingReal(r: Int): Double =
-        if (scoredGuide == null || realDefiningFactor(r) >= 0) startingReal(r) else randomRealValue(r)
+        if ((scoredGuide == null && realOperators == null) || realDefiningFactor(r) >= 0) {
+            startingReal(r)
+        } else {
+            randomRealValue(r)
+        }
 
     // Redraws real column `r` unless a definition computes it.
     internal fun kickReal(r: Int) {

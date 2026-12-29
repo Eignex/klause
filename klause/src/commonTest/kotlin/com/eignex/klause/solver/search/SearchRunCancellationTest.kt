@@ -92,6 +92,40 @@ class SearchRunCancellationTest {
     }
 
     @Test
+    fun `an alternative decided by interrupted owed work should still be searched after a pause`() {
+        var cancelled = false
+        val component = object : SearchComponent {
+            var owed: SearchContext? = null
+            var refuted: SearchDecision.Bool? = null
+            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
+                if (refuted != null) return ComponentResult.Consistent
+                refuted = decision as SearchDecision.Bool
+                owed = context
+                return ComponentResult.Conflict()
+            }
+
+            override fun retract(decisionLevel: Int) {
+                owed?.requestPropagation()
+            }
+
+            override fun propagate(context: SearchContext): ComponentResult {
+                if (owed == null) return ComponentResult.Consistent
+                owed = null
+                context.publish(checkNotNull(refuted).literal xor 1)
+                cancelled = true
+                return ComponentResult.Indeterminate
+            }
+        }
+        val session = initializedSession(component, cancellation = ExecutionControl { cancelled })
+        val run = session.openRun(1, lifecycle = pauseOnCancellation)
+        assertIs<SearchRunEvent.Paused>(run.next())
+
+        cancelled = false
+
+        assertIs<SearchRunEvent.Satisfied>(run.next())
+    }
+
+    @Test
     fun `a cancelled leaf check should retry before exhausting completed coverage`() {
         for (continuation in listOf(SearchModelContinuation.Chronological, SearchModelContinuation.BlockAtRoot)) {
             var cancelled = false

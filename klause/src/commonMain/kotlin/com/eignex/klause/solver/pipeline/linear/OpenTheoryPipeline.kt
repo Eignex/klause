@@ -146,10 +146,10 @@ internal object OpenTheoryPipeline {
 
     // Execute request the way engine asks: FiniteEngine.MIXED on the open portfolio, the theory beside local
     // search; FiniteEngine.BACKTRACK and FiniteEngine.FIXED through the theory alone; FiniteEngine.LOCAL_SEARCH
-    // with exact-coordinate repair alone, which never refutes the model or proves an optimum. FiniteEngine.ALNS
-    // adaptively selects repair block sizes. A portfolio runs on up to cores lanes, its theory route as one arm —
-    // the descent when it optimizes — and local-search arms over the source columns beside it, every local-search
-    // witness checked against the source model.
+    // through the local-search engine alone, which never refutes the model or proves an optimum; FiniteEngine.ALNS
+    // with exact-coordinate adaptive large neighborhood search. A portfolio runs on up to cores lanes, its theory
+    // route as one arm — the descent when it optimizes — and local-search arms over the source columns beside it,
+    // every local-search witness checked against the source model.
     //
     // onAccepted observes each verified exact original-source improvement after its installation. Callback
     // failures propagate after worker cleanup; the returned optimization retains its latest accepted publication
@@ -197,8 +197,12 @@ internal object OpenTheoryPipeline {
                     tuning = tuning)
             } else executeDirect(request, params, values, publication, tuning)
             FiniteEngine.FIXED -> executeDirect(request, params, values, publication, tuning)
-            FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS -> linearNeighborhoodInvocation(
-                request.model, params, request.minimizedObjective, engine == FiniteEngine.ALNS, cores,
+            FiniteEngine.LOCAL_SEARCH -> heuristicExecution(
+                request.model, params, request.minimizedObjective, cores, searchesContinuousOnly = true,
+                values, publication, request.preparedPlan, tuning,
+            )
+            FiniteEngine.ALNS -> linearNeighborhoodInvocation(
+                request.model, params, request.minimizedObjective, cores,
                 request.preparedPlan, values, publication, tuning.lp,
             )
         }
@@ -312,7 +316,7 @@ internal object OpenTheoryPipeline {
             FiniteEngine.LOCAL_SEARCH -> heuristicExecution(model, params, objective, cores, true,
                 values, publication, prepared, tuning)
             FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> unsupportedExecution(objective)
-            FiniteEngine.ALNS -> linearNeighborhoodInvocation(model, params, objective, adaptive = true, cores,
+            FiniteEngine.ALNS -> linearNeighborhoodInvocation(model, params, objective, cores,
                 preparedSource = prepared, sourceObjective = values, publication = publication,
                 lpTuning = tuning.lp)
         }

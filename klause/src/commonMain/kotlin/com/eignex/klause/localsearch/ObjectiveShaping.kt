@@ -4,6 +4,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
 
 /**
  * Optimize-phase objective view of a solve: the injected [objective], the shaping [shapingLambda], and the int
@@ -27,6 +28,9 @@ class ObjectiveShaping {
 
     private val intVarsCache = ObjectiveVariables()
     private val boolVarsCache = ObjectiveVariables()
+    private var indirectSource: Objective? = null
+    private var indirectBoolVarsCache: IntArray = emptyIntArray()
+    private var indirectIntVarsCache: IntArray = emptyIntArray()
 
     /**
      * Int decision variables the [objective] depends on: nonzero-coefficient vars of a [LinearObjective], leaf vars
@@ -49,6 +53,61 @@ class ObjectiveShaping {
         get() = boolVarsCache.of(objective) { obj ->
             if (obj is LinearObjective) nonzeroPositions(obj.boolWeightValues) else emptyIntArray()
         }
+
+    // Searched discrete variables that feed nonzero real terms of a LinearObjective through maintained real
+    // definitions (e.g. epigraph quadratic objectives), cached once per objective.
+    internal fun indirectRealObjectiveBools(state: LocalSearchState): IntArray {
+        ensureIndirectCache(state)
+        return indirectBoolVarsCache
+    }
+
+    internal fun indirectRealObjectiveInts(state: LocalSearchState): IntArray {
+        ensureIndirectCache(state)
+        return indirectIntVarsCache
+    }
+
+    private fun ensureIndirectCache(state: LocalSearchState) {
+        val obj = objective
+        if (indirectSource === obj) return
+        indirectSource = obj
+        val linear = obj as? LinearObjective
+        val realDefs = state.realDefinitions
+        val realOps = state.realOperators
+        if (linear == null || realOps == null) {
+            indirectBoolVarsCache = emptyIntArray()
+            indirectIntVarsCache = emptyIntArray()
+            return
+        }
+        val coeffs = linear.realCoefficientValues
+        val limit = minOf(state.problem.numRealVars, coeffs.size)
+        val bools = IntHashSet()
+        val ints = IntHashSet()
+        val visitedReals = IntHashSet()
+        val queue = IntArrayList()
+        for (r in 0 until limit) {
+            if (coeffs[r] != 0.0) queue.add(r)
+        }
+        var head = 0
+        while (head < queue.size) {
+            val r = queue[head++]
+            if (!visitedReals.add(r)) continue
+            val defFid = realDefs?.definingFactor(r) ?: -1
+            val fid = if (defFid >= 0) defFid else realOps.definingFactor(r)
+            if (fid < 0) continue
+            val factor = state.problem.factors[fid]
+            for (b in factor.boolVars) bools.add(b)
+            for (v in factor.intVars) ints.add(v)
+            for (rv in factor.variables.reals) {
+                if (rv != r) queue.add(rv)
+            }
+        }
+        val boolOut = IntArrayList(bools.size)
+        bools.forEach { if (!state.assumptions.isFrozenBool(it)) boolOut.add(it) }
+        val intOut = IntArrayList(ints.size)
+        ints.forEach { if (!state.assumptions.isFrozenInt(it) && !state.rootDomains[it].isFixed) intOut.add(it) }
+        indirectBoolVarsCache = if (boolOut.size == 0) emptyIntArray() else boolOut.toIntArray()
+        indirectIntVarsCache = if (intOut.size == 0) emptyIntArray() else intOut.toIntArray()
+    }
 }
 
 private fun nonzeroPositions(values: LongArray): IntArray {

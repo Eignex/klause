@@ -51,8 +51,8 @@ internal fun anchorAndPerturb(
     val problem = state.problem
     for (b in 0 until problem.numBoolVars) state.assignment.setBool(b, anchor.boolValue(b))
     for (i in 0 until problem.numIntVars) state.assignment.setInt(i, anchor.intValue(i))
-    val scored = state.scoredGuide != null
-    if (scored) state.seedReals(anchor)
+    val searchReals = state.scoredGuide != null || state.realOperators != null
+    if (searchReals) state.seedReals(anchor)
     if (perturbedVars(state) > 0) {
         when (kind) {
             PerturbationKind.Uniform -> repeat(perturbationStrength) {
@@ -69,7 +69,7 @@ internal fun anchorAndPerturb(
                         val f = state.problem.factors[fid]
                         for (b in f.boolVars) state.assignment.flipBool(b)
                         for (i in f.intVars) state.assignment.setInt(i, state.randomIntValue(i))
-                        if (scored) for (r in f.variables.reals) state.kickReal(r)
+                        if (searchReals) for (r in f.variables.reals) state.kickReal(r)
                     }
                 }
             }
@@ -81,10 +81,11 @@ internal fun anchorAndPerturb(
     state.recompute()
 }
 
-// Continuous columns belong to the completion unless the walk grades them itself.
+// Continuous columns belong to the completion unless the walk grades or propagates them itself.
 private fun perturbedVars(state: LocalSearchState): Int {
     val discrete = state.problem.numBoolVars + state.problem.numIntVars
-    return if (state.scoredGuide == null) discrete else discrete + state.problem.numRealVars
+    return if (state.scoredGuide == null &&
+        state.realOperators == null) discrete else discrete + state.problem.numRealVars
 }
 
 private fun kickRandomVar(state: LocalSearchState) {

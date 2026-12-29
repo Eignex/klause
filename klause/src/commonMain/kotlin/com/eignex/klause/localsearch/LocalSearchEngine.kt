@@ -335,7 +335,7 @@ internal class LocalSearchEngine(
             checkpoint,
         )
         if (installRealOperators && problem.numRealVars > 0) {
-            state.realOperators = RealOperatorDefinitions.detect(problem, state.realDefinitions)
+            state.realOperators = RealOperatorDefinitions.detect(problem, state.realDefinitions, state.factors)
         }
         state.phaseTimer = timing
         state.inspectionWork = checkpoint

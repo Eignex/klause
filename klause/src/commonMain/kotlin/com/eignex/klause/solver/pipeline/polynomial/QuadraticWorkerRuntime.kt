@@ -120,6 +120,44 @@ internal class QuadraticWorkerRuntime(
         override fun close() = this@QuadraticWorkerRuntime.close()
     }
 
+    fun localSearchHandle(
+        cancellation: ExecutionControl,
+        retained: () -> InstructionSlicedSearch?,
+        prepare: () -> InstructionSlicedSearch,
+    ): QuadraticPortfolioSearch = object : QuadraticPortfolioSearch, InstructionSlicedSearch, ReseedGuard {
+        override val canReseed: Boolean get() = false
+        override val completion: QuadraticOptimizationResult? get() = terminal
+        override val isDone: Boolean get() = terminal != null
+        override val stats: SolveStats get() = snapshot()
+        override val work: Long get() = neighborhoodPreparationInstructions +
+            minOf(retained()?.chargedInstructions ?: 0L, Long.MAX_VALUE - neighborhoodPreparationInstructions)
+        override val chargedInstructions: Long get() = work
+        override fun runSlice(
+            allowance: SliceAllowance,
+            onIncumbent: (MinimizeResult.WithSample) -> Unit,
+        ): MinimizeResult? = run(onIncumbent) {
+            val search = retained() ?: kotlin.run {
+                val before = native.work
+                try {
+                    prepare()
+                } finally {
+                    neighborhoodPreparationInstructions += minOf(
+                        quadraticNativeInstructions((native.work - before).coerceAtLeast(0)),
+                        Long.MAX_VALUE - neighborhoodPreparationInstructions,
+                    )
+                }
+            }
+            val stop = native.polynomial or cancellation or allowance.global
+            val sliced = SliceAllowance(
+                stop, allowance.millis, allowance.nodes, allowance.instructions, allowance.instructionsPerWork,
+                allowance.pause,
+            )
+            val finished = search.runSlice(sliced) { }
+            if (finished != null || search.isDone || stop()) terminal = partial()
+        }
+        override fun close() = this@QuadraticWorkerRuntime.close()
+    }
+
     override fun close() {
         if (closed) return
         closed = true

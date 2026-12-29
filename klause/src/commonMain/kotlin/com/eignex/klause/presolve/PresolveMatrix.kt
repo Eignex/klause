@@ -225,17 +225,8 @@ internal class PresolveMatrix internal constructor(
         for (v in factor.boolVars) columns.markInitialBoolPinConsumed(v, activeTransaction)
     }
 
-    val rebuildCount: Int get() = rebuildStack.size
-
     fun composedRebuilds(): SourceRebuilds =
         if (rebuildStack.isEmpty()) SourceRebuilds.NONE else SourceRebuilds.compose(rebuildStack)
-
-    fun rebuildsSince(startIndex: Int): SourceRebuilds =
-        if (startIndex >= rebuildStack.size) {
-            SourceRebuilds.NONE
-        } else {
-            SourceRebuilds.compose(rebuildStack.subList(startIndex, rebuildStack.size))
-        }
 
     fun isLive(slot: Int): Boolean = slot in 0 until slotCount && !tombstones[slot]
 

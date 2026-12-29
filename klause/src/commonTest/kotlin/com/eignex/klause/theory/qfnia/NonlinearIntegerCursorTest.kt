@@ -36,8 +36,7 @@ class NonlinearIntegerCursorTest {
             (assert (and (>= x 0) (<= x 10) (>= r 3) (= (* r r) x)))
         """.trimIndent())
 
-        val result = solveNonlinearIntegers(source, NonlinearIntegerParams(
-            maximumCandidates = 1, strategy = NonlinearIntegerStrategy.LOCAL_SEARCH))
+        val result = solveNonlinearIntegers(source, NonlinearIntegerParams(maximumCandidates = 1))
 
         val witness = assertIs<QfNraResult.Satisfiable>(result.result)
         assertEquals(BigFraction.ofLong(9), witness.assignment.realValue(0).rational)
@@ -50,7 +49,7 @@ class NonlinearIntegerCursorTest {
 
         val execution = solveNonlinearIntegers(
             source,
-            NonlinearIntegerParams(strategy = NonlinearIntegerStrategy.SEARCH, maximumCandidates = 4),
+            NonlinearIntegerParams(maximumCandidates = 4),
             condition,
         )
 
@@ -60,7 +59,7 @@ class NonlinearIntegerCursorTest {
     @Test
     fun `wider condition should preserve a witness outside an earlier refuted window`() {
         val source = integerProblem("(declare-const n Int) (assert (= (* n n) 4))")
-        val params = NonlinearIntegerParams(strategy = NonlinearIntegerStrategy.SEARCH)
+        val params = NonlinearIntegerParams()
         val lower = mapOf(0 to BigFraction.ZERO)
         val narrow = solveNonlinearIntegers(
             source,
@@ -95,7 +94,7 @@ class NonlinearIntegerCursorTest {
         for ((pin, expected) in listOf(true to BigFraction.MINUS_ONE, false to BigFraction.ONE)) {
             NonlinearIntegerCursor(
                 source,
-                NonlinearIntegerParams(strategy = NonlinearIntegerStrategy.LOCAL_SEARCH, maximumCandidates = 2),
+                NonlinearIntegerParams(maximumCandidates = 2),
                 PolynomialCondition(bools = mapOf(0 to pin)),
             ).use { cursor ->
                 val execution = cursor.runSlice(maximumCandidates = 1) ?: requireNotNull(cursor.runSlice())
@@ -111,7 +110,7 @@ class NonlinearIntegerCursorTest {
     @Test
     fun `candidate slices should preserve traversal and cumulative arithmetic work`() {
         val source = integerProblem("(declare-const x Int) (assert (= (* x x x) 2))")
-        val params = NonlinearIntegerParams(strategy = NonlinearIntegerStrategy.SEARCH, maximumCandidates = 3)
+        val params = NonlinearIntegerParams(maximumCandidates = 3)
         val whole = solveNonlinearIntegers(source, params)
 
         NonlinearIntegerCursor(source, params, PolynomialCondition()).use { cursor ->
@@ -129,7 +128,7 @@ class NonlinearIntegerCursorTest {
     @Test
     fun `cancelled sibling turn should preserve the pending integer tuple`() {
         val source = integerProblem("(declare-const x Int) (assert (= (* x x x) 2))")
-        val params = NonlinearIntegerParams(strategy = NonlinearIntegerStrategy.SEARCH, maximumCandidates = 2)
+        val params = NonlinearIntegerParams(maximumCandidates = 2)
         val whole = solveNonlinearIntegers(source, params)
 
         NonlinearIntegerCursor(source, params, PolynomialCondition()).use { cursor ->
@@ -145,32 +144,13 @@ class NonlinearIntegerCursorTest {
     }
 
     @Test
-    fun `paused heuristic should retain proposals and random state`() {
-        val source = integerProblem("(declare-const x Int) (assert (= (* x x x) 2))")
-        for (strategy in listOf(NonlinearIntegerStrategy.LOCAL_SEARCH, NonlinearIntegerStrategy.ALNS)) {
-            val params = NonlinearIntegerParams(strategy = strategy, maximumCandidates = 2, seed = 7)
-            val whole = solveNonlinearIntegers(source, params)
-
-            NonlinearIntegerCursor(source, params, PolynomialCondition()).use { cursor ->
-                assertNull(cursor.runSlice(maximumCandidates = 1))
-                val sliced = requireNotNull(cursor.runSlice(maximumCandidates = 1))
-
-                assertIs<QfNraResult.Unknown>(sliced.result)
-                assertEquals(whole.stats, sliced.stats)
-            }
-        }
-    }
-
-    @Test
     fun `a bounded box should be refuted once every tuple in it fails`() {
         val source = integerProblem(
             "(declare-const x Int) (declare-const y Int) (assert (= (* x y) 13)) " +
                 "(assert (and (>= x 2) (<= x 5) (>= y 2) (<= y 5)))",
         )
 
-        val execution = solveNonlinearIntegers(source, NonlinearIntegerParams(
-            strategy = NonlinearIntegerStrategy.SEARCH, maximumCandidates = 1000,
-        ))
+        val execution = solveNonlinearIntegers(source, NonlinearIntegerParams(maximumCandidates = 1000))
 
         assertIs<QfNraResult.Unsatisfiable>(execution.result)
     }
@@ -182,9 +162,7 @@ class NonlinearIntegerCursorTest {
                 "(assert (and (>= x 100) (<= x 103) (>= y 100) (<= y 105)))",
         )
 
-        val execution = solveNonlinearIntegers(source, NonlinearIntegerParams(
-            strategy = NonlinearIntegerStrategy.SEARCH, maximumCandidates = 24,
-        ))
+        val execution = solveNonlinearIntegers(source, NonlinearIntegerParams(maximumCandidates = 24))
 
         val witness = assertIs<QfNraResult.Satisfiable>(execution.result).assignment
         assertEquals(BigFraction.ofLong(102), witness.realValue(0).rational)
@@ -199,10 +177,7 @@ class NonlinearIntegerCursorTest {
         val lifetime = ExecutionControl(accounting = WorkMeter { charged += it })
         val cursor = NonlinearIntegerCursor(
             source,
-            NonlinearIntegerParams(
-                arithmetic = QfNraParams(cancellation = lifetime),
-                strategy = NonlinearIntegerStrategy.SEARCH,
-            ),
+            NonlinearIntegerParams(arithmetic = QfNraParams(cancellation = lifetime)),
             PolynomialCondition(),
         )
 
@@ -219,7 +194,7 @@ class NonlinearIntegerCursorTest {
 
         NonlinearIntegerCursor(
             source,
-            NonlinearIntegerParams(strategy = NonlinearIntegerStrategy.SEARCH),
+            NonlinearIntegerParams(),
             PolynomialCondition(),
         ).use { cursor ->
             var polls = 0
@@ -239,7 +214,7 @@ class NonlinearIntegerCursorTest {
 
         NonlinearIntegerCursor(
             source,
-            NonlinearIntegerParams(strategy = NonlinearIntegerStrategy.LOCAL_SEARCH, maximumCandidates = 1),
+            NonlinearIntegerParams(maximumCandidates = 1),
             PolynomialCondition(),
         ).use { cursor ->
             val witness = cursor.witnessAfterShortSlices(minimumSlices = 3)
@@ -256,7 +231,7 @@ class NonlinearIntegerCursorTest {
 
         NonlinearIntegerCursor(
             source,
-            NonlinearIntegerParams(strategy = NonlinearIntegerStrategy.SEARCH),
+            NonlinearIntegerParams(),
             PolynomialCondition(),
         ).use { cursor ->
             val witness = cursor.witnessAfterShortSlices(minimumSlices = 2)

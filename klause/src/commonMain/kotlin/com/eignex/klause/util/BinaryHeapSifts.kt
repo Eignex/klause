@@ -25,11 +25,12 @@ internal inline fun siftHeapDown(
     swap: (Int, Int) -> Unit,
     visit: () -> Unit = {},
 ) {
+    val firstLeaf = size ushr 1
     var position = start
     while (true) {
         visit()
+        if (position >= firstLeaf) break
         val left = 2 * position + 1
-        if (left >= size) break
         val right = left + 1
         val child = if (right < size && precedes(right, left)) right else left
         if (!precedes(child, position)) break

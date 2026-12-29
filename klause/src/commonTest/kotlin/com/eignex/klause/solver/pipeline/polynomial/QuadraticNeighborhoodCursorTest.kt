@@ -22,7 +22,7 @@ class QuadraticNeighborhoodCursorTest {
 
         fun recording(allowance: QuadraticNeighborhoodAllowance, proposed: MutableList<ExactNeighborhoodCondition>) =
             QuadraticNeighborhoodCursor(
-                2, true, 7, allowance, ExecutionControl.Never, { 0 },
+                2, 7, allowance, ExecutionControl.Never, { 0 },
                 { released, radius, random ->
                     ExactNeighborhoodCondition(
                         mapOf(0 to random.nextBoolean()),
@@ -58,12 +58,12 @@ class QuadraticNeighborhoodCursorTest {
         }
         val condition = ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
         val first = QuadraticNeighborhoodCursor(
-            1, false, 1, allowance, ExecutionControl.Never, { 0 },
+            1, 1, allowance, ExecutionControl.Never, { 0 },
             { _, _, _ -> condition }, completion, { false },
         )
         first.use { assertFalse(it.advance(ExecutionControl.Never, 1)) }
         val reopened = QuadraticNeighborhoodCursor(
-            1, false, 3, allowance, ExecutionControl.Never, { 0 },
+            1, 3, allowance, ExecutionControl.Never, { 0 },
             { _, _, _ -> condition }, completion, { false },
         )
 
@@ -87,7 +87,7 @@ class QuadraticNeighborhoodCursorTest {
             ExactNeighborhoodResult.Undecided
         }
         val cursor = QuadraticNeighborhoodCursor(
-            1, true, 1, allowance, ExecutionControl.Never, { nativeWork },
+            1, 1, allowance, ExecutionControl.Never, { nativeWork },
             { _, _, _ -> ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap()) }, completion, { false },
         )
 
@@ -105,7 +105,7 @@ class QuadraticNeighborhoodCursorTest {
         var reached = false
         val invocation = ExecutionControl { cancelled }
         val cursor = QuadraticNeighborhoodCursor(
-            1, false, 1, allowance, ExecutionControl.Never, { 0 },
+            1, 1, allowance, ExecutionControl.Never, { 0 },
             { _, _, _ -> ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap()) },
             ExactNeighborhoodCompletion { _, stop ->
                 assertFalse(stop())

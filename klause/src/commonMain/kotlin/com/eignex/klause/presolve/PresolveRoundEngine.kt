@@ -1,6 +1,5 @@
 package com.eignex.klause.presolve
 
-import com.eignex.klause.solution.Sample
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveInvocationStats
 import com.eignex.klause.util.ExecutionControl
@@ -156,13 +155,6 @@ internal object PresolveRoundEngine {
             roundStartComplexity = roundEndComplexity
         }
         return Result(fired.toList(), infeasible)
-    }
-
-    // Reverse application order.
-    fun compose(reconstructs: List<(Sample) -> Sample>): (Sample) -> Sample = if (reconstructs.isEmpty()) {
-        { it }
-    } else {
-        { sample -> reconstructs.foldRight(sample) { f, acc -> f(acc) } }
     }
 
     private class RoundSliceBudget(

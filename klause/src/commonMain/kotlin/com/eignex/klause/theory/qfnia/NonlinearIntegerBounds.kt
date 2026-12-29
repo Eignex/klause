@@ -17,8 +17,9 @@ internal fun NonlinearIntegerProblem.integerBounds(
     arithmetic: PolynomialArithmetic,
 ): PolynomialCondition {
     val integers = integerCoordinates.toSet()
-    val lower = condition.lower.toMutableMap()
-    val upper = condition.upper.toMutableMap()
+    val rounded = condition.tightenedToIntegers(integers, condition.lower, condition.upper, arithmetic::step)
+    val lower = rounded.lower.toMutableMap()
+    val upper = rounded.upper.toMutableMap()
     fun bound(id: Int, value: BigFraction, minimum: Boolean) =
         (if (minimum) lower else upper).tighten(id, value, upper = !minimum)
     fun atom(variable: PolynomialExpression, relation: PolynomialRelation, constant: PolynomialExpression) {
@@ -39,11 +40,6 @@ internal fun NonlinearIntegerProblem.integerBounds(
             PolynomialRelation.GT -> bound(variable.id.index, BigFraction.ofInteger(floor + BIG_ONE), true)
             PolynomialRelation.NE -> Unit
         }
-    }
-    for (id in integers) {
-        arithmetic.step()
-        condition.lower[id]?.let { bound(id, it.ceil(), true) }
-        condition.upper[id]?.let { bound(id, it.floor(), false) }
     }
     val work = ArrayDeque<PolynomialRealFormula>()
     work.addLast(formula)

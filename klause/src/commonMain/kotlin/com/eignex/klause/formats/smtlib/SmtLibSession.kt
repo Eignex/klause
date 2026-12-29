@@ -104,6 +104,9 @@ class SmtLibSession private constructor(
     private var sessionScope = newSessionScope()
     private val queryDefinitions = ArrayList<SExpr.SList>()
 
+    // The query definitions over abstract values, which mean something in the current model only.
+    private val modelDefinitions = ArrayList<SExpr.SList>()
+
     /** Configured random seed, or null when `:random-seed` has not been set in this session. */
     val randomSeed: Long? get() = options[":random-seed"]?.let { (it as SExpr.Atom).text.toLong() }
 
@@ -496,7 +499,7 @@ class SmtLibSession private constructor(
             activeEntries.indices.filter { activeEntries[it].assertionName in wanted }
         }
         cachedUnsatAssumptionIndices = solved.unsatAssumptionIndices
-        queryDefinitions.clear()
+        forgetQueries()
         started = true
         answer(solved.result)
         if (cancellation()) {
@@ -516,6 +519,8 @@ class SmtLibSession private constructor(
         var committed = false
         val prepared: SmtSessionQueries
         val pairs: List<String>
+        val ofModel = ArrayList<SExpr.SList>()
+        val lasting = ArrayList<SExpr.SList>()
         try {
             prepared = sessionScope.withModelValues(abstracts) {
                 prepareSmtSessionQueries(sessionScope, terms.items, cancellation)
@@ -524,14 +529,34 @@ class SmtLibSession private constructor(
             pairs = prepared.terms.mapIndexed { index, term ->
                 "(${terms.items[index].smtText()} ${current.evaluate(smtWithDefinitions(term, definitions))})"
             }
+            val modelNames = abstracts.keys.mapTo(HashSet(), ::smtSymbol)
+            modelDefinitions.mapTo(modelNames, ::definedSymbol)
+            for (definition in prepared.definitions) {
+                val free = freeSmtSymbols(definition.items[4], sessionScope, cancellation)
+                if (free.any { it in modelNames }) {
+                    modelNames += definedSymbol(definition)
+                    ofModel += definition
+                } else {
+                    lasting += definition
+                }
+            }
             committed = true
         } finally {
             if (!committed) sessionScope.rollback(mark)
         }
-        addQueryDefinitions(prepared.definitions)
+        modelDefinitions += ofModel
+        addQueryDefinitions(lasting)
         queryDefinitions += prepared.definitions
         channels.regular(pairs.joinToString(" ", "(", ")"))
     }
+
+    private fun forgetQueries() {
+        queryDefinitions.clear()
+        for (definition in modelDefinitions) sessionScope.forget(definedSymbol(definition))
+        modelDefinitions.clear()
+    }
+
+    private fun definedSymbol(definition: SExpr.SList): String = smtSymbol(definition.atom(1))
 
     private fun addQueryDefinitions(definitions: List<SExpr.SList>) {
         val global = enabled(":global-declarations")
@@ -542,8 +567,8 @@ class SmtLibSession private constructor(
         command.size(1)
         if (!enabled(":produce-assignments")) fail("assignment production is disabled")
         val current = model(requireProduction = false)
-        val labels = scopes.flatMap { scope -> scope.entries.filter { it.named }.map { it.command } }
-        val pairs = labels.mapNotNull { definition ->
+        val lasting = scopes.flatMap { scope -> scope.entries.filter { it.named }.map { it.command } }
+        val pairs = (lasting + modelDefinitions).mapNotNull { definition ->
             val name = definition.items[1]
             if (definition.items[3] == SExpr.Atom("Bool")) {
                 "(${name.smtText()} ${current.evaluate(smtWithDefinitions(name, queryDefinitions))})"
@@ -663,7 +688,7 @@ class SmtLibSession private constructor(
         lastCheckAssumptions = null
         cachedUnsatCoreIndices = null
         cachedUnsatAssumptionIndices = null
-        queryDefinitions.clear()
+        forgetQueries()
     }
     private fun clearObjective() {
         objectiveScopeLevel = -1
