@@ -39,13 +39,16 @@ fun Assumptions.sourceCondition(): SourceCondition {
     return SourceCondition(bools, integers, integers)
 }
 
-/** Assemble original-IR affine premises while retaining a complete source witness checker. */
+/**
+ * Assemble original-IR affine premises while retaining a complete source witness checker.
+ * Returns null for sparse Boolean declarations, which have no explicit premise for each gap.
+ */
 fun Problem.sourceProofContext(
     scope: SourceScope,
     objective: LinearObjective? = null,
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): SourceProofContext? {
-    if (scope.revision.semantics != "klause-ir-exact-v1" || cancellation()) return null
+    if (sourceLayout != null || scope.revision.semantics != "klause-ir-exact-v1" || cancellation()) return null
     val coordinates = buildSet {
         for (id in 0 until numBoolVars) add(SourceCoordinate(SourceCoordinate.Kind.Boolean, id))
         for (id in 0 until numIntVars) add(SourceCoordinate(SourceCoordinate.Kind.Integer, id))

@@ -64,9 +64,6 @@ internal class ProblemRecorder(private val control: ExecutionControl) {
     var realCount = 0
         private set
 
-    var hasRealProduct = false
-        private set
-
     // The tagged integer columns of each group that takes different values in every model.
     val distinctGroups: List<IntArray> get() = distinctColumns
 
@@ -104,8 +101,9 @@ internal class ProblemRecorder(private val control: ExecutionControl) {
         return column
     }
 
-    // Moves the upper bound of a column that was asked for with two bounds within a machine word.
-    fun setUpperBound(column: Int, upper: Long) {
+    // Moves the bounds of a column that was asked for with two bounds within a machine word.
+    fun setBounds(column: Int, lower: Long, upper: Long) {
+        lowerBounds[column] = lower
         upperBounds[column] = upper
     }
 
@@ -127,7 +125,6 @@ internal class ProblemRecorder(private val control: ExecutionControl) {
         val known = productColumns.getOrDefault(key, -1)
         if (known >= 0) return known
         val result = if (real) real() else integer()
-        if (real) hasRealProduct = true
         productColumns.put(key, result)
         products.addAll(intArrayOf(first, second, result, kind))
         return result

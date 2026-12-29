@@ -90,9 +90,9 @@ internal fun initialProbeFraction(arm: Int, eligible: List<Int>, weights: IntArr
  * Counted segment allowances grow by [sliceGrowth] equally across arms so restarting searches
  * can explore deeper while scheduled work shares remain comparable.
  *
- * [reseedStaleThreshold] rebuilds plateaued observable or restart-configured workers from the
- * shared incumbent. Complete search without restarts retains its traversal and imports tighter
- * cutoffs, since a segment without improvement can advance an optimality proof.
+ * [reseedStaleThreshold] rebuilds plateaued observable workers from the shared incumbent.
+ * Complete search retains its handle (learned clauses, heuristics and traversal) and imports
+ * tighter cutoffs, since a segment without improvement can advance an optimality proof.
  *
  * [witnessCheck] validates reported models and incumbents and rejects infeasibility claims when
  * a verified solution exists. A faulty arm is retired, its claim discarded and [onFault] notified.
@@ -127,7 +127,7 @@ class Portfolio(
     private val probeSliceMillis: Long = 1_000,
     // Local-search instructions that cost as much as one search node.
     private val lsInstructionsPerWork: Double = LS_INSTRUCTIONS_PER_WORK,
-    // Non-improving segments before an observable arm reseeds; scheduled restarting backtrack arms count
+    // Non-improving segments before an observable arm reseeds; turn-capped scheduled segments count
     // equivalent base work segments. Whole lanes count each positive-work return. `0` disables re-seeding.
     private val reseedStaleThreshold: Int = DEFAULT_RESEED_STALE_THRESHOLD,
     // Share of the bandit's evidence that survives the first incumbent. Finding a solution and improving one are
@@ -525,7 +525,7 @@ class Portfolio(
             if (published !is Publication.Installed) return
             claim.acceptedIncumbents++
             run.scheduler.endFeasibilityCoverage()
-            run.scheduler.incumbentImproved()
+            run.scheduler.incumbentImproved(claim.arm)
             run.incumbentAvailable(incumbent.current()?.version ?: 0)
             try {
                 onAccepted?.invoke(published.incumbent)
@@ -756,7 +756,7 @@ class Portfolio(
                 if (claim.foundFirst) run.scheduler.startImprovementPhase()
                 if (outcome.handle != null && result == null && !outcome.failed) {
                     run.scheduler.paused(claim, openingConsumedSlice, noMoves = stats?.ls?.moves?.sum == 0.0)
-                    if (worker.family.observable || worker.restartingSearch) reseedStale(outcome.handle, outcome.work)
+                    if (worker.family.observable) reseedStale(outcome.handle, outcome.work)
                 }
                 // A ray proves the model unbounded whatever bound the arm ran under.
                 (result as? MinimizeResult.Unbounded)?.let {
@@ -810,16 +810,10 @@ class Portfolio(
                     staleCredits[arm] = 0.0
                     return
                 }
-                // Rebuilding an LP-active handle discards its persistent basis, cut pool, effort ladder, and
-                // node-query funding, forcing duplicate root LP and primal-pump work.
-                if (work <= 0L || (handle as? ReseedGuard)?.canReseed == false ||
-                    handle.stats.lp.solves.sum > 0.0 || reseedStaleThreshold <= 0
-                ) {
+                if (work <= 0L || (handle as? ReseedGuard)?.canReseed == false || reseedStaleThreshold <= 0) {
                     return
                 }
-                staleCredits[arm] += if (!claim.whole &&
-                    (worker.family == ArmFamily.Backtrack || claim.turnCapped)
-                ) {
+                staleCredits[arm] += if (!claim.whole && claim.turnCapped) {
                     minOf(work.toDouble() / baseSliceWork, 1.0)
                 } else 1.0
                 if (staleCredits[arm] < reseedStaleThreshold) return
@@ -1369,6 +1363,7 @@ class Portfolio(
                 preparationPending = failed || search?.preparationPending != false,
                 bootstrapPending = (handle as? IncumbentBootstrapSearch)?.bootstrapPending == true,
                 hasResumableSearch = search != null,
+                hasResumableHandle = handle != null,
                 canResumeDecisions = !failed && claim.continuationCeiling > 0L &&
                     search is SlicePausableSearch && !search.isDone,
                 coreContinuationGrants = liveStats[arm]?.coreGuided?.continuationGrants ?: 0L,
@@ -1651,6 +1646,8 @@ private fun PortfolioWorker.schedulingArm() = SchedulingArm(
     signals = signals,
     backtrackArm = backtrackArm,
     auxiliaryProof = auxiliaryProof,
+    leads = leads,
+    advance = advance,
     earlyCoreTrial = earlyCoreTrial,
     retainInitialProofCoverage = retainInitialProofCoverage,
     firstWitnessOnly = firstWitnessOnly,

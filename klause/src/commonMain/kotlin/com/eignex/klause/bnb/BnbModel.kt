@@ -615,8 +615,8 @@ internal interface BnbLpAdapter : BnbNodeAdapter, BnbBranchColumns {
         shouldPause: () -> Boolean,
     ): BnbNodeLpResult = solveNodeLp(node, warm, stop.includingStop(ExecutionControl { shouldPause() }))
 
-    // Whether root cut separation should pause the root node once so the next slice runs root cuts
-    // with a fresh budget instead of permanently skipping them after a long root LP.
+    // Whether pending root cut rounds should pause the root node so the next slice can resume them
+    // with a fresh budget instead of abandoning root cuts after a long root LP or partial cut round.
     fun deferRootCutsForNextSlice(): Boolean = false
 
     // Separate cuts at the root through `lp/cut` and re-solve warm-started.
@@ -625,6 +625,15 @@ internal interface BnbLpAdapter : BnbNodeAdapter, BnbBranchColumns {
         initial: BnbNodeLpResult.Optimal,
         stop: ExecutionControl,
     ): BnbNodeLpResult = initial
+
+    // Separate cuts at the root under the solve's `stop` and cooperative `sliceStop`, pausing to resume
+    // remaining rounds in the next slice when only `sliceStop` expires.
+    fun separateRootCuts(
+        node: BnbNode,
+        initial: BnbNodeLpResult.Optimal,
+        stop: ExecutionControl,
+        sliceStop: ExecutionControl,
+    ): BnbNodeLpResult = separateRootCuts(node, initial, sliceStop)
 
     // Separate node-local cuts (e.g. spatial tangent cuts) and re-solve warm-started.
     fun separateNodeCuts(

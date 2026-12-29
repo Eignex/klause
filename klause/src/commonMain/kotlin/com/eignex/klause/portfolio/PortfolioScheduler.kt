@@ -49,7 +49,8 @@ internal class PortfolioScheduler(
         feasibilityComplete = true
     }
 
-    fun incumbentImproved() = coverage.incumbentImproved()
+    // The [arm] whose solution is the best so far, or null for one from outside the pool.
+    fun incumbentImproved(arm: Int? = null) = coverage.incumbentImproved(arm)
 
     fun startImprovementPhase() {
         rewards.startImprovementPhase()
@@ -68,7 +69,10 @@ internal class PortfolioScheduler(
         }
     }
 
-    fun handleClosed(arm: Int) = continuations.releaseDecisions(arm)
+    fun handleClosed(arm: Int) {
+        continuations.releaseDecisions(arm)
+        ladder.handleClosed(arm)
+    }
 
     fun reseedAllowed(arm: Int): Boolean = !roster.retired(arm) &&
         !(feasibilityComplete && workers[arm].firstWitnessOnly) && !(improving && trials.awaiting(arm))
@@ -81,11 +85,15 @@ internal class PortfolioScheduler(
     fun claim(lane: Int, turnCap: TurnCap? = null, available: ((Int) -> Boolean)? = null): PortfolioClaim? {
         if (workLimitReached) return null
         val admitted = coverage.eligibleArms(improving, feasibilityComplete)
-        val eligible = if (available == null) admitted else admitted.filter(available)
+        val runnable = if (available == null) admitted else admitted.filter(available)
         val dedicatedLane = dedicated && available == null
+        val eligible = if (dedicatedLane) runnable else coverage.withinShare(runnable)
         val earlyCore = if (dedicatedLane) null else earlyCoreTrials.firstOrNull { it in eligible && roster.free(it) }
         val probe = if (dedicatedLane) null else eligible.filter { !probed[it] && roster.free(it) }
-            .minByOrNull { if (workers[it].auxiliaryProof) 1 else 0 }
+            .minByOrNull {
+                val worker = workers[it]
+                if (worker.auxiliaryProof) 2 else if (worker.leads && worker.advance == null) 0 else 1
+            }
         val canRevisit = !dedicatedLane && !improving && earlyCore == null && probe == null
         val revisit = if (canRevisit && eligible.none { !probed[it] && !roster.retired(it) }) {
             continuations.revisit(eligible)
@@ -96,7 +104,7 @@ internal class PortfolioScheduler(
             ?: revisit
             ?: priorityPick(eligible)
         val reserve = if (priority == null) continuations.reserve(eligible, ladder.resumptionWork) else null
-        val arm = priority ?: reserve?.takeIf { it.funded }?.arm ?: rewards.pick(eligible, coverage::workOf)
+        val arm = priority ?: reserve?.takeIf { it.funded }?.arm ?: rewards.pick(eligible, coverage::workOf, ladder)
         if (arm < 0 || arm !in eligible || !roster.free(arm)) return null
         val revisiting = continuations.selected(arm, canRevisit)
         val initialProbe = !dedicatedLane && !probed[arm]
@@ -201,7 +209,9 @@ internal class PortfolioScheduler(
         val trial = trials.settle(claim, progress, charge)
         val ordinary = trial == TrialSettlement.Ordinary && !workers[arm].auxiliaryProof
         if (ordinary) rewards.update(claim, progress, paidWork, reward, initializationCancelled)
-        if (ordinary && !claim.turnCapped && !turnInterrupted && !initializationCancelled) ladder.observe(progress)
+        if (ordinary && !claim.turnCapped && !turnInterrupted && !initializationCancelled) {
+            ladder.observe(progress, if (improving) null else stats?.ls?.incumbentViolation)
+        }
         rewards.settleIdle(claim, progress, phase) { idle ->
             publish(idle)
             if (idle.ordinaryReward > 0.0) trials.credit(idle.arm)
@@ -271,7 +281,7 @@ internal class PortfolioScheduler(
     private fun hasNonLpCompletePeer(arm: Int): Boolean = workers.indices.any { other ->
         other != arm && !roster.retired(other) &&
             workers[other].family == ArmFamily.Backtrack &&
-            !workers[other].auxiliaryProof && !workers[other].improvementOnly &&
+            !workers[other].auxiliaryProof && !workers[other].improvementOnly && !workers[other].leads &&
             workers[other].backtrackArm?.role != ArmRole.LpBounding
     }
 

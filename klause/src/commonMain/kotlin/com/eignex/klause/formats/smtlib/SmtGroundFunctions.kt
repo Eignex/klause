@@ -738,9 +738,16 @@ private fun freeIdentity(sort: SmtSort.Uninterpreted, identity: String): String 
     } + "!$identity"
 
 private data class GroundFunctionReconstruction(val parameters: List<SmtSort>,
-    val entries: List<Pair<List<String>, String>>, val default: String) : SmtReconstruction {
+    val entries: List<Pair<List<String>, String>>, val default: String) : SmtFunctionReconstruction {
     override fun reconstruct(values: SmtModelValues): SmtValue = SmtValue.Function(parameters,
         entries.map { (args, result) -> args.map { values.value(it) } to values.value(result) }, values.value(default))
+
+    override fun applications(problem: SmtLibProblem): List<SmtApplicationColumns> =
+        entries.mapNotNull { (arguments, result) ->
+            val forms = arguments.mapNotNull { problem.numberColumn(it) }.map(::formOfColumn)
+            val column = problem.numberColumn(result)
+            if (column == null || forms.size < arguments.size) null else SmtApplicationColumns(forms, column)
+        }
 }
 
 private class GroundFunctionCheck(private val applications: List<Pair<List<String>, String>>) : SmtSourceCheck {

@@ -90,7 +90,17 @@ run even with equal numbers of turns. The scheduler uses each walk’s latest co
 per move to estimate how long the fastest active walk needs for the next work
 allowance. A stalled walk gets at most the time the least-served walk has had
 in total, with room for a short probe. A walk that made progress can use a
-fraction of the remaining allowance proportional to its last reward.
+fraction of the remaining allowance proportional to its last reward. Before
+the first solution, only a new team record earns shared credit for reducing
+violation. A walk with just one peer ahead can still earn a longer next turn
+by reducing its own best violation. The fraction it removes earns the same
+fraction of the remaining turn. For both walks the turn stays within the
+time the fastest walk has had, with room for a probe.
+
+A walk that removes at least as much violation as remains could reach a
+solution in one more turn at the same pace. It gets the next local search
+turn if the other available walks have had more time between them. To keep
+that priority, the walk must make another such advance.
 
 Choosing who goes next is a bandit problem: spend turns on what has worked, but keep
 checking whether something else has started to work better. Klause uses Thompson sampling
@@ -112,15 +122,22 @@ starved exactly when it matters. The scheduler therefore works with guarantees f
 rewards second:
 
 - Every worker gets an initial turn.
+- A model may bring a search of its own, as an SMT-LIB script does with its
+  [session](03-formats.md#smt-lib). That search settles many scripts quickly or not at all, so it
+  goes first and is held to a far smaller share afterwards. An SMT session has its first turn before
+  the other workers exist, and that turn counts. Whenever the search is ahead of its share it waits,
+  unless no other worker can use the turn. While the best solution so far is its own, it is not held
+  back and competes by reward like the others.
 - Until there is a first solution, complete search keeps a minimum share of the time.
 - Once there is a solution, each complete search that never restarts is guaranteed its
   share of half the time since the last improvement, divided across the active complete
   proof workers. Most of the standard workers do restart, and compete by reward instead.
 - Whatever remains is assigned by reward.
 
-A worker that makes no headway for several turns may be restarted from a fresh point,
-often the current best solution. A complete search that does not itself use restarts is
-left alone, because throwing away its tree would throw away its proof.
+A heuristic worker that makes no headway for several turns may be restarted from a fresh
+point, often the current best solution. Complete workers are left alone, because
+rebuilding one discards its traversal, learned clauses, and search heuristics while
+non-improving turns are advancing an optimality proof.
 
 ## Working together
 

@@ -25,8 +25,14 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.time.ComparableTimeMark
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
+import kotlin.time.TimeSource
 
 class FiniteBnbAdapterCutsTest {
     @Test
@@ -293,5 +299,286 @@ class FiniteBnbAdapterCutsTest {
             assertTrue(tightened.certifiedBound > rootLp.certifiedBound + 1e-3)
             assertTrue(tightened.certifiedBound <= -0.5 + 1e-6)
         }
+    }
+
+    @Test
+    fun `root cuts resume across multiple expired slices after initial deferral and tighten the bound`() {
+        val problem = fractionalCutProblem()
+        val objective = fractionalCutObjective()
+        val lpConfig = LpConfig(LpEmphasis.DEFAULT)
+        val lpTuning = LpTuning(cut = CutTuning(maxRootCutsPerRound = 1, defaultRootCutRounds = 4))
+        fun openAdapter() = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(
+            FiniteBnbAdapter.opening(
+                problem = problem,
+                objective = objective,
+                params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
+                lpConfig = lpConfig,
+                solveContext = LpSolveContext.finite(true),
+                sink = SolveStatsSink(backend = "bnb"),
+                boundSupplier = { Double.POSITIVE_INFINITY },
+                onLocalIncumbent = { _, _ -> },
+                onDualBound = {},
+                stop = ExecutionControl.Never,
+                lpTuning = lpTuning,
+            ).complete(),
+        ).adapter
+
+        val (expectedBound, expectedRounds) = openAdapter().use { adapter ->
+            val root = rootNode(id = 0L)
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
+            val lp = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
+            val tightened = assertIs<BnbNodeLpResult.Optimal>(
+                adapter.separateRootCuts(root, lp, ExecutionControl.Never),
+            )
+            assertTrue(
+                adapter.rootCutRoundsRun > 1,
+                "expected multiple root cut rounds, got ${adapter.rootCutRoundsRun}",
+            )
+            tightened.objective to adapter.rootCutRoundsRun
+        }
+
+        openAdapter().use { adapter ->
+            val root = rootNode(id = 0L)
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
+            val initialLp = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
+
+            // Two post-LP deferrals before cuts even begin must not abandon root cuts.
+            assertTrue(adapter.deferRootCutsForNextSlice())
+            assertTrue(adapter.deferRootCutsForNextSlice())
+
+            var pausedSlices = 0
+            var finalResult: BnbNodeLpResult.Optimal? = null
+            var roundLimit = 1
+            for (slice in 0 until 20) {
+                val lp = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
+                val sliceStop = ExecutionControl { adapter.rootCutRoundsRun >= roundLimit }
+                when (val res = adapter.separateRootCuts(root, lp, ExecutionControl.Never, sliceStop)) {
+                    is BnbNodeLpResult.Indeterminate -> {
+                        assertTrue(res.paused, "expected paused deferral on slice $slice")
+                        pausedSlices++
+                        if (adapter.rootCutRoundsRun >= roundLimit) roundLimit++
+                    }
+                    is BnbNodeLpResult.Optimal -> {
+                        finalResult = res
+                        break
+                    }
+                    else -> error("unexpected root cut result $res")
+                }
+            }
+
+            val tightened = assertIs<BnbNodeLpResult.Optimal>(finalResult)
+            assertTrue(pausedSlices > 1, "expected multiple paused cut slices, got $pausedSlices")
+            assertEquals(expectedRounds, adapter.rootCutRoundsRun)
+            assertTrue(
+                tightened.objective > initialLp.objective + 1e-6,
+                "expected resumed root cuts to tighten bound above ${initialLp.objective}, got ${tightened.objective}",
+            )
+            assertEquals(expectedBound, tightened.objective, 1e-6)
+        }
+    }
+
+    @Test
+    fun `bnb engine resumes pending root cut rounds across logical slice deadlines`() {
+        val problem = fractionalCutProblem()
+        val objective = fractionalCutObjective()
+        val lpConfig = LpConfig(LpEmphasis.DEFAULT)
+        val lpTuning = LpTuning(cut = CutTuning(maxRootCutsPerRound = 1, defaultRootCutRounds = 4))
+        val backing = TestTimeSource()
+        var expireOnFirstRootBound = true
+        val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(
+            FiniteBnbAdapter.opening(
+                problem = problem,
+                objective = objective,
+                params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
+                lpConfig = lpConfig,
+                solveContext = LpSolveContext.finite(true),
+                sink = SolveStatsSink(backend = "bnb"),
+                boundSupplier = { Double.POSITIVE_INFINITY },
+                onLocalIncumbent = { _, _ -> },
+                onDualBound = {
+                    if (expireOnFirstRootBound) {
+                        expireOnFirstRootBound = false
+                        backing += 100.milliseconds
+                    }
+                },
+                stop = ExecutionControl.Never,
+                lpTuning = lpTuning,
+            ).complete(),
+        ).adapter
+
+        // Expire slice 1 right after root LP publishes its bound, then expire each subsequent slice
+        // once one more root cut round appends so BnbEngine must resume across multiple slices.
+        var targetRound = 1
+        val roundClock = object : TimeSource.WithComparableMarks {
+            override fun markNow(): ComparableTimeMark = TriggeredMark(backing.markNow()) {
+                if (!expireOnFirstRootBound && adapter.rootCutRoundsRun >= targetRound) {
+                    backing += 100.milliseconds
+                }
+            }
+        }
+
+        adapter.use {
+            val engine = BnbEngine(
+                adapter = it,
+                config = BnbConfig(rootCutRounds = true, lpTuning = lpTuning),
+                clock = roundClock,
+            )
+            engine.use { bnb ->
+                var pausedSlices = 0
+                var terminal: BnbTerminal? = null
+                for (slice in 0 until 20) {
+                    terminal = bnb.runSlice(ExecutionControl.Never, sliceMillis = 10L)
+                    if (terminal != null) break
+                    pausedSlices++
+                    if (it.rootCutRoundsRun >= targetRound) targetRound++
+                }
+                val opt = assertIs<BnbTerminal.Optimal>(terminal)
+                assertEquals(-2.0, opt.objective, 1e-6)
+                assertTrue(pausedSlices > 1, "expected multiple deferred slices, got $pausedSlices")
+                assertTrue(it.rootCutRoundsRun > 1, "expected resumed root cut rounds, got ${it.rootCutRoundsRun}")
+                assertTrue(it.rootCutsAddedCount > 1, "expected resumed root cuts, got ${it.rootCutsAddedCount}")
+            }
+        }
+    }
+
+    @Test
+    fun `root cuts yield after consecutive stalled slices while retaining pending cuts for later budget`() {
+        val problem = fractionalCutProblem()
+        val objective = fractionalCutObjective()
+        val lpConfig = LpConfig(LpEmphasis.DEFAULT)
+        val tuning = BnbTuning(rootCutMaxStalledDeferrals = 3)
+        val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(
+            FiniteBnbAdapter.opening(
+                problem = problem,
+                objective = objective,
+                params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
+                lpConfig = lpConfig,
+                solveContext = LpSolveContext.finite(true),
+                sink = SolveStatsSink(backend = "bnb"),
+                boundSupplier = { Double.POSITIVE_INFINITY },
+                onLocalIncumbent = { _, _ -> },
+                onDualBound = {},
+                stop = ExecutionControl.Never,
+                tuning = tuning,
+            ).complete(),
+        ).adapter
+
+        adapter.use {
+            val root = rootNode(id = 0L)
+            assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(root, ExecutionControl.Never))
+            val lp = assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(root, null, ExecutionControl.Never))
+            val expiredSlice = ExecutionControl { true }
+
+            repeat(3) { attempt ->
+                val deferred = assertIs<BnbNodeLpResult.Indeterminate>(it.separateRootCuts(root, lp, expiredSlice))
+                assertTrue(deferred.paused, "expected pause on stalled slice ${attempt + 1}")
+            }
+            // Fourth stalled slice yields to branching without abandoning pending root cuts.
+            val yielded = assertIs<BnbNodeLpResult.Optimal>(it.separateRootCuts(root, lp, expiredSlice))
+            assertEquals(lp.objective, yielded.objective, 1e-9)
+            assertTrue(it.shouldTriggerInRootRestart())
+
+            // Once budget is available, pending root cuts still run and tighten the root bound.
+            val tightened = assertIs<BnbNodeLpResult.Optimal>(
+                it.separateRootCuts(root, lp, ExecutionControl.Never),
+            )
+            assertTrue(
+                tightened.objective > lp.objective + 1e-6,
+                "expected retained root cuts to tighten bound above ${lp.objective}, got ${tightened.objective}",
+            )
+            assertFalse(it.deferRootCutsForNextSlice())
+        }
+    }
+
+    @Test
+    fun `resumed root cuts preserve cumulative round and cut caps across slices`() {
+        val problem = fractionalCutProblem()
+        val objective = fractionalCutObjective()
+        val lpConfig = LpConfig(LpEmphasis.DEFAULT)
+        val cutCap = 2
+        val roundCap = 5
+        val lpTuning = LpTuning(
+            cut = CutTuning(maxRootCutsPerRound = 1, maxRootCuts = cutCap, defaultRootCutRounds = roundCap),
+        )
+        fun openAdapter() = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(
+            FiniteBnbAdapter.opening(
+                problem = problem,
+                objective = objective,
+                params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
+                lpConfig = lpConfig,
+                solveContext = LpSolveContext.finite(true),
+                sink = SolveStatsSink(backend = "bnb"),
+                boundSupplier = { Double.POSITIVE_INFINITY },
+                onLocalIncumbent = { _, _ -> },
+                onDualBound = {},
+                stop = ExecutionControl.Never,
+                lpTuning = lpTuning,
+            ).complete(),
+        ).adapter
+
+        val (expectedBound, expectedCuts, expectedRounds) = openAdapter().use { adapter ->
+            val root = rootNode(id = 0L)
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
+            val lp = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
+            val tightened = assertIs<BnbNodeLpResult.Optimal>(
+                adapter.separateRootCuts(root, lp, ExecutionControl.Never),
+            )
+            Triple(tightened.objective, adapter.rootCutsAddedCount, adapter.rootCutRoundsRun)
+        }
+
+        openAdapter().use { adapter ->
+            val root = rootNode(id = 0L)
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
+            var targetRound = 1
+            var result: BnbNodeLpResult.Optimal? = null
+            for (slice in 0 until 10) {
+                val lp = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
+                val sliceStop = ExecutionControl { adapter.rootCutRoundsRun >= targetRound }
+                when (val step = adapter.separateRootCuts(root, lp, ExecutionControl.Never, sliceStop)) {
+                    is BnbNodeLpResult.Indeterminate -> {
+                        assertTrue(step.paused)
+                        targetRound++
+                    }
+                    is BnbNodeLpResult.Optimal -> {
+                        result = step
+                        break
+                    }
+                    else -> error("unexpected root cut result $step")
+                }
+            }
+            val tightened = assertIs<BnbNodeLpResult.Optimal>(result)
+            assertTrue(adapter.rootCutsAddedCount in 1..cutCap)
+            assertTrue(adapter.rootCutRoundsRun in 1..roundCap)
+            assertEquals(expectedBound, tightened.objective, 1e-6)
+            assertEquals(expectedCuts, adapter.rootCutsAddedCount)
+            assertEquals(expectedRounds, adapter.rootCutRoundsRun)
+            assertFalse(adapter.deferRootCutsForNextSlice())
+        }
+    }
+
+    private class TriggeredMark(
+        private val mark: ComparableTimeMark,
+        private val onCheck: () -> Unit,
+    ) : ComparableTimeMark {
+        override fun elapsedNow(): Duration {
+            onCheck()
+            return mark.elapsedNow()
+        }
+
+        override fun plus(duration: Duration): ComparableTimeMark = TriggeredMark(mark + duration, onCheck)
+
+        override fun minus(other: ComparableTimeMark): Duration = when (other) {
+            is TriggeredMark -> mark - other.mark
+            else -> mark - other
+        }
+
+        override fun compareTo(other: ComparableTimeMark): Int = when (other) {
+            is TriggeredMark -> mark.compareTo(other.mark)
+            else -> mark.compareTo(other)
+        }
+
+        override fun equals(other: Any?): Boolean = other is TriggeredMark && mark == other.mark
+
+        override fun hashCode(): Int = mark.hashCode()
     }
 }

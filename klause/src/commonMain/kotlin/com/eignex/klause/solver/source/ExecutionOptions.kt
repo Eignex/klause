@@ -268,6 +268,14 @@ class ExecutionOption<T> private constructor(
             OPEN_LINEAR,
         )
 
+        /** Whether an exact source runs the search it brings itself as a portfolio arm. */
+        val sourceArm: ExecutionOption<Boolean> = bool(
+            "source-arm", CAT_ARITHMETIC,
+            "Run an SMT-LIB script in an incremental session beside the engines that decide its lowered form. " +
+                "Other sources accept it without effect.", "true",
+            SOURCE_BOUNDARY,
+        )
+
         /** The `max-decisions` execution setting. */
         val maxDecisions: ExecutionOption<Long> = long(
             "max-decisions", CAT_BACKTRACK, "Maximum branching decisions per backtrack worker.", "unlimited",

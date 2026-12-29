@@ -60,7 +60,7 @@ class PortfolioAuxiliaryTrialTest {
         }
         val workers = listOf(
             trackingWorker("finder", 0, ScriptedSearch({ it == 0 }) { calls++ }),
-            trackingWorker("probe", 1, search).also { it.restartingSearch = true },
+            trackingWorker("probe", 1, search).also { it.family = ArmFamily.LocalSearch },
         )
 
         Portfolio.thompson(workers, maxSliceWork = 5_000L, reseedStaleThreshold = 1).use {

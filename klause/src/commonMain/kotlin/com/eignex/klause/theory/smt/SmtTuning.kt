@@ -23,27 +23,26 @@ internal object SmtTuning {
      * query before handing off to the snapshot solver (`open-theory` / `nonlinear-integer-theory`
      * / `polynomial-theory`). Measured on combined `QF_UFNIA` / `QF_UFNIRA` / `QF_UFNRA`
      * benchmarks where incremental linearization solves within ~100 refinement rounds while
-     * stalling integer nonlinear instances spin past 160 refinements. Like the two limits below it
-     * also bounds the session that leads a single-query script, where the same values were measured
-     * on 432 scripts of seven linear and word logics: 255 decided against 253 by the snapshot solver
-     * alone, and 555 s against 628 s on those that both decide. Exceeding this limit
-     * delegates the query to the snapshot pipeline on the remaining solve budget rather than
-     * ending the solve.
+     * stalling integer nonlinear instances spin past 160 refinements. Exceeding this limit delegates
+     * the query to the snapshot pipeline on the remaining solve budget rather than ending the solve.
+     *
+     * This limit and the two below also end the opening turn of a session on a single-query script, which then
+     * pauses and goes on as a worker of the portfolio, so no deduction is lost.
      */
     const val HANDOFF_REFINEMENT_LIMIT: Int = 160
 
     /**
-     * Maximum search decisions spent in an incremental SMT probe, of a nonlinear query or of a
-     * single-query script, before handing off to the snapshot solver. Incremental nonlinear wins complete within ~6,000
-     * decisions, while stalling `QF_UFNIA` instances churn 25,000+ decisions without refuting.
-     * Exceeding this limit hands off to the snapshot solver rather than terminating the solve.
+     * Maximum search decisions spent in an incremental SMT probe of a nonlinear query before handing
+     * off to the snapshot solver. Incremental nonlinear wins complete within ~6,000 decisions, while
+     * stalling `QF_UFNIA` instances churn 25,000+ decisions without refuting. Exceeding this limit
+     * hands off to the snapshot solver rather than terminating the solve.
      */
     const val HANDOFF_DECISION_LIMIT: Long = 10_000L
 
     /**
      * Maximum logical work units (LP solves, array checks, congruence closure, and search work)
-     * spent in an incremental SMT probe, of a nonlinear query or of a single-query script, before
-     * handing off to the snapshot solver. Catches low-decision-rate LP/array stalls (~400-1,500 decisions in 10 s on
+     * spent in an incremental SMT probe of a nonlinear query before handing off to the snapshot
+     * solver. Catches low-decision-rate LP/array stalls (~400-1,500 decisions in 10 s on
      * `QF_ANIA` and `QF_AUFNIA`) while letting sub-second incremental wins finish without fallback.
      * Exceeding this limit hands off to the snapshot solver rather than terminating the solve.
      */

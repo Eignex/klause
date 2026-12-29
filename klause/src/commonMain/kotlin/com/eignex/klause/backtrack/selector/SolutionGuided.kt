@@ -29,6 +29,13 @@ class SolutionGuided(private val base: ValueSelector) : ValueSelector {
     override fun values(session: PropagationSession, varRef: VarRef, rng: Random): Sequence<Long> =
         guide(session, varRef) { base.values(session, varRef, rng) }
 
+    internal fun valuesWithBaseTransform(
+        session: PropagationSession,
+        varRef: VarRef,
+        rng: Random,
+        transformBase: (Sequence<Long>) -> Sequence<Long>,
+    ): Sequence<Long> = guide(session, varRef) { transformBase(base.values(session, varRef, rng)) }
+
     private inline fun guide(
         session: PropagationSession,
         varRef: VarRef,

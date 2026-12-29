@@ -11,6 +11,7 @@ import com.eignex.klause.solver.execution.BlockComposer
 import com.eignex.klause.solver.execution.BlockTurn
 import com.eignex.klause.solver.execution.blockTurn
 import com.eignex.klause.solver.execution.joinIndependentWitnesses
+import com.eignex.klause.solver.execution.restrictedTo
 import com.eignex.klause.solver.execution.smallestFirst
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
@@ -48,6 +49,7 @@ import com.eignex.klause.solver.plan.projectBlocks
 import com.eignex.klause.solver.plan.requiresPolynomialCompletion
 import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.solver.source.EngineTuning
+import com.eignex.klause.solver.source.SourceSolveArm
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.withComponents
 import com.eignex.klause.theory.EncoderDecline
@@ -94,6 +96,7 @@ internal fun executePolynomialWithBlocks(
     engine: FiniteEngine,
     cores: Int,
     tuning: EngineTuning,
+    sourceArms: List<SourceSolveArm> = emptyList(),
 ): PolynomialTheoryExecution {
     require(cores > 0)
     if (request.preparedPlan.capabilities.admission(engine).runnable &&
@@ -104,13 +107,13 @@ internal fun executePolynomialWithBlocks(
         val layout = request.independentLayout
             ?: request.preparedPlan.factorProjections?.independentLayout(ExecutionControl { stop() })
         if (layout != null && layout.groups.size > 1) {
-            solvePolynomialBlocks(request, layout, params, engine, cores, tuning)?.let {
+            solvePolynomialBlocks(request, layout, params, engine, cores, tuning, sourceArms)?.let {
                 return it.withSourceSemantics(request.preparedPlan.sourceSemantics)
             }
         }
     }
     return OpenTheoryPipeline.execute(
-        request, params, engine, cores, tuning,
+        request, params, engine, cores, tuning, sourceArms,
     )
 }
 
@@ -122,6 +125,7 @@ private fun solvePolynomialBlocks(
     engine: FiniteEngine,
     cores: Int,
     tuning: EngineTuning,
+    sourceArms: List<SourceSolveArm>,
 ): PolynomialTheoryExecution? {
     val model = layout.selection.problem
     if (model !== request.resolvedModel().source) return null
@@ -133,7 +137,10 @@ private fun solvePolynomialBlocks(
         params.activeBacktrackCap(engine),
         params.activeLocalSearchCap(engine),
         preparationStats = { request.preparationStats(it) },
-        solveBlock = { block, share -> solvePolynomialBlock(block, params, share, engine, cores, tuning) },
+        sourceArms = sourceArms,
+        solveBlock = { block, share, arms ->
+            solvePolynomialBlock(block, params, share, engine, cores, tuning, arms)
+        },
         assembleWitness = { witness, workLeft ->
             val scope = QuadraticNativeScope(
                 params.copy(
@@ -159,7 +166,8 @@ internal fun solveIndependentBlocks(
     maximumCandidates: Long,
     maximumMoves: Long,
     preparationStats: (SolveStats) -> SolveStats = { it },
-    solveBlock: (IndependentSourceProjection, BlockBudgetShare) -> PolynomialTheoryExecution,
+    sourceArms: List<SourceSolveArm> = emptyList(),
+    solveBlock: (IndependentSourceProjection, BlockBudgetShare, List<SourceSolveArm>) -> PolynomialTheoryExecution,
     assembleWitness: (SourceCoordinateWitness, Long?) -> Pair<OpenTheoryAssignment?, PolynomialTheoryStats>,
 ): PolynomialTheoryExecution? {
     val stop = params.timeout.withAccounting(params.cancellation) or params.cancellation
@@ -171,11 +179,10 @@ internal fun solveIndependentBlocks(
         return PolynomialTheoryExecution(OpenTheoryResult.Unsat(stats), PolynomialTheoryStats())
     }
     val engineStop = engineCancellation(params, engine)
-    val blocks = layout.selection.projectBlocks(
-        layout.groups,
-        ExecutionControl { stop() || engineStop() },
-        includeUnused = false,
-    )?.smallestFirst() ?: return null
+    val divisionStop = ExecutionControl { stop() || engineStop() }
+    val blocks = layout.selection.projectBlocks(layout.groups, divisionStop, includeUnused = false)
+        ?.smallestFirst() ?: return null
+    val blockArms = sourceArms.restrictedTo(blocks, divisionStop)
     val budget = BlockBudget(
         stop = stop or engineStop,
         timeout = params.timeout,
@@ -194,7 +201,7 @@ internal fun solveIndependentBlocks(
         preparationStats(composer.stats()).withComponents(layout.stats.copy(outcomes = composer.outcomes))
     fun turn(index: Int, remaining: Int): BlockTurn {
         val share = budget.share(remaining)
-        val execution = solveBlock(blocks[index], share)
+        val execution = solveBlock(blocks[index], share, blockArms[index])
         polynomial = mergePolynomialStats(polynomial, execution.stats)
         budget.debit(execution, share)
         if (execution.result is OpenTheoryResult.Unknown) resource = execution.resource ?: resource
@@ -319,6 +326,7 @@ private class BlockBudget(
     }
 }
 
+@Suppress("LongParameterList")
 private fun solvePolynomialBlock(
     block: IndependentSourceProjection,
     params: PolynomialTheoryParams,
@@ -326,15 +334,16 @@ private fun solvePolynomialBlock(
     engine: FiniteEngine,
     cores: Int,
     tuning: EngineTuning,
+    sourceArms: List<SourceSolveArm>,
 ): PolynomialTheoryExecution {
     val blockModel = block.selection.problem
     val blockStop = share.timeout.withAccounting(share.cancellation) or share.cancellation
-    tryLinearOrFiniteBlock(block, params, share, engine, cores, blockStop, tuning)?.let { return it }
+    tryLinearOrFiniteBlock(block, params, share, engine, cores, blockStop, tuning, sourceArms)?.let { return it }
     val plan = blockModel.preparePolynomialExecutionPlan(projections = block.selection, cancellation = blockStop)
     if (plan.execution !is PreparedExecution.Polynomial) return unsupportedBlock(share, blockStop)
     return OpenTheoryPipeline.execute(
         plan.polynomialRequest(), params.forBlock(share), engine, cores,
-        tuning,
+        tuning, sourceArms,
     )
 }
 
@@ -355,19 +364,20 @@ internal fun tryLinearOrFiniteBlock(
     cores: Int,
     blockStop: ExecutionControl,
     tuning: EngineTuning,
+    sourceArms: List<SourceSolveArm>,
 ): PolynomialTheoryExecution? {
     val blockModel = block.selection.problem
     if (blockModel.requiresPolynomialCompletion(block.selection)) return null
     val prepStop = ExecutionControl { blockStop() }
     val selected = blockModel.componentPlan(block.selection, cancellation = prepStop)
     if (prepStop() || selected.encodingDecline == EncoderDecline.RESOURCE) return null
-    return solveLinearBlock(block, selected, params, share, engine, cores, tuning) {
+    return solveLinearBlock(block, selected, params, share, engine, cores, tuning, sourceArms) {
         blockModel.preparedWithComponents(selected)
     }
 }
 
 // Solves a block that [ownership] assigns whole to finite search or to a linear theory, or returns null when that
-// route does not admit [engine].
+// route does not admit [engine]. Finite search runs alone here, without the arms of the source.
 @Suppress("LongParameterList")
 internal fun solveLinearBlock(
     block: IndependentSourceProjection,
@@ -377,6 +387,7 @@ internal fun solveLinearBlock(
     engine: FiniteEngine,
     cores: Int,
     tuning: EngineTuning,
+    sourceArms: List<SourceSolveArm>,
     finitePlan: () -> PreparedSourcePlan,
 ): PolynomialTheoryExecution? {
     val blockModel = block.selection.problem
@@ -394,7 +405,7 @@ internal fun solveLinearBlock(
             val request = OpenTheoryRequest(blockModel, null, componentPlan = ownership)
             if (!request.preparedPlan.capabilities.admission(engine, ExecutionOperation.SATISFY).runnable) return null
             val execution = OpenTheoryPipeline.execute(
-                request, blockTheoryParams(params, share, engine), engine, cores, null, tuning,
+                request, blockTheoryParams(params, share, engine), engine, cores, null, tuning, sourceArms,
             )
             (execution as OpenTheoryExecution.Satisfy).result
         }

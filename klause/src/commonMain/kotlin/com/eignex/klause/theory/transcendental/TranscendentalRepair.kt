@@ -107,15 +107,23 @@ internal fun TranscendentalFormula.requiredAtoms(
 }
 
 private fun references(expression: TranscendentalExpression, id: Int, arithmetic: ExactRealArithmetic): Boolean {
+    visitTranscendental(expression, arithmetic.transcendental::step) { node ->
+        if (node is TranscendentalExpression.Variable && node.id.index == id) return true
+    }
+    return false
+}
+
+// Visits every formula and expression below [root] once.
+internal inline fun visitTranscendental(root: Any, step: () -> Unit, visit: (Any) -> Unit) {
     val pending = ArrayDeque<Any>()
     val visited = HashSet<IdentityKey>()
-    pending.addLast(expression)
+    pending.addLast(root)
     while (pending.isNotEmpty()) {
-        arithmetic.transcendental.step()
+        step()
         val node = pending.removeLast()
         if (!visited.add(IdentityKey(node))) continue
+        visit(node)
         when (node) {
-            is TranscendentalExpression.Variable -> if (node.id.index == id) return true
             is TranscendentalExpression.Function -> pending.addLast(node.argument)
             is TranscendentalExpression.Sum -> pending.addAll(node.operands)
             is TranscendentalExpression.Product -> pending.addAll(node.operands)
@@ -132,10 +140,9 @@ private fun references(expression: TranscendentalExpression, id: Int, arithmetic
             else -> Unit
         }
     }
-    return false
 }
 
-private fun inverse(
+internal fun inverse(
     function: TranscendentalFunction,
     desired: ExactRealValue,
     arithmetic: ExactRealArithmetic,

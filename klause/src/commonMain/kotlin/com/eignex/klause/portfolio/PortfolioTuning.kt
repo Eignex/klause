@@ -11,6 +11,11 @@ internal const val SEGMENT_REMAINING_SHARE: Double = 0.5
 // making no visible progress still advances. The other half stays with the arms that find solutions.
 internal const val IMPROVEMENT_PROOF_SHARE: Double = 0.5
 
+// The most a search the source brings itself may take of a run while another worker can use the lane, its opening turn
+// included. Of the SMT scripts left open by that turn, later turns at five times this share settled 1 of 1030 within
+// 20 s and took 3.6 % of the time. So a short run leaves the search after its opening, and a long one comes back to it.
+internal const val CONTINUED_SEARCH_SHARE: Double = 0.02
+
 // Least work of a segment under a node budget.
 internal const val MIN_TURN_WORK: Long = 512L
 

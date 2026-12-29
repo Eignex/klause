@@ -5,6 +5,7 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.bool.toLinearOp
 import com.eignex.klause.ir.BoolFoldDefinition
+import com.eignex.klause.ir.BooleanSourceLayout
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearObjectiveSpec
@@ -18,6 +19,7 @@ import com.eignex.klause.lowering.postEquivalence
 import com.eignex.klause.lowering.tseitinAnd
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.solver.source.SourceAttachment
@@ -28,6 +30,7 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
@@ -45,6 +48,7 @@ internal object OpbDecoder {
         cancellation: ExecutionControl,
     ): DeferredSourceOutcome {
         if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+        val ids = BooleanSourceLayout.Builder(document.numDeclaredVars)
         var top: Long? = null
         var hasNegativeCost = false
         var hasObjectiveProducts = false
@@ -52,17 +56,29 @@ internal object OpbDecoder {
             if (cancellation.stoppedAfter()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
             when (statement) {
                 is OpbStatement.SoftHeader -> top = statement.top
-                is OpbStatement.Constraint -> if ((statement.softCost ?: 0L) < 0L) hasNegativeCost = true
+                is OpbStatement.Constraint -> {
+                    if ((statement.softCost ?: 0L) < 0L) hasNegativeCost = true
+                    if (!ids.includeTerms(statement.relation.terms, cancellation)) {
+                        return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+                    }
+                }
                 is OpbStatement.Objective -> {
                     val terms = statement.terms
+                    if (!ids.includeTerms(terms, cancellation)) {
+                        return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+                    }
                     if (terms !is OpbTerms || terms.hasProducts) hasObjectiveProducts = true
                 }
             }
         }
 
+        val layout = ids.build()
+
         fun lower(reduceObjective: Boolean): DeferredSourceOutcome {
             val lowering = Lowering(
-                document.numDeclaredVars,
+                layout?.active ?: document.numDeclaredVars,
+                layout,
+                document,
                 settings,
                 document.semantics,
                 top,
@@ -70,10 +86,17 @@ internal object OpbDecoder {
                 cancellation = cancellation,
                 reduceObjective = reduceObjective,
             )
-            for (statement in document.statements) {
-                if (!lowering.accept(statement)) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+            return try {
+                for (statement in document.statements) {
+                    if (!lowering.accept(statement)) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+                }
+                lowering.finish()
+            } catch (_: BooleanCapacityExceeded) {
+                DeferredSourceOutcome.Declined(
+                    TerminationReason.RepresentationDeclined,
+                    "OPB indicators exceed the supported Boolean variable range",
+                )
             }
-            return lowering.finish()
         }
 
         val result = lower(reduceObjective = true)
@@ -86,8 +109,30 @@ internal object OpbDecoder {
         } else result
     }
 
+    private fun BooleanSourceLayout.Builder.includeTerms(
+        terms: List<OpbTerm>,
+        cancellation: ExecutionControl,
+    ): Boolean {
+        if (terms is OpbTerms && !terms.hasProducts) {
+            for (index in terms.indices) {
+                if (cancellation.stoppedAfter()) return false
+                include(Lit.variable(terms.literal(index)))
+            }
+        } else {
+            for (term in terms) {
+                if (cancellation.stoppedAfter(term.literals.size.toLong().coerceAtLeast(1L))) return false
+                includeLiterals(term.literals)
+            }
+        }
+        return true
+    }
+
+    private class BooleanCapacityExceeded : RuntimeException()
+
     private class Lowering(
-        numDeclaredVars: Int,
+        activeVars: Int,
+        private val layout: BooleanSourceLayout?,
+        private val document: OpbDocument,
         settings: ProblemSettings,
         private val semantics: EffectiveSourceSemantics,
         expectedSoftTop: Long?,
@@ -95,7 +140,7 @@ internal object OpbDecoder {
         private val cancellation: ExecutionControl,
         private val reduceObjective: Boolean,
     ) {
-        private val builder = ProblemBuilder(settings, semantics).apply { reserveBoolVars(numDeclaredVars) }
+        private val builder = ProblemBuilder(settings, semantics).apply { reserveBoolVars(activeVars) }
         private val boolFolds = ArrayList<BoolFoldDefinition>()
         private val productCache = HashMap<List<Int>, Int>()
         private val retainHardConstants = HardRowConstants()::retain
@@ -109,6 +154,11 @@ internal object OpbDecoder {
         private val softViolations = IntArrayList()
         private val fixedCosts = LongArrayList()
         private var fixedCost = BIG_ZERO
+
+        private fun newIndicator(): Int {
+            if (builder.numBoolVars == Lit.MAX_BOOL_VARS) throw BooleanCapacityExceeded()
+            return builder.newBool()
+        }
 
         fun accept(statement: OpbStatement): Boolean {
             if (cancellation()) return false
@@ -151,7 +201,7 @@ internal object OpbDecoder {
             if (!hardened && softCost != null && literals.all { Lit.variable(it) == Lit.variable(literals[0]) }) {
                 return foldUnary(relation, literals, softCost)
             }
-            val sat = if (hardened) null else softCost?.let { builder.newBool() }
+            val sat = if (hardened) null else softCost?.let { newIndicator() }
             val signedWeights = (terms as? OpbTerms)?.longCoefficients
             builder.factors += if (signedWeights != null && relation.bound.fitsLong()) {
                 val bound = relation.bound.toLongExact()
@@ -237,9 +287,10 @@ internal object OpbDecoder {
                 }
             } else null
             if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-            val problem = builder.build()
+            val compact = builder.build()
+            val problem = if (layout == null) compact else compact.copy(sourceLayout = layout)
             val attachment = SourceAttachment(problem, emptyIntArray(), boolFolds)
-            val linearObjective = objective?.toLinearObjective()
+            val linearObjective = objective?.toLinearObjective()?.inBooleanLayout(layout, document::sourceCost)
             return DeferredSourceOutcome.Ready(
                 attachment = attachment,
                 objective = linearObjective,
@@ -310,7 +361,7 @@ internal object OpbDecoder {
             } else {
                 for (index in 0 until fixedCosts.size) {
                     if (cancellation.stoppedAfter()) return false
-                    val variable = builder.newBool()
+                    val variable = newIndicator()
                     builder.factors += Clause(intArrayOf(Lit.make(variable, true)))
                     objectiveWeights[variable] = bigIntOf(fixedCosts[index])
                 }
@@ -323,7 +374,7 @@ internal object OpbDecoder {
         }
 
         private fun priceSeparately(violation: Int, cost: BigInt) {
-            val variable = builder.newBool()
+            val variable = newIndicator()
             builder.postEquivalence(Lit.make(variable, true), violation)
             objectiveWeights[variable] = cost
         }
@@ -393,18 +444,21 @@ internal object OpbDecoder {
 
         private fun literalFor(terms: OpbTerms, index: Int): Int? {
             cancellation.charge(1L)
-            return if (cancellation()) null else terms.literal(index)
+            if (cancellation()) return null
+            val literal = terms.literal(index)
+            return layout?.literal(literal) ?: literal
         }
 
         private fun literalFor(literals: IntArray): Int? {
             if (cancellation.stoppedAfter(literals.size.toLong().coerceAtLeast(1L))) return null
-            if (literals.size == 1) return literals[0]
-            val key = literals.asList()
+            val mapped = layout?.literals(literals) ?: literals
+            if (mapped.size == 1) return mapped[0]
+            val key = mapped.asList()
             return productCache.getOrPut(key) {
-                val indicator = builder.tseitinAnd(key)
+                val indicator = builder.tseitinAnd(key, Lit.make(newIndicator(), true))
                 boolFolds += BoolFoldDefinition.takeLiterals(
                     Lit.variable(indicator),
-                    literals.copyOf(),
+                    mapped.copyOf(),
                     isAnd = true,
                 )
                 indicator
@@ -456,4 +510,29 @@ internal object OpbDecoder {
             return IntegerConstants(constsOf(weights), bound).also { recent[slot] = it }
         }
     }
+}
+
+private fun OpbDocument.sourceCost(sample: Sample): BigFraction {
+    fun evaluate(terms: List<OpbTerm>): BigInt {
+        var sum = BIG_ZERO
+        for (term in terms) {
+            if (term.literals.all { Lit.evaluate(it, sample.boolValue(Lit.variable(it))) }) sum += term.coefficient
+        }
+        return sum
+    }
+
+    var cost = BIG_ZERO
+    for (statement in statements) {
+        when (statement) {
+            is OpbStatement.Objective -> cost += evaluate(statement.terms)
+            is OpbStatement.Constraint -> {
+                val penalty = statement.softCost ?: continue
+                val relation = statement.relation
+                val order = evaluate(relation.terms).compareTo(relation.bound)
+                if (!relation.op.toLinearOp().holds(order)) cost += bigIntOf(penalty)
+            }
+            is OpbStatement.SoftHeader -> Unit
+        }
+    }
+    return BigFraction.ofInteger(cost)
 }

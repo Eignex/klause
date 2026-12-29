@@ -18,10 +18,14 @@ internal const val POLISH_ENTRIES_PER_CHARGE: Int = 16
 // tolerance-coupled or A/B-tied margins remain in `BnbMargins.kt` and `BnbLinearMargins.kt`.
 internal data class BnbTuning(
     // Root cut rounds: under aggressive emphasis, separation stops after aggressiveRootCutRounds and search
-    // continues with the cuts already added; exceeding rootCutSliceFraction of the remaining slice ends root
-    // cut separation early and starts branching.
+    // continues with the cuts already added; exceeding rootCutSliceFraction of the remaining slice defers
+    // pending root cut rounds to the next portfolio slice. At most rootCutMaxStalledDeferrals consecutive
+    // slices may defer without appending a cut round (3 spans >3x geometric portfolio slice growth at 1.5x);
+    // exceeding it yields the root to branching while keeping pending progress for later work-funded in-root
+    // restarts so tiny or slow slices neither stall at the root nor permanently abandon root cuts.
     val aggressiveRootCutRounds: Int = 10,
     val rootCutSliceFraction: Double = 0.4,
+    val rootCutMaxStalledDeferrals: Int = 3,
     // Tree-node local cut separation: runs a single bounded cut round at depths 1..nodeCutMaxDepth (every node
     // up to nodeCutFullDepth, then every nodeCutCadence-th eligible node), adding at most nodeCutMaxCuts scoped
     // rows per node. Zero nodeCutMaxDepth or nodeCutMaxCuts disables tree-node cuts and proceeds directly to
@@ -225,6 +229,7 @@ internal data class BnbTuning(
         require(rootCutSliceFraction.isFinite() && rootCutSliceFraction > 0.0 && rootCutSliceFraction <= 1.0) {
             "rootCutSliceFraction must be in (0, 1]"
         }
+        require(rootCutMaxStalledDeferrals >= 0) { "rootCutMaxStalledDeferrals must be >= 0" }
         require(nodeCutMaxDepth >= 0) { "nodeCutMaxDepth must be >= 0" }
         require(nodeCutFullDepth >= 0) { "nodeCutFullDepth must be >= 0" }
         require(nodeCutCadence > 0L) { "nodeCutCadence must be > 0" }

@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack.selector
 
+import com.eignex.klause.backtrack.TierVarSelect
 import com.eignex.klause.backtrack.TieredValueSelector
 import com.eignex.klause.backtrack.TieredVariableSelector
 import com.eignex.klause.propagation.PropagationResult
@@ -200,12 +201,14 @@ internal fun VariableSelector.primitiveUnassign(): PrimitiveUnassignSelector = w
 internal fun VariableSelector.needsConflictFactors(): Boolean = when (this) {
     is SelectorNeeds -> needsConflictFactors
     is LastConflict -> needsConflictFactors()
-    is TieredVariableSelector -> fallback.needsConflictFactors()
+    is TieredVariableSelector -> tiers.any { it.varSelect == TierVarSelect.DomWdeg } || fallback.needsConflictFactors()
     is DomWdeg -> true
     is Chb,
     is ActivityBasedSearch,
     is RegressionVariableSelector,
     SmallestDomain,
+    MostConstrained,
+    Occurrence,
     LargestDomain,
     SmallestLowerBound,
     LargestUpperBound,
@@ -224,6 +227,8 @@ internal fun VariableSelector.needsPropagationImplied(): Boolean = when (this) {
     is DomWdeg,
     is RegressionVariableSelector,
     SmallestDomain,
+    MostConstrained,
+    Occurrence,
     LargestDomain,
     SmallestLowerBound,
     LargestUpperBound,

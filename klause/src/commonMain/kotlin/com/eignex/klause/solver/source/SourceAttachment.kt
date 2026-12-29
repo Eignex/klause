@@ -31,6 +31,7 @@ class SourceAttachment private constructor(
     internal val witnessValidators: List<SourceWitnessValidator> = emptyList(),
     internal val weightedClauses: WeightedClauseSource? = null,
     internal val deferredSource: DeferredSource? = null,
+    internal val solveArms: List<SourceSolveArm> = emptyList(),
 ) : SourceSemanticsOwner {
     /** Attach the canonical factor model and its neutral construction hints. */
     constructor(
@@ -114,12 +115,24 @@ class SourceAttachment private constructor(
     /** Add an original-source witness check, preserving this attachment and its source identity. */
     internal fun withWitnessValidator(validator: SourceWitnessValidator): SourceAttachment = SourceAttachment(
         factorSource, formula, definitions, search, settings, definitionReferences, witnessValidators + validator,
-        weightedClauses, deferredSource,
+        weightedClauses, deferredSource, solveArms,
     )
 
-    internal fun withFactorProblem(certified: Problem): SourceAttachment = SourceAttachment(
-        certified, formula, definitions, search, settings, definitionReferences, witnessValidators,
-        weightedClauses, deferredSource,
+    /**
+     * Add searches of the original source, whose points name columns of the attached factor problem or formula. A run
+     * that takes only some of them takes the first.
+     */
+    internal fun withSolveArms(arms: List<SourceSolveArm>): SourceAttachment = SourceAttachment(
+        factorSource, formula, definitions, search, settings, definitionReferences, witnessValidators,
+        weightedClauses, deferredSource, solveArms + arms,
+    )
+
+    internal fun withFactorProblem(
+        certified: Problem,
+        references: SourceDefinitionReferences? = definitionReferences,
+    ): SourceAttachment = SourceAttachment(
+        certified, formula, definitions, search, settings, references, witnessValidators,
+        weightedClauses, deferredSource, solveArms,
     )
 }
 

@@ -1,0 +1,50 @@
+package com.eignex.klause.engine
+
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.NumberedBooleanScope
+import com.eignex.klause.util.ExecutionControl
+
+internal fun SolveResult.inSourceOrder(scope: NumberedBooleanScope): SolveResult = when (this) {
+    is SolveResult.Sat -> copy(assignment = scope.lift(assignment))
+    is SolveResult.Unknown -> this
+    is SolveResult.Unsat -> copy(assumptionCore = assumptionCore?.let { pins ->
+        Assumptions(
+            IntArray(pins.numBools) { scope.layout.sourceId(pins.boolKeys[it]) }, pins.boolValues,
+            pins.intKeys, pins.intValues, pins.deductions,
+        )
+    })
+}
+
+internal fun MinimizeResult.inSourceOrder(scope: NumberedBooleanScope): MinimizeResult = when (this) {
+    is MinimizeResult.Optimal -> copy(sample = scope.lift(sample))
+    is MinimizeResult.BestFound -> copy(sample = scope.lift(sample))
+    is MinimizeResult.Unbounded -> copy(sample = scope.lift(sample))
+    is MinimizeResult.Infeasible, is MinimizeResult.Unknown -> this
+}
+
+internal fun ResumableSolve.inSourceOrder(scope: NumberedBooleanScope): ResumableSolve =
+    object : ResumableSolve by this {
+        override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
+            this@inSourceOrder.runSlice(global, sliceMillis, sliceNodes)?.inSourceOrder(scope)
+    }
+
+internal fun ResumableSearch.inSourceOrder(scope: NumberedBooleanScope): ResumableSearch =
+    object : ResumableSearch by this {
+        override fun runSlice(
+            global: ExecutionControl,
+            sliceMillis: Long,
+            sliceNodes: Long,
+            onIncumbent: (MinimizeResult.WithSample) -> Unit,
+        ): MinimizeResult? = this@inSourceOrder.runSlice(global, sliceMillis, sliceNodes) {
+            onIncumbent(it.inSourceOrder(scope) as MinimizeResult.WithSample)
+        }?.inSourceOrder(scope)
+    }
+
+internal fun SearchStream<MinimizeResult>.inSourceOrder(scope: NumberedBooleanScope): SearchStream<MinimizeResult> =
+    PullSearchStream(
+        pull = { if (hasNext()) next().inSourceOrder(scope) else null },
+        release = ::close,
+        terminal = { isDone },
+    )

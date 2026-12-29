@@ -110,6 +110,8 @@ internal class NonlinearIntegerBnbSearch(
     private val initialCadWorkBudget: Long = NONLINEAR_NODE_CAD_INITIAL_WORK,
     private val initialCadProjectionBudget: Long = NONLINEAR_NODE_CAD_INITIAL_PROJECTIONS,
     private val scope: ExecutionScope? = null,
+    // Pauses the search as the end of its own slice does, for a caller that runs it inside a slice.
+    private val containingSlice: ExecutionControl = ExecutionControl.Never,
 ) : ResumableSolve {
     private var activeGlobal: ExecutionControl = ExecutionControl.Never
     private val funding = if (scope != null && polynomial.maximumWork != null) {
@@ -161,6 +163,8 @@ internal class NonlinearIntegerBnbSearch(
         lpWork = { lanes.fold(retainedWork) { total, lane -> saturatedAdd(total, lane.adapter.workSpent) } },
         propagationWork = { 0L },
     )
+    private val sliceExpired: () -> Boolean = if (containingSlice === ExecutionControl.Never) slice::expired
+    else ({ slice.expired() || containingSlice() })
 
     override val isDone: Boolean get() = result != null
     override val stats: SolveStats get() = searchStats
@@ -189,14 +193,15 @@ internal class NonlinearIntegerBnbSearch(
 
             val terminal = if (scope == null) {
                 val lane = lanes.singleOrNull() ?: frontier.openLane()
-                lane.adapter.sliceExpired = slice::expired
-                lane.engine.runSlice(lifetime, sliceMillis, slice.remainingNodes(), workExpired = slice::expired)
+                lane.adapter.sliceExpired = sliceExpired
+                lane.engine.runSlice(lifetime, sliceMillis, slice.remainingNodes(), workExpired = sliceExpired)
             } else {
-                frontier.advance(lifetime, slice::expired) { adapter, index, width ->
+                frontier.advance(lifetime, sliceExpired) { adapter, index, width ->
                     val start = adapter.workSpent
                     val allowance = slice.remainingLpWork()?.let { it / width + if (index < it % width) 1 else 0 }
                     adapter.sliceExpired = {
-                        slice.deadline?.hasPassedNow() == true ||
+                        containingSlice() ||
+                            slice.deadline?.hasPassedNow() == true ||
                             (allowance != null && adapter.workSpent - start >= allowance)
                     }
                 }

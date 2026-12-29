@@ -59,20 +59,23 @@ class PortfolioSchedulingTest {
     }
 
     @Test
-    fun `non-restarting complete search should reach improvements beyond non-improving segments`() {
-        for (threshold in listOf(1, 3)) {
-            var slices = 0
-            val worker = PortfolioWorker.ofMinimize(
-                "complete",
-                0,
-                resumable = { ScriptedSearch({ it == 0 || it == 5 }) { slices++ } },
-            ) { _, _, _, _ -> error("the retained handle must resume") }
+    fun `complete search should reach improvements beyond non improving segments`() {
+        for (restarting in listOf(false, true)) {
+            for (threshold in listOf(1, 3)) {
+                var slices = 0
+                val worker = PortfolioWorker.ofMinimize(
+                    "complete",
+                    0,
+                    resumable = { ScriptedSearch({ it == 0 || it == 5 }) { slices++ } },
+                ) { _, _, _, _ -> error("the retained handle must resume") }
+                    .also { it.restartingSearch = restarting }
 
-            val result = Portfolio.thompson(listOf(worker), reseedStaleThreshold = threshold).use {
-                it.minimize(ExecutionControl { slices >= 10 })
+                val result = Portfolio.thompson(listOf(worker), reseedStaleThreshold = threshold).use {
+                    it.minimize(ExecutionControl { slices >= 10 })
+                }
+
+                assertEquals(998.0, assertIs<MinimizeResult.BestFound>(result).objectiveValue)
             }
-
-            assertEquals(998.0, assertIs<MinimizeResult.BestFound>(result).objectiveValue)
         }
     }
 

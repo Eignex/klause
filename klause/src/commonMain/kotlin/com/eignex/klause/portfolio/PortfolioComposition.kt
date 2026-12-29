@@ -100,9 +100,9 @@ data class PortfolioScenario(
     /** Share of the arm bandit's evidence kept across the first incumbent. */
     val phaseRetention: Double = Portfolio.DEFAULT_PHASE_RETENTION,
     /**
-     * Non-improving segments before an observable arm reseeds; scheduled restarting backtrack arms count
+     * Non-improving segments before an observable arm reseeds; turn-capped scheduled segments count
      * equivalent base work segments. Whole lanes count each positive-work return. Zero disables reseeding.
-     * Complete search without a restart schedule retains its traversal across tighter incumbent cutoffs.
+     * Complete search retains its handle across tighter incumbent cutoffs.
      */
     val reseedStaleThreshold: Int = DEFAULT_RESEED_STALE_THRESHOLD,
     /** Optional solve-spanning decision-node allowance. Applied here so every arm that runs a backtrack engine

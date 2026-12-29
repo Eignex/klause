@@ -27,7 +27,8 @@ internal fun PreparedSourcePlan.sourceCoordinates(cancellation: ExecutionControl
         if (coordinate.kind != SourceCoordinate.Kind.Real || coordinate.id != id) return null
     }
     val ints = IntArray(sourceIntCount)
-    repeat(sourceBoolCount) {
+    // Lowered definitions name compact columns, including private indicators.
+    repeat(canonicalBoolCount) {
         if (cancellation.stoppedAfter()) return null
     }
     for (id in ints.indices) {
@@ -36,7 +37,7 @@ internal fun PreparedSourcePlan.sourceCoordinates(cancellation: ExecutionControl
         if (coordinate.kind != SourceCoordinate.Kind.Integer) return null
         ints[id] = coordinate.id
     }
-    return VarRemap.takeWithBooleanIdentity(sourceBoolCount, ints)
+    return VarRemap.takeWithBooleanIdentity(canonicalBoolCount, ints)
 }
 
 internal fun SearchHints.remapped(mapping: VarRemap, cancellation: ExecutionControl): SearchHints? {

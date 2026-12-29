@@ -231,18 +231,18 @@ extensions for one objective and for `exp`, `log`, `sin` and `cos`.
 **Bitvectors become circuits.** A 32-bit word is lowered to 32 Booleans, and addition to
 the same carry chain a hardware adder uses. The search then sees ordinary Boolean
 structure and can learn about single bits, at the price of large encodings for
-multiplication and division. A script that holds words, functions or arrays gets its model from the
-incremental session: the clauses of its circuits, and beside them a linear row for every comparison
-of integers or reals and a product for every multiplication of two unknowns. A session that
+multiplication and division. A script that holds words, functions, arrays or datatypes gets its
+model from the incremental session: the clauses of its circuits, and beside them a linear row for
+every comparison of integers or reals and a product for every multiplication of two unknowns. A session that
 searches puts large operations off until they matter. One that only produces a model writes
 every operation out, since the engines of the portfolio know nothing of what was put off.
 Conversions between words and integers stay exact. A word read as an integer is a weighted sum
 of its bits. Turning an unbounded integer into an 8-bit word introduces a quotient `k` with
 `x = word + 256k`, and neither `x` nor `k` receives an invented bound. A few scripts hold
-something that no row or product can say, such as a logarithm, or divide a real by an unknown.
-The session then takes only the words out: it states the same circuits as clauses, and what is left
-is a script over Booleans and numbers for the arithmetic front ends to read. A word operation
-therefore has one meaning, whatever stands beside it.
+something that no row or product can say, such as a logarithm. The session then takes only the
+words out: it states the same circuits as clauses, and what is left is a script over Booleans and
+numbers for the arithmetic front ends to read. A word operation therefore has one meaning,
+whatever stands beside it.
 
 **Arrays and functions are reduced to the terms that occur.** A function symbol without a
 definition may be any function, as long as equal arguments give equal results. Only
@@ -271,8 +271,17 @@ polymorphic or mutually recursive types. In live incremental sessions, datatype 
 runs directly on the congruence graph with on-demand clash, injectivity, collapse,
 projection and acyclicity lemmas, while finite datatypes enforce their exact cardinalities
 through collapse and wrong-constructor selectors behave as total uninterpreted functions.
-When combined with theories outside the live session, ground datatype terms lower to
-constructor tags, field values and acyclicity constraints.
+
+A session that only produces a model has no search to raise those lemmas, so it numbers the values
+instead. Every constructor owns a range of the numbers, as wide as the formula has terms that can
+use it. `nil` takes a single number and every `cons` a higher one. The number of a list then tells
+its constructor, no list has two, and a sort of three colors has three values without a word about
+it. Two terms with equal numbers have equal fields. Two different lists need no reason to differ as
+long as the formula leaves some field of one of them open, since that field can hold a value of its
+own. Otherwise a clause says that one of the fields differs. A pair of Booleans has only four values
+to give away, so there the fields are always compared. A list has a higher number than its tail,
+which rules out a list that contains itself. Where several constructors or sorts refer to each
+other, a height next to the number says the same.
 
 **Partial functions are total.** SMT-LIB says that `x / 0` has *some* value, unspecified
 but always the same for the same `x`. A formula claiming that `n` divided by zero is 7 is
@@ -281,7 +290,7 @@ includes the chosen interpretation when it reports the model.
 
 A solution of the reduced problem is not yet a solution of the formula. Words, arrays,
 datatypes and functions are rebuilt from the private variables, and the original
-operations, or the assertions of a script that holds words, functions or arrays, are evaluated on them
+operations, or the assertions of a script that holds any of these, are evaluated on them
 before `sat` is reported. A session evaluates every active assertion and assumption, exactly as
 written, on the values it rebuilt. If one of them is false, something between the script and its search
 went wrong, and the answer is `unknown` instead of `sat`. An assertion whose value a session
@@ -300,29 +309,46 @@ directly from the search's assumption refutation. A script that enters unsupport
 such as transcendental functions or variable exponents, falls back to solving an independent
 snapshot of the active assertions, with QuickXplain (Junker, 2004) for unsat cores.
 
-**The session goes first, the portfolio follows.** Many files hold one question over numbers or
-words, which the [portfolio](13-portfolio.md) could take from the start with its presolve and its
-specialized nonlinear procedures. An easy one can be over before a team of workers has
-even been prepared, so a session tries the question first, under a limit on its decisions and
-its work. A question it cannot express or settle within that limit goes to the portfolio as a
-snapshot. Both draw on one time limit and one node limit, so the portfolio gets what the session
-left. A script that asks several questions, wants an unsat core or uses functions, datatypes or
-arrays of numbers keeps its session for as long as it runs, and there only questions with
-products of variables have such a limit. Streamed input is treated the same way, since nobody
-knows what it will ask next. Naming an engine or an LP level for a single question skips this
-trial, since the caller then wants that search. An explicit presolve level skips every session,
-and so does a request for all solutions of a question without an objective.
+**One question starts in a session.** Many files hold one question over numbers or words. A
+session settles many of them in less time than it takes to lower the file to constraints, so it
+goes first and reads the script as it was written. This opening ends with an answer, or with a
+pause after a small part of the time the solve has. A model found here has been checked against
+the script and needs nothing else.
+
+If the question is still open, the script is lowered and the [portfolio](13-portfolio.md) takes
+over. The paused session joins it as one of the workers, next to local search and the engines of
+the lowered problem, and goes on with the clauses it has learned and the choices it had made. A
+model it finds enters the portfolio once it is completed to a checked solution of the
+constraints, and its refutation settles the question. The run ends as soon as the session has an
+answer of its own, so a completion that is slow or fails costs no answer. A script that the
+constraints cannot hold leaves the portfolio nothing to solve, and the session then goes on alone.
+
+With an objective the session looks for better models. The cost of a solution is then its cost in
+the constraints, and a cost that the session proves unbeatable is the optimum once a solution of
+that cost is known, whichever worker found it. The best model of the opening is the first thing
+the session offers the others. When the lowered problem falls apart into independent blocks, the
+session on the whole script is given up, since its clauses do not divide, and each block gets a
+new one.
+
+**Several questions stay in one session.** A script that asks several questions, wants an unsat
+core or uses functions, datatypes or arrays of numbers keeps one session for as long as it runs,
+without a portfolio beside it, and only questions with products of variables are handed over when
+the session gets stuck. Streamed input is treated the same way, since nobody knows what it will
+ask next. An explicit presolve level skips the persistent session as well as the opening, and a
+chosen engine skips the opening.
 
 **An objective is a series of questions.** The session answers `minimize` and `maximize` by
 asking for a model and then for a better one, with the bound on the objective as a temporary
 assumption, so nothing of it constrains a later check. Each model fixes the Boolean choices,
-which array indices are equal and one factor of every product. What is left is a linear
-program, and it says how far the objective can move before some choice has to change. The
-next question asks for that value. In `(assert (or (>= x 5) (= x 3)))` with `(minimize x)`, a
-model with `x = 8` leads to 5, and asking for less than 5 leads to 3. When nothing better
-exists the last model is optimal. If the linear program can improve forever the objective is
-unbounded, and if it only approaches a value that no model reaches, that value is reported as
-an infimum or supremum. A search that stops early reports the best model it has.
+which array indices are equal and one factor of every product. What is left is a linear program,
+and it says how far the objective can move before some choice has to change. The next question
+asks for that value. In `(assert (or (>= x 5) (= x 3)))` with `(minimize x)`, a model with
+`x = 8` leads to 5, and asking for less than 5 leads to 3. When nothing better exists the last
+model is optimal. In a portfolio another worker may already have a solution at 3. The session
+then asks for less than 3 at once, and finding nothing proves that solution optimal without a
+model of its own. If the linear program can improve forever the objective is unbounded, and if
+it only approaches a value that no model reaches, that value is reported as an infimum or
+supremum. A search that stops early reports the best model it has.
 
 A recursive definition is an equation over every argument, more than a ground search can
 hold. A check assumes the equation at the arguments the script mentions, which is enough to

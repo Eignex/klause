@@ -27,6 +27,8 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     private val pbResolvent: PbConflictResolvent? =
         if (state.pbLearning && state.problem.numBoolVars > 0) PbConflictResolvent(state, this) else null
 
+    private val integerLearningBackoff = IntegerLearningBackoff()
+
     // Its bump sets feed VSIDS.
     private var lastResolvent: ConflictResolvent = clauseResolvent
 
@@ -355,7 +357,9 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                         lastResolvent = clauseResolvent
                         return it
                     }
-                    IntegerConflictLearner(state).learn(seedFactorId, currentLevel, it)
+                    integerLearningBackoff.attempt(state) {
+                        IntegerConflictLearner(state).learn(seedFactorId, currentLevel, it)
+                    }
                 }
                 if (fallback !is AnalysisResult.Learned) {
                     state.arithmeticLearningTrace?.record("integer.decline.no-clausal-fallback")

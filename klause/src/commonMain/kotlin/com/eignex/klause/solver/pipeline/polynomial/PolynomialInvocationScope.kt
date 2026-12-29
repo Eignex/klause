@@ -9,6 +9,7 @@ import com.eignex.klause.theory.qfnra.PolynomialTheoryInvocation
 import com.eignex.klause.theory.qfnra.PolynomialTheoryService
 import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.countingAdmitted
 import com.eignex.util.concurrent.Mutex
 
 internal class PolynomialInvocationScope(
@@ -28,11 +29,13 @@ internal class PolynomialInvocationScope(
     fun workerCancellation(slot: PortfolioWorkerSlot): ExecutionControl =
         native.worker(slot.index, params.maximumWork?.let(slot::nativeAllowance)).polynomial or slot.cancellation
 
-    fun worker(slot: PortfolioWorkerSlot): PolynomialTheoryInvocation {
+    // [onWork] also hears of every unit of work the invocation spends.
+    fun worker(slot: PortfolioWorkerSlot, onWork: ((Long) -> Unit)? = null): PolynomialTheoryInvocation {
         val limit = params.maximumWork?.let(slot::nativeAllowance)
         val scope = native.worker(slot.index, limit)
+        val stop = scope.polynomial or slot.cancellation
         val invocation = service.invocation(QfNraParams(
-            scope.polynomial or slot.cancellation, maximumWork = null,
+            if (onWork == null) stop else stop.countingAdmitted(onWork), maximumWork = null,
             polynomialLimits = params.polynomialLimits,
             bnbTuning = tuning.bnb,
             lpEngineTuning = tuning.lpEngine,

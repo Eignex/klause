@@ -11,7 +11,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 // Scripts with functions and free sorts whose problem comes from the clauses and rows of an incremental session.
@@ -167,24 +166,88 @@ class SmtCongruenceExportTest {
     }
 
     @Test
-    fun `a function beside a term without rational columns should be left to the ground reduction`() {
-        val function = "(declare-const x Real) (declare-fun f (Real) Real)"
+    fun `irrational arguments that are equal should have one result`() {
+        val parsed = export("$ROOTS (assert (distinct (f (* 2.0 x)) (f y)))")
 
-        assertNull(exportOrNull("$function (assert (= (f (* x x)) 2.0))"))
-        assertNull(exportOrNull("(declare-sort F 1) (declare-const a (F Int)) (assert (= a a))"))
-        assertNotNull(exportOrNull("$function (assert (= (f (* 2.0 x)) 2.0))"))
+        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
+    }
+
+    @Test
+    fun `a function should be read back at irrational arguments`() {
+        val parsed = export("$ROOTS (assert (= (f (* 2.0 x)) 1.0)) (assert (= (f y) 1.0)) (assert (= (f x) y))")
+
+        val values = parsed.modelValues()
+
+        val results = assertIs<SmtValue.Function>(values.getValue("f")).entries.map { it.second.toSmtLib() }
+        assertEquals(2, results.size)
+        assertEquals(1, results.count { it == "1.0" })
+        assertEquals(1, results.count { it.startsWith("(root-obj") })
+    }
+
+    @Test
+    fun `a real division by a product that is zero should be a division by zero`() {
+        val parsed = export(
+            "(declare-sort S 0) (declare-const x Real) (declare-const y Real) (assert (= (* y y) 0.0)) " +
+                "(assert (distinct (/ x (* y y)) (/ x 0.0)))",
+        )
+
+        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
+    }
+
+    @Test
+    fun `an instance of a sort with arguments should be one sort however it is written`() {
+        val parsed = export(
+            "(declare-sort F 2) (define-sort G (T) (F T Bool)) (declare-const a (G Int)) (declare-const p Bool) " +
+                "(declare-const b (F Int Bool)) (declare-fun f ((F Int Bool)) Int) (assert (or p (= a b))) " +
+                "(assert (or (not p) (= a b))) (assert (distinct (f a) (f b)))",
+        )
+
+        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
+    }
+
+    @Test
+    fun `values of a sort with arguments should be read back with their instance`() {
+        val parsed = export(
+            "(declare-sort U 0) (declare-sort F 1) (declare-const a (F (F U))) (declare-const b (F (F U))) " +
+                "(declare-fun f ((F (F U))) (F U)) (assert (distinct a b)) (assert (distinct (f a) (f b)))",
+        )
+
+        val values = parsed.modelValues()
+
+        assertEquals("(F (F U))", assertIs<SmtValue.Uninterpreted>(values.getValue("a")).sort.toSmtLib())
+        assertTrue(values.getValue("a") != values.getValue("b"))
+        val function = assertIs<SmtValue.Function>(values.getValue("f"))
+        assertEquals(2, function.entries.map { it.second }.toSet().size)
+    }
+
+    @Test
+    fun `a sort constructor named like the marker of an indexed sort should keep its arguments`() {
+        val parsed = export(
+            "(declare-sort |_| 1) (declare-const a (|_| Int)) (declare-const b (|_| Int)) (assert (distinct a b))",
+        )
+
+        val values = parsed.modelValues()
+
+        assertTrue(values.getValue("a") != values.getValue("b"))
     }
 
     private fun SmtLibProblem.modelValues(): Map<String, SmtValue> =
         reconstructModel(satisfyingAssignment()).values.associate { it.first.name to it.second }
 
     // Fails when the script would be reduced over its source terms instead.
-    private fun export(script: String): SmtLibProblem = assertNotNull(exportOrNull(script), script)
-
-    private fun exportOrNull(script: String): SmtLibProblem? = exportSmtBitVectors(
-        captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never),
-        ProblemSettings(),
-        ExecutionControl.Never,
-        smtLibSemantics.resolve(),
+    private fun export(script: String): SmtLibProblem = assertNotNull(
+        exportSmtBitVectors(
+            captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never),
+            ProblemSettings(),
+            ExecutionControl.Never,
+            smtLibSemantics.resolve(),
+        ),
+        script,
     )
+
+    private companion object {
+        // Here y is twice x, which only their squares tell.
+        const val ROOTS = "(declare-const x Real) (declare-const y Real) (declare-fun f (Real) Real) " +
+            "(assert (= (* x x) 2.0)) (assert (> x 0.0)) (assert (= (* y y) 8.0)) (assert (> y 0.0))"
+    }
 }

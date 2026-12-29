@@ -3,6 +3,7 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.engine.PortfolioLifecycleKind
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.SearchAdvance
 import com.eignex.klause.engine.Session
 import com.eignex.klause.engine.SolverParams
 import com.eignex.klause.evidence.SourceScope
@@ -93,6 +94,13 @@ class PortfolioWorker private constructor(
     internal var firstWitnessOnly: Boolean = false
 
     internal var auxiliaryProof: Boolean = false
+
+    // Runs a search the source brings itself. It opens the first round unless it ran beforehand, and later gets a turn
+    // only within CONTINUED_SEARCH_SHARE of the run, or while the best solution is its own.
+    internal var leads: Boolean = false
+
+    // What that search spent before this portfolio, or null when it starts here.
+    internal var advance: SearchAdvance? = null
 
     internal var earlyCoreTrial: Boolean = false
 
@@ -266,6 +274,8 @@ class PortfolioWorker private constructor(
             worker.atomicOptimizationOpening = atomicOptimizationOpening
             worker.controlsObjectiveCutoff = controlsObjectiveCutoff
             worker.auxiliaryProof = auxiliaryProof
+            worker.leads = leads
+            worker.advance = advance
             worker.nativeProjection = nativeProjection
             worker.sharingMeter = sharingMeter
             worker.sharing = sharing
@@ -386,6 +396,21 @@ class PortfolioWorker private constructor(
             resumableFn = resumable?.let { open -> { readBound, _, _, _ -> open(readBound) } },
             withInstructions = countsInstructions,
         ).also { it.executionAssumptions = assumptions }
+
+        // An optimizing worker whose search reads the verified incumbents themselves, not only the cutoff they imply.
+        // It runs by slice only.
+        internal fun ofIncumbents(
+            label: String,
+            armId: Int,
+            resumable: (IncumbentSource<Sample, *>) -> ResumableSearch,
+        ): PortfolioWorker = PortfolioWorker(
+            label = label,
+            armId = armId,
+            solveFn = { _, _ -> error("PortfolioWorker '$label' only minimizes") },
+            improvementsFn = { _, _, _, _ -> error("PortfolioWorker '$label' runs only by slice") },
+            resumableFn = { _, incumbents, _, _ -> resumable(incumbents ?: IncumbentSource<Sample, Nothing> { null }) },
+            withInstructions = false,
+        )
 
         internal fun lazy(
             descriptor: PortfolioWorkerDescriptor,

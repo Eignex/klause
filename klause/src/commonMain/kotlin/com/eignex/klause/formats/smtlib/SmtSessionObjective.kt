@@ -15,10 +15,15 @@ internal class SmtSessionObjective(
     private fun valueAt(least: BigFraction): BigFraction = if (maximize) least.negated() else least
 
     // The source formula that a model of this cost satisfies.
-    fun reaches(least: BigFraction): SExpr {
+    fun reaches(least: BigFraction): SExpr = compared("=", least)
+
+    // The source formula that a model of this cost or less satisfies.
+    fun within(least: BigFraction): SExpr = compared(if (maximize) ">=" else "<=", least)
+
+    private fun compared(relation: String, least: BigFraction): SExpr {
         val text = valueAt(least).toString()
         val value = if (cost.sort == SmtTermSort.Int) SmtValue.Integer(text).toSmtLib() else smtRealTerm(text)
-        return smtForm("=", term, SExprReader(value).readAll().single())
+        return smtForm(relation, term, SExprReader(value).readAll().single())
     }
 
     // An objective without a least or greatest value is answered by the infinity it reaches.
@@ -35,15 +40,12 @@ internal class SmtSessionObjective(
             add("objectiveBound=${valueAt(bound)}")
             add("objectiveBoundStrict=${descent.end != SmtDescentEnd.Optimal}")
         }
-        val status = when {
-            verdict == "unsat" -> "unsatisfiable"
-            verdict == "unknown" -> "unknown"
-            else -> when (descent.end) {
-                SmtDescentEnd.Optimal -> "optimal"
-                SmtDescentEnd.Unbounded -> "unbounded"
-                SmtDescentEnd.Unattained -> if (maximize) "unattained-supremum" else "unattained-infimum"
-                SmtDescentEnd.Stopped -> "best-found"
-            }
+        val status = if (verdict == "unknown") verdict else when (descent.end) {
+            SmtDescentEnd.Infeasible -> "unsatisfiable"
+            SmtDescentEnd.Optimal, SmtDescentEnd.Exhausted -> "optimal"
+            SmtDescentEnd.Unbounded -> "unbounded"
+            SmtDescentEnd.Unattained -> if (maximize) "unattained-supremum" else "unattained-infimum"
+            SmtDescentEnd.Stopped -> "best-found"
         }
         add("optimizationStatus=$status")
     }

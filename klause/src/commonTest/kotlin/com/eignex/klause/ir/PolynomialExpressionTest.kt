@@ -4,6 +4,9 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 
 class PolynomialExpressionTest {
     @Test
@@ -29,6 +32,35 @@ class PolynomialExpressionTest {
 
         assertEquals(first, second)
         assertEquals(first.hashCode(), second.hashCode())
+    }
+
+    @Test
+    fun `unequal nested expressions should reject on cached hashes without walking the graph`() {
+        val factor = PolynomialExpression.Constant.of(bigIntOf(-1))
+        val builders = listOf<(PolynomialExpression) -> PolynomialExpression>(
+            { PolynomialExpression.Product(listOf(factor, it)) },
+            { PolynomialExpression.Sum(listOf(factor, it)) },
+            { PolynomialExpression.Power(it, 2) },
+        )
+        for (wrap in builders) {
+            var first: PolynomialExpression = PolynomialExpression.Variable(SourceRealId(0))
+            var second: PolynomialExpression = PolynomialExpression.Variable(SourceRealId(0))
+            repeat(200) {
+                first = wrap(first)
+                second = wrap(second)
+            }
+            val deeper = wrap(first)
+            var unequalSteps = 0
+            var equalSteps = 0
+
+            assertFalse(polynomialExpressionsEqual(first, deeper) { unequalSteps++ })
+            assertTrue(polynomialExpressionsEqual(first, second) { equalSteps++ })
+            assertNotEquals(first, deeper)
+            assertEquals(first, second)
+
+            assertEquals(0, unequalSteps)
+            assertTrue(equalSteps > 0)
+        }
     }
 
     @Test

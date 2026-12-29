@@ -42,6 +42,7 @@ import com.eignex.klause.portfolio.ResumableBlock
 import com.eignex.klause.portfolio.capLp
 import com.eignex.klause.portfolio.editing
 import com.eignex.klause.portfolio.finiteObjectiveBound
+import com.eignex.klause.presolve.ObjectiveAdjustment
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.MinimizeResult
@@ -109,7 +110,7 @@ internal class FiniteExecutionRequest(
     // Told about each portfolio arm quarantined for a result the model refutes.
     val onPortfolioFault: ((ArmFault) -> Unit)? = null,
     val lpSolveContext: LpSolveContext,
-    val toleranceCheck: ((Sample) -> Boolean)? = null,
+    toleranceCheck: ((Sample) -> Boolean)? = null,
     val sourceInvocation: PreparedSourceInvocation? = null,
     val sourceMapping: SourceMapping? = null,
     val sourceBlockHints: ProjectedDefinitionHints? = null,
@@ -120,7 +121,27 @@ internal class FiniteExecutionRequest(
     val optimalityGap: OptimalityGap? = null,
     // A caller's score over [problem], minimized in place of [objective].
     val scorer: ObjectiveScorer? = null,
-)
+    // Searches the source brings itself, present only for a plain satisfaction request.
+    val sourceArms: FiniteSourceArms? = null,
+) {
+    // Source acceptance scores the reconstructed source point; map it into this request's reduced objective
+    // coordinates so every engine compares incumbents, cutoffs and LP bounds on one scale.
+    val toleranceCheck: ((Sample) -> Boolean)? = toleranceCheck.adjustedFor(sourceMapping?.objectiveAdjustment)
+}
+
+private fun ((Sample) -> Boolean)?.adjustedFor(adjustment: ObjectiveAdjustment?): ((Sample) -> Boolean)? {
+    if (adjustment == null || adjustment.isIdentity) return this
+    val acceptance = this as? FiniteSourceAcceptance ?: return this
+    val objective = acceptance.objective ?: return this
+    return FiniteSourceAcceptance(
+        acceptance,
+        acceptance.permitsToleranceOptimum,
+        objective = { sample -> objective(sample)?.let(adjustment::reducedValue) },
+        leafToleranceModel = acceptance.leafToleranceModel,
+        leafInteriorModel = acceptance.leafInteriorModel,
+        unscaledAccept = acceptance.unscaledAccept,
+    )
+}
 
 // The terminal outcome of an engine in the terms of its working model.
 internal class FiniteExecution(
@@ -304,9 +325,12 @@ private fun executeSourceWeightedMinimum(
     }
 }
 
-// This route promises the annotation's own value order, so it drops the guidance other engines may add.
+// This route promises the annotation's own branching and value order, so it drops the guidance,
+// phase saving, and restarts that portfolio arms add.
 private fun FiniteExecutionRequest.fixedAnnotation(): BacktrackParams? =
-    searchHints?.copy(solutionGuided = false)?.toBacktrackParams(problem.numBoolVars, problem.numIntVars)
+    searchHints?.copy(solutionGuided = false)
+        ?.toBacktrackParams(problem.numBoolVars, problem.numIntVars)
+        ?.copy(lubyRestartBase = null, phaseSaving = false)
 
 private fun executeFixed(request: FiniteExecutionRequest, callbacks: FiniteSolveCallbacks): FiniteExecution {
     val weighted = request.preparedPlan.weightedClauses?.let(::WeightedClauseObjective)
@@ -560,6 +584,11 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
         weightedSource = request.preparedPlan.weightedClauses,
         scorer = request.scorer,
         tuning = request.executionOptions.tuning,
+        sourceArms = request.sourceArms?.let { arms ->
+            { first, binding ->
+                arms.factories(first, binding, { request.backtrackSolver() }, request.toleranceCheck)
+            }
+        },
     )
     return PreparedPortfolioExecution.Ready(executor)
 }

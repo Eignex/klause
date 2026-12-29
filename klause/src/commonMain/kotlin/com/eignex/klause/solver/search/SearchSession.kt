@@ -82,7 +82,7 @@ class SearchSession(
     }
 
     private val singleComponent = this.components.singleOrNull()
-    private val trail = SearchTrail()
+    internal val trail = SearchTrail()
     private val learning = SearchLearning(
         learnedDb,
         meterSource = { this.executionControls.cancellation.accounting },
@@ -102,7 +102,9 @@ class SearchSession(
     private var peerPublished = false
     private var conflictResolver: SearchConflictResolver? = null
     private var conflictOwner: SearchComponent? = null
-    private var lastQueryRootConflict: SearchExplanation? = null
+
+    // The refutation the traversal of an assumption query met at its conditioned root.
+    internal var queryRootConflict: SearchExplanation? = null
     private var lastPushCreatedLevel = false
 
     // True from a retraction in which a component asked for propagation until that propagation is complete. Whatever it
@@ -245,7 +247,7 @@ class SearchSession(
 
     internal fun acceptsBooleanLiteral(literal: Int): Boolean = acceptsLiteral(literal)
 
-    private fun namedExplanation(explanation: SearchExplanation?): SearchExplanation? =
+    internal fun namedExplanation(explanation: SearchExplanation?): SearchExplanation? =
         if (atoms == null) explanation else explanation?.takeIf { it.literals.all(::acceptsLiteral) }
 
     override fun intLowerBound(variable: Int): Long? = trail.lower(variable)
@@ -795,7 +797,7 @@ class SearchSession(
     internal fun isFalseLiteral(literal: Int): Boolean = trail.isFalseLiteral(literal)
 
     // A component-supplied reason is retained so a second resolution through the literal does not rebuild it.
-    private fun reasonOf(variable: Int, implied: Int): SearchExplanation? {
+    internal fun reasonOf(variable: Int, implied: Int): SearchExplanation? {
         reasonFor(variable)?.let {
             learning.onReasonUsed(variable, this)
             return it
@@ -870,7 +872,7 @@ class SearchSession(
     }
 
     internal fun recordQueryRootConflict(explanation: SearchExplanation?) {
-        if (explanation != null) lastQueryRootConflict = explanation
+        if (explanation != null) queryRootConflict = explanation
     }
 
     /**
@@ -888,223 +890,29 @@ class SearchSession(
         booleanBranching: BooleanBranching = BooleanBranching.SourceOrder(numBoolVars),
         observer: SearchRunObserver = SearchRunObserver.None,
         decisionBudget: SearchDecisionBudget = SearchDecisionBudget.Unlimited,
-    ): AssumptionSearchResult {
-        check(bindingTop == 0) { "assumption solving requires no active repair binding" }
-        var clauseToLearnAtRoot: IntArray? = null
+    ): AssumptionSearchResult = openAssumptionQuery(
+        assumptions, numBoolVars, params, candidateHints, booleanBranching, observer, decisionBudget,
+    ).use { it.next() } ?: AssumptionSearchResult.Indeterminate
 
-        fun refuted(coreClause: IntArray?, fallback: () -> IntArray): AssumptionSearchResult {
-            if (coreClause == null) {
-                return if (cancelled()) AssumptionSearchResult.Indeterminate
-                else AssumptionSearchResult.Unsatisfiable(fallback())
-            }
-            clauseToLearnAtRoot = coreClause
-            return AssumptionSearchResult.Unsatisfiable(IntArray(coreClause.size) { coreClause[it] xor 1 })
-        }
-
-        val result: AssumptionSearchResult = try {
-            popTo(0)
-            when (propagate()) {
-                ComponentResult.Consistent -> Unit
-                is ComponentResult.Conflict -> return AssumptionSearchResult.Unsatisfiable(IntArray(0))
-                ComponentResult.Indeterminate -> return AssumptionSearchResult.Indeterminate
-            }
-            val pushedAssumptions = IntArrayList(assumptions.size)
-            val assumptionSet = IntHashSet()
-            for (lit in assumptions) assumptionSet.add(lit)
-            for (index in assumptions.indices) {
-                if ((index and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return AssumptionSearchResult.Indeterminate
-                val lit = assumptions[index]
-                if (!acceptsLiteral(lit)) return AssumptionSearchResult.Indeterminate
-                val cur = boolValue(lit ushr 1)
-                val positive = (lit and 1) == 0
-                if (cur == positive) continue
-                if (cur != null) {
-                    val level = trail.levelOf(lit)
-                    if (level == 0) {
-                        return AssumptionSearchResult.Unsatisfiable(intArrayOf(lit))
-                    }
-                    if ((lit xor 1) in assumptionSet) {
-                        return AssumptionSearchResult.Unsatisfiable(intArrayOf(lit xor 1, lit))
-                    }
-                    return refuted(explainContradictedAssumption(lit, pushedAssumptions, assumptionSet)) {
-                        pushedAssumptions.toIntArray() + lit
-                    }
-                }
-                when (val pushed = push(SearchDecision.Bool(lit))) {
-                    ComponentResult.Consistent -> {
-                        if (lastPushCreatedLevel) pushedAssumptions.add(lit)
-                    }
-
-                    ComponentResult.Indeterminate -> return AssumptionSearchResult.Indeterminate
-
-                    is ComponentResult.Conflict -> {
-                        if (lastPushCreatedLevel) pushedAssumptions.add(lit)
-                        val coreClause = extractAssumptionCoreClause(
-                            pushed.explanation,
-                            pushedAssumptions,
-                            assumptionSet,
-                            protectedLiteral = -1,
-                        )
-                        return refuted(coreClause) { pushedAssumptions.toIntArray() }
-                    }
-                }
-            }
-            val assumptionLevel = decisionLevel
-            lastQueryRootConflict = null
-            val run = openConditionedRun(
-                numBoolVars = numBoolVars,
-                params = params,
-                booleanBranching = booleanBranching,
-                candidateHints = candidateHints,
-                observer = observer,
-                decisionBudget = decisionBudget,
-            )
-            when (val event = run.next()) {
-                is SearchRunEvent.Satisfied -> AssumptionSearchResult.Satisfied(event.model)
-                SearchRunEvent.Paused, is SearchRunEvent.Indeterminate -> AssumptionSearchResult.Indeterminate
-                SearchRunEvent.Exhausted -> {
-                    val rootConflict = lastQueryRootConflict
-                    val coreClause = if (rootConflict != null && decisionLevel == assumptionLevel) {
-                        extractAssumptionCoreClause(
-                            rootConflict,
-                            pushedAssumptions,
-                            assumptionSet,
-                            protectedLiteral = -1,
-                        )
-                    } else {
-                        null
-                    }
-                    refuted(coreClause) { pushedAssumptions.toIntArray() }
-                }
-            }
-        } finally {
-            lastQueryRootConflict = null
-            popTo(0)
-            clauseToLearnAtRoot?.let { learned ->
-                if (learned.isNotEmpty()) learn(SearchExplanation(learned))
-            }
-        }
-        return result
-    }
-
-    private fun explainContradictedAssumption(
-        contradicted: Int,
-        pushedAssumptions: IntArrayList,
-        assumptionSet: IntHashSet,
-    ): IntArray? {
-        val reason = reasonOf(contradicted ushr 1, contradicted xor 1) ?: return null
-        return extractAssumptionCoreClause(
-            explanation = reason,
-            pushedAssumptions = pushedAssumptions,
-            assumptionSet = assumptionSet,
-            protectedLiteral = contradicted xor 1,
-        )
-    }
-
-    private fun extractAssumptionCoreClause(
-        explanation: SearchExplanation?,
-        pushedAssumptions: IntArrayList,
-        assumptionSet: IntHashSet,
-        protectedLiteral: Int,
-    ): IntArray? {
-        val raw = namedExplanation(explanation)?.literals ?: return null
-        val pushedVars = IntHashSet(pushedAssumptions.size)
-        for (i in 0 until pushedAssumptions.size) {
-            if ((i and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return null
-            pushedVars.add(pushedAssumptions[i] ushr 1)
-        }
-        val clause = IntHashSet(raw.size)
-        var toResolve = 0
-        for (i in raw.indices) {
-            if ((i and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return null
-            val added = addCoreLiteral(raw[i], protectedLiteral, clause, pushedVars)
-            if (added < 0) return null
-            toResolve += added
-        }
-        if (toResolve > 0 && decisionLevel > 0) {
-            val boolTrail = trail.boolTrail
-            var steps = 0
-            for (position in boolTrail.size - 1 downTo trail.levelStart(1)) {
-                if ((steps++ and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return null
-                val assignedLit = boolTrail[position]
-                val falsified = assignedLit xor 1
-                if (falsified == protectedLiteral || !clause.contains(falsified)) continue
-                val variable = assignedLit ushr 1
-                if (variable in pushedVars) continue
-                val reason = reasonOf(variable, assignedLit) ?: return null
-                val delta = resolveCoreLiteral(clause, reason.literals, falsified, protectedLiteral, pushedVars)
-                if (delta == Int.MIN_VALUE) return null
-                toResolve += delta
-                if (toResolve == 0) break
-            }
-        }
-        if (toResolve != 0) return null
-        return materializeCoreClause(clause, pushedAssumptions, assumptionSet, protectedLiteral, pushedVars)
-    }
-
-    // Returns 1 for a new unresolved non-assumption literal, 0 when skipped or already present, or -1 if invalid.
-    private fun addCoreLiteral(
-        literal: Int,
-        protectedLiteral: Int,
-        clause: IntHashSet,
-        pushedVars: IntHashSet,
-    ): Int {
-        if (literal == protectedLiteral) {
-            if (clause.contains(literal xor 1)) return -1
-            clause.add(literal)
-            return 0
-        }
-        if (!isFalseLiteral(literal)) return -1
-        if (levelOf(literal) == 0) return 0
-        if (clause.contains(literal xor 1)) return -1
-        return if (clause.add(literal) && (literal ushr 1) !in pushedVars) 1 else 0
-    }
-
-    // Resolves [pivot] out of [clause] using [reason]; returns the net unresolved-count delta or Int.MIN_VALUE.
-    private fun resolveCoreLiteral(
-        clause: IntHashSet,
-        reason: IntArray,
-        pivot: Int,
-        protectedLiteral: Int,
-        pushedVars: IntHashSet,
-    ): Int {
-        val complement = pivot xor 1
-        var hasComplement = false
-        var delta = -1
-        clause.remove(pivot)
-        for (i in reason.indices) {
-            if ((i and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return Int.MIN_VALUE
-            val literal = reason[i]
-            if (literal == complement) {
-                hasComplement = true
-                continue
-            }
-            if (literal == pivot) return Int.MIN_VALUE
-            val added = addCoreLiteral(literal, protectedLiteral, clause, pushedVars)
-            if (added < 0) return Int.MIN_VALUE
-            delta += added
-        }
-        return if (hasComplement) delta else Int.MIN_VALUE
-    }
-
-    private fun materializeCoreClause(
-        clause: IntHashSet,
-        pushedAssumptions: IntArrayList,
-        assumptionSet: IntHashSet,
-        protectedLiteral: Int,
-        pushedVars: IntHashSet,
-    ): IntArray? {
-        val out = IntArrayList(clause.size)
-        for (i in 0 until pushedAssumptions.size) {
-            if ((i and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return null
-            val negated = pushedAssumptions[i] xor 1
-            if (clause.contains(negated)) out.add(negated)
-        }
-        if (protectedLiteral >= 0 && clause.contains(protectedLiteral) && (protectedLiteral ushr 1) !in pushedVars) {
-            if ((protectedLiteral xor 1) !in assumptionSet) return null
-            out.add(protectedLiteral)
-        }
-        return if (out.size == clause.size) out.toIntArray() else null
+    // The resumable form of [solveWithAssumptions]: it can also stop before a decision and go on later.
+    internal fun openAssumptionQuery(
+        assumptions: IntArray,
+        numBoolVars: Int = 0,
+        params: SearchSolveParams = SearchSolveParams(),
+        candidateHints: SearchCandidateHints = SearchCandidateHints.None,
+        booleanBranching: BooleanBranching = BooleanBranching.SourceOrder(numBoolVars),
+        observer: SearchRunObserver = SearchRunObserver.None,
+        decisionBudget: SearchDecisionBudget = SearchDecisionBudget.Unlimited,
+        pauseBeforeDecision: () -> Boolean = { false },
+    ): AssumptionQuery = AssumptionQuery(this, assumptions) {
+        openConditionedRun(
+            numBoolVars = numBoolVars,
+            params = params,
+            booleanBranching = booleanBranching,
+            candidateHints = candidateHints,
+            observer = observer,
+            decisionBudget = decisionBudget,
+        ).also { it.pauseBeforeDecision = pauseBeforeDecision }
     }
 
     /** Verdict surface over [solve] for callers that use only Boolean decisions. */

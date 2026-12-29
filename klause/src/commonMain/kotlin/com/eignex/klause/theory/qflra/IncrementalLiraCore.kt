@@ -145,6 +145,12 @@ internal sealed interface MixedRecoveryOutcome {
     data object Unavailable : MixedRecoveryOutcome
 }
 
+internal sealed interface PointVerificationResult {
+    data object Valid : PointVerificationResult
+    data object Invalid : PointVerificationResult
+    class ViolatedDisequality(val disequality: ActiveDisequality) : PointVerificationResult
+}
+
 // Shared exact linear-arithmetic core backing both IncrementalLiraComponent and ExactLiraSearchComponent.
 // Owns structural and slack column layout, canonical term interning and fixed-column substitution,
 // strict-margin / symbolic-strict bound assertion, batched LP flushing, Farkas conflict explanations,
@@ -255,6 +261,10 @@ internal class IncrementalLiraCore(
     fun realColumn(variable: Int): Int = realColumns[variable]
 
     fun intColumn(variable: Int): Int = intColumns[variable]
+
+    fun declaredLower(column: Int): BigFraction? = declaredBounds[column].lower
+
+    fun declaredUpper(column: Int): BigFraction? = declaredBounds[column].upper
 
     fun isDeclaredFixed(column: Int): Boolean = column in declaredFixed
 
@@ -598,7 +608,9 @@ internal class IncrementalLiraCore(
         val level = context.decisionLevel
         val hasPendingUnconditional = pendingUnconditionalCount > 0
         if (!hasPendingUnconditional && flushedCount >= assertedStack.size) return ComponentResult.Consistent
-        if (!atLevel(level)) return ComponentResult.Indeterminate
+        val initialDepth = lp.state?.depth ?: return ComponentResult.Indeterminate
+        if (initialDepth > level && !atLevel(level)) return ComponentResult.Indeterminate
+        var currentDepth = lp.state?.depth ?: return ComponentResult.Indeterminate
         val batch = PremisedBoundBatch()
         val pendingUnconditionals = ArrayList<UnconditionalRow>()
         val pendingStrictLevels = IntArrayList()
@@ -622,7 +634,7 @@ internal class IncrementalLiraCore(
                     return false
                 }
             }
-            for (i in pendingUnconditionals.indices) pendingUnconditionals[i].assertedDepth = level
+            for (i in pendingUnconditionals.indices) pendingUnconditionals[i].assertedDepth = currentDepth
             pendingUnconditionalCount -= pendingUnconditionals.size
             pendingUnconditionals.clear()
             for (i in 0 until pendingStrictLevels.size) activeStrictLevels.add(pendingStrictLevels[i])
@@ -639,16 +651,24 @@ internal class IncrementalLiraCore(
         if (hasPendingUnconditional) {
             for (row in unconditionalRows) {
                 if (row.assertedDepth >= 0) continue
-                collect(row.relation, SearchAtomPremise.All(emptyList()), level)?.let { return it }
+                collect(row.relation, SearchAtomPremise.All(emptyList()), currentDepth)?.let { return it }
                 pendingUnconditionals.add(row)
             }
         }
         while (pendingFlushed < assertedStack.size) {
             val entry = assertedStack[pendingFlushed]
-            collect(entry.relation, entry.premise, entry.level)?.let { return it }
+            val targetDepth = maxOf(entry.level, currentDepth)
+            if (targetDepth > currentDepth) {
+                if (!flushBatch()) return ComponentResult.Indeterminate
+                if (lp.state?.conflict != null) return ComponentResult.Consistent
+                if (!atLevel(targetDepth)) return ComponentResult.Indeterminate
+                currentDepth = targetDepth
+            }
+            collect(entry.relation, entry.premise, currentDepth)?.let { return it }
             pendingFlushed++
         }
         if (!flushBatch()) return ComponentResult.Indeterminate
+        if (lp.state?.conflict == null && currentDepth < level && !atLevel(level)) return ComponentResult.Indeterminate
         return ComponentResult.Consistent
     }
 
@@ -1871,22 +1891,45 @@ internal class IncrementalLiraCore(
         return true
     }
 
-    fun verifyPointAgainstAllActive(point: List<BigFraction>): Boolean {
+    fun verifyPointAgainstAllActive(point: List<BigFraction>): Boolean =
+        verifyPointOrViolatedDisequality(point) is PointVerificationResult.Valid
+
+    fun verifyPointOrViolatedDisequality(point: List<BigFraction>): PointVerificationResult {
+        if (point.size < declaredBounds.size) return PointVerificationResult.Invalid
         for (col in 0 until declaredBounds.size) {
             if (col == marginColumnIndex) continue
             val value = point[col]
             val bounds = declaredBounds[col]
-            if (bounds.integral && !value.isInteger) return false
-            if (bounds.lower != null && value < bounds.lower) return false
-            if (bounds.upper != null && value > bounds.upper) return false
+            if (bounds.integral && !value.isInteger) return PointVerificationResult.Invalid
+            if (bounds.lower != null && value < bounds.lower) return PointVerificationResult.Invalid
+            if (bounds.upper != null && value > bounds.upper) return PointVerificationResult.Invalid
         }
+        var violatedDisequality: ActiveDisequality? = null
         for (row in unconditionalRows) {
-            if (!relationSatisfied(row.relation, point)) return false
+            val rel = row.relation
+            if (!relationSatisfied(rel, point)) {
+                if (rel.op == LinearOp.NE) {
+                    if (violatedDisequality == null) {
+                        violatedDisequality = ActiveDisequality(rel, SearchAtomPremise.All(emptyList()), level = 0)
+                    }
+                } else {
+                    return PointVerificationResult.Invalid
+                }
+            }
         }
         for (entry in assertedStack) {
-            if (!relationSatisfied(entry.relation, point)) return false
+            val rel = entry.relation
+            if (!relationSatisfied(rel, point)) {
+                if (rel.op == LinearOp.NE) {
+                    if (violatedDisequality == null) {
+                        violatedDisequality = ActiveDisequality(rel, entry.premise, entry.level)
+                    }
+                } else {
+                    return PointVerificationResult.Invalid
+                }
+            }
         }
-        return true
+        return violatedDisequality?.let(PointVerificationResult::ViolatedDisequality) ?: PointVerificationResult.Valid
     }
 
     fun relationSatisfied(relation: NormalizedLinearRelation, point: List<BigFraction>): Boolean =

@@ -115,6 +115,7 @@ class SourceSearchAdmissionTest {
                 val source = workers.single { it.label == "bt/annotation" }
                 assertFalse(source.improvementOnly)
                 assertTrue(source.permitsSourceProofs)
+                assertTrue(source.restartingSearch)
             } finally {
                 workers.forEach { it.close() }
             }

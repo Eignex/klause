@@ -9,6 +9,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
+import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioIncumbents
@@ -17,18 +18,17 @@ import com.eignex.klause.portfolio.PortfolioInvocationControls
 import com.eignex.klause.portfolio.PortfolioTerminalCheck
 import com.eignex.klause.portfolio.PortfolioTerminalPublication
 import com.eignex.klause.portfolio.PortfolioWorker
-import com.eignex.klause.portfolio.PortfolioWorkerDescriptor
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.SourceWorkerBinding
-import com.eignex.klause.portfolio.family
-import com.eignex.klause.portfolio.labelPrefix
 import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.portfolio.routePortfolioPolicy
+import com.eignex.klause.portfolio.strategyArmFactory
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.QuadraticEngineInvocation
 import com.eignex.klause.solver.evidence.quadraticEngineInvocation
+import com.eignex.klause.solver.execution.leadingWith
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.ModelIdentity
@@ -39,6 +39,7 @@ import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.closesDeclaredGap
 import com.eignex.klause.solver.objective.evaluateExact
 import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -54,6 +55,7 @@ import com.eignex.klause.solver.result.QuadraticObjectiveBound
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.withIncumbent
 import com.eignex.klause.solver.result.withStats
+import com.eignex.klause.solver.source.SourceSolveArm
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.stats.SolveStats
@@ -101,6 +103,7 @@ internal class QuadraticPortfolioInvocation(
 
     fun execute(
         onAccepted: ((VerifiedIncumbent<Sample, QuadraticIncumbent>) -> Unit)? = null,
+        sources: QuadraticSourceArms? = null,
         create: (
             ExecutionStrategy, PortfolioWorkerSlot, QuadraticNativeScope, () -> QuadraticIncumbent?,
         ) -> PortfolioWorker,
@@ -110,37 +113,26 @@ internal class QuadraticPortfolioInvocation(
             return QuadraticOptimizationResult.Unknown(
                 null, TerminationReason.Unsupported, sense, SolveStats.EMPTY)
         }
-        val factories = admission.portfolioArms(engine).map { strategy ->
-            val proves = strategy == ExecutionStrategy.COMPLETE
-            val deferAlns = engine == FiniteEngine.MIXED && strategy == ExecutionStrategy.ALNS
-            val descriptor = PortfolioWorkerDescriptor(
-                label = "${strategy.labelPrefix}+quadratic",
-                armId = strategy.arm,
-                family = strategy.family,
-                withInstructions = !proves,
-                startAfterIncumbent = deferAlns,
-                permitsSourceProofs = proves,
-                evidenceModel = identity,
-                executionAssumptions = assumptions,
-            )
-            PortfolioArmFactory(
-                plan,
-                strategy.arm,
-                strategy.family,
+        val strategies = admission.portfolioArms(engine)
+        val engines = strategies.map { strategy ->
+            strategyArmFactory(
+                plan, strategy, route = "quadratic", identity, assumptions,
                 binding = {
                     SourceWorkerBinding(
-                        identity,
-                        provesResults = proves,
-                        preparedPlan = plan,
-                        quadraticInvocation = expected,
+                        identity, provesResults = it, preparedPlan = plan, quadraticInvocation = expected,
                     )
                 },
-                descriptor = descriptor,
+                startAfterIncumbent = engine == FiniteEngine.MIXED && strategy == ExecutionStrategy.ALNS,
             ) { slot ->
                 val scope = native.worker(slot.index, params.maximumWork?.let(slot::nativeAllowance))
-                create(strategy, slot, scope, ::acceptedIncumbent).also {
-                    if (deferAlns) it.startAfterIncumbent = true
-                }
+                create(strategy, slot, scope, ::acceptedIncumbent)
+            }
+        }
+        // Behind the engines, whose seeds follow their places.
+        val firstSource = strategies.maxOf { it.arm } + 1
+        val factories = engines + sources?.arms.orEmpty().mapIndexed { index, arm ->
+            PortfolioArmFactory(plan, firstSource + index, ArmFamily.Backtrack) { slot ->
+                sourceWorker(arm, firstSource + index, slot, requireNotNull(sources))
             }
         }
         val profile = (plan.originalSource as? Problem)?.let { problemProfileOf(it, optimizing = true) }
@@ -180,6 +172,29 @@ internal class QuadraticPortfolioInvocation(
         } else TerminationReason.BudgetExhausted
         return if (best == null) QuadraticOptimizationResult.Unknown(sharedBound, reason, sense, scalar.stats)
         else QuadraticOptimizationResult.BestFound(best, sharedBound, reason, sense, scalar.stats)
+    }
+
+    private fun sourceWorker(
+        arm: SourceSolveArm,
+        armId: Int,
+        slot: PortfolioWorkerSlot,
+        sources: QuadraticSourceArms,
+    ): PortfolioWorker {
+        val scope = native.worker(slot.index, params.maximumWork?.let(slot::nativeAllowance))
+        val allowance = TheoryParams(
+            maxDecisions = slot.nativeAllowance(sources.decisionLimit),
+            nodeBudget = slot.nodeBudget,
+            randomSeed = slot.seed,
+            cancellation = scope.polynomial or slot.cancellation,
+        )
+        val source = requireNotNull(expected)
+        return PortfolioWorker.ofIncumbents(arm.label, armId) {
+            QuadraticSourceSearch(
+                arm.label, identity, source, AlgebraicArithmetic(PolynomialArithmetic(verification, limits)),
+                scope, ::acceptedIncumbent,
+            ) { pool -> arm.minimize(allowance, sources.completion(slot, scope), pool) }
+        }.bindSource(SourceWorkerBinding(identity, preparedPlan = plan, quadraticInvocation = source))
+            .leadingWith(arm)
     }
 
     private fun acceptedIncumbent(): QuadraticIncumbent? =

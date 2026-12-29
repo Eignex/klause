@@ -1,5 +1,6 @@
 package com.eignex.klause.solution
 
+import com.eignex.klause.ir.BooleanSourceLayout
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.indices
 import com.eignex.klause.ir.requireMatchingSemantics
@@ -153,10 +154,24 @@ class Sample private constructor(
     /** Arbitrary-precision integer coordinates, when supplied by an exact open theory. */
     val exactInts: List<BigInt>? = exactInts?.let { snapshotValues(it) }
     private val booleanValues = if (owned) bools else bools.copyOf()
+    internal var numbered: NumberedBooleans? = null
+        private set
+
+    internal fun inSourceOrder(
+        layout: BooleanSourceLayout,
+        extraTrue: IntArray,
+        randomGap: ((Int) -> Boolean)? = null,
+    ): Sample = copy().also {
+        it.numbered = NumberedBooleans(layout, this, extraTrue, randomGap)
+        it.certificateSlot = null
+    }
+
     private val integerValues = if (owned) ints else ints.copyOf()
 
     /** Independent copy of the Boolean coordinates. */
-    val bools: BooleanArray get() = booleanValues.copyOf()
+    val bools: BooleanArray get() = numbered?.let { values ->
+        BooleanArray(values.layout.declared).also { values.copyInto(it, it.size) }
+    } ?: booleanValues.copyOf()
 
     /** Finite integer coordinates. Throws when an authoritative coordinate lies outside Long. */
     val ints: LongArray get() {
@@ -167,7 +182,7 @@ class Sample private constructor(
     }
 
     /** Number of Boolean coordinates. */
-    val numBoolVars: Int get() = booleanValues.size
+    val numBoolVars: Int get() = numbered?.layout?.declared ?: booleanValues.size
 
     /** Number of integer coordinates, including arbitrary-precision coordinates. */
     val numIntVars: Int get() = exactInts?.size ?: integerValues.size
@@ -267,7 +282,9 @@ class Sample private constructor(
         algebraicReals,
         symbolicReals,
     ).also {
-        if (bools.contentEquals(booleanValues) && ints.contentEquals(integerValues) &&
+        if (bools === booleanValues) it.numbered = numbered
+        if ((bools === booleanValues || (numbered == null && bools.contentEquals(booleanValues))) &&
+            ints.contentEquals(integerValues) &&
             reals.contentEquals(approximateReals) && exactInts == this.exactInts && exactReals == this.exactReals &&
             algebraicReals == this.algebraicReals && symbolicReals == this.symbolicReals
         ) {
@@ -282,6 +299,7 @@ class Sample private constructor(
     // certificate; one that names this sample as its witness is the caller's to rebind.
     internal fun withNarrowedReals(reals: DoubleArray, algebraicReals: List<AlgebraicReal>): Sample =
         fromOwned(booleanValues, integerValues, reals, exactReals, exactInts, algebraicReals, symbolicReals).also {
+            it.numbered = numbered
             it.certificateSlot = certificateSlot
             it.capturedSemantics = capturedSemantics
             it.capturedFrame = capturedFrame
@@ -289,8 +307,7 @@ class Sample private constructor(
 
     /** Number of Boolean and integer values that differ from [other]. */
     fun hammingDistanceTo(other: Sample): Int {
-        var d = 0
-        for (i in booleanValues.indices) if (booleanValues[i] != other.booleanValues[i]) d++
+        var d = booleanDistance(other)
         if (exactInts == null && other.exactInts == null) {
             for (i in integerValues.indices) if (integerValues[i] != other.integerValues[i]) d++
         } else {
@@ -299,15 +316,32 @@ class Sample private constructor(
         return d
     }
 
+    private fun booleanDistance(other: Sample): Int {
+        val left = numbered
+        val right = other.numbered
+        if (left != null && right != null) return left.distance(right)
+        var distance = 0
+        for (i in 0 until numBoolVars) if (boolValue(i) != other.boolValue(i)) distance++
+        return distance
+    }
+
+    private fun sameBooleans(other: Sample): Boolean = if (numbered == null && other.numbered == null) {
+        booleanValues.contentEquals(other.booleanValues)
+    } else {
+        numBoolVars == other.numBoolVars && booleanDistance(other) == 0
+    }
+
+    private fun booleanHash(): Int = numbered?.contentHash() ?: booleanValues.contentHashCode()
+
     override fun equals(other: Any?): Boolean {
         if (other !is Sample) return false
-        return booleanValues.contentEquals(other.booleanValues) && integerValues.contentEquals(other.integerValues) &&
+        return sameBooleans(other) && integerValues.contentEquals(other.integerValues) &&
             exactInts == other.exactInts && approximateReals.contentEquals(other.approximateReals) &&
             exactReals == other.exactReals && algebraicReals == other.algebraicReals &&
             symbolicReals == other.symbolicReals
     }
     override fun hashCode(): Int =
-        31 * (31 * (31 * (31 * (31 * booleanValues.contentHashCode() + integerValues.contentHashCode()) +
+        31 * (31 * (31 * (31 * (31 * booleanHash() + integerValues.contentHashCode()) +
             (exactInts?.hashCode() ?: 0)) + approximateReals.contentHashCode()) +
             (exactReals?.hashCode() ?: 0)) + (algebraicReals?.hashCode() ?: 0) + 31 * (symbolicReals?.hashCode() ?: 0)
 
@@ -315,7 +349,7 @@ class Sample private constructor(
     fun exactIntValue(id: Int): BigInt = exactInts?.get(id) ?: bigIntOf(integerValues[id])
 
     /** Boolean coordinate without exporting its buffer. */
-    fun boolValue(id: Int): Boolean = booleanValues[id]
+    fun boolValue(id: Int): Boolean = numbered?.value(id) ?: booleanValues[id]
 
     /** Finite integer coordinate; a wide exact witness requires [exactIntValue]. */
     fun intValue(id: Int): Long {
@@ -326,7 +360,7 @@ class Sample private constructor(
     }
 
     internal fun copyBoolsInto(target: BooleanArray, endIndex: Int) {
-        booleanValues.copyInto(target, endIndex = endIndex)
+        numbered?.copyInto(target, endIndex) ?: booleanValues.copyInto(target, endIndex = endIndex)
     }
 
     internal fun copyIntsInto(target: LongArray, endIndex: Int) {

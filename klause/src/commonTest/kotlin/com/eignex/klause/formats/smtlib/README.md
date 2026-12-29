@@ -68,7 +68,7 @@ or Boolean branches whose value is already known.
 | Ground functions and predicates | Nullary/n-ary declarations, nested applications, qualified identifiers | Equal evaluated arguments have equal results; all admitted parameter/result sorts; total typed defaults | `SmtGroundFunctionsTest`, `SmtSemanticEqualityTest`, C01/C02/C03/C04/C08/C10 |
 | First-order polymorphism | `declare-sort-parameter`, polymorphic function ranks and assertions | Assertions cover all monomorphic instances; sort parameters are not ordinary free sorts; finite necessary instances cannot alone justify general SAT | C09; polymorphism cases in `SmtGroundFunctionsTest` |
 | Array operations | `select`, `store`, array equality/disequality and `ite` | Read-over-write; extensional witnesses; arrays allowed in both index and element sorts; no address enumeration | `SmtGroundArraysTest`, C01/C02/C03/C04/C05/C08 |
-| Datatype values | Nullary/n-ary constructors, selectors, `(_ is c)` | Constructor disjointness/injectivity/exhaustion; wrong-constructor selectors total and consistent; finite cardinalities include field sorts | `SmtGroundDatatypesTest`, C03/C04/C05/C06 |
+| Datatype values | Nullary/n-ary constructors, selectors, `(_ is c)` | Constructor disjointness/injectivity/exhaustion; wrong-constructor selectors total and consistent; finite cardinalities include field sorts | `SmtGroundDatatypesTest`, `SmtDatatypeExportTest`, C03/C04/C05/C06 |
 | Recursive datatypes | Recursive/mutual declarations, parametric instantiations | Well-founded declarations; finite constructor trees; no arbitrary depth bound; mutual recursive sort occurrences only at top of field sort | `SmtGroundDatatypesTest` |
 | Datatype matching | `match`, constructor patterns, variable and `_` catch-all patterns | Exhaustiveness; one-level patterns; field binders lexical and distinct; qualified ambiguous nullary constructors | `SmtGroundDatatypesTest` |
 
@@ -243,6 +243,6 @@ The first-order input scope does not include `forall`/`exists`, floating-point
 operators/sorts, String/RegLan, or higher-order `->`, `lambda` and `@` application.
 String tokens remain required for commands and attributes. The nonstandard
 constant-array input operator `(as const (Array ...))` is not an ArraysEx input
-requirement. It is accepted as an extension in scripts without datatypes, and
+requirement. It is accepted as an extension in scripts without real functions, and
 `SmtArrayExportTest` covers it. Existing optimization and transcendental extensions
 have their own tests and are not counted as standard SMT-LIB coverage.

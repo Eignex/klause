@@ -11,6 +11,8 @@ import com.eignex.klause.backtrack.selector.IndomainSplit
 import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.selector.LargestDomain
 import com.eignex.klause.backtrack.selector.LargestUpperBound
+import com.eignex.klause.backtrack.selector.MostConstrained
+import com.eignex.klause.backtrack.selector.Occurrence
 import com.eignex.klause.backtrack.selector.RandomVariable
 import com.eignex.klause.backtrack.selector.SmallestDomain
 import com.eignex.klause.backtrack.selector.SmallestLowerBound
@@ -28,6 +30,8 @@ fun SearchHints.toBacktrackParams(numBoolVars: Int, numIntVars: Int): BacktrackP
         variableSelector = fallbackVarSelector.toVariableSelector()
             .let { fallback -> TieredVariableSelector(this.tiers.map { it.toSearchTier() }, fallback = fallback) },
         valueSelector = toValueSelector(numBoolVars, numIntVars),
+        lubyRestartBase = ANNOTATION_LUBY_RESTART_BASE,
+        phaseSaving = true,
     )
 
 private fun SearchHints.toValueSelector(numBoolVars: Int, numIntVars: Int): ValueSelector {
@@ -52,17 +56,21 @@ private fun SearchGroup.toSearchTier(): SearchTier = SearchTier(
 private fun VariableSelection.toTierVarSelect(): TierVarSelect = when (this) {
     VariableSelection.InputOrder -> TierVarSelect.InputOrder
     VariableSelection.SmallestDomain -> TierVarSelect.SmallestDomain
+    VariableSelection.MostConstrained -> TierVarSelect.MostConstrained
+    VariableSelection.Occurrence -> TierVarSelect.Occurrence
     VariableSelection.LargestDomain -> TierVarSelect.LargestDomain
     VariableSelection.SmallestLowerBound -> TierVarSelect.SmallestLowerBound
     VariableSelection.LargestUpperBound -> TierVarSelect.LargestUpperBound
     VariableSelection.MaxRegret -> TierVarSelect.MaxRegret
     VariableSelection.RandomOrder -> TierVarSelect.RandomOrder
-    VariableSelection.DomWdeg -> TierVarSelect.SmallestDomain
+    VariableSelection.DomWdeg -> TierVarSelect.DomWdeg
 }
 
 private fun VariableSelection.toVariableSelector(): VariableSelector = when (this) {
     VariableSelection.InputOrder -> InputOrder
     VariableSelection.SmallestDomain -> SmallestDomain
+    VariableSelection.MostConstrained -> MostConstrained
+    VariableSelection.Occurrence -> Occurrence
     VariableSelection.LargestDomain -> LargestDomain
     VariableSelection.SmallestLowerBound -> SmallestLowerBound
     VariableSelection.LargestUpperBound -> LargestUpperBound

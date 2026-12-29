@@ -4,8 +4,30 @@ set -euo pipefail
 (($# > 0)) || { echo "usage: native-ci.sh <task>..." >&2; exit 2; }
 cache_option=${NATIVE_CACHE_OPTION:---build-cache}
 test_repeat=${NATIVE_TEST_REPEAT:-1}
-options=(--no-daemon --max-workers=1 --console=plain --info --stacktrace "$cache_option")
+max_workers=${NATIVE_MAX_WORKERS:-4}
+jvmargs=${NATIVE_GRADLE_JVMARGS:--Xmx6g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC}
+options=(
+  --no-daemon
+  "--max-workers=$max_workers"
+  "-Dorg.gradle.jvmargs=$jvmargs"
+  --console=plain
+  --info
+  --stacktrace
+  "$cache_option"
+)
 tasks=("$@")
+repeat_tasks=(:klause:linuxX64Test)
+for task in "${tasks[@]}"; do
+  if [[ "$task" == ":klause:linuxX64TestParallel" ]]; then
+    repeat_tasks=(
+      :klause:linuxX64TestShard1
+      :klause:linuxX64TestShard2
+      :klause:linuxX64TestShard3
+      :klause:linuxX64TestShard4
+    )
+    break
+  fi
+done
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 
@@ -40,5 +62,5 @@ fi
 # Separate processes give every iteration fresh test fixtures and runtime state.
 for ((iteration = 2; iteration <= test_repeat; iteration++)); do
   printf '\nNative test process %s of %s\n' "$iteration" "$test_repeat"
-  ./gradlew "${options[@]}" :klause:linuxX64Test --rerun
+  ./gradlew "${options[@]}" "${repeat_tasks[@]}" --rerun
 done

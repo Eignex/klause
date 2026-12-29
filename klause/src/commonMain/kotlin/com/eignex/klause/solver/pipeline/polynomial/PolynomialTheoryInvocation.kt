@@ -21,6 +21,7 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.solver.source.EngineTuning
+import com.eignex.klause.solver.source.SourceSolveArm
 import com.eignex.klause.stats.SolveStats
 
 // Optimize a finite objective while completing continuous coordinates exactly.
@@ -110,8 +111,9 @@ internal fun OpenTheoryPipeline.execute(
     engine: FiniteEngine = FiniteEngine.MIXED,
     cores: Int = 1,
     tuning: EngineTuning = EngineTuning.DEFAULT,
+    sourceArms: List<SourceSolveArm> = emptyList(),
 ): PolynomialTheoryExecution = executePolynomial(
-    request, params, engine, cores, tuning,
+    request, params, engine, cores, tuning, sourceArms,
 ).withSourceSemantics(request.preparedPlan.sourceSemantics)
 
 @Suppress("LongParameterList")
@@ -121,6 +123,7 @@ internal fun executePolynomial(
     engine: FiniteEngine,
     cores: Int,
     tuning: EngineTuning = EngineTuning.DEFAULT,
+    sourceArms: List<SourceSolveArm> = emptyList(),
 ): PolynomialTheoryExecution {
     require(cores > 0)
     val stop = params.timeout.withAccounting(params.cancellation) or params.cancellation
@@ -147,7 +150,7 @@ internal fun executePolynomial(
     )
     val solved = PolynomialStrategyAdapters(
         request.preparedPlan, shared, scope, params.strategy, stop, cores,
-        tuning,
+        tuning, sourceArms,
     ).solve(engine)
     val result = solved.withStats(request.preparationStats(solved.stats))
     var stats = scope.stats

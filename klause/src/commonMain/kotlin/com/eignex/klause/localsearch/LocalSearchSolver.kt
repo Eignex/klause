@@ -4,12 +4,15 @@ import com.eignex.klause.count.SampleQuality
 import com.eignex.klause.count.SamplingConfig
 import com.eignex.klause.count.accurateSamples
 import com.eignex.klause.count.withEffectiveCancellation
+import com.eignex.klause.engine.NumberedOptimization
 import com.eignex.klause.engine.ResumableOptimizer
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.ResumableSolver
 import com.eignex.klause.engine.SearchStream
 import com.eignex.klause.engine.Solver
+import com.eignex.klause.engine.asSearchStream
+import com.eignex.klause.engine.inSourceOrder
 import com.eignex.klause.factor.objective.MutableObjectiveBound
 import com.eignex.klause.localsearch.strategy.Cbls
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
@@ -19,9 +22,11 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SampleResult
 import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solution.NumberedBooleanScope
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
+import kotlin.random.Random
 
 /**
  * Local-search [Solver]. The solver carries only strategy and restart policy, which searches share, so searches run
@@ -59,17 +64,22 @@ class LocalSearchSolver(
     internal var engine: LocalSearchEngine = newEngine(LocalSearchTuning.DEFAULT)
         private set
 
-    private fun newEngine(tuning: LocalSearchTuning): LocalSearchEngine = LocalSearchEngine(
-        LocalSearchModel.of(problem, tuning.scheduleWindow),
+    private fun newEngine(
+        tuning: LocalSearchTuning,
+        model: BakedProblem = problem,
+        sharesStrategyWith: LocalSearchEngine? = null,
+    ): LocalSearchEngine = LocalSearchEngine(
+        LocalSearchModel.of(model.compactRoot, tuning.scheduleWindow),
         strategy = strategy,
         optimizeStrategy = optimizeStrategy,
         restartPolicy = restartPolicy,
         greedyRepairOnRestart = greedyRepairOnRestart,
-        definitionalSweep = definitionalSweep,
-        perMoveInvariants = perMoveInvariants,
+        definitionalSweep = definitionalSweep.takeIf { model === problem },
+        perMoveInvariants = perMoveInvariants && model === problem,
         seedImplicitOnRestart = seedImplicitOnRestart,
         completion = completion,
         tuning = tuning,
+        sharesStrategyWith = sharesStrategyWith,
     )
 
     internal fun withTuning(tuning: LocalSearchTuning): LocalSearchSolver {
@@ -85,7 +95,7 @@ class LocalSearchSolver(
             seedImplicitOnRestart = seedImplicitOnRestart,
             completion = completion,
         )
-        copy.engine = newEngine(tuning).also { it.objectiveBound = engine.objectiveBound }
+        copy.engine = newEngine(tuning, sharesStrategyWith = engine).also { it.objectiveBound = engine.objectiveBound }
         return copy
     }
 
@@ -97,14 +107,14 @@ class LocalSearchSolver(
 
     override fun describe(params: LocalSearchParams): String = engine.describe(params)
 
-    override fun solve(params: LocalSearchParams): SolveResult = engine.solve(params, warm = null)
+    override fun solve(params: LocalSearchParams): SolveResult = solve(params, warm = null)
 
     /**
      * Open a satisfaction walk whose assignment, RNG and restart state persist between slices. Consume and close
      * the handle before another search uses this solver's strategy and restart policy. Opening an overlapping
      * handle or executing another search throws [IllegalStateException]. Completion and failure release ownership.
      */
-    override fun resumableSolve(params: LocalSearchParams): ResumableSolve = engine.resumableSolve(params)
+    override fun resumableSolve(params: LocalSearchParams): ResumableSolve = resumableSolve(params, warm = null)
 
     /**
      * Open an optimisation walk retaining its assignment, random state and restart policy across slices.
@@ -112,16 +122,16 @@ class LocalSearchSolver(
      * failure and [ResumableSearch.close] release ownership.
      */
     override fun resumable(objective: Objective, params: LocalSearchParams): ResumableSearch =
-        engine.resumable(objective, params)
+        resumable(objective, params, warm = null)
 
-    override fun samples(params: LocalSearchParams): Sequence<Sample> = engine.samples(params, warm = null)
+    override fun samples(params: LocalSearchParams): Sequence<Sample> = samples(params, warm = null)
 
-    override fun enumerate(params: LocalSearchParams): Sequence<Sample> = engine.samples(params, warm = null)
+    override fun enumerate(params: LocalSearchParams): Sequence<Sample> = samples(params, warm = null)
 
-    override fun openSamples(params: LocalSearchParams): SearchStream<Sample> = engine.openSamples(params, warm = null)
+    override fun openSamples(params: LocalSearchParams): SearchStream<Sample> = openSamples(params, warm = null)
 
     override fun openEnumerate(params: LocalSearchParams): SearchStream<Sample> =
-        engine.openSamples(params, warm = null)
+        openSamples(params, warm = null)
 
     override fun openSamples(config: SamplingConfig, params: LocalSearchParams): SearchStream<Sample> =
         openSamples(config, params, warm = null)
@@ -132,14 +142,14 @@ class LocalSearchSolver(
         warm: WarmState?,
     ): SearchStream<Sample> =
         when (config.quality) {
-            SampleQuality.CHEAP -> engine.openSamples(params, warm)
+            SampleQuality.CHEAP -> openSamples(params, warm)
             SampleQuality.ACCURATE -> engine.openSamples {
                 problem.accurateSamples(params.assumptions, config.withEffectiveCancellation(params.cancellation))
             }
         }
 
     override fun openImprovements(objective: Objective, params: LocalSearchParams): SearchStream<MinimizeResult> =
-        engine.openImprovements(objective, params, warm = null)
+        openImprovements(objective, params, warm = null)
 
     /** A [LocalSearchSession] that keeps learned factor weights across calls. */
     override fun session(): LocalSearchSession = LocalSearchSession(this)
@@ -158,10 +168,80 @@ class LocalSearchSolver(
      * [IllegalArgumentException].
      */
     override fun minimize(objective: Objective, params: LocalSearchParams): MinimizeResult =
-        engine.improvements(objective, params, warm = null).last()
+        improvements(objective, params, warm = null).last()
 
     override fun improvements(objective: Objective, params: LocalSearchParams): Sequence<MinimizeResult> =
-        engine.improvements(objective, params, warm = null)
+        improvements(objective, params, warm = null)
+
+    internal fun solve(params: LocalSearchParams, warm: WarmState?): SolveResult {
+        val scope = scope(params) ?: return engine.solve(params, warm)
+        return engine.solve(params.copy(assumptions = scope.compact), warm).inSourceOrder(scope)
+    }
+
+    internal fun resumableSolve(params: LocalSearchParams, warm: WarmState?): ResumableSolve {
+        val scope = scope(params) ?: return engine.resumableSolve(params, warm)
+        return engine.resumableSolve(params.copy(assumptions = scope.compact), warm).inSourceOrder(scope)
+    }
+
+    internal fun resumable(objective: Objective, params: LocalSearchParams, warm: WarmState?): ResumableSearch {
+        if (problem.sourceLayout == null) return engine.resumable(objective, params, warm)
+        val query = NumberedOptimization(problem, objective, params.assumptions, params.cancellation)
+        val search = engineFor(query)
+        return search.resumable(query.score, params.forQuery(query), warm.takeIf { search === engine })
+            .inSourceOrder(query.scope)
+    }
+
+    internal fun samples(params: LocalSearchParams, warm: WarmState?): Sequence<Sample> {
+        val scope = scope(params) ?: return engine.samples(params, warm)
+        val active = engine.samples(params.copy(assumptions = scope.compact), warm)
+        return active.drawGaps(scope, params.randomSeed)
+    }
+
+    internal fun openSamples(params: LocalSearchParams, warm: WarmState?): SearchStream<Sample> {
+        val scope = scope(params) ?: return engine.openSamples(params, warm)
+        val active = engine.openSamples(params.copy(assumptions = scope.compact), warm)
+        return active.drawGaps(scope, params.randomSeed).asSearchStream(release = active::close)
+    }
+
+    internal fun improvements(
+        objective: Objective,
+        params: LocalSearchParams,
+        warm: WarmState?,
+    ): Sequence<MinimizeResult> {
+        if (problem.sourceLayout == null) return engine.improvements(objective, params, warm)
+        val query = NumberedOptimization(problem, objective, params.assumptions, params.cancellation)
+        val search = engineFor(query)
+        return search.improvements(query.score, params.forQuery(query), warm.takeIf { search === engine })
+            .map { it.inSourceOrder(query.scope) }
+    }
+
+    internal fun openImprovements(
+        objective: Objective,
+        params: LocalSearchParams,
+        warm: WarmState?,
+    ): SearchStream<MinimizeResult> {
+        if (problem.sourceLayout == null) return engine.openImprovements(objective, params, warm)
+        val query = NumberedOptimization(problem, objective, params.assumptions, params.cancellation)
+        val search = engineFor(query)
+        return search.openImprovements(query.score, params.forQuery(query), warm.takeIf { search === engine })
+            .inSourceOrder(query.scope)
+    }
+
+    private fun engineFor(query: NumberedOptimization): LocalSearchEngine =
+        if (query.problem === problem.compactRoot) engine else newEngine(engine.tuning, query.problem, engine).also {
+            it.objectiveBound = engine.objectiveBound
+        }
+
+    private fun LocalSearchParams.forQuery(query: NumberedOptimization): LocalSearchParams =
+        copy(assumptions = query.scope.compact, lsObjective = null)
+
+    private fun scope(params: LocalSearchParams): NumberedBooleanScope? =
+        problem.sourceLayout?.let { NumberedBooleanScope(it, params.assumptions) }
+
+    private fun Sequence<Sample>.drawGaps(scope: NumberedBooleanScope, seed: Long?): Sequence<Sample> = sequence {
+        val random = seed?.let { Random(it) } ?: Random.Default
+        for (sample in this@drawGaps) yield(scope.draw(sample, random.nextLong()))
+    }
 
     /** Solve once and return a [SolveResult]. */
     fun solve(): SolveResult = solve(LocalSearchParams())
