@@ -243,7 +243,7 @@ private fun cellDistanceChange(tuples: LongArray, hi: LongArray?, index: Int, ol
 }
 
 @Suppress("LongParameterList") // per-column rescan needs the full table view plus the interval bounds
-internal fun tableRescanForChange(
+private inline fun tableRescanForChange(
     s: TableLsState,
     tuples: LongArray,
     arity: Int,
