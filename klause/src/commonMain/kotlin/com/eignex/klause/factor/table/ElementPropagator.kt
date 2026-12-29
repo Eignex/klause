@@ -276,7 +276,9 @@ internal class ElementPropagator(
     private inner class Scan(state: PropagationState, val cache: ElementCache) {
         var feasible = false
         val steps = iterator<FinitePropagationInterrupted> {
-            feasible = elementPropagateVarArray(state, cache)
+            feasible = state.withActiveIndices(arr.size) { positions ->
+                elementPropagateVarArray(state, cache, positions)
+            }
         }
         private var invalidation: Invalidation? = null
         private var trail = 0
@@ -365,13 +367,13 @@ internal class ElementPropagator(
     private suspend fun SequenceScope<FinitePropagationInterrupted>.elementPropagateVarArray(
         state: PropagationState,
         cache: ElementCache,
+        positions: IntArrayList,
     ): Boolean {
         val resultDom = state.intDomains[result]
         val idxDom = state.intDomains[idx]
         // Single pass over live index positions: partition into disjoint indices to exclude and surviving
         // positions while tracking the result's union bounds.
         val toExclude = cache.excludeBuf.also { it.clear() }
-        val positions = IntArrayList()
         var minCellMin = Long.MAX_VALUE
         var maxCellMax = Long.MIN_VALUE
         var index = idxDom.min

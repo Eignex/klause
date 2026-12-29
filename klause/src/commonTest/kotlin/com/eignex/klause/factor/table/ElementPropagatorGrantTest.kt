@@ -2,6 +2,7 @@ package com.eignex.klause.factor.table
 
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.mark
@@ -16,6 +17,31 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ElementPropagatorGrantTest {
+    @Test
+    fun `a paused element scan should keep its supports across a second scan`() {
+        val cells = LongArray(256) { if (it < 2) it + 2L else 4L }
+        val problem = Problem(
+            0, 7,
+            arrayOf(
+                IntDomain(0, 255), IntDomain(0, 3), IntDomain(0, 0), IntDomain(1, 1),
+                IntDomain(3, 3), IntDomain(0, 0), IntDomain(0, 0),
+            ),
+            arrayOf(Element(0, 1, cells, true, 0), Element(5, 6, longArrayOf(2L), true, 0)),
+        )
+        val state = recordingState(problem)
+        state.currentFactor = 0
+        state.workLimit = state.work + 64
+        assertFailsWith<FinitePropagationInterrupted> { state.factorAt(0).propagate(state, 0) }
+
+        state.workLimit = Long.MAX_VALUE
+        state.currentFactor = 1
+        check(state.factorAt(1).propagate(state, 1))
+        state.currentFactor = 0
+        check(state.factorAt(0).propagate(state, 0))
+
+        assertEquals(IntDomain(0, 3).excludeValue(2), state.intDomains[1])
+    }
+
     @Test
     fun `short grants finish the live position scan and narrow the result`() {
         val count = 256
