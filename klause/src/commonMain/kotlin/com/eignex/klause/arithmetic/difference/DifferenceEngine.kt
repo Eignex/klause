@@ -17,7 +17,7 @@ import com.eignex.util.numbers.signum
 private val HALF = BigFraction.of(1L, 2L)
 
 internal sealed interface DifferenceActivation {
-    data object Consistent : DifferenceActivation
+    enum class Consistent : DifferenceActivation { AlreadyActive, Slack, Tight }
 
     class Conflict(val cycleEdges: IntArray) : DifferenceActivation
 
@@ -70,13 +70,17 @@ internal class DifferenceEngine private constructor(
     }
 
     fun activateEdge(edge: Int, level: Int, stop: ExecutionControl): DifferenceActivation {
-        if (active[edge]) return DifferenceActivation.Consistent
+        if (active[edge]) return DifferenceActivation.Consistent.AlreadyActive
         val result = repair(edge, stop) ?: if (lane.recenter()) repair(edge, stop) else null
         if (result == null) {
             lane = lane.promoted(system) ?: return DifferenceActivation.Abandoned
             return activateEdge(edge, level, stop)
         }
-        if (result === DifferenceActivation.Consistent) linkActive(edge, level)
+        if (result is DifferenceActivation.Consistent) {
+            linkActive(edge, level)
+            // A slack edge leaves both the potentials and the zero-reduced graph unchanged.
+            if (result == DifferenceActivation.Consistent.Tight) sccValid = false
+        }
         return result
     }
 
@@ -89,7 +93,8 @@ internal class DifferenceEngine private constructor(
         val accounting = stop.accounting
         lane.clear()
         if (!lane.reduce(edge, u, v, accounting)) return null
-        if (!lane.reducedIsNegative()) return DifferenceActivation.Consistent
+        if (lane.reducedIsZero()) return DifferenceActivation.Consistent.Tight
+        if (!lane.reducedIsNegative()) return DifferenceActivation.Consistent.Slack
         if (!lane.raiseLimit()) return null
         scratch.begin(v, EMPTY_ENDPOINTS, lane.exact, stop)
         settledNodes.clear()
@@ -107,7 +112,7 @@ internal class DifferenceEngine private constructor(
             )
         }
         if (completion == DifferencePathCompletion.Abandoned) return DifferenceActivation.Abandoned
-        return if (lane.shift(settledNodes, scratch, accounting)) DifferenceActivation.Consistent else null
+        return if (lane.shift(settledNodes, scratch, accounting)) DifferenceActivation.Consistent.Tight else null
     }
 
     // Checks whether the current feasible potential satisfies `x[t] - x[s] == bound` exactly in
@@ -418,7 +423,6 @@ internal class DifferenceEngine private constructor(
     private fun linkActive(edge: Int, level: Int) {
         val u = source[edge]
         active[edge] = true
-        sccValid = false
         val oldHead = activeHead[u]
         activeNext[edge] = oldHead
         activePrev[edge] = -1
