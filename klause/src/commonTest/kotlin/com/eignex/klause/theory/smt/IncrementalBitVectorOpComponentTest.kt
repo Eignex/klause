@@ -29,6 +29,26 @@ class IncrementalBitVectorOpComponentTest {
     }
 
     @Test
+    fun `a lazy word that reads a contradicted one keeps exact semantics`() {
+        SmtTermSession().use { s ->
+            val x = s.declareConst("x", SmtTermSort.BitVector(8))
+            val y = s.declareConst("y", SmtTermSort.BitVector(8))
+            val sumBits = s.registerLazyBvOp(LazyBvOpKind.ADD, s.bvLiterals(x), s.bvLiterals(y))
+            val sum = s.bvFromLiterals(sumBits)
+            val negated = s.bvFromLiterals(s.registerLazyBvOp(LazyBvOpKind.NEG, sumBits))
+            s.assertRootBitVectorEqual(x, s.bvConst("00000001"))
+            s.assertFormula(s.not(s.bvBits(sum)[0]))
+            s.assertFormula(s.bvBits(negated)[1])
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(s.checkSat())
+
+            val values = listOf(y, sum, negated).map { sat.model.bitVectorValue(it).toInt(2) }
+            assertEquals((1 + values[0]) % 256, values[1])
+            assertEquals((256 - values[1]) % 256, values[2])
+        }
+    }
+
+    @Test
     fun `a forced low bit conflict refutes a lazy word before unrelated choices`() {
         SmtTermSession().use { s ->
             val x = s.declareConst("x", SmtTermSort.BitVector(32))
