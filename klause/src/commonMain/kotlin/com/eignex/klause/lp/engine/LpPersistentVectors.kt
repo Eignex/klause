@@ -151,18 +151,20 @@ internal class LpDoubleVector private constructor(
     fun mapChanged(
         onReserve: (leafValues: Int, spineRefs: Int) -> Unit = { _, _ -> },
         valueAt: (Int) -> Double,
-    ): LpDoubleVector {
-        if (size == 0) return this
-        val updated = mapNode(root, rootShift, 0, rejectNaN = false, onReserve, valueAt) ?: return this
-        return if (updated === root) this else LpDoubleVector(size, rootShift, updated)
-    }
+    ): LpDoubleVector = checkNotNull(mapped(rejectNaN = false, onReserve, valueAt))
 
     fun mapChangedOrNull(
         onReserve: (leafValues: Int, spineRefs: Int) -> Unit = { _, _ -> },
         valueAt: (Int) -> Double,
+    ): LpDoubleVector? = mapped(rejectNaN = true, onReserve, valueAt)
+
+    private fun mapped(
+        rejectNaN: Boolean,
+        onReserve: (leafValues: Int, spineRefs: Int) -> Unit,
+        valueAt: (Int) -> Double,
     ): LpDoubleVector? {
         if (size == 0) return this
-        val updated = mapNode(root, rootShift, 0, rejectNaN = true, onReserve, valueAt) ?: return null
+        val updated = mapNode(root, rootShift, 0, rejectNaN, onReserve, valueAt) ?: return null
         return if (updated === root) this else LpDoubleVector(size, rootShift, updated)
     }
 
@@ -258,19 +260,16 @@ internal class LpDoubleVector private constructor(
     companion object {
         val EMPTY: LpDoubleVector = LpDoubleVector(0, 0, EMPTY_DOUBLES)
 
-        fun build(size: Int, valueAt: (Int) -> Double): LpDoubleVector {
-            require(size >= 0)
-            if (size == 0) return EMPTY
-            val shift = rootShiftFor(size)
-            return LpDoubleVector(size, shift, buildNode(size, shift, 0, valueAt))
-        }
+        fun build(size: Int, valueAt: (Int) -> Double): LpDoubleVector =
+            checkNotNull(build(size, rejectNaN = false, valueAt))
 
-        fun buildOrNull(size: Int, valueAt: (Int) -> Double): LpDoubleVector? {
+        fun buildOrNull(size: Int, valueAt: (Int) -> Double): LpDoubleVector? = build(size, rejectNaN = true, valueAt)
+
+        private fun build(size: Int, rejectNaN: Boolean, valueAt: (Int) -> Double): LpDoubleVector? {
             require(size >= 0)
             if (size == 0) return EMPTY
             val shift = rootShiftFor(size)
-            val built = buildNodeOrNull(size, shift, 0, valueAt) ?: return null
-            return LpDoubleVector(size, shift, built)
+            return LpDoubleVector(size, shift, buildNode(size, shift, 0, rejectNaN, valueAt) ?: return null)
         }
 
         // Takes ownership of `values` when it fits in a single leaf.
@@ -286,31 +285,19 @@ internal class LpDoubleVector private constructor(
             return minOf(size.toLong(), updates.toLong() * CHUNK_SIZE)
         }
 
-        private fun buildNode(size: Int, shift: Int, base: Int, valueAt: (Int) -> Double): Any {
-            val len = nodeLength(size, base, shift)
-            if (shift == 0) return DoubleArray(len) { valueAt(base + it) }
-            val childShift = shift - CHUNK_SHIFT
-            return Array(len) { slot -> buildNode(size, childShift, base + (slot shl shift), valueAt) }
-        }
-
-        private fun buildNodeOrNull(size: Int, shift: Int, base: Int, valueAt: (Int) -> Double): Any? {
+        private fun buildNode(size: Int, shift: Int, base: Int, rejectNaN: Boolean, valueAt: (Int) -> Double): Any? {
             val len = nodeLength(size, base, shift)
             if (shift == 0) {
-                val leaf = DoubleArray(len)
-                for (i in 0 until len) {
-                    val value = valueAt(base + i)
-                    if (value.isNaN()) return null
-                    leaf[i] = value
+                return DoubleArray(len) {
+                    val value = valueAt(base + it)
+                    if (rejectNaN && value.isNaN()) return null
+                    value
                 }
-                return leaf
             }
             val childShift = shift - CHUNK_SHIFT
-            val children = arrayOfNulls<Any>(len)
-            for (slot in 0 until len) {
-                children[slot] = buildNodeOrNull(size, childShift, base + (slot shl shift), valueAt) ?: return null
+            return Array(len) { slot ->
+                buildNode(size, childShift, base + (slot shl shift), rejectNaN, valueAt) ?: return null
             }
-            @Suppress("UNCHECKED_CAST")
-            return children as Array<Any>
         }
     }
 }

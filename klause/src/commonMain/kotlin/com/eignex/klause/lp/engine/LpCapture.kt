@@ -29,17 +29,6 @@ internal class LpReplaySettings(
     val trackDegeneracy: Boolean = false,
 )
 
-internal class LpCapturedPremises(
-    val vars: IntArray,
-    val isUpper: BooleanArray,
-    val thresholds: LongArray,
-    val boolLits: IntArray,
-) {
-    fun matches(premises: LpRowPremises): Boolean = vars.contentEquals(premises.vars) &&
-        isUpper.contentEquals(premises.isUpper) && thresholds.contentEquals(premises.thresholds) &&
-        boolLits.contentEquals(premises.boolLits)
-}
-
 // The CSC is independent of the Long placeholder CSC because a real-only coefficient can be absent from the integer
 // view; both keep ascending rows. Exact values of shifted entries that rounded travel with the bits, so a restored
 // view certifies what its source did.
@@ -75,7 +64,7 @@ internal class LpCapturedModel(
     val tag: IntArray,
     val rowGlobal: BooleanArray,
     val rowStrict: BooleanArray,
-    val rowPremises: Array<LpCapturedPremises?>,
+    val rowPremises: Array<LpRowPremises?>,
     val flippedRhs: LongArray,
     val colContinuous: BooleanArray,
     val numericAuthority: LpNumericAuthority,
@@ -147,16 +136,7 @@ internal class LpCapturedModel(
             hasLower = hasLower.copyOf(),
             rowGlobal = rowGlobal.copyOf(),
             rowStrict = rowStrict.copyOf(),
-            rowPremises = Array(rowPremises.size) { i ->
-                rowPremises[i]?.let {
-                    LpRowPremises(
-                        it.vars.copyOf(),
-                        it.isUpper.copyOf(),
-                        it.thresholds.copyOf(),
-                        it.boolLits.copyOf(),
-                    )
-                }
-            },
+            rowPremises = Array(rowPremises.size) { rowPremises[it]?.snapshot() },
             flippedRhs = flippedRhs.copyOf(),
             colContinuous = colContinuous.copyOf(),
             doubleView = dv,
@@ -269,16 +249,7 @@ internal class LpCapturedModel(
                 model.tag.copyOf(),
                 model.rowGlobal.copyOf(),
                 model.rowStrict.copyOf(),
-                Array(model.m) { row ->
-                    model.rowPremises[row]?.let {
-                        LpCapturedPremises(
-                            it.vars.copyOf(),
-                            it.isUpper.copyOf(),
-                            it.thresholds.copyOf(),
-                            it.boolLits.copyOf(),
-                        )
-                    }
-                },
+                Array(model.m) { model.rowPremises[it]?.snapshot() },
                 model.flippedRhs.copyOf(),
                 model.colContinuous.copyOf(),
                 authority,

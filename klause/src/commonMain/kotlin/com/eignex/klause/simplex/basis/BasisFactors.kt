@@ -980,12 +980,7 @@ private class LuConstruction(
             }
         }
         for (p in write until end) colRows[p] = -1
-        if (write == start) {
-            storage.colStart[column] = 0
-            storage.colEnd[column] = 0
-        } else {
-            storage.colEnd[column] = write
-        }
+        storage.truncateLine(storage.colStart, storage.colEnd, column, write)
         return matched
     }
 
@@ -1018,12 +1013,7 @@ private class LuConstruction(
             fillCreated++
         }
         if (pos > storage.colTail) storage.colTail = pos
-        if (storage.colStart[column] == pos) {
-            storage.colStart[column] = 0
-            storage.colEnd[column] = 0
-        } else {
-            storage.colEnd[column] = pos
-        }
+        storage.truncateLine(storage.colStart, storage.colEnd, column, pos)
         return true
     }
 
