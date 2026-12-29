@@ -286,7 +286,8 @@ internal class TablePropagator(
 
     // When the cell missed column c's historical domain, adds the literals saying so: the bound it fell past and
     // each interior exclusion on the path. Root facts need no literal.
-    private fun cellAt(
+    @Suppress("NOTHING_TO_INLINE") // The support scan checks endpoints without collecting literals.
+    private inline fun cellAt(
         state: PropagationState,
         row: Int,
         c: Int,
@@ -308,6 +309,16 @@ internal class TablePropagator(
         }
         // A cell covering either endpoint has a witness even in a sparse domain.
         if (lo <= min || hiC >= max) return Cell.LIVE
+        return interiorCell(c, lo, hiC, snapshot, into)
+    }
+
+    private fun interiorCell(
+        c: Int,
+        lo: Long,
+        hiC: Long,
+        snapshot: ExplanationSnapshot,
+        into: IntArrayList?,
+    ): Cell {
         val d = snapshot.domains[c]
         if (lo == hiC) {
             if (lo in d) return Cell.LIVE
