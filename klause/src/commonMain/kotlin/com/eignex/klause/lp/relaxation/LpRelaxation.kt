@@ -3,6 +3,7 @@ package com.eignex.klause.lp.relaxation
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.values
 import com.eignex.klause.lp.Contribution
 import com.eignex.klause.lp.cut.CircuitArcModel
@@ -88,16 +89,23 @@ internal class LpRelaxation(
 
 // Walks whichever of the node range and the domain is smaller: over the node range a sparse routing graph
 // costs O(n²), and a successor declared far wider than the graph cannot be enumerated past 2³¹ values.
-internal inline fun eachCandidateArcHead(dom: IntDomain, i: Int, n: Int, selfLoops: Boolean, action: (Int) -> Unit) {
+internal inline fun eachCandidateArcHead(
+    dom: IntDomain,
+    i: Int,
+    n: Int,
+    selfLoops: Boolean,
+    afterVisit: () -> Unit = {},
+    action: (Int) -> Unit,
+) {
     if (dom.valueCount <= n) {
-        val span = dom.values
-        for (k in 0 until span.size) {
-            val j = span.valueAt(k)
+        dom.values.forEachValue { j ->
             if ((selfLoops || j != i.toLong()) && j >= 0 && j < n) action(j.toInt())
+            afterVisit()
         }
     } else {
         for (j in 0 until n) {
             if ((selfLoops || j != i) && dom.contains(j.toLong())) action(j)
+            afterVisit()
         }
     }
 }
@@ -121,20 +129,9 @@ internal suspend fun SequenceScope<Unit>.prepareCandidateArcCount(
     var arcs = 0
     var visits = 0
     for (i in succ.indices) {
-        val dom = domainOf(succ[i])
-        if (dom.valueCount <= succ.size) {
-            val span = dom.values
-            for (k in 0 until span.size) {
-                val j = span.valueAt(k)
-                if ((selfLoops || j != i.toLong()) && j >= 0 && j < succ.size) arcs++
-                if (++visits % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
-            }
-        } else {
-            for (j in succ.indices) {
-                if ((selfLoops || j != i) && dom.contains(j.toLong())) arcs++
-                if (++visits % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
-            }
-        }
+        eachCandidateArcHead(domainOf(succ[i]), i, succ.size, selfLoops, afterVisit = {
+            if (++visits % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
+        }) { arcs++ }
         if (arcs > cap) return arcs
         if (++visits % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
     }
