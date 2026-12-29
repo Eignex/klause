@@ -74,6 +74,27 @@ class NativeSatStateCancellationTest {
     }
 
     @Test
+    fun `satisfying a paused clause should start the next clause at its own first literal`() {
+        val session = clauseSession(5003, Clause(IntArray(5000) { it * 2 }),
+            Clause(intArrayOf(0, 10000, 10002, 10004)), nativeSat = true)
+        val state = session.explanationState
+        for (v in 2 until 5000) assertTrue(state.pinBool(v, false))
+        assertTrue(state.pinBool(5001, false))
+        assertTrue(state.pinBool(5002, false))
+        assertNull(state.runToFixpoint(false))
+        assertTrue(state.pinBool(0, false))
+        var polls = 0
+        assertNull(state.runToFixpoint(false, cancellation = ExecutionControl { ++polls == 2 }))
+        assertTrue(state.runCancelled)
+
+        state.runCancelled = false
+        assertTrue(state.pinBool(1, true))
+        assertNull(state.runToFixpoint(false))
+
+        assertEquals(true, session.boolValue(5000))
+    }
+
+    @Test
     fun `undo during retired posting removal should leave all surviving implications intact`() {
         val clauses = List(1500) { Clause(intArrayOf(1, 2 + 2 * it)) }
         val session = PropagationSession(Problem(1501, 0, emptyArray(), clauses), nativeSat = true)
