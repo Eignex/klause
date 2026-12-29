@@ -177,7 +177,7 @@ internal class ReginCache(
 // A paused row and its matching belong to this exact vector of immutable domains.
 private class ReginRows(state: PropagationState, val vars: IntArray, old: ReginRows?) {
     val domains = Array(vars.size) { state.intDomains[vars[it]] }
-    val values = Array(vars.size) { i ->
+    val values: Array<IntArray> = Array(vars.size) { i ->
         if (old != null && i < old.row && old.domains[i] === domains[i]) old.values[i] else emptyIntArray()
     }
     private var row = 0
