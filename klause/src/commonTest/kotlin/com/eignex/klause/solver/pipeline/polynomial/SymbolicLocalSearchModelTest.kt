@@ -1,0 +1,79 @@
+package com.eignex.klause.solver.pipeline.polynomial
+
+import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.formats.smtlib.integerSource
+import com.eignex.klause.localsearch.Completion
+import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.meta.alns.NeighborhoodResult
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.theory.qfnra.PolynomialCondition
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+class SymbolicLocalSearchModelTest {
+    @Test
+    fun `a violated polynomial should give the walk a repair cost before completion`() {
+        val atoms = listOf(
+            "(= (* x y) z)",
+            "(< (+ (^ x 2) (* 2 x y)) 16)",
+            "(> (* x y z) 30)",
+            "(distinct (* x y) 6)",
+            "(not (<= (* (+ x y) x) 10))",
+            "(not (= (^ x 3) 8))",
+        )
+        for (atom in atoms) {
+            val source = SmtLibPolynomial.parse(
+                "(declare-const x Int) (declare-const y Int) (declare-const z Int) (assert $atom)",
+            ).integerSource()
+            val seeds = listOf(2L, 3L, 5L).map { BigFraction.ofLong(it) }
+            val built = buildNonlinearIntegerLocalSearchModel(source, PolynomialCondition(), seeds)
+            val state = LocalSearchState(built.model, Random(17))
+            state.initialAssignmentSteps(built.initialAssignment).forEach { }
+
+            state.recompute()
+
+            assertTrue(state.cost > 0L, atom)
+        }
+    }
+
+    @Test
+    fun `a feasible seed should satisfy its nested product and power definitions`() {
+        val source = SmtLibPolynomial.parse(
+            "(declare-const x Int) (declare-const y Int) (assert (= (+ (^ (+ x y) 2) (* x y)) 31))",
+        ).integerSource()
+        val built = buildNonlinearIntegerLocalSearchModel(
+            source, PolynomialCondition(), listOf(BigFraction.ofLong(2), BigFraction.ofLong(3)),
+        )
+        val state = LocalSearchState(built.model, Random(17))
+        state.initialAssignmentSteps(built.initialAssignment).forEach { }
+
+        state.recompute()
+
+        assertEquals(0L, state.cost)
+    }
+
+    @Test
+    fun `completion should rebuild mixed guide coordinates from the checked source point`() {
+        val source = SmtLibPolynomial.parse(
+            "(declare-const x Int) (declare-const r Real) (assert (= (+ (* (to_real x) r) (^ r 2)) 15))",
+        ).integerSource()
+        val built = buildNonlinearIntegerLocalSearchModel(source, PolynomialCondition(), listOf(BigFraction.ofLong(2)))
+        val witness = Sample(booleanArrayOf(), longArrayOf(2), doubleArrayOf(3.0))
+        val completion = built.sourceCompletion(0, { it }, { 0L }) { _, _ -> NeighborhoodResult.Witness(witness) }
+        val state = LocalSearchState(built.model, Random(17))
+        state.initialAssignmentSteps(built.initialAssignment).forEach { }
+        state.recompute()
+        assertTrue(state.cost > 0L)
+
+        val result = completion.complete(built.initialAssignment, ExecutionControl.Never)
+        state.initialAssignmentSteps(assertIs<Completion.Witness>(result).sample).forEach { }
+        state.recompute()
+
+        assertEquals(0L, state.cost)
+    }
+}
