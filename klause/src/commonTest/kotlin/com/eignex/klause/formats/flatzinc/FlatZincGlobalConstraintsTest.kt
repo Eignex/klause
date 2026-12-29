@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.GlobalCardinality
+import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.BoundOverride
 import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.SemanticOverrides
@@ -19,6 +20,32 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class FlatZincGlobalConstraintsTest {
+    @Test
+    fun `two dimensional box matrices retain native rectangle separation`() {
+        for (variant in listOf("klause_diffn_k", "klause_diffn_nonstrict_k")) {
+            val program = parseFlatZinc(
+                "var 0..2: x; var 0..2: y; constraint $variant(2,[x,0,y,1],[1,2,2,1]); solve satisfy;",
+            )
+
+            val rectangle = assertIs<Diffn>(program.problem.factors.single())
+
+            assertEquals(variant == "klause_diffn_nonstrict_k", rectangle.nonStrict)
+            assertEquals(listOf(1L, 2L), rectangle.widths.toList())
+            assertEquals(listOf(2L, 1L), rectangle.heights.toList())
+        }
+    }
+
+    @Test
+    fun `one zero length exempts a box only under nonstrict separation`() {
+        for (name in listOf("klause_diffn_k", "klause_diffn_nonstrict_k")) {
+            val model = "constraint $name(3,[0,0,0,1,1,1],[3,3,3,1,0,1]); solve satisfy;"
+
+            val result = solveFlatZinc(model)
+
+            if (name == "klause_diffn_k") assertIs<SolveResult.Unsat>(result) else assertIs<SolveResult.Sat>(result)
+        }
+    }
+
     @Test
     fun `bounded occurrences count aliased positions in one global`() {
         for ((constraint, expected) in listOf(
