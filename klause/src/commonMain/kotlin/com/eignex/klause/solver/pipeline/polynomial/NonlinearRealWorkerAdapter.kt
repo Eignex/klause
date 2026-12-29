@@ -7,17 +7,22 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.CpSatisfactionTraversal
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.backtrack.selector.SolutionGuided
+import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.randomValue
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
+import com.eignex.klause.localsearch.LocalSearchEngine
+import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.localsearch.localSearchSupports
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.alns.BacktrackRepair
+import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.labelPrefix
@@ -211,16 +216,64 @@ internal object NonlinearRealWorkerAdapter {
             )
         }
 
-        override fun openNeighborhood(adaptive: Boolean): QuadraticNeighborhoodCursor {
+        override fun openLocalSearch(): InstructionSlicedSearch {
+            prepare()
+            val controls = params.strategy.localSearch
+            val stop = neighborhoodStop()
+            val sourceModel = request.preparedPlan.factorProjections?.forEngineView(model.source)?.let {
+                LocalSearchModel.open(model.source, it)
+            } ?: LocalSearchModel.open(model.source)
+            val usesSource = localSearchSupports(sourceModel, completes = true)
+            val searchModel = if (usesSource) sourceModel else LocalSearchModel.of(finite)
+            val recipe = LocalSearchCatalog.leadRecipe(
+                searchModel.problem,
+                optimizing = true,
+                preferNonlinear = true,
+                linearObjective = false,
+            )
+            val candidateCompletion = CandidateCompletion { candidate, cancellation ->
+                readIncumbent()?.let { ledger.accept(it, heuristic = true) }
+                val before = native.work
+                val checked = completion.check(candidate, condition(candidate), cancellation)
+                val work = quadraticNativeInstructions((native.work - before).coerceAtLeast(0L)).coerceAtLeast(1L)
+                val point = when (checked) {
+                    is QuadraticBranchResult.Optimal -> checked.incumbent
+                    is QuadraticBranchResult.Limit -> checked.incumbent
+                    is QuadraticBranchResult.Unbounded -> checked.incumbent
+                    is QuadraticBranchResult.Infeasible -> return@CandidateCompletion Completion.Refuted(work = work)
+                    QuadraticBranchResult.Unknown -> return@CandidateCompletion Completion.Undecided(work = work)
+                }
+                ledger.accept(point, heuristic = true)
+                val witness = if (usesSource) point.sample else candidate.copy()
+                Completion.Witness(witness, work)
+            }
+            val lsEngine = LocalSearchEngine(
+                searchModel,
+                strategy = recipe.strategy,
+                optimizeStrategy = recipe.optimizeStrategy,
+                seedImplicitOnRestart = recipe.seedImplicitOnRestart,
+                completion = candidateCompletion,
+                tuning = tuning.localSearch,
+            )
+            val lsParams = controls.copy(
+                assumptions = assumptions,
+                cancellation = stop,
+                onEvent = null,
+                nodeBudget = controls.nodeBudget ?: params.strategy.backtrack.nodeBudget,
+            ).withLifetimeCancellation(stop)
+            return lsEngine.resumable(objective.localSearchObjective(sense), lsParams)
+        }
+
+        override fun openNeighborhood(): QuadraticNeighborhoodCursor {
             prepare()
             val controls = params.strategy.localSearch
             val stop = neighborhoodStop()
             val centers = completion.pointFixings.under(emptyMap(), completion.algebraic.arithmetic::step)
-            val maximum = if (adaptive) params.strategy.alnsIterations.toLong() else Long.MAX_VALUE
+            val maximum = params.strategy.alnsIterations.toLong()
             val allowance = QuadraticNeighborhoodAllowance(maximum,
                 controls.moveLimit, controls.nodeBudget?.allowance)
             val total = sourceBoolCount + model.source.numIntVars + sourceRealCount
-            return QuadraticNeighborhoodCursor(total, adaptive, controls.randomSeed ?: 0L, allowance, stop,
+            return QuadraticNeighborhoodCursor(total, controls.randomSeed ?: 0L, allowance, stop,
                 { native.work }, propose = { released, radius, random ->
                     readIncumbent()?.let { ledger.accept(it, heuristic = true) }
                     val current = ledger.incumbent?.sample
@@ -433,8 +486,16 @@ internal object NonlinearRealWorkerAdapter {
                 candidateCompletion.complete(candidate, cancellation)
         }
 
-        private fun localSearch(): LocalSearchSolver =
-            LocalSearchSolver(finite, completion = completion).withTuning(tuning.localSearch)
+        private fun localSearch(optimizing: Boolean = false): LocalSearchSolver {
+            val recipe = LocalSearchCatalog.leadRecipe(finite, optimizing)
+            return LocalSearchSolver(
+                finite,
+                strategy = recipe.strategy,
+                optimizeStrategy = recipe.optimizeStrategy,
+                seedImplicitOnRestart = recipe.seedImplicitOnRestart,
+                completion = completion,
+            ).withTuning(tuning.localSearch)
+        }
 
         fun solve(engine: FiniteEngine): SolveResult = when (engine) {
             FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> exactBacktrack().solve(backtrackParams())
@@ -449,7 +510,9 @@ internal object NonlinearRealWorkerAdapter {
             }
             return when (engine) {
                 FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> exactBacktrack().minimize(objective, backtrackParams())
-                FiniteEngine.LOCAL_SEARCH -> downgradeHeuristic(localSearch().minimize(objective, localParams()))
+                FiniteEngine.LOCAL_SEARCH -> downgradeHeuristic(
+                    localSearch(optimizing = true).minimize(objective, localParams()),
+                )
                 FiniteEngine.ALNS -> downgradeHeuristic(alnsMinimize(objective, cancellation))
                 FiniteEngine.MIXED -> error("mixed execution requires the shared invocation")
             }
@@ -513,7 +576,8 @@ internal object NonlinearRealWorkerAdapter {
             )
                 .bindEvidence(ModelIdentity.of(model.source, objective))
             ExecutionStrategy.LOCAL_SEARCH -> PortfolioWorker.of(
-                "${strategy.labelPrefix}+exact-nra", strategy.arm, localSearch().session(), localParams(), objective,
+                "${strategy.labelPrefix}+exact-nra", strategy.arm, localSearch(objective != null).session(),
+                localParams(), objective,
                 withInstructionBudget = { p, units -> p.withinInstructions(units) })
                 .bindEvidence(ModelIdentity.of(model.source, objective), provesResults = false)
             ExecutionStrategy.ALNS -> retainedAlns(objective, slot)

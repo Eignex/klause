@@ -96,6 +96,7 @@ object BuiltInScoringProjectionProvider : ScoringProjectionProvider {
         is AllDifferent -> if (factor.isAffine && factor.variables.reals.isNotEmpty()) heuristic else graded
         is Abs -> if (factor.isReal) heuristic else graded
         is Linear -> if (factor.hasRealStorage || factor.realVars.isNotEmpty()) heuristic else graded
+        is ExactSearchRow -> inert(AssignmentCheckCapability.SOURCE_CERTIFICATION, "exact-search-row")
         is Product -> if (factor.isInteger) graded else heuristic
         is Power -> if (factor.base is Power.Coordinate.Integer) graded else heuristic
         is ObjectiveBoundFactor -> heuristic

@@ -15,9 +15,9 @@ import kotlin.test.assertTrue
 
 class ExactNeighborhoodWorkerTest {
     private fun refutingWorker(onCheck: () -> Unit = {}) = exactNeighborhoodWorker(
-        label = "ls/exact-neighborhood",
+        label = "alns/exact-neighborhood",
         armId = 0,
-        family = ArmFamily.LocalSearch,
+        family = ArmFamily.Lns,
         objective = null,
         lifetime = ExecutionControl.Never,
         exhausted = { false },

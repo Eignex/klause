@@ -1,6 +1,8 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
+import com.eignex.klause.engine.InstructionSlicedSearch
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.QuadraticObjectiveSpec
@@ -40,8 +42,9 @@ internal abstract class QuadraticWorker(
     protected val scope = plan.quadraticEngineInvocation(objective, sense, assumptions)
     protected val sink = SolveStatsSink(statsBackend).also { it.start() }
     private var neighborhood: QuadraticNeighborhoodCursor? = null
+    private var localSearch: InstructionSlicedSearch? = null
     private val runtime = QuadraticWorkerRuntime(native, sense, { stats }, ::partial) {
-        runAll({ traversal?.close() }, { neighborhood?.close() }, sink::stop)
+        runAll({ traversal?.close() }, { neighborhood?.close() }, { localSearch?.close() }, sink::stop)
     }
     protected val ledger = QuadraticIncumbentLedger(
         identity, scope, sense, limitSense, gapTolerance, controls.strategy, engine, native, runtime, sink,
@@ -50,7 +53,8 @@ internal abstract class QuadraticWorker(
     protected var terminal: QuadraticOptimizationResult? by runtime::terminal
     var readIncumbent: () -> QuadraticIncumbent? = { null }
     var onAccepted: ((QuadraticIncumbent) -> Unit)? by ledger::onAccepted
-    private val stats: SolveStats get() = neighborhood?.let { sink.snapshot().mergedWith(it.stats) } ?: sink.snapshot()
+    private val stats: SolveStats get() =
+        (neighborhood?.stats ?: localSearch?.stats)?.let { sink.snapshot().mergedWith(it) } ?: sink.snapshot()
 
     protected abstract val algebraic: AlgebraicArithmetic
     protected abstract val traversal: AutoCloseable?
@@ -65,14 +69,22 @@ internal abstract class QuadraticWorker(
 
     protected abstract fun advanceComplete(global: ExecutionControl, millis: Long, work: Long)
 
-    protected abstract fun openNeighborhood(adaptive: Boolean): QuadraticNeighborhoodCursor
+    protected abstract fun openNeighborhood(): QuadraticNeighborhoodCursor
+
+    protected abstract fun openLocalSearch(): InstructionSlicedSearch
 
     protected abstract fun neighborhoodStop(): ExecutionControl
 
     fun execute(): QuadraticOptimizationResult = runtime.execute {
         if (!ready()) partial() else when (engine) {
-            FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS -> {
-                retainedNeighborhood(engine == FiniteEngine.ALNS).advance(neighborhoodStop(), Long.MAX_VALUE)
+            FiniteEngine.LOCAL_SEARCH -> {
+                retainedLocalSearch().runSlice(
+                    SliceAllowance(neighborhoodStop(), Long.MAX_VALUE, -1L, Long.MAX_VALUE),
+                ) { }
+                partial()
+            }
+            FiniteEngine.ALNS -> {
+                retainedNeighborhood().advance(neighborhoodStop(), Long.MAX_VALUE)
                 partial()
             }
             FiniteEngine.MIXED -> error("mixed execution requires the shared invocation")
@@ -85,9 +97,15 @@ internal abstract class QuadraticWorker(
         return PortfolioWorker.ofMinimize("${strategy.labelPrefix}+$label", strategy.arm,
             countsInstructions = !complete,
             resumable = {
-                if (complete) runtime.completeHandle(::countedWork, ::advanceComplete)
-                else runtime.neighborhoodHandle(controls.strategy.localSearch.cancellation, { neighborhood }) {
-                    retainedNeighborhood(strategy == ExecutionStrategy.ALNS)
+                when (strategy) {
+                    ExecutionStrategy.COMPLETE -> runtime.completeHandle(::countedWork, ::advanceComplete)
+                    ExecutionStrategy.LOCAL_SEARCH -> runtime.localSearchHandle(
+                        controls.strategy.localSearch.cancellation, { localSearch }, ::retainedLocalSearch,
+                    )
+                    ExecutionStrategy.ALNS -> runtime.neighborhoodHandle(
+                        controls.strategy.localSearch.cancellation, { neighborhood }, ::retainedNeighborhood,
+                    )
+                    ExecutionStrategy.MIXED -> error("mixed execution requires the shared invocation")
                 }
             }) { _, _, _, _ -> error("quadratic search runs by slice") }
             .bindSource(SourceWorkerBinding(identity, provesResults = complete, preparedPlan = prepared,
@@ -98,6 +116,9 @@ internal abstract class QuadraticWorker(
 
     protected fun partial(): QuadraticOptimizationResult = ledger.partial()
 
-    private fun retainedNeighborhood(adaptive: Boolean): QuadraticNeighborhoodCursor =
-        neighborhood ?: openNeighborhood(adaptive).also { neighborhood = it }
+    private fun retainedNeighborhood(): QuadraticNeighborhoodCursor =
+        neighborhood ?: openNeighborhood().also { neighborhood = it }
+
+    private fun retainedLocalSearch(): InstructionSlicedSearch =
+        localSearch ?: openLocalSearch().also { localSearch = it }
 }

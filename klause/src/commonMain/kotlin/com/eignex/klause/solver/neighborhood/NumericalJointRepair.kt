@@ -124,18 +124,17 @@ internal class NumericalJointRepair(
         params.sourceLpOperations == 0
     private val work: Long get() = funding.spent / LP_WORK_PER_NODE + (selection?.visitedEntries ?: 0L)
 
-    fun neighborhood(adaptive: Boolean): ExactNeighborhood = ExactNeighborhood(
+    fun neighborhood(): ExactNeighborhood = ExactNeighborhood(
         boolCount = 0,
         centers = List(integerCount) { BigFraction.ZERO },
         completion = ExactNeighborhoodCompletion { _, _ -> error("joint repair requires a live work grant") },
         objective = objective,
         coordinateValues = ::integers,
-        adaptive = adaptive,
         seed = params.randomSeed,
         nodeBudget = params.nodeBudget?.allowance,
         maximumMoves = params.maxFlips,
         maximumInstructions = params.maxInstructions ?: Long.MAX_VALUE,
-        maximumImprovementMoves = if (adaptive) params.alnsIterations.toLong() else null,
+        maximumImprovementMoves = null,
         nativeWork = { work },
         completionStats = ::stats,
         onClose = {

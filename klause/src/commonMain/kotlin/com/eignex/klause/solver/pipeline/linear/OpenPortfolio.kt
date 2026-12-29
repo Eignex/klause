@@ -8,11 +8,16 @@ import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SliceAllowance
+import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.ExactSearchRow
+import com.eignex.klause.ir.IntegralConstants
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.linearRows
 import com.eignex.klause.localsearch.LocalSearchEngine
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchParams
@@ -544,17 +549,27 @@ internal class OpenPortfolio(
         if (request != null && objective == null && request.componentPlan.cpIntVars.isEmpty()) {
             return emptyList()
         }
-        val searchModel = preparedPlan.factorProjections?.forEngineView(model)?.let {
-            LocalSearchModel.open(model, it)
-        } ?: LocalSearchModel.open(model)
-        if (!localSearchSupports(searchModel, completes = model.numRealVars > 0)) return emptyList()
+        val wideIntPins = wideIntegerPins(model)
+        val searchProblem = if (wideIntPins.isEmpty()) model else model.withoutWidePinnedFactors(wideIntPins.keys)
+        val searchModel = if (wideIntPins.isEmpty()) {
+            preparedPlan.factorProjections?.forEngineView(model)?.let {
+                LocalSearchModel.open(model, it)
+            } ?: LocalSearchModel.open(model)
+        } else {
+            LocalSearchModel.open(searchProblem)
+        }
+        val sourceCondition = sourceObjective?.context?.scope?.condition
+        val hasCondition = sourceCondition != null && sourceCondition.coordinateRestrictionCount > 0L
+        val needsCompletion = model.numRealVars > 0 || wideIntPins.isNotEmpty() || hasCondition
+        if (!localSearchSupports(searchModel, completes = needsCompletion)) return emptyList()
         val lazySeed = lazy {
+            if (wideIntPins.isNotEmpty()) return@lazy null
             val seedStop = if (cancellation.workScheduled()) cancellation else cancellation or
                 ExecutionControl.after(OPEN_SEED_BUDGET)
             model.lpSeed(searchModel.domains, seedStop, tuning.lp)
         }
         val profile = problemProfileOf(model, optimizing = objective != null)
-        val recipes = LocalSearchCatalog.diverse(profile.kind, localSearchArms, profile.problemClass)
+        val recipes = LocalSearchCatalog.diverse(profile.kind, localSearchArms, profile)
         return recipes.mapIndexed { i, recipe ->
             val label = "ls/${recipe.label}"
             PortfolioArmFactory(
@@ -570,11 +585,19 @@ internal class OpenPortfolio(
             ) { slot ->
                 val start = lazySeed.value
                 val local = workerParams(slot)
-                val theory = if (model.numRealVars > 0) {
-                    slot.own(TheoryCompletion(sourceModel, local, preparedPlan, tuning.lp))
+                val theory = if (needsCompletion) {
+                    slot.own(
+                        TheoryCompletion(
+                            sourceModel, local, preparedPlan, tuning.lp,
+                            sourceCondition = sourceCondition.takeIf { hasCondition },
+                            wideIntPins = wideIntPins,
+                        ),
+                    )
                 } else null
                 val completion = if (theory != null) {
-                    if (objective != null && objective.realCoefficientValues.any { it != 0.0 }) {
+                    if (!hasCondition && wideIntPins.isEmpty() &&
+                        objective != null && objective.realCoefficientValues.any { it != 0.0 }
+                    ) {
                         slot.own(OptimizingCompletion(model, objective, theory))
                     } else {
                         theory
@@ -600,13 +623,16 @@ internal class OpenPortfolio(
                     initialAssignment = start,
                     nodeBudget = slot.nodeBudget,
                 )
+                val unwrapWide = wideIntPins.isNotEmpty()
                 val worker = if (objective == null) {
                     PortfolioWorker.ofSolve(
                         label,
                         firstArm + i,
                         countsInstructions = true,
                         resumable = {
-                            val handle = engine.resumableSolve(params)
+                            val handle = engine.resumableSolve(params).let {
+                                if (unwrapWide) UnwrapWitnessSolve(it) else it
+                            }
                             if (theory != null) DeclineAwareSolve(handle, declined) else handle
                         },
                     ) { stop, budget ->
@@ -616,7 +642,7 @@ internal class OpenPortfolio(
                                 maxInstructions = budget?.let { minOf(it, params.maxInstructions ?: it) },
                             ),
                             warm = null,
-                        )
+                        ).let { if (unwrapWide) it.unwrapWitness() else it }
                         if (result is SolveResult.Unknown && declined()) {
                             result.copy(reason = TerminationReason.RepresentationDeclined)
                         } else result
@@ -627,11 +653,13 @@ internal class OpenPortfolio(
                         firstArm + i,
                         countsInstructions = true,
                         resumable = {
-                            val handle = engine.resumable(objective, params)
+                            val handle = engine.resumable(objective, params).let {
+                                if (unwrapWide) UnwrapWitnessSearch(it, objective) else it
+                            }
                             if (theory != null) DeclineAwareSearch(handle, declined) else handle
                         },
                     ) { _, warm, stop, budget ->
-                        val from = warm?.let { inWindows(it, searchModel) } ?: start
+                        val from = warm?.takeUnless { unwrapWide }?.let { inWindows(it, searchModel) } ?: start
                         engine.improvements(
                             objective,
                             params.copy(
@@ -641,9 +669,10 @@ internal class OpenPortfolio(
                             ),
                             warm = null,
                         ).map { result ->
-                            if (result is MinimizeResult.Unknown && declined()) {
-                                result.copy(reason = TerminationReason.RepresentationDeclined)
-                            } else result
+                            val unwrapped = if (unwrapWide) result.unwrapWitness(objective) else result
+                            if (unwrapped is MinimizeResult.Unknown && declined()) {
+                                unwrapped.copy(reason = TerminationReason.RepresentationDeclined)
+                            } else unwrapped
                         }
                     }
                 }
@@ -679,6 +708,37 @@ internal class OpenPortfolio(
             latch.advance { delegate.runSlice(global, sliceMillis, sliceNodes) }
 
         override fun runSlice(allowance: SliceAllowance): SolveResult? = latch.advance { delegate.runSlice(allowance) }
+    }
+
+    private class UnwrapWitnessSolve(
+        private val delegate: InstructionSlicedSolve,
+    ) : InstructionSlicedSolve by delegate {
+        override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
+            delegate.runSlice(global, sliceMillis, sliceNodes)?.unwrapWitness()
+
+        override fun runSlice(allowance: SliceAllowance): SolveResult? =
+            delegate.runSlice(allowance)?.unwrapWitness()
+    }
+
+    private class UnwrapWitnessSearch(
+        private val delegate: InstructionSlicedSearch,
+        private val objective: LinearObjective,
+    ) : InstructionSlicedSearch by delegate {
+        override fun runSlice(
+            global: ExecutionControl,
+            sliceMillis: Long,
+            sliceNodes: Long,
+            onIncumbent: (MinimizeResult.WithSample) -> Unit,
+        ): MinimizeResult? = delegate.runSlice(global, sliceMillis, sliceNodes) {
+            onIncumbent(it.unwrapWitness(objective) as MinimizeResult.WithSample)
+        }?.unwrapWitness(objective)
+
+        override fun runSlice(
+            allowance: SliceAllowance,
+            onIncumbent: (MinimizeResult.WithSample) -> Unit,
+        ): MinimizeResult? = delegate.runSlice(allowance) {
+            onIncumbent(it.unwrapWitness(objective) as MinimizeResult.WithSample)
+        }?.unwrapWitness(objective)
     }
 
     private class DeclineAwareSearch(
@@ -810,4 +870,52 @@ private fun leadingProbeWeights(workers: List<PortfolioWorker>): IntArray {
         workers[it].family == ArmFamily.Backtrack && workers[it].permitsSourceProofs
     } ?: return intArrayOf()
     return IntArray(workers.size) { if (it == leader) (initial.size - 1).coerceAtLeast(1) else 1 }
+}
+
+private fun wideIntegerPins(model: Problem): Map<Int, BigFraction> {
+    val pins = mutableMapOf<Int, BigFraction>()
+    for (factor in model.factors) {
+        for (row in factor.linearRows) {
+            if (row.size != 1 || row.activator >= 0 || row.relation != LinearOp.EQ) continue
+            val constants = row.constants as? IntegralConstants ?: continue
+            val coefficient = constants.exactCoeff(0)
+            if (coefficient == bigIntOf(0)) continue
+            val value = BigFraction.of(constants.exactBound, coefficient)
+            val ref = row.ref(0)
+            if (Term.isInt(ref) && value.isInteger && !value.num.fitsLong()) {
+                pins[Term.intVar(ref)] = value
+            }
+        }
+    }
+    return pins
+}
+
+private fun Problem.withoutWidePinnedFactors(wideInts: Set<Int>): Problem {
+    val kept = factors.filter { factor -> factor.intVars.none { it in wideInts } }.toTypedArray()
+    return Problem(
+        numBoolVars = numBoolVars,
+        intBounds = intBounds,
+        factors = kept,
+        numRealVars = numRealVars,
+        realLower = realLower,
+        realUpper = realUpper,
+        semantics = semantics,
+    )
+}
+
+private fun SolveResult.unwrapWitness(): SolveResult =
+    if (this is SolveResult.Sat && assignment.completedSourceWitness != null) {
+        copy(assignment = checkNotNull(assignment.completedSourceWitness))
+    } else this
+
+private fun MinimizeResult.unwrapWitness(objective: LinearObjective): MinimizeResult = when (this) {
+    is MinimizeResult.BestFound -> {
+        val witness = sample.completedSourceWitness ?: return this
+        copy(sample = witness, objective = objective.evaluateExact(witness).toDouble())
+    }
+    is MinimizeResult.Optimal -> {
+        val witness = sample.completedSourceWitness ?: return this
+        copy(sample = witness, objective = objective.evaluateExact(witness).toDouble())
+    }
+    else -> this
 }

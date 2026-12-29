@@ -213,13 +213,13 @@ internal class JointLinearRepair(
             cuts.mapKeys { (key, _) -> "jointRepair" + key.removePrefix("numerical") }
     }
 
-    fun search(adaptive: Boolean, seed: Long = params.randomSeed): ExactNeighborhood =
+    fun search(seed: Long = params.randomSeed): ExactNeighborhood =
         ExactNeighborhood(
             model.numBoolVars, List(model.numIntVars + model.numRealVars) { BigFraction.ZERO }, this, objective,
-            coordinateValues = model::coordinateValues, adaptive = adaptive, seed = seed,
+            coordinateValues = model::coordinateValues, seed = seed,
             nodeBudget = params.nodeBudget?.allowance,
             maximumMoves = params.maxFlips, maximumInstructions = params.maxInstructions ?: Long.MAX_VALUE,
-            maximumImprovementMoves = if (adaptive) params.alnsIterations.toLong() else null,
+            maximumImprovementMoves = null,
             nativeWork = { work }, completionStats = { stats }, onClose = ::close,
             prepareBooleanCenter = { prepare(it) }, rootCoordinateValue = ::center,
             rootCoordinateCount = model.numIntVars,

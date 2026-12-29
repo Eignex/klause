@@ -125,7 +125,7 @@ class JointLinearRepairResultTest {
         val repair = JointLinearRepair(joined, joinedSource, integerCost,
             TheoryParams(maxFlips = 1, nodeBudget = NodeBudget(1000)))
 
-        val result = repair.use { it.search(adaptive = false).minimizeToEnd(1000) }
+        val result = repair.use { it.search().minimizeToEnd(1000) }
 
         assertEquals(1L, assertNotNull(result.assignment).intValue(0))
     }
@@ -150,7 +150,7 @@ class JointLinearRepairResultTest {
     fun `a checked incumbent should close a nonimproving repair without global proof`() {
         val repair = JointLinearRepair(joined, joinedSource, integerCost, TheoryParams(maxFlips = 2))
 
-        val result = repair.use { it.search(adaptive = false).minimizeToEnd(1_000_000) }
+        val result = repair.use { it.search().minimizeToEnd(1_000_000) }
 
         assertIs<MinimizeResult.BestFound>(result)
         assertEquals(1L, assertNotNull(result.assignment).intValue(0))
@@ -164,7 +164,7 @@ class JointLinearRepairResultTest {
         val params = TheoryParams(sourceLpOperations = operations, maxFlips = 1)
 
         JointLinearRepair(joined, joinedSource, integerCost, params, SparseSourceLpPolicy(quantum = 1L)).use { repair ->
-            repair.search(adaptive = false).use { search ->
+            repair.search().use { search ->
                 assertFalse(search.advance(ExecutionControl.Never, 1))
                 var done = false
                 repeat(64) { if (!done) done = search.advance(ExecutionControl.Never, 1) }
@@ -186,7 +186,7 @@ class JointLinearRepairResultTest {
                 boundOrdered = boundOrdered)
 
             val result = repair.use {
-                it.search(adaptive = false).use { search ->
+                it.search().use { search ->
                     assertFalse(search.advance(ExecutionControl.Never, 1))
                     var done = false
                     repeat(64) { if (!done) done = search.advance(ExecutionControl.Never, 1) }
@@ -205,7 +205,7 @@ class JointLinearRepairResultTest {
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
         val source = model.minimizedSource(objective)
         fun repaired(moves: Long) = JointLinearRepair(model, source, objective, TheoryParams(maxFlips = moves)).use {
-            it.search(adaptive = false).minimizeToEnd(1_000_000)
+            it.search().minimizeToEnd(1_000_000)
         }
 
         val rounded = repaired(moves = 1)
@@ -226,7 +226,7 @@ class JointLinearRepairResultTest {
         val repair = JointLinearRepair(model, source, null, TheoryParams(maxFlips = 2))
 
         val result = repair.use {
-            it.search(adaptive = false).use { search ->
+            it.search().use { search ->
                 while (!search.advance(ExecutionControl.Never, 1_000_000)) Unit
                 search.solveResult(TerminationReason.BudgetExhausted)
             }

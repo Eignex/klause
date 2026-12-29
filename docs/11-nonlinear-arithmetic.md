@@ -134,10 +134,10 @@ to an exact Boolean, finite-domain, or sign partition split and grows the allowa
 resulting children so no deduction is lost given enough budget.
 
 Satisfiable instances are often easier to guess than to derive. Alongside the systematic
-branching, rounding a real solution or running concurrent exact neighborhood arms in a
-mixed portfolio — fixing or tightening integer neighborhoods and asking the polynomial
-procedure to complete the reals — can find a solution early. A rounded solution is simply
-checked, and a failed neighborhood guess rules out nothing beyond that guess.
+branching, rounding a real solution or running concurrent local search and adaptive large
+neighborhood arms in a mixed portfolio — exploring discrete and continuous assignments with
+exact polynomial completion — can find a solution early. A rounded or completed candidate is
+simply checked, and a failed guess rules out nothing beyond that guess.
 
 In numerical mode, open nonlinear integer models — including quadratic objectives over
 factor models — use the box search of the previous section, where the final check still
