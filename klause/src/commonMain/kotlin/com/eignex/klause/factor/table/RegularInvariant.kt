@@ -267,9 +267,7 @@ internal class RegularInvariant(
             chosen[i] = fs
             t = fq
         }
-        for (i in 0 until n) {
-            if (!state.assumptions.isFrozenInt(seq[i])) state.assignment.setInt(seq[i], chosen[i].toLong())
-        }
+        for (i in 0 until n) state.seedInt(seq[i], chosen[i].toLong())
         return true
     }
 }

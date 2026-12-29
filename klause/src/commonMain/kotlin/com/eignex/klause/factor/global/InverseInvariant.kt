@@ -167,13 +167,11 @@ internal class InverseInvariant(
             values.put(f[i], fv)
             if (values.getOrDefault(g[i], gv) != gv) return false
             values.put(g[i], gv)
-            if (fv !in state.rootDomains[f[i]] || gv !in state.rootDomains[g[i]]) return false
-            if (state.assumptions.isFrozenInt(f[i]) && state.assignment.intValue(f[i]) != fv) return false
-            if (state.assumptions.isFrozenInt(g[i]) && state.assignment.intValue(g[i]) != gv) return false
+            if (!state.admitsSeed(f[i], fv) || !state.admitsSeed(g[i], gv)) return false
         }
         for (i in 0 until n) {
-            if (!state.assumptions.isFrozenInt(f[i])) state.assignment.setInt(f[i], i.toLong() + gOffset)
-            if (!state.assumptions.isFrozenInt(g[i])) state.assignment.setInt(g[i], i.toLong() + fOffset)
+            state.seedInt(f[i], i.toLong() + gOffset)
+            state.seedInt(g[i], i.toLong() + fOffset)
         }
         return true
     }

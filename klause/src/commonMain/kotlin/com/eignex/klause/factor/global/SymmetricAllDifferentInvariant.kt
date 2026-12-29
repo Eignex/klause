@@ -71,14 +71,8 @@ internal class SymmetricAllDifferentInvariant(private val xs: IntArray, indexOff
     }
 
     override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean {
-        for (i in xs.indices) {
-            val target = indexRange.first + i
-            if (target !in state.rootDomains[xs[i]]) return false
-            if (state.assumptions.isFrozenInt(xs[i]) && state.assignment.intValue(xs[i]) != target) return false
-        }
-        for (i in xs.indices) {
-            if (!state.assumptions.isFrozenInt(xs[i])) state.assignment.setInt(xs[i], indexRange.first + i)
-        }
+        for (i in xs.indices) if (!state.admitsSeed(xs[i], indexRange.first + i)) return false
+        for (i in xs.indices) state.seedInt(xs[i], indexRange.first + i)
         return true
     }
 

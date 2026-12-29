@@ -705,10 +705,8 @@ internal class MddInvariant(
                 if (totalWeight !in state.rootDomains[cost]) return false
             }
         }
-        for (i in 0 until n) {
-            if (!state.assumptions.isFrozenInt(seq[i])) state.assignment.setInt(seq[i], chosen[i])
-        }
-        if (cost >= 0 && !state.assumptions.isFrozenInt(cost)) state.assignment.setInt(cost, totalWeight)
+        for (i in 0 until n) state.seedInt(seq[i], chosen[i])
+        if (cost >= 0) state.seedInt(cost, totalWeight)
         return true
     }
 }
