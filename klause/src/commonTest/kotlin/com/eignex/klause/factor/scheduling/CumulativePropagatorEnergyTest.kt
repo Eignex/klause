@@ -98,6 +98,26 @@ class CumulativePropagatorEnergyTest {
     }
 
     @Test
+    fun `one step grants should expose an overloaded prefix before later completions`() {
+        val latest = longArrayOf(1, 1, 99, 1, 99, 99)
+        val n = latest.size
+        val factor = Cumulative(IntArray(n) { it }, LongArray(n) { 1 }, LongArray(n) { 2 }, 2)
+        val state = recordingState(intProblem(Array(n) { IntDomain(0, latest[it]) }, factor))
+
+        repeat(128) {
+            state.workLimit = state.work + 1
+            val result = try {
+                state.factorAt(0).propagate(state, 0)
+            } catch (_: FinitePropagationInterrupted) {
+                return@repeat
+            }
+            assertFalse(result)
+            return
+        }
+        error("The overloaded prefix never completed")
+    }
+
+    @Test
     fun `undo should discard the interrupted completion order before a feasible sibling`() {
         val n = 16
         val factor = Cumulative(IntArray(n) { it }, LongArray(n) { 1 }, LongArray(n) { 2 }, 2)
