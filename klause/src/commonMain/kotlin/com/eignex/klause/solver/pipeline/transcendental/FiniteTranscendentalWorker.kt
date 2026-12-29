@@ -2,11 +2,10 @@ package com.eignex.klause.solver.pipeline.transcendental
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.Session
-import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.SolverParams
+import com.eignex.klause.engine.mapResults
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchSolver
@@ -188,22 +187,8 @@ internal class FiniteTranscendentalWorker(
         return copy(assignment = checkNotNull(assignment.completedSourceWitness))
     }
 
-    private fun ResumableSolve.publishSource(): ResumableSolve {
-        if (model.finiteMapping == null) return this
-        val run = this
-        if (run !is InstructionSlicedSolve) {
-            return object : ResumableSolve by run {
-                override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
-                    run.runSlice(global, sliceMillis, sliceNodes)?.publishSource()
-            }
-        }
-        return object : InstructionSlicedSolve by run {
-            override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
-                run.runSlice(global, sliceMillis, sliceNodes)?.publishSource()
-
-            override fun runSlice(allowance: SliceAllowance): SolveResult? = run.runSlice(allowance)?.publishSource()
-        }
-    }
+    private fun ResumableSolve.publishSource(): ResumableSolve =
+        if (model.finiteMapping == null) this else mapResults { it.publishSource() }
 
     private fun <P : SolverParams> Session<P>.publishingSource(): Session<P> {
         if (model.finiteMapping == null) return this
