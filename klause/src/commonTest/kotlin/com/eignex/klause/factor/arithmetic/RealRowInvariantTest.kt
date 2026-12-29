@@ -39,6 +39,24 @@ class RealRowInvariantTest {
             .solve(LocalSearchParams(initialAssignment = initial, maxFlips = maxFlips, randomSeed = 1))
 
     @Test
+    fun `a large row coefficient cannot hide an absolute residual from local search`() {
+        val row = Linear.real(
+            intArrayOf(),
+            doubleArrayOf(),
+            intArrayOf(0),
+            doubleArrayOf(1_000_000.0),
+            LinearOp.EQ,
+            0.0,
+        )
+        val state = LocalSearchState(LocalSearchModel.open(realProblem(row)), Random(1))
+        state.assignment.setReal(0, 1e-10)
+
+        state.recompute()
+
+        assertTrue(state.cost > 0L)
+    }
+
+    @Test
     fun `overflowing mixed product should never receive zero numerical violation`() {
         val source = realProblem(
             Product.mixed(0, 0, 1),
