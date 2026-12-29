@@ -162,19 +162,22 @@ class IntegerConflictLearnerBackoffTest : RuntimeInitializedTest() {
         assertEquals(3L, x)
     }
 
-    // Combines two derivable doubling triples (0..2 and 5..7) with a non-derivable rounding conflict pair (3..4).
-    private fun mixedConflictSession() = PropagationSession(Problem(0, 8, arrayOf(
-        IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24),
-        IntDomain(0, 3), IntDomain(0, 2),
-        IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24),
-    ), arrayOf(
-        Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-        Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
-        Linear(intArrayOf(1, 2), intArrayOf(3, 4), LinearOp.LE, 3),
-        Linear(intArrayOf(-1, -2), intArrayOf(3, 4), LinearOp.LE, -3),
-        Linear(intArrayOf(2, -1), intArrayOf(5, 6), LinearOp.LE, 0),
-        Linear(intArrayOf(2, 1, -1), intArrayOf(5, 6, 7), LinearOp.LE, 0),
-    )), pbLearning = false).apply { enableIntegerRowLearning() }
+    // Extends [doublingProblem] with a non-derivable rounding conflict pair (3..4) and a second doubling triple (5..7).
+    private fun mixedConflictSession() = PropagationSession(
+        doublingProblem(
+            columns = arrayOf(
+                IntDomain(0, 3), IntDomain(0, 2),
+                IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24),
+            ),
+            factors = listOf(
+                Linear(intArrayOf(1, 2), intArrayOf(3, 4), LinearOp.LE, 3),
+                Linear(intArrayOf(-1, -2), intArrayOf(3, 4), LinearOp.LE, -3),
+                Linear(intArrayOf(2, 1, -1), intArrayOf(5, 6, 7), LinearOp.LE, 0),
+                Linear(intArrayOf(2, -1), intArrayOf(5, 6), LinearOp.LE, 0),
+            ),
+        ),
+        pbLearning = false,
+    ).apply { enableIntegerRowLearning() }
 
     private fun wideConflictWithStallPairSession(width: Int): PropagationSession {
         val factors = Array<Factor>(width + 3) { index ->
@@ -203,13 +206,12 @@ class IntegerConflictLearnerBackoffTest : RuntimeInitializedTest() {
             .apply { enableIntegerRowLearning() }
     }
 
-    private fun stalledOptimizationProblem() = Problem(0, 6, arrayOf(
-        IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 15),
-        IntDomain(0, 5), IntDomain(0, 5), IntDomain(0, 5),
-    ), arrayOf(
-        Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-        Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
-        Linear(intArrayOf(1, 2, 2), intArrayOf(3, 4, 5), LinearOp.LE, 7),
-        Linear(intArrayOf(-1, -2, -2), intArrayOf(3, 4, 5), LinearOp.LE, -7),
-    ))
+    private fun stalledOptimizationProblem() = doublingProblem(
+        z = IntDomain(0, 15),
+        columns = arrayOf(IntDomain(0, 5), IntDomain(0, 5), IntDomain(0, 5)),
+        factors = listOf(
+            Linear(intArrayOf(1, 2, 2), intArrayOf(3, 4, 5), LinearOp.LE, 7),
+            Linear(intArrayOf(-1, -2, -2), intArrayOf(3, 4, 5), LinearOp.LE, -7),
+        ),
+    )
 }
