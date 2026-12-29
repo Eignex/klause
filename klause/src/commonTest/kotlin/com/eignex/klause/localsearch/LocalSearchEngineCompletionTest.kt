@@ -457,6 +457,30 @@ class LocalSearchEngineCompletionTest {
         assertIs<SolveResult.Unknown>(result)
         assertTrue(calls in 1..3, "calls=$calls")
     }
+
+    @Test
+    fun `fixed discrete model with no real factors should stop after one non-witness completion`() {
+        val fixed = Problem(
+            numBoolVars = 0,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(1, 1)),
+            factors = emptyArray(),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        )
+        var calls = 0
+        val result = LocalSearchEngine(
+            LocalSearchModel.open(fixed),
+            completion = CandidateCompletion { _, _ ->
+                calls++
+                Completion.Undecided()
+            },
+        ).solve(LocalSearchParams(maxFlips = 100, randomSeed = 1), null)
+
+        assertIs<SolveResult.Unknown>(result)
+        assertEquals(1, calls)
+    }
 }
 
 private fun mixedProblem(finiteMinimum: Int? = null): Problem = Problem(

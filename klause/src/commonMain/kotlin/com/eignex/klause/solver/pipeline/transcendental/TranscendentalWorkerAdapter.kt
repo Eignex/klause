@@ -7,6 +7,7 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.meta.alns.NeighborhoodAlns
 import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.meta.alns.NeighborhoodRepair
@@ -338,7 +339,10 @@ internal class TranscendentalWorkerAdapter(
         val local = params.strategy.localSearch
         val built = buildTranscendentalLocalSearchModel(source, root.rational, initialCenters())
         val completion = built.sourceCompletion(
-            source.boolCount, source.integerCoordinates::get, { service.work }, ::check,
+            source.boolCount,
+            source.integerCoordinates::get,
+            { LeafRealCompletion.movesFor(service.work.toDouble()) },
+            ::check,
         )
         return SymbolicSatisfaction(
             built.searchEngine(completion, tuning.localSearch),
