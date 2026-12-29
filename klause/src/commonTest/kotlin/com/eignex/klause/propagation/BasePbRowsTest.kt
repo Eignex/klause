@@ -23,6 +23,34 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class BasePbRowsTest {
+    @Test
+    fun `interrupted lazy PB explanation should retry with every required premise`() {
+        val literals = IntArray(128) { Lit.make(it, true) }
+        val row = Cardinality(literals, min = 126, max = 128)
+        val session = PropagationSession(boolProblem(128, row), nativeSat = false)
+        val state = session.explanationState
+        assertIs<PropagationResult.Implied>(session.pinBool(0, false))
+        assertIs<PropagationResult.Implied>(session.pinBool(127, false))
+        val marker = assertNotNull(state.booleanReasons.antecedentsAt(1))
+
+        state.workLimit = state.work + 1
+        assertNull(state.reasonOf(marker))
+        assertTrue(state.runCancelled)
+
+        state.runCancelled = false
+        state.workLimit = Long.MAX_VALUE
+        assertEquals(setOf(literals.first(), literals.last()), assertNotNull(state.reasonOf(marker)).toSet())
+    }
+
+    @Test
+    fun `base watch ranges should extend past the signed index boundary`() {
+        val counts = IntArray(131072) { 16384 }
+
+        val offsets = basePbWatchOffsets(counts) {}
+
+        assertEquals(1L shl 31, offsets.last().toLong())
+    }
+
     private fun pos(vararg vars: Int) = IntArray(vars.size) { Lit.make(vars[it], true) }
 
     @Test

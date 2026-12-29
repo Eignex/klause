@@ -13,6 +13,15 @@ import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 
+internal inline fun basePbWatchOffsets(counts: IntArray, visit: () -> Unit): IntArray {
+    val offsets = IntArray(counts.size + 1)
+    for (lit in counts.indices) {
+        offsets[lit + 1] = offsets[lit] + counts[lit]
+        visit()
+    }
+    return offsets
+}
+
 internal fun isBasePbManaged(propagator: Propagator): Boolean =
     propagator === IndexedPseudoBooleanPropagator || propagator is CardinalityPropagator
 
@@ -74,19 +83,14 @@ internal class BasePbCatalog(
                 return@sequence
             }
             val literalCount = 2 * problem.numBoolVars
-            val offsets = IntArray(literalCount + 1)
             val counts = builder.literalCounts
-            var total = 0
-            for (lit in 0 until literalCount) {
-                offsets[lit] = total
-                total += counts[lit]
+            val offsets = basePbWatchOffsets(counts) {
                 if (++visits >= PROPAGATION_PREPARATION_BATCH_SIZE) {
                     visits = 0
                     yield(null)
                 }
             }
-            offsets[literalCount] = total
-            val postings = LongArray(total)
+            val postings = LongArray(offsets.last())
             val firstWeights = LongArray(builder.rowCount)
             yield(null)
             for (lit in 0 until literalCount) counts[lit] = offsets[lit]
