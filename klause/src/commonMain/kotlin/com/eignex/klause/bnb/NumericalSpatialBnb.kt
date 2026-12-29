@@ -118,7 +118,12 @@ internal class NumericalSpatialBnbSearch(
             tuning = config.tuning,
         )
         if (scope == null) {
-            attach(opened) { BnbEngine(opened, bnbConfig) }
+            // Continuous repairs can find a witness at the root while envelope gaps are still wide.
+            // Keep the warm basis down the same path until the ordinary spatial plunge ends.
+            val sequential = if (discrete) bnbConfig else bnbConfig.copy(
+                plungeLimit = bnbConfig.preIncumbentPlungeLimit,
+            )
+            attach(opened) { BnbEngine(opened, sequential) }
         } else {
             val warmStartNodes = minOf(
                 (nodeBudget?.limit ?: 0L) / config.tuning.spatialWarmStartDivisor,
