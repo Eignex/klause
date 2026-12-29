@@ -9,6 +9,7 @@ import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.solver.search.toCheck
 import com.eignex.klause.theory.LateEntry
+import com.eignex.klause.theory.euf.CongruenceClosure.MergeResult
 import com.eignex.klause.theory.retractLate
 import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.DynamicBits
@@ -56,6 +57,7 @@ class CongruenceClosureComponent : SearchComponent {
     private val canonicalEqLiterals = MutableLongIntMap()
     private val lateEqWatches = ArrayList<LateEqWatch>()
     private val pendingRecheckWatches = IntArrayList()
+    private var nextMergeWatch = 0
 
     // The activation's undo record carries both the watch index and its original decision level.
     private val diseqActivations = IntArrayList()
@@ -78,6 +80,7 @@ class CongruenceClosureComponent : SearchComponent {
     private val pendingPropLits = IntArrayList()
     private val pendingPropA = IntArrayList()
     private val pendingPropB = IntArrayList()
+    private var nextPropagation = 0
     private var pendingConflict: SearchExplanation? = null
     private var rootDistinctConflict: SearchExplanation? = null
 
@@ -406,7 +409,10 @@ class CongruenceClosureComponent : SearchComponent {
             watchUndoD.truncateTo(newUndoSize)
             watchUndoE.truncateTo(newUndoSize)
         }
-        if (cc.currentLevel > decisionLevel) cc.retract(decisionLevel)
+        if (cc.currentLevel > decisionLevel) {
+            nextMergeWatch = 0
+            cc.retract(decisionLevel)
+        }
         if (unconditionalEqualities.isNotEmpty()) {
             for (edge in unconditionalEqualities) {
                 if (edge.appliedLevel > decisionLevel) {
@@ -460,7 +466,7 @@ class CongruenceClosureComponent : SearchComponent {
                 val ok = cc.propagate(
                     charge = ::chargeContext,
                     cancelled = context::cancelled,
-                    onMerge = { repA, repB -> handleMerge(repA, repB, context.decisionLevel) },
+                    onMerge = { repA, repB -> handleMerge(repA, repB, context) },
                 )
                 if (!ok) {
                     takePendingConflict()?.let { return it }
@@ -597,8 +603,8 @@ class CongruenceClosureComponent : SearchComponent {
         return null
     }
 
-    private fun handleMerge(repA: Int, repB: Int, level: Int): Boolean {
-        // 1. Check distinct interpreted constants only for groups present in the absorbed class.
+    private fun checkMerge(repA: Int, repB: Int, level: Int): Boolean {
+        // Check distinct interpreted constants only for groups present in the absorbed class.
         val groupsA = distinctGroupsByRep[repA]
         if (groupsA.size > 0) {
             val groupsB = distinctGroupsByRep[repB]
@@ -620,7 +626,7 @@ class CongruenceClosureComponent : SearchComponent {
             }
         }
 
-        // 2. Check active disequalities attached to the absorbed class.
+        // Check active disequalities attached to the absorbed class.
         val diseqsA = diseqsByRep[repA]
         if (diseqsA.size > 0) {
             val diseqsB = diseqsByRep[repB]
@@ -640,31 +646,38 @@ class CongruenceClosureComponent : SearchComponent {
             }
         }
 
-        // 3. Check watched equality literals attached to the absorbed class.
+        return true
+    }
+
+    private fun handleMerge(repA: Int, repB: Int, context: SearchContext): MergeResult {
+        val level = context.decisionLevel
+        if (nextMergeWatch == 0 && !checkMerge(repA, repB, level)) return MergeResult.Conflict
         val watchesA = eqWatchesByRep[repA]
-        if (watchesA.size > 0) {
-            val ctx = context
-            val watchesB = eqWatchesByRep[repB]
-            val oldWatchSizeB = watchesB.size
-            for (i in 0 until watchesA.size) {
+        val watchesB = eqWatchesByRep[repB]
+        val oldWatchSizeB = watchesB.size
+        while (nextMergeWatch < watchesA.size) {
+            val count = minOf(watchesA.size - nextMergeWatch, EUF_CHARGE_FLUSH_THRESHOLD.toInt())
+            val end = nextMergeWatch + count
+            for (i in nextMergeWatch until end) {
                 val idx = watchesA[i]
                 val watch = eqWatches[idx]
-                if (cc.areEqual(watch.lhs, watch.rhs)) {
-                    if (ctx == null || ctx.litTruth(watch.literal) != true) {
-                        queuePropagation(watch.literal, watch.lhs, watch.rhs)
+                if (!cc.areEqual(watch.lhs, watch.rhs)) {
+                    // A late watch may be registered between slices. Trail each copied range in insertion order.
+                    if (watchesB.size == oldWatchSizeB) {
+                        pushWatchUndo(level, WATCH_UNDO_EQ_MERGE, repB, oldWatchSizeB)
                     }
-                } else {
                     watchesB.add(idx)
+                } else if (context.litTruth(watch.literal) != true) {
+                    queuePropagation(watch.literal, watch.lhs, watch.rhs)
                 }
             }
-            if (watchesB.size != oldWatchSizeB) {
-                pushWatchUndo(level, WATCH_UNDO_EQ_MERGE, repB, oldWatchSizeB)
-            }
+            nextMergeWatch = end
+            chargeContext(count.toLong())
+            if (context.cancelled()) return MergeResult.Paused
         }
-
-        // 4. Notify peer components (equality sharing, arrays, etc.).
+        nextMergeWatch = 0
         for (i in mergeListeners.indices) mergeListeners[i](repA, repB)
-        return true
+        return MergeResult.Complete
     }
 
     private fun pushWatchUndo(
@@ -700,6 +713,7 @@ class CongruenceClosureComponent : SearchComponent {
     }
 
     private fun clearPendingPropagations() {
+        nextPropagation = 0
         pendingPropLits.clear()
         pendingPropA.clear()
         pendingPropB.clear()
@@ -725,22 +739,20 @@ class CongruenceClosureComponent : SearchComponent {
     }
 
     private fun drainPropagations(context: SearchContext): ComponentResult {
-        var index = 0
-        while (index < pendingPropLits.size) {
-            if ((index and EUF_CANCELLATION_POLL_MASK) == 0 && context.cancelled()) {
-                clearPendingPropagations()
+        while (nextPropagation < pendingPropLits.size) {
+            if ((nextPropagation and EUF_CANCELLATION_POLL_MASK) == 0 && context.cancelled()) {
                 return ComponentResult.Indeterminate
             }
+            val index = nextPropagation++
             val literal = pendingPropLits[index]
             val lhs = pendingPropA[index]
             val rhs = pendingPropB[index]
-            index++
             val truth = context.litTruth(literal)
             if (truth == true) continue
             val proof = cc.explainEquality(lhs, rhs, ::chargeContext) ?: continue
             val res = context.implyProven(literal, proof, falsified = truth != null)
             if (res !is ComponentResult.Consistent) {
-                clearPendingPropagations()
+                if (res is ComponentResult.Conflict) clearPendingPropagations() else nextPropagation = index
                 return res
             }
             // SearchSession skips self-delivery of implied literals, so activate peer watches on this variable.

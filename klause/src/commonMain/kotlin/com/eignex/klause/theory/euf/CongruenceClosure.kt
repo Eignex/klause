@@ -39,6 +39,7 @@ internal class CongruenceClosure {
     private val pendingB = IntArrayList()
     private val pendingLit = IntArrayList()
     private var pendingHead = 0
+    private var pendingNotification = -1
 
     private val undoLevel = IntArrayList()
     private val undoRepA = IntArrayList()
@@ -86,7 +87,7 @@ internal class CongruenceClosure {
     fun find(node: Int): Int = rep[node]
     fun areEqual(a: Int, b: Int): Boolean = rep[a] == rep[b]
     fun classMembersOf(representative: Int): IntArrayList = classMembers[representative]
-    fun hasPendingMerges(): Boolean = pendingHead < pendingA.size
+    fun hasPendingMerges(): Boolean = pendingNotification >= 0 || pendingHead < pendingA.size
 
     // Keep head, argument position, and argument ids unboxed on the per-node scan callback.
     fun interface ApplicationArgVisitor {
@@ -136,15 +137,15 @@ internal class CongruenceClosure {
         currentLevel = level
     }
 
+    enum class MergeResult { Complete, Paused, Conflict }
+
     // Keep representative ids unboxed on the per-merge callback.
     fun interface MergeHandler {
-        operator fun invoke(absorbedRep: Int, survivingRep: Int): Boolean
+        operator fun invoke(absorbedRep: Int, survivingRep: Int): MergeResult
     }
 
-    /**
-     * Process all pending direct and congruence merges, invoking [onMerge] for each class merge
-     * `(absorbedRep, survivingRep)` and stopping early if [onMerge] returns `false` or [cancelled] fires.
-     */
+    // The union and proof are already trailed when a notification pauses. Finish it before
+    // consuming another merge, even when it was the last entry in the queue.
     fun propagate(
         charge: (Long) -> Unit,
         cancelled: () -> Boolean,
@@ -153,7 +154,19 @@ internal class CongruenceClosure {
         var steps = 0
         var pendingCharge = 0L
         try {
-            while (pendingHead < pendingA.size) {
+            while (hasPendingMerges()) {
+                if (pendingNotification >= 0) {
+                    val index = pendingNotification
+                    when (onMerge(undoRepA[index], undoRepB[index])) {
+                        MergeResult.Complete -> pendingNotification = -1
+                        MergeResult.Paused -> return false
+                        MergeResult.Conflict -> {
+                            clearPending()
+                            return false
+                        }
+                    }
+                    continue
+                }
                 if ((steps and EUF_CANCELLATION_POLL_MASK) == 0 && cancelled()) return false
                 steps++
                 val a = pendingA[pendingHead]
@@ -216,10 +229,7 @@ internal class CongruenceClosure {
                 undoRepB.add(repB)
                 undoInsertedStart.add(insertedStart)
                 undoProofStart.add(proofStart)
-                if (!onMerge(repA, repB)) {
-                    clearPending()
-                    return false
-                }
+                pendingNotification = undoLevel.size - 1
             }
             clearPending()
             return true
@@ -439,6 +449,7 @@ internal class CongruenceClosure {
     }
 
     private fun clearPending() {
+        pendingNotification = -1
         pendingA.clear()
         pendingB.clear()
         pendingLit.clear()
