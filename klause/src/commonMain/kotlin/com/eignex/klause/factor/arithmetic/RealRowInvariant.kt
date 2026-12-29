@@ -74,9 +74,10 @@ internal class FloatLinearInvariant private constructor(
     private fun toleranceFor(state: LocalSearchState): Double = when (toleranceMode) {
         ToleranceMode.STRICT_ZERO -> 0.0
         ToleranceMode.EXACT_ROUNDING -> REAL_EXACT_ROUNDING_TOLERANCE * scale
-        ToleranceMode.NUMERICAL -> realResidualTolerance(state.realSolveTolerance) * scale
+        ToleranceMode.NUMERICAL -> realResidualTolerance(state.realSolveTolerance)
     }
 
+    // Scale the cost of a violation without widening the absolute residual accepted by the source.
     private fun unitFor(state: LocalSearchState): Double = realResidualUnit(state.realSolveTolerance) * scale
 
     // Compensated double-double accumulator (`CompensatedDoubleSum`) with doublePayload synchronization.
