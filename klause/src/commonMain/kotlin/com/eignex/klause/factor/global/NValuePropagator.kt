@@ -24,7 +24,6 @@ import com.eignex.klause.propagation.funded
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
 
 internal class NValuePropagator(
@@ -330,50 +329,35 @@ internal class NValuePropagator(
             val byBound = if (lowerPass) minVal[a].compareTo(minVal[b]) else maxVal[b].compareTo(maxVal[a])
             if (byBound != 0) byBound else b.compareTo(a)
         }
-        val kerRep = BooleanArray(nv)
-        // Per group: the member whose bound closes its window (its least upper bound in the lower pass), and
-        // the window's far edge. These members' ranges are pairwise disjoint.
-        val closer = IntArrayList()
-        val edge = LongArrayList()
-        var min = Long.MIN_VALUE
-        var max = Long.MIN_VALUE
+        // The sort leaves one buffer free. Each group's closing member supplies its far edge
+        // from the same snapshot even if a domain tightens before the squeeze.
+        val closer = if (order === indices) scratch else indices
+        val near = if (lowerPass) minVal else maxVal
+        val far = if (lowerPass) maxVal else minVal
+        fun edge(group: Int): Long = far[closer[group]]
+        fun beyond(value: Long, limit: Long): Boolean = if (lowerPass) value > limit else value < limit
         var nbKer = 0
         for (idx in 0 until nv) {
             funded { state.checkFiniteWork() }
             val node = order[idx]
-            if (idx == 0) {
-                min = minVal[node]
-                max = maxVal[node]
-                nbKer++
-                closer.add(node)
-            } else if (overlaps(lowerPass, minVal[node], maxVal[node], min, max)) {
-                min = maxOf(min, minVal[node])
-                max = minOf(max, maxVal[node])
-                val current = closer[closer.size - 1]
-                val tighter = if (lowerPass) maxVal[node] < maxVal[current] else minVal[node] > minVal[current]
-                if (tighter) closer[closer.size - 1] = node
-            } else {
-                edge.add(if (lowerPass) max else min)
-                min = minVal[node]
-                max = maxVal[node]
-                kerRep[node] = true
-                nbKer++
-                closer.add(node)
+            if (idx == 0 || beyond(near[node], edge(nbKer - 1))) {
+                closer[nbKer++] = node
+            } else if (beyond(edge(nbKer - 1), far[node])) {
+                closer[nbKer - 1] = node
             }
         }
         // The kernel: each group's closing member stays on its side of the edge between it and the next.
         val kernel = ReasonLiterals()
         val step = if (lowerPass) 1 else -1
-        for (g in 0 until closer.size) {
+        for (g in 0 until nbKer) {
             funded { state.checkFiniteWork() }
             val x = xs[closer[g]]
-            if (g < edge.size) kernel.add(bound(state, x, !lowerPass, edge[g]))
-            if (g > 0) kernel.add(bound(state, x, lowerPass, edge[g - 1] + step))
+            if (g + 1 < nbKer) kernel.add(bound(state, x, !lowerPass, edge(g)))
+            if (g > 0) kernel.add(bound(state, x, lowerPass, edge(g - 1) + step))
         }
-        val kernelLits = kernel.literals()
         var status = 0
         if (state.intDomains[n].min < nbKer) {
-            val ant = if (state.currentLevel == 0) null else kernelLits
+            val ant = if (state.currentLevel == 0) null else kernel.literals()
             if (!funded { state.tightenIntMin(n, nbKer.toLong(), ant) }) {
                 failOn(state, ant, n)
                 return -1
@@ -384,31 +368,28 @@ internal class NValuePropagator(
         if (state.intDomains[n].max == nbKer.toLong()) {
             kernel.add(bound(state, n, false, nbKer.toLong()))
             val base = kernel.literals()
-            val stamp = IntArrayList()
             var group = 0
+            var start = 0
             for (idx in 0 until nv) {
                 funded { state.checkFiniteWork() }
-                val node = order[idx]
-                if (kerRep[node]) {
-                    val frontier = if (lowerPass) minVal[node] else maxVal[node]
-                    val s = squeeze(state, base, stamp, frontier, lowerPass, if (group > 0) edge[group - 1] else null)
+                val frontier = near[order[idx]]
+                if (beyond(frontier, edge(group))) {
+                    val previous = if (group > 0) edge(group - 1) else null
+                    val s = squeeze(state, base, order, start, idx, frontier, lowerPass, previous)
                     if (s < 0) return -1
                     if (s > 0) status = 1
-                    stamp.clear()
+                    start = idx
                     group++
                 }
-                stamp.add(node)
             }
             val lastFrontier = if (lowerPass) Long.MAX_VALUE else Long.MIN_VALUE
-            val s = squeeze(state, base, stamp, lastFrontier, lowerPass, if (group > 0) edge[group - 1] else null)
+            val previous = if (group > 0) edge(group - 1) else null
+            val s = squeeze(state, base, order, start, nv, lastFrontier, lowerPass, previous)
             if (s < 0) return -1
             if (s > 0) status = 1
         }
         return status
     }
-
-    private fun overlaps(lowerPass: Boolean, nodeMin: Long, nodeMax: Long, min: Long, max: Long): Boolean =
-        if (lowerPass) nodeMin <= max else nodeMax >= min
 
     // A group member that cannot reach the next group's frontier is clamped to the group's tightest shared
     // bound. Returns -1 on conflict, 1 if it narrowed a domain, 0 otherwise.
@@ -416,7 +397,9 @@ internal class NValuePropagator(
     private suspend fun SequenceScope<Boolean?>.squeeze(
         state: PropagationState,
         base: IntArray,
-        stamp: IntArrayList,
+        order: IntArray,
+        start: Int,
+        end: Int,
         frontier: Long,
         lowerPass: Boolean,
         previousEdge: Long?,
@@ -438,18 +421,18 @@ internal class NValuePropagator(
         }
         var limit = if (lowerPass) Long.MIN_VALUE else Long.MAX_VALUE
         var setter = -1
-        for (i in 0 until stamp.size) {
+        for (i in start until end) {
             funded { state.checkFiniteWork() }
-            val vid = xs[stamp[i]]
+            val vid = xs[order[i]]
             if (precedes(far(vid), frontier) && precedes(limit, near(vid))) {
                 limit = near(vid)
                 setter = vid
             }
         }
         if (setter < 0) return 0
-        for (i in 0 until stamp.size) {
+        for (i in start until end) {
             funded { state.checkFiniteWork() }
-            val vid = xs[stamp[i]]
+            val vid = xs[order[i]]
             if (!precedes(far(vid), frontier) || !precedes(near(vid), limit)) continue
             val ant = if (state.currentLevel == 0) {
                 null
