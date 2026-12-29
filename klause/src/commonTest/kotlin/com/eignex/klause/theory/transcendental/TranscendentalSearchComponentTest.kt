@@ -1,5 +1,6 @@
 package com.eignex.klause.theory.transcendental
 
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SourceBoolId
@@ -16,6 +17,7 @@ import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -127,6 +129,46 @@ class TranscendentalSearchComponentTest {
         val witness = assertNotNull(satisfied.model.valueOf(component.witnessKey))
         assertTrue(witness.bools[0])
         assertTrue(witness.bools[1])
+    }
+
+    @Test
+    fun `a region should be refuted before the Booleans it does not read have values`() {
+        val session = sessionOfImpossiblePremise()
+
+        val result = session.push(SearchDecision.Bool(Lit.make(0, true)))
+
+        assertIs<ComponentResult.Conflict>(result)
+    }
+
+    @Test
+    fun `a conflict should not name the Booleans that the formula does not read`() {
+        val session = sessionOfImpossiblePremise()
+        session.push(SearchDecision.Bool(Lit.make(1, true)))
+
+        val result = session.push(SearchDecision.Bool(Lit.make(0, true)))
+
+        val explanation = assertNotNull(assertIs<ComponentResult.Conflict>(result).explanation)
+        assertContentEquals(intArrayOf(Lit.make(0, false)), explanation.literals)
+    }
+
+    // The formula reads b0 of its two Booleans and cannot hold when that is true.
+    private fun sessionOfImpossiblePremise(): SearchSession {
+        val exp = TranscendentalExpression.Function(
+            TranscendentalFunction.EXP, TranscendentalExpression.Variable(SourceRealId(0)),
+        )
+        val source = TranscendentalProblem(
+            TranscendentalFormula.Or(
+                listOf(
+                    TranscendentalFormula.Not(TranscendentalFormula.BooleanVariable(SourceBoolId(0))),
+                    TranscendentalFormula.Atom(exp, PolynomialRelation.LE, constant(-1)),
+                ),
+            ),
+            emptyMap(),
+            mapOf("x" to 0),
+            mapOf("b0" to 0, "b1" to 1),
+        )
+        val component = TranscendentalSearchComponent(source, TranscendentalTheoryService(source))
+        return SearchSession(listOf(component), atoms = SearchAtomRegistry(source.boolCount)).also { it.initialize() }
     }
 
     private fun constant(value: Long): TranscendentalExpression.Constant =
