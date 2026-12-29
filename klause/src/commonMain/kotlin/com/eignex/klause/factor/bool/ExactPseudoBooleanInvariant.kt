@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.bool
 
+import com.eignex.klause.factor.arithmetic.forEachRepairIndex
 import com.eignex.klause.factor.bool.internals.ExactBooleanSum
 import com.eignex.klause.factor.bool.internals.reifiedDegree
 import com.eignex.klause.ir.IntegralConstants
@@ -73,7 +74,8 @@ internal class ExactPseudoBooleanInvariant(
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         if (!isViolated(state, factorId)) return
-        for (variable in body.vars) {
+        forEachRepairIndex(state, body.vars.size) { i ->
+            val variable = body.vars[i]
             if (deltaIfBoolFlipped(state, factorId, variable) <= 0) sink.addChannelingBoolFlip(state, variable)
         }
         if (auxBoolVar >= 0) sink.addChannelingBoolFlip(state, auxBoolVar)

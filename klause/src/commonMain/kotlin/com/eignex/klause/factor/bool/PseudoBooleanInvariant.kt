@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.bool
 
+import com.eignex.klause.factor.arithmetic.forEachRepairIndex
 import com.eignex.klause.factor.bool.internals.nonReifiedBoolUpdateBreakMakeLoop
 import com.eignex.klause.factor.bool.internals.pbDegree
 import com.eignex.klause.factor.bool.internals.pbDistance
@@ -110,7 +111,7 @@ internal class PseudoBooleanInvariant(
         if (pbHolds(sum, op, bound)) return
         val curDist = pbDistance(sum, op, bound)
         val weights = words.coefficients
-        for (i in literals.indices) {
+        forEachRepairIndex(state, literals.size) { i ->
             val lit = literals[i]
             val v = Lit.variable(lit)
             val isTrue = Lit.evaluate(lit, state.assignment.boolValue(v))
@@ -126,11 +127,21 @@ internal class PseudoBooleanInvariant(
         val weights = words.coefficients
         val trueByWeight = MutableLongObjectMap<IntArrayList>()
         val falseByWeight = MutableLongObjectMap<IntArrayList>()
-        for (i in literals.indices) {
+        val hasSlack = when (op) {
+            PbOp.LE -> sum < bound
+            PbOp.GE -> sum > bound
+            PbOp.EQ -> false
+        }
+        forEachRepairIndex(state, literals.size) { i ->
             val lit = literals[i]
             val v = Lit.variable(lit)
             val isTrue = Lit.evaluate(lit, state.assignment.boolValue(v))
-            val effW = signed(lit, weights.at(i))
+            val weight = weights.at(i)
+            if (hasSlack) {
+                val change = if (isTrue) -weight else weight
+                if (pbHolds(sum + change, op, bound)) sink.addBoolFlip(v)
+            }
+            val effW = signed(lit, weight)
             val bucket = if (isTrue) trueByWeight else falseByWeight
             bucket.getOrPut(effW) { IntArrayList() }.add(v)
         }
@@ -153,21 +164,6 @@ internal class PseudoBooleanInvariant(
                         }
                     }
                 }
-            }
-        }
-        val slack = when (op) {
-            PbOp.LE -> bound - sum
-            PbOp.GE -> sum - bound
-            PbOp.EQ -> 0L
-        }
-        if (slack > 0L) {
-            for (i in literals.indices) {
-                val lit = literals[i]
-                val v = Lit.variable(lit)
-                val isTrue = Lit.evaluate(lit, state.assignment.boolValue(v))
-                val weight = weights.at(i)
-                val change = if (isTrue) -weight else weight
-                if (pbHolds(sum + change, op, bound)) sink.addBoolFlip(v)
             }
         }
     }

@@ -1,5 +1,7 @@
 package com.eignex.klause.factor.bool
 
+import com.eignex.klause.factor.arithmetic.LINEAR_REPAIR_SAMPLE_CAP
+import com.eignex.klause.factor.arithmetic.forEachRepairIndex
 import com.eignex.klause.factor.bool.internals.buildSignedWeightByVar
 import com.eignex.klause.factor.bool.internals.nonReifiedBoolUpdateBreakMakeLoop
 import com.eignex.klause.factor.bool.internals.signedFlipDelta
@@ -66,15 +68,9 @@ internal class CardinalityInvariant(
         val n = state.longPayload[factorId]
         if (cardHolds(n)) return
         val wantIncrease = n < min
-        var i = 0
-        // The literals are sorted, so those of one variable are adjacent.
-        while (i < literals.size) {
-            val v = Lit.variable(literals[i])
-            val value = state.assignment.boolValue(v)
-            var netChange = 0
-            while (i < literals.size && Lit.variable(literals[i]) == v) {
-                netChange += if (Lit.evaluate(literals[i++], value)) -1 else 1
-            }
+        forEachRepairIndex(state, boolVars.size) { i ->
+            val v = boolVars[i]
+            val netChange = signedFlipDelta(state, signedByVar, v, current = true)
             val helps = if (wantIncrease) netChange > 0 else netChange < 0
             if (helps) sink.addChannelingBoolFlip(state, v)
         }
@@ -84,11 +80,13 @@ internal class CardinalityInvariant(
     override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         if (boolVars.size < 2 || literals.size < 2) return
         if (boolVars.size != literals.size) return
-        val trueLits = IntArray(literals.size)
-        val falseLits = IntArray(literals.size)
+        val capacity = minOf(literals.size, LINEAR_REPAIR_SAMPLE_CAP)
+        val trueLits = IntArray(capacity)
+        val falseLits = IntArray(capacity)
         var nT = 0
         var nF = 0
-        for (lit in literals) {
+        forEachRepairIndex(state, literals.size) { i ->
+            val lit = literals[i]
             val v = Lit.variable(lit)
             if (Lit.evaluate(lit, state.assignment.boolValue(v))) {
                 trueLits[nT++] = v
