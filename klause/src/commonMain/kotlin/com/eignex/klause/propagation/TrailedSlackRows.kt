@@ -6,26 +6,44 @@ import com.eignex.util.collections.LongArrayList
 
 // Pseudo-Boolean rows whose slack and prefix follow the trail.
 internal abstract class TrailedSlackRows(protected val state: PropagationState) : Trailed {
-    // Reversible trail of `slack` (non-negative row id) and `prefix` (bitwise inverted row id) updates, batched per
-    // propagation step.
-    protected val undoRowId = IntArrayList()
-    protected val undoOldValue = LongArrayList()
-    protected val undoFrameStart = IntArrayList()
+    // The high word identifies a slack (row id) or prefix (inverted id). A negative low word
+    // takes its value from the wide stack, even if compaction retired the corresponding row.
+    private val undo = LongArrayList()
+    private val wide = LongArrayList()
+    private val undoFrameStart = IntArrayList()
+    protected val undoSize: Int get() = undo.size
 
     protected fun logSlack(rowId: Int, oldSlack: Long) {
         if (!state.undoLogging) return
-        undoRowId.add(rowId)
-        undoOldValue.add(oldSlack)
+        val value = if (oldSlack in 0L..Int.MAX_VALUE.toLong()) oldSlack else {
+            wide.add(oldSlack)
+            0xFFFFFFFFL
+        }
+        undo.add((rowId.toLong() shl 32) or value)
     }
 
     protected fun logPrefix(rowId: Int, oldPrefix: Int) {
         if (!state.undoLogging) return
-        undoRowId.add(rowId.inv())
-        undoOldValue.add(oldPrefix.toLong())
+        undo.add((rowId.inv().toLong() shl 32) or oldPrefix.toLong())
+    }
+
+    protected fun remapUndoRows(remap: IntArray) {
+        for (i in 0 until undo.size) {
+            val entry = undo[i]
+            val encoded = (entry shr 32).toInt()
+            if (encoded == RETIRED_UNDO) continue
+            val mapped = remap[if (encoded >= 0) encoded else encoded.inv()]
+            val next = when {
+                mapped < 0 -> RETIRED_UNDO
+                encoded >= 0 -> mapped
+                else -> mapped.inv()
+            }
+            undo[i] = (next.toLong() shl 32) or (entry and 0xFFFFFFFFL)
+        }
     }
 
     protected fun commitUndoFrame(startUndo: Int) {
-        if (undoRowId.size > startUndo) {
+        if (undo.size > startUndo) {
             undoFrameStart.add(startUndo)
             state.logReversible(this)
         }
@@ -33,7 +51,7 @@ internal abstract class TrailedSlackRows(protected val state: PropagationState) 
 
     // Commits the updates `block` logs as one frame, however it leaves.
     protected inline fun undoFrame(block: () -> Unit) {
-        val startUndo = undoRowId.size
+        val startUndo = undo.size
         try {
             block()
         } finally {
@@ -46,15 +64,18 @@ internal abstract class TrailedSlackRows(protected val state: PropagationState) 
         val frameIdx = undoFrameStart.size - 1
         val target = undoFrameStart[frameIdx]
         undoFrameStart.truncateTo(frameIdx)
-        var i = undoRowId.size - 1
+        var i = undo.size - 1
+        var wideSize = wide.size
         while (i >= target) {
-            val encoded = undoRowId[i]
-            val value = undoOldValue[i]
-            if (encoded >= 0) restoreSlack(encoded, value) else restorePrefix(encoded.inv(), value.toInt())
-            i--
+            val entry = undo[i--]
+            val encoded = (entry shr 32).toInt()
+            val word = entry.toInt()
+            val value = if (word < 0) wide[--wideSize] else word.toLong()
+            if (encoded == RETIRED_UNDO) continue
+            if (encoded >= 0) restoreSlack(encoded, value) else restorePrefix(encoded.inv(), word)
         }
-        undoRowId.truncateTo(target)
-        undoOldValue.truncateTo(target)
+        undo.truncateTo(target)
+        wide.truncateTo(wideSize)
     }
 
     protected fun stopRequested(cancellation: ExecutionControl, count: Int, floor: Int): Boolean {
@@ -63,3 +84,5 @@ internal abstract class TrailedSlackRows(protected val state: PropagationState) 
         return due && cancellation()
     }
 }
+
+private const val RETIRED_UNDO = Int.MIN_VALUE

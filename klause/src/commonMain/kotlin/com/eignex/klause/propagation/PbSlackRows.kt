@@ -181,16 +181,7 @@ internal abstract class PbSlackRows<R : PbSlackRow>(state: PropagationState) : T
             watchHasRetired[lit] = false
             if (write == 0) watches[lit] = null
         }
-        for (i in 0 until undoRowId.size) {
-            val encoded = undoRowId[i]
-            if (encoded == RETIRED_UNDO) continue
-            val nextId = remap[if (encoded >= 0) encoded else encoded.inv()]
-            undoRowId[i] = when {
-                nextId < 0 -> RETIRED_UNDO
-                encoded >= 0 -> nextId
-                else -> nextId.inv()
-            }
-        }
+        remapUndoRows(remap)
         remapIds(unsyncedBaseRows, remap)
         remapIds(pendingChecks, remap)
         remapIds(activeIds, remap)
@@ -213,7 +204,7 @@ internal abstract class PbSlackRows<R : PbSlackRow>(state: PropagationState) : T
 
     final override fun restore() = restoreFrame(
         restoreSlack = { rowId, slack -> rows[rowId].slack = slack },
-        restorePrefix = { rowId, prefix -> if (rowId != RETIRED_UNDO.inv()) rows[rowId].prefix = prefix },
+        restorePrefix = { rowId, prefix -> rows[rowId].prefix = prefix },
     )
 
     // The slack left by the literals `isFalse` holds for, counting only the pins below `head`.
@@ -414,8 +405,6 @@ internal abstract class PbSlackRows<R : PbSlackRow>(state: PropagationState) : T
     }
 
     internal companion object {
-        private const val RETIRED_UNDO = Int.MIN_VALUE
-
         fun packPosting(rowId: Int, termIndex: Int): Long =
             (termIndex.toLong() shl 32) or (rowId.toLong() and 0xFFFFFFFFL)
 
