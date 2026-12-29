@@ -32,7 +32,6 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.qfnia.NonlinearIntegerCursor
 import com.eignex.klause.theory.qfnia.NonlinearIntegerParams
 import com.eignex.klause.theory.qfnia.NonlinearIntegerSharedState
-import com.eignex.klause.theory.qfnia.NonlinearIntegerStrategy
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialSearchBounds
 import com.eignex.klause.theory.qfnra.PolynomialTheoryService
@@ -226,8 +225,6 @@ private class FiniteNonlinearIntegerComponent(
         val cursorParams = NonlinearIntegerParams(
             arithmetic.copy(cancellation = queryStop, maximumWork = remainingNativeWork()),
             work.leafCandidates,
-            NonlinearIntegerStrategy.SEARCH,
-            params.polynomial.strategy.backtrack.randomSeed ?: 1L,
         )
         val completed = NonlinearIntegerCursor(
             source, cursorParams, condition, openColumns,

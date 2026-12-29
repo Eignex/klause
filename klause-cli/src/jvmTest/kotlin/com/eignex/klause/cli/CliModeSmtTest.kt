@@ -119,7 +119,7 @@ class CliModeSmtTest {
 
         assertTrue("; objective=10000000000000000000000000000000000000000.0" in output.lines(), output)
         assertTrue("(define-fun i () Int 100000000000000000000)" in output, output)
-        assertPrints(output, "; optimizationStatus=best-found", "; lsMoves=1")
+        assertPrints(output, "; optimizationStatus=best-found", "; lsCompletions=1")
     }
 
     @Test

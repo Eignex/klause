@@ -637,7 +637,6 @@ class EncoderRoutingTest {
                         model,
                         params,
                         null,
-                        adaptive = false,
                         cores = 1,
                     ),
                 ).result

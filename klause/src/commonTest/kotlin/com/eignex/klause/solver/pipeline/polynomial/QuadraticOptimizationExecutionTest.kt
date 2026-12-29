@@ -279,9 +279,9 @@ class QuadraticOptimizationExecutionTest {
         val objective = squares(realVariable())
         val params = PolynomialTheoryParams()
         val native = QuadraticNativeScope(params)
-        val adapter = minimizingAdapter(request, objective, params, native, FiniteEngine.LOCAL_SEARCH)
+        val adapter = minimizingAdapter(request, objective, params, native, FiniteEngine.ALNS)
         val handle = assertIs<InstructionSlicedSearch>(
-            adapter.worker(ExecutionStrategy.LOCAL_SEARCH).newResumableSearch { Double.POSITIVE_INFINITY },
+            adapter.worker(ExecutionStrategy.ALNS).newResumableSearch { Double.POSITIVE_INFINITY },
         )
 
         handle.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 0)) { }
