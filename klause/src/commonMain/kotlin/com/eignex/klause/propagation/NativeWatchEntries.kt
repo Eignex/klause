@@ -38,14 +38,23 @@ internal class NativeWatchEntries(initialSize: Int = 0, geometryOnly: Boolean = 
     }
 
     operator fun get(index: Int): Long {
-        val page = pageIndex(index)
-        return checkNotNull(pageAt(page))[pageSlot(index, page)]
+        val first = checkNotNull(firstPage)
+        if (index < first.size) return first[index]
+        val position = index + pageOffset
+        return spillPage(position)[position and PAGE_MASK]
     }
 
     operator fun set(index: Int, value: Long) {
-        val page = pageIndex(index)
-        checkNotNull(pageAt(page))[pageSlot(index, page)] = value
+        val first = checkNotNull(firstPage)
+        if (index < first.size) {
+            first[index] = value
+        } else {
+            val position = index + pageOffset
+            spillPage(position)[position and PAGE_MASK] = value
+        }
     }
+
+    private fun spillPage(position: Int): LongArray = checkNotNull(laterPages[(position ushr PAGE_SHIFT) - 1])
 
     val pageGeometryWork: Long get() = directorySize * 3L + 4L
 
