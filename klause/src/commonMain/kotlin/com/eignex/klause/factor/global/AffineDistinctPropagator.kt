@@ -42,9 +42,30 @@ internal class AffineMatchingScratch(val n: Int) {
     val sources = Array(n) { emptyLongArray() }
     val ids = Array(n) { emptyIntArray() }
     val words = MutableLongIntMap()
+    private var byOffset = emptyIntArray()
     val matchVar = IntArray(n)
     val distance = IntArray(n)
     val queue = IntArray(n)
+
+    var origin = 0L
+        private set
+
+    fun compactIds(domains: Array<IntDomain>, shifts: LongArray): IntArray? {
+        var lower = Long.MAX_VALUE
+        var upper = Long.MIN_VALUE
+        for (i in domains.indices) {
+            lower = minOf(lower, domains[i].min + shifts[i])
+            upper = maxOf(upper, domains[i].max + shifts[i])
+        }
+        // A negative difference means the distance between the endpoints overflowed Long.
+        val extent = upper - lower
+        if (extent !in 0L until RETAINED_AFFINE_GRAPH_NODES.toLong()) return null
+        origin = lower
+        val size = extent.toInt() + 1
+        if (byOffset.size < size) byOffset = IntArray(size)
+        byOffset.fill(-1, 0, size)
+        return byOffset
+    }
 }
 
 internal class AffineDistinctOperands(val vars: IntArray, val offsets: List<BigInt>)
@@ -303,8 +324,10 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
         }
         val sourceValues = scratch.sources
         val values = scratch.ids
+        val compact = if (shifts != null && !relative) scratch.compactIds(domains, shifts) else null
+        val origin = scratch.origin
         val words = scratch.words
-        words.clear()
+        if (compact == null) words.clear()
         val wide = if (shifts == null) HashMap<BigInt, Int>() else null
         var count = 0
         for (i in vars.indices) {
@@ -319,8 +342,14 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
                 sourceValues[i][k] = source
                 values[i][k++] = if (shifts != null) {
                     val value = shifts[i] + (source - start)
-                    val old = words.getOrDefault(value, -1)
-                    if (old >= 0) old else count++.also { words.put(value, it) }
+                    if (compact != null) {
+                        val index = (value - origin).toInt()
+                        val old = compact[index]
+                        if (old >= 0) old else count++.also { compact[index] = it }
+                    } else {
+                        val old = words.getOrDefault(value, -1)
+                        if (old >= 0) old else count++.also { words.put(value, it) }
+                    }
                 } else {
                     checkNotNull(wide).getOrPut(bigIntOf(source) + offsets[i]) { count++ }
                 }
