@@ -17,6 +17,7 @@ import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.ToleranceRowScale
+import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.absoluteRowSlack
 import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.solution.Sample
@@ -108,8 +109,9 @@ internal fun verifyCapturedRealTolerance(
     policy: SourceTolerance,
     cancellation: ExecutionControl,
     integerRows: Boolean = true,
+    rowScaleOverride: ToleranceRowScale? = null,
 ): Verification<Sample, Unit> =
-    RealToleranceScope.of(source).verify(source, sample, policy, cancellation, integerRows)
+    RealToleranceScope.of(source).verify(source, sample, policy, cancellation, integerRows, rowScaleOverride)
 
 // Whether some relation over real coordinates reads a positive feasibility slack.
 internal fun Problem.readsRealSlack(): Boolean {
@@ -176,6 +178,7 @@ internal class RealToleranceScope private constructor(
         policy: SourceTolerance,
         cancellation: ExecutionControl,
         integerRows: Boolean,
+        rowScaleOverride: ToleranceRowScale? = null,
     ): Verification<Sample, Unit> {
         if (sample.numRealVars != source.numRealVars || sample.numIntVars != source.numIntVars ||
             sample.numBoolVars != source.numBoolVars
@@ -188,7 +191,7 @@ internal class RealToleranceScope private constructor(
         val rowScale = if (policy.isExact) {
             null
         } else {
-            source.toleranceRowScale(cancellation)
+            rowScaleOverride ?: source.toleranceRowScale(cancellation)
                 ?: return Verification.Indeterminate("tolerance row scale cancelled")
         }
         val check = MeasuredToleranceWitness(sample, reals, policy, cancellation, rowScale)

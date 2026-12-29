@@ -1,6 +1,11 @@
 package com.eignex.klause.solver.pipeline.linear
 
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.ir.OptimalityTolerance
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.portfolio.finiteObjectiveBound
+import com.eignex.klause.presolve.ObjectiveAdjustment
 import com.eignex.klause.presolve.composeBlockModelSignatures
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.result.TerminationReason
@@ -10,6 +15,7 @@ import com.eignex.klause.solver.execution.blockTurn
 import com.eignex.klause.solver.execution.joinIndependentWitnesses
 import com.eignex.klause.solver.execution.restrictedTo
 import com.eignex.klause.solver.execution.smallestFirst
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.closesGap
 import com.eignex.klause.solver.open.OpenEvidence
 import com.eignex.klause.solver.open.OpenTheoryExecution
@@ -122,11 +128,14 @@ internal fun composeOpenBlocks(
     blocks: List<IndependentSourceProjection>,
     values: OpenSourceObjective?,
     publication: SourcePublicationObserver,
+    workingModel: Problem = request.model,
+    workingObjective: LinearObjective? = request.minimizedObjective,
+    gapTolerance: OptimalityTolerance? = request.gapTolerance,
+    objectiveAdjustment: ObjectiveAdjustment = ObjectiveAdjustment(),
     solve: (Int, TheoryParams) -> OpenTheoryExecution,
 ): OpenTheoryExecution {
     val composer = BlockComposer(blocks)
     val stop = params.cancellation.includingStop(params.timeout)
-    val objective = request.minimizedObjective
     val budget = SharedTheoryBudget(params)
     val ceiling = request.presolveCancellation.phaseCeiling
     val blockSignatures = arrayOfNulls<String>(blocks.size)
@@ -145,11 +154,12 @@ internal fun composeOpenBlocks(
             .copy(nodeBudget = params.nodeBudget?.trackedChild())
         val ceilingLeft = ceiling?.left
         val turn = when (val solved = solve(index, controls)) {
-            is OpenTheoryExecution.Satisfy -> solved.result.blockTurn(if (objective == null) "SAT" else "OPTIMAL")
+            is OpenTheoryExecution.Satisfy ->
+                solved.result.blockTurn(if (workingObjective == null) "SAT" else "OPTIMAL")
             is OpenTheoryExecution.Optimize -> {
                 if (solved.result is OpenTheoryOptimum.Unbounded) {
                     ray = true
-                    solved.evidence.recessionDirection?.let { direction = blocks[index].liftDirection(it) }
+                    blocks[index].extractLocalDirection(solved)?.let { direction = blocks[index].liftDirection(it) }
                 }
                 solved.result.optimumTurn()
             }
@@ -163,24 +173,25 @@ internal fun composeOpenBlocks(
         blockSignatures[index] = turn.stats.presolve?.modelSignature
         turn
     }
-    if (refuted) return refutedOpenExecution(objective, report())
+    if (refuted) return refutedOpenExecution(workingObjective, report())
     val joined = if (composer.undecided.isEmpty() && !params.cancellation()) {
-        joinIndependentWitnesses(request.model, composer.points, params.cancellation)
+        joinIndependentWitnesses(workingModel, composer.points, params.cancellation)
     } else null
     val incomplete = if (stop()) params.preparationStopReason(stop)
     else composer.reason ?: TerminationReason.BudgetExhausted
-    if (objective == null) {
+    if (workingObjective == null) {
         return OpenTheoryExecution.Satisfy(if (joined == null) OpenTheoryResult.Unknown(incomplete, report())
         else OpenTheoryResult.Sat(joined, report()))
     }
-    val sample = joined?.toSample(request.model)
-    val value = sample?.let { objective.evaluateExact(it) }
+    val sample = joined?.toSample(workingModel)
+    val value = sample?.let { objectiveAdjustment.sourceValue(workingObjective.evaluateExact(it)) }
     if (sample != null) values?.publish(sample, publication)
-    val lower = composer.bound(BigFraction.ofLong(objective.constant))
+    val lower = composer.bound(BigFraction.ofLong(workingObjective.constant))
+        ?.let(objectiveAdjustment::sourceValue)
     val result = when {
         joined == null || value == null -> OpenTheoryOptimum.Bounded(null, null, incomplete, report())
         ray -> OpenTheoryOptimum.Unbounded(joined, value, report())
-        lower != null && request.gapTolerance.closesGap(value, lower) ->
+        lower != null && gapTolerance.closesGap(value, lower) ->
             OpenTheoryOptimum.Optimal(joined, value, report(), gapBound = lower.takeIf { it < value })
         else -> OpenTheoryOptimum.Bounded(joined, value, incomplete, report())
     }
@@ -189,6 +200,22 @@ internal fun composeOpenBlocks(
         componentBound = lower,
         recessionDirection = direction,
     ))
+}
+
+private fun IndependentSourceProjection.extractLocalDirection(
+    solved: OpenTheoryExecution.Optimize,
+): List<BigFraction>? {
+    solved.evidence.recessionDirection?.let { return it }
+    val claim = solved.result.linearResult?.terminal?.claim as? SourceClaim.Ray ?: return null
+    val dir = claim.direction
+    return List(reals.size + ints.size) { index ->
+        val coordinate = if (index < reals.size) {
+            SourceCoordinate(SourceCoordinate.Kind.Real, index)
+        } else {
+            SourceCoordinate(SourceCoordinate.Kind.Integer, index - reals.size)
+        }
+        dir[coordinate] ?: BigFraction.ZERO
+    }
 }
 
 private fun OpenTheoryOptimum.optimumTurn(): BlockTurn = when (this) {
@@ -213,7 +240,7 @@ private fun IndependentSourceProjection.liftDirection(local: List<BigFraction>):
     return lifted
 }
 
-private fun mergeOpenFactorGroups(batch: List<IntArray>): IntArray {
+internal fun mergeOpenFactorGroups(batch: List<IntArray>): IntArray {
     var total = 0
     for (group in batch) total += group.size
     val merged = IntArray(total)

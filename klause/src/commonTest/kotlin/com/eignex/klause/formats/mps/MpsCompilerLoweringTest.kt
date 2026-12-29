@@ -213,19 +213,13 @@ class MpsCompilerLoweringTest {
         val linear = assertNotNull(edited.toLinearSourceProblem())
 
         val objective = assertNotNull(compiled.objective)
-        val auxiliary = objective.realCoefficients.indices.single { objective.realCoefficients[it] != 0.0 }
-        assertEquals(1.0, objective.realCoefficients[auxiliary])
+        assertEquals(7.0, objective.realCoefficients[compiled.columns.single().id])
         val rows = compiled.model.factors.flatMap { it.linearRows }
-        val row = rows.single { it.relation == LinearOp.LE }
+        val row = rows.single()
+        assertEquals(LinearOp.LE, row.relation)
         val comparison = row.constants as RealConstants
         assertEquals(9.0, comparison.realCoefficients.at(0))
         assertEquals(5.0, comparison.bound)
-        val definition = rows.single { it.relation == LinearOp.EQ }
-        val constants = definition.constants as RealConstants
-        assertEquals(mapOf(Term.ofRealVar(compiled.columns.single().id) to 7.0,
-            Term.ofRealVar(auxiliary) to -1.0),
-            (0 until definition.size).associate { definition.ref(it) to constants.realCoefficients.at(it) })
-        assertEquals(0.0, constants.bound)
         assertEquals(BigFraction.ofLong(7) * BigFraction.ofLong(2).reciprocal(),
             assertNotNull(linear.checkMpsWitness(listOf(BigFraction.ofLong(2).reciprocal()))).objective)
         assertNull(linear.checkMpsWitness(listOf(BigFraction.ofLong(3).reciprocal() * BigFraction.ofLong(2))))

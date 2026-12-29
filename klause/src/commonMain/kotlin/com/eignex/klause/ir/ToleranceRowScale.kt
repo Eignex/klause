@@ -59,6 +59,13 @@ internal class ToleranceRowScale private constructor(
         groupStart.contentEquals(other.groupStart) && exponents.contentEquals(other.exponents)
 
     companion object {
+        // Construct a scale directly from precomputed group boundaries and row exponents (for example when mapping a
+        // parent source's equilibrated exponents onto a projected block).
+        fun ofExponents(groupStart: IntArray, exponents: IntArray): ToleranceRowScale {
+            require(groupStart.isNotEmpty() && groupStart[0] == 0 && groupStart[groupStart.lastIndex] == exponents.size)
+            return ToleranceRowScale(groupStart, exponents)
+        }
+
         // Equilibrates the rows `forEachEntry` lists over `columns` columns. A non-finite coefficient leaves the
         // whole matrix unscaled, as does one whose nonzero magnitudes all lie inside the no-scaling window. Every
         // row visit and equilibration pass charges its entries to `control`; null once `control` stops.

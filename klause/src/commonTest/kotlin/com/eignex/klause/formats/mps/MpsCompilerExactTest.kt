@@ -1,10 +1,8 @@
 package com.eignex.klause.formats.mps
 
 import com.eignex.klause.ir.IntegralConstants
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.toLinearObjective
@@ -100,7 +98,7 @@ class MpsCompilerExactTest {
     }
 
     @Test
-    fun `objective equality should preserve original decimal units and constant`() {
+    fun `decimal real objective should retain scaled units and constant without coupling rows`() {
         val source = Mps.parse(
             "ROWS\n N COST\nCOLUMNS\n X COST 0.1\n Y COST 0.2\n" +
                 "RHS\n R COST -0.3\nBOUNDS\n FR B X\n FR B Y\nENDATA",
@@ -113,14 +111,16 @@ class MpsCompilerExactTest {
 
         val objective = assertNotNull(witness.objective)
         assertEquals(BigFraction.of(bigIntOf(8), bigIntOf(10)), objective)
-        val row = compiled.model.factors.last().linearRows.single()
-        val constants = row.constants as IntegralConstants
-        val coordinates = values + objective
-        val activity = (0 until row.size).fold(BigFraction.ZERO) { sum, index ->
-            sum + BigFraction.ofInteger(constants.exactCoeff(index)) * coordinates[Term.realVar(row.ref(index))]
-        }
-        assertEquals(LinearOp.EQ, row.relation)
-        assertEquals(BigFraction.ofInteger(constants.exactBound), activity)
+        assertEquals(0, compiled.model.factors.size)
+        assertEquals(10L, compiled.objectiveScale)
+        val retained = assertNotNull(compiled.objective)
+        assertEquals(listOf(1.0, 2.0), retained.realCoefficients.toList())
+        assertEquals(3L, retained.constant)
+        val workingValue = BigFraction.ofLong(retained.constant) +
+            retained.realCoefficients.indices.fold(BigFraction.ZERO) { sum, id ->
+                sum + checkNotNull(BigFraction.ofDouble(retained.realCoefficients[id])) * values[id]
+            }
+        assertEquals(objective, workingValue * BigFraction.ofLong(compiled.objectiveScale).reciprocal())
     }
 
     @Test
