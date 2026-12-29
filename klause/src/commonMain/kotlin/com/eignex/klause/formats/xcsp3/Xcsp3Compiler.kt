@@ -212,7 +212,11 @@ internal object Compiler {
                 val domain = domainFor(part)
                 for (token in part.attr("for").splitWhitespace()) {
                     val specs = domainTargetSpecs(token, id, shape.dims)
-                    generateCells(id, specs, shape) { selected[it] = domain }
+                    val axes = specs.mapIndexed { dim, spec -> axisRange(spec, shape, dim, "domain target") }
+                    if (!fitsCellCount(axes, Int.MAX_VALUE)) {
+                        throw UnsupportedXcsp3Exception("array '$id' selection exceeds variable id range")
+                    }
+                    generateCells(id, axes) { selected[it] = domain }
                 }
             }
             val cells = BaseCells()
@@ -668,17 +672,17 @@ internal object Compiler {
             if (br <= 0) return listOf(tok)
             val base = tok.substring(0, br)
             val specs = parseBracketSpecs(tok, br) ?: return listOf(tok)
-            // A declared array of matching rank generates exactly the selected names, row-major as declared, so
-            // positional list semantics are preserved.
+            // Both walks preserve row-major order. Probe by name for narrow slices, scan declared cells for
+            // selections spanning more positions than the array defines.
             val shape = arrayShapes[base]
             val sparse = sparseArrays[base]
             if (shape != null && shape.dims.size == specs.size) {
-                if (sparse == null) {
+                val axes = specs.mapIndexed { dim, spec -> axisRange(spec, shape, dim, "array") }
+                if (sparse == null || fitsCellCount(axes, sparse.names.size)) {
                     val out = ArrayList<String>()
-                    generateCells(base, specs, shape) { out.add(it) }
+                    generateCells(base, axes) { if (it in varIds) out.add(it) }
                     return out
                 }
-                for (dim in specs.indices) axisRange(specs[dim], shape, dim, "array")
             }
             val cells = sparse ?: cellsByBase[base] ?: return emptyList()
             val out = ArrayList<String>()
@@ -686,13 +690,16 @@ internal object Compiler {
             return out
         }
 
-        private fun generateCells(base: String, specs: List<BracketSpec>, shape: ArrayShape, visit: (String) -> Unit) {
-            val axes = specs.mapIndexed { dim, spec -> axisRange(spec, shape, dim, "array") }
-            if (axes.any { it.isEmpty() }) return
-            // Only the requested cells need Int variable ids, regardless of the enclosing shape.
-            var capacity = Int.MAX_VALUE
+        // Compare the Cartesian size without forming a product that may not even fit in Long.
+        private fun fitsCellCount(axes: List<IntRange>, count: Int): Boolean {
+            if (axes.any { it.isEmpty() }) return true
+            var capacity = count
             for (axis in axes) capacity /= axis.last - axis.first + 1
-            if (capacity == 0) throw UnsupportedXcsp3Exception("array '$base' selection exceeds variable id range")
+            return capacity > 0
+        }
+
+        private fun generateCells(base: String, axes: List<IntRange>, visit: (String) -> Unit) {
+            if (axes.any { it.isEmpty() }) return
 
             val name = StringBuilder(base)
             fun generate(dim: Int) {
