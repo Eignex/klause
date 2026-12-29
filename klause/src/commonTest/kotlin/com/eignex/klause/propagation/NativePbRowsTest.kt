@@ -8,6 +8,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.StopPolling
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
@@ -22,6 +23,67 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class NativePbRowsTest {
+    @Test
+    fun `a paused learned PB sweep should charge each shared literal once in either store`() {
+        for (native in listOf(false, true)) {
+            val session = PropagationSession(
+                Problem(34, 0, emptyArray(), listOf(Clause(positive(0) + Lit.make(0, false)))),
+                nativeSat = native,
+                pbLearning = true,
+            )
+            repeat(16) {
+                session.admit(longArrayOf(2, 2, 2, 1), positive(2 + it * 2, 3 + it * 2, 1, 0), 4, 2)
+            }
+            val state = session.explanationState
+            state.cancelFloor = 0
+            val stop = object : ExecutionControl() {
+                override val stopPolling = StopPolling(1)
+                var polls = 0
+                override fun isCancelled(): Boolean = ++polls >= 5
+            }
+            assertTrue(state.pinBoolAsDecision(0, false))
+
+            assertNull(state.runToFixpoint(false, cancellation = stop))
+            assertTrue(state.runCancelled)
+            state.runCancelled = false
+            assertNull(state.runToFixpoint(false))
+            for (v in 1 until 34) assertNull(session.boolValue(v))
+
+            assertTrue(state.pinBoolAsDecision(1, false))
+            assertNull(state.runToFixpoint(false))
+            for (v in 2 until 34) assertEquals(true, session.boolValue(v))
+        }
+    }
+
+    @Test
+    fun `undo should discard a suspended learned PB prefix in either store`() {
+        for (native in listOf(false, true)) {
+            val session = PropagationSession(
+                Problem(12, 0, emptyArray(), listOf(Clause(positive(0) + Lit.make(0, false)))),
+                nativeSat = native,
+                pbLearning = true,
+            )
+            session.admit(LongArray(12) { 1L }, IntArray(12) { Lit.make(it, true) }, 11, 2)
+            val state = session.explanationState
+            state.cancelFloor = 0
+            val mark = state.mark()
+            assertTrue(state.pinBoolAsDecision(0, false))
+            val stop = object : ExecutionControl() {
+                override val stopPolling = StopPolling(1)
+                override fun isCancelled(): Boolean = session.boolValue(2) != null
+            }
+            assertNull(state.runToFixpoint(false, cancellation = stop))
+            assertTrue(state.runCancelled)
+            assertNull(session.boolValue(11))
+
+            state.runCancelled = false
+            state.undoTo(mark)
+            assertTrue(state.pinBoolAsDecision(11, false))
+            assertNull(state.runToFixpoint(false))
+            for (v in 0 until 11) assertEquals(true, session.boolValue(v))
+        }
+    }
+
     private fun nativeSession(
         numBoolVars: Int,
         vararg clauses: Clause,
