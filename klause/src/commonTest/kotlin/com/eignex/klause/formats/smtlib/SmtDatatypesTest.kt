@@ -1,7 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.util.Cancellation
@@ -13,7 +12,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-class SmtGroundDatatypesTest {
+class SmtDatatypesTest {
     private val unseeded = BacktrackParams()
 
     @Test
@@ -43,7 +42,7 @@ class SmtGroundDatatypesTest {
     }
 
     @Test
-    fun `quoted grammar functions retain their spelling through datatype exposure`() {
+    fun `quoted grammar functions retain their spelling beside datatypes`() {
         assertSolves<OpenTheoryResult.Sat>("""
             (declare-datatype Box ((box (field Int))))
             (declare-fun |let| (Int) Int)
@@ -276,7 +275,7 @@ class SmtGroundDatatypesTest {
     }
 
     @Test
-    fun `one assertion counts every exposed datatype application for cardinality`() {
+    fun `one assertion counts every datatype application for cardinality`() {
         assertSolves<OpenTheoryResult.Unsat>("""
             (declare-datatype Record ((record (first Bool) (second Bool))))
             (declare-fun f (Int) Record)
@@ -521,14 +520,13 @@ class SmtGroundDatatypesTest {
     }
 
     @Test
-    fun `datatype exposure handles deep arithmetic fields iteratively`() {
-        val expression = "(+ 1 ".repeat(3000) + "0" + ")".repeat(3000)
-        val script = "(declare-datatype Box ((box (field Int)))) (assert (= (field (box $expression)) 3000))"
-        val input = captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never)
+    fun `a field may hold a deeply nested sum`() {
+        val sum = "(+ 1 ".repeat(3000) + "0" + ")".repeat(3000)
 
-        val result = exposeSmtGroundDatatypes(input, ExecutionControl.Never)
-
-        assertTrue(result.datatypes!!.shapes.isNotEmpty())
+        assertSolves<OpenTheoryResult.Sat>(
+            "(declare-datatype Box ((box (field Int)))) (assert (= (field (box $sum)) 3000))",
+            unseeded,
+        )
     }
 
     @Test
@@ -540,18 +538,6 @@ class SmtGroundDatatypesTest {
 
         assertEquals(5000, rendered.count { it == '(' })
         assertTrue(rendered.startsWith("(succ (succ "))
-    }
-
-    @Test
-    fun `cancellation partway through datatype exposure should withhold the reduction`() {
-        val input = captureSmtSource(SExprReader("(declare-datatype Nat ((zero) (succ (pred Nat))))").readAll(),
-            ExecutionControl.Never)
-        var total = 0L
-        exposeSmtGroundDatatypes(input, ExecutionControl(accounting = WorkMeter { total += it }))
-        var work = 0L
-        val control = ExecutionControl(Cancellation { work > total / 2 }, WorkMeter { work += it })
-
-        assertFailsWith<PolynomialSourceInterrupted> { exposeSmtGroundDatatypes(input, control) }
     }
 
     @Test
