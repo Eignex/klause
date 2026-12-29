@@ -164,11 +164,12 @@ factor models — use the box search of the previous section, where the final ch
 computes the integer part exactly. That route also optimizes linear and quadratic
 objectives, with the bounds and gap of that search. In mixed search, [local search](07-local-search.md)
 runs alongside box search with continuous-polish recipes across both discrete and continuous
-models, checking every candidate under source tolerances and feeding incumbents to box search
-while leaving all proofs to it. Explicit backtracking runs without local search. On one core
-the tree gets the first short turn, so a quick proof can finish before the walk starts. If the
-problem stays open, each search resumes where it left off. Requesting local search directly
-runs those recipes alone without claiming proofs.
+models, and on optimization models an adaptive large neighborhood arm wakes once an incumbent
+exists to solve bounded box subproblems around it, checking every candidate under source
+tolerances and leaving all proofs to box search. Explicit backtracking runs without heuristics;
+on one core the tree gets the first short turn so a quick proof can finish before heuristics
+start, and open searches resume where they left off. Requesting local search or ALNS directly
+runs those heuristics alone without claiming proofs.
 
 ## Polynomial reals
 

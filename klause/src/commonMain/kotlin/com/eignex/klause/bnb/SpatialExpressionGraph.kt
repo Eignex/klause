@@ -164,6 +164,19 @@ internal class SpatialExpressionGraph(
 ) {
     val numColumns: Int get() = columns.size
 
+    fun withColumns(newColumns: List<SpatialColumnSpec>): SpatialExpressionGraph {
+        require(newColumns.size == columns.size) { "column count mismatch: ${newColumns.size} != ${columns.size}" }
+        return SpatialExpressionGraph(
+            columns = newColumns,
+            linearRows = linearRows,
+            ops = ops,
+            objective = objective,
+            guardedRows = guardedRows,
+            eliminatedProducts = eliminatedProducts,
+            eliminatedLinearDefs = eliminatedLinearDefs,
+        )
+    }
+
     /** Columns that appear as an argument to at least one nonlinear operator (candidates for spatial branching). */
     val isNonlinearArgument: BooleanArray = BooleanArray(columns.size).also { mask ->
         for (op in ops) {

@@ -10,6 +10,7 @@ import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl
@@ -34,6 +35,7 @@ private abstract class NeighborhoodHandle<R : Any>(
     override fun close() = search.close()
 }
 
+@Suppress("LongParameterList")
 internal fun neighborhoodAlnsWorker(
     label: String,
     armId: Int,
@@ -43,6 +45,7 @@ internal fun neighborhoodAlnsWorker(
     timeout: ExecutionControl = ExecutionControl.Never,
     exhausted: () -> Boolean,
     declined: () -> Boolean = { false },
+    objectiveValue: ((Sample) -> Double)? = null,
     open: () -> NeighborhoodAlns,
 ): PortfolioWorker {
     fun stop(global: ExecutionControl) = lifetime.includingStop(global) or ExecutionControl(exhausted)
@@ -84,17 +87,18 @@ internal fun neighborhoodAlnsWorker(
                 ): MinimizeResult? = advancing(
                     {
                         search.advance(slice(allowance), allowance.units) { sample, value ->
+                            val score = value?.toDouble() ?: requireNotNull(objectiveValue)(sample)
                             onIncumbent(
                                 MinimizeResult.BestFound(
                                     sample,
-                                    requireNotNull(value).toDouble(),
+                                    score,
                                     TerminationReason.BudgetExhausted,
                                     search.stats,
                                 ),
                             )
                         } || stop(allowance.global)()
                     },
-                    { search.minimizeResult(reason(allowance.global)) },
+                    { search.minimizeResult(reason(allowance.global), objectiveValue) },
                 )
             }
         },

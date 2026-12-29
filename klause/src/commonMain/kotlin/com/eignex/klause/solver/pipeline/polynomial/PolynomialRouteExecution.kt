@@ -71,16 +71,14 @@ internal fun executePolynomialRoute(
     val model = original.resolvedModel().source
     if (invocation.arithmetic == SourceArithmetic.NUMERICAL) {
         val objective = invocation.workingLinearObjective
-        if (invocation.request.engine == FiniteEngine.ALNS ||
-            (invocation.operation == ExecutionOperation.OPTIMIZE && objective == null)
-        ) {
+        if (invocation.operation == ExecutionOperation.OPTIMIZE && objective == null) {
             return PolynomialRouteExecution.Declined(TerminationReason.Unsupported, null)
         }
         val engine = invocation.request.engine
         val backtrackAssumptions = params.strategy.backtrack.withAssumptions(params.strategy.assumptions).assumptions
         val lsAssumptions = params.strategy.localSearch.withAssumptions(params.strategy.assumptions).assumptions
         val hasAssumptions = !backtrackAssumptions.isEmpty || !backtrackAssumptions.deductions.isEmpty ||
-            ((engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.MIXED) &&
+            ((engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS || engine == FiniteEngine.MIXED) &&
                 (!lsAssumptions.isEmpty || !lsAssumptions.deductions.isEmpty))
         val prepared = if (!hasAssumptions) {
             val protection = objective?.let { if (invocation.maximizeSourceObjective) it.negated() else it }
@@ -96,7 +94,7 @@ internal fun executePolynomialRoute(
             PreparedSource.unchanged(model, presolveBudget)
         }
         if (prepared.infeasible) {
-            return if (invocation.request.engine == FiniteEngine.LOCAL_SEARCH) {
+            return if (engine.isWitnessOnly) {
                 PolynomialRouteExecution.Declined(TerminationReason.BudgetExhausted, prepared.stats)
             } else {
                 PolynomialRouteExecution.Refuted(prepared.stats)

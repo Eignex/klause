@@ -203,6 +203,19 @@ internal data class BnbTuning(
     // Spatial portfolio single-core probe wall-clock cap (500 ms) allowing a productive LS arm to publish
     // incumbents before handing off to box search while retiring unproductive probes quickly.
     val spatialPortfolioProbeSliceMillis: Long = 500L,
+    // Numerical spatial ALNS repair subproblem node cap, continuous trust-region starting fraction, and
+    // radius widening ceiling: `spatialAlnsSubproblemNodes` matches `BnbConfig.plungeLimit` (64 nodes, one
+    // ordinary spatial plunge) so each neighborhood repair stays cheap enough to let the bandit cycle across
+    // neighborhoods without starving the main tree (exceeding it ends that repair as undecided). On
+    // pure-continuous models, unselected columns tighten to +/- `spatialAlnsInitialBoxFraction` of their
+    // bounded span around the incumbent (or `max(spatialAlnsUnboundedBoxFloor, |v|)` on unbounded columns,
+    // matching `NeighborhoodAlns`'s unit starting radius so points near zero still open a non-degenerate box)
+    // and double on stalls up to `spatialAlnsMaxRadius` (1e18, keeping `halfWidth` finite below binary64
+    // overflow after repeated stalls, after which bounded columns fall back to their full bounds).
+    val spatialAlnsSubproblemNodes: Long = 64L,
+    val spatialAlnsInitialBoxFraction: Double = 0.25,
+    val spatialAlnsUnboundedBoxFloor: Double = 1.0,
+    val spatialAlnsMaxRadius: Double = 1e18,
 ) {
     val spatialExactCutAnchorMaxBits: Int get() = spatialExactRoundingBits
     val spatialExactBoundMaxBits: Int get() = 2 * spatialExactRoundingBits
@@ -294,6 +307,20 @@ internal data class BnbTuning(
         require(compactRefutationMaxDepth > 0) { "compactRefutationMaxDepth must be > 0" }
         require(compactRefutationMaxVisited > 0) { "compactRefutationMaxVisited must be > 0" }
         require(spatialPortfolioProbeSliceMillis > 0L) { "spatialPortfolioProbeSliceMillis must be > 0" }
+        require(spatialAlnsSubproblemNodes > 0L) { "spatialAlnsSubproblemNodes must be > 0" }
+        require(
+            spatialAlnsInitialBoxFraction.isFinite() &&
+                spatialAlnsInitialBoxFraction > 0.0 &&
+                spatialAlnsInitialBoxFraction <= 1.0,
+        ) {
+            "spatialAlnsInitialBoxFraction must be in (0, 1]"
+        }
+        require(spatialAlnsUnboundedBoxFloor.isFinite() && spatialAlnsUnboundedBoxFloor > 0.0) {
+            "spatialAlnsUnboundedBoxFloor must be finite and > 0"
+        }
+        require(spatialAlnsMaxRadius.isFinite() && spatialAlnsMaxRadius >= 1.0) {
+            "spatialAlnsMaxRadius must be finite and >= 1"
+        }
     }
 
     companion object {
