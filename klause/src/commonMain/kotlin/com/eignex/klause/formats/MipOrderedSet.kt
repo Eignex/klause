@@ -2,6 +2,7 @@ package com.eignex.klause.formats
 
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stableMergeSort
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
@@ -48,45 +49,16 @@ internal data class MipOrderedSet(
     }
 }
 
-// Bottom-up merge sort keeps weight ordering cancellable at every comparison.
+// A merge keeps weight ordering cancellable at every member it places.
 private fun mergeSortByWeight(
     items: List<Pair<String, BigFraction?>>,
     cancellation: ExecutionControl,
 ): List<Pair<String, BigFraction?>>? {
-    val size = items.size
-    if (size <= 1) return items
-    var source = items.toTypedArray()
-    var target = arrayOfNulls<Pair<String, BigFraction?>>(size)
-    var width = 1
-    while (width < size) {
-        var left = 0
-        while (left < size) {
-            val mid = minOf(left + width, size)
-            val right = minOf(left + 2 * width, size)
-            var i = left
-            var j = mid
-            var k = left
-            while (i < mid && j < right) {
-                if (cancellation.stoppedAfter()) return null
-                val first = requireNotNull(source[i].second)
-                val second = requireNotNull(source[j].second)
-                target[k++] = if (first <= second) source[i++] else source[j++]
-            }
-            while (i < mid) {
-                if (cancellation.stoppedAfter()) return null
-                target[k++] = source[i++]
-            }
-            while (j < right) {
-                if (cancellation.stoppedAfter()) return null
-                target[k++] = source[j++]
-            }
-            left += 2 * width
-        }
-        @Suppress("UNCHECKED_CAST")
-        val nextSource = target as Array<Pair<String, BigFraction?>>
-        target = arrayOfNulls(size)
-        source = nextSource
-        width *= 2
-    }
-    return source.asList()
+    val order = stableMergeSort(
+        IntArray(items.size) { it },
+        IntArray(items.size),
+        leftFirst = { a, b -> requireNotNull(items[a].second) <= requireNotNull(items[b].second) },
+        placed = { if (cancellation.stoppedAfter()) return null },
+    )
+    return order.map { items[it] }
 }
