@@ -494,12 +494,46 @@ internal object NonlinearRealWorkerAdapter {
                 candidateCompletion.complete(candidate, cancellation)
         }
 
+        private val hasDiscreteVars: Boolean = finite.numBoolVars > 0 || finite.numIntVars > 0
+        private val realLsModel: SymbolicLocalSearchModel? by lazy {
+            if (!hasDiscreteVars && model.source.numRealVars > 0) {
+                buildPolynomialRealLocalSearchModel(model, params.assumptions)
+            } else null
+        }
+        private val usesRealLocalSearch: Boolean get() = realLsModel != null
+
         private fun localSearch(optimizing: Boolean = false): LocalSearchSolver =
             LocalSearchCatalog.leadRecipe(finite, optimizing).solver(finite, completion, tuning.localSearch)
 
+        private fun realLocalSearch(
+            stop: ExecutionControl = ExecutionControl.Never,
+            instructions: Long? = null,
+        ): SymbolicSatisfaction {
+            val built = checkNotNull(realLsModel)
+            val realCompletion = polynomialRealCompletion(
+                model,
+                invocation,
+                pointCheck,
+                params.assumptions,
+                enforcingFactors,
+                cancellation or stop,
+                ::certified,
+            )
+            val engine = built.searchEngine(realCompletion, tuning.localSearch, optimizing = false)
+            val runParams = built.searchParams(
+                localParams().withinInstructions(instructions),
+                params.assumptions,
+                localParams().cancellation or stop,
+                localParams().nodeBudget,
+            )
+            return SymbolicSatisfaction(engine, runParams)
+        }
+
         fun solve(engine: FiniteEngine): SolveResult = when (engine) {
             FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> exactBacktrack().solve(backtrackParams())
-            FiniteEngine.LOCAL_SEARCH -> downgradeHeuristic(localSearch().solve(localParams()))
+            FiniteEngine.LOCAL_SEARCH -> downgradeHeuristic(
+                if (usesRealLocalSearch) realLocalSearch().solve() else localSearch().solve(localParams()),
+            )
             FiniteEngine.ALNS -> alns(cancellation)
             FiniteEngine.MIXED -> error("mixed execution requires the shared invocation")
         }
@@ -520,15 +554,21 @@ internal object NonlinearRealWorkerAdapter {
 
         private fun alns(stop: ExecutionControl, instructions: Long? = null): SolveResult {
             if (!hasDiscreteVars) {
-                return downgradeHeuristic(localSearch().solve(localSlice(stop, instructions)))
+                return downgradeHeuristic(
+                    if (usesRealLocalSearch) {
+                        realLocalSearch(stop, instructions).open().runToEnd(stop, cancellation) {
+                            TerminationReason.BudgetExhausted
+                        }
+                    } else {
+                        localSearch().solve(localSlice(stop, instructions))
+                    },
+                )
             }
             val objective = LinearObjective(intCoefficients = LongArray(finite.numIntVars) { 1L })
             val result = alnsMinimize(objective, stop, instructions, iterations = WITNESS_ITERATIONS)
             return result.assignment?.let { SolveResult.Sat(it, result.stats) }
                 ?: SolveResult.Unknown(TerminationReason.BudgetExhausted, result.stats)
         }
-
-        private val hasDiscreteVars: Boolean = finite.numBoolVars > 0 || finite.numIntVars > 0
 
         private fun alnsBacktrackParams(local: LocalSearchParams): BacktrackParams = backtrackParams().copy(
             cancellation = params.backtrack.cancellation.withAccounting(local.cancellation) or local.cancellation,
@@ -575,11 +615,24 @@ internal object NonlinearRealWorkerAdapter {
                 objective,
             )
                 .bindEvidence(ModelIdentity.of(model.source, objective))
-            ExecutionStrategy.LOCAL_SEARCH -> PortfolioWorker.of(
-                "${strategy.labelPrefix}+exact-nra", strategy.arm, localSearch(objective != null).session(),
-                localParams(), objective,
-                withInstructionBudget = { p, units -> p.withinInstructions(units) })
-                .bindEvidence(ModelIdentity.of(model.source, objective), provesResults = false)
+            ExecutionStrategy.LOCAL_SEARCH -> if (usesRealLocalSearch && objective == null) {
+                PortfolioWorker.ofSolve(
+                    "${strategy.labelPrefix}+exact-nra",
+                    strategy.arm,
+                    countsInstructions = true,
+                    resumable = { realLocalSearch().open() },
+                ) { global, budget ->
+                    realLocalSearch(global, budget).open().runToEnd(global, cancellation) {
+                        TerminationReason.BudgetExhausted
+                    }
+                }.bindEvidence(ModelIdentity.of(model.source, null), provesResults = false)
+            } else {
+                PortfolioWorker.of(
+                    "${strategy.labelPrefix}+exact-nra", strategy.arm, localSearch(objective != null).session(),
+                    localParams(), objective,
+                    withInstructionBudget = { p, units -> p.withinInstructions(units) })
+                    .bindEvidence(ModelIdentity.of(model.source, objective), provesResults = false)
+            }
             ExecutionStrategy.ALNS -> retainedAlns(objective, slot)
             ExecutionStrategy.MIXED -> error("admission supplies participating arms")
         }
@@ -588,16 +641,27 @@ internal object NonlinearRealWorkerAdapter {
         private fun retainedAlns(objective: LinearObjective?, slot: PortfolioWorkerSlot): PortfolioWorker {
             val label = "${ExecutionStrategy.ALNS.labelPrefix}+exact-nra"
             val arm = ExecutionStrategy.ALNS.arm
-            val inner = localSearch()
-            val session = slot.own(inner.session())
-            val local = localParams()
             if (!hasDiscreteVars && objective == null) {
+                if (usesRealLocalSearch) {
+                    return PortfolioWorker.ofSolve(
+                        label, arm, countsInstructions = true,
+                        resumable = { realLocalSearch().open() },
+                    ) { stop, instructions ->
+                        alns(stop, instructions)
+                    }.bindEvidence(ModelIdentity.of(model.source, null), provesResults = false)
+                }
+                val inner = localSearch()
+                val session = slot.own(inner.session())
+                val local = localParams()
                 return PortfolioWorker.ofSolve(label, arm, countsInstructions = true,
                     resumable = { session.resumableSolve(local) },
                 ) { stop, instructions ->
                     alns(stop, instructions)
-                }.bindEvidence(ModelIdentity.of(model.source, objective), provesResults = false)
+                }.bindEvidence(ModelIdentity.of(model.source, null), provesResults = false)
             }
+            val inner = localSearch()
+            val session = slot.own(inner.session())
+            val local = localParams()
             val driver = Alns(inner, session = session, backtrack = if (hasDiscreteVars) exactBacktrack() else null,
                 backtrackParams = alnsBacktrackParams(local), repairOperators = BacktrackRepair.Defaults,
                 maxIterations = if (objective == null) WITNESS_ITERATIONS else params.alnsIterations,
