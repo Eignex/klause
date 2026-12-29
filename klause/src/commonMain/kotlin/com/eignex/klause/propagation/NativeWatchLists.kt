@@ -49,10 +49,11 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     private fun growTails(oldLiteralCount: Int, newLiteralCount: Int, newHolderCount: Int) {
         val small = smallTails
         if (small != null) {
-            if (newLiteralCount <= TAIL_SIZE) {
-                smallTails = small.copyOf(newLiteralCount)
-            } else {
-                promoteSmallTails(small, newHolderCount)
+            small.entries = small.entries.copyOf(minOf(newLiteralCount, TAIL_SIZE))
+            if (newLiteralCount > TAIL_SIZE) {
+                tailPages = arrayOfNulls(maxOf(newHolderCount, 4))
+                if (small.used > 0) tailPages[0] = small
+                smallTails = null
             }
             return
         }
@@ -62,28 +63,12 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         }
     }
 
-    private fun promoteSmallTails(small: Array<NativeWatchEntries?>, newHolderCount: Int) {
-        val pages = arrayOfNulls<TailPage>(maxOf(newHolderCount, 4))
-        val first = TailPage(TAIL_SIZE)
-        for (i in small.indices) {
-            val entry = small[i] ?: continue
-            first.entries[i] = entry
-            first.used++
-        }
-        if (first.used > 0) pages[0] = first
-        tailPages = pages
-        smallTails = null
-    }
-
     private fun expandTailLastPage(oldLiteralCount: Int, newLiteralCount: Int) {
         val oldLastPage = (oldLiteralCount - 1) ushr TAIL_SHIFT
         val lastPage = tailPages[oldLastPage] ?: return
         val targetLen = minOf(TAIL_SIZE, newLiteralCount - (oldLastPage shl TAIL_SHIFT))
         if (targetLen <= lastPage.entries.size) return
-        val grown = TailPage(targetLen)
-        lastPage.entries.copyInto(grown.entries)
-        grown.used = lastPage.used
-        tailPages[oldLastPage] = grown
+        lastPage.entries = lastPage.entries.copyOf(targetLen)
     }
 
     private fun growContiguous(oldLiteralCount: Int, newLiteralCount: Int, newHolderCount: Int) {
@@ -122,11 +107,12 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         fitsCopy(newBytes) && contiguousBytes - replacedTailBytes + newBytes - released <= NATIVE_CONTIGUOUS_BYTE_BUDGET
 
     private class TailPage(size: Int) {
-        val entries = arrayOfNulls<NativeWatchEntries>(size)
+        var entries = arrayOfNulls<NativeWatchEntries>(size)
         var used = 0
+        var retired = 0L
     }
 
-    private var smallTails = if (literalCount <= TAIL_SIZE) arrayOfNulls<NativeWatchEntries>(literalCount) else null
+    private var smallTails = if (literalCount <= TAIL_SIZE) TailPage(literalCount) else null
     private var tailPages: Array<TailPage?> = if (smallTails != null) emptyArray() else arrayOfNulls<TailPage>(
         holderCount,
     )
@@ -178,13 +164,19 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     // A learned posting has a sidecar even when it occupies a reserved source slot.
     fun markLearnedRetired(lit: Int) {
-        tail(lit)?.holdsRetired = true
+        val page = tailPage(lit) ?: return
+        val slot = lit and TAIL_MASK
+        if (page.entries[slot] != null) page.retired = page.retired or (1L shl slot)
     }
 
-    fun holdsLearnedRetired(lit: Int): Boolean = tail(lit)?.holdsRetired == true
+    fun holdsLearnedRetired(lit: Int): Boolean {
+        val page = tailPage(lit) ?: return false
+        return page.retired and (1L shl (lit and TAIL_MASK)) != 0L
+    }
 
     fun clearLearnedRetired(lit: Int) {
-        tail(lit)?.holdsRetired = false
+        val page = tailPage(lit) ?: return
+        page.retired = page.retired and (1L shl (lit and TAIL_MASK)).inv()
     }
 
     fun clearRetired(lit: Int) {
@@ -202,16 +194,15 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         sizes[lit] = (size or flags) xor capacity
     }
 
-    private fun tail(lit: Int): NativeWatchEntries? {
-        val small = smallTails
-        return if (small != null) small[lit]
-        else tailPages[lit ushr TAIL_SHIFT]?.entries?.get(lit and TAIL_MASK)
-    }
+    private fun tailPage(lit: Int): TailPage? = smallTails ?: tailPages[lit ushr TAIL_SHIFT]
+
+    private fun tail(lit: Int): NativeWatchEntries? = tailPage(lit)?.entries?.get(lit and TAIL_MASK)
 
     private fun installTail(lit: Int, tail: NativeWatchEntries): Long {
         val small = smallTails
         if (small != null) {
-            small[lit] = tail
+            small.entries[lit] = tail
+            small.used++
             return 1L
         }
         val index = lit ushr TAIL_SHIFT
@@ -225,15 +216,11 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     }
 
     private fun clearTail(lit: Int) {
-        val small = smallTails
-        if (small != null) {
-            small[lit] = null
-            return
-        }
-        val index = lit ushr TAIL_SHIFT
-        val page = checkNotNull(tailPages[index])
-        page.entries[lit and TAIL_MASK] = null
-        if (--page.used == 0) tailPages[index] = null
+        val page = checkNotNull(tailPage(lit))
+        val slot = lit and TAIL_MASK
+        page.entries[slot] = null
+        page.retired = page.retired and (1L shl slot).inv()
+        if (--page.used == 0 && smallTails == null) tailPages[lit ushr TAIL_SHIFT] = null
     }
 
     operator fun get(lit: Int, index: Int): Long {
@@ -609,6 +596,8 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         const val REPLACEMENT_SHIFT = 7
         const val REPLACEMENT_SIZE = 1 shl REPLACEMENT_SHIFT
         const val REPLACEMENT_MASK = REPLACEMENT_SIZE - 1
+
+        // One retirement bit per literal fits in a single word for the page.
         const val TAIL_SHIFT = 6
         const val TAIL_SIZE = 1 shl TAIL_SHIFT
         const val TAIL_MASK = TAIL_SIZE - 1
