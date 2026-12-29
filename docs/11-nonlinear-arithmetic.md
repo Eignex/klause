@@ -156,7 +156,9 @@ objectives, with the bounds and gap of that search. When mixed search runs on a 
 model with discrete decisions, [local search](07-local-search.md) runs alongside box
 search with continuous-polish recipes, checking every candidate under source tolerances
 and feeding incumbents to box search while leaving all proofs to it. Purely continuous
-models and explicit backtracking run without local search; requesting local search
+models and explicit backtracking run without local search. On one core the tree gets
+the first short turn, so a quick proof can finish before the walk starts. If the
+problem stays open, each search resumes where it left off. Requesting local search
 directly runs those recipes alone without claiming proofs.
 
 ## Polynomial reals

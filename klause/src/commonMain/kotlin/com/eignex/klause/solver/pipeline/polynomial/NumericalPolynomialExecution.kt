@@ -677,6 +677,7 @@ private class NumericalPolynomialExecution(
             }
         }
 
+        val sequentialMixed = bnbBuild != null && cores == 1
         val lsProblem = buildLocalSearchProblem(reducedSource, presolvedBuild, quadraticSource)
         val lsObjective = reducedObjective?.let { if (invocation.maximizeSourceObjective) it.negated() else it }
         val lsProviders = preparedPlan.factorProjections?.providers ?: FactorProjectionProviders.Default
@@ -740,7 +741,7 @@ private class NumericalPolynomialExecution(
                     val runParams = LocalSearchParams(
                         maxFlips = slotMaxMoves,
                         nodeBudget = lsBudget,
-                        randomSeed = slot.seed,
+                        randomSeed = if (sequentialMixed) baseSeed else slot.seed,
                         assumptions = lsAssumptions,
                         cancellation = stop,
                     )
@@ -763,19 +764,11 @@ private class NumericalPolynomialExecution(
             }
         }
 
-        // On 1 core, let the fast LS probe run first so easy discrete/QUBO basins publish an incumbent before
-        // spatial B&B's root LP, while unproductive probes retire in milliseconds. On multiple cores all lanes
-        // launch in parallel.
-        if (bnbBuild != null && cores <= 1) {
-            addLsFactories()
-            addBnbFactory()
-        } else {
-            addBnbFactory()
-            addLsFactories()
-        }
+        addBnbFactory()
+        addLsFactories()
         if (factories.isEmpty()) return false
 
-        val controls = PortfolioInvocationControls(
+        val defaults = PortfolioInvocationControls(
             parallelism = cores,
             executionScope = scope,
             seed = baseSeed,
@@ -784,6 +777,10 @@ private class NumericalPolynomialExecution(
             probeSliceMillis = tuning.bnb.spatialPortfolioProbeSliceMillis,
             reseedStaleThreshold = 0,
         )
+        // Give the tree one opening plunge before the walk gets its probe. Both retain their state for later turns.
+        val controls = if (sequentialMixed && lsSupported) {
+            defaults.copy(probeSliceWork = tuning.bnb.spatialPreIncumbentPlungeLimit.toLong().coerceAtLeast(1L))
+        } else defaults
         val evidence = PortfolioEvidence(identity, CandidateVerifier.trusting()).also { ev ->
             if (bnbInvocation != null) ev.bindInvocation(bnbInvocation, stop)
         }
