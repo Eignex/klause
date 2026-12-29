@@ -17,6 +17,7 @@ import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
@@ -24,6 +25,7 @@ import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.round
 
 // Adaptive large neighborhood search repair oracle for numerical nonlinear models: fixes unselected discrete
@@ -80,6 +82,7 @@ internal class NumericalSpatialNeighborhood(
     private var activeBootstrap: Boolean = false
     private var activeRemainingNodes: Long = 0L
     private var activeNodesCharged: Long = 0L
+    private var activeWorkCharged: Long = 0L
     private var activeBeforeIncumbent: Sample? = null
     private var activeBeforeCutoff: Double = Double.POSITIVE_INFINITY
     private var pendingWitness: Sample? = null
@@ -136,24 +139,49 @@ internal class NumericalSpatialNeighborhood(
         },
         stopOnFirstWitness = stopOnFirstWitness,
         completionExhausted = { exhausted },
+        repairWithinWork = { _, cancellation, remainingWork ->
+            repairWithin(cancellation, remainingWork)
+        },
         statsBackend = "numerical-spatial-alns",
     )
 
-    override fun check(condition: NeighborhoodCondition, cancellation: ExecutionControl): NeighborhoodResult {
-        val remaining = budget?.decisionsLeft() ?: Long.MAX_VALUE
-        if (stop() || cancellation() || remaining <= 0L) {
-            return if (stop() || cancellation()) NeighborhoodResult.Paused else NeighborhoodResult.Undecided
+    override fun check(condition: NeighborhoodCondition, cancellation: ExecutionControl): NeighborhoodResult =
+        repairWithin(cancellation) { Long.MAX_VALUE }
+
+    private fun repairWithin(
+        cancellation: ExecutionControl,
+        remainingWork: () -> Long,
+    ): NeighborhoodResult {
+        val budgetNodes = budget?.decisionsLeft() ?: Long.MAX_VALUE
+        val remainingInstructions = remainingWork()
+        if (stop() || cancellation() || budgetNodes <= 0L || remainingInstructions <= 0L) {
+            return if (stop() || cancellation() || remainingInstructions <= 0L) {
+                NeighborhoodResult.Paused
+            } else {
+                NeighborhoodResult.Undecided
+            }
         }
+        val maxConvertible = (Long.MAX_VALUE * LS_INSTRUCTIONS_PER_WORK).toLong()
+        val instructionNodes = if (remainingInstructions >= maxConvertible) {
+            Long.MAX_VALUE
+        } else {
+            ceil(remainingInstructions / LS_INSTRUCTIONS_PER_WORK).toLong().coerceAtLeast(1L)
+        }
+        val sliceCap = minOf(budgetNodes, instructionNodes)
         val search = activeSearch ?: openSubproblem()
-        val stepNodes = if (activeBootstrap) remaining else minOf(activeRemainingNodes, remaining)
+        val stepNodes = if (activeBootstrap) sliceCap else minOf(activeRemainingNodes, sliceCap)
         val pause = Cancellation { cancellation() }
         search.runSlice(SliceAllowance(stop, Long.MAX_VALUE, stepNodes, pause = pause)) {}
-        val totalNodes = search.stats.search.nodes.sum.toLong()
-        val spent = (totalNodes - activeNodesCharged).coerceAtLeast(0L)
+        val totalNodes = search.nodesProcessed
+        val totalWork = search.work
+        val nodeDelta = (totalNodes - activeNodesCharged).coerceAtLeast(0L)
+        val workDelta = (totalWork - activeWorkCharged).coerceAtLeast(0L)
         activeNodesCharged = totalNodes
-        if (spent > 0L) {
-            subproblemNodes += spent
-            if (!activeBootstrap) activeRemainingNodes = (activeRemainingNodes - spent).coerceAtLeast(0L)
+        activeWorkCharged = totalWork
+        val spent = maxOf(nodeDelta, workDelta)
+        if (spent > 0L) subproblemNodes += spent
+        if (!activeBootstrap && nodeDelta > 0L) {
+            activeRemainingNodes = (activeRemainingNodes - nodeDelta).coerceAtLeast(0L)
         }
         val after = readIncumbentWithObjective()
         val improved = after != null && (
@@ -178,6 +206,7 @@ internal class NumericalSpatialNeighborhood(
         activeBootstrap = bootstrap
         activeRemainingNodes = if (bootstrap) Long.MAX_VALUE else config.tuning.spatialAlnsSubproblemNodes
         activeNodesCharged = 0L
+        activeWorkCharged = 0L
         activeBeforeIncumbent = before?.first
         activeBeforeCutoff = before?.second ?: Double.POSITIVE_INFINITY
         // Pass `stop` as lifetime so ephemeral slice pauses keep the B&B tree and LP basis open for resumption.

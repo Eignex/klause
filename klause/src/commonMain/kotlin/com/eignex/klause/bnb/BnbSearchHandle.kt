@@ -35,6 +35,7 @@ internal abstract class BnbSearchHandle<A>(
     private var retainedNodes = 0L
     protected val processedNodes: Long
         get() = workers?.lanes?.sumOf { it.engine.stats.nodesProcessed } ?: treeStats?.nodesProcessed ?: retainedNodes
+    val nodesProcessed: Long get() = processedNodes
 
     // Outlives the engine, so counters stay readable after closing.
     protected var treeStats: BnbStats? = null
