@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.scheduling
 
 import com.eignex.klause.util.partitionPoint
+import com.eignex.klause.util.stableMergeSort
 import com.eignex.util.arrays.argsortBy
 
 // Sweep-line pair count over positive-size rectangles; exact in Long, including ends overflowing Long.MAX_VALUE.
@@ -10,12 +11,17 @@ internal fun countPositiveRectOverlaps(
     widths: LongArray,
     heights: LongArray,
     count: Int,
+    checkWork: (() -> Unit)?,
 ): Long {
     if (count < 2) return 0L
-    val uniqueY = compressYCoordinates(ys, heights, count)
+    val uniqueY = compressYCoordinates(ys, heights, count, checkWork)
     val infRank = uniqueY.size + 1
-    val yStartRank = IntArray(count) { k -> rankOf(uniqueY, ys[k]) + 1 }
+    val yStartRank = IntArray(count) { k ->
+        checkWork?.invoke()
+        rankOf(uniqueY, ys[k]) + 1
+    }
     val yEndRank = IntArray(count) { k ->
+        checkWork?.invoke()
         val y = ys[k]
         val h = heights[k]
         if (y <= Long.MAX_VALUE - h) rankOf(uniqueY, y + h) + 1 else infRank
@@ -24,6 +30,7 @@ internal fun countPositiveRectOverlaps(
     val eventCode = IntArray(count * 2)
     var eventCount = 0
     for (k in 0 until count) {
+        checkWork?.invoke()
         val x = xs[k]
         val w = widths[k]
         eventX[eventCount] = x
@@ -35,28 +42,52 @@ internal fun countPositiveRectOverlaps(
             eventCount++
         }
     }
-    val order = argsortBy(eventCount) { a, b ->
+    val order = overlapOrder(eventCount, checkWork) { a, b ->
         val cmp = eventX[a].compareTo(eventX[b])
         if (cmp != 0) cmp else (eventCode[a] >= 0).compareTo(eventCode[b] >= 0)
     }
-    return sweepYIntervals(order, eventCode, yStartRank, yEndRank, infRank)
+    return sweepYIntervals(order, eventCode, yStartRank, yEndRank, infRank, checkWork)
 }
 
-private fun compressYCoordinates(ys: LongArray, heights: LongArray, count: Int): LongArray {
+private fun compressYCoordinates(
+    ys: LongArray,
+    heights: LongArray,
+    count: Int,
+    checkWork: (() -> Unit)?,
+): LongArray {
     val raw = LongArray(count * 2)
     var n = 0
     for (k in 0 until count) {
+        checkWork?.invoke()
         val y = ys[k]
         val h = heights[k]
         raw[n++] = y
         if (y <= Long.MAX_VALUE - h) raw[n++] = y + h
     }
-    raw.sort(0, n)
+    val order = if (checkWork == null) {
+        raw.sort(0, n)
+        null
+    } else {
+        overlapOrder(n, checkWork) { a, b -> raw[a].compareTo(raw[b]) }
+    }
+    val sorted = if (order == null) raw else LongArray(n)
     var unique = 0
     for (i in 0 until n) {
-        if (unique == 0 || raw[i] != raw[unique - 1]) raw[unique++] = raw[i]
+        checkWork?.invoke()
+        val y = raw[if (order == null) i else order[i]]
+        if (unique == 0 || y != sorted[unique - 1]) sorted[unique++] = y
     }
-    return raw.copyOf(unique)
+    return sorted.copyOf(unique)
+}
+
+// Poll on every placement, including the tail of a run that needs no more comparisons.
+private inline fun overlapOrder(size: Int, noinline checkWork: (() -> Unit)?, compare: (Int, Int) -> Int): IntArray {
+    if (checkWork == null) return argsortBy(size, compare)
+    val ids = IntArray(size) {
+        checkWork()
+        it
+    }
+    return stableMergeSort(ids, IntArray(size), { a, b -> compare(a, b) <= 0 }, checkWork)
 }
 
 private fun sweepYIntervals(
@@ -65,11 +96,13 @@ private fun sweepYIntervals(
     yStartRank: IntArray,
     yEndRank: IntArray,
     infRank: Int,
+    checkWork: (() -> Unit)?,
 ): Long {
     val yStartBit = IntArray(infRank + 1)
     val yEndBit = IntArray(infRank + 1)
     var overlaps = 0L
     for (idx in order.indices) {
+        checkWork?.invoke()
         val code = eventCode[order[idx]]
         if (code < 0) {
             val k = code.inv()

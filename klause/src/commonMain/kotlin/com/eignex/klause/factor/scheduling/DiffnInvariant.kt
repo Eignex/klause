@@ -47,12 +47,14 @@ internal class DiffnInvariant(
     // `ov < 0` means no override.
     private fun countOverlaps(state: LocalSearchState, ov: Int, nv: Long): Long {
         if (n < 2) return 0L
+        val checkWork = if (ov < 0) null else state::checkScoringWork
         val ax = LongArray(n)
         val ay = LongArray(n)
         val aw = LongArray(n)
         val ah = LongArray(n)
         var active = 0
         for (i in 0 until n) {
+            checkWork?.invoke()
             val w = rw(state, i, ov, nv)
             val h = rh(state, i, ov, nv)
             if (nonStrict && (w == 0L || h == 0L)) continue
@@ -63,7 +65,7 @@ internal class DiffnInvariant(
             ah[active] = h
             active++
         }
-        return countPositiveRectOverlaps(ax, ay, aw, ah, active)
+        return countPositiveRectOverlaps(ax, ay, aw, ah, active, checkWork)
     }
 
     private fun countOverlapsPairwise(state: LocalSearchState, ov: Int, nv: Long): Long {
@@ -74,6 +76,7 @@ internal class DiffnInvariant(
             val wi = rw(state, i, ov, nv)
             val hi = rh(state, i, ov, nv)
             for (j in i + 1 until n) {
+                state.checkScoringWork()
                 if (overlapsRect(xi, yi, wi, hi, state, j, ov, nv)) bad++
             }
         }
@@ -110,6 +113,7 @@ internal class DiffnInvariant(
         var delta = 0
         for (j in 0 until n) {
             if (j == r) continue
+            state.checkScoringWork()
             val xj = rx(state, j, -1, 0L)
             val yj = ry(state, j, -1, 0L)
             val wj = rw(state, j, -1, 0L)
@@ -137,6 +141,7 @@ internal class DiffnInvariant(
         var delta = 0
         for (j in 0 until n) {
             if (j == r) continue
+            state.checkScoringWork()
             val otherCross = state.assignment.intValue(across[j])
             if (!beforeDiffnEnd(otherCross, cross, span)) continue
             val otherSpan = if (horizontal) rh(state, j, -1, 0L) else rw(state, j, -1, 0L)
