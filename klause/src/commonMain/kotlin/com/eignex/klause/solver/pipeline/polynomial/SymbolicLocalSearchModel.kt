@@ -4,6 +4,7 @@ import com.eignex.klause.arithmetic.polynomial.ceilInteger
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
@@ -49,52 +50,86 @@ internal fun QuadraticObjectiveSpec.localSearchObjective(sense: ObjectiveSense):
     val constantValue = constant.toDouble()
     val coeffs = DoubleArray(terms.size) { terms[it].coefficient.toDouble() }
     val capturedTerms = terms
-    fun valueOf(
-        variable: QuadraticVariable,
-        bool: (Int) -> Boolean,
-        int: (Int) -> Long,
-        real: (Int) -> Double,
-        realCount: Int,
-    ): Double = when (variable) {
-        is QuadraticVariable.Bool -> if (bool(variable.id.index)) 1.0 else 0.0
-        is QuadraticVariable.Int -> int(variable.id.index).toDouble()
-        is QuadraticVariable.Real -> if (variable.id.index < realCount) real(variable.id.index) else 0.0
+    fun total(bool: (Int) -> Boolean, int: (Int) -> Long, real: (Int) -> Double, realCount: Int): Double {
+        fun valueOf(variable: QuadraticVariable): Double = when (variable) {
+            is QuadraticVariable.Bool -> if (bool(variable.id.index)) 1.0 else 0.0
+            is QuadraticVariable.Int -> int(variable.id.index).toDouble()
+            is QuadraticVariable.Real -> if (variable.id.index < realCount) real(variable.id.index) else 0.0
+        }
+        var sum = constantValue
+        for (i in capturedTerms.indices) {
+            val term = capturedTerms[i]
+            val first = valueOf(term.first)
+            sum += coeffs[i] * (term.second?.let { first * valueOf(it) } ?: first)
+        }
+        return sign * sum
     }
     return object : Objective {
         override fun evaluate(sample: Sample): Double {
             val target = sample.completedSourceWitness ?: sample
-            val reals = target.numRealVars
-            var sum = constantValue
-            for (i in capturedTerms.indices) {
-                val term = capturedTerms[i]
-                val first = valueOf(
-                    term.first, target::boolValue, target::intValue, target::approximateRealValue, reals,
-                )
-                val product = term.second?.let {
-                    first * valueOf(it, target::boolValue, target::intValue, target::approximateRealValue, reals)
-                } ?: first
-                sum += coeffs[i] * product
-            }
-            return sign * sum
+            return total(target::boolValue, target::intValue, target::approximateRealValue, target.numRealVars)
         }
 
-        override fun evaluate(assignment: Assignment): Double {
-            val reals = assignment.numRealVars
-            var sum = constantValue
-            for (i in capturedTerms.indices) {
-                val term = capturedTerms[i]
-                val first = valueOf(
-                    term.first, assignment::boolValue, assignment::intValue, assignment::realValue, reals,
-                )
-                val product = term.second?.let {
-                    first * valueOf(it, assignment::boolValue, assignment::intValue, assignment::realValue, reals)
-                } ?: first
-                sum += coeffs[i] * product
-            }
-            return sign * sum
-        }
+        override fun evaluate(assignment: Assignment): Double =
+            total(assignment::boolValue, assignment::intValue, assignment::realValue, assignment.numRealVars)
     }
 }
+
+// The columns of a search over a source: its integers, then its reals, bounded by `condition`. An integer whose pin or
+// seed is beyond a machine word stays open, and `wideIntPins` holds its value.
+private class SourceColumns(
+    integers: List<Int>,
+    reals: List<Int>,
+    condition: PolynomialCondition,
+    seed: (Int) -> BigFraction?,
+) {
+    val wideIntPins = mutableMapOf<Int, BigFraction>()
+    val intLowers = ArrayList<Long?>(integers.size)
+    val intUppers = ArrayList<Long?>(integers.size)
+    val realLowers = reals.mapTo(ArrayList(reals.size)) {
+        condition.lower[it]?.toDouble()?.takeIf(Double::isFinite) ?: Double.NEGATIVE_INFINITY
+    }
+    val realUppers = reals.mapTo(ArrayList(reals.size)) {
+        condition.upper[it]?.toDouble()?.takeIf(Double::isFinite) ?: Double.POSITIVE_INFINITY
+    }
+
+    init {
+        integers.forEachIndexed { id, coordinate ->
+            val lower = condition.lower[coordinate]
+            val upper = condition.upper[coordinate]
+            val wide = lower?.takeIf { it == upper && (!it.isInteger || !it.num.fitsLong()) }
+                ?: seed(id)?.takeIf { it.isInteger && !it.num.fitsLong() }
+            if (wide != null) wideIntPins[id] = wide
+            intLowers += if (wide != null) null else lower?.ceilLong()
+            intUppers += if (wide != null) null else upper?.floorInteger()?.takeIf(BigInt::fitsLong)?.toLongExact()
+        }
+    }
+
+    fun problem(boolCount: Int, factors: List<Factor>, semantics: EffectiveSourceSemantics): Problem {
+        val openLower = Bits(intLowers.size)
+        val openUpper = Bits(intUppers.size)
+        for (id in intLowers.indices) {
+            if (intLowers[id] == null) openLower.set(id)
+            if (intUppers[id] == null) openUpper.set(id)
+        }
+        return Problem(
+            numBoolVars = boolCount,
+            intBounds = IntBounds.fromModelBounds(
+                LongArray(intLowers.size) { intLowers[it] ?: Long.MIN_VALUE },
+                LongArray(intUppers.size) { intUppers[it] ?: Long.MAX_VALUE },
+                openLower,
+                openUpper,
+            ),
+            factors = factors.toTypedArray(),
+            numRealVars = realLowers.size,
+            realLower = realLowers.toDoubleArray(),
+            realUpper = realUppers.toDoubleArray(),
+            semantics = semantics,
+        )
+    }
+}
+
+private fun BigFraction.ceilLong(): Long? = ceilInteger().takeIf(BigInt::fitsLong)?.toLongExact()
 
 internal fun buildNonlinearIntegerLocalSearchModel(
     source: NonlinearIntegerProblem,
@@ -110,41 +145,10 @@ internal fun buildNonlinearIntegerLocalSearchModel(
     val coordToReal = HashMap<Int, Int>(realCount)
     source.realCoordinates.forEachIndexed { id, coord -> coordToReal[coord] = id }
 
-    val wideIntPins = mutableMapOf<Int, BigFraction>()
-    val intLowers = ArrayList<Long?>(intCount)
-    val intUppers = ArrayList<Long?>(intCount)
-    for (id in 0 until intCount) {
-        val coord = source.integerCoordinates[id]
-        val lo = condition.lower[coord]
-        val hi = condition.upper[coord]
-        if (lo != null && lo == hi && (!lo.isInteger || !lo.num.fitsLong())) {
-            wideIntPins[id] = lo
-            intLowers += null
-            intUppers += null
-        } else {
-            val seed = seeds.getOrNull(id)
-            if (seed != null && seed.isInteger && !seed.num.fitsLong()) {
-                wideIntPins[id] = seed
-                intLowers += null
-                intUppers += null
-            } else {
-                val loLong = lo?.ceilInteger()?.takeIf(BigInt::fitsLong)?.toLongExact()
-                val hiLong = hi?.floorInteger()?.takeIf(BigInt::fitsLong)?.toLongExact()
-                intLowers += loLong
-                intUppers += hiLong
-            }
-        }
-    }
-
-    val realLowersList = ArrayList<Double>(realCount)
-    val realUppersList = ArrayList<Double>(realCount)
-    for (id in 0 until realCount) {
-        val lo = condition.lower[source.realCoordinates[id]]?.toDouble()
-        val hi = condition.upper[source.realCoordinates[id]]?.toDouble()
-        realLowersList += if (lo != null && lo.isFinite()) lo else Double.NEGATIVE_INFINITY
-        realUppersList += if (hi != null && hi.isFinite()) hi else Double.POSITIVE_INFINITY
-    }
-
+    val columns = SourceColumns(source.integerCoordinates, source.realCoordinates, condition) { seeds.getOrNull(it) }
+    val wideIntPins = columns.wideIntPins
+    val intLowers = columns.intLowers
+    val intUppers = columns.intUppers
     val factors = ArrayList<Factor>()
     lowerPolynomialGuideFactors(
         source.formula, coordToInt, coordToReal, wideIntPins.keys, intLowers, intUppers, factors,
@@ -153,43 +157,26 @@ internal fun buildNonlinearIntegerLocalSearchModel(
     val auxSteps = ArrayList<(Sample, DoubleArray) -> Unit>()
     val linearObjective = quadraticObjective?.let { spec ->
         lowerQuadraticObjectiveToRealEpigraph(
-            spec, sense, wideIntPins.keys, realLowersList, realUppersList, factors, auxSteps,
+            spec, sense, wideIntPins.keys, columns.realLowers, columns.realUppers, factors, auxSteps,
         )
     }
 
-    val totalInts = intLowers.size
-    val totalReals = realLowersList.size
-    val openLo = Bits(totalInts).apply { for (i in 0 until totalInts) if (intLowers[i] == null) set(i) }
-    val openHi = Bits(totalInts).apply { for (i in 0 until totalInts) if (intUppers[i] == null) set(i) }
-    val loArr = LongArray(totalInts) { intLowers[it] ?: Long.MIN_VALUE }
-    val hiArr = LongArray(totalInts) { intUppers[it] ?: Long.MAX_VALUE }
-    val bounds = IntBounds.fromModelBounds(loArr, hiArr, openLo, openHi)
-    val realLowers = DoubleArray(totalReals) { realLowersList[it] }
-    val realUppers = DoubleArray(totalReals) { realUppersList[it] }
-    val problem = Problem(
-        numBoolVars = source.boolCount,
-        intBounds = bounds,
-        factors = factors.toTypedArray(),
-        numRealVars = totalReals,
-        realLower = realLowers,
-        realUpper = realUppers,
-        semantics = source.semantics,
-    )
+    val problem = columns.problem(source.boolCount, factors, source.semantics)
     val lsModel = LocalSearchModel.open(problem)
     val initBools = BooleanArray(source.boolCount) { id -> condition.bools[id] ?: false }
-    val initInts = LongArray(totalInts) { id ->
+    val initInts = LongArray(intLowers.size) { id ->
         val raw = if (id < intCount) {
             val coord = source.integerCoordinates[id]
             val seed = condition.lower[coord] ?: seeds.getOrNull(id)
-            seed?.ceilInteger()?.takeIf(BigInt::fitsLong)?.toLongExact() ?: 0L
+            seed?.ceilLong() ?: 0L
         } else {
             intLowers[id] ?: intUppers[id] ?: 0L
         }
         lsModel.domains[id].clamp(raw)
     }
-    val initReals = DoubleArray(totalReals) { id ->
-        val lo = realLowers[id]
-        val hi = realUppers[id]
+    val initReals = DoubleArray(columns.realLowers.size) { id ->
+        val lo = columns.realLowers[id]
+        val hi = columns.realUppers[id]
         when {
             lo.isFinite() && hi.isFinite() -> 0.5 * (lo + hi)
             lo.isFinite() -> lo
@@ -264,27 +251,10 @@ internal fun buildTranscendentalLocalSearchModel(
 ): SymbolicLocalSearchModel {
     val intCount = source.integerCoordinates.size
     val realCount = source.realCoordinates.size
-    val wideIntPins = mutableMapOf<Int, BigFraction>()
-    val intLowers = ArrayList<Long?>(intCount)
-    val intUppers = ArrayList<Long?>(intCount)
-    for (id in 0 until intCount) {
-        val coord = source.integerCoordinates[id]
-        val lo = condition.lower[coord]
-        val hi = condition.upper[coord]
-        val center = centers.getOrNull(coord)
-        if (lo != null && lo == hi && (!lo.isInteger || !lo.num.fitsLong())) {
-            wideIntPins[id] = lo
-            intLowers += null
-            intUppers += null
-        } else if (center != null && center.isInteger && !center.num.fitsLong()) {
-            wideIntPins[id] = center
-            intLowers += null
-            intUppers += null
-        } else {
-            intLowers += lo?.ceilInteger()?.takeIf(BigInt::fitsLong)?.toLongExact()
-            intUppers += hi?.floorInteger()?.takeIf(BigInt::fitsLong)?.toLongExact()
-        }
+    val columns = SourceColumns(source.integerCoordinates, source.realCoordinates, condition) { id ->
+        centers.getOrNull(source.integerCoordinates[id])
     }
+    val wideIntPins = columns.wideIntPins
 
     val attached = source.factorModel
     if (attached != null && wideIntPins.isEmpty()) {
@@ -300,35 +270,9 @@ internal fun buildTranscendentalLocalSearchModel(
         }
     }
 
-    val realLowers = DoubleArray(realCount) { id ->
-        val lo = condition.lower[source.realCoordinates[id]]?.toDouble()
-        if (lo != null && lo.isFinite()) lo else Double.NEGATIVE_INFINITY
-    }
-    val realUppers = DoubleArray(realCount) { id ->
-        val hi = condition.upper[source.realCoordinates[id]]?.toDouble()
-        if (hi != null && hi.isFinite()) hi else Double.POSITIVE_INFINITY
-    }
     val factors = ArrayList<Factor>()
     lowerTranscendentalBooleanClauses(source.formula, factors)
-
-    val openLo = Bits(intCount).apply { for (i in 0 until intCount) if (intLowers[i] == null) set(i) }
-    val openHi = Bits(intCount).apply { for (i in 0 until intCount) if (intUppers[i] == null) set(i) }
-    val bounds = IntBounds.fromModelBounds(
-        LongArray(intCount) { intLowers[it] ?: Long.MIN_VALUE },
-        LongArray(intCount) { intUppers[it] ?: Long.MAX_VALUE },
-        openLo,
-        openHi,
-    )
-    val problem = Problem(
-        numBoolVars = source.boolCount,
-        intBounds = bounds,
-        factors = factors.toTypedArray(),
-        numRealVars = realCount,
-        realLower = realLowers,
-        realUpper = realUppers,
-        semantics = source.semantics,
-    )
-    val lsModel = LocalSearchModel.open(problem)
+    val lsModel = LocalSearchModel.open(columns.problem(source.boolCount, factors, source.semantics))
     return SymbolicLocalSearchModel(
         model = lsModel,
         initialAssignment = transcendentalSeed(source, condition, centers, lsModel),
@@ -347,9 +291,7 @@ private fun transcendentalSeed(
     val initBools = BooleanArray(source.boolCount) { id -> condition.bools[id] ?: false }
     val initInts = LongArray(source.integerCoordinates.size) { id ->
         val coord = source.integerCoordinates[id]
-        val value = (condition.lower[coord] ?: centers.getOrNull(coord))
-            ?.ceilInteger()?.takeIf(BigInt::fitsLong)?.toLongExact() ?: 0L
-        lsModel.domains[id].clamp(value)
+        lsModel.domains[id].clamp((condition.lower[coord] ?: centers.getOrNull(coord))?.ceilLong() ?: 0L)
     }
     val initReals = DoubleArray(source.realCoordinates.size) { id ->
         val coord = source.realCoordinates[id]
@@ -366,32 +308,33 @@ private fun transcendentalSeed(
     return Sample(initBools, initInts, initReals)
 }
 
+// The clause of `literals`, or null when one of its operands is no literal.
+private fun literalClause(literals: List<Int?>): Clause? {
+    val known = literals.filterNotNull()
+    return if (known.isEmpty() || known.size < literals.size) null else Clause(known.toIntArray())
+}
+
+private fun TranscendentalFormula.literal(): Int? = when (this) {
+    is TranscendentalFormula.BooleanVariable -> Lit.make(id.index, true)
+    is TranscendentalFormula.Not -> (operand as? TranscendentalFormula.BooleanVariable)?.let {
+        Lit.make(it.id.index, false)
+    }
+    else -> null
+}
+
+private fun PolynomialRealFormula.literal(): Int? = when (this) {
+    is PolynomialRealFormula.BooleanVariable -> Lit.make(id.index, true)
+    is PolynomialRealFormula.Not -> (operand as? PolynomialRealFormula.BooleanVariable)?.let {
+        Lit.make(it.id.index, false)
+    }
+    else -> null
+}
+
 private fun lowerTranscendentalBooleanClauses(formula: TranscendentalFormula, out: MutableList<Factor>) {
     when (formula) {
         is TranscendentalFormula.And -> for (op in formula.operands) lowerTranscendentalBooleanClauses(op, out)
-        is TranscendentalFormula.BooleanVariable -> out += Clause(intArrayOf(Lit.make(formula.id.index, true)))
-        is TranscendentalFormula.Not -> {
-            val inner = formula.operand
-            if (inner is TranscendentalFormula.BooleanVariable) {
-                out += Clause(intArrayOf(Lit.make(inner.id.index, false)))
-            }
-        }
-        is TranscendentalFormula.Or -> {
-            val lits = IntArray(formula.operands.size)
-            for (i in formula.operands.indices) {
-                val lit = when (val op = formula.operands[i]) {
-                    is TranscendentalFormula.BooleanVariable -> Lit.make(op.id.index, true)
-                    is TranscendentalFormula.Not -> {
-                        val inner = op.operand as? TranscendentalFormula.BooleanVariable ?: return
-                        Lit.make(inner.id.index, false)
-                    }
-                    else -> return
-                }
-                lits[i] = lit
-            }
-            if (lits.isNotEmpty()) out += Clause(lits)
-        }
-        else -> Unit
+        is TranscendentalFormula.Or -> literalClause(formula.operands.map { it.literal() })?.let(out::add)
+        else -> literalClause(listOf(formula.literal()))?.let(out::add)
     }
 }
 
@@ -408,32 +351,11 @@ private fun lowerPolynomialGuideFactors(
         is PolynomialRealFormula.And -> for (op in formula.operands) {
             lowerPolynomialGuideFactors(op, coordToInt, coordToReal, wideInts, intLowers, intUppers, out)
         }
-        is PolynomialRealFormula.BooleanVariable -> out += Clause(intArrayOf(Lit.make(formula.id.index, true)))
-        is PolynomialRealFormula.Not -> {
-            val inner = formula.operand
-            if (inner is PolynomialRealFormula.BooleanVariable) {
-                out += Clause(intArrayOf(Lit.make(inner.id.index, false)))
-            }
-        }
-        is PolynomialRealFormula.Or -> {
-            val lits = IntArray(formula.operands.size)
-            for (i in formula.operands.indices) {
-                val lit = when (val op = formula.operands[i]) {
-                    is PolynomialRealFormula.BooleanVariable -> Lit.make(op.id.index, true)
-                    is PolynomialRealFormula.Not -> {
-                        val inner = op.operand as? PolynomialRealFormula.BooleanVariable ?: return
-                        Lit.make(inner.id.index, false)
-                    }
-                    else -> return
-                }
-                lits[i] = lit
-            }
-            if (lits.isNotEmpty()) out += Clause(lits)
-        }
+        is PolynomialRealFormula.Or -> literalClause(formula.operands.map { it.literal() })?.let(out::add)
         is PolynomialRealFormula.Atom -> lowerPolynomialAtom(
             formula, coordToInt, coordToReal, wideInts, intLowers, intUppers, out,
         )
-        else -> Unit
+        else -> literalClause(listOf(formula.literal()))?.let(out::add)
     }
 }
 
