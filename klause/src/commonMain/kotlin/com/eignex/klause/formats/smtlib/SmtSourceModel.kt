@@ -332,8 +332,7 @@ internal fun <T> withSmtModelValues(
     val active = HashSet<String>()
     val sourceCancellation = cancellation
     val nativeReal = exactReal
-    val values = object : SmtSnapshotWordValues, SmtSortCardinalities, SmtRealAuthorities {
-        override val wordResults = HashMap<SmtSnapshotWordDefinition, String>()
+    val values = object : SmtModelValues, SmtSortCardinalities, SmtRealAuthorities {
         override fun cardinality(sort: SmtSort, cap: Int): Int? =
             problem.originalSource?.typed?.datatypes?.cardinality(sort, cap, sourceCancellation)
         override val cancellation: ExecutionControl = sourceCancellation

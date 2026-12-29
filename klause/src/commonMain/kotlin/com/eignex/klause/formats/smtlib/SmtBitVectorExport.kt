@@ -36,7 +36,7 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 
 // No source symbol starts with these.
-internal const val SMT_BIT_PREFIX = "@klause.bit."
+private const val BIT_PREFIX = "@klause.bit."
 private const val INTEGER_PREFIX = "@klause.int."
 private const val REAL_PREFIX = "@klause.real."
 private const val SESSION_VALUES = "@klause.session"
@@ -50,14 +50,14 @@ private val PARTIAL_OPERATIONS = listOf("@operation:div", "@operation:mod", "@op
 // theories of its functions, arrays and datatypes stated by [SmtCongruenceExport]. The real functions, which no factor
 // of a problem states exactly, stand in a formula beside it. Null when the script holds none of the first.
 internal fun exportSmtBitVectors(
-    ground: SmtReduction,
+    script: SmtReduction,
     settings: ProblemSettings,
     cancellation: ExecutionControl,
     semantics: EffectiveSourceSemantics,
 ): SmtLibProblem? {
-    val holdsTheories = holdsSmtDeclarations(ground.commands) || holdsSmtArrays(ground.commands, cancellation)
-    if (!holdsTheories && !holdsSmtWords(ground.commands, cancellation)) return null
-    val commands = withAssumptionsAsserted(ground.commands)
+    val holdsTheories = holdsSmtDeclarations(script.commands) || holdsSmtArrays(script.commands, cancellation)
+    if (!holdsTheories && !holdsSmtWords(script.commands, cancellation)) return null
+    val commands = withAssumptionsAsserted(script.commands)
     val recorder = ProblemRecorder(cancellation)
     val constants = ExportedConstants(cancellation)
     var refuted = false
@@ -66,7 +66,7 @@ internal fun exportSmtBitVectors(
     var maximize = false
     var functions: TranscendentalFormula? = null
     var functionCost: TranscendentalExpression? = null
-    val guardsDomains = ground.original?.hasPartialLog == true
+    val guardsDomains = script.original?.hasPartialLog == true
     SmtLibIncrementalBackend(cancellation, recorder = recorder, guardsDomains = guardsDomains).use { backend ->
         for (command in commands) {
             if (!backend.onSourceCommand(command)) smtUnsupported("unsupported command '${titleOf(command)}'")
@@ -120,7 +120,7 @@ internal fun exportSmtBitVectors(
             functionCost = backend.realFunctions.expression(cost.cost, recorder.integerCount, factor)
         }
     }
-    recordDeclarationBounds(recorder, constants, ground, semantics, cancellation)
+    recordDeclarationBounds(recorder, constants, script, semantics, cancellation)
     val factors = if (refuted) {
         ArrayList<Factor>().apply { postContradiction(marker = 0) }.toTypedArray()
     } else {
@@ -145,7 +145,7 @@ internal fun exportSmtBitVectors(
         SourceAttachment(source.withFactors(problem), settings)
     } ?: SourceAttachment(problem)
     recorder.release()
-    val reduction = ground.withWordRecipes(constants.bitNames).withRecipes(sessionValues?.recipes.orEmpty())
+    val reduction = script.withWordRecipes(constants.bitNames).withRecipes(sessionValues?.recipes.orEmpty())
     val truths = SmtAssertionTruths(commands, constants.recipes + sessionValues?.declared.orEmpty())
     val check = SmtSourceCheck { values -> truths.on(values).all { it ?: throw SmtSourceCheckingUnavailable() } }
     val source = SmtLibProblem(
@@ -173,7 +173,7 @@ private fun functionProblem(
     formula,
     intVarNames = (0 until problem.numIntVars).associateBy { INTEGER_PREFIX + it },
     realVarNames = (0 until problem.numRealVars).associate { REAL_PREFIX + it to problem.numIntVars + it },
-    boolVarNames = (0 until problem.numBoolVars).associateBy { SMT_BIT_PREFIX + it },
+    boolVarNames = (0 until problem.numBoolVars).associateBy { BIT_PREFIX + it },
     objective = objective,
     objectiveSense = sense,
     semantics = problem.semantics,
@@ -199,7 +199,7 @@ private fun holdsSmtArrays(commands: List<SExpr>, cancellation: ExecutionControl
     return false
 }
 
-internal fun holdsSmtWords(commands: List<SExpr>, cancellation: ExecutionControl): Boolean {
+private fun holdsSmtWords(commands: List<SExpr>, cancellation: ExecutionControl): Boolean {
     val pending = ArrayDeque(commands.filterNot(::isSmtControl))
     while (pending.isNotEmpty()) {
         cancellation.polynomialSourceCheckpoint(1)
@@ -217,7 +217,7 @@ internal fun holdsSmtWords(commands: List<SExpr>, cancellation: ExecutionControl
 }
 
 // A query under assumptions ends its script, so it asks what a query after their assertion would.
-internal fun withAssumptionsAsserted(commands: List<SExpr>): List<SExpr> = commands.flatMap { command ->
+private fun withAssumptionsAsserted(commands: List<SExpr>): List<SExpr> = commands.flatMap { command ->
     if (command.headText != "check-sat-assuming") listOf(command)
     else ((command as SExpr.SList).items[1] as SExpr.SList).items.map { smtForm("assert", it) }
 }
@@ -270,7 +270,7 @@ private class ExportedConstants(private val cancellation: ExecutionControl) {
 
     private fun observeBoolean(literal: Int) {
         val column = Lit.variable(literal)
-        if (observedBooleans.add(column)) booleans[SMT_BIT_PREFIX + column] = column
+        if (observedBooleans.add(column)) booleans[BIT_PREFIX + column] = column
     }
 
     fun bind(name: String, term: SmtTerm, session: SmtTermSession) {
@@ -295,7 +295,7 @@ private class ExportedConstants(private val cancellation: ExecutionControl) {
                 val names = List(bits.size) { bit ->
                     cancellation.polynomialSourceCheckpoint(1)
                     val column = Lit.variable(bits[bit])
-                    "$SMT_BIT_PREFIX$column".also { booleans[it] = column }
+                    "$BIT_PREFIX$column".also { booleans[it] = column }
                 }
                 bitNames[name] = names
                 retain(name, SmtSort.BitVector(names.size), SmtReconstruction.Bits(names))
@@ -335,7 +335,7 @@ private class SessionValues(
         val value = recipeOf(name)
         val columns = applications[name] ?: return value
         return object : SmtFunctionReconstruction, SmtReconstruction by value {
-            override fun applications(problem: SmtLibProblem): List<SmtApplicationColumns> = columns
+            override val applications: List<SmtApplicationColumns> = columns
         }
     }
 
@@ -349,7 +349,7 @@ private class SessionValues(
 
     override fun reconstruct(values: SmtModelValues): SmtValue {
         val booleans = BooleanArray(recorder.variableCount)
-        for (column in constants.observedBooleans) booleans[column] = values.boolean(SMT_BIT_PREFIX + column)
+        for (column in constants.observedBooleans) booleans[column] = values.boolean(BIT_PREFIX + column)
         val integers = Array(recorder.integerCount) { BIG_ZERO }
         for (column in constants.observedIntegers) {
             integers[column] = parseBigInt(values.integer(INTEGER_PREFIX + column))
@@ -388,12 +388,12 @@ private fun applicationColumns(
 private fun recordDeclarationBounds(
     recorder: ProblemRecorder,
     constants: ExportedConstants,
-    ground: SmtReduction,
+    script: SmtReduction,
     semantics: EffectiveSourceSemantics,
     cancellation: ExecutionControl,
 ) {
-    val integerNames = ground.constantNames(SmtSort.Int, cancellation)
-    val realNames = ground.constantNames(SmtSort.Real, cancellation)
+    val integerNames = script.constantNames(SmtSort.Int, cancellation)
+    val realNames = script.constantNames(SmtSort.Real, cancellation)
     visitSmtDeclarationBounds(
         semantics,
         constants.integers.filterKeys { smtSymbol(it) in integerNames }.values,

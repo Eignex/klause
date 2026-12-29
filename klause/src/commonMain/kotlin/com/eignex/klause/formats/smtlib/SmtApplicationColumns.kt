@@ -12,7 +12,7 @@ internal class SmtApplicationColumns(val arguments: List<SmtLinearForm>, val res
 // A recipe of a function that tells where the lowering put the applications of the script. It leaves out those that
 // no such columns describe.
 internal interface SmtFunctionReconstruction : SmtReconstruction {
-    fun applications(problem: SmtLibProblem): List<SmtApplicationColumns>
+    val applications: List<SmtApplicationColumns>
 }
 
 internal val SmtSourceDeclaration.isNumeric: Boolean
@@ -24,17 +24,10 @@ internal fun SmtLibProblem.applicationColumns(): Map<String, List<SmtApplication
     for (binding in sourceBindings) {
         val recipe = binding.reconstruction as? SmtFunctionReconstruction ?: continue
         val declaration = binding.declaration
-        if (declaration.isNumeric) applications[declaration.name] = recipe.applications(this)
+        if (declaration.isNumeric) applications[declaration.name] = recipe.applications
     }
     return applications
 }
-
-// The integer or real column that the lowering named [name], or null when it has none.
-internal fun SmtLibProblem.numberColumn(name: String): Int? =
-    encodingIntVarNames[name]?.let(Term::ofIntVar) ?: encodingRealVarNames[name]?.let(Term::ofRealVar)
-
-internal fun formOfColumn(column: Int): SmtLinearForm =
-    SmtLinearForm(intArrayOf(column), listOf(BigFraction.ONE), BigFraction.ZERO)
 
 // The numbers a point gives, to which results of functions are added.
 internal class SmtNumericPoint(val ints: MutableMap<Int, BigInt>, val reals: MutableMap<Int, BigFraction>) {

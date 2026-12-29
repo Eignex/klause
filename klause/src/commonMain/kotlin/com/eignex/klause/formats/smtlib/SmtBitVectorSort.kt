@@ -24,13 +24,6 @@ internal fun smtBitVectorLiteralSort(text: String): SmtSort? {
     return SmtSort.BitVector(width.toInt())
 }
 
-internal fun smtConstantSort(text: String): SmtSort? = smtBitVectorLiteralSort(text) ?: when {
-    text == "true" || text == "false" -> SmtSort.Bool
-    text == "pi" || '.' in text -> SmtSort.Real
-    text.isNotEmpty() && text.all { it in '0'..'9' } -> SmtSort.Int
-    else -> null
-}
-
 internal fun smtBitVectorOperatorSort(operator: String, arguments: List<SmtSort>): SmtSort? {
     val first = arguments.firstOrNull() as? SmtSort.BitVector ?: return null
     if (operator == "concat") {
