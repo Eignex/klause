@@ -7,6 +7,7 @@ import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.meta.alns.neighborhoodAlnsWorker
 import com.eignex.klause.meta.alns.tightestBounds
 import com.eignex.klause.portfolio.ArmFamily
+import com.eignex.klause.portfolio.LocalSearchArm
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.family
@@ -263,12 +264,18 @@ internal class NonlinearIntegerInvocation(
         )
     }
 
-    fun worker(strategy: ExecutionStrategy, slot: PortfolioWorkerSlot): PortfolioWorker {
+    fun worker(
+        strategy: ExecutionStrategy,
+        slot: PortfolioWorkerSlot,
+        armId: Int = strategy.arm,
+        label: String = "${strategy.labelPrefix}+exact-nia",
+        lsArm: LocalSearchArm? = null,
+    ): PortfolioWorker {
         val identity = ModelIdentity.of(source)
         if (strategy == ExecutionStrategy.COMPLETE) {
             return PortfolioWorker.ofSolve(
-                "${strategy.labelPrefix}+exact-nia",
-                strategy.arm,
+                label,
+                armId,
                 resumable = { openBnbSearch() },
             ) { _, _ -> error("nonlinear traversal runs by slice") }
                 .bindEvidence(identity)
@@ -277,17 +284,18 @@ internal class NonlinearIntegerInvocation(
         if (strategy == ExecutionStrategy.LOCAL_SEARCH) {
             val maxFlips = minOf(params.maximumMoves, polynomial.strategy.localSearch.maxFlips)
             return PortfolioWorker.ofSolve(
-                "${strategy.labelPrefix}+exact-nia",
-                strategy.arm,
+                label,
+                armId,
                 countsInstructions = true,
-                resumable = { localSearchOver(shared, slot.seed, maxFlips).open() },
+                resumable = { localSearchOver(shared, slot.seed, maxFlips, lsArm = lsArm).open() },
             ) { global, budget ->
-                localSearchOver(shared, slot.seed, maxFlips, budget).open().runToEnd(global, stop, ::incompleteReason)
+                localSearchOver(shared, slot.seed, maxFlips, budget, lsArm).open()
+                    .runToEnd(global, stop, ::incompleteReason)
             }.also { it.family = ArmFamily.LocalSearch }.bindEvidence(identity, provesResults = false)
         }
         return neighborhoodAlnsWorker(
-            "${strategy.labelPrefix}+exact-nia",
-            strategy.arm,
+            label,
+            armId,
             family = strategy.family,
             objective = null,
             lifetime = external,
@@ -312,6 +320,7 @@ internal class NonlinearIntegerInvocation(
         seed: Long,
         maximumMoves: Long,
         instructions: Long? = null,
+        lsArm: LocalSearchArm? = null,
     ): SymbolicSatisfaction {
         val meter = if (polynomial.maximumWork == null && external.accounting == null) null else WorkMeter { units ->
             guideWork = saturatedAdd(guideWork, units)
@@ -326,7 +335,7 @@ internal class NonlinearIntegerInvocation(
             checkCondition(condition, slice, shared)
         }
         return SymbolicSatisfaction(
-            built.searchEngine(completion, tuning.localSearch),
+            built.searchEngine(completion, tuning.localSearch, arm = lsArm),
             built.searchParams(
                 base.copy(randomSeed = seed, maxFlips = maximumMoves).withinInstructions(instructions),
                 polynomial.strategy.assumptions, lifetime, nodeBudget,

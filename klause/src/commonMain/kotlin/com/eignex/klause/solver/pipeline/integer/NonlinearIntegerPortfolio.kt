@@ -1,5 +1,7 @@
 package com.eignex.klause.solver.pipeline.integer
 
+import com.eignex.klause.portfolio.Kind
+import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
@@ -19,6 +21,7 @@ import com.eignex.klause.solver.open.PolynomialTheoryExecution
 import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
+import com.eignex.klause.solver.pipeline.polynomial.expandStrategyArms
 import com.eignex.klause.solver.pipeline.polynomial.polynomialWitnessVerifier
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.admission
@@ -73,14 +76,23 @@ internal class NonlinearIntegerPortfolio(
             }
         }
         // Local search finds witnesses that branching over the real relaxation reaches late or never.
-        val engines = plan.capabilities.admission(engine).portfolioArms(engine).map { strategy ->
+        val armSpecs = expandStrategyArms(
+            plan.capabilities.admission(engine).portfolioArms(engine),
+            cores,
+            "exact-nia",
+            LocalSearchCatalog.nonlinearArms(Kind.CSP),
+        )
+        val engines = armSpecs.map { spec ->
+            val strategy = spec.strategy
             strategyArmFactory(
                 plan, strategy, route = "exact-nia", identity, binding.assumptions,
                 binding = { SourceWorkerBinding(binding, provesResults = it) },
+                armId = spec.armId,
+                label = spec.label,
             ) { slot ->
                 val worker = opened(slot, strategy.engine, execution)
                 workers += worker
-                worker.worker(strategy, slot)
+                worker.worker(strategy, slot, spec.armId, spec.label, spec.lsArm)
             }
         }
         // Behind the engines, whose seeds follow their places.

@@ -203,6 +203,15 @@ object LocalSearchCatalog {
         return List(count) { make(order[it % order.size]) }
     }
 
+    internal fun compatibleArms(
+        order: List<LocalSearchArm>,
+        hasRealColumns: Boolean,
+        linearObjective: Boolean,
+    ): List<LocalSearchArm> = order.filter { arm ->
+        (ArmNeed.RealColumns !in arm.needs || hasRealColumns) &&
+            (ArmNeed.LinearObjective !in arm.needs || linearObjective)
+    }
+
     internal fun leadRecipe(
         problem: Problem,
         optimizing: Boolean,
@@ -215,10 +224,8 @@ object LocalSearchCatalog {
         } else {
             rankedArms(kind, problemProfileOf(problem, optimizing))
         }
-        val arm = order.first { arm ->
-            (ArmNeed.RealColumns !in arm.needs || problem.numRealVars > 0) &&
-                (ArmNeed.LinearObjective !in arm.needs || linearObjective)
-        }
+        val arm = compatibleArms(order, hasRealColumns = problem.numRealVars > 0, linearObjective = linearObjective)
+            .first()
         return make(arm)
     }
 }

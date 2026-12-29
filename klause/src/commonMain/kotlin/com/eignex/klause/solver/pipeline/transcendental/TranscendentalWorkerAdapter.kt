@@ -15,6 +15,7 @@ import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.meta.alns.neighborhoodAlnsWorker
 import com.eignex.klause.meta.alns.tightestBounds
 import com.eignex.klause.portfolio.ArmFamily
+import com.eignex.klause.portfolio.LocalSearchArm
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.family
@@ -164,26 +165,34 @@ internal class TranscendentalWorkerAdapter(
         nativeService = null
     }
 
-    fun worker(strategy: ExecutionStrategy, slot: PortfolioWorkerSlot): PortfolioWorker {
-        finiteCompletion?.let { return it.worker(strategy, slot, requireNotNull(binding).model) }
+    fun worker(
+        strategy: ExecutionStrategy,
+        slot: PortfolioWorkerSlot,
+        armId: Int = strategy.arm,
+        label: String = "${strategy.labelPrefix}+exact-transcendental",
+        lsArm: LocalSearchArm? = null,
+    ): PortfolioWorker {
+        finiteCompletion?.let {
+            return it.worker(strategy, slot, requireNotNull(binding).model, armId, lsArm)
+        }
         val worker = when (strategy) {
             ExecutionStrategy.COMPLETE -> PortfolioWorker.ofSolve(
-                "${strategy.labelPrefix}+exact-transcendental",
-                strategy.arm,
+                label,
+                armId,
                 resumable = { completeHandle() },
             ) { global, _ ->
                 completeHandle().use { requireNotNull(it.runSlice(global, Long.MAX_VALUE, -1)) }
             }
             ExecutionStrategy.LOCAL_SEARCH -> PortfolioWorker.ofSolve(
-                "${strategy.labelPrefix}+exact-transcendental",
-                strategy.arm,
+                label,
+                armId,
                 countsInstructions = true,
-                resumable = { localSearchFrom(slot.seed).open() },
+                resumable = { localSearchFrom(slot.seed, lsArm = lsArm).open() },
             ) { global, budget ->
-                localSearchFrom(slot.seed, budget).open().runToEnd(global, stop, ::reason)
+                localSearchFrom(slot.seed, budget, lsArm).open().runToEnd(global, stop, ::reason)
             }.also { it.family = ArmFamily.LocalSearch }
             else -> neighborhoodAlnsWorker(
-                "${strategy.labelPrefix}+exact-transcendental", strategy.arm,
+                label, armId,
                 strategy.family,
                 objective = null, lifetime = external or params.strategy.localSearch.cancellation,
                 timeout = params.timeout, exhausted = {
@@ -335,7 +344,11 @@ internal class TranscendentalWorkerAdapter(
             .openResult(::TranscendentalAssignment)
     }
 
-    private fun localSearchFrom(seed: Long, instructions: Long? = null): SymbolicSatisfaction {
+    private fun localSearchFrom(
+        seed: Long,
+        instructions: Long? = null,
+        lsArm: LocalSearchArm? = null,
+    ): SymbolicSatisfaction {
         val local = params.strategy.localSearch
         val built = buildTranscendentalLocalSearchModel(source, root.rational, initialCenters())
         val completion = built.sourceCompletion(
@@ -345,7 +358,7 @@ internal class TranscendentalWorkerAdapter(
             ::check,
         )
         return SymbolicSatisfaction(
-            built.searchEngine(completion, tuning.localSearch),
+            built.searchEngine(completion, tuning.localSearch, arm = lsArm),
             built.searchParams(
                 local.copy(randomSeed = seed).withinInstructions(instructions),
                 params.strategy.assumptions(FiniteEngine.LOCAL_SEARCH), stop or local.cancellation, nodeBudget,
