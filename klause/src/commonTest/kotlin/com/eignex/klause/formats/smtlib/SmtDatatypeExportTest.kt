@@ -273,6 +273,13 @@ class SmtDatatypeExportTest {
         assertTrue(values.getValue("x") != values.getValue("y"))
     }
 
+    @Test
+    fun `an integer field should count as a real`() {
+        assertUnsat(
+            "$LIST (declare-fun f (Real) Real) (assert (= x (cons 2 y))) (assert (distinct (f (head x)) (f 2.0)))",
+        )
+    }
+
     private fun assertUnsat(script: String) {
         assertIs<OpenTheoryResult.Unsat>(export(script).solveSource())
     }

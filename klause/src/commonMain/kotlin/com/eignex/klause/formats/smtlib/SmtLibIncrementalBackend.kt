@@ -1122,8 +1122,11 @@ internal class SmtLibIncrementalBackend(
                     push(bitVectors.parseIndexedLiteral(numeral, widthText))
                 }
                 raw == "!" -> schedule(args.firstOrNull() ?: bail(), target)
-                raw == "as" && items.size == 3 ->
-                    schedule(items[1], toTermSort(resolveSmtSort(items[2], emptyMap())))
+                raw == "as" && items.size == 3 -> {
+                    val sort = toTermSort(resolveSmtSort(items[2], emptyMap()))
+                    if (sort == SmtTermSort.Int) coerceLater(target)
+                    schedule(items[1], sort)
+                }
                 raw == "match" && items.size == 3 -> {
                     defer { match(results.removeLast(), items[2], target) }
                     schedule(items[1], null)
@@ -1139,6 +1142,7 @@ internal class SmtLibIncrementalBackend(
                 "as" -> {
                     if (head.items.size != 3) bail()
                     val sort = toTermSort(resolveSmtSort(head.items[2], emptyMap()))
+                    if (sort == SmtTermSort.Int) coerceLater(target)
                     val inner = head.items[1]
                     if (inner is SExpr.SList && inner.headText == "_") {
                         indexedCall(inner, args, sort, qualified = true)
@@ -1155,6 +1159,11 @@ internal class SmtLibIncrementalBackend(
                 }
                 else -> bail()
             }
+        }
+
+        // The context of a qualified integer may expect a real.
+        private fun coerceLater(target: SmtTermSort?) {
+            if (target == SmtTermSort.Real) defer { push(results.removeLast(), target) }
         }
 
         private fun bindLet(bindings: SExpr, body: SExpr, target: SmtTermSort?) {
@@ -1330,19 +1339,24 @@ internal class SmtLibIncrementalBackend(
 
         private fun datatypeOperation(head: String, args: List<SmtTerm>, target: SmtTermSort?): SmtTerm {
             val sorts = args.map { toSmtSort(it.sort) }
-            val op = datatypes.resolve(head, sorts, target?.let(::toSmtSort)) ?: bail()
+            val op = datatypes.resolve(head, sorts, target?.let(::toSmtSort))
+                ?: integerSelector(head, sorts, target) ?: bail()
             val coerced = args.indices.map { coerceIfNeeded(args[it], toTermSort(op.arguments[it])) }
             return if (op.selector != null) termSession.selectField(coerced.single(), op.constructor, op.selector)
             else construct(op, coerced)
         }
+
+        // An integer field may stand where a real is expected.
+        private fun integerSelector(head: String, sorts: List<SmtSort>, target: SmtTermSort?): SmtDatatypeOperator? =
+            if (target == SmtTermSort.Real) datatypes.resolve(head, sorts, SmtSort.Int) else null
 
         private fun builtin(head: String, args: List<SExpr>, target: SmtTermSort?) {
             val admitted = when (head) {
                 "not", "abs", "to_int", "is_int", "to_real", "exp", "log", "sin", "cos" -> args.size == 1
                 "mod", "^", "**", "select" -> args.size == 2
                 "ite", "store" -> args.size == 3
-                "+", "-" -> args.isNotEmpty()
-                "xor", "=>", "=", "*", "/", "div", "<", "<=", ">", ">=" -> args.size >= 2
+                "+", "-", "*" -> args.isNotEmpty()
+                "xor", "=>", "=", "/", "div", "<", "<=", ">", ">=" -> args.size >= 2
                 else -> true
             }
             if (!admitted) bail()
