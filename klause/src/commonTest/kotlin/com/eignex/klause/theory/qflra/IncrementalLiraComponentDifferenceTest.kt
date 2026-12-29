@@ -19,6 +19,7 @@ import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.theory.euf.CongruenceClosureComponent
 import com.eignex.klause.theory.euf.EqualitySharingComponent
+import com.eignex.klause.theory.euf.separate
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
