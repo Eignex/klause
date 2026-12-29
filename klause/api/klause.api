@@ -274,10 +274,13 @@ public final class com/eignex/klause/backtrack/SearchTier {
 }
 
 public final class com/eignex/klause/backtrack/TierVarSelect : java/lang/Enum {
+	public static final field DomWdeg Lcom/eignex/klause/backtrack/TierVarSelect;
 	public static final field InputOrder Lcom/eignex/klause/backtrack/TierVarSelect;
 	public static final field LargestDomain Lcom/eignex/klause/backtrack/TierVarSelect;
 	public static final field LargestUpperBound Lcom/eignex/klause/backtrack/TierVarSelect;
 	public static final field MaxRegret Lcom/eignex/klause/backtrack/TierVarSelect;
+	public static final field MostConstrained Lcom/eignex/klause/backtrack/TierVarSelect;
+	public static final field Occurrence Lcom/eignex/klause/backtrack/TierVarSelect;
 	public static final field RandomOrder Lcom/eignex/klause/backtrack/TierVarSelect;
 	public static final field SmallestDomain Lcom/eignex/klause/backtrack/TierVarSelect;
 	public static final field SmallestLowerBound Lcom/eignex/klause/backtrack/TierVarSelect;
@@ -5846,6 +5849,8 @@ public final class com/eignex/klause/ir/VariableSelection : java/lang/Enum {
 	public static final field LargestDomain Lcom/eignex/klause/ir/VariableSelection;
 	public static final field LargestUpperBound Lcom/eignex/klause/ir/VariableSelection;
 	public static final field MaxRegret Lcom/eignex/klause/ir/VariableSelection;
+	public static final field MostConstrained Lcom/eignex/klause/ir/VariableSelection;
+	public static final field Occurrence Lcom/eignex/klause/ir/VariableSelection;
 	public static final field RandomOrder Lcom/eignex/klause/ir/VariableSelection;
 	public static final field SmallestDomain Lcom/eignex/klause/ir/VariableSelection;
 	public static final field SmallestLowerBound Lcom/eignex/klause/ir/VariableSelection;

@@ -29,6 +29,11 @@ internal const val PARITY_SUBSET_PROBE_WORK_STEPS: Int = 4
 // Structural upper bound on XOR cube width whose full truth table fits in one 64-bit Long word (2^6 = 64).
 internal const val PARITY_MAX_CUBE_WIDTH: Int = 6
 
+// Luby restart unit for model-supplied search-annotation parameters, matching `BacktrackPresets.conflictDriven` so
+// annotation-guided search escapes stuck static subtrees, exchanges clauses and incumbents at restart boundaries,
+// and participates in portfolio reseeding when plateaued.
+internal const val ANNOTATION_LUBY_RESTART_BASE: Long = 256L
+
 // Every heuristic tuning constant of the backtracking search outside its params types, carried on BacktrackSolver so
 // lab sweeps can override individual values via .copy(...) without touching defaults or adding public options.
 @Suppress("LongParameterList")

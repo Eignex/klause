@@ -3,17 +3,30 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.backtrack.selector.IndomainMax
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.InputOrder
+import com.eignex.klause.backtrack.selector.MostConstrained
+import com.eignex.klause.backtrack.selector.Occurrence
 import com.eignex.klause.backtrack.selector.Vsids
+import com.eignex.klause.backtrack.selector.needsConflictFactors
+import com.eignex.klause.backtrack.selector.needsPropagationImplied
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.intColumns
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
+import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.propagate
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.search.VarRef
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -145,5 +158,95 @@ class TieredSearchTest {
         val h = TieredValueSelector(listOf(tier), IndomainMin, numBoolVars = 0, numIntVars = 2)
         assertEquals(5, h.values(session, VarRef.IntVar(1), rng).first())
         assertEquals(0, h.values(session, VarRef.IntVar(0), rng).first())
+    }
+
+    @Test
+    fun `occurrence tier should pick the variable with the most attached constraints`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 1), IntDomain(0, 9), IntDomain(0, 9)),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 0),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 9),
+            Linear(intArrayOf(1), intArrayOf(2), LinearOp.GE, 0),
+        )
+        val session = PropagationSession(PropagationProblem(problem))
+        val tier = SearchTier(IntArray(0), intArrayOf(0, 1, 2), TierVarSelect.Occurrence, IndomainMin)
+
+        assertEquals(VarRef.IntVar(1), TieredVariableSelector(listOf(tier), InputOrder).pick(session, rng))
+        assertEquals(VarRef.IntVar(1), Occurrence.pick(session, rng))
+        assertFalse(Occurrence.needsConflictFactors())
+        assertFalse(Occurrence.needsPropagationImplied())
+    }
+
+    @Test
+    fun `most constrained tier should break smallest domain ties by constraint count`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 9)),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 0),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 2),
+            Linear(intArrayOf(1), intArrayOf(2), LinearOp.GE, 0),
+            Linear(intArrayOf(1), intArrayOf(2), LinearOp.LE, 9),
+            Linear(intArrayOf(1), intArrayOf(2), LinearOp.GE, -1),
+        )
+        val session = PropagationSession(PropagationProblem(problem))
+        val tier = SearchTier(IntArray(0), intArrayOf(0, 1, 2), TierVarSelect.MostConstrained, IndomainMin)
+
+        assertEquals(VarRef.IntVar(1), TieredVariableSelector(listOf(tier), InputOrder).pick(session, rng))
+        assertEquals(VarRef.IntVar(1), MostConstrained.pick(session, rng))
+        assertFalse(MostConstrained.needsConflictFactors())
+        assertFalse(MostConstrained.needsPropagationImplied())
+    }
+
+    @Test
+    fun `most constrained tier should not fall through when every domain saturates valueCount`() {
+        val session = PropagationSession(intColumns(IntDomain(0, 5), IntDomain(Long.MIN_VALUE, Long.MAX_VALUE)))
+        val tier = SearchTier(IntArray(0), intArrayOf(1), TierVarSelect.MostConstrained, IndomainMin)
+
+        assertEquals(VarRef.IntVar(1), TieredVariableSelector(listOf(tier), InputOrder).pick(session, rng))
+    }
+
+    @Test
+    fun `dom wdeg tier should weight conflicting constraints and isolate fresh copies`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 1), IntDomain(0, 2), IntDomain(0, 2)),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
+            AllDifferent(intArrayOf(1, 2)),
+        )
+        val projection = PropagationProblem(problem)
+        val session = PropagationSession(projection)
+        val peer = PropagationSession(projection)
+        val tier = SearchTier(IntArray(0), intArrayOf(0, 1, 2), TierVarSelect.DomWdeg, IndomainMin)
+        val selector = TieredVariableSelector(listOf(tier), InputOrder)
+
+        assertTrue(selector.needsConflictFactors())
+        assertEquals(VarRef.IntVar(0), selector.pick(session, rng))
+        val conflict = assertIs<PropagationResult.Unsat>(
+            problem.propagate(Assumptions(ints = mapOf(1 to 1L, 2 to 1L))),
+        )
+        assertTrue(1 in conflict.conflictFactors)
+        selector.onConflict(VarRef.IntVar(2), conflict)
+        session.seed(Assumptions.None)
+        selector.onRestart()
+
+        assertEquals(VarRef.IntVar(1), selector.pick(session, rng))
+        assertEquals(VarRef.IntVar(0), selector.fresh().pick(peer, rng))
+    }
+
+    @Test
+    fun `dom wdeg tier should count conflicts received before first pick`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 1), IntDomain(0, 2)),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 0),
+        )
+        val session = PropagationSession(PropagationProblem(problem))
+        val tier = SearchTier(IntArray(0), intArrayOf(0, 1), TierVarSelect.DomWdeg, IndomainMin)
+        val selector = TieredVariableSelector(listOf(tier), InputOrder)
+        selector.onConflict(VarRef.IntVar(1), PropagationResult.Unsat(conflictFactors = intArrayOf(1)))
+
+        assertEquals(VarRef.IntVar(1), selector.pick(session, rng))
+        assertEquals(VarRef.IntVar(1), selector.pick(session, rng))
+        assertEquals(VarRef.IntVar(0), selector.fresh().pick(session, rng))
     }
 }

@@ -84,3 +84,42 @@ internal inline fun PropagationSession.highestOpenVariable(
     )
     return best
 }
+
+internal fun PropagationSession.boolOccurrenceCount(varId: Int): Int =
+    if (varId < problem.numBoolVars) projection.boolOccurrenceCount(varId) else 0
+
+internal fun PropagationSession.intOccurrenceCount(varId: Int): Int =
+    projection.intOccurrences[varId].size
+
+// Smallest remaining domain, breaking ties by largest constraint degree, then earliest visited.
+internal fun PropagationSession.mostConstrainedOpenVariable(
+    boolVars: IntArray? = null,
+    intVars: IntArray? = null,
+): VarRef? {
+    var best: VarRef? = null
+    var bestDom = Long.MAX_VALUE
+    var bestOcc = -1
+    forEachOpenVariable(
+        boolVars,
+        intVars,
+        onBool = { v ->
+            val dom = 2L
+            val occ = boolOccurrenceCount(v)
+            if (best == null || dom < bestDom || (dom == bestDom && occ > bestOcc)) {
+                best = VarRef.Bool(v)
+                bestDom = dom
+                bestOcc = occ
+            }
+        },
+        onInt = { v ->
+            val dom = intDomain(v).valueCount
+            val occ = intOccurrenceCount(v)
+            if (best == null || dom < bestDom || (dom == bestDom && occ > bestOcc)) {
+                best = VarRef.IntVar(v)
+                bestDom = dom
+                bestOcc = occ
+            }
+        },
+    )
+    return best
+}
