@@ -65,12 +65,13 @@ internal class SmtLibIncrementalBackend(
         poll = { pollLowering(activeQueryStop) },
         bail = ::bail,
     )
+    val realFunctions = SmtRealFunctions(termSession)
     private val arithmetic = SmtIncrementalArithmetic(
         termSession = termSession,
+        realFunctions = realFunctions,
         poll = { pollLowering(activeQueryStop) },
         bail = ::bail,
     )
-    val realFunctions = SmtRealFunctions(termSession)
     private var datatypes = SmtDatatypes(cancellation)
     private var nextDatatypeEpoch = 0
     private val termSortToSmtSort = HashMap<SmtTermSort.Datatype, SmtSort.Uninterpreted>()
@@ -164,9 +165,11 @@ internal class SmtLibIncrementalBackend(
 
     val hasOpenPowers: Boolean get() = arithmetic.hasOpenPowers
 
-    // States the powers whose exponent has a value by [numberOf], and answers whether that was possible for any.
+    // States the powers whose exponent has a value by [numberOf], or all that are left when none has one. Answers false
+    // for a power that the session cannot state.
     fun statePowers(numberOf: (SmtTerm) -> BigFraction?): Boolean = try {
         arithmetic.statePowers(numberOf)
+        true
     } catch (_: Bailout) {
         false
     }

@@ -238,17 +238,17 @@ searches puts large operations off until they matter. One that only produces a m
 every operation out, since the engines of the portfolio know nothing of what was put off.
 Conversions between words and integers stay exact. A word read as an integer is a weighted sum
 of its bits. Turning an unbounded integer into an 8-bit word introduces a quotient `k` with
-`x = word + 256k`, and neither `x` nor `k` receives an invented bound. A script that raises a number
-to an unknown power gets only its words taken out: the session states the same circuits as clauses,
-and what is left is a script over Booleans and numbers for the arithmetic front ends to read. A word
-operation therefore has one meaning, whatever stands beside it.
+`x = word + 256k`, and neither `x` nor `k` receives an invented bound.
 
 No row or product says what a logarithm or a sine is. Each of their results becomes a real number of
 its own, and a formula beside the rows ties it to its
 [function](11-nonlinear-arithmetic.md#transcendental-functions). A logarithm needs a positive argument
 wherever it is evaluated, even where its value makes no difference: `(or p (> (log x) 0))` has no
 model with a negative `x`. Only the branch that an `ite` or a `match` leaves out is exempt, so the
-session keeps the conditions under which each logarithm is reached.
+session keeps the conditions under which each logarithm is reached. An integer power with an
+unknown exponent uses the same formula. Small cases such as `0 ** n` and `(- 1) ** n` are clauses,
+and any other `b ** n` with a positive `n` has the size `exp(n · log |b|)` and a sign that follows
+the parity of `n`.
 
 **Arrays and functions are reduced to the terms that occur.** A function symbol without a
 definition may be any function, as long as equal arguments give equal results. Only
@@ -300,8 +300,7 @@ operations, or the assertions of a script that holds any of these, are evaluated
 before `sat` is reported. A session evaluates every active assertion and assumption, exactly as
 written, on the values it rebuilt. If one of them is false, something between the script and its search
 went wrong, and the answer is `unknown` instead of `sat`. An assertion whose value a session
-cannot compute leaves the answer as the search gave it. The same goes for the scripts whose
-remaining terms the arithmetic front ends read, since those check their own terms.
+cannot compute leaves the answer as the search gave it.
 
 **A script is a conversation.** Files contain commands: assert this, check, push a scope,
 add something, check again, pop. For quantifier-free scripts over uninterpreted functions,

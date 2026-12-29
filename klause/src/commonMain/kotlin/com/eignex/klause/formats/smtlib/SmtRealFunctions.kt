@@ -28,7 +28,11 @@ internal class SmtRealFunctions(private val session: SmtTermSession) {
         var evaluated: SmtTerm? = null
     }
 
+    // `exp(exponent·log(base))` over integer terms, whose base is always positive.
+    private class Power(val base: SmtTerm, val exponent: SmtTerm, val result: SmtTerm)
+
     private val applications = LinkedHashMap<Pair<TranscendentalFunction, Int>, Application>()
+    private val powers = ArrayList<Power>()
     private var pi: SmtTerm? = null
 
     // Grows with every reached domain, so that a term with none is known by a count that stays the same.
@@ -37,6 +41,7 @@ internal class SmtRealFunctions(private val session: SmtTermSession) {
 
     fun reset() {
         applications.clear()
+        powers.clear()
         pi = null
         domainCount = 0
     }
@@ -56,6 +61,12 @@ internal class SmtRealFunctions(private val session: SmtTermSession) {
         else application.isAlwaysEvaluated = true
         return application.result
     }
+
+    // The real value of [base], a term that is at least one in every model, raised to [exponent].
+    fun power(base: SmtTerm, exponent: SmtTerm): SmtTerm =
+        session.declareConst(".exponential.${powers.size}", SmtTermSort.Real).also {
+            powers.add(Power(base, exponent, it))
+        }
 
     // States that a definition is evaluated again, under another [guard], whose body needs [entry] for its domains.
     fun reenter(entry: SmtTerm, guard: SmtTerm?) {
@@ -84,6 +95,18 @@ internal class SmtRealFunctions(private val session: SmtTermSession) {
     fun formula(integerCount: Int): TranscendentalFormula? {
         val graphs = ArrayList<TranscendentalFormula>()
         pi?.let { graphs += functionEquality(TranscendentalExpression.Pi, expression(it, integerCount)) }
+        for (power in powers) {
+            val logarithm = TranscendentalExpression.Function(
+                TranscendentalFunction.LOG, expression(power.base, integerCount),
+            )
+            val argument = TranscendentalExpression.Product(
+                listOf(expression(power.exponent, integerCount), logarithm),
+            )
+            graphs += functionEquality(
+                TranscendentalExpression.Function(TranscendentalFunction.EXP, argument),
+                expression(power.result, integerCount),
+            )
+        }
         for (application in applications.values) {
             val graph = functionEquality(
                 TranscendentalExpression.Function(
