@@ -678,6 +678,10 @@ internal class FiniteBnbAdapter(
             lpTuning.cut.defaultRootCutRounds
         }
 
+    private fun hasPendingInitialRootCuts(): Boolean =
+        !rootCutsApplied && !rootCutProgress.completed && lpConfig.resolved(LpTechnique.CUTS) &&
+            (rootLpNeedsCutResolve || rootCutProgress.rounds < maxRootCutRounds())
+
     override fun deferRootCutsForNextSlice(): Boolean {
         if (rootCutsApplied || !lpConfig.resolved(LpTechnique.CUTS) || rootCutProgress.completed) return false
         if (!rootLpNeedsCutResolve && rootCutProgress.rounds >= maxRootCutRounds()) {
@@ -685,7 +689,8 @@ internal class FiniteBnbAdapter(
             return false
         }
         if (stalledRootCutDeferrals >= tuning.rootCutMaxStalledDeferrals) {
-            finishRootCuts()
+            // Yield to branching without abandoning pending progress; later slices or in-root restarts resume it.
+            stalledRootCutDeferrals = 0
             return false
         }
         stalledRootCutDeferrals++
@@ -783,16 +788,27 @@ internal class FiniteBnbAdapter(
             return result
         }
         val needsDeferral = rootLpNeedsCutResolve || !rootCutProgress.completed
-        if (needsDeferral && !stop()) {
-            val canDefer = rootLpNeedsCutResolve || madeRoundProgress ||
-                stalledRootCutDeferrals < tuning.rootCutMaxStalledDeferrals
-            if (canDefer) {
-                if (!madeRoundProgress && !rootLpNeedsCutResolve) stalledRootCutDeferrals++
+        if (needsDeferral) {
+            if (!stop()) {
+                val canDefer = rootLpNeedsCutResolve || madeRoundProgress ||
+                    stalledRootCutDeferrals < tuning.rootCutMaxStalledDeferrals
+                if (canDefer) {
+                    if (!madeRoundProgress && !rootLpNeedsCutResolve) stalledRootCutDeferrals++
+                    if (!rootLpNeedsCutResolve && result is BnbNodeLpResult.Optimal && !result.isFallback) {
+                        lastRootCutResult = result
+                    }
+                    return cancelledNodeLp(0, paused = true)
+                }
+                // Yield to branching while retaining pending progress for later slices or in-root restarts.
+                stalledRootCutDeferrals = 0
                 if (!rootLpNeedsCutResolve && result is BnbNodeLpResult.Optimal && !result.isFallback) {
                     lastRootCutResult = result
                 }
-                return cancelledNodeLp(0, paused = true)
             }
+            if (!sliceStop()) {
+                exchangeCuts(sliceStop, flushToLp = true)
+            }
+            return result
         }
         finishRootCuts()
         if (!sliceStop()) {
@@ -826,7 +842,7 @@ internal class FiniteBnbAdapter(
         tuning = lpTuning.cut,
         checkTailingOff = objective != null,
         progress = progress,
-        stopBeforeRound = { point -> deferOnStop && isIntegralRootOptimum(point, cutStop) },
+        stopBeforeRound = { point -> isIntegralRootOptimum(point, cutStop) },
         resolve = { round, point -> resolveRootCuts(node, round, point, cutStop, globalStop, deferOnStop) },
     )
 
@@ -911,7 +927,8 @@ internal class FiniteBnbAdapter(
     }
 
     override fun shouldTriggerInRootRestart(): Boolean =
-        inRootSignalSinceLastRestart && !rootHasCutoffBounds && !globalUnsat && !driver.solver.floatPaused
+        (inRootSignalSinceLastRestart || hasPendingInitialRootCuts()) &&
+            !rootHasCutoffBounds && !globalUnsat && !driver.solver.floatPaused
 
     override fun syncFromSharedTree(shared: BnbSharedTree, slotId: Int, stop: ExecutionControl): Boolean {
         if (attachedSharedTree == null) attachedSharedTree = shared
@@ -1238,11 +1255,14 @@ internal class FiniteBnbAdapter(
         }
 
         var cutsAdded = 0
+        val resumeInitialCuts = hasPendingInitialRootCuts()
         val maxExtraRounds = minOf(
             tuning.inRootCutRoundsPerRestart,
             (tuning.inRootMaxCutRounds - inRootCutRoundsUsed).coerceAtLeast(0),
         )
-        if (maxExtraRounds > 0 && lpConfig.resolved(LpTechnique.CUTS) && !rootLp.isFallback && !stop()) {
+        if ((resumeInitialCuts || maxExtraRounds > 0) &&
+            lpConfig.resolved(LpTechnique.CUTS) && !rootLp.isFallback && !stop()
+        ) {
             val roundsBefore = rootCutRoundsRun
             val cutsBefore = rootCutsAddedCount
             val cutStop = stop.shorten(tuning.rootCutSliceFraction)
@@ -1261,11 +1281,17 @@ internal class FiniteBnbAdapter(
                 parentLpObjective = rootLp.objective,
                 estimate = rootLp.certifiedBound,
             )
-            val cutResult = runRootCuts(
-                syntheticRoot, rootLp, maxExtraRounds, cutStop,
-                allowExport = !hasAssumptions && !importedPeerDeductions,
-            )
-            inRootCutRoundsUsed += (rootCutRoundsRun - roundsBefore)
+            val cutResult = if (resumeInitialCuts) {
+                resumeInitialRootCutsAtRestart(syntheticRoot, rootLp, cutStop)
+            } else {
+                runRootCuts(
+                    syntheticRoot, rootLp, maxExtraRounds, cutStop,
+                    allowExport = !hasAssumptions && !importedPeerDeductions,
+                )
+            }
+            if (!resumeInitialCuts) {
+                inRootCutRoundsUsed += (rootCutRoundsRun - roundsBefore)
+            }
             cutsAdded = rootCutsAddedCount - cutsBefore
             when (cutResult) {
                 is BnbNodeLpResult.Infeasible -> {
@@ -1285,6 +1311,38 @@ internal class FiniteBnbAdapter(
         }
         rootLpDirty = false
         return BnbInRootRestartOutcome(probeFixings = probeFixings, cutsAdded = cutsAdded)
+    }
+
+    private fun resumeInitialRootCutsAtRestart(
+        syntheticRoot: BnbNode,
+        rootLp: BnbNodeLpResult.Optimal,
+        cutStop: ExecutionControl,
+    ): BnbNodeLpResult {
+        if (pendingRootCutResolveObjective.isFinite()) {
+            val previous = pendingRootCutResolveObjective
+            pendingRootCutResolveObjective = Double.NaN
+            if (objective != null) {
+                rootCutProgress.observeObjective(previous, rootLp.objective, lpTuning.cut)
+            }
+        }
+        rootLpNeedsCutResolve = false
+        if (rootCutProgress.completed || rootCutProgress.rounds >= maxRootCutRounds()) {
+            finishRootCuts()
+            return rootLp
+        }
+        val cutResult = runRootCuts(
+            node = syntheticRoot,
+            initial = rootLp,
+            maxRounds = maxRootCutRounds(),
+            cutStop = cutStop,
+            progress = rootCutProgress,
+            deferOnStop = false,
+            allowExport = !hasAssumptions && !importedPeerDeductions,
+        )
+        if (rootCutProgress.completed || cutResult is BnbNodeLpResult.Infeasible) {
+            finishRootCuts()
+        }
+        return cutResult
     }
 
     private fun solveInRootLp(stop: ExecutionControl): BnbNodeLpResult.Optimal? {
