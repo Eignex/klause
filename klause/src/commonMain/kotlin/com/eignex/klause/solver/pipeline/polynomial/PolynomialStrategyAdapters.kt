@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
+import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioInvocation
@@ -26,7 +27,6 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.plan.admission
-import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.plan.portfolioArms
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.util.ExecutionControl
@@ -124,15 +124,23 @@ internal class PolynomialStrategyAdapters(
         ) {
             listOf(ExecutionStrategy.COMPLETE)
         } else admission.portfolioArms(engine)
-        val factories = selected.map { strategy ->
+        val profile = problemProfileOf(model.source, optimizing = objective != null)
+        val lsArms = if (model.finite.numBoolVars == 0 && model.finite.numIntVars == 0) {
+            LocalSearchCatalog.nonlinearArms(profile.kind)
+        } else {
+            LocalSearchCatalog.rankedArms(profile.kind, profile)
+        }
+        val armSpecs = expandStrategyArms(selected, parallelism, "exact-nra", lsArms)
+        val factories = armSpecs.map { spec ->
+            val strategy = spec.strategy
             val executionAssumptions = if (strategy == ExecutionStrategy.COMPLETE) {
                 params.backtrack.withAssumptions(params.assumptions).assumptions
             } else params.localSearch.withAssumptions(params.assumptions).assumptions
             val workerBinding = EngineInvocation(plan, identity, objective, params.assumptions, executionAssumptions)
             val deferAlns = engine == FiniteEngine.MIXED && strategy == ExecutionStrategy.ALNS
             val descriptor = PortfolioWorkerDescriptor(
-                label = "${strategy.name.lowercase()}+exact-nra",
-                armId = strategy.arm,
+                label = spec.label,
+                armId = spec.armId,
                 family = strategy.family,
                 withInstructions = strategy != ExecutionStrategy.COMPLETE,
                 startAfterIncumbent = deferAlns,
@@ -140,18 +148,18 @@ internal class PolynomialStrategyAdapters(
                 evidenceModel = identity,
                 executionAssumptions = executionAssumptions,
             )
-            PortfolioArmFactory(plan, strategy.arm, strategy.family, binding = {
+            PortfolioArmFactory(plan, spec.armId, strategy.family, binding = {
                 SourceWorkerBinding(workerBinding, provesResults = it.permitsSourceProofs)
             }, descriptor = descriptor) { slot ->
-                adapter(slot, workerParams(slot), workerBinding).worker(strategy, objective, slot).also {
-                    if (deferAlns) it.startAfterIncumbent = true
-                }
+                adapter(slot, workerParams(slot), workerBinding)
+                    .worker(strategy, objective, slot, spec.armId, spec.label, spec.lsArm).also {
+                        if (deferAlns) it.startAfterIncumbent = true
+                    }
             }
         }
         val complete = engine == FiniteEngine.BACKTRACK
         val seed = if (complete) params.backtrack.randomSeed else params.localSearch.randomSeed
         val budget = params.nodeBudget(engine)
-        val profile = problemProfileOf(model.source, optimizing = objective != null)
         return PortfolioInvocation(plan, factories,
             PortfolioInvocationControls(parallelism = parallelism,
                 seed = seed ?: 0, cancellation = cancellation,

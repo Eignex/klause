@@ -9,6 +9,8 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
+import com.eignex.klause.portfolio.Kind
+import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioIncumbents
@@ -21,7 +23,6 @@ import com.eignex.klause.portfolio.PortfolioWorkerDescriptor
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.family
-import com.eignex.klause.portfolio.labelPrefix
 import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.portfolio.routePortfolioPolicy
 import com.eignex.klause.result.TerminationReason
@@ -44,7 +45,6 @@ import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.admission
-import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.plan.portfolioArms
 import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.solver.result.QuadraticCertificate
@@ -102,7 +102,7 @@ internal class QuadraticPortfolioInvocation(
     fun execute(
         onAccepted: ((VerifiedIncumbent<Sample, QuadraticIncumbent>) -> Unit)? = null,
         create: (
-            ExecutionStrategy, PortfolioWorkerSlot, QuadraticNativeScope, () -> QuadraticIncumbent?,
+            StrategyArmSpec, PortfolioWorkerSlot, QuadraticNativeScope, () -> QuadraticIncumbent?,
         ) -> PortfolioWorker,
     ): QuadraticOptimizationResult {
         val admission = plan.capabilities.admission(engine, ExecutionOperation.OPTIMIZE)
@@ -110,12 +110,19 @@ internal class QuadraticPortfolioInvocation(
             return QuadraticOptimizationResult.Unknown(
                 null, TerminationReason.Unsupported, sense, SolveStats.EMPTY)
         }
-        val factories = admission.portfolioArms(engine).map { strategy ->
+        val armSpecs = expandStrategyArms(
+            admission.portfolioArms(engine),
+            if (engine == FiniteEngine.FIXED) 1 else cores,
+            "quadratic",
+            LocalSearchCatalog.nonlinearArms(Kind.COP),
+        )
+        val factories = armSpecs.map { spec ->
+            val strategy = spec.strategy
             val proves = strategy == ExecutionStrategy.COMPLETE
             val deferAlns = engine == FiniteEngine.MIXED && strategy == ExecutionStrategy.ALNS
             val descriptor = PortfolioWorkerDescriptor(
-                label = "${strategy.labelPrefix}+quadratic",
-                armId = strategy.arm,
+                label = spec.label,
+                armId = spec.armId,
                 family = strategy.family,
                 withInstructions = !proves,
                 startAfterIncumbent = deferAlns,
@@ -125,7 +132,7 @@ internal class QuadraticPortfolioInvocation(
             )
             PortfolioArmFactory(
                 plan,
-                strategy.arm,
+                spec.armId,
                 strategy.family,
                 binding = {
                     SourceWorkerBinding(
@@ -138,7 +145,7 @@ internal class QuadraticPortfolioInvocation(
                 descriptor = descriptor,
             ) { slot ->
                 val scope = native.worker(slot.index, params.maximumWork?.let(slot::nativeAllowance))
-                create(strategy, slot, scope, ::acceptedIncumbent).also {
+                create(spec, slot, scope, ::acceptedIncumbent).also {
                     if (deferAlns) it.startAfterIncumbent = true
                 }
             }

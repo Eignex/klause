@@ -10,12 +10,14 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
+import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.localsearch.LocalSearchModel
+import com.eignex.klause.localsearch.localSearchSupports
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
@@ -91,10 +93,10 @@ internal fun buildPolynomialRealLocalSearchModel(
 ): SymbolicLocalSearchModel? {
     val source = shared.source
     val lowerer = PolynomialRealDagLowerer(shared)
-    lowerer.lowerFormula(shared.service.formula)
-    if (lowerer.hasUnloweredRealDisjunction || lowerer.factors.none { it.variables.reals.isNotEmpty() }) return null
+    lowerer.lowerFormula(shared.service.formula, negated = false, guard = Lit.NONE)
+    if (lowerer.hasUnloweredRealAtom || lowerer.factors.none { it.variables.reals.isNotEmpty() }) return null
     val problem = Problem(
-        numBoolVars = source.numBoolVars,
+        numBoolVars = lowerer.boolVarCount,
         intBounds = source.intBounds,
         factors = (shared.finite.factors.toList() + lowerer.factors).toTypedArray(),
         numRealVars = lowerer.realLowers.size,
@@ -103,7 +105,10 @@ internal fun buildPolynomialRealLocalSearchModel(
         semantics = source.semantics,
     )
     val lsModel = LocalSearchModel.open(problem)
-    val initBools = BooleanArray(source.numBoolVars) { id -> assumptions.boolValueOrNull(id) ?: false }
+    if (!localSearchSupports(lsModel, completes = true)) return null
+    val initBools = BooleanArray(lowerer.boolVarCount) { id ->
+        if (id < source.numBoolVars) assumptions.boolValueOrNull(id) ?: false else false
+    }
     val initInts = LongArray(source.numIntVars) { id ->
         val pinned = assumptions.intValueOrNull(id)
         lsModel.domains[id].clamp(pinned ?: 0L)
@@ -165,52 +170,83 @@ internal fun polynomialRealCompletion(
     assumptions: Assumptions,
     enforcingFactors: Set<Int>,
     lifetimeStop: ExecutionControl,
+    initialBoxWork: Long = QFNRA_LS_BOX_WORK_INITIAL,
     certified: (Sample) -> Sample,
-): CandidateCompletion = CandidateCompletion { candidate, stop ->
-    val activeStop = lifetimeStop or stop
-    val source = shared.source
-    val bools = BooleanArray(source.numBoolVars) { candidate.boolValue(it) }
-    val ints = LongArray(source.numIntVars) { candidate.intValue(it) }
-    val discreteFailure = checkDiscretePart(
-        source, bools, ints, pointCheck, assumptions, enforcingFactors, activeStop,
-    )
-    val snappedPoint = if (discreteFailure == null) snapRealCoordinates(source, candidate) else null
-    if (discreteFailure != null || snappedPoint == null) {
-        return@CandidateCompletion discreteFailure ?: Completion.Refuted(work = 1)
-    }
-    val boolPins = (0 until source.numBoolVars).associateWith { bools[it] }
-    val intPins = shared.integerColumns.map { (id, column) -> column to BigFraction.ofLong(ints[id]) }.toMap()
-    val workBefore = invocation.stats.workSpent
-
-    fun movesSpent(): Long =
-        LeafRealCompletion.movesFor((invocation.stats.workSpent - workBefore).coerceAtLeast(0L).toDouble())
-
-    fun witnessOf(query: QfNraResult.Satisfiable): Completion.Witness {
-        val verified = certified(shared.capture(query.assignment, bools, ints))
-        val nReals = source.numRealVars
-        val reals = DoubleArray(candidate.numRealVars) { id ->
-            if (id < nReals) verified.approximateRealValue(id) else candidate.approximateRealValue(id)
-        }
-        return Completion.Witness(
-            candidate.copy(bools = bools, ints = ints, reals = reals).also { it.completedSourceWitness = verified },
-            movesSpent(),
+): CandidateCompletion {
+    var boxWorkAllowance = initialBoxWork.coerceAtLeast(1L)
+    return CandidateCompletion { candidate, stop ->
+        val activeStop = lifetimeStop or stop
+        val source = shared.source
+        val bools = BooleanArray(source.numBoolVars) { candidate.boolValue(it) }
+        val ints = LongArray(source.numIntVars) { candidate.intValue(it) }
+        val discreteFailure = checkDiscretePart(
+            source, bools, ints, pointCheck, assumptions, enforcingFactors, activeStop,
         )
+        val snappedPoint = if (discreteFailure == null) snapRealCoordinates(source, candidate) else null
+        if (discreteFailure != null || snappedPoint == null) {
+            return@CandidateCompletion discreteFailure ?: Completion.Refuted(work = 1)
+        }
+        val boolPins = (0 until source.numBoolVars).associateWith { bools[it] }
+        val intPins = shared.integerColumns.map { (id, column) -> column to BigFraction.ofLong(ints[id]) }.toMap()
+        val workBefore = invocation.stats.workSpent
+        val pointPins = LinkedHashMap<Int, BigFraction>(intPins.size + source.numRealVars).apply {
+            putAll(intPins)
+            for (r in 0 until source.numRealVars) put(r, snappedPoint.snapped[r])
+        }
+        when (val pointQuery = invocation.check(PolynomialCondition(boolPins, pointPins, pointPins), activeStop)) {
+            is QfNraResult.Satisfiable -> return@CandidateCompletion buildRealWitness(
+                shared, candidate, bools, ints, pointQuery, invocation.stats.workSpent - workBefore, certified,
+            )
+            is QfNraResult.Unknown -> return@CandidateCompletion Completion.Undecided(
+                completionMoves(invocation.stats.workSpent - workBefore),
+            )
+            is QfNraResult.Unsatisfiable -> Unit
+        }
+        if (activeStop()) return@CandidateCompletion Completion.Undecided(
+            completionMoves(invocation.stats.workSpent - workBefore),
+        )
+        val boxStartWork = invocation.stats.workSpent
+        val boxLimit = boxWorkAllowance
+        val boxStop = activeStop or ExecutionControl { invocation.stats.workSpent - boxStartWork >= boxLimit }
+        when (val boxQuery = invocation.check(isolatingBoxCondition(boolPins, intPins, snappedPoint), boxStop)) {
+            is QfNraResult.Satisfiable -> buildRealWitness(
+                shared, candidate, bools, ints, boxQuery, invocation.stats.workSpent - workBefore, certified,
+            )
+            is QfNraResult.Unsatisfiable -> Completion.Refuted(
+                work = completionMoves(invocation.stats.workSpent - workBefore),
+            )
+            is QfNraResult.Unknown -> {
+                if (!activeStop() && invocation.stats.workSpent - boxStartWork >= boxLimit) {
+                    boxWorkAllowance = minOf(boxWorkAllowance, Long.MAX_VALUE / 2L) * 2L
+                }
+                Completion.Undecided(work = completionMoves(invocation.stats.workSpent - workBefore))
+            }
+        }
     }
+}
 
-    val pointPins = LinkedHashMap<Int, BigFraction>(intPins.size + source.numRealVars).apply {
-        putAll(intPins)
-        for (r in 0 until source.numRealVars) put(r, snappedPoint.snapped[r])
-    }
-    val pointQuery = invocation.check(PolynomialCondition(boolPins, pointPins, pointPins), activeStop)
-    if (pointQuery is QfNraResult.Satisfiable) return@CandidateCompletion witnessOf(pointQuery)
-    if (activeStop()) return@CandidateCompletion Completion.Undecided(movesSpent())
+private fun completionMoves(deltaWork: Long): Long =
+    LeafRealCompletion.movesFor(deltaWork.coerceAtLeast(0L).toDouble())
 
-    val boxCondition = isolatingBoxCondition(boolPins, intPins, snappedPoint)
-    when (val boxQuery = invocation.check(boxCondition, activeStop)) {
-        is QfNraResult.Satisfiable -> witnessOf(boxQuery)
-        is QfNraResult.Unsatisfiable -> Completion.Refuted(work = movesSpent())
-        is QfNraResult.Unknown -> Completion.Undecided(work = movesSpent())
+@Suppress("LongParameterList")
+private fun buildRealWitness(
+    shared: SharedPolynomialModel,
+    candidate: Sample,
+    bools: BooleanArray,
+    ints: LongArray,
+    query: QfNraResult.Satisfiable,
+    deltaWork: Long,
+    certified: (Sample) -> Sample,
+): Completion.Witness {
+    val verified = certified(shared.capture(query.assignment, bools, ints))
+    val nReals = shared.source.numRealVars
+    val reals = DoubleArray(candidate.numRealVars) { id ->
+        if (id < nReals) verified.approximateRealValue(id) else candidate.approximateRealValue(id)
     }
+    return Completion.Witness(
+        candidate.copy(reals = reals).also { it.completedSourceWitness = verified },
+        completionMoves(deltaWork),
+    )
 }
 
 @Suppress("LongParameterList")
@@ -266,69 +302,140 @@ private class PolynomialRealDagLowerer(shared: SharedPolynomialModel) {
     val realUppers = MutableList(source.numRealVars) { source.realUpper[it] }
     val factors = ArrayList<Factor>()
     val auxInitSteps = ArrayList<(Sample, DoubleArray) -> Unit>()
-    var hasUnloweredRealDisjunction = false
+    var boolVarCount = source.numBoolVars
+        private set
+    var hasUnloweredRealAtom = false
         private set
 
-    fun lowerFormula(formula: PolynomialRealFormula) {
+    private fun allocBool(): Int = boolVarCount++
+
+    fun lowerFormula(formula: PolynomialRealFormula, negated: Boolean, guard: Int) {
         when (formula) {
-            is PolynomialRealFormula.And -> for (op in formula.operands) lowerFormula(op)
-            is PolynomialRealFormula.Atom -> lowerAtom(formula)
-            is PolynomialRealFormula.Or -> lowerClause(formula.operands)
-            is PolynomialRealFormula.BooleanVariable -> factors += Clause(intArrayOf(Lit.make(formula.id.index, true)))
-            is PolynomialRealFormula.Not -> {
-                val boolVar = formula.operand as? PolynomialRealFormula.BooleanVariable
-                if (boolVar != null) {
-                    factors += Clause(intArrayOf(Lit.make(boolVar.id.index, false)))
-                } else {
-                    hasUnloweredRealDisjunction = true
-                }
+            is PolynomialRealFormula.Not -> lowerFormula(formula.operand, !negated, guard)
+            is PolynomialRealFormula.And -> if (!negated) {
+                for (op in formula.operands) lowerFormula(op, false, guard)
+            } else {
+                lowerDisjunction(formula.operands, negated = true, guard = guard)
             }
-            is PolynomialRealFormula.Constant -> Unit
-            else -> hasUnloweredRealDisjunction = true
+            is PolynomialRealFormula.Or -> if (!negated) {
+                lowerDisjunction(formula.operands, negated = false, guard = guard)
+            } else {
+                for (op in formula.operands) lowerFormula(op, true, guard)
+            }
+            is PolynomialRealFormula.Atom -> lowerAtom(formula, negated, guard)
+            is PolynomialRealFormula.BooleanVariable -> {
+                val lit = Lit.make(formula.id.index, !negated)
+                factors += if (guard == Lit.NONE) Clause(intArrayOf(lit)) else Clause(intArrayOf(Lit.not(guard), lit))
+            }
+            is PolynomialRealFormula.Constant -> {
+                val effective = if (negated) !formula.value else formula.value
+                if (!effective && guard != Lit.NONE) factors += Clause(intArrayOf(Lit.not(guard)))
+            }
+            is PolynomialSelection -> lowerSelection(formula, negated, guard)
         }
     }
 
-    private fun lowerClause(operands: List<PolynomialRealFormula>) {
-        val lits = IntArray(operands.size)
-        for (i in operands.indices) {
-            val lit = when (val op = operands[i]) {
-                is PolynomialRealFormula.BooleanVariable -> Lit.make(op.id.index, true)
-                is PolynomialRealFormula.Not -> (op.operand as? PolynomialRealFormula.BooleanVariable)?.let {
-                    Lit.make(it.id.index, false)
-                } ?: run {
-                    hasUnloweredRealDisjunction = true
-                    return
-                }
-                else -> {
-                    hasUnloweredRealDisjunction = true
-                    return
-                }
-            }
-            lits[i] = lit
+    private fun lowerSelection(selection: PolynomialSelection, negated: Boolean, guard: Int) {
+        val condLit = Lit.make(allocBool(), true)
+        lowerFormula(selection.condition, negated = false, guard = condLit)
+        lowerFormula(selection.condition, negated = true, guard = Lit.not(condLit))
+        val target = PolynomialExpression.Variable(selection.result)
+        val thenAtom = PolynomialRealFormula.Atom(target, PolynomialRelation.EQ, selection.whenTrue)
+        val elseAtom = PolynomialRealFormula.Atom(target, PolynomialRelation.EQ, selection.whenFalse)
+        if (guard == Lit.NONE) {
+            lowerAtom(thenAtom, negated, condLit)
+            lowerAtom(elseAtom, negated, Lit.not(condLit))
+        } else {
+            val thenGuard = Lit.make(allocBool(), true)
+            val elseGuard = Lit.make(allocBool(), true)
+            factors += Clause(intArrayOf(Lit.not(guard), Lit.not(condLit), thenGuard))
+            factors += Clause(intArrayOf(Lit.not(guard), condLit, elseGuard))
+            lowerAtom(thenAtom, negated, thenGuard)
+            lowerAtom(elseAtom, negated, elseGuard)
         }
-        if (lits.isNotEmpty()) factors += Clause(lits)
     }
 
-    private fun lowerAtom(atom: PolynomialRealFormula.Atom) {
-        val op = when (atom.relation) {
-            PolynomialRelation.EQ -> LinearOp.EQ
-            PolynomialRelation.LE, PolynomialRelation.LT -> LinearOp.LE
-            PolynomialRelation.GE, PolynomialRelation.GT -> LinearOp.GE
-            PolynomialRelation.NE -> return
+    private fun lowerDisjunction(operands: List<PolynomialRealFormula>, negated: Boolean, guard: Int) {
+        when (operands.size) {
+            0 -> if (guard != Lit.NONE) factors += Clause(intArrayOf(Lit.not(guard)))
+            1 -> lowerFormula(operands[0], negated, guard)
+            else -> {
+                val lits = IntArray(operands.size + if (guard == Lit.NONE) 0 else 1)
+                var pos = 0
+                if (guard != Lit.NONE) lits[pos++] = Lit.not(guard)
+                for (op in operands) {
+                    val direct = asBoolLit(op, negated)
+                    if (direct != Lit.NONE) {
+                        lits[pos++] = direct
+                    } else {
+                        val selector = Lit.make(allocBool(), true)
+                        lits[pos++] = selector
+                        lowerFormula(op, negated, selector)
+                    }
+                }
+                factors += Clause(lits)
+            }
         }
+    }
+
+    private fun asBoolLit(formula: PolynomialRealFormula, negated: Boolean): Int = when (formula) {
+        is PolynomialRealFormula.BooleanVariable -> Lit.make(formula.id.index, !negated)
+        is PolynomialRealFormula.Not -> asBoolLit(formula.operand, !negated)
+        else -> Lit.NONE
+    }
+
+    private fun lowerAtom(atom: PolynomialRealFormula.Atom, negated: Boolean, guard: Int) {
+        val (op, strict) = relationToLinearOp(if (negated) negateRelation(atom.relation) else atom.relation)
         val coeffs = LinkedHashMap<Int, Double>()
         val rhs = DoubleArray(1)
-        if (!accumulate(atom.left, 1.0, coeffs, rhs) || !accumulate(atom.right, -1.0, coeffs, rhs)) return
+        if (!accumulate(atom.left, 1.0, coeffs, rhs) || !accumulate(atom.right, -1.0, coeffs, rhs) ||
+            !rhs[0].isFinite()
+        ) {
+            hasUnloweredRealAtom = true
+            return
+        }
         val nonZero = coeffs.entries.filter { it.value != 0.0 && it.value.isFinite() }
-        if (nonZero.isEmpty() || !rhs[0].isFinite()) return
-        factors += Linear(
-            IntArray(0),
-            DoubleArray(0),
-            IntArray(nonZero.size) { nonZero[it].key },
-            DoubleArray(nonZero.size) { nonZero[it].value },
-            op,
-            rhs[0],
+        if (nonZero.isEmpty()) {
+            if (!zeroSatisfies(op, strict, rhs[0]) && guard != Lit.NONE) factors += Clause(intArrayOf(Lit.not(guard)))
+            return
+        }
+        val reification = if (guard == Lit.NONE) Linear.Reification.NONE else Linear.Reification.IMPLIED
+        factors += Linear.real(
+            intVars = IntArray(0),
+            intCoeffs = DoubleArray(0),
+            realVars = IntArray(nonZero.size) { nonZero[it].key },
+            realCoeffs = DoubleArray(nonZero.size) { nonZero[it].value },
+            op = op,
+            bound = rhs[0],
+            strict = strict,
+            reification = reification,
+            activatorLit = guard,
         )
+    }
+
+    private fun relationToLinearOp(relation: PolynomialRelation): Pair<LinearOp, Boolean> = when (relation) {
+        PolynomialRelation.EQ -> LinearOp.EQ to false
+        PolynomialRelation.NE -> LinearOp.NE to false
+        PolynomialRelation.LE -> LinearOp.LE to false
+        PolynomialRelation.LT -> LinearOp.LE to true
+        PolynomialRelation.GE -> LinearOp.GE to false
+        PolynomialRelation.GT -> LinearOp.GE to true
+    }
+
+    private fun zeroSatisfies(op: LinearOp, strict: Boolean, rhs: Double): Boolean = when (op) {
+        LinearOp.EQ -> 0.0 == rhs
+        LinearOp.NE -> 0.0 != rhs
+        LinearOp.LE -> if (strict) 0.0 < rhs else 0.0 <= rhs
+        LinearOp.GE -> if (strict) 0.0 > rhs else 0.0 >= rhs
+    }
+
+    private fun negateRelation(relation: PolynomialRelation): PolynomialRelation = when (relation) {
+        PolynomialRelation.EQ -> PolynomialRelation.NE
+        PolynomialRelation.NE -> PolynomialRelation.EQ
+        PolynomialRelation.LE -> PolynomialRelation.GT
+        PolynomialRelation.LT -> PolynomialRelation.GE
+        PolynomialRelation.GE -> PolynomialRelation.LT
+        PolynomialRelation.GT -> PolynomialRelation.LE
     }
 
     private fun realVarOfCoord(coord: Int): Int {

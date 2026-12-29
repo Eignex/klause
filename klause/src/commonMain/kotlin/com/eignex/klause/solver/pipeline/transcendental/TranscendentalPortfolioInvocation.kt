@@ -1,5 +1,7 @@
 package com.eignex.klause.solver.pipeline.transcendental
 
+import com.eignex.klause.portfolio.Kind
+import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioInvocation
@@ -7,7 +9,6 @@ import com.eignex.klause.portfolio.PortfolioInvocationControls
 import com.eignex.klause.portfolio.PortfolioWorkerDescriptor
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.family
-import com.eignex.klause.portfolio.labelPrefix
 import com.eignex.klause.portfolio.routePortfolioPolicy
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
@@ -18,12 +19,12 @@ import com.eignex.klause.solver.open.TranscendentalAssignment
 import com.eignex.klause.solver.open.TranscendentalTheoryExecution
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.open.TranscendentalTheoryRequest
+import com.eignex.klause.solver.pipeline.polynomial.expandStrategyArms
 import com.eignex.klause.solver.pipeline.polynomial.polynomialWitnessVerifier
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.admission
-import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.plan.engine
 import com.eignex.klause.solver.plan.portfolioArms
 import com.eignex.klause.solver.source.EngineTuning
@@ -57,11 +58,18 @@ internal class TranscendentalPortfolioInvocation(
             if (cores > 1) Concurrency.Relaxed else Concurrency.None,
         )
         val workers = ArrayList<TranscendentalWorkerAdapter>()
-        val factories = plan.capabilities.admission(engine).portfolioArms(engine).map { strategy ->
+        val armSpecs = expandStrategyArms(
+            plan.capabilities.admission(engine).portfolioArms(engine),
+            cores,
+            "exact-transcendental",
+            LocalSearchCatalog.nonlinearArms(Kind.CSP),
+        )
+        val factories = armSpecs.map { spec ->
+            val strategy = spec.strategy
             val proves = strategy == ExecutionStrategy.COMPLETE
             val descriptor = PortfolioWorkerDescriptor(
-                label = "${strategy.labelPrefix}+exact-transcendental",
-                armId = strategy.arm,
+                label = spec.label,
+                armId = spec.armId,
                 family = strategy.family,
                 withInstructions = !proves,
                 permitsSourceProofs = proves,
@@ -70,7 +78,7 @@ internal class TranscendentalPortfolioInvocation(
             )
             PortfolioArmFactory(
                 plan,
-                strategy.arm,
+                spec.armId,
                 strategy.family,
                 binding = { SourceWorkerBinding(binding, provesResults = it.permitsSourceProofs) },
                 descriptor = descriptor,
@@ -95,7 +103,7 @@ internal class TranscendentalPortfolioInvocation(
                     controls, strategy.engine, binding, completion, tuning,
                 ))
                 workers += adapter
-                adapter.worker(strategy, slot)
+                adapter.worker(strategy, slot, spec.armId, spec.label, spec.lsArm)
             }
         }
         val budget = params.nodeBudget ?: params.strategy.nodeBudget

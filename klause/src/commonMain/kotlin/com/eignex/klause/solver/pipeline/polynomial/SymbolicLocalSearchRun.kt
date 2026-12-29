@@ -11,12 +11,16 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.meta.alns.NeighborhoodResult
+import com.eignex.klause.portfolio.LocalSearchArm
 import com.eignex.klause.portfolio.LocalSearchCatalog
+import com.eignex.klause.portfolio.labelPrefix
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.withSourceWitness
+import com.eignex.klause.solver.plan.ExecutionStrategy
+import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
@@ -56,16 +60,55 @@ internal fun SymbolicLocalSearchModel.sourceCompletion(
     }
 }
 
+internal data class StrategyArmSpec(
+    val strategy: ExecutionStrategy,
+    val armId: Int,
+    val label: String,
+    val lsArm: LocalSearchArm? = null,
+)
+
+// Fans out [ExecutionStrategy.LOCAL_SEARCH] across ranked catalog recipes when a multi-core portfolio has room for
+// multiple heuristic workers; single-core runs retain one arm with the route's default label and lead recipe.
+internal fun expandStrategyArms(
+    strategies: List<ExecutionStrategy>,
+    cores: Int,
+    suffix: String,
+    lsArms: List<LocalSearchArm>,
+): List<StrategyArmSpec> {
+    if (cores <= 1 || ExecutionStrategy.LOCAL_SEARCH !in strategies || lsArms.isEmpty()) {
+        return strategies.map { StrategyArmSpec(it, it.arm, "${it.labelPrefix}+$suffix") }
+    }
+    val lsCount = if (ExecutionStrategy.COMPLETE in strategies) maxOf(1, cores - 1) else cores
+    if (lsCount <= 1) {
+        return strategies.map { StrategyArmSpec(it, it.arm, "${it.labelPrefix}+$suffix") }
+    }
+    var nextArmId = 0
+    return buildList {
+        for (strategy in strategies) {
+            if (strategy != ExecutionStrategy.LOCAL_SEARCH) {
+                add(StrategyArmSpec(strategy, nextArmId++, "${strategy.labelPrefix}+$suffix"))
+            } else {
+                for (i in 0 until lsCount) {
+                    val arm = lsArms[i % lsArms.size]
+                    val tag = if (i >= lsArms.size) "-${i + 1}" else ""
+                    add(StrategyArmSpec(strategy, nextArmId++, "ls/${arm.label}+$suffix$tag", lsArm = arm))
+                }
+            }
+        }
+    }
+}
+
 internal fun SymbolicLocalSearchModel.searchEngine(
     completion: CandidateCompletion,
     tuning: LocalSearchTuning,
     optimizing: Boolean = false,
-): LocalSearchEngine = LocalSearchCatalog.leadRecipe(
+    arm: LocalSearchArm? = null,
+): LocalSearchEngine = (arm?.let(LocalSearchCatalog::recipe) ?: LocalSearchCatalog.leadRecipe(
     model.problem,
     optimizing,
     preferNonlinear = true,
     linearObjective = !optimizing || linearObjective != null,
-).engine(model, completion, tuning)
+)).engine(model, completion, tuning)
 
 // The controls of a search over this model. An integer pinned beyond a machine word has no finite column to assume.
 internal fun SymbolicLocalSearchModel.searchParams(

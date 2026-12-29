@@ -38,7 +38,8 @@ internal class QuadraticStrategyAdapters(
         val invocation = request.preparedPlan.quadraticEngineInvocation(objective, sense, assumptions)
         return QuadraticPortfolioInvocation(plan, objective, sense, params, native, engine, cores,
             assumptions, invocation, request.gapTolerance)
-            .execute(onAccepted = { publication?.accepted(it.objective, it.version) }) { strategy, slot, scope, read ->
+            .execute(onAccepted = { publication?.accepted(it.objective, it.version) }) { spec, slot, scope, read ->
+                val strategy = spec.strategy
                 val controls = params.copy(maximumWork = null, cancellation = scope.polynomial,
                     strategy = params.strategy.copy(
                         backtrack = slot.backtrack(params.strategy.backtrack),
@@ -56,7 +57,13 @@ internal class QuadraticStrategyAdapters(
                     ),
                 )
                 worker.readIncumbent = read
-                worker.worker(strategy, plan)
+                worker.worker(
+                    strategy,
+                    plan,
+                    armId = spec.armId,
+                    labelOverride = if (spec.lsArm != null) spec.label else null,
+                    lsArm = spec.lsArm,
+                )
             }
     }
 }

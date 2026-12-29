@@ -27,6 +27,7 @@ import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.meta.alns.NeighborhoodRepair
 import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.meta.alns.alnsNativeInstructions
+import com.eignex.klause.portfolio.LocalSearchArm
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
@@ -218,7 +219,7 @@ internal object NonlinearRealWorkerAdapter {
             )
         }
 
-        override fun openLocalSearch(): InstructionSlicedSearch {
+        override fun openLocalSearch(lsArm: LocalSearchArm?): InstructionSlicedSearch {
             prepare()
             val controls = params.strategy.localSearch
             val stop = neighborhoodStop()
@@ -227,7 +228,7 @@ internal object NonlinearRealWorkerAdapter {
             } ?: LocalSearchModel.open(model.source)
             val usesSource = localSearchSupports(sourceModel, completes = true)
             val searchModel = if (usesSource) sourceModel else LocalSearchModel.of(finite)
-            val recipe = LocalSearchCatalog.leadRecipe(
+            val recipe = lsArm?.let(LocalSearchCatalog::recipe) ?: LocalSearchCatalog.leadRecipe(
                 searchModel.problem,
                 optimizing = true,
                 preferNonlinear = true,
@@ -502,12 +503,14 @@ internal object NonlinearRealWorkerAdapter {
         }
         private val usesRealLocalSearch: Boolean get() = realLsModel != null
 
-        private fun localSearch(optimizing: Boolean = false): LocalSearchSolver =
-            LocalSearchCatalog.leadRecipe(finite, optimizing).solver(finite, completion, tuning.localSearch)
+        private fun localSearch(optimizing: Boolean = false, lsArm: LocalSearchArm? = null): LocalSearchSolver =
+            (lsArm?.let(LocalSearchCatalog::recipe) ?: LocalSearchCatalog.leadRecipe(finite, optimizing))
+                .solver(finite, completion, tuning.localSearch)
 
         private fun realLocalSearch(
             stop: ExecutionControl = ExecutionControl.Never,
             instructions: Long? = null,
+            lsArm: LocalSearchArm? = null,
         ): SymbolicSatisfaction {
             val built = checkNotNull(realLsModel)
             val realCompletion = polynomialRealCompletion(
@@ -517,9 +520,9 @@ internal object NonlinearRealWorkerAdapter {
                 params.assumptions,
                 enforcingFactors,
                 cancellation or stop,
-                ::certified,
+                certified = ::certified,
             )
-            val engine = built.searchEngine(realCompletion, tuning.localSearch, optimizing = false)
+            val engine = built.searchEngine(realCompletion, tuning.localSearch, optimizing = false, arm = lsArm)
             val runParams = built.searchParams(
                 localParams().withinInstructions(instructions),
                 params.assumptions,
@@ -604,12 +607,18 @@ internal object NonlinearRealWorkerAdapter {
             }
         }
 
+        @Suppress("LongParameterList")
         fun worker(
-            strategy: ExecutionStrategy, objective: LinearObjective?, slot: PortfolioWorkerSlot,
+            strategy: ExecutionStrategy,
+            objective: LinearObjective?,
+            slot: PortfolioWorkerSlot,
+            armId: Int = strategy.arm,
+            label: String = "${strategy.labelPrefix}+exact-nra",
+            lsArm: LocalSearchArm? = null,
         ): PortfolioWorker = when (strategy) {
             ExecutionStrategy.COMPLETE -> PortfolioWorker.of(
-                "${strategy.labelPrefix}+exact-nra",
-                strategy.arm,
+                label,
+                armId,
                 exactBacktrack().session(),
                 backtrackParams(),
                 objective,
@@ -617,34 +626,37 @@ internal object NonlinearRealWorkerAdapter {
                 .bindEvidence(ModelIdentity.of(model.source, objective))
             ExecutionStrategy.LOCAL_SEARCH -> if (usesRealLocalSearch && objective == null) {
                 PortfolioWorker.ofSolve(
-                    "${strategy.labelPrefix}+exact-nra",
-                    strategy.arm,
+                    label,
+                    armId,
                     countsInstructions = true,
-                    resumable = { realLocalSearch().open() },
+                    resumable = { realLocalSearch(lsArm = lsArm).open() },
                 ) { global, budget ->
-                    realLocalSearch(global, budget).open().runToEnd(global, cancellation) {
+                    realLocalSearch(global, budget, lsArm = lsArm).open().runToEnd(global, cancellation) {
                         TerminationReason.BudgetExhausted
                     }
                 }.bindEvidence(ModelIdentity.of(model.source, null), provesResults = false)
             } else {
                 PortfolioWorker.of(
-                    "${strategy.labelPrefix}+exact-nra", strategy.arm, localSearch(objective != null).session(),
+                    label, armId, localSearch(objective != null, lsArm).session(),
                     localParams(), objective,
                     withInstructionBudget = { p, units -> p.withinInstructions(units) })
                     .bindEvidence(ModelIdentity.of(model.source, objective), provesResults = false)
             }
-            ExecutionStrategy.ALNS -> retainedAlns(objective, slot)
+            ExecutionStrategy.ALNS -> retainedAlns(objective, slot, armId, label)
             ExecutionStrategy.MIXED -> error("admission supplies participating arms")
         }
 
         @Suppress("ReturnCount")
-        private fun retainedAlns(objective: LinearObjective?, slot: PortfolioWorkerSlot): PortfolioWorker {
-            val label = "${ExecutionStrategy.ALNS.labelPrefix}+exact-nra"
-            val arm = ExecutionStrategy.ALNS.arm
+        private fun retainedAlns(
+            objective: LinearObjective?,
+            slot: PortfolioWorkerSlot,
+            armId: Int = ExecutionStrategy.ALNS.arm,
+            label: String = "${ExecutionStrategy.ALNS.labelPrefix}+exact-nra",
+        ): PortfolioWorker {
             if (!hasDiscreteVars && objective == null) {
                 if (usesRealLocalSearch) {
                     return PortfolioWorker.ofSolve(
-                        label, arm, countsInstructions = true,
+                        label, armId, countsInstructions = true,
                         resumable = { realLocalSearch().open() },
                     ) { stop, instructions ->
                         alns(stop, instructions)
@@ -653,7 +665,7 @@ internal object NonlinearRealWorkerAdapter {
                 val inner = localSearch()
                 val session = slot.own(inner.session())
                 val local = localParams()
-                return PortfolioWorker.ofSolve(label, arm, countsInstructions = true,
+                return PortfolioWorker.ofSolve(label, armId, countsInstructions = true,
                     resumable = { session.resumableSolve(local) },
                 ) { stop, instructions ->
                     alns(stop, instructions)
@@ -667,12 +679,12 @@ internal object NonlinearRealWorkerAdapter {
                 maxIterations = if (objective == null) WITNESS_ITERATIONS else params.alnsIterations,
                 rng = kotlin.random.Random(params.localSearch.randomSeed ?: 0))
             if (objective !=
-                null) return PortfolioWorker.ofMinimize(label, arm, countsInstructions = true,
+                null) return PortfolioWorker.ofMinimize(label, armId, countsInstructions = true,
                 resumable = { driver.resumable(objective, local) }) { _, _, stop, instructions ->
                 sequenceOf(downgradeHeuristic(alnsMinimize(objective, stop, instructions)))
             }.bindEvidence(ModelIdentity.of(model.source, objective), provesResults = false)
             val probeObjective = LinearObjective(intCoefficients = LongArray(finite.numIntVars) { 1L })
-            return PortfolioWorker.ofSolve(label, arm, countsInstructions = true,
+            return PortfolioWorker.ofSolve(label, armId, countsInstructions = true,
                 resumable = { PolynomialAlnsSolve(driver.resumable(probeObjective, local)) },
             ) { stop, instructions ->
                 alns(stop, instructions)

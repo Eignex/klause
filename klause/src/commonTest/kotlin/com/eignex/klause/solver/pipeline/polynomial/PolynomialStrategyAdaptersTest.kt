@@ -17,6 +17,8 @@ import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.portfolio.Kind
+import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.MinimizeResult
@@ -34,6 +36,7 @@ import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.open.polynomialRequest
 import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
+import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.plan.prepareExecutionPlan
@@ -378,10 +381,43 @@ class PolynomialStrategyAdaptersTest {
     }
 
     @Test
-    fun `local search should still certify a pure real disjunction when no conjunctive real guide lowers`() {
+    fun `polynomial real completion should cap a runaway isolating box and double its allowance on retry`() {
+        val request = SmtLibPolynomial.parse(
+            "(declare-const x Real) (assert (= (* x x) 2)) (assert (> x 0))",
+        ).realSource().pipelineRequest()
+        val shared = request.resolvedModel()
+        val pointCheck = FinitePointCheck(shared.finite.bake(), shared.finiteEnforcingFactors)
+        val candidate = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(1.41421356))
+        shared.service.invocation().use { invocation ->
+            val completion = polynomialRealCompletion(
+                shared, invocation, pointCheck, Assumptions.None, shared.finiteEnforcingFactors,
+                ExecutionControl.Never, initialBoxWork = 1L,
+            ) { it }
+
+            assertIs<Completion.Undecided>(completion.complete(candidate, ExecutionControl.Never))
+            assertTrue(!invocation.workExhausted)
+
+            var outcome: Completion = Completion.Undecided(0L)
+            repeat(20) {
+                if (outcome !is Completion.Witness) {
+                    outcome = completion.complete(candidate, ExecutionControl.Never)
+                }
+            }
+            val witness = assertIs<Completion.Witness>(outcome)
+            val root = assertNotNull(witness.sample.completedSourceWitness?.algebraicReals?.get(0))
+            val arithmetic = AlgebraicArithmetic()
+            assertEquals(0, arithmetic.signAt(RationalPolynomial.of(-2, 0, 1), root))
+            assertTrue(arithmetic.compare(root, arithmetic.rational(BigFraction.ZERO)) > 0)
+        }
+    }
+
+    @Test
+    fun `local search should certify a pure real disjunction through lowered indicator factors`() {
         val request = SmtLibPolynomial.parse(
             "(declare-const x Real) (assert (or (= (* x x) 100) (= (* x x) 400))) (assert (> x 0))",
         ).realSource().pipelineRequest()
+        val lowered = assertNotNull(buildPolynomialRealLocalSearchModel(request.resolvedModel(), Assumptions.None))
+        assertTrue(lowered.model.problem.numBoolVars >= 2)
 
         val sat = assertIs<OpenTheoryResult.Sat>(
             OpenTheoryPipeline.execute(request, seededParams(maxFlips = 200), FiniteEngine.LOCAL_SEARCH).result,
@@ -392,6 +428,68 @@ class PolynomialStrategyAdaptersTest {
         val isTen = arithmetic.compare(x, arithmetic.rational(BigFraction.ofLong(10))) == 0
         val isTwenty = arithmetic.compare(x, arithmetic.rational(BigFraction.ofLong(20))) == 0
         assertTrue(isTen || isTwenty, "expected 10 or 20, got ${x.toExactString()}")
+    }
+
+    @Test
+    fun `local search should lower negated real atoms and certify exact solutions`() {
+        val request = SmtLibPolynomial.parse(
+            "(declare-const x Real) (assert (not (= x 0))) (assert (not (> (* x x) 9))) (assert (= (* x x) 9))",
+        ).realSource().pipelineRequest()
+        assertNotNull(buildPolynomialRealLocalSearchModel(request.resolvedModel(), Assumptions.None))
+
+        val sat = assertIs<OpenTheoryResult.Sat>(
+            OpenTheoryPipeline.execute(request, seededParams(maxFlips = 200), FiniteEngine.LOCAL_SEARCH).result,
+        )
+
+        val arithmetic = AlgebraicArithmetic()
+        val x = assertNotNull(sat.assignment.algebraicRealValue(0))
+        assertEquals(0, arithmetic.signAt(RationalPolynomial.of(-9, 0, 1), x))
+    }
+
+    @Test
+    fun `expandStrategyArms should fan out distinct catalog arms across multiple cores`() {
+        val nonlinear = LocalSearchCatalog.nonlinearArms(Kind.COP)
+        val strategies = listOf(ExecutionStrategy.COMPLETE, ExecutionStrategy.LOCAL_SEARCH, ExecutionStrategy.ALNS)
+
+        val single = expandStrategyArms(strategies, cores = 1, suffix = "exact-nra", lsArms = nonlinear)
+        assertEquals(3, single.size)
+        assertTrue(single.all { it.lsArm == null })
+
+        val quad = expandStrategyArms(strategies, cores = 4, suffix = "exact-nra", lsArms = nonlinear)
+        val lsSpecs = quad.filter { it.strategy == ExecutionStrategy.LOCAL_SEARCH }
+        assertEquals(3, lsSpecs.size)
+        assertEquals(3, lsSpecs.map { it.lsArm }.toSet().size)
+        assertEquals(quad.size, quad.map { it.armId }.toSet().size)
+
+        val pureLs = expandStrategyArms(
+            listOf(ExecutionStrategy.LOCAL_SEARCH),
+            cores = 3,
+            suffix = "exact-nra",
+            lsArms = nonlinear,
+        )
+        assertEquals(3, pureLs.size)
+        assertEquals(3, pureLs.map { it.lsArm }.toSet().size)
+    }
+
+    @Test
+    fun `multi core mixed polynomial portfolio should seat multiple local search arms`() {
+        val request = SmtLibPolynomial.parse(
+            "(declare-const x Real) (assert (= (* x x) 4)) (assert (> x 0))",
+        ).realSource().pipelineRequest()
+
+        val sat = assertIs<OpenTheoryResult.Sat>(
+            OpenTheoryPipeline.execute(
+                request,
+                seededParams(maxFlips = 200),
+                FiniteEngine.MIXED,
+                cores = 4,
+            ).result,
+        )
+
+        val arithmetic = AlgebraicArithmetic()
+        val x = assertNotNull(sat.assignment.algebraicRealValue(0))
+        assertEquals(0, arithmetic.compare(x, arithmetic.rational(BigFraction.ofLong(2))))
+        assertTrue(sat.stats.portfolio.arms.size >= 4)
     }
 
     @Test

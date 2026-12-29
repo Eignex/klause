@@ -34,6 +34,7 @@ import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.meta.alns.NeighborhoodRepair
 import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.meta.alns.alnsNativeInstructions
+import com.eignex.klause.portfolio.LocalSearchArm
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
 import com.eignex.klause.solver.objective.evaluateExact
@@ -135,7 +136,8 @@ internal fun OpenTheoryPipeline.minimize(
                     assumptions)
                     .execute(onAccepted = {
                         publication.accepted(it.objective, it.version)
-                    }) { strategy, slot, scope, read ->
+                    }) { spec, slot, scope, read ->
+                        val strategy = spec.strategy
                         val local = params.copy(nodeBudget = slot.nodeBudget,
                             maximumCandidates = slot.nativeAllowance(params.maximumCandidates),
                             maximumMoves = slot.heuristicAllowance(params.maximumMoves),
@@ -147,7 +149,13 @@ internal fun OpenTheoryPipeline.minimize(
                             strategy.engine, sense, scope, request.preparedPlan,
                             slot.nativeAllowance(QUADRATIC_NEIGHBORHOOD_DECISIONS), tuning))
                         worker.readIncumbent = read
-                        worker.worker(strategy, operation)
+                        worker.worker(
+                            strategy,
+                            operation,
+                            armId = spec.armId,
+                            labelOverride = if (spec.lsArm != null) spec.label else null,
+                            lsArm = spec.lsArm,
+                        )
                     }
             }
         }
@@ -589,7 +597,7 @@ internal class QuadraticIntegerOptimization(
             }
         }
 
-    override fun openLocalSearch(): InstructionSlicedSearch {
+    override fun openLocalSearch(lsArm: LocalSearchArm?): InstructionSlicedSearch {
         initialize()
         val worker = controls.strategy.localSearch
         val stop = neighborhoodStop()
@@ -654,7 +662,8 @@ internal class QuadraticIntegerOptimization(
             ),
             assumptions, completionStop, budget,
         )
-        return built.searchEngine(completion, tuning.localSearch, optimizing = true).resumable(guideObjective, lsParams)
+        return built.searchEngine(completion, tuning.localSearch, optimizing = true, arm = lsArm)
+            .resumable(guideObjective, lsParams)
     }
 
     private fun tryExactPoint(

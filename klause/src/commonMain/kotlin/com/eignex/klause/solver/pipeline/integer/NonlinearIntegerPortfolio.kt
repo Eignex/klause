@@ -1,5 +1,7 @@
 package com.eignex.klause.solver.pipeline.integer
 
+import com.eignex.klause.portfolio.Kind
+import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioInvocation
@@ -7,7 +9,6 @@ import com.eignex.klause.portfolio.PortfolioInvocationControls
 import com.eignex.klause.portfolio.PortfolioWorkerDescriptor
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.family
-import com.eignex.klause.portfolio.labelPrefix
 import com.eignex.klause.portfolio.routePortfolioPolicy
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.openResult
@@ -19,11 +20,11 @@ import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.PolynomialTheoryExecution
 import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
+import com.eignex.klause.solver.pipeline.polynomial.expandStrategyArms
 import com.eignex.klause.solver.pipeline.polynomial.polynomialWitnessVerifier
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.admission
-import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.plan.engine
 import com.eignex.klause.solver.plan.portfolioArms
 import com.eignex.klause.solver.source.EngineTuning
@@ -53,11 +54,18 @@ internal class NonlinearIntegerPortfolio(
         val binding = EngineInvocation(plan, identity, sourceAssumptions = polynomial.strategy.assumptions)
         val workers = ArrayList<NonlinearIntegerInvocation>()
         // Local search finds witnesses that branching over the real relaxation reaches late or never.
-        val factories = plan.capabilities.admission(engine).portfolioArms(engine).map { strategy ->
+        val armSpecs = expandStrategyArms(
+            plan.capabilities.admission(engine).portfolioArms(engine),
+            cores,
+            "exact-nia",
+            LocalSearchCatalog.nonlinearArms(Kind.CSP),
+        )
+        val factories = armSpecs.map { spec ->
+            val strategy = spec.strategy
             val proves = strategy == ExecutionStrategy.COMPLETE
             val descriptor = PortfolioWorkerDescriptor(
-                label = "${strategy.labelPrefix}+exact-nia",
-                armId = strategy.arm,
+                label = spec.label,
+                armId = spec.armId,
                 family = strategy.family,
                 withInstructions = !proves,
                 permitsSourceProofs = proves,
@@ -66,7 +74,7 @@ internal class NonlinearIntegerPortfolio(
             )
             PortfolioArmFactory(
                 plan,
-                strategy.arm,
+                spec.armId,
                 strategy.family,
                 binding = { SourceWorkerBinding(binding, provesResults = it.permitsSourceProofs) },
                 descriptor = descriptor,
@@ -85,7 +93,7 @@ internal class NonlinearIntegerPortfolio(
                 )
                 workers += worker
                 slot.own(AutoCloseable { native.observe(worker.nativeStats) })
-                worker.worker(strategy, slot)
+                worker.worker(strategy, slot, spec.armId, spec.label, spec.lsArm)
             }
         }
         val strategy = polynomial.strategy

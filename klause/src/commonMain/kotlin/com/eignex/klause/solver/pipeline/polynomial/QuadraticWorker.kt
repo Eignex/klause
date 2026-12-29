@@ -7,6 +7,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.meta.alns.NeighborhoodAlns
+import com.eignex.klause.portfolio.LocalSearchArm
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.labelPrefix
@@ -44,6 +45,7 @@ internal abstract class QuadraticWorker(
     protected val sink = SolveStatsSink(statsBackend).also { it.start() }
     private var neighborhood: NeighborhoodAlns? = null
     private var localSearch: InstructionSlicedSearch? = null
+    private var localSearchArm: LocalSearchArm? = null
     private val runtime = QuadraticWorkerRuntime(native, sense, { stats }, ::partial) {
         runAll({ traversal?.close() }, { neighborhood?.close() }, { localSearch?.close() }, sink::stop)
     }
@@ -72,7 +74,7 @@ internal abstract class QuadraticWorker(
 
     protected abstract fun openNeighborhood(): NeighborhoodAlns
 
-    protected abstract fun openLocalSearch(): InstructionSlicedSearch
+    protected abstract fun openLocalSearch(lsArm: LocalSearchArm? = null): InstructionSlicedSearch
 
     protected abstract fun neighborhoodStop(): ExecutionControl
 
@@ -93,9 +95,16 @@ internal abstract class QuadraticWorker(
         }
     }
 
-    fun worker(strategy: ExecutionStrategy, prepared: PreparedSourcePlan = plan): PortfolioWorker {
+    fun worker(
+        strategy: ExecutionStrategy,
+        prepared: PreparedSourcePlan = plan,
+        armId: Int = strategy.arm,
+        labelOverride: String? = null,
+        lsArm: LocalSearchArm? = null,
+    ): PortfolioWorker {
         val complete = strategy == ExecutionStrategy.COMPLETE
-        return PortfolioWorker.ofMinimize("${strategy.labelPrefix}+$label", strategy.arm,
+        localSearchArm = lsArm
+        return PortfolioWorker.ofMinimize(labelOverride ?: "${strategy.labelPrefix}+$label", armId,
             countsInstructions = !complete,
             resumable = {
                 when (strategy) {
@@ -121,5 +130,5 @@ internal abstract class QuadraticWorker(
         neighborhood ?: openNeighborhood().also { neighborhood = it }
 
     private fun retainedLocalSearch(): InstructionSlicedSearch =
-        localSearch ?: openLocalSearch().also { localSearch = it }
+        localSearch ?: openLocalSearch(localSearchArm).also { localSearch = it }
 }
