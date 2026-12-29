@@ -22,6 +22,7 @@ import com.eignex.klause.propagation.holeReasonFor
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.recordingState
+import com.eignex.klause.propagation.restrictIntToSurvivors
 import com.eignex.klause.propagation.rootPropagatedState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
@@ -35,6 +36,49 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class TablePropagatorTest {
+
+    @Test
+    fun `an interval excluded by one survivor restriction should cite its premise within bounded work`() {
+        val table = Table(
+            intArrayOf(0, 1),
+            longArrayOf(0, 0, 1, 1, 1025, 0),
+            hi = longArrayOf(0, 0, 1024, 1, 1025, 0),
+        )
+        val state = rootPropagatedState(intProblem(table, IntDomain(0, 1025), IntDomain(0, 1), IntDomain(0, 1)))
+        state.currentLevel = 1
+        check(state.setInt(2, 1))
+        val premise = Lit.make(state.atomVarGe(2, 1), false)
+        check(state.restrictIntToSurvivors(0, longArrayOf(0, 1025), intArrayOf(premise)))
+        assertNull(state.runToFixpoint(allFactors = false))
+        assertEquals(0L, state.intDomains[1].max)
+        state.workLimit = state.work + 256
+
+        val reason = state.reasonOf(assertNotNull(state.intMaxAntecedents[1]))
+
+        assertEquals(listOf(premise), reason?.toList())
+    }
+
+    @Test
+    fun `an interval reason should retain earlier holes allowed by the restriction and ignore later removals`() {
+        val table = Table(
+            intArrayOf(0, 1),
+            longArrayOf(0, 0, 1, 1),
+            hi = longArrayOf(6, 0, 4, 1),
+        )
+        val state = rootPropagatedState(intProblem(table, IntDomain(0, 6), IntDomain(0, 1), IntDomain(0, 1)))
+        state.currentLevel = 1
+        check(state.excludeIntValue(0, 2))
+        check(state.setInt(2, 1))
+        val premise = Lit.make(state.atomVarGe(2, 1), false)
+        check(state.restrictIntToSurvivors(0, longArrayOf(0, 2, 5, 6), intArrayOf(premise)))
+        assertNull(state.runToFixpoint(allFactors = false))
+        val marker = assertNotNull(state.intMaxAntecedents[1])
+        check(state.restrictIntToSurvivors(0, longArrayOf(0, 6)))
+
+        val reason = assertNotNull(state.reasonOf(marker))
+
+        assertEquals(setOf(premise, Lit.make(state.atomVarEq(0, 2), true)), reason.toSet())
+    }
 
     @Test
     fun `a smaller table should discard full supports and high words from the preceding sweep`() {
