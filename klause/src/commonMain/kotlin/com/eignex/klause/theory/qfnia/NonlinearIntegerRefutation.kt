@@ -364,22 +364,6 @@ internal class NonlinearIntegerRefuter private constructor(
     }
 }
 
-// Runs exact nonlinear-integer refutation and bound tightening to fixpoint.
-internal fun refuteAndTightenNonlinearIntegers(
-    atoms: List<PolynomialAtom>,
-    integerCoordinates: Set<Int>,
-    condition: PolynomialCondition,
-    arithmetic: PolynomialArithmetic,
-): NonlinearIntegerRefutation {
-    val refuter = NonlinearIntegerRefuter.prepare(atoms, integerCoordinates, condition, arithmetic)
-    while (true) {
-        val verdict = refuter.step()
-        if (verdict != null) {
-            return if (verdict) NonlinearIntegerRefutation(infeasible = true) else refuter.drainTightened()
-        }
-    }
-}
-
 // Fast combined nonlinear-integer refutation for a single Boolean region inside CAD:
 // runs the priority bound/interval/divisibility pass (exact LP and CAD follow immediately on the region,
 // while node-level refutation drains deferred small-move propagation resumably) and passes tightened bounds
