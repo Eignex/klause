@@ -49,8 +49,34 @@ internal data class PortfolioInvocationControls(
 // Reserves `share` of the schedule for the backtrack arms, which divide it evenly.
 internal fun completeShares(workers: List<PortfolioWorker>, share: Double): DoubleArray {
     val complete = workers.indices.filter { workers[it].family == ArmFamily.Backtrack }
+    if (complete.isEmpty() || share <= 0.0) return doubleArrayOf()
     return DoubleArray(workers.size) { if (it in complete) share / complete.size else 0.0 }
 }
+
+// Gives the leading complete proof arm extra initial probe weight so fast exact solves finish before heuristic arms
+// materialize on a single lane.
+internal fun leadingCompleteProbeWeights(workers: List<PortfolioWorker>): IntArray {
+    val initial = workers.indices.filter {
+        !workers[it].startAfterIncumbent && !workers[it].improvementOnly && !workers[it].auxiliaryProof
+    }
+    val leader = initial.firstOrNull {
+        workers[it].family == ArmFamily.Backtrack && workers[it].permitsSourceProofs
+    } ?: return intArrayOf()
+    return IntArray(workers.size) { if (it == leader) (initial.size - 1).coerceAtLeast(1) else 1 }
+}
+
+// Shared policy for non-finite mixed portfolios: applies the model's `ProblemProfile` prior, reserves the
+// complete-search floor when a complete arm is seated, and optionally lets complete search lead the probe round.
+internal fun routePortfolioPolicy(
+    workers: List<PortfolioWorker>,
+    profile: ProblemProfile,
+    completeShare: Double = ROUTE_COMPLETE_SHARE,
+    leadWithComplete: Boolean = false,
+): PortfolioInvocationPolicy = PortfolioInvocationPolicy(
+    profile = profile,
+    shares = completeShares(workers, completeShare),
+    probeWeights = if (leadWithComplete) leadingCompleteProbeWeights(workers) else intArrayOf(),
+)
 
 internal class PortfolioInvocationPolicy(
     val profile: ProblemProfile? = null,

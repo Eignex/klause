@@ -58,14 +58,14 @@ import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioIncumbents
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
-import com.eignex.klause.portfolio.PortfolioInvocationPolicy
 import com.eignex.klause.portfolio.PortfolioTerminalCheck
 import com.eignex.klause.portfolio.PortfolioTerminalPublication
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerDescriptor
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.SourceWorkerBinding
-import com.eignex.klause.portfolio.completeShares
+import com.eignex.klause.portfolio.problemProfileOf
+import com.eignex.klause.portfolio.routePortfolioPolicy
 import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.projection.FactorProjectionProviders
@@ -520,7 +520,7 @@ private class NumericalPolynomialExecution(
                 }
 
                 fun runSpatial(scope: ExecutionScope?): Boolean {
-                    if (engine == FiniteEngine.MIXED && hasDiscreteDecisions) {
+                    if (engine == FiniteEngine.MIXED) {
                         return runPortfolio(
                             scope = scope,
                             presolvedBuild = presolvedBuild,
@@ -784,8 +784,9 @@ private class NumericalPolynomialExecution(
         val evidence = PortfolioEvidence(identity, CandidateVerifier.trusting()).also { ev ->
             if (bnbInvocation != null) ev.bindInvocation(bnbInvocation, stop)
         }
+        val profile = problemProfileOf(lsProblem, optimizing = lsObjective != null)
         val portfolio = PortfolioInvocation(preparedPlan, factories, controls, evidence) { workers ->
-            PortfolioInvocationPolicy(shares = completeShares(workers, 0.75))
+            routePortfolioPolicy(workers, profile)
         }
         return portfolio.use { exec ->
             if (objective == null) {

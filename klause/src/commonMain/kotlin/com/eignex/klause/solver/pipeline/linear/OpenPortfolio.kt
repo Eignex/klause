@@ -27,6 +27,7 @@ import com.eignex.klause.localsearch.localSearchSupports
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.relaxation.lpSeed
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
+import com.eignex.klause.meta.alns.neighborhoodAlnsWorker
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioArmFactory
@@ -34,7 +35,6 @@ import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioIncumbents
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
-import com.eignex.klause.portfolio.PortfolioInvocationPolicy
 import com.eignex.klause.portfolio.PortfolioTerminalCheck
 import com.eignex.klause.portfolio.PortfolioTerminalPublication
 import com.eignex.klause.portfolio.PortfolioWorker
@@ -43,9 +43,9 @@ import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.SearchSessionClauseBridge
 import com.eignex.klause.portfolio.SharedClausePool
 import com.eignex.klause.portfolio.SourceWorkerBinding
-import com.eignex.klause.portfolio.completeShares
 import com.eignex.klause.portfolio.kind
 import com.eignex.klause.portfolio.problemProfileOf
+import com.eignex.klause.portfolio.routePortfolioPolicy
 import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.result.MinimizeResult
@@ -179,13 +179,11 @@ internal class OpenPortfolio(
                 .bindInvocation(binding, lifetime.includingStop( cancellation),
                 ),
         ) { workers ->
-            val probeWeights = if (request?.route == ProblemPipeline.EXACT_LRA) {
-                leadingProbeWeights(workers)
-            } else intArrayOf()
-            PortfolioInvocationPolicy(
+            routePortfolioPolicy(
+                workers,
                 problemProfileOf(model, optimizing = false),
-                completeShares(workers, if (request != null) OPEN_THEORY_SHARE else 0.0),
-                probeWeights = probeWeights,
+                completeShare = if (request != null) OPEN_THEORY_SHARE else 0.0,
+                leadWithComplete = request != null,
             )
         }
         return portfolio.use { it.solve(cancellation) }.openResult()
@@ -283,6 +281,7 @@ internal class OpenPortfolio(
                 )
             }
             addAll(localSearch)
+            alnsFactory(firstLocalArm + localSearch.size, objective, identity, stop)?.let(::add)
         }
         if (factories.isEmpty()) {
             return OpenTheoryOptimum.Bounded(
@@ -306,7 +305,7 @@ internal class OpenPortfolio(
             reseedStaleThreshold = 0,
         )
         val portfolio = PortfolioInvocation(preparedPlan, boundFactories, controls, evidence) { arms ->
-            PortfolioInvocationPolicy(profile, completeShares(arms, share))
+            routePortfolioPolicy(arms, profile, completeShare = share)
         }
         val accepted: (VerifiedIncumbent<Sample, OpenIncumbentValue>) -> Unit = { point ->
             val value = SourceValue.Rational(point.objective.source)
@@ -538,6 +537,58 @@ internal class OpenPortfolio(
         override fun close() = descent.close()
     }
 
+    private fun alnsFactory(
+        armId: Int,
+        objective: LinearObjective,
+        identity: ModelIdentity,
+        stop: ExecutionControl,
+    ): PortfolioArmFactory? {
+        if (request == null || completeOnly || (model.numBoolVars == 0 && model.numIntVars == 0)) return null
+        val label = "alns/exact-neighborhood"
+        return PortfolioArmFactory(
+            preparedPlan,
+            armId,
+            ArmFamily.Lns,
+            descriptor = PortfolioWorkerDescriptor(
+                label = label,
+                armId = armId,
+                family = ArmFamily.Lns,
+                withInstructions = true,
+                startAfterIncumbent = true,
+                permitsSourceProofs = false,
+                evidenceModel = identity,
+            ),
+        ) { slot ->
+            val local = workerParams(slot)
+            lateinit var worker: PortfolioWorker
+            val adapter = slot.own(
+                OpenExactNeighborhood(
+                    sourceModel, local, objective, preparedPlan, tuning.lp,
+                    invocation = { worker.evidenceInvocation },
+                ),
+            )
+            worker = neighborhoodAlnsWorker(
+                label,
+                armId,
+                ArmFamily.Lns,
+                objective,
+                stop,
+                timeout = theoryParams.timeout,
+                exhausted = { adapter.exhausted },
+                declined = { adapter.declined },
+                open = {
+                    adapter.search(
+                        slot.seed,
+                        maximumImprovementMoves = theoryParams.alnsIterations.toLong(),
+                    )
+                },
+            ).bindEvidence(identity, provesResults = false).also {
+                it.startAfterIncumbent = true
+            }
+            worker
+        }
+    }
+
     private fun localSearchFactories(
         firstArm: Int,
         cancellation: ExecutionControl,
@@ -545,11 +596,6 @@ internal class OpenPortfolio(
     ): List<PortfolioArmFactory> {
         if (completeOnly || localSearchArms <= 0) return emptyList()
         if (!searchesContinuousOnly && model.numIntVars == 0 && model.numBoolVars == 0) {
-            return emptyList()
-        }
-        // Decidable open satisfaction models without finite CP integer columns are solved directly by the theory;
-        // finite-domain CBLS over synthetic open windows and its eager LP seed only contend with that search.
-        if (request != null && objective == null && request.componentPlan.cpIntVars.isEmpty()) {
             return emptyList()
         }
         val wideIntPins = wideIntegerPins(model)
@@ -576,13 +622,14 @@ internal class OpenPortfolio(
         val needsCompletion = model.numRealVars > 0 || dropsFactors || hasCondition
         if (!localSearchSupports(searchModel, completes = needsCompletion)) return emptyList()
         val lazySeed = lazy {
-            if (dropsFactors) return@lazy null
+            if (dropsFactors || (request != null && objective == null)) return@lazy null
             val seedStop = if (cancellation.workScheduled()) cancellation else cancellation or
                 ExecutionControl.after(OPEN_SEED_BUDGET)
             model.lpSeed(searchModel.domains, seedStop, tuning.lp)
         }
         val profile = problemProfileOf(model, optimizing = objective != null)
-        val recipes = LocalSearchCatalog.diverse(profile.kind, localSearchArms, profile)
+        val armCount = if (request != null && objective == null && lanes <= 1) 1 else localSearchArms
+        val recipes = LocalSearchCatalog.diverse(profile.kind, armCount, profile)
         return recipes.mapIndexed { i, recipe ->
             val label = "ls/${recipe.label}"
             PortfolioArmFactory(
@@ -875,16 +922,6 @@ internal fun inWindows(sample: Sample, searchModel: LocalSearchModel): Sample {
     }
     if ((0 until sample.numIntVars).all { domains[it].contains(sample.intValue(it)) }) return sample
     return sample.copy(ints = LongArray(domains.size) { domains[it].clamp(sample.intValue(it)) })
-}
-
-private fun leadingProbeWeights(workers: List<PortfolioWorker>): IntArray {
-    val initial = workers.indices.filter {
-        !workers[it].startAfterIncumbent && !workers[it].improvementOnly && !workers[it].auxiliaryProof
-    }
-    val leader = initial.firstOrNull {
-        workers[it].family == ArmFamily.Backtrack && workers[it].permitsSourceProofs
-    } ?: return intArrayOf()
-    return IntArray(workers.size) { if (it == leader) (initial.size - 1).coerceAtLeast(1) else 1 }
 }
 
 private fun wideIntegerPins(model: Problem): Map<Int, BigFraction> = buildMap {

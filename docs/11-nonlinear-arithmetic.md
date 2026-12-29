@@ -162,14 +162,13 @@ simply checked, and a failed guess rules out nothing beyond that guess.
 In numerical mode, open nonlinear integer models — including quadratic objectives over
 factor models — use the box search of the previous section, where the final check still
 computes the integer part exactly. That route also optimizes linear and quadratic
-objectives, with the bounds and gap of that search. When mixed search runs on a numerical
-model with discrete decisions, [local search](07-local-search.md) runs alongside box
-search with continuous-polish recipes, checking every candidate under source tolerances
-and feeding incumbents to box search while leaving all proofs to it. Purely continuous
-models and explicit backtracking run without local search. On one core the tree gets
-the first short turn, so a quick proof can finish before the walk starts. If the
-problem stays open, each search resumes where it left off. Requesting local search
-directly runs those recipes alone without claiming proofs.
+objectives, with the bounds and gap of that search. In mixed search, [local search](07-local-search.md)
+runs alongside box search with continuous-polish recipes across both discrete and continuous
+models, checking every candidate under source tolerances and feeding incumbents to box search
+while leaving all proofs to it. Explicit backtracking runs without local search. On one core
+the tree gets the first short turn, so a quick proof can finish before the walk starts. If the
+problem stays open, each search resumes where it left off. Requesting local search directly
+runs those recipes alone without claiming proofs.
 
 ## Polynomial reals
 

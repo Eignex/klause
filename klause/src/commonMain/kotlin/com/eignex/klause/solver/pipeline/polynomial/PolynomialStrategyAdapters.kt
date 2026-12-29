@@ -5,9 +5,12 @@ import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
 import com.eignex.klause.portfolio.PortfolioInvocationResources
+import com.eignex.klause.portfolio.PortfolioWorkerDescriptor
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.family
+import com.eignex.klause.portfolio.problemProfileOf
+import com.eignex.klause.portfolio.routePortfolioPolicy
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.conditionedRoot
@@ -110,33 +113,49 @@ internal class PolynomialStrategyAdapters(
         val binding = EngineInvocation(plan, identity, objective, sourceAssumptions = params.assumptions)
         val operation = if (objective == null) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE
         val admission = plan.capabilities.admission(engine, operation)
-        // Heuristic arms only explore the finite projection; without free discrete variables they repeat
-        // the complete arm's single polynomial check without resumable progress.
+        // Heuristic arms currently explore only the finite projection; without free discrete variables
+        // they repeat the complete arm's single polynomial check without resumable progress.
         val selected = if (engine == FiniteEngine.MIXED &&
             ExecutionStrategy.COMPLETE in admission.arms &&
-            hasFreeDiscreteVars()
+            !hasFreeDiscreteVars()
         ) {
-            admission.arms
+            listOf(ExecutionStrategy.COMPLETE)
         } else admission.portfolioArms(engine)
         val factories = selected.map { strategy ->
             val executionAssumptions = if (strategy == ExecutionStrategy.COMPLETE) {
                 params.backtrack.withAssumptions(params.assumptions).assumptions
             } else params.localSearch.withAssumptions(params.assumptions).assumptions
             val workerBinding = EngineInvocation(plan, identity, objective, params.assumptions, executionAssumptions)
+            val deferAlns = engine == FiniteEngine.MIXED && strategy == ExecutionStrategy.ALNS
+            val descriptor = PortfolioWorkerDescriptor(
+                label = "${strategy.name.lowercase()}+exact-nra",
+                armId = strategy.arm,
+                family = strategy.family,
+                withInstructions = strategy != ExecutionStrategy.COMPLETE,
+                startAfterIncumbent = deferAlns,
+                permitsSourceProofs = strategy == ExecutionStrategy.COMPLETE,
+                evidenceModel = identity,
+                executionAssumptions = executionAssumptions,
+            )
             PortfolioArmFactory(plan, strategy.arm, strategy.family, binding = {
                 SourceWorkerBinding(workerBinding, provesResults = it.permitsSourceProofs)
-            }) { slot ->
-                adapter(slot, workerParams(slot), workerBinding).worker(strategy, objective, slot)
+            }, descriptor = descriptor) { slot ->
+                adapter(slot, workerParams(slot), workerBinding).worker(strategy, objective, slot).also {
+                    if (deferAlns) it.startAfterIncumbent = true
+                }
             }
         }
         val complete = engine == FiniteEngine.BACKTRACK
         val seed = if (complete) params.backtrack.randomSeed else params.localSearch.randomSeed
         val budget = params.nodeBudget(engine)
+        val profile = problemProfileOf(model.source, optimizing = objective != null)
         return PortfolioInvocation(plan, factories,
             PortfolioInvocationControls(parallelism = parallelism,
                 seed = seed ?: 0, cancellation = cancellation,
                 nodeBudget = budget, reseedStaleThreshold = 0),
             PortfolioEvidence(identity, polynomialWitnessVerifier(binding, cancellation))
-                .bindInvocation(binding, cancellation), objective)
+                .bindInvocation(binding, cancellation), objective) { workers ->
+            routePortfolioPolicy(workers, profile, leadWithComplete = objective == null)
+        }
     }
 }

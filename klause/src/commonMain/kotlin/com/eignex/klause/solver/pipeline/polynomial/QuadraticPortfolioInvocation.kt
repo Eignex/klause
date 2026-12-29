@@ -7,19 +7,23 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioIncumbents
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
-import com.eignex.klause.portfolio.PortfolioInvocationPolicy
 import com.eignex.klause.portfolio.PortfolioTerminalCheck
 import com.eignex.klause.portfolio.PortfolioTerminalPublication
 import com.eignex.klause.portfolio.PortfolioWorker
+import com.eignex.klause.portfolio.PortfolioWorkerDescriptor
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
-import com.eignex.klause.portfolio.completeShares
+import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.family
+import com.eignex.klause.portfolio.labelPrefix
+import com.eignex.klause.portfolio.problemProfileOf
+import com.eignex.klause.portfolio.routePortfolioPolicy
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
@@ -50,6 +54,8 @@ import com.eignex.klause.solver.result.QuadraticObjectiveBound
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.withIncumbent
 import com.eignex.klause.solver.result.withStats
+import com.eignex.klause.stats.ProblemClass
+import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
@@ -105,11 +111,40 @@ internal class QuadraticPortfolioInvocation(
                 null, TerminationReason.Unsupported, sense, SolveStats.EMPTY)
         }
         val factories = admission.portfolioArms(engine).map { strategy ->
-            PortfolioArmFactory(plan, strategy.arm, strategy.family) { slot ->
+            val proves = strategy == ExecutionStrategy.COMPLETE
+            val deferAlns = engine == FiniteEngine.MIXED && strategy == ExecutionStrategy.ALNS
+            val descriptor = PortfolioWorkerDescriptor(
+                label = "${strategy.labelPrefix}+quadratic",
+                armId = strategy.arm,
+                family = strategy.family,
+                withInstructions = !proves,
+                startAfterIncumbent = deferAlns,
+                permitsSourceProofs = proves,
+                evidenceModel = identity,
+                executionAssumptions = assumptions,
+            )
+            PortfolioArmFactory(
+                plan,
+                strategy.arm,
+                strategy.family,
+                binding = {
+                    SourceWorkerBinding(
+                        identity,
+                        provesResults = proves,
+                        preparedPlan = plan,
+                        quadraticInvocation = expected,
+                    )
+                },
+                descriptor = descriptor,
+            ) { slot ->
                 val scope = native.worker(slot.index, params.maximumWork?.let(slot::nativeAllowance))
-                create(strategy, slot, scope, ::acceptedIncumbent)
+                create(strategy, slot, scope, ::acceptedIncumbent).also {
+                    if (deferAlns) it.startAfterIncumbent = true
+                }
             }
         }
+        val profile = (plan.originalSource as? Problem)?.let { problemProfileOf(it, optimizing = true) }
+            ?: ProblemProfile(ProblemClass.Open, optimizing = true, wide = true, scheduling = false)
         val invocation = PortfolioInvocation(plan, factories,
             PortfolioInvocationControls(parallelism = if (engine == FiniteEngine.FIXED) 1 else cores,
                 seed = params.strategy.localSearch.randomSeed ?: 1L,
@@ -124,7 +159,7 @@ internal class QuadraticPortfolioInvocation(
                     QuadraticIncumbent(sample, publication.incumbent.value),
                     AlgebraicArithmetic(PolynomialArithmetic(verification, limits)),
                 ).refusal() ?: Verification.Accepted(candidate)
-            })) { PortfolioInvocationPolicy(shares = completeShares(it, 0.5)) }
+            })) { routePortfolioPolicy(it, profile) }
         val scalar = invocation.use {
             it.minimize(native.polynomial, null, incumbents,
                 PortfolioTerminalCheck { worker, search ->

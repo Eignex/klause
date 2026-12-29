@@ -84,7 +84,31 @@ internal fun SymbolicLocalSearchModel.searchParams(
 internal class SymbolicSatisfaction(private val engine: LocalSearchEngine, private val params: LocalSearchParams) {
     fun solve(): SolveResult = engine.solve(params, warm = null).withSourceWitness()
 
-    fun open(): InstructionSlicedSolve = engine.resumableSolve(params).mapResults(SolveResult::withSourceWitness)
+    fun open(): InstructionSlicedSolve {
+        val delegate = engine.resumableSolve(params).mapResults(SolveResult::withSourceWitness)
+        return object : InstructionSlicedSolve by delegate {
+            private var stopped: SolveResult? = null
+            override val isDone: Boolean get() = stopped != null || delegate.isDone
+            override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
+                runSlice(SliceAllowance(global, sliceMillis, sliceNodes))
+
+            override fun runSlice(allowance: SliceAllowance): SolveResult? = stopped ?: when {
+                params.cancellation() && !allowance.global() -> stopNow()
+                else -> delegate.runSlice(allowance) ?: if (params.cancellation() && !allowance.global()) {
+                    stopNow()
+                } else null
+            }
+
+            private fun stopNow(): SolveResult {
+                val reason = if (params.cancellation.deadline()?.hasPassedNow() == true) {
+                    TerminationReason.Timeout
+                } else {
+                    TerminationReason.Cancelled
+                }
+                return SolveResult.Unknown(reason, delegate.stats).also { stopped = it }
+            }
+        }
+    }
 }
 
 // Runs the search until it answers, ends or is stopped, and closes it.

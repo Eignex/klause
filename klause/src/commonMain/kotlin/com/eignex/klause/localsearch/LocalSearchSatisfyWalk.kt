@@ -44,6 +44,7 @@ internal fun LocalSearchEngine.streamImpl(
         var stallCount = 0L
         var everFeasible = false
         val continuousStart = fixedDiscreteContinuous(state)
+        val singleFixedPoint = continuousStart && problem.factors.none { it.variables.reals.isNotEmpty() }
         var checkContinuousStart = continuousStart
 
         var partialWeights = false
@@ -120,7 +121,7 @@ internal fun LocalSearchEngine.streamImpl(
                             pause()
                             continue
                         }
-                        if (unboundedEmpty) break
+                        if (unboundedEmpty || singleFixedPoint) break
                         if (state.cost == 0L) {
                             countedRestart()
                             if (checkpoint?.shouldPause(moves) == true) pause()

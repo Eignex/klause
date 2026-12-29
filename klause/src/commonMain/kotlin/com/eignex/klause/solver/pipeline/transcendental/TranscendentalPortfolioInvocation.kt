@@ -4,10 +4,11 @@ import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
-import com.eignex.klause.portfolio.PortfolioInvocationPolicy
+import com.eignex.klause.portfolio.PortfolioWorkerDescriptor
 import com.eignex.klause.portfolio.SourceWorkerBinding
-import com.eignex.klause.portfolio.completeShares
 import com.eignex.klause.portfolio.family
+import com.eignex.klause.portfolio.labelPrefix
+import com.eignex.klause.portfolio.routePortfolioPolicy
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.execution.openResult
@@ -18,6 +19,7 @@ import com.eignex.klause.solver.open.TranscendentalTheoryExecution
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.open.TranscendentalTheoryRequest
 import com.eignex.klause.solver.pipeline.polynomial.polynomialWitnessVerifier
+import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.admission
@@ -25,6 +27,8 @@ import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.plan.engine
 import com.eignex.klause.solver.plan.portfolioArms
 import com.eignex.klause.solver.source.EngineTuning
+import com.eignex.klause.stats.ProblemClass
+import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.kumulant.core.Concurrency
 
@@ -54,9 +58,23 @@ internal class TranscendentalPortfolioInvocation(
         )
         val workers = ArrayList<TranscendentalWorkerAdapter>()
         val factories = plan.capabilities.admission(engine).portfolioArms(engine).map { strategy ->
-            PortfolioArmFactory(plan, strategy.arm, strategy.family, binding = {
-                SourceWorkerBinding(binding, provesResults = it.permitsSourceProofs)
-            }) { slot ->
+            val proves = strategy == ExecutionStrategy.COMPLETE
+            val descriptor = PortfolioWorkerDescriptor(
+                label = "${strategy.labelPrefix}+exact-transcendental",
+                armId = strategy.arm,
+                family = strategy.family,
+                withInstructions = !proves,
+                permitsSourceProofs = proves,
+                evidenceModel = identity,
+                executionAssumptions = binding.assumptions,
+            )
+            PortfolioArmFactory(
+                plan,
+                strategy.arm,
+                strategy.family,
+                binding = { SourceWorkerBinding(binding, provesResults = it.permitsSourceProofs) },
+                descriptor = descriptor,
+            ) { slot ->
                 val strategyParams = params.strategy
                 val controls = params.copy(
                     maximumWork = params.maximumWork?.let(slot::nativeAllowance),
@@ -86,6 +104,7 @@ internal class TranscendentalPortfolioInvocation(
         } else {
             params.strategy.localSearch.randomSeed
         }
+        val profile = ProblemProfile(ProblemClass.Open, optimizing = false, wide = true, scheduling = false)
         val invocation = PortfolioInvocation(
             plan,
             factories,
@@ -98,7 +117,7 @@ internal class TranscendentalPortfolioInvocation(
             ),
             PortfolioEvidence(identity, polynomialWitnessVerifier(binding, scope))
                 .bindInvocation(binding, scope),
-        ) { PortfolioInvocationPolicy(shares = completeShares(it, 0.75)) }
+        ) { routePortfolioPolicy(it, profile, leadWithComplete = true) }
         val result = invocation.use { it.solve(scope) }
         val published = result.openResult(::TranscendentalAssignment) {
             when {
