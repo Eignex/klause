@@ -290,19 +290,12 @@ internal object OpbDecoder {
             val compact = builder.build()
             val problem = if (layout == null) compact else compact.copy(sourceLayout = layout)
             val attachment = SourceAttachment(problem, emptyIntArray(), boolFolds)
-            val linearObjective = objective?.toLinearObjective()?.inBooleanLayout(layout)
+            val linearObjective = objective?.toLinearObjective()?.inBooleanLayout(layout, document::sourceCost)
             return DeferredSourceOutcome.Ready(
                 attachment = attachment,
                 objective = linearObjective,
                 sense = if (linearObjective != null) ObjectiveSense.MINIMIZE else null,
-                exactObjectiveValue = when {
-                    linearObjective == null -> null
-                    layout == null -> linearObjective::evaluateExact
-                    else -> { sample ->
-                        if (sample.numbered?.layout === layout) linearObjective.evaluateExact(sample)
-                        else document.sourceCost(sample)
-                    }
-                },
+                exactObjectiveValue = linearObjective?.let { it::evaluateExact },
             )
         }
 

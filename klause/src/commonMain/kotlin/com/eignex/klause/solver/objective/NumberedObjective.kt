@@ -33,7 +33,7 @@ internal fun Problem.bindNumberedObjective(objective: Objective): NumberedObject
     val score = if (objective is LinearObjective) {
         val weights = LongArray(width)
         for (id in checkNotNull(support)) weights[target.column(id)] = objective.boolWeightValues[id]
-        objective.copy(boolWeights = weights).inBooleanLayout(target)
+        objective.copy(boolWeights = weights).inBooleanLayout(target, objective::evaluateExact)
     } else objective
     if (target === layout) return NumberedObjective(this, score, null)
     val columns = IntArray(numBoolVars) { id ->

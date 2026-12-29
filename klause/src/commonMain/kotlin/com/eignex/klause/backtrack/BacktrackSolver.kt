@@ -96,6 +96,14 @@ class BacktrackSolver internal constructor(
     /** Open a stateful session retaining root-valid learned clauses, branching activities, and LP basis state. */
     override fun session(): BacktrackSession = BacktrackSession(this)
 
+    private fun BacktrackParams.forQuery(query: NumberedOptimization): BacktrackParams = copy(
+        assumptions = query.scope.compact,
+        improvedSolutionSink = improvedSolutionSink?.let { sink ->
+            { point, score -> sink(query.scope.lift(point), score) }
+        },
+        toleranceCheck = toleranceCheck?.let { check -> { point -> check(query.scope.lift(point)) } },
+    )
+
     /** Solve once and return a [SolveResult]. */
     fun solve(): SolveResult = solve(BacktrackParams())
 
@@ -118,7 +126,7 @@ class BacktrackSolver internal constructor(
     override fun resumable(objective: Objective, params: BacktrackParams): ResumableSearch = when {
         problem.sourceLayout != null -> {
             val query = NumberedOptimization(problem, objective, params.assumptions, params.cancellation)
-            compactSolver(query.problem).resumable(query.score, params.copy(assumptions = query.scope.compact))
+            compactSolver(query.problem).resumable(query.score, params.forQuery(query))
                 .inSourceOrder(query.scope)
         }
         objective !is LinearObjective -> ResumableScoredMinimize(this, objective, params)
@@ -401,7 +409,7 @@ class BacktrackSolver internal constructor(
         if (problem.sourceLayout != null) {
             val query = NumberedOptimization(problem, objective, params.assumptions, params.cancellation)
             return compactSolver(query.problem)
-                .openImprovements(query.score, params.copy(assumptions = query.scope.compact))
+                .openImprovements(query.score, params.forQuery(query))
                 .inSourceOrder(query.scope)
         }
         return if (objective is LinearObjective) {

@@ -183,7 +183,7 @@ class SourceSetupRequest private constructor(
     )
 
     internal fun finiteObjective(workingObjective: LinearObjective? = objective): LinearObjective? {
-        val selected = workingObjective ?: return null
+        val selected = workingObjective?.compactObjective ?: return null
         if (!maximize) return selected
         require(
             selected.constant != Long.MIN_VALUE &&
@@ -309,7 +309,7 @@ object SourceSetup {
         val linearUnits = units?.takeIf { it.problem === problem }?.objective
         val route = problem.pipelineRoute(
             selection = projections,
-            objective = activeRequest.objective ?: linearUnits,
+            objective = activeRequest.objective?.compactObjective ?: linearUnits,
             maximize = activeRequest.maximize,
             boundCancellation = activeRequest.boundCancellation,
             preparationCancellation = stop,
