@@ -47,6 +47,7 @@ internal class FlatZincCompiler(
     internal val unboundedIntHi = integerSemantics.upper ?: Long.MAX_VALUE
     private val builder = ProblemBuilder(settings, sourceSemantics)
     private val elementBooleanViews = MutableIntIntMap()
+    internal val booleanArrayValues = HashMap<BooleanArray, LongArray>()
     private val constIntVars = MutableLongIntMap()
     private val constFloatVars = HashMap<Long, FloatCoordinate>()
     private var constBoolTrue: Int = -1
@@ -255,7 +256,19 @@ internal class FlatZincCompiler(
         val value = arrayInitializer(name, type, initializer, isVar)
         if (!isVar) {
             val lit = value ?: failHere("parameter array `$name` requires an initializer")
-            val arr = compileParamArray(name, type.element, lit)
+            val source = (initializer as? FznExpr.Ident)?.let { arrays[it.name] }
+            val arr = when (source) {
+                is FlatZincArray.BoolParam -> source.copy(name = name)
+                is FlatZincArray.FloatParam -> source.copy(name = name)
+                is FlatZincArray.IntSetParam -> source.copy(name = name)
+                is FlatZincArray.IntParam -> if (type.element.isFloat()) {
+                    compileParamArray(name, type.element, lit)
+                } else {
+                    source.copy(name = name)
+                }
+                else -> compileParamArray(name, type.element, lit)
+            }
+            validateParameterArray(name, type.element, arr)
             arrays[name] = arr
             params[name] = ParamValue.Array(arr)
             return
@@ -335,6 +348,26 @@ internal class FlatZincCompiler(
             }
         }
         arrays[name] = FlatZincArray.Vars(name, varIds, arrayElementKind(type.element), coordinates?.toList())
+    }
+
+    private fun validateParameterArray(name: String, element: FznType, array: FlatZincArray) {
+        val valid = when {
+            element is FznType.FloatRange && array is FlatZincArray.FloatParam ->
+                array.values.all { it in element.lo..element.hi }
+
+            element is FznType.SetOfInt && array is FlatZincArray.IntSetParam -> {
+                val allowed = allowedSetElements(element.element, name) ?: return
+                array.values.all { allowed.containsAllRuns(it) }
+            }
+
+            array is FlatZincArray.IntParam -> {
+                val allowed = allowedSetElements(element, name) ?: return
+                array.values.all { it in allowed }
+            }
+
+            else -> true
+        }
+        if (!valid) failHere("array `$name` contains a value outside its declared domain")
     }
 
     internal fun arrayElementKind(t: FznType): FlatZincArray.Vars.ElementKind = when (t) {

@@ -5,6 +5,7 @@ import com.eignex.klause.result.SolveResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class FlatZincSetSelectionTest {
     @Test
@@ -52,7 +53,25 @@ class FlatZincSetSelectionTest {
 
         val elements = program.problem.factors.filterIsInstance<Element>()
 
-        assertEquals(0, elements.sumOf { it.size })
+        assertTrue(elements.none { it.size == program.setVarsByName.getValue("r").elements.size })
+    }
+
+    @Test
+    fun `constant ranges stop at their endpoints and skip incompatible rows`() {
+        val program = parseFlatZinc(
+            """
+            var 1..3: i; var set of {1,2,4,5}: r;
+            constraint array_set_element(i,[1..5,1..2,4..5],r);
+            constraint set_in(4,r);
+            solve satisfy;
+            """.trimIndent(),
+        )
+
+        val sample = assertIs<SolveResult.Sat>(program.solve()).assignment
+
+        assertEquals(3L, sample.intValue(program.intVarsByName.getValue("i")))
+        val ids = program.setVarsByName.getValue("r").indicatorBoolIds
+        assertEquals(listOf(false, false, true, true), ids.map(sample::boolValue))
     }
 
     @Test

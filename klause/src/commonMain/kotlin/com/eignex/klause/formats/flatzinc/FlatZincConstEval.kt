@@ -31,6 +31,9 @@ internal fun FlatZincCompiler.arrayInitializer(
     value: FznExpr?,
     isVar: Boolean,
 ): FznExpr.ArrayLit? {
+    if (type.element is FznType.SetOfInt && !type.element.element.isInteger()) {
+        failHere("array `$name` requires integer set elements")
+    }
     val elements = when (value) {
         null -> return null
         is FznExpr.ArrayLit -> value.elements
@@ -69,7 +72,7 @@ private fun FlatZincArray.accepts(element: FznType, isVar: Boolean): Boolean = w
 
 private fun FznType.isInteger(): Boolean = this == FznType.IntAny || this is FznType.IntRange || this is FznType.IntSet
 
-private fun FznType.isFloat(): Boolean = this == FznType.FloatAny || this is FznType.FloatRange
+internal fun FznType.isFloat(): Boolean = this == FznType.FloatAny || this is FznType.FloatRange
 
 internal fun FlatZincCompiler.compileParamArray(name: String, elem: FznType, lit: FznExpr.ArrayLit): FlatZincArray =
     when (elem) {
@@ -261,11 +264,14 @@ internal fun FlatZincCompiler.evalBoolVarArray(e: FznExpr): IntArray = when (e) 
     else -> failHere("expected bool var array, got ${e::class.simpleName}")
 }
 
-internal fun FlatZincCompiler.evalBoolConstArray(e: FznExpr): BooleanArray = when (e) {
-    is FznExpr.ArrayLit -> BooleanArray(e.elements.size) { evalBoolConst(e.elements[it]) }
+internal fun FlatZincCompiler.evalBoolConstArray(e: FznExpr): LongArray = when (e) {
+    is FznExpr.ArrayLit -> LongArray(e.elements.size) { if (evalBoolConst(e.elements[it])) 1L else 0L }
 
-    is FznExpr.Ident -> (arrays[e.name] as? FlatZincArray.BoolParam)?.values
-        ?: failHere("`${e.name}` is not a bool parameter array")
+    is FznExpr.Ident -> {
+        val values = (arrays[e.name] as? FlatZincArray.BoolParam)?.values
+            ?: failHere("`${e.name}` is not a bool parameter array")
+        booleanArrayValues.getOrPut(values) { LongArray(values.size) { if (values[it]) 1L else 0L } }
+    }
 
     else -> failHere("expected bool const array, got ${e::class.simpleName}")
 }

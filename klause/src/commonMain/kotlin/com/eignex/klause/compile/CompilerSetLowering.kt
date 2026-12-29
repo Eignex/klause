@@ -2,7 +2,6 @@ package com.eignex.klause.compile
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -15,13 +14,12 @@ import com.eignex.klause.lowering.assertIntersection
 import com.eignex.klause.lowering.assertSetEquality
 import com.eignex.klause.lowering.assertSubset
 import com.eignex.klause.lowering.assertUnion
-import com.eignex.klause.lowering.channelBoolTo01
 import com.eignex.klause.lowering.postContradiction
+import com.eignex.klause.lowering.postSetMembership
 import com.eignex.klause.lowering.reifyDisjoint
 import com.eignex.klause.lowering.reifyInInterval
 import com.eignex.klause.lowering.reifySetEquality
 import com.eignex.klause.lowering.reifySubset
-import com.eignex.klause.lowering.tseitinAnd
 import com.eignex.klause.lowering.tseitinOr
 import com.eignex.klause.model.And
 import com.eignex.klause.model.BoolExpr
@@ -172,9 +170,6 @@ private fun Lowering.assertSetInLiteral(elem: IntExpr, set: SetLiteral) {
     factors += Table(intArrayOf(x), live.toLongArray())
 }
 
-// Emits `x ∈ S` via native Element (plus a dense Table for non-contiguous universes) instead of
-// exploding into one reified equality and conjunction per universe element.
-@Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
 internal fun Lowering.assertSetIn(expr: SetIn) {
     if (expr.set is SetLiteral) {
         assertSetInLiteral(expr.elem, expr.set)
@@ -200,34 +195,15 @@ internal fun Lowering.assertSetIn(expr: SetIn) {
         assertExpr(membershipDisjunction(lifted, layout))
         return
     }
-    val x = materializeIntVar(lifted)
-    val live = layout.within(intDomains[x])
-    val k = live.size
-    if (k == 0) {
-        factors.postContradiction(newBoolVar())
-        return
-    }
-    if (k == 1) {
-        factors += Linear(longArrayOf(1L), intArrayOf(x), LinearOp.EQ, live.universe[0].toLong())
-        factors += Clause(intArrayOf(Lit.make(live.indicatorBoolIds[0], positive = true)))
-        return
-    }
-    val arr = LongArray(k) { setIndicatorIntVar(live.indicatorBoolIds[it]).toLong() }
-    val one = constIntVar(1L)
-    val first = live.universe[0].toLong()
-    val last = live.universe[k - 1].toLong()
-    if (last - first == (k - 1).toLong()) {
-        factors += Element(idx = x, result = one, arr = arr, arrIsVars = true, indexOffset = first.toInt())
-        return
-    }
-    val pos = newIntVar(IntDomain(0L, (k - 1).toLong()))
-    val tuples = LongArray(k * 2)
-    for (i in 0 until k) {
-        tuples[i * 2] = live.universe[i].toLong()
-        tuples[i * 2 + 1] = i.toLong()
-    }
-    factors += Table(intArrayOf(x, pos), tuples)
-    factors += Element(idx = pos, result = one, arr = arr, arrIsVars = true, indexOffset = 0)
+    postMembership(materializeIntVar(lifted), layout, null)
+}
+
+private fun Lowering.postMembership(x: Int, layout: SetLayout, target: Int?) {
+    postSetMembership(
+        x, intDomains[x], layout, target,
+        view = { setIndicatorIntVar(Lit.variable(it)) },
+        column = { lo, hi -> if (lo == hi) constIntVar(lo) else newIntVar(IntDomain(lo, hi)) },
+    )
 }
 
 internal fun Lowering.assertSetNominalIn(expr: SetNominalIn) {
@@ -278,7 +254,6 @@ private fun Lowering.reifySetInLiteral(elem: IntExpr, set: SetLiteral): Int {
     return if (runLits.size == 1) runLits[0] else tseitinOr(runLits)
 }
 
-@Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
 internal fun Lowering.reifySetIn(expr: SetIn): Int {
     if (expr.set is SetLiteral) return reifySetInLiteral(expr.elem, expr.set)
     val set = materializeSet(expr.set)
@@ -293,37 +268,9 @@ internal fun Lowering.reifySetIn(expr: SetIn): Int {
         return if (idx < 0) falseLit() else Lit.make(layout.indicatorBoolIds[idx], positive = true)
     }
     if (!canMaterializeFiniteIntTerm(lifted)) return lowerToLit(membershipDisjunction(lifted, layout))
-    val x = materializeIntVar(lifted)
-    val dom = intDomains[x]
-    val live = layout.within(dom)
-    val k = live.size
-    if (k == 0) return falseLit()
-    if (k == 1) {
-        val v = live.universe[0].toLong()
-        val indLit = Lit.make(live.indicatorBoolIds[0], positive = true)
-        if (dom.min == v && dom.max == v) return indLit
-        return tseitinAnd(listOf(reifySingleVar(x, 1, LinearOp.EQ, v), indLit))
-    }
-    val first = live.universe[0].toLong()
-    val last = live.universe[k - 1].toLong()
-    // Element requires `idx` inside the array range, so use it only when `x`'s domain is already covered.
-    if (last - first == (k - 1).toLong() && dom.min >= first && dom.max <= last) {
-        val arr = LongArray(k) { setIndicatorIntVar(live.indicatorBoolIds[it]).toLong() }
-        val resultVar = newIntVar(IntDomain(0L, 1L))
-        val resultBool = newBoolVar()
-        channelBoolTo01(factors, resultBool, resultVar, whenTrue = true)
-        factors += Element(idx = x, result = resultVar, arr = arr, arrIsVars = true, indexOffset = first.toInt())
-        return Lit.make(resultBool, positive = true)
-    }
-    val branchLits = List(k) { i ->
-        tseitinAnd(
-            listOf(
-                reifySingleVar(x, 1, LinearOp.EQ, live.universe[i].toLong()),
-                Lit.make(live.indicatorBoolIds[i], positive = true),
-            ),
-        )
-    }
-    return tseitinOr(branchLits)
+    val target = Lit.make(newBoolVar(), true)
+    postMembership(materializeIntVar(lifted), layout, target)
+    return target
 }
 
 internal fun Lowering.reifySetNominalIn(expr: SetNominalIn): Int = nominalMembership(expr) ?: falseLit()
