@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.IntComb
@@ -357,7 +358,18 @@ private fun Compiler.Builder.combineBool(node: SExpr.SList, head: String, args: 
 
     "or" -> Res.B(reifyOr(args.map { it.asLit() }))
 
-    "xor" -> Res.B(args.map { it.asLit() }.reduce { a, b -> Lit.negate(reifyIff(a, b)) })
+    "xor" -> {
+        val variable = newBool()
+        val result = Lit.make(variable, true)
+        val literals = IntArray(args.size + 1) { i ->
+            sourceCancellation.polynomialSourceCheckpoint(1)
+            if (i == args.size) result else args[i].asLit()
+        }
+        val parity = Xor(literals, targetParity = 0)
+        factors.add(parity)
+        conditionalEqualities.definePredicate(variable, listOf(parity))
+        Res.B(result)
+    }
 
     "=>" -> {
         val lits = args.map { it.asLit() }
