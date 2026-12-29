@@ -258,6 +258,31 @@ class Xcsp3CompilerTest {
     }
 
     @Test
+    fun `a sparse array wildcard sums only defined cells beyond the flat index range`() {
+        val parsed = Xcsp3.parse(
+            """<instance><variables><array id="x" size="[50000][50000]">
+                <domain for="x[49999][49999] x[0][0]">0..1</domain></array></variables>
+                <constraints><sum><list>x[][]</list><condition>(eq,1)</condition></sum></constraints></instance>""",
+        )
+
+        assertEquals(setOf(listOf(0L, 1L), listOf(1L, 0L)), parsed.problem.solutions())
+    }
+
+    @Test
+    fun `sparse slices follow numeric row order and skip undefined shifted cells`() {
+        val parsed = Xcsp3.parse(
+            """<instance><variables><array id="x" size="[50000][50000]" startIndex="-2">
+                <domain for="x[10][2] x[2][1..2]">1..3</domain><domain for="x[-2][0]">4</domain>
+                </array></variables><constraints>
+                <instantiation><list>x[][1..2]</list><values>1 2 3</values></instantiation>
+                </constraints></instance>""",
+        )
+
+        assertEquals(listOf("x[-2][0]", "x[2][1]", "x[2][2]", "x[10][2]"), parsed.intVarNames.keys.toList())
+        assertEquals(setOf(listOf(4L, 1L, 2L, 3L)), parsed.problem.solutions())
+    }
+
+    @Test
     fun `slide should enforce exactly the windows its attributes select`() {
         for ((slide, values, accepted) in listOf(
             Triple("""<slide circular="true"><list>x[]</list>$NE</slide>""", "0 1 0", false),
