@@ -1,6 +1,7 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -15,6 +16,7 @@ import com.eignex.klause.localsearch.movesource.Phase
 import com.eignex.klause.localsearch.movesource.Pool
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.MinimizeResult
@@ -23,6 +25,7 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -261,6 +264,58 @@ class LocalSearchEngineCompletionTest {
 
         val point = assertIs<SolveResult.Sat>(result).assignment
         assertEquals(listOf(BigFraction.ofLong(3).reciprocal()), point.exactReals)
+    }
+
+    @Test
+    fun `an undecided continuous start should remain eligible after a restart`() {
+        val problem = tripledColumn(LinearOp.EQ)
+        var first = true
+        val search = LocalSearchEngine(
+            LocalSearchModel.open(problem),
+            strategy = SourceDrivenStrategy(emptyList(), feasibleDescent = FeasibleDescent.SelfOwned),
+            greedyRepairOnRestart = false,
+            completion = { candidate, _ ->
+                if (first) {
+                    first = false
+                    Completion.Undecided(work = 1)
+                } else {
+                    val third = BigFraction.ofLong(3).reciprocal()
+                    Completion.Witness(candidate.copy(reals = doubleArrayOf(third.toDouble()), exactReals = listOf(third)))
+                }
+            },
+        )
+
+        val result = search.improvements(realObjective, LocalSearchParams(randomSeed = 7L, maxInstructions = 3)).last()
+
+        val point = assertIs<MinimizeResult.BestFound>(result).sample
+        assertEquals(listOf(BigFraction.ofLong(3).reciprocal()), point.exactReals)
+    }
+
+    @Test
+    fun `continuous optimization should resume a paused simplex before publishing its point`() {
+        val problem = tripledColumn(LinearOp.GE)
+        for (start in listOf(0.0, 1.0)) {
+            var opened = false
+            val context = LpSolveContext(onQuery = { opened = true })
+            val leaf = LeafRealCompletion(problem, realObjective, null, context = context)
+            val search = LocalSearchEngine(LocalSearchModel.open(problem), greedyRepairOnRestart = false,
+                completion = leaf)
+            val initial = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(start))
+            val params = LocalSearchParams(randomSeed = 7L, maxInstructions = 20, initialAssignment = initial)
+            val found = mutableListOf<Sample>()
+
+            search.resumable(realObjective, params).use { handle ->
+                val slice = SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, pause = Cancellation { opened })
+                assertNull(handle.runSlice(slice) { found += it.sample })
+                assertTrue(found.isEmpty())
+
+                val resumed = handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE) { found += it.sample }
+
+                val point = assertIs<MinimizeResult.BestFound>(resumed).sample
+                assertEquals(listOf(BigFraction.ofLong(3).reciprocal()), point.exactReals)
+                assertEquals(listOf(point), found)
+            }
+        }
     }
 
     @Test

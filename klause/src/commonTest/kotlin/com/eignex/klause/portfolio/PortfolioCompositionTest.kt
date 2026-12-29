@@ -513,6 +513,35 @@ class PortfolioCompositionTest {
     }
 
     @Test
+    fun `continuous local search should seat one default worker across core counts`() {
+        for (kind in listOf(Kind.CSP, Kind.COP)) {
+            val facts = ProblemFacts.assumed(kind, ProblemClass.Continuous)
+            for (scenario in listOf(
+                PortfolioScenario.sequential(kind, EngineMix.LOCAL_SEARCH),
+                PortfolioScenario.parallel(4, kind, EngineMix.LOCAL_SEARCH),
+            )) {
+                val arms = PortfolioComposition.compose(scenario, facts)
+
+                assertTrue(arms.single() is LocalSearchWorkerConfig)
+            }
+        }
+    }
+
+    @Test
+    fun `continuous local search should keep requested workers`() {
+        val facts = ProblemFacts.assumed(Kind.COP, ProblemClass.Continuous)
+        val defaults = PortfolioScenario.sequential(Kind.COP, EngineMix.LOCAL_SEARCH, arms = 3)
+        for (scenario in listOf(
+            defaults.copy(explicitArms = true),
+            defaults.copy(lsPool = listOf { LocalSearchCatalog.byLabel("cbls/fixed") }),
+        )) {
+            val arms = PortfolioComposition.compose(scenario, facts)
+
+            assertEquals(scenario.arms, arms.size)
+        }
+    }
+
+    @Test
     fun `a pure continuous model should respect an explicit arm count`() {
         val facts = ProblemFacts.assumed(Kind.COP, ProblemClass.Continuous)
         val scenario = PortfolioScenario.sequential(Kind.COP, arms = 3).copy(explicitArms = true)
