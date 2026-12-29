@@ -11,8 +11,29 @@ import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.ScoringProjection
 import com.eignex.klause.localsearch.ScoringProjectionProvider
+import com.eignex.klause.localsearch.movesource.ConfiguredSource
+import com.eignex.klause.localsearch.movesource.MoveSource
+import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.util.WorkMeter
+
+// A failed repair can bump weights and restart the next pick without touching an operator score.
+// Count each generator visit, even when it cannot produce a move, and the candidates it offers.
+internal fun LocalSearchRecipe.chargingProposalsTo(meter: WorkMeter?): LocalSearchRecipe {
+    if (meter == null) return this
+    return withSources { sources ->
+        sources.map {
+            ConfiguredSource(GuideSource(it.source, meter), it.cap, it.enabled, it.stallGated, it.phase)
+        }
+    }
+}
+
+private class GuideSource(private val source: MoveSource, private val meter: WorkMeter) : MoveSource by source {
+    override fun generate(state: LocalSearchState, sink: MoveSink) {
+        val proposed = sink.countAdded { source.generate(state, this) }
+        meter.charge(1L + proposed)
+    }
+}
 
 // A violated guide can keep proposing moves without ever asking for source completion. Charge its arithmetic
 // to the same invocation, including the scores inspected while choosing a move.

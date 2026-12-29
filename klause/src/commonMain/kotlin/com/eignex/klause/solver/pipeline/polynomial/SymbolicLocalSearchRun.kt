@@ -67,7 +67,7 @@ internal fun SymbolicLocalSearchModel.searchEngine(
     optimizing,
     preferNonlinear = true,
     linearObjective = !optimizing || linearObjective != null,
-).engine(model, completion, tuning)
+).chargingProposalsTo(guideWork).engine(model, completion, tuning)
 
 // The controls of a search over this model. An integer pinned beyond a machine word has no finite column to assume.
 internal fun SymbolicLocalSearchModel.searchParams(
