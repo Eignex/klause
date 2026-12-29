@@ -4,39 +4,47 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.localsearch.movesource.GreedyInit
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class LocalSearchEnginePreparationTest {
     @Test
-    fun `initial repair work should follow factor incidence even when each variable has many alternatives`() {
+    fun `initial preparation should reach the full greedy assignment with fewer factor refreshes`() {
         val variables = IntArray(64) { it }
         val row = Linear(IntArray(variables.size) { 1 }, variables, LinearOp.GE, 1024)
-        val work = listOf(1L, 15L).map { upper ->
-            val problem = intProblem(Array(variables.size) { IntDomain(0, upper) }, *Array(256) { row })
-            val engine = LocalSearchEngine(LocalSearchModel.open(problem))
-            var visits = 0L
-            val checkpoint = object : LocalSearchCheckpoint {
-                override fun shouldPause(moves: Long): Boolean = false
-                override fun charge(units: Long) {
-                    visits += units
-                }
+        val problem = intProblem(Array(variables.size) { IntDomain(0, 15) }, *Array(256) { row })
+        val model = LocalSearchModel.open(problem)
+        val engine = LocalSearchEngine(model)
+        val expected = LocalSearchState(model, Random(7L))
+        expected.restart()
+        var fullWork = 0L
+        val meter = WorkMeter { fullWork += it }
+        GreedyInit().preparation(expected, meter).filterNotNull().first().advance { false }
+        var visits = 0L
+        val checkpoint = object : LocalSearchCheckpoint {
+            override fun shouldPause(moves: Long): Boolean = false
+            override fun charge(units: Long) {
+                visits += units
             }
-
-            val params = LocalSearchParams(randomSeed = 7L)
-            sequence<Long?> {
-                with(engine) {
-                    newMinimizeState(LinearObjective(), params, Assumptions.None, null, checkpoint)
-                    yield(visits)
-                }
-            }.filterNotNull().first()
         }
+        val params = LocalSearchParams(randomSeed = 7L)
 
-        assertTrue(work.last() < 2 * work.first())
+        val state = sequence<LocalSearchState?> {
+            with(engine) {
+                yield(newMinimizeState(LinearObjective(), params, Assumptions.None, null, checkpoint))
+            }
+        }.filterNotNull().first()
+
+        assertEquals(expected.assignment.snapshot(), state.assignment.snapshot())
+        assertEquals(expected.cost, state.cost)
+        assertTrue(visits < fullWork)
     }
 
     @Test
