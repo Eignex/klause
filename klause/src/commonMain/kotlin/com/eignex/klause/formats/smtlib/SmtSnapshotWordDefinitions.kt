@@ -28,6 +28,7 @@ internal class SmtSnapshotWordDefinition(
     val outputs: List<String>,
     val expression: SExpr,
     val inputs: List<String>,
+    val difference: SExpr.Atom?,
 ) {
     var pending = outputs.size
 }
@@ -60,10 +61,7 @@ private class WordDefinitions(private val widths: Map<String, Int>, private val 
                         if (name in widths) occurrences[name] = (occurrences[name] ?: 0) + 1
                     }
                     if (command.headText == "assert") {
-                        val eq = (command as SExpr.SList).items.getOrNull(1) as? SExpr.SList ?: continue
-                        if (eq.headText != "=" || eq.items.size != 3) continue
-                        candidate(index, eq.items[1], eq.items[2])
-                        candidate(index, eq.items[2], eq.items[1])
+                        relation(index, (command as SExpr.SList).items[1])
                     }
                 }
             }
@@ -75,6 +73,7 @@ private class WordDefinitions(private val widths: Map<String, Int>, private val 
         if (ready.isEmpty()) return source
         val removed = BooleanArray(source.commands.size)
         val slices = HashMap<String, WordSlice>()
+        val differences = HashMap<Int, Pair<SExpr.Atom, Int>>()
         while (ready.isNotEmpty()) {
             step()
             val definition = ready.removeFirst()
@@ -88,6 +87,7 @@ private class WordDefinitions(private val widths: Map<String, Int>, private val 
                 slices[name] = WordSlice(definition, start, end)
                 start = end
             }
+            definition.difference?.let { differences[definition.index] = it to start }
             for (name in definition.inputs) {
                 step()
                 if (name !in widths) continue
@@ -101,10 +101,19 @@ private class WordDefinitions(private val widths: Map<String, Int>, private val 
             step()
             recipes[name] = SmtReconstruction { values -> reconstructWord(slice, slices, values) }
         }
-        return source.copy(commands = source.commands.filterIndexed { index, _ ->
-            step()
-            !removed[index]
-        }, privateBindings = recipes)
+        val commands = buildList {
+            for ((index, command) in source.commands.withIndex()) {
+                step()
+                if (!removed[index]) add(command)
+                val (mask, width) = differences[index] ?: continue
+                val sort = SmtSort.BitVector(width)
+                val zero = smtForm("_", SExpr.Atom("bv0"), SExpr.Atom(width.toString()))
+                add(smtForm("declare-const", mask, smtSortSyntax(sort)))
+                add(smtForm("assert", smtForm("distinct", mask, zero)))
+                recipes[mask.text] = SmtReconstruction.Scalar(mask.text, sort)
+            }
+        }
+        return source.copy(commands = commands, privateBindings = recipes)
     }
 
     private fun soleUse(name: String) {
@@ -114,7 +123,46 @@ private class WordDefinitions(private val widths: Map<String, Int>, private val 
         }
     }
 
-    private fun candidate(index: Int, target: SExpr, expression: SExpr) {
+    private fun relation(index: Int, assertion: SExpr) {
+        var term = assertion
+        var different = false
+        while (term is SExpr.SList) {
+            step()
+            val args = term.items
+            when (term.headText) {
+                "not" -> {
+                    if (args.size != 2) return
+                    different = !different
+                    term = args[1]
+                }
+                "=", "distinct" -> {
+                    if (args.size != 3) return
+                    if (term.headText == "distinct") different = !different
+                    val left = (args[1] as? SExpr.Atom)?.text?.toBooleanStrictOrNull()
+                    val right = (args[2] as? SExpr.Atom)?.text?.toBooleanStrictOrNull()
+                    term = when {
+                        left != null -> {
+                            if (!left) different = !different
+                            args[2]
+                        }
+                        right != null -> {
+                            if (!right) different = !different
+                            args[1]
+                        }
+                        else -> {
+                            val mask = if (different) SExpr.Atom("@klause.difference.$index") else null
+                            candidate(index, args[1], args[2], mask)
+                            candidate(index, args[2], args[1], mask)
+                            return
+                        }
+                    }
+                }
+                else -> return
+            }
+        }
+    }
+
+    private fun candidate(index: Int, target: SExpr, expression: SExpr, mask: SExpr.Atom?) {
         val outputs = ArrayList<String>()
         val work = ArrayDeque<SExpr>()
         work.addLast(target)
@@ -159,7 +207,10 @@ private class WordDefinitions(private val widths: Map<String, Int>, private val 
                 }
             }
         }
-        val definition = SmtSnapshotWordDefinition(index, outputs, expression, inputs)
+        // For each input word, XOR is a bijection from nonzero masks to all distinct outputs.
+        // One mask spans the concatenation so any subset of its slices may stay equal.
+        val result = if (mask == null) expression else smtForm("bvxor", expression, mask)
+        val definition = SmtSnapshotWordDefinition(index, outputs, result, inputs, mask)
         for (name in outputs) {
             step()
             targets.getOrPut(name) { ArrayList() }.add(definition)
