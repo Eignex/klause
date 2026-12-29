@@ -14,11 +14,15 @@ import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.TranscendentalExpression
+import com.eignex.klause.ir.TranscendentalFormula
+import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.ir.semantic
 import com.eignex.klause.lowering.ProblemRecorder
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.lowering.postContradiction
 import com.eignex.klause.solver.objective.affineObjectiveOrNull
+import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.theory.smt.SmtApplication
 import com.eignex.klause.theory.smt.SmtLinearForm
 import com.eignex.klause.theory.smt.SmtModelReals
@@ -43,18 +47,15 @@ private val PARTIAL_OPERATIONS = listOf("@operation:div", "@operation:mod", "@op
 
 // The problem of a script that holds words, functions, arrays, datatypes or free sorts: what an incremental session
 // states for it, with every word operation taken down to its bits, every comparison of numbers to a linear row, and the
-// theories of its functions, arrays and datatypes stated by [SmtCongruenceExport]. Null when the script holds none of
-// these, or something else that no factor of a problem stands for:
-//  - a real function, whose domain is a condition on the source term;
-//  - a power whose exponent has no single value, which takes such functions to state.
-// The ground reductions and [eliminateSmtWords] take those scripts.
+// theories of its functions, arrays and datatypes stated by [SmtCongruenceExport]. The real functions, which no factor
+// of a problem states exactly, stand in a formula beside it. Null when the script holds none of the first, or a power
+// whose exponent has no single value. The ground reductions and [eliminateSmtWords] take those scripts.
 internal fun exportSmtBitVectors(
     ground: SmtReduction,
     settings: ProblemSettings,
     cancellation: ExecutionControl,
     semantics: EffectiveSourceSemantics,
 ): SmtLibProblem? {
-    if (ground.original?.hasRealFunction == true) return null
     val holdsTheories = holdsSmtDeclarations(ground.commands) || holdsSmtArrays(ground.commands, cancellation)
     if (!holdsTheories && !holdsSmtWords(ground.commands, cancellation)) return null
     val commands = withAssumptionsAsserted(ground.commands)
@@ -64,7 +65,10 @@ internal fun exportSmtBitVectors(
     var sessionValues: SessionValues? = null
     var objective: QuadraticObjectiveSpec? = null
     var maximize = false
-    SmtLibIncrementalBackend(cancellation, recorder = recorder).use { backend ->
+    var functions: TranscendentalFormula? = null
+    var functionCost: TranscendentalExpression? = null
+    val guardsDomains = ground.original?.hasPartialLog == true
+    SmtLibIncrementalBackend(cancellation, recorder = recorder, guardsDomains = guardsDomains).use { backend ->
         if (!commands.all(backend::onSourceCommand)) return null
         val session = backend.activeSession ?: return null
         // Any assertion can fix an exponent, and a power with a value can be the exponent of another.
@@ -96,11 +100,16 @@ internal fun exportSmtBitVectors(
             }
             sessionValues = SessionValues(backend, recorder, constants, applicationColumns(applications, session))
         }
-        backend.objective?.let {
-            maximize = it.maximize
-            objective = exactObjective(session.recordedForm(it.cost), it.maximize)
-        }
+        val cost = backend.objective
+        maximize = cost?.maximize == true
         refuted = session.isRootUnsat()
+        functions = if (refuted) null else backend.realFunctions.formula(recorder.integerCount)
+        if (cost != null && functions == null) {
+            objective = exactObjective(session.recordedForm(cost.cost), maximize)
+        } else if (cost != null) {
+            val factor = if (maximize) BigFraction.ONE.negated() else BigFraction.ONE
+            functionCost = backend.realFunctions.expression(cost.cost, recorder.integerCount, factor)
+        }
     }
     recordDeclarationBounds(recorder, constants, ground, semantics, cancellation)
     val factors = if (refuted) {
@@ -122,13 +131,17 @@ internal fun exportSmtBitVectors(
         skipFactorValidation = true,
     )
     val affine = objective?.affineObjectiveOrNull(0, recorder.integerCount, recorder.realCount)
+    val attachment = functions?.let {
+        val source = functionProblem(it, functionCost, senseOf(maximize), problem)
+        SourceAttachment(source.withFactors(problem), settings)
+    } ?: SourceAttachment(problem)
     recorder.release()
-    val sense = if (maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
     val reduction = ground.withWordRecipes(constants.bitNames).withRecipes(sessionValues?.recipes.orEmpty())
     val truths = SmtAssertionTruths(commands, constants.recipes + sessionValues?.declared.orEmpty())
     val check = SmtSourceCheck { values -> truths.on(values).all { it ?: throw SmtSourceCheckingUnavailable() } }
-    val source = SmtLibProblem(problem, affine, sense = sense)
-        .copy(quadraticObjective = objective.takeIf { affine == null })
+    val source = SmtLibProblem(
+        attachment, affine, sense = senseOf(maximize), quadraticObjective = objective.takeIf { affine == null },
+    )
     return source.boundTo(
         reduction.copy(checks = reduction.checks + check),
         integers = constants.integers,
@@ -137,6 +150,25 @@ internal fun exportSmtBitVectors(
         cancellation = cancellation,
     )
 }
+
+private fun senseOf(maximize: Boolean): ObjectiveSense =
+    if (maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
+
+// The formula over all columns of [problem], with the integers before the reals.
+private fun functionProblem(
+    formula: TranscendentalFormula,
+    objective: TranscendentalExpression?,
+    sense: ObjectiveSense,
+    problem: Problem,
+): TranscendentalProblem = TranscendentalProblem(
+    formula,
+    intVarNames = (0 until problem.numIntVars).associateBy { INTEGER_PREFIX + it },
+    realVarNames = (0 until problem.numRealVars).associate { REAL_PREFIX + it to problem.numIntVars + it },
+    boolVarNames = (0 until problem.numBoolVars).associateBy { SMT_BIT_PREFIX + it },
+    objective = objective,
+    objectiveSense = sense,
+    semantics = problem.semantics,
+)
 
 // Every free sort and datatype is declared, and so is every function without a definition.
 private fun holdsSmtDeclarations(commands: List<SExpr>): Boolean = commands.any {
