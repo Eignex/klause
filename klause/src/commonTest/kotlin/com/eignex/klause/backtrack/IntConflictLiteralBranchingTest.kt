@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.selector.IndomainRandom
 import com.eignex.klause.backtrack.selector.LastConflict
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.selector.Vsids
+import com.eignex.klause.backtrack.selector.asSelector
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
@@ -26,12 +27,14 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.ExplainedLearnedConflict
 import com.eignex.klause.solver.search.IntConflictLiteralPool
 import com.eignex.klause.solver.search.IntLiteralOpenPredicate
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.SearchSession
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -39,6 +42,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import com.eignex.klause.solver.search.Vsids as NeutralVsids
 
 class IntConflictLiteralBranchingTest {
 
@@ -436,6 +440,7 @@ class IntConflictLiteralBranchingTest {
         }
 
         // Optimization model: 4 distinct values in [1, 8] with sum >= 16, minimize x0 + 2*x1 + 3*x2 + 4*x3.
+        // Unique optimum is (x0=8, x1=5, x2=2, x3=1) with sum 16 and objective 8 + 10 + 6 + 4 = 28.
         val optProblem = Problem(
             numBoolVars = 0,
             numIntVars = 4,
@@ -446,21 +451,6 @@ class IntConflictLiteralBranchingTest {
             ),
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(1L, 2L, 3L, 4L))
-        var expectedBest = Long.MAX_VALUE
-        for (a in 1L..8L) {
-            for (b in 1L..8L) {
-                if (b == a) continue
-                for (c in 1L..8L) {
-                    if (c == a || c == b) continue
-                    for (d in 1L..8L) {
-                        if (d != a && d != b && d != c && a + b + c + d >= 16L) {
-                            val obj = a + 2L * b + 3L * c + 4L * d
-                            if (obj < expectedBest) expectedBest = obj
-                        }
-                    }
-                }
-            }
-        }
         val optBaked = optProblem.bake()
         for (params in listOf(
             BacktrackPresets.satOptimized(randomSeed = 19L),
@@ -472,43 +462,133 @@ class IntConflictLiteralBranchingTest {
             assertEquals(4, x.toSet().size)
             assertTrue(x.all { it in 1L..8L })
             assertTrue(x.sum() >= 16L)
-            assertEquals(expectedBest.toDouble(), res.objective)
+            assertEquals(28.0, res.objective)
         }
     }
 
     @Test
-    fun `equality conflict literal branching with interior holes should preserve soundness`() {
+    fun `interior equality conflict literal should execute exclude value branch and preserve domain bounds`() {
         val problem = Problem(
-            numBoolVars = 4,
-            numIntVars = 6,
-            intDomains = Array(6) { IntDomain(0, 12) },
-            factors = listOf(
-                AllDifferent(intArrayOf(0, 1, 2, 3, 4, 5)),
-                Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 15),
-                Linear(intArrayOf(1, 1, 1), intArrayOf(3, 4, 5), LinearOp.EQ, 24),
-                Linear(intArrayOf(1, -1), intArrayOf(0, 3), LinearOp.LE, -2),
-                Linear(intArrayOf(1, -1), intArrayOf(1, 4), LinearOp.LE, -1),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true))),
-                Clause(intArrayOf(Lit.make(2, false), Lit.make(3, true))),
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = Array(2) { IntDomain(0, 10) },
+            factors = listOf(AllDifferent(intArrayOf(0, 1))),
+        )
+        val native = PropagationSession(problem)
+        val cp = CpSearchComponent(native, branching = CpBranching.None)
+        val shared = SearchSession(listOf(cp), atoms = SearchAtomRegistry(0))
+        val interiorEq = native.explanationState.allocAtom(0, AtomKind.EQ, 5L)
+        val unsat = PropagationResult.Unsat(
+            conflictInts = intArrayOf(0),
+            learnedClause = ConflictAnalyzer.AnalysisResult.Learned(
+                literals = intArrayOf(Lit.make(interiorEq, false)),
+                backjumpLevel = 0,
+                lbd = 1,
+                decisionLevels = intArrayOf(),
+                asserting = true,
             ),
         )
-        val baked = problem.bake()
-        for (seed in listOf(0L, 1L, 7L)) {
-            val res = BacktrackSolver(baked).solve(BacktrackPresets.satOptimized(randomSeed = seed))
-            assertIs<SolveResult.Sat>(res)
-            val x = res.assignment.ints
-            val b = res.assignment.bools
-            assertEquals(6, x.toSet().size)
-            assertTrue(x.all { it in 0L..12L })
-            assertEquals(15L, x[0] + x[1] + x[2])
-            assertEquals(24L, x[3] + x[4] + x[5])
-            assertTrue(x[0] - x[3] <= -2L)
-            assertTrue(x[1] - x[4] <= -1L)
-            assertTrue(b[0] || b[1])
-            assertTrue(!b[1] || b[2])
-            assertTrue(!b[2] || b[3])
-        }
+        val brancher = BacktrackBrancher(
+            native,
+            BacktrackParams(randomSeed = 0L, variableSelector = Vsids(), valueSelector = IndomainMin),
+            sink = null,
+            nativeConflict = { unsat },
+        )
+        assertIs<ComponentResult.Consistent>(shared.initialize())
+        brancher.onConflict(SearchDecision.IntEqual(0, 5L))
+
+        val alternatives = assertNotNull(brancher.nextBranch(shared))
+        val excludeBranch = SearchDecision.Theory(CpRestrictionDecision.ExcludeValue(0, 5L))
+        assertEquals(listOf(excludeBranch, SearchDecision.IntEqual(0, 5L)), alternatives)
+
+        assertIs<ComponentResult.Consistent>(shared.push(alternatives[0]))
+        val afterExclude = native.intDomain(0)
+        assertFalse(5L in afterExclude)
+        assertEquals(0L, afterExclude.min)
+        assertEquals(10L, afterExclude.max)
+
+        shared.popTo(0)
+        assertTrue(5L in native.intDomain(0))
+        assertIs<ComponentResult.Consistent>(shared.push(alternatives[1]))
+        assertEquals(5L, native.intDomain(0).min)
+        assertEquals(5L, native.intDomain(0).max)
+        assertFalse(5L in native.intDomain(1))
+    }
+
+    @Test
+    fun `tiered vsids should keep primary booleans ahead of integer conflict literals`() {
+        val problem = Problem(2, 1, arrayOf(IntDomain(0, 50)), emptyList())
+        val native = PropagationSession(problem)
+        val cp = CpSearchComponent(native, branching = CpBranching.None)
+        val shared = SearchSession(listOf(cp), atoms = SearchAtomRegistry(2))
+        val leAtom = native.explanationState.allocAtom(0, AtomKind.LE, 20L)
+        val unsat = PropagationResult.Unsat(
+            conflictInts = intArrayOf(0),
+            learnedClause = ConflictAnalyzer.AnalysisResult.Learned(
+                literals = intArrayOf(Lit.make(leAtom, true)),
+                backjumpLevel = 0,
+                lbd = 1,
+                decisionLevels = intArrayOf(),
+                asserting = true,
+            ),
+        )
+        val brancher = BacktrackBrancher(
+            native,
+            BacktrackParams(
+                randomSeed = 0L,
+                variableSelector = NeutralVsids.tiered(priorityBoolCutoff = 1).asSelector(),
+                valueSelector = IndomainMin,
+            ),
+            sink = null,
+            nativeConflict = { unsat },
+        )
+        assertIs<ComponentResult.Consistent>(shared.initialize())
+        repeat(4) { brancher.onConflict(SearchDecision.IntAtLeast(0, 21L)) }
+
+        // Primary Boolean 0 (below priorityBoolCutoff = 1) must be decided before the hotter integer conflict literal.
+        val primary = assertNotNull(brancher.nextBranch(shared))
+        assertEquals(SearchDecision.Bool(Lit.make(0, false)), primary.first())
+
+        // Once primary Boolean 0 is fixed, the integer conflict literal beats secondary Boolean 1 by activity.
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(0, false))))
+        assertEquals(
+            listOf(SearchDecision.IntAtMost(0, 20L), SearchDecision.IntAtLeast(0, 21L)),
+            brancher.nextBranch(shared),
+        )
+    }
+
+    @Test
+    fun `shared explained learned conflict should decode bounds from search atom registry`() {
+        val problem = Problem(0, 2, arrayOf(IntDomain(0, 100), IntDomain(0, 100)), emptyList())
+        val native = PropagationSession(problem)
+        val cp = CpSearchComponent(native, branching = CpBranching.None)
+        val shared = SearchSession(listOf(cp), atoms = SearchAtomRegistry(0))
+        // Pre-allocate an unrelated native CP atom at slot 0 so native and shared atom indices diverge.
+        native.explanationState.allocAtom(1, AtomKind.LE, 99L)
+        val brancher = BacktrackBrancher(
+            native,
+            BacktrackParams(randomSeed = 0L, variableSelector = Vsids(), valueSelector = IndomainMin),
+            sink = null,
+        )
+        assertIs<ComponentResult.Consistent>(shared.initialize())
+        // Populate sharedSession via an initial branch query and register [x0 <= 33] in SearchAtomRegistry.
+        assertNotNull(brancher.nextBranch(shared))
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(0, 33L)))
+        val sharedLit = assertNotNull(shared.atomLiteral(SearchDecision.IntAtMost(0, 33L)))
+        shared.popTo(0)
+
+        brancher.onLearnedConflict(
+            ExplainedLearnedConflict(
+                explanation = SearchExplanation(intArrayOf(sharedLit)),
+                decisionLevel = 0,
+                decisionLevels = intArrayOf(),
+            ),
+        )
+
+        assertEquals(
+            listOf(SearchDecision.IntAtMost(0, 33L), SearchDecision.IntAtLeast(0, 34L)),
+            brancher.nextBranch(shared),
+        )
     }
 
     private fun constrainedCpProblem(): Problem = Problem(

@@ -114,7 +114,9 @@ class Vsids(
             return pick(state, rng)?.let(out::setVariable)
         }
         val pickedVar = pick(state, rng) ?: return null
-        if (pickedVar is VarRef.Bool && scoreOfBool(pickedVar.varId) >= pool.scoreAt(litSlot)) {
+        if (pickedVar is VarRef.Bool &&
+            ((tiered && pickedVar.varId < priorityBoolCutoff) || scoreOfBool(pickedVar.varId) >= pool.scoreAt(litSlot))
+        ) {
             return out.setVariable(pickedVar)
         }
         if (pickedVar is VarRef.Bool) onUnassignBool(pickedVar.varId)

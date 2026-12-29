@@ -30,6 +30,7 @@ import com.eignex.klause.propagation.VariableUndoListener
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.BranchingConflict
+import com.eignex.klause.solver.search.ExplainedLearnedConflict
 import com.eignex.klause.solver.search.IntBranchChoice
 import com.eignex.klause.solver.search.IntConflictLiteralBuffer
 import com.eignex.klause.solver.search.IntLiteralOpenPredicate
@@ -38,6 +39,7 @@ import com.eignex.klause.solver.search.SearchBrancher
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchLearnedConflict
+import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.util.collections.IntArrayList
@@ -104,6 +106,7 @@ internal class BacktrackBrancher(
     // Tracks the guard-literal array already bumped by onConflict / onCascadeConflict so onLearnedConflict does not
     // double-bump a CP conflict while still picking up LP / peer learned conflicts.
     private var lastBumpedGuardLits: IntArray? = null
+    private var sharedSession: SearchSession? = null
 
     // A replayed point leads every value order, restarts included, until a decision it led conflicts.
     private var hint: Sample? = null
@@ -136,6 +139,7 @@ internal class BacktrackBrancher(
     }
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
+        if (context is SearchSession) sharedSession = context
         val branchingPicked = branching.pick(session)?.takeIf(session::isOpen)
         val litSelector = intLiteralSelector
         if (branchingPicked == null && hint == null && litSelector != null &&
@@ -261,6 +265,7 @@ internal class BacktrackBrancher(
         nextRootCount = 0L
         restartCount = 0L
         lastBumpedGuardLits = null
+        sharedSession = null
         clearHint()
     }
 
@@ -362,12 +367,31 @@ internal class BacktrackBrancher(
         lastBumpedGuardLits = null
         val litSelector = intLiteralSelector
         if (alreadyBumped || litSelector == null || !litSelector.supportsIntConflictLiterals) return
-        val buffer = checkNotNull(intLitBuffer)
-        buffer.clear()
-        appendClauseAtomLiterals(buffer, lits, asserting = conflict.asserting)
-        if (buffer.isEmpty()) return
+        val buffer = checkNotNull(intLitBuffer).apply { clear() }
         val bools = checkNotNull(learnedBoolScratch).apply { clear() }
         val ints = checkNotNull(learnedIntScratch).apply { clear() }
+        when (conflict) {
+            is LpLearnedConflict -> collectNativeLearnedConflict(lits, conflict.asserting, buffer, bools, ints)
+            is ExplainedLearnedConflict -> collectSharedLearnedConflict(lits, conflict.asserting, buffer, bools, ints)
+            else -> return
+        }
+        if (buffer.isEmpty()) return
+        litSelector.onConflictWithLiterals(
+            varRef = null,
+            conflict = BranchingConflict(bools.toIntArray(), ints.toIntArray()),
+            unsat = null,
+            intLiterals = buffer,
+        )
+    }
+
+    private fun collectNativeLearnedConflict(
+        lits: IntArray,
+        asserting: Boolean,
+        buffer: IntConflictLiteralBuffer,
+        bools: IntArrayList,
+        ints: IntArrayList,
+    ) {
+        appendClauseAtomLiterals(buffer, lits, asserting = asserting)
         val numBool = session.numBoolVars
         val atoms = session.explanationState.atoms
         val atomCount = atoms.intVar.size
@@ -380,12 +404,37 @@ internal class BacktrackBrancher(
                 if (atomId < atomCount) ints.add(atoms.intVar[atomId])
             }
         }
-        litSelector.onConflictWithLiterals(
-            varRef = null,
-            conflict = BranchingConflict(bools.toIntArray(), ints.toIntArray()),
-            unsat = null,
-            intLiterals = buffer,
-        )
+    }
+
+    private fun collectSharedLearnedConflict(
+        lits: IntArray,
+        asserting: Boolean,
+        buffer: IntConflictLiteralBuffer,
+        bools: IntArrayList,
+        ints: IntArrayList,
+    ) {
+        val shared = sharedSession ?: return
+        val numBool = session.numBoolVars
+        val numInt = session.problem.numIntVars
+        for (i in lits.indices) {
+            val lit = lits[i]
+            val v = Lit.variable(lit)
+            if (v < numBool) {
+                bools.add(v)
+                continue
+            }
+            val raw = shared.registeredIntegerBound(lit) ?: continue
+            val bound = if (asserting && i == 0) raw else raw.complement()
+            if (bound.strict || bound.variable !in 0 until numInt) continue
+            ints.add(bound.variable)
+            if (bound.upper) {
+                if (bound.threshold < Long.MAX_VALUE) {
+                    buffer.add(bound.variable, isEq = false, threshold = bound.threshold, preferFirst = true)
+                }
+            } else if (bound.threshold > Long.MIN_VALUE) {
+                buffer.add(bound.variable, isEq = false, threshold = bound.threshold - 1L, preferFirst = false)
+            }
+        }
     }
 
     private fun recordCommittedIntLiteral(decision: SearchDecision) {
