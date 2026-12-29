@@ -97,11 +97,12 @@ internal data class BacktrackTuning(
     // Features of the regression variable selector.
     val regressionPropSquash: Double = 16.0,
     val regressionActivityDecay: Double = 0.95,
-    // Optional overrides for low-level BacktrackParams inprocessing/probe/cleanup/batch micro-knobs, populated via
-    // `--tune backtrack.<key>=<value>` so unset fields preserve each arm's curated defaults.
-    val paramOverrides: BacktrackParamOverrides = BacktrackParamOverrides.NONE,
+    // The BacktrackParams fields set through `--tune backtrack.<key>=<value>`, by key. A field without an entry keeps
+    // each arm's configured value.
+    val paramEdits: Map<String, (BacktrackParams) -> BacktrackParams> = emptyMap(),
 ) {
-    fun applyParamOverrides(params: BacktrackParams): BacktrackParams = paramOverrides.applyTo(params)
+    fun applyParamEdits(params: BacktrackParams): BacktrackParams =
+        paramEdits.values.fold(params) { edited, edit -> edit(edited) }
 
     init {
         validateInprocessingAndPrimal()
@@ -150,70 +151,5 @@ internal data class BacktrackTuning(
 
     companion object {
         val DEFAULT = BacktrackTuning()
-    }
-}
-
-// Optional `--tune backtrack.*` overrides for low-level BacktrackParams inprocessing, probing, learned-store cleanup,
-// batch sizing, and arithmetic-learning micro-knobs. Null leaves each arm's configured value intact.
-@Suppress("LongParameterList")
-internal data class BacktrackParamOverrides(
-    val learnedMemoryWork: Long? = null,
-    val learnedMemoryScratchBytes: Long? = null,
-    val vivifyBatch: Int? = null,
-    val subsumeBatch: Int? = null,
-    val inprocessingCadence: Int? = null,
-    val rootSimplifyBatch: Int? = null,
-    val rootProbeBatch: Int? = null,
-    val rootProbeImplications: Boolean? = null,
-    val rootProbeBinaryGate: Boolean? = null,
-    val rootProbeGeneralGate: Boolean? = null,
-    val rootProbeWork: Long? = null,
-    val inprocessingWork: Long? = null,
-    val inprocessingRootWork: Long? = null,
-    val inprocessingProbeWork: Long? = null,
-    val inprocessingProbeInterval: Long? = null,
-    val inprocessingSubsumeWork: Long? = null,
-    val inprocessingVivifyWork: Long? = null,
-    val inprocessingInterval: Long? = null,
-    val inprocessingGrowth: Int? = null,
-    val inprocessingCooldown: Long? = null,
-    val inprocessingWarmupWork: Long? = null,
-    val arithmeticLearningWork: Long? = null,
-    val arithmeticLearningAllocationBytes: Long? = null,
-) {
-    val isEmpty: Boolean get() = this == NONE
-
-    fun applyTo(params: BacktrackParams): BacktrackParams {
-        if (isEmpty) return params
-        return params.copy(
-            learnedMemoryWork = learnedMemoryWork ?: params.learnedMemoryWork,
-            learnedMemoryScratchBytes = learnedMemoryScratchBytes ?: params.learnedMemoryScratchBytes,
-            vivifyBatch = vivifyBatch ?: params.vivifyBatch,
-            subsumeBatch = subsumeBatch ?: params.subsumeBatch,
-            inprocessingCadence = inprocessingCadence ?: params.inprocessingCadence,
-            rootSimplifyBatch = rootSimplifyBatch ?: params.rootSimplifyBatch,
-            rootProbeBatch = rootProbeBatch ?: params.rootProbeBatch,
-            rootProbeImplications = rootProbeImplications ?: params.rootProbeImplications,
-            rootProbeBinaryGate = rootProbeBinaryGate ?: params.rootProbeBinaryGate,
-            rootProbeGeneralGate = rootProbeGeneralGate ?: params.rootProbeGeneralGate,
-            rootProbeWork = rootProbeWork ?: params.rootProbeWork,
-            inprocessingWork = inprocessingWork ?: params.inprocessingWork,
-            inprocessingRootWork = inprocessingRootWork ?: params.inprocessingRootWork,
-            inprocessingProbeWork = inprocessingProbeWork ?: params.inprocessingProbeWork,
-            inprocessingProbeInterval = inprocessingProbeInterval ?: params.inprocessingProbeInterval,
-            inprocessingSubsumeWork = inprocessingSubsumeWork ?: params.inprocessingSubsumeWork,
-            inprocessingVivifyWork = inprocessingVivifyWork ?: params.inprocessingVivifyWork,
-            inprocessingInterval = inprocessingInterval ?: params.inprocessingInterval,
-            inprocessingGrowth = inprocessingGrowth ?: params.inprocessingGrowth,
-            inprocessingCooldown = inprocessingCooldown ?: params.inprocessingCooldown,
-            inprocessingWarmupWork = inprocessingWarmupWork ?: params.inprocessingWarmupWork,
-            arithmeticLearningWork = arithmeticLearningWork ?: params.arithmeticLearningWork,
-            arithmeticLearningAllocationBytes = arithmeticLearningAllocationBytes
-                ?: params.arithmeticLearningAllocationBytes,
-        )
-    }
-
-    companion object {
-        val NONE = BacktrackParamOverrides()
     }
 }
