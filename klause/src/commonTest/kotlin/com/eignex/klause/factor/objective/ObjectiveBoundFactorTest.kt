@@ -212,4 +212,39 @@ class ObjectiveBoundFactorTest {
 
         assertEquals(listOf(Move.BoolFlip(0), Move.IntSet(0, 1), Move.RealSet(0, 1.0)), sink.list)
     }
+
+    @Test
+    fun `a wide ratchet should retain sparse lowering moves as the assignment changes`() {
+        val size = LINEAR_REPAIR_SAMPLE_CAP * 2
+        for (reals in listOf(0, 1)) {
+            val problem = Problem(
+                size, 1, arrayOf(IntDomain(0, 1)), emptyList(),
+                numRealVars = reals, realLower = DoubleArray(reals), realUpper = DoubleArray(reals) { 1.0 },
+            )
+            val objective = LinearObjective(
+                LongArray(size) { 1L }, longArrayOf(1), realCoefficients = DoubleArray(reals) { 1.0 },
+            )
+            val (overlay, bound) = assertNotNull(objectiveBoundOverlay(problem, objective))
+            val state = LocalSearchState(LocalSearchModel.open(overlay), Random(0))
+            state.assignment.setBool(0, true)
+            state.assignment.setBool(size - 1, true)
+            state.recompute()
+            bound.tightenBelow(1.0)
+
+            state.apply(Move.BoolFlip(0))
+            state.apply(Move.BoolFlip(1))
+            state.apply(Move.IntSet(0, 1))
+            if (reals > 0) state.apply(Move.RealSet(0, 1.0))
+            val sink = MoveSink()
+            state.factors[0].proposeRepairMoves(state, 0, sink)
+
+            val expected = buildList<Move> {
+                add(Move.BoolFlip(1))
+                add(Move.BoolFlip(size - 1))
+                add(Move.IntSet(0, 0))
+                if (reals > 0) add(Move.RealSet(0, 0.0))
+            }
+            assertEquals(expected, sink.list)
+        }
+    }
 }
