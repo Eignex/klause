@@ -53,7 +53,7 @@ internal class PropagationQueue private constructor(
                 }
             } else {
                 var n = stamps.size
-                while (n < factorCount) n *= 2
+                while (n < factorCount) n = nextStampCapacity(n, factorCount)
                 stamps = stamps.copyOf(n)
             }
         }
@@ -133,6 +133,9 @@ internal class PropagationQueue private constructor(
     }
 
     companion object {
+        fun nextStampCapacity(current: Int, required: Int): Int =
+            if (current >= required) current else current * 2
+
         fun create(projection: PropagationProblem, native: Boolean, compactRoot: Boolean): PropagationQueue =
             build(projection, native, compactRoot, staged = false) {}
 
