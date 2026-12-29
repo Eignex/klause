@@ -13,6 +13,7 @@ import com.eignex.klause.util.ExecutionControl
 internal class LinearCompletionEncoding(private val encoders: PreparedFactorProjections) {
     private var reusable: Boolean? = null
     private var encoded: Problem? = null
+    val independentOfCandidate: Boolean get() = encoded != null
 
     fun modelFor(sample: Sample, cancellation: ExecutionControl): Problem? {
         if (cancellation()) return null
