@@ -9,32 +9,23 @@ import com.eignex.klause.solver.search.DecisionHeap
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.util.collections.IndexedMaxHeap
 import com.eignex.util.collections.IntArrayList
-import kotlin.random.Random
 
 // Domain-over-weighted-degree (Boussemart, Hemery, Lecoutre and Sais, "Boosting Systematic Search by
 // Weighting Constraints", ECAI 2004, pp. 146–150): `wdeg(v) / dom(v)`, where each factor in a conflict's
 // propagation-graph attribution gains weight 1. Weights persist across restarts.
-internal class DomWdeg :
-    VariableSelector,
-    SelectorConfigKeyed,
-    PrimitiveUnassignSelector {
+internal class DomWdeg : PerValueHeapSelector() {
 
     override fun fresh() = DomWdeg()
 
     override fun configKey(): Any = "DomWdeg"
 
-    // Keyed on `wdeg(v)`; the dom(v) divider applies at pick time.
-    private var tier: DecisionHeap? = null
     private var problemRef: Problem? = null
     private var numBoolCached: Int = 0
-    private val pickSkipBuffer = IntArrayList(16)
 
     // Conflict bumps that arrive before the first pick has captured the problem.
     private val pendingBumps = IntArrayList(8)
 
-    override val tracksUnassign: Boolean get() = true
-
-    private fun tierFor(session: PropagationSession): DecisionHeap {
+    override fun tierFor(session: PropagationSession): DecisionHeap {
         val problem = session.problem
         val numBool = session.numBoolVars
         val numInt = problem.numIntVars
@@ -66,24 +57,6 @@ internal class DomWdeg :
             pendingBumps.clear()
         }
         return built
-    }
-
-    override fun pick(session: PropagationSession, rng: Random): VarRef? {
-        val tier = tierFor(session)
-        tier.adopt(session.branchingState)
-        return tier.pickPerValue(session, pickSkipBuffer)
-    }
-
-    override fun onUnassign(varRef: VarRef) {
-        tier?.offer(varRef)
-    }
-
-    override fun onUnassignBool(varId: Int) {
-        tier?.offerBool(varId)
-    }
-
-    override fun onUnassignInt(varId: Int) {
-        tier?.offerInt(varId)
     }
 
     override fun onConflict(varRef: VarRef, unsat: PropagationResult.Unsat) {

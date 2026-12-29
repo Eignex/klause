@@ -376,7 +376,7 @@ data class BacktrackParams(
 
     override fun withAssumptions(assumptions: Assumptions): BacktrackParams =
         if (assumptions.isEmpty && assumptions.deductions.isEmpty) this
-        else copy(assumptions = merge(this.assumptions, assumptions))
+        else copy(assumptions = this.assumptions.mergedWith(assumptions))
 
     override fun withCancellation(cancellation: ExecutionControl): BacktrackParams =
         copy(cancellation = this.cancellation.forInvocation(cancellation))
@@ -395,10 +395,6 @@ data class BacktrackParams(
         }
         return LpParams(lpPlan, lpConfig, cancellation, solveBudgetMillis, randomSeed)
             .withComponentReuseWorkHorizon(horizon)
-    }
-
-    private companion object {
-        private fun merge(a: Assumptions, b: Assumptions): Assumptions = a.mergedWith(b)
     }
 }
 
