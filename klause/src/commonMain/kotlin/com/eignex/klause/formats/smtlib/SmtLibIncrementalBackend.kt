@@ -137,6 +137,11 @@ internal class SmtLibIncrementalBackend(
 
     val objective: SmtSessionObjective? get() = frames.firstNotNullOfOrNull { it.objective }
 
+    // The constants and functions that the commands declare, instances of polymorphic symbols among them.
+    val declarations: List<SmtSourceDeclaration> get() = frames.flatMap { frame ->
+        frame.constants.values.map { it.declaration } + frame.functions.values.map { it.declaration }
+    }
+
     fun constantTerm(name: String): SmtTerm? = findConstant(smtSymbol(name))?.term
 
     // The results [model] gives the applications of a declared function over numbers, by their arguments.

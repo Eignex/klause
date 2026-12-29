@@ -270,8 +270,8 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
                         else if (head.startsWith('('))
                             smtApplication(SExprReader(head).readAll().single(), arguments.map { it.expression })
                         else if (arguments.isEmpty()) SExpr.Atom(head)
-                        else SExpr.SList(listOf(smtBuiltinIdentifierAtRank(SExpr.Atom(head),
-                            arguments.map { it.sort }, result)) + arguments.map { it.expression })
+                        else smtApplication(builtinIdentifier(head, arguments, result),
+                            arguments.map { it.expression })
                         values.addLast(Value(expression, result))
                     } else {
                         val rank = instantiate(symbol, arguments.map { it.sort }, result)
@@ -294,6 +294,11 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
         }
         return values.single()
     }
+
+    // The operator of a constant array needs its sort, which the element alone does not give.
+    private fun builtinIdentifier(head: String, arguments: List<Value>, result: SmtSort): SExpr =
+        if (smtSymbol(head) == "const") smtForm("as", SExpr.Atom(head), smtSortSyntax(result))
+        else smtBuiltinIdentifierAtRank(SExpr.Atom(head), arguments.map { it.sort }, result)
 
     private fun coerce(value: Value, sort: SmtSort): Value =
         if (value.sort == SmtSort.Int && sort == SmtSort.Real)
