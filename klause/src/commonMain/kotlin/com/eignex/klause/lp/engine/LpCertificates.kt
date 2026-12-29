@@ -48,8 +48,7 @@ private fun rationalLpBound(
         val weight = rounded.mult[row]
         if (weight == 0L) BigFraction.ZERO else BigFraction.of(weight, rounded.scale)
     }
-    val value = exactLagrangian(model, y, cancellation, onMissingBound) ?: return null
-    return CertifiedLpBound(value, support = model.exactSupport(y, objective = true), dualMultipliers = y)
+    return certifiedLagrangian(model, y, cancellation, onMissingBound)
 }
 
 // Rounded duals certify a bound just short of the optimum, or none when a free column stays uncancelled. When the float
@@ -73,9 +72,7 @@ internal fun certifyLpBoundAtTarget(
     val scans = LpScanCount(model)
     val bound = dualSupportMultipliers(model, result.duals, meter, tuning)?.let { y ->
         scans.scan(exactBits(y))
-        exactLagrangian(model, y, cancellation)?.let { value ->
-            CertifiedLpBound(value, support = model.exactSupport(y, objective = true), dualMultipliers = y)
-        }
+        certifiedLagrangian(model, y, cancellation)
     }
     val scanned = scans.cost()
     observer?.observe(
@@ -87,30 +84,41 @@ internal fun certifyLpBoundAtTarget(
     return if (rounded == null || accepted.value > rounded.value) accepted else rounded
 }
 
-internal fun LpModel.exactConflictSupport(conflict: BigRationalConflict): LpExactSupport? {
-    val y = MutableList(m) { BigFraction.ZERO }
-    for (i in conflict.rows.indices) y[conflict.rows[i]] -= conflict.multipliers[i]
-    return exactSupport(y, objective = false)
+private fun certifiedLagrangian(
+    model: LpModel,
+    multipliers: List<BigFraction>,
+    cancellation: ExecutionControl,
+    onMissingBound: ((column: Int, upper: Boolean) -> Unit)? = null,
+): CertifiedLpBound? {
+    var support: LpExactSupport? = null
+    val value = exactLagrangian(model, multipliers, cancellation, { support = it }, onMissingBound) ?: return null
+    return CertifiedLpBound(value, support = support, dualMultipliers = multipliers)
 }
 
-private fun LpModel.exactSupport(multipliers: List<BigFraction>, objective: Boolean): LpExactSupport? {
+internal fun LpModel.exactConflictSupport(conflict: BigRationalConflict): LpExactSupport? {
     val state = exactState ?: return null
-    val y = if (objective) objectiveMultipliers(multipliers) else multipliers
+    val y = MutableList(m) { BigFraction.ZERO }
+    for (i in conflict.rows.indices) y[conflict.rows[i]] -= conflict.multipliers[i]
     val sides = ArrayList<LpExactCitedSide>()
     for (j in 0 until numVars) {
-        var coefficient = if (objective) exactCost(j).negated() else BigFraction.ZERO
+        var coefficient = BigFraction.ZERO
         forEachRationalColumn(j) { row, a -> coefficient += y[row] * a }
         if (coefficient.isZero) continue
         val upper = coefficient.signum() > 0
         val side = if (upper) exactBounds(j).upper else exactBounds(j).lower
         if (side != null) sides += state.cite(j, upper, side)
     }
+    return state.support(y, sides)
+}
+
+private fun LpExactState.support(y: List<BigFraction>, sides: List<LpExactCitedSide>): LpExactSupport {
+    val n = model.n
     val rows = (
         y.indices.filter {
             !y[it].isZero
         } + sides.filter { it.column >= n }.map { it.column - n }
         ).distinct().sorted()
-    return LpExactSupport(state, rows.map { it to state.model.row(it) }, sides)
+    return LpExactSupport(this, rows.map { it to model.row(it) }, sides)
 }
 
 private fun LpModel.objectiveMultipliers(multipliers: List<BigFraction>): List<BigFraction> {
@@ -131,6 +139,7 @@ internal fun exactLagrangian(
     model: LpModel,
     multipliers: List<BigFraction>,
     cancellation: ExecutionControl = ExecutionControl.Never,
+    onSupport: ((LpExactSupport) -> Unit)? = null,
     onMissingBound: ((column: Int, upper: Boolean) -> Unit)? = null,
 ): BigFraction? {
     if (cancellation() || multipliers.size != model.m || !model.finiteExactInput(cancellation)) return null
@@ -138,6 +147,8 @@ internal fun exactLagrangian(
     val y = model.objectiveMultipliers(multipliers)
     val unadjusted = y === multipliers
     val allZero = y.all { it.isZero }
+    val state = model.exactState
+    val sides = if (onSupport != null && state != null) ArrayList<LpExactCitedSide>() else null
     var value = model.exactConstant()
     for (j in 0 until model.numVars) {
         if (stride.due() && cancellation()) return null
@@ -154,19 +165,16 @@ internal fun exactLagrangian(
         }
         if (stopped) return null
         val sign = reduced.signum()
-        if (sign > 0) {
-            val side = model.exactBounds(j).lower ?: run {
-                if (unadjusted) onMissingBound?.invoke(j, false)
-                return null
-            }
-            if (!side.number.value.isZero) value += reduced * side.number.value
-        } else if (sign < 0) {
-            val side = model.exactBounds(j).upper ?: run {
-                if (unadjusted) onMissingBound?.invoke(j, true)
-                return null
-            }
-            if (!side.number.value.isZero) value += reduced * side.number.value
+        if (sign == 0) continue
+        val upper = sign < 0
+        val bounds = model.exactBounds(j)
+        val side = (if (upper) bounds.upper else bounds.lower) ?: run {
+            if (unadjusted) onMissingBound?.invoke(j, upper)
+            return null
         }
+        // Even a zero endpoint justifies the bound when the reduced cost is nonzero.
+        if (state != null) sides?.add(state.cite(j, upper, side))
+        if (!side.number.value.isZero) value += reduced * side.number.value
     }
     if (!allZero) {
         for (i in 0 until model.m) {
@@ -175,7 +183,9 @@ internal fun exactLagrangian(
             if (!weight.isZero) value += weight * model.exactRhs(i)
         }
     }
-    return if (cancellation()) null else model.sourceObjective(value)
+    if (cancellation()) return null
+    if (sides != null && state != null) onSupport?.invoke(state.support(y, sides))
+    return model.sourceObjective(value)
 }
 
 internal fun certifyLpFarkas(
