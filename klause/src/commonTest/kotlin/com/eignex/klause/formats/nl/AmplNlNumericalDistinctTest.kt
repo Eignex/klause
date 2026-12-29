@@ -6,6 +6,7 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.solver.execution.LinearSourceConclusion
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceSetup
@@ -60,6 +61,40 @@ class AmplNlNumericalDistinctTest {
 
             assertEquals(LinearSourceConclusion.UNSATISFIABLE, result.linearSource?.conclusion, text)
         }
+    }
+
+    @Test
+    fun `a required collision should bound an otherwise unbounded integer objective`() {
+        val header = nlHeaderRows(
+            "2 0 1 0 0 2", nonlinearVariables = "2 0 0", discrete = "0 0 0 1 0", nonzeros = "0 1",
+        )
+        for ((operands, optimum) in listOf("2\nv1\nn0" to 0L, "3\nv1\nn0\nn7" to 7L)) {
+            val text = header + "L0\no29\nv0\nn0.1\nL1\no34\no74\n$operands\nO0 1\nn0\nb\n0 1 2\n2 0\nG0 1\n1 1"
+            val invocation = prepareSource(
+                SourceAttachment(AmplNl.parse(text), ProblemSettings()), ExecutionOperation.OPTIMIZE, maximize = true,
+            )
+            val request = SourceExecutionRequest(invocation, ExecutionOptions(), nodeBudget = NodeBudget(100))
+
+            val result = assertNotNull(SourceSetup.execute(request).linearSource)
+
+            assertEquals(LinearSourceConclusion.OPTIMAL, result.conclusion, text)
+            assertEquals(BigFraction.ofLong(optimum), result.incumbent?.objective, text)
+        }
+    }
+
+    @Test
+    fun `a ray crossing a forbidden value should still prove unboundedness`() {
+        val text = nlHeaderRows(
+            "2 0 1 0 0 2", nonlinearVariables = "2 0 0", discrete = "0 0 0 1 0", nonzeros = "0 1",
+        ) + "L0\no29\nv0\nn0.1\nL1\no74\n2\nv1\nn7\nO0 1\nn0\nb\n0 1 2\n2 0\nG0 1\n1 1"
+        val invocation = prepareSource(
+            SourceAttachment(AmplNl.parse(text), ProblemSettings()), ExecutionOperation.OPTIMIZE, maximize = true,
+        )
+        val request = SourceExecutionRequest(invocation, ExecutionOptions(), nodeBudget = NodeBudget(100))
+
+        val result = SourceSetup.execute(request)
+
+        assertEquals(LinearSourceConclusion.UNBOUNDED, result.linearSource?.conclusion)
     }
 
     @Test
