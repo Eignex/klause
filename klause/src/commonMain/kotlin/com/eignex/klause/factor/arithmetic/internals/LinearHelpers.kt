@@ -20,7 +20,9 @@ import com.eignex.klause.util.linearRowExtrema
 import com.eignex.util.arrays.argsortByIntKey
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.numbers.ExactIntSum
 import com.eignex.util.numbers.Int128
+import com.eignex.util.numbers.bigIntOf
 import kotlin.math.abs
 
 internal fun initLinearSum(state: LocalSearchState, factorId: Int, coeffs: LongArray, vars: IntArray) {
@@ -385,7 +387,6 @@ private fun linearFeasible128(
     upper: Long,
     hasLower: Boolean,
     hasUpper: Boolean,
-    excludesPoint: Boolean,
 ): Boolean {
     val lo = Int128()
     val hi = Int128()
@@ -406,8 +407,7 @@ private fun linearFeasible128(
     if (lo.overflow || hi.overflow) return true
     val signLo = int128Sign(lo)
     val signHi = int128Sign(hi)
-    return if (excludesPoint) signLo != 0 || signHi != 0
-    else (!hasUpper || signLo <= 0) && (!hasLower || signHi >= 0)
+    return (!hasUpper || signLo <= 0) && (!hasLower || signHi >= 0)
 }
 
 private fun int128Sign(v: Int128): Int = when {
@@ -441,9 +441,8 @@ private fun addOverflows(a: Long, b: Long): Boolean = ((a xor (a + b)) and (b xo
 
 private fun subOverflows(a: Long, b: Long): Boolean = ((a xor b) and (a xor (a - b))) < 0L
 
-// Wrapped arithmetic must never strengthen a bound or declare a conflict, so overflow only weakens propagation:
-// a wrapped product reduces the round to the exact 128-bit check, and a wrapped side skips its own test and
-// tightenings. The skipped pruning re-runs on narrower domains.
+// Overflow skips bound tightening on the affected side. Disequalities need only the fixed terms,
+// so they can still remove a value even when an endpoint product overflows.
 internal fun propagateLinearBounds(
     state: PropagationState,
     coeffs: LongArray,
@@ -494,7 +493,8 @@ internal fun propagateLinearInterval(
         val productBits = (c xor (c shr 63)) or (min xor (min shr 63)) or (max xor (max shr 63))
         if (productBits ushr 31 != 0L && (mulOverflows(c, min) || mulOverflows(c, max))) {
             state.work += i + 1
-            return linearFeasible128(state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint)
+            if (excludesPoint) return excludeWideValue(state, coeffs, vars, upper, extraLit, includeExtraLit)
+            return linearFeasible128(state, coeffs, vars, lower, upper, hasLower, hasUpper)
         }
         val a = c * min
         val b = c * max
@@ -512,13 +512,10 @@ internal fun propagateLinearInterval(
     state.work += n
     if (loOverflow || hiOverflow) {
         // Re-check exactly so a violated row is still rejected, in particular at a fully pinned leaf.
-        if (!linearFeasible128(state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint)) return false
+        if (excludesPoint) return excludeWideValue(state, coeffs, vars, upper, extraLit, includeExtraLit)
+        if (!linearFeasible128(state, coeffs, vars, lower, upper, hasLower, hasUpper)) return false
     }
-    // Conflict analysis never reads a root reason. Building one is costly: on a wide domain a slow-converging
-    // bound narrows about one value per round, each citing a fresh order atom, O(span²) overall.
-    val rootFact = state.currentLevel == 0
     if (excludesPoint) {
-        if (loOverflow || hiOverflow) return true
         if (sumLo == upper && sumHi == lower) return false
         // A value can be forbidden only if every other term is fixed. A wider sum leaves
         // some variation after removing even the widest term.
@@ -528,7 +525,7 @@ internal fun propagateLinearInterval(
             state.work += n
             return true
         }
-        return excludeNotEqualValues(state, coeffs, vars, upper, sumLo, sumHi, extraLit, includeExtraLit, rootFact)
+        return excludeNotEqualValues(state, coeffs, vars, upper, sumLo, sumHi, extraLit, includeExtraLit)
     }
     if ((hasUpper && !loOverflow && sumLo > upper) || (hasLower && !hiOverflow && sumHi < lower)) return false
     if (!loOverflow && !hiOverflow && !termWidthOverflow) {
@@ -621,7 +618,6 @@ private fun excludeNotEqualValues(
     sumHi: Long,
     extraLit: Int,
     includeExtraLit: Boolean,
-    rootFact: Boolean,
 ): Boolean {
     for (i in vars.indices) {
         state.work++
@@ -633,22 +629,74 @@ private fun excludeNotEqualValues(
         val b = c * d.max
         val loTerm = if (a <= b) a else b
         val hiTerm = if (a <= b) b else a
-        if (subOverflows(sumLo, loTerm) || subOverflows(sumHi, hiTerm)) continue
+        if (subOverflows(sumLo, loTerm) || subOverflows(sumHi, hiTerm)) {
+            return excludeWideValue(state, coeffs, vars, bound, extraLit, includeExtraLit)
+        }
         val otherLo = sumLo - loTerm
         val otherHi = sumHi - hiTerm
         if (otherLo != otherHi) continue
-        if (subOverflows(bound, otherLo)) continue
+        if (subOverflows(bound, otherLo)) {
+            return excludeWideValue(state, coeffs, vars, bound, extraLit, includeExtraLit)
+        }
         val rhs = bound - otherLo
         val forbidden = integralQuotientOrNull(rhs, c) ?: continue
-        if (forbidden !in d) continue
-        val ant = if (rootFact) {
-            null
-        } else {
-            collectLinearTightenAntecedents(state, vars, i, extraLit, includeExtraLit = includeExtraLit)
-        }
-        if (!state.excludeIntValue(v, forbidden, ant)) return false
+        if (!excludeLinearValue(state, vars, i, forbidden, extraLit, includeExtraLit)) return false
     }
     return true
+}
+
+// With two unfixed nonzero terms, each value of either term has support from the other.
+// Accumulate only the fixed contributions, which can exceed even 128 bits before cancelling.
+private fun excludeWideValue(
+    state: PropagationState,
+    coeffs: LongArray,
+    vars: IntArray,
+    bound: Long,
+    extraLit: Int,
+    includeExtraLit: Boolean,
+): Boolean {
+    val residual = ExactIntSum()
+    residual.set(bound)
+    var free = -1
+    for (i in vars.indices) {
+        state.work++
+        val c = coeffs[i]
+        if (c == 0L) continue
+        val domain = state.intDomains[vars[i]]
+        if (domain.isFixed) {
+            residual.subtractProduct(c, domain.min)
+        } else {
+            if (free >= 0) return true
+            free = i
+        }
+    }
+    if (free < 0) return !residual.isZero()
+    val c = coeffs[free]
+    val forbidden = if (residual.fitsLong()) {
+        integralQuotientOrNull(residual.toLong(), c)
+    } else {
+        integralQuotientOrNull(residual.toBigInt(), bigIntOf(c))
+    } ?: return true
+    return excludeLinearValue(state, vars, free, forbidden, extraLit, includeExtraLit)
+}
+
+private fun excludeLinearValue(
+    state: PropagationState,
+    vars: IntArray,
+    index: Int,
+    forbidden: Long,
+    extraLit: Int,
+    includeExtraLit: Boolean,
+): Boolean {
+    val v = vars[index]
+    if (forbidden !in state.intDomains[v]) return true
+    // Conflict analysis never reads a root reason.
+    val reason = if (state.currentLevel == 0) {
+        null
+    } else {
+        collectLinearTightenAntecedents(state, vars, index, extraLit, includeExtraLit)
+    }
+    return state.excludeIntValue(v, forbidden, reason)
 }
 
 @Suppress("LongParameterList")
