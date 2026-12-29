@@ -284,21 +284,54 @@ internal class ForrestTomlinFactors private constructor(
     }
 
     private fun clearRowEntry(columnIndex: Int, pivot: Int) {
-        val source = upper.overrideOrNull(columnIndex) ?: BasisSlice(
-            upper.baseIndices, upper.baseValues, upper.baseOffset(columnIndex), upper.baseCount(columnIndex),
-        )
-        val remaining = source.count - 1
-        // Between replacements a column only loses entries, so every leaf shares one backing buffer.
-        // Repack a private buffer when discarded entries outnumber survivors. Base CSC stays live anyway.
-        var first = source
-        while (first is JoinedBasisColumn) first = first.left
-        val indices = (first as BasisSlice).indices
-        val replacement = if (indices !== upper.baseIndices && indices.size - remaining > remaining) {
-            compactWithout(source, pivot, remaining)
+        val source = upper.overrideOrNull(columnIndex)
+        if (source == null) {
+            val count = upper.baseCount(columnIndex)
+            val slice = removeEntry(upper.baseIndices, upper.baseValues, upper.baseOffset(columnIndex), count, pivot)
+            columnEdits.add(columnIndex, slice, count)
         } else {
-            replace(source, pivot, 0.0)
+            val remaining = source.count - 1
+            val replacement = removeFromColumn(source, pivot, remaining) ?: compactWithout(source, pivot, remaining)
+            columnEdits.add(columnIndex, replacement, source.count)
         }
-        columnEdits.add(columnIndex, replacement, source.count)
+    }
+
+    // Between replacements every leaf shares one buffer. Check it on the descent to the deletion,
+    // returning null to repack a private buffer when discarded entries outnumber survivors.
+    private fun removeFromColumn(source: BasisColumn, pivot: Int, remaining: Int): BasisColumn? {
+        if (source is BasisSlice) {
+            val indices = source.indices
+            return if (indices !== upper.baseIndices && indices.size - remaining > remaining) {
+                null
+            } else {
+                removeEntry(indices, source.values, source.offset, source.count, pivot)
+            }
+        }
+        source as JoinedBasisColumn
+        // Splitting one leaf or dropping it changes height by at most one, so one rebalance suffices per level.
+        return if (pivot <= source.left.lastIndex) {
+            removeFromColumn(source.left, pivot, remaining)?.let { left ->
+                if (left.count == 0) source.right else balance(left, source.right)
+            }
+        } else {
+            removeFromColumn(source.right, pivot, remaining)?.let { right ->
+                if (right.count == 0) source.left else balance(source.left, right)
+            }
+        }
+    }
+
+    private fun removeEntry(indices: IntArray, values: DoubleArray, start: Int, count: Int, pivot: Int): BasisColumn {
+        val end = start + count
+        val found = findEntry(indices, start, end, pivot)
+        return when {
+            count == 1 -> emptySlice
+            found == start -> BasisSlice(indices, values, start + 1, count - 1)
+            found == end - 1 -> BasisSlice(indices, values, start, count - 1)
+            else -> JoinedBasisColumn(
+                BasisSlice(indices, values, start, found - start),
+                BasisSlice(indices, values, found + 1, end - found - 1),
+            )
+        }
     }
 
     private fun compactWithout(source: BasisColumn, pivot: Int, remaining: Int): BasisSlice {
