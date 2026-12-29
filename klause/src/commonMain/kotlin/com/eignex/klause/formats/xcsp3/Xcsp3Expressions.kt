@@ -5,6 +5,7 @@ import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.formats.xcsp3.Compiler.Builder.Companion.BOOL_FNS
 import com.eignex.klause.formats.xcsp3.Compiler.Builder.Companion.REL
 import com.eignex.klause.formats.xcsp3.Compiler.Builder.RelParts
@@ -248,6 +249,10 @@ internal fun Compiler.Builder.intension(node: FExpr) {
         if (postDeclaredExtreme(node.args[0], node.args[1]) ||
             postDeclaredExtreme(node.args[1], node.args[0])
         ) return
+    }
+    if (node is FExpr.Call && node.fn == "xor") {
+        factors.add(Xor(IntArray(node.args.size) { compileBool(node.args[it]) }, targetParity = 1))
+        return
     }
     if (node is FExpr.Call && node.fn == "iff" && node.args.size > 2) {
         val first = compileBool(node.args.first())
@@ -550,7 +555,13 @@ internal fun Compiler.Builder.compileBool(e: FExpr): Int = when (e) {
             if (matches.size == 1) matches.single() else tseitinAnd(matches)
         }
 
-        "xor" -> e.args.map { compileBool(it) }.reduce { a, b -> Lit.negate(tseitinIff(a, b)) }
+        "xor" -> {
+            val result = Lit.make(newBool(), true)
+            val literals = IntArray(e.args.size + 1) { if (it == e.args.size) result else compileBool(e.args[it]) }
+            factors.add(Xor(literals, targetParity = 0))
+            result
+        }
+
         "in" -> memberLit(e)
         "notin" -> Lit.negate(memberLit(e))
         in REL -> reifyRel(e)
