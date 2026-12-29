@@ -2,6 +2,7 @@ package com.eignex.klause.propagation
 
 internal class NativeWatchEntries(initialSize: Int = 0, geometryOnly: Boolean = false) {
     private val pageOffset = initialSize and PAGE_MASK
+
     // Keep the first page in the tail itself. A directory is needed only when a second page spills.
     private var firstPage: LongArray? = null
     private var laterPages = NO_PAGES
