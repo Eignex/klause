@@ -45,8 +45,9 @@ internal class DivModRelationIndex {
         convention: DivisionConvention = DivisionConvention.TRUNCATING,
         requireQuotient: Boolean = quotient != null || remainder == null,
         freshBool: (() -> Int)? = null,
+        openDivisor: Boolean = false,
     ): DivModRelation {
-        val constant = divisorDomain.takeIf { it.min == it.max }?.min
+        val constant = divisorDomain.takeIf { !openDivisor && it.min == it.max }?.min
         val key = Key(dividend, if (constant == null) divisor else null, constant, convention)
         val retained = relations[key]
         if (retained != null) {
@@ -66,7 +67,15 @@ internal class DivModRelationIndex {
         val qMagnitude = aMagnitude + BIG_ONE
         val q = quotient ?: freshInt(boundedLongDomain(BIG_ZERO - qMagnitude, qMagnitude))
         val priorRemainder = remainderOnly.remove(key)
-        val r = priorRemainder ?: remainder ?: freshInt(remainderDomain(dividendDomain, divisorDomain, convention))
+        val r = priorRemainder ?: remainder ?: freshInt(
+            if (openDivisor) {
+                // With no bound on |divisor|, the whole dividend can survive as the remainder.
+                check(convention == DivisionConvention.TRUNCATING)
+                IntDomain(minOf(0L, dividendDomain.min), maxOf(0L, dividendDomain.max))
+            } else {
+                remainderDomain(dividendDomain, divisorDomain, convention)
+            },
+        )
         val factors = ArrayList<Factor>(2)
         if (priorRemainder != null) linkOutput(factors, remainder, priorRemainder)
         val factor = if (constant != null) {

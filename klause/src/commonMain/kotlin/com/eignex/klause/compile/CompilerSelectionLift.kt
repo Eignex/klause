@@ -21,9 +21,7 @@ internal fun Lowering.liftElement(index: IntExpr, items: List<IntExpr>): IntExpr
         return IntColumn(result)
     }
     val entries = items.map { materializeIntVar(lift(it)) }.toIntArray()
-    val result = problemBuilder.newIntSelection(idx, LongArray(entries.size) { entries[it].toLong() },
-        selectionBounds(entries, intDomains), freshInt = { newIntVar(it) })
-    return IntColumn(result)
+    return selectColumn(idx, entries)
 }
 
 internal fun Lowering.liftIfThenElse(cond: BoolExpr, thenE: IntExpr, elseE: IntExpr): IntExpr {
@@ -31,10 +29,13 @@ internal fun Lowering.liftIfThenElse(cond: BoolExpr, thenE: IntExpr, elseE: IntE
     val elseId = materializeIntVar(lift(elseE))
     val literal = lowerToLit(cond)
     val index = problemBuilder.newBooleanInt(literal) { newIntVar(it) }
-    val domain = IntDomain(minOf(intDomains[thenId].min, intDomains[elseId].min),
-        maxOf(intDomains[thenId].max, intDomains[elseId].max))
-    val result = problemBuilder.newIntSelection(index, longArrayOf(elseId.toLong(), thenId.toLong()),
-        domain, freshInt = { newIntVar(it) })
+    return selectColumn(index, intArrayOf(elseId, thenId))
+}
+
+private fun Lowering.selectColumn(index: Int, entries: IntArray): IntColumn {
+    val result = problemBuilder.newIntSelection(index, LongArray(entries.size) { entries[it].toLong() },
+        selectionBounds(entries, intDomains), freshInt = { newIntVar(it) })
+    markOpenInt(result, entries.any(problemBuilder::isOpenLower), entries.any(problemBuilder::isOpenUpper))
     return IntColumn(result)
 }
 
@@ -42,5 +43,9 @@ internal fun Lowering.liftMinMax(children: List<IntExpr>, isMin: Boolean): IntEx
     val entries = children.map { materializeIntVar(lift(it)) }.toIntArray()
     val result = problemBuilder.newIntExtreme(entries, max = !isMin,
         domain = extremeBounds(entries, intDomains, max = !isMin), freshInt = { newIntVar(it) })
+    // A single finite operand bounds a minimum above or a maximum below.
+    val lower = if (isMin) entries.any(problemBuilder::isOpenLower) else entries.all(problemBuilder::isOpenLower)
+    val upper = if (isMin) entries.all(problemBuilder::isOpenUpper) else entries.any(problemBuilder::isOpenUpper)
+    markOpenInt(result, lower, upper)
     return IntColumn(result)
 }
