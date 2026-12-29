@@ -1,10 +1,8 @@
 package com.eignex.klause.compile
 
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.SetLayout
 import com.eignex.klause.lowering.assertDifference
@@ -25,12 +23,10 @@ import com.eignex.klause.model.And
 import com.eignex.klause.model.BoolExpr
 import com.eignex.klause.model.BoolLiteral
 import com.eignex.klause.model.IntCmpOp
-import com.eignex.klause.model.IntColumn
 import com.eignex.klause.model.IntCompare
 import com.eignex.klause.model.IntExpr
 import com.eignex.klause.model.IntLit
 import com.eignex.klause.model.Or
-import com.eignex.klause.model.SetCard
 import com.eignex.klause.model.SetDiff
 import com.eignex.klause.model.SetDisjoint
 import com.eignex.klause.model.SetEq
@@ -339,18 +335,6 @@ private inline fun Lowering.reifyRelation(
 ): Int {
     val (l, r) = layoutsOfOneSort(left, right)
     return Lit.make(newBoolVar(), positive = true).also { reify(l, r, it) }
-}
-
-internal fun Lowering.liftSetCard(expr: SetCard): IntColumn {
-    val layout = materializeSet(expr.set).layout
-    val n = layout.size
-    val aux = newIntVar(IntDomain(0, n.toLong()))
-    // A PB factor cannot equate to an int var, so each indicator is channeled to a 0/1 int first.
-    val indicatorIntVars = IntArray(n) { i -> setIndicatorIntVar(layout.indicatorBoolIds[i]) }
-    val coeffs = IntArray(n + 1) { if (it < n) 1 else -1 }
-    val vars = IntArray(n + 1) { if (it < n) indicatorIntVars[it] else aux }
-    factors += Linear(coeffs, vars, LinearOp.EQ, 0)
-    return IntColumn(aux)
 }
 
 private fun indicatorBoolExpr(boolId: Int): BoolExpr = BoolLiteral(Lit.make(boolId, positive = true))

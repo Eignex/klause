@@ -334,21 +334,23 @@ internal fun Lowering.canMaterializeFiniteIntTerm(expr: IntExpr): Boolean {
     return form.columns.none(problemBuilder::isOpen) && linearDomain(form, intDomains) != null
 }
 
-internal fun Lowering.assertCardinality(children: List<BoolExpr>, min: Int, max: Int) {
-    val lits = lowerAllBool(children)
-    val lo = maxOf(0, min)
-    val hi = minOf(lits.size, max)
+internal fun Lowering.assertCardinality(children: List<BoolExpr>, min: Int, max: Int) =
+    assertCardinality(lowerAllBool(children), min.toLong(), max.toLong())
+
+internal fun Lowering.assertCardinality(lits: IntArray, min: Long, max: Long) {
+    val lo = maxOf(0L, min)
+    val hi = minOf(lits.size.toLong(), max)
     if (lo > hi) {
         factors.postContradiction(newBoolVar())
         return
     }
-    if (lo == 0 && hi == lits.size) return
-    factors += Cardinality(lits, lo, hi)
+    if (lo == 0L && hi == lits.size.toLong()) return
+    factors += Cardinality(lits, lo.toInt(), hi.toInt())
 }
 
 internal fun Lowering.assertFloatLinear(constraint: FloatLinearConstraint) {
     val variables = IntArray(constraint.varNames.size) { realVarIdByName.getValue(constraint.varNames[it]) }
-    val (operation, strict) = floatComparison(constraint.op)
+    val (operation, strict) = linearComparison(constraint.op)
     if (constraint.exactCoeffs != null || constraint.exactBound != null) {
         val exactCoeffs = exactFloatCoeffs(constraint)
         val exactBound = exactFloatBound(constraint)
@@ -367,7 +369,7 @@ internal fun Lowering.assertFloatLinear(constraint: FloatLinearConstraint) {
 
 internal fun Lowering.reifyFloatLinear(constraint: FloatLinearConstraint): Int {
     val variables = IntArray(constraint.varNames.size) { realVarIdByName.getValue(constraint.varNames[it]) }
-    val (operation, strict) = floatComparison(constraint.op)
+    val (operation, strict) = linearComparison(constraint.op)
     if (constraint.exactCoeffs != null || constraint.exactBound != null) {
         return reifyExactRealLinear(
             exactFloatCoeffs(constraint), variables, operation, exactFloatBound(constraint), strict,
@@ -386,7 +388,7 @@ private fun exactFloatBound(constraint: FloatLinearConstraint): BigFraction =
         "real linear bound must be finite, got ${constraint.bound}"
     }
 
-private fun floatComparison(operation: IntCmpOp): Pair<LinearOp, Boolean> = when (operation) {
+internal fun linearComparison(operation: IntCmpOp): Pair<LinearOp, Boolean> = when (operation) {
     IntCmpOp.LE -> LinearOp.LE to false
     IntCmpOp.LT -> LinearOp.LE to true
     IntCmpOp.GE -> LinearOp.GE to false
@@ -581,6 +583,7 @@ internal fun Lowering.assertRegular(expr: RegularExpr) {
 }
 
 internal fun Lowering.assertIntCompare(expr: IntCompare) {
+    if (lowerSetComparison(expr, reified = false) != null) return
     val (row, op) = comparisonRow(expr)
     when (row) {
         is LinRelation.LongRel -> when (row.vars.size) {
