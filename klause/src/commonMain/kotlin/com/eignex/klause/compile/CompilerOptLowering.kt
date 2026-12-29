@@ -3,28 +3,28 @@ package com.eignex.klause.compile
 import com.eignex.klause.factor.Reified
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.circuit.Circuit
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.ALL_DIFFERENT_WITNESS_MIN_ARITY
 import com.eignex.klause.lowering.allDifferentWindowSize
+import com.eignex.klause.lowering.columns
 import com.eignex.klause.lowering.exactLinearBounds
 import com.eignex.klause.lowering.reifyAllDifferentWitness
 import com.eignex.klause.lowering.toWide
+import com.eignex.klause.lowering.withoutZeroTerms
 import com.eignex.klause.model.AllDifferentOpt
-import com.eignex.klause.model.And
 import com.eignex.klause.model.BoolExpr
 import com.eignex.klause.model.CircuitExpr
 import com.eignex.klause.model.CumulativeExpr
 import com.eignex.klause.model.CumulativeExprOpt
 import com.eignex.klause.model.DisjunctiveExpr
 import com.eignex.klause.model.DisjunctiveExprOpt
-import com.eignex.klause.model.GccExprOpt
 import com.eignex.klause.model.IntCmpOp
 import com.eignex.klause.model.IntColumn
 import com.eignex.klause.model.IntCompare
 import com.eignex.klause.model.IntExpr
-import com.eignex.klause.model.IntIfThenElse
 import com.eignex.klause.model.IntLit
 import com.eignex.klause.model.IntSum
 import com.eignex.klause.model.NValueExprOpt
@@ -39,17 +39,10 @@ import com.eignex.util.numbers.subExact
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 
-/*
- * Reified global constraints return `b ↔ φ` with φ's truth fixed by the source variables in both
- * polarities: either by decomposing φ into [IntCompare], [And], [Or], [IntIfThenElse] and [IntSum], or by
- * a [Reified] wrapper that evaluates the native factor.
- */
-
-private fun indicatorInt(cond: BoolExpr): IntExpr = IntIfThenElse(cond, IntLit(1), IntLit(0))
-
-// The linear-size witness encoding when it applies, else pairwise NE.
+// Distinct bare columns can use a collision witness. Affine operands have their own equivalence literal.
 internal fun Lowering.reifyAllDifferent(terms: List<IntExpr>): Int {
     witnessAllDifferent(terms)?.let { return it }
+    if (terms.any { it !is IntColumn }) return reifyWith { AllDifferent(distinctOperands(terms), it) }
     val pairs = mutableListOf<BoolExpr>()
     for (i in terms.indices) {
         for (j in i + 1 until terms.size) {
@@ -86,6 +79,7 @@ private fun Lowering.witnessAllDifferent(terms: List<IntExpr>): Int? {
     var lo = Long.MAX_VALUE
     var hi = Long.MIN_VALUE
     for (id in ids) {
+        if (problemBuilder.isOpen(id)) return null
         val d = intDomains[id]
         if (d.min < lo) lo = d.min
         if (d.max > hi) hi = d.max
@@ -113,7 +107,9 @@ private fun Lowering.affineWindow(terms: List<IntExpr>, least: Long, most: Long)
     var lo = bigIntOf(most)
     var hi = bigIntOf(least)
     for (term in terms) {
-        val (termLo, termHi) = exactLinearBounds(affine(term).toWide(), intDomains)
+        val form = affine(term).withoutZeroTerms()
+        if (form.columns.any(problemBuilder::isOpen)) return null
+        val (termLo, termHi) = exactLinearBounds(form.toWide(), intDomains)
         if (termLo < bigIntOf(least) || termHi > bigIntOf(most)) return null
         if (termLo < lo) lo = termLo
         if (termHi > hi) hi = termHi
@@ -146,40 +142,15 @@ internal fun Lowering.reifyNValueOpt(expr: NValueExprOpt): Int {
     return reifyWith { Reified(it, NValue(nId, xsIds, expr.mode.toFactorMode(), presentLits)) }
 }
 
-// Per cover value: `low(k) ≤ Σ_i 1{p_i ∧ x_i = cover(k)} ≤ high(k)`.
-internal fun Lowering.reifyGccOpt(expr: GccExprOpt): Int {
-    val pieces = mutableListOf<BoolExpr>()
-    for (k in expr.cover.indices) {
-        val coverVal = expr.cover[k]
-        val perI = expr.xs.indices.map { i ->
-            indicatorInt(And(listOf(expr.presents[i], IntCompare(expr.xs[i], IntCmpOp.EQ, IntLit(coverVal)))))
-        }
-        val sum: IntExpr = if (perI.size == 1) perI[0] else IntSum(perI)
-        pieces += IntCompare(sum, IntCmpOp.GE, IntLit(expr.low[k]))
-        pieces += IntCompare(sum, IntCmpOp.LE, IntLit(expr.high[k]))
-    }
-    if (expr.closed) {
-        // p_i → ∨_k x_i = cover(k).
-        val coverSet = expr.cover.toSet()
-        for (i in expr.xs.indices) {
-            val inCover: BoolExpr = if (coverSet.size == 1) {
-                IntCompare(expr.xs[i], IntCmpOp.EQ, IntLit(expr.cover[0]))
-            } else {
-                Or(expr.cover.map { IntCompare(expr.xs[i], IntCmpOp.EQ, IntLit(it)) })
-            }
-            pieces += Or(listOf(Not(expr.presents[i]), inCover))
-        }
-    }
-    return tseitinAnd(pieces)
-}
-
 internal fun Lowering.reifyDisjunctive(expr: DisjunctiveExpr): Int =
-    reifyPairwiseNoOverlap(expr.starts, expr.durations) { _, _, noOverlap -> noOverlap }
+    reifyUnary(expr.starts, expr.durations, emptyList())
+        ?: reifyPairwiseNoOverlap(expr.starts, expr.durations) { _, _, noOverlap -> noOverlap }
 
 internal fun Lowering.reifyDisjunctiveOpt(expr: DisjunctiveExprOpt): Int =
-    reifyPairwiseNoOverlap(expr.starts, expr.durations) { i, j, noOverlap ->
-        Or(listOf(Not(expr.presents[i]), Not(expr.presents[j]), noOverlap))
-    }
+    reifyUnary(expr.starts, expr.durations, expr.presents)
+        ?: reifyPairwiseNoOverlap(expr.starts, expr.durations) { i, j, noOverlap ->
+            Or(listOf(Not(expr.presents[i]), Not(expr.presents[j]), noOverlap))
+        }
 
 private inline fun Lowering.reifyPairwiseNoOverlap(
     starts: List<IntExpr>,

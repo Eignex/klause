@@ -311,7 +311,7 @@ internal class Lowering(
 
         is SetEq -> reifySetEq(expr)
 
-        is TableConstraint -> lowerToLit(expandTable(expr))
+        is TableConstraint -> reifyTable(expr)
 
         is PseudoBooleanExpr -> {
             val lits = lowerAllBool(expr.lits)
