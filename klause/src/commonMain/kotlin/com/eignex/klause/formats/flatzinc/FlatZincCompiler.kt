@@ -162,24 +162,23 @@ internal class FlatZincCompiler(
 
     internal fun processDecl(d: FznVarDecl) {
         ensureFreshName(d.name)
+        if (d.type is FznType.Array) {
+            processArrayDecl(d.name, d.type, d.value, d.isVar)
+            if (d.isVar) recordEnumLabels(d)
+            return
+        }
         if (!d.isVar) {
             val value = d.value ?: failHere("parameter `${d.name}` requires an initializer")
-            params[d.name] = evaluateParam(value, d.type)
-            (params[d.name] as? ParamValue.Array)?.let { arr ->
-                arrays[d.name] = arr.arr
-            }
+            params[d.name] = evaluateParam(d.name, value, d.type)
             return
         }
         // Keep scalar aliases attached to the source var id.
-        if (d.isVar && d.value != null && d.type !is FznType.Array && d.type !is FznType.SetOfInt) {
+        if (d.value != null && d.type !is FznType.SetOfInt) {
             aliasScalarVar(d.name, d.type, d.value)
-            recordEnumLabels(d)
-            return
-        }
-        when (val t = d.type) {
-            is FznType.SetOfInt -> allocSetVar(d.name, t, d.value)
-            is FznType.Array -> processArrayDecl(d.name, t, d.value, d.isVar)
-            else -> allocScalar(d.name, t)
+        } else if (d.type is FznType.SetOfInt) {
+            allocSetVar(d.name, d.type, d.value)
+        } else {
+            allocScalar(d.name, d.type)
         }
         recordEnumLabels(d)
     }
@@ -252,11 +251,10 @@ internal class FlatZincCompiler(
         enumLabelsByVar[d.name] = labels
     }
 
-    internal fun processArrayDecl(name: String, type: FznType.Array, value: FznExpr?, isVar: Boolean) {
+    private fun processArrayDecl(name: String, type: FznType.Array, initializer: FznExpr?, isVar: Boolean) {
+        val value = arrayInitializer(name, type, initializer, isVar)
         if (!isVar) {
-            value ?: failHere("parameter array `$name` requires an initializer")
-            val lit = value as? FznExpr.ArrayLit
-                ?: failHere("parameter array `$name`: expected array literal initializer")
+            val lit = value ?: failHere("parameter array `$name` requires an initializer")
             val arr = compileParamArray(name, type.element, lit)
             arrays[name] = arr
             params[name] = ParamValue.Array(arr)
@@ -264,10 +262,7 @@ internal class FlatZincCompiler(
         }
         if (type.element is FznType.SetOfInt) {
             val layouts = ArrayList<SetVarLayout>(type.length)
-            if (value is FznExpr.ArrayLit) {
-                if (value.elements.size != type.length) {
-                    failHere("array `$name`: initializer length ${value.elements.size} != declared ${type.length}")
-                }
+            if (value != null) {
                 val allowed = allowedSetElements(type.element.element, name)
                 val sharedUniverse: IntArray? = run {
                     val acc = IntHashSet()
@@ -322,10 +317,7 @@ internal class FlatZincCompiler(
         } else {
             null
         }
-        if (value is FznExpr.ArrayLit) {
-            if (value.elements.size != length) {
-                failHere("array `$name`: initializer length ${value.elements.size} != declared $length")
-            }
+        if (value != null) {
             for ((i, e) in value.elements.withIndex()) {
                 if (coordinates != null) {
                     val fb = resolveFloatAlias(e, type.element)
