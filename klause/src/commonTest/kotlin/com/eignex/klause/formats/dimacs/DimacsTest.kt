@@ -483,7 +483,13 @@ class DimacsTest {
 
     @Test
     fun `a guarded weighted objective should charge pinned source literals and preserve a pinned gap`() {
-        val document = Dimacs.parseWcnf("p wcnf 8 2 10\n2 8 0\n3 -2 0\n")
+        val document = Dimacs.parseWcnf(
+            """
+            p wcnf 8 2 10
+            2 8 0
+            3 -2 0
+            """.trimIndent(),
+        )
         val invocation = prepareSource(SourceAttachment(document), ExecutionOperation.OPTIMIZE)
         assertEquals(4, invocation.finiteProblem.numBoolVars)
         val pins = Assumptions.None.withBool(7, false).withBool(3, true)
