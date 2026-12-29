@@ -18,6 +18,22 @@ import kotlin.time.TestTimeSource
 
 class PortfolioProofCoverageTest {
     @Test
+    fun `a retained probe improving the incumbent should get the next discretionary turn`() {
+        var slices = 0
+        val workers = listOf(
+            trackingWorker("finder", 0, ScriptedSearch({ it == 0 }) { slices++ }).also { it.restartingSearch = true },
+            trackingWorker("retained", 1, ScriptedSearch({ true }, start = 999.0) { slices++ }),
+        )
+
+        val result = Portfolio(workers, fixedBandit(2, 0), reseedStaleThreshold = 0).apply {
+            reproducible = true
+            runTimeSource = TestTimeSource()
+        }.use { it.minimize(ExecutionControl { slices >= 3 }) }
+
+        assertEquals(997.0, assertIs<MinimizeResult.BestFound>(result).objectiveValue)
+    }
+
+    @Test
     fun `proof coverage should reach silent retained siblings in elapsed and work schedules`() {
         for (workDriven in listOf(false, true)) {
             val clock = TestTimeSource()
