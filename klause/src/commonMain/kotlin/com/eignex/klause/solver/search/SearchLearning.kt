@@ -332,6 +332,12 @@ internal class SearchLearning(
             }
         }
         val boolTrail = trail.boolTrail
+        // Without live clauses the whole suffix is inert. Polling on an unrelated component's
+        // assignment could interrupt its decision before it commits, even on a one-step slice.
+        if (store.size == 0 && propagatedTrail < boolTrail.size) {
+            meter?.charge((boolTrail.size - propagatedTrail).toLong())
+            propagatedTrail = boolTrail.size
+        }
         while (propagatedTrail < boolTrail.size) {
             if (cancelled()) return ComponentResult.Indeterminate
             val result = store.propagate(boolTrail[propagatedTrail] xor 1, host, trail, cancelled)
