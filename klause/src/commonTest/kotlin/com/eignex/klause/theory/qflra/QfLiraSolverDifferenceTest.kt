@@ -382,7 +382,6 @@ class QfLiraSolverDifferenceTest {
             val witness = assertNotNull(session.model().valueOf(component.assignmentKey))
             assertTrue(witness.reals.single() >= lower)
             assertTrue(witness.reals.single() <= upper)
-            assertNotNull(component.lpMetrics)
         }
     }
 }

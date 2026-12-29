@@ -430,6 +430,7 @@ internal fun parseUnsignedDecimal(token: String): ParsedDecimal? {
     val places = if (dot < 0) 0 else mantissaEnd - dot - 1
     val digits = mantissa.replace(".", "").trimStart('0')
     if (digits.isEmpty()) return ParsedDecimal(BIG_ZERO, 0)
+    // Without its trailing zeros an exact integral decimal is not expanded.
     val significand = digits.trimEnd('0')
     if (exponent < Long.MIN_VALUE + places || exponent > Long.MAX_VALUE - digits.length) return null
     val scale = exponent - places + (digits.length - significand.length)
@@ -439,10 +440,6 @@ internal fun parseUnsignedDecimal(token: String): ParsedDecimal? {
     if (intScale > 0 && !fitsRepresentableDecimalProduct(significandValue, intScale)) return null
     return ParsedDecimal(significandValue, intScale)
 }
-
-// Removing trailing zeros avoids expanding exact integral decimals.
-internal fun unsignedDecimalFraction(token: String, checkpoint: (Long) -> Unit = {}): BigFraction? =
-    parseUnsignedDecimal(token)?.toBigFraction(checkpoint)
 
 internal fun decimalFraction(
     significand: BigInt,

@@ -1,9 +1,5 @@
 package com.eignex.klause.factor.bool.internals
 
-import com.eignex.klause.factor.bool.Cardinality
-import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.ScanMeter
@@ -13,31 +9,6 @@ import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedMul
-
-// Base cliques from single factors: a cardinality with max 1, and a binary clause `(l1 ∨ l2)` as at most one
-// of `{¬l1, ¬l2}`. A knapsack-implied clique holds only while its knapsack is present, so redundancy
-// elimination must not drop a knapsack by one; this set excludes them.
-private fun persistentAmoCliques(factors: List<Factor>): List<Set<Int>> {
-    val cliques = ArrayList<Set<Int>>()
-    for (f in factors) {
-        when {
-            f is Cardinality && f.max == 1 -> cliques.add(f.distinctLiterals.toHashSet())
-            f is Clause && f.literals.size == 2 ->
-                cliques.add(hashSetOf(Lit.negate(f.literals[0]), Lit.negate(f.literals[1])))
-        }
-    }
-    return cliques
-}
-
-internal fun maximalPersistentAmoCliques(
-    factors: List<Factor>,
-    cancellation: ExecutionControl = ExecutionControl.Never,
-): List<Set<Int>> {
-    val cliques = persistentAmoCliques(factors)
-    // Collection visits every factor and hashes every base clique member.
-    cancellation.charge(CLIQUE_MERGE_WORK_WEIGHT * (factors.size + cliques.sumOf { it.size.toLong() }))
-    return mergeCliques(cliques, cancellation)
-}
 
 internal fun maximalPersistentAmoCliquesFromBase(
     cliques: List<Set<Int>>,

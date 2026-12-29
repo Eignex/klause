@@ -367,8 +367,6 @@ class ExactLiraSearchComponent internal constructor(
         solveStop = stop
     }
 
-    internal val lpMetrics get() = lp.metrics
-
     internal fun observeWith(stats: SmtStatsSink) {
         smtStats = stats
     }

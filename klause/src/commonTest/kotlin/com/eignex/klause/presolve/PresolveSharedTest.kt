@@ -1,9 +1,7 @@
 package com.eignex.klause.presolve
 
-import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.bool.internals.maximalPersistentAmoCliques
 import com.eignex.klause.factor.bool.internals.mergeCliques
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
@@ -154,13 +152,9 @@ class PresolveSharedTest {
 
     @Test
     fun `overlapping binary cliques should merge into one maximal clique`() {
-        val problem = boolProblem(
-            3,
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
-        )
-        assertEquals(listOf(setOf(pos(0), pos(1), pos(2))), maximalPersistentAmoCliques(problem.factors.asList()))
+        val merged = mergeCliques(listOf(setOf(0, 1), setOf(1, 2), setOf(0, 2)))
+
+        assertEquals(listOf(setOf(0, 1, 2)), merged)
     }
 
     @Test

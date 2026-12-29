@@ -2,6 +2,7 @@ package com.eignex.klause.theory.qfnia
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
+import com.eignex.klause.theory.qfnra.PolynomialAtom
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.util.ExecutionControl
@@ -138,7 +139,7 @@ class NonlinearIntegerRefutationTest {
         val cancelled = PolynomialArithmetic(ExecutionControl { ++polls >= 3 })
 
         assertFailsWith<PolynomialInterrupted> {
-            refuteAndTightenNonlinearIntegers(
+            refuteToFixpoint(
                 atoms, problem.integerCoordinates.toSet(), PolynomialCondition(), cancelled,
             )
         }
@@ -231,6 +232,18 @@ class NonlinearIntegerRefutationTest {
         val arithmetic = PolynomialArithmetic()
         val formula = PolynomialFormula.normalize(problem.formula, arithmetic)
         val atoms = requireNotNull(formula.forcedAtoms(arithmetic))
-        return refuteAndTightenNonlinearIntegers(atoms, problem.integerCoordinates.toSet(), condition, arithmetic)
+        return refuteToFixpoint(atoms, problem.integerCoordinates.toSet(), condition, arithmetic)
+    }
+
+    private fun refuteToFixpoint(
+        atoms: List<PolynomialAtom>,
+        integerCoordinates: Set<Int>,
+        condition: PolynomialCondition,
+        arithmetic: PolynomialArithmetic,
+    ): NonlinearIntegerRefutation {
+        val refuter = NonlinearIntegerRefuter.prepare(atoms, integerCoordinates, condition, arithmetic)
+        var infeasible: Boolean? = null
+        while (infeasible == null) infeasible = refuter.step()
+        return if (infeasible) NonlinearIntegerRefutation(infeasible = true) else refuter.drainTightened()
     }
 }
