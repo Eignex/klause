@@ -304,13 +304,15 @@ class NValuePropagatorTest {
         val state = PropagationState(problem, Assumptions.None)
         state.beginRootFixpoint().forEach { }
 
+        var polls = 0
+        assertNull(state.advanceRootFixpoint(ExecutionControl { ++polls >= 2 }))
+        assertEquals(0L, state.intDomains[domains.size].min)
         var slices = 0
         while (state.rootFixpointPending && slices++ < 256) {
             val start = state.work
             assertNull(state.advanceRootFixpoint(ExecutionControl { state.work - start >= 64 }))
         }
 
-        assertTrue(slices > 1)
         assertFalse(state.rootFixpointPending)
         for (i in domains.indices) {
             val start = (i / 2) * 10L
