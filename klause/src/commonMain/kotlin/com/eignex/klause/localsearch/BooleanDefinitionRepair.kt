@@ -88,9 +88,7 @@ internal class BooleanDefinitionRepair(
     private fun proposeBoolTarget(v: Int, target: Boolean, depth: Int, remaining: Int): Int {
         if (remaining <= 0 || state.assumptions.isFrozenBool(v) || state.assignment.boolValue(v) == target) return 0
         if (sink.allowsBool(v)) {
-            val before = sink.size
-            sink.addBoolFlip(v)
-            return sink.size - before
+            return sink.countAdded { addBoolFlip(v) }
         }
         return channelRepair.proposeNestedPredicate(v, target, depth, remaining)
     }

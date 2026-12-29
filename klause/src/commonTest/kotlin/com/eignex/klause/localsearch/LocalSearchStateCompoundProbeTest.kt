@@ -483,7 +483,9 @@ class LocalSearchStateCompoundProbeTest {
     fun `defined functional objective probes should retain unit improvements beyond double precision`() {
         val state = wideCopyState(half)
         val before = state.assignment.snapshot()
-        val objective = FunctionalObjective(1, true, listOf(copyDefinition), intArrayOf(0))
+        val objective = FunctionalObjective(
+            1, true, intArrayOf(0), listOf(DefinitionalSweep.SweepNode.IntDef(copyDefinition, intArrayOf(0))),
+        )
 
         val delta = state.objectiveDelta(objective, Move.IntSet(0, half - 1))
 

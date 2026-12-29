@@ -1,14 +1,15 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.factor.arithmetic.internals.integralQuotientOrNull
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.util.ceilDivOrNull
+import com.eignex.klause.util.floorDivOrNull
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.numbers.CheckedLongOverflowException
-import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.mulExactOrNull
 import com.eignex.util.numbers.saturatedAdd
-import com.eignex.util.numbers.subExact
 import com.eignex.util.numbers.subExactOrNull
 
 private class RepairGoal(val variable: Int, val target: Long, val op: LinearOp)
@@ -107,21 +108,17 @@ internal fun extremumRepair(
                     restore(mark)
                     try {
                         val rhs = residuals.values[k]
-                        if (rhs == Long.MIN_VALUE && coefficient == -1L) continue
                         val positiveSlope = (coefficient > 0L) != (definition.outCoeff > 0L)
                         val requirement = when {
                             op == LinearOp.EQ -> LinearOp.EQ
                             (op == LinearOp.GE) == positiveSlope -> LinearOp.GE
                             else -> LinearOp.LE
                         }
-                        var candidate = rhs / coefficient
-                        val remainder = rhs % coefficient
-                        if (remainder != 0L) {
-                            if (requirement == LinearOp.EQ) continue
-                            val positiveQuotient = (rhs > 0L) == (coefficient > 0L)
-                            if (requirement == LinearOp.GE && positiveQuotient) candidate = addExact(candidate, 1L)
-                            if (requirement == LinearOp.LE && !positiveQuotient) candidate = subExact(candidate, 1L)
-                        }
+                        val candidate = when (requirement) {
+                            LinearOp.EQ -> integralQuotientOrNull(rhs, coefficient)
+                            LinearOp.GE -> ceilDivOrNull(rhs, coefficient)
+                            else -> floorDivOrNull(rhs, coefficient)
+                        } ?: continue
                         if (callRecursive(RepairGoal(operand.varId, candidate, requirement))) return@repair true
                     } catch (_: CheckedLongOverflowException) {
                         // An overflowing inverse proposal cannot certify a reachable Long target.

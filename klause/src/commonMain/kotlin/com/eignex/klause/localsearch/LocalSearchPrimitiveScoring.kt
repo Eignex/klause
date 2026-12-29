@@ -213,7 +213,7 @@ private fun AspirationCriterion.admitsTabuAt(state: LocalSearchState, sink: Move
             state.improves(sink.keyAt(index), sink.operandAt(index), sink.compoundOrNullAt(index))
     }
 
-internal fun LocalSearchState.improves(key: Long, operand: Long, move: Move?): Boolean {
+private fun LocalSearchState.improves(key: Long, operand: Long, move: Move?): Boolean {
     val delta = netDelta(key, operand, move)
     if (delta != 0L || cost != 0L) return delta < 0L
     val objective = shaping.objective ?: return false

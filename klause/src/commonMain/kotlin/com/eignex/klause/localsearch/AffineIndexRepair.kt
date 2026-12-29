@@ -71,9 +71,9 @@ internal class AffineIndexRepair(
         val coordinates = targets.filter { (v, value) -> value != state.assignment.intValue(v) }
             .map { (v, value) -> Move.IntSet(v, value) }
         if (coordinates.isEmpty()) return false
-        val before = sink.size
-        sink.addChannelingCompound(state, jointParts(state, coordinates, targets.keys.toIntArray(), sink))
-        return sink.size > before
+        return sink.countAdded {
+            addChannelingCompound(state, jointParts(state, coordinates, targets.keys.toIntArray(), sink))
+        } > 0
     }
 
     private fun coordinateTarget(varId: Int, value: Long, targets: MutableMap<Int, Long>, depth: Int): Boolean {

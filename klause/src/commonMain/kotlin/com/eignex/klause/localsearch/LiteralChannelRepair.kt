@@ -40,9 +40,7 @@ internal class LiteralChannelRepair(
         if (sink.allowsBool(b)) {
             val coordinated = searchedChoices(variable, b, desired, minOf(remaining, tuning.repairMaxAlternatives))
             if (coordinated > 0) return coordinated
-            val before = sink.size
-            sink.addBoolFlip(b)
-            return sink.size - before
+            return sink.countAdded { addBoolFlip(b) }
         }
         return proposePredicate(b, desired, depth, remaining)
     }
@@ -70,9 +68,7 @@ internal class LiteralChannelRepair(
             val target = desired == Lit.isPositive(literal)
             if (state.assumptions.isFrozenBool(source) || state.assignment.boolValue(source) == target) return 0
             if (!sink.allowsBool(source)) return proposePredicate(source, target, depth + 1, remaining)
-            val before = sink.size
-            sink.addBoolFlip(source)
-            return sink.size - before
+            return sink.countAdded { addBoolFlip(source) }
         }
         val predicate = network.unaryPredicate(b)
         if (predicate == null) {
@@ -142,18 +138,14 @@ internal class LiteralChannelRepair(
             if (desired) {
                 val target = constants.bound
                 if (target !in domain || target == state.assignment.intValue(variable)) continue
-                val before = sink.size
-                sink.addChannelingIntSet(state, variable, target)
-                added += sink.size - before
+                added += sink.countAdded { addChannelingIntSet(state, variable, target) }
             } else {
                 val span = domain.spanOrNull(state.tuning.repairMaxChoiceValues) ?: continue
                 val offset = state.rng.nextInt(span.size)
                 for (i in 0 until span.size) {
                     val target = span.valueAt((offset + i) % span.size)
                     if (target == constants.bound || target == state.assignment.intValue(variable)) continue
-                    val before = sink.size
-                    sink.addChannelingIntSet(state, variable, target)
-                    added += sink.size - before
+                    added += sink.countAdded { addChannelingIntSet(state, variable, target) }
                     if (added >= remaining) break
                 }
             }
@@ -165,8 +157,6 @@ internal class LiteralChannelRepair(
     private fun input(variable: Int, target: Long, depth: Int, remaining: Int): Int {
         if (!sink.allowsDefinedInt(variable)) return 0
         if (state.invariants?.literalChannel(variable) != null) return propose(variable, target, depth + 1, remaining)
-        val before = sink.size
-        sink.addChannelingIntSet(state, variable, target)
-        return sink.size - before
+        return sink.countAdded { addChannelingIntSet(state, variable, target) }
     }
 }

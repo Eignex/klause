@@ -74,31 +74,23 @@ internal class LocalSearchProbe(
     private var scoringPolling: StopPolling? = null
     private var scoringWork: WorkMeter? = null
 
-    fun scoringPick(cancellation: ExecutionControl, pick: () -> Move?): Move? {
-        scoringCancellation = cancellation
-        scoringPolling = cancellation.stopPolling
-        scoringWork = state.inspectionWork
-        scoringCountdown = 0
-        return try {
+    fun scoringPick(cancellation: ExecutionControl, pick: () -> Move?): Move? =
+        scoring(cancellation, state.inspectionWork) {
             val timer = state.phaseTimer
             if (cancellation.pollStop()) return null
             val selected = if (timer == null) pick() else timer.measureScoringPick(pick)
             if (cancellation.pollStop()) null else selected
-        } catch (_: LocalSearchScoringInterrupted) {
-            null
-        } finally {
-            scoringCancellation = ExecutionControl.Never
-            scoringPolling = null
-            scoringWork = null
         }
-    }
 
     // Runs work outside a pick with cancellation as its scoring control, charging that control's accounting. Null when
     // interrupted.
-    fun <T : Any> scoringUnder(cancellation: ExecutionControl, work: () -> T): T? {
+    fun <T : Any> scoringUnder(cancellation: ExecutionControl, work: () -> T): T? =
+        scoring(cancellation, cancellation.accounting, work)
+
+    private inline fun <T : Any> scoring(cancellation: ExecutionControl, meter: WorkMeter?, work: () -> T?): T? {
         scoringCancellation = cancellation
         scoringPolling = cancellation.stopPolling
-        scoringWork = cancellation.accounting
+        scoringWork = meter
         scoringCountdown = 0
         return try {
             work()
