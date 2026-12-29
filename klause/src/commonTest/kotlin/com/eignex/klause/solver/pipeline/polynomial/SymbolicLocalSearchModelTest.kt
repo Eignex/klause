@@ -98,6 +98,26 @@ class SymbolicLocalSearchModelTest {
     }
 
     @Test
+    fun `strict integer bounds should keep the square between adjacent wide thresholds`() {
+        val x = BigFraction.ofLong(4_000_000_000L)
+        val source = SmtLibPolynomial.parse(
+            "(declare-const x Int) (assert (and (> (^ x 2) 15999999999999999999) " +
+                "(< (^ x 2) 16000000000000000001)))",
+        ).integerSource()
+        val built = buildNonlinearIntegerLocalSearchModel(
+            source, PolynomialCondition(lower = mapOf(0 to x)), listOf(x),
+        )
+        val state = LocalSearchState(built.model, Random(17))
+        state.initialAssignmentSteps(built.initialAssignment).forEach { }
+
+        state.recompute()
+
+        assertEquals(0L, state.cost)
+        state.apply(Move.IntSet(0, 4_000_000_001L))
+        assertTrue(state.cost > 0L)
+    }
+
+    @Test
     fun `a power beyond binary64 should leave feasible integers available for source checking`() {
         val source = SmtLibPolynomial.parse(
             "(declare-const x Int) (assert (and (> x 1) (> (^ x 2048) 0)))",
