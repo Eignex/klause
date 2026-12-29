@@ -115,19 +115,21 @@ class LocalSearchProblem private constructor(
                 val invariants = arrayOfNulls<Invariant>(problem.numFactors)
                 val tableCaches = paused(HashMap<Int, MutableMap<LongArray, TableGroupCache>>())
                 var stepped = false
-                val occurrences = checkNotNull(collectOccurrences(problem, batch) { fid ->
-                    val factor = problem.factors[fid]
-                    invariants[fid] = if (factor is Table && factor.hi == null &&
-                        (selection == null || selection.usesBuiltInScoring(fid))
-                    ) {
-                        val cache = tableCaches.getOrPut(factor.arity) { HashMap() }.getOrPut(factor.tuples) {
-                            TableGroupCache(factor.arity, factor.tuples, null)
+                val occurrences = checkNotNull(projectionOccurrences(problem, batch) { fid, build ->
+                    if (build) {
+                        val factor = problem.factors[fid]
+                        invariants[fid] = if (factor is Table && factor.hi == null &&
+                            (selection == null || selection.usesBuiltInScoring(fid))
+                        ) {
+                            val cache = tableCaches.getOrPut(factor.arity) { HashMap() }.getOrPut(factor.tuples) {
+                                TableGroupCache(factor.arity, factor.tuples, null)
+                            }
+                            factor.tableInvariantProjection(cache)
+                        } else {
+                            selection?.invariant(fid, domains) ?: factor.invariantProjection(domains)
                         }
-                        factor.tableInvariantProjection(cache)
-                    } else {
-                        selection?.invariant(fid, domains) ?: factor.invariantProjection(domains)
+                        if (invariants[fid] is SteppedIntInvariant) stepped = true
                     }
-                    if (invariants[fid] is SteppedIntInvariant) stepped = true
                     invariants[fid] !== NoInvariant
                 })
                 val partitions = ArrayList<PartitionSequence>()
@@ -144,7 +146,7 @@ class LocalSearchProblem private constructor(
         fun adjacencyOccurrences(problem: BakedProblem, cancellation: ExecutionControl): LocalSearchOccurrences? {
             val selection = problem.factorProjections
             val steps = sequence<LocalSearchOccurrences?> {
-                val occurrences = collectOccurrences(problem, cancellation) { fid ->
+                val occurrences = collectOccurrences(problem, cancellation) { fid, _ ->
                     val scoring = selection?.capabilities(fid)?.scoring
                         ?: BuiltInScoringProjectionProvider.select(problem.factors[fid])?.capability
                         ?: ScoringCapability.UNSUPPORTED
@@ -158,29 +160,30 @@ class LocalSearchProblem private constructor(
         }
 
         private fun interface OccurrenceFilter {
-            operator fun invoke(factorId: Int): Boolean
+            operator fun invoke(factorId: Int, build: Boolean): Boolean
         }
 
-        private suspend fun <T> SequenceScope<T?>.collectOccurrences(
+        // Finite portfolio arms share the projection. Build their index alongside the invariants.
+        // Standalone adjacency and open models retain the lower peak storage of exact-sized rows.
+        private suspend fun <T> SequenceScope<T?>.projectionOccurrences(
             problem: Problem,
             cancellation: ExecutionControl,
             include: OccurrenceFilter,
         ): LocalSearchOccurrences? {
+            if (problem !is BakedProblem) return collectOccurrences(problem, cancellation, include)
             val bools = paused(arrayOfNulls<IntArrayList>(problem.numBoolVars))
             val ints = paused(arrayOfNulls<IntArrayList>(problem.numIntVars))
             val reals = paused(arrayOfNulls<IntArrayList>(problem.numRealVars))
             for (from in 0 until problem.numFactors step LOCAL_SEARCH_PROJECTION_BATCH) {
                 for (fid in from until minOf(from + LOCAL_SEARCH_PROJECTION_BATCH, problem.numFactors)) {
                     if (!cancellation.visitOccurrence()) return null
-                    if (!include(fid)) continue
+                    if (!include(fid, true)) continue
                     val factor = problem.factors[fid]
-                    // Clause scopes are decoded on access. Read the stored literals directly.
-                    val variables = if (factor is Clause) factor.literals else factor.boolVars
-                    if (!appendVariables(variables, bools, fid, cancellation, factor is Clause)) return null
-                    if (!appendVariables(factor.intVars, ints, fid, cancellation)) return null
-                    if (reals.isNotEmpty() &&
-                        !appendVariables(factor.variables.reals, reals, fid, cancellation)
-                    ) return null
+                    if (!visitBooleans(problem, fid, null, cancellation) { bools.append(it, fid) }) return null
+                    if (!visitVariables(factor.intVars, null, fid, cancellation) { ints.append(it, fid) }) return null
+                    if (reals.isNotEmpty() && !visitVariables(factor.variables.reals, null, fid, cancellation) {
+                            reals.append(it, fid)
+                        }) return null
                 }
                 yield(null)
             }
@@ -191,33 +194,14 @@ class LocalSearchProblem private constructor(
             )
         }
 
-        private fun ExecutionControl.visitOccurrence(units: Int = 1): Boolean {
-            if (this === ExecutionControl.Never) return true
-            if (pollStop(units)) return false
-            charge(units.toLong())
-            return true
-        }
-
-        private suspend fun <T> SequenceScope<T?>.appendVariables(
-            variables: IntArray,
-            rows: Array<IntArrayList?>,
-            factorId: Int,
-            cancellation: ExecutionControl,
-            literals: Boolean = false,
-        ): Boolean {
-            for (index in variables.indices) {
-                if (index > 0 && index % LOCAL_SEARCH_PROJECTION_BATCH == 0) yield(null)
-                if (!cancellation.visitOccurrence()) return false
-                val v = if (literals) Lit.variable(variables[index]) else variables[index]
-                // Factors arrive in order, so even nonadjacent aliases meet their own id at the tail.
-                val row = rows[v]
-                if (row == null) {
-                    rows[v] = IntArrayList(1).also { it.add(factorId) }
-                } else if (row.last() != factorId) {
-                    row.add(factorId)
-                }
+        // Factors arrive in order, so even nonadjacent aliases meet their own id at the tail.
+        private fun Array<IntArrayList?>.append(v: Int, factorId: Int) {
+            val row = this[v]
+            if (row == null) {
+                this[v] = IntArrayList(1).also { it.add(factorId) }
+            } else if (row.last() != factorId) {
+                row.add(factorId)
             }
-            return true
         }
 
         private suspend fun <T> SequenceScope<T?>.finishOccurrences(
@@ -253,6 +237,125 @@ class LocalSearchProblem private constructor(
                 data.copyInto(ids, start, start, end)
             }
             return ids
+        }
+
+        private suspend fun <T> SequenceScope<T?>.collectOccurrences(
+            problem: Problem,
+            cancellation: ExecutionControl,
+            include: OccurrenceFilter,
+        ): LocalSearchOccurrences? {
+            val boolCounts = paused(IntArray(problem.numBoolVars))
+            val intCounts = paused(IntArray(problem.numIntVars))
+            val realCounts = paused(IntArray(problem.numRealVars))
+            val boolSeen = paused(IntArray(problem.numBoolVars))
+            val intSeen = paused(IntArray(problem.numIntVars))
+            val realSeen = paused(IntArray(problem.numRealVars))
+            for (from in 0 until problem.numFactors step LOCAL_SEARCH_PROJECTION_BATCH) {
+                for (fid in from until minOf(from + LOCAL_SEARCH_PROJECTION_BATCH, problem.numFactors)) {
+                    if (!cancellation.visitOccurrence()) return null
+                    if (!include(fid, true)) continue
+                    val factor = problem.factors[fid]
+                    if (!visitBooleans(problem, fid, boolSeen, cancellation) { boolCounts[it]++ }) {
+                        return null
+                    }
+                    if (!visitVariables(factor.intVars, intSeen, fid, cancellation) { intCounts[it]++ }) return null
+                    if (realSeen.isNotEmpty() && !visitVariables(factor.variables.reals, realSeen, fid, cancellation) {
+                            realCounts[it]++
+                        }) return null
+                }
+                yield(null)
+            }
+            val bools = allocateOccurrences(boolCounts, cancellation) ?: return null
+            val ints = allocateOccurrences(intCounts, cancellation) ?: return null
+            val reals = allocateOccurrences(realCounts, cancellation) ?: return null
+            for (counts in listOf(boolCounts, intCounts, realCounts, boolSeen, intSeen, realSeen)) {
+                for (from in counts.indices step LOCAL_SEARCH_PROJECTION_BATCH) {
+                    val until = minOf(from + LOCAL_SEARCH_PROJECTION_BATCH, counts.size)
+                    if (!cancellation.visitOccurrence(until - from)) return null
+                    counts.fill(0, from, until)
+                    yield(null)
+                }
+            }
+            for (from in 0 until problem.numFactors step LOCAL_SEARCH_PROJECTION_BATCH) {
+                for (fid in from until minOf(from + LOCAL_SEARCH_PROJECTION_BATCH, problem.numFactors)) {
+                    if (!cancellation.visitOccurrence()) return null
+                    if (!include(fid, false)) continue
+                    val factor = problem.factors[fid]
+                    if (!visitBooleans(problem, fid, boolSeen, cancellation) {
+                            bools[it][boolCounts[it]++] = fid
+                        }) return null
+                    if (!visitVariables(factor.intVars, intSeen, fid, cancellation) {
+                            ints[it][intCounts[it]++] = fid
+                        }) return null
+                    if (realSeen.isNotEmpty() && !visitVariables(factor.variables.reals, realSeen, fid, cancellation) {
+                            reals[it][realCounts[it]++] = fid
+                        }) return null
+                }
+                yield(null)
+            }
+            return LocalSearchOccurrences(bools, ints, reals)
+        }
+
+        private fun ExecutionControl.visitOccurrence(units: Int = 1): Boolean {
+            if (this === ExecutionControl.Never) return true
+            if (pollStop(units)) return false
+            charge(units.toLong())
+            return true
+        }
+
+        private suspend inline fun <T> SequenceScope<T?>.visitBooleans(
+            problem: Problem,
+            id: Int,
+            seen: IntArray?,
+            cancellation: ExecutionControl,
+            action: (Int) -> Unit,
+        ): Boolean {
+            val factor = problem.factors[id]
+            // Clause scopes are decoded on access. Read the stored literals directly.
+            return if (factor is Clause) {
+                visitVariables(factor.literals, seen, id, cancellation, literals = true, action = action)
+            } else {
+                visitVariables(factor.boolVars, seen, id, cancellation, action = action)
+            }
+        }
+
+        private suspend inline fun <T> SequenceScope<T?>.visitVariables(
+            variables: IntArray,
+            seen: IntArray?,
+            factorId: Int,
+            cancellation: ExecutionControl,
+            literals: Boolean = false,
+            action: (Int) -> Unit,
+        ): Boolean {
+            // The invariant updates all repeated positions itself; a move dispatches to it once.
+            val stamp = factorId + 1
+            for (index in variables.indices) {
+                if (index > 0 && index % LOCAL_SEARCH_PROJECTION_BATCH == 0) yield(null)
+                if (!cancellation.visitOccurrence()) return false
+                val v = if (literals) Lit.variable(variables[index]) else variables[index]
+                if (seen != null) {
+                    if (seen[v] == stamp) continue
+                    seen[v] = stamp
+                }
+                action(v)
+            }
+            return true
+        }
+
+        private suspend fun <T> SequenceScope<T?>.allocateOccurrences(
+            counts: IntArray,
+            cancellation: ExecutionControl,
+        ): Array<IntArray>? {
+            val out = paused(arrayOfNulls<IntArray>(counts.size))
+            for (from in counts.indices step LOCAL_SEARCH_PROJECTION_BATCH) {
+                for (v in from until minOf(from + LOCAL_SEARCH_PROJECTION_BATCH, counts.size)) {
+                    if (!cancellation.visitOccurrence()) return null
+                    out[v] = if (counts[v] == 0) emptyIntArray() else IntArray(counts[v])
+                }
+                yield(null)
+            }
+            @Suppress("UNCHECKED_CAST")
+            return out as Array<IntArray>
         }
     }
 }
