@@ -241,11 +241,11 @@ class ArrayTheoryComponent(
     private fun checkExtensionality(context: SearchContext): ComponentCheck? {
         if (activeDiseqLhs.size == 0 && distinctArrayGroupIds.size == 0 && sharedArraySortIds.size == 0) return null
         val state = ExtensionalityCheckState()
-        for (i in 0 until activeDiseqLhs.size) {
+        publishAll({ activeDiseqLhs.size }) { i ->
             if (context.cancelledAfterStep()) return ComponentCheck.Indeterminate
             checkExtensionalityPair(context, state, activeDiseqLhs[i], activeDiseqRhs[i], activeDiseqSort[i])
-                ?.let { return it }
-        }
+        }?.let { return it }
+        // The pairs below grow with the square of the arrays, and one read or one merge can settle many of them.
         for (gIdx in 0 until distinctArrayGroupIds.size) {
             if (context.cancelledAfterStep()) return ComponentCheck.Indeterminate
             checkDistinctArrayGroup(context, state, distinctArrayGroupIds[gIdx])?.let { return it }
