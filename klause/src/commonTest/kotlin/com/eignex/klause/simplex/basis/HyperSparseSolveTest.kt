@@ -5,9 +5,33 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class HyperSparseSolveTest {
+    @Test
+    fun `fork should keep the latest edits and isolate subsequent column replacements`() {
+        val n = 129
+        val matrix = BasisTriangularMatrix(SparseMatrix.ofColumns(n, n, List(n) { listOf(it to 1.0) }))
+        for (j in listOf(0, 63, 64, 128)) {
+            matrix[j] = BasisSlice(intArrayOf(j), doubleArrayOf(2.0))
+        }
+        matrix[63] = BasisSlice(intArrayOf(63), doubleArrayOf(3.0))
+
+        val copy = assertNotNull(matrix.fork({ false }, null))
+        matrix[64] = BasisSlice(intArrayOf(64), doubleArrayOf(4.0))
+        copy[0] = BasisSlice(intArrayOf(0), doubleArrayOf(5.0))
+        copy[65] = BasisSlice(intArrayOf(65), doubleArrayOf(6.0))
+
+        assertEquals(2.0, matrix.entry(0, 0))
+        assertEquals(1.0, matrix.entry(65, 65))
+        assertEquals(5.0, copy.entry(0, 0))
+        assertEquals(3.0, copy.entry(63, 63))
+        assertEquals(2.0, copy.entry(64, 64))
+        assertEquals(6.0, copy.entry(65, 65))
+        assertEquals(2.0, copy.entry(128, 128))
+    }
+
     @Test
     fun `scatter should retain unique touches through cancellation and repeated indices`() {
         val work = BasisWorkspace(3)
