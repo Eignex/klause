@@ -24,15 +24,30 @@ class GreedyInit {
 
     internal fun pass(state: LocalSearchState): Pass = preparation(state).filterNotNull().first()
 
-    internal fun preparation(state: LocalSearchState, work: WorkMeter? = null): Sequence<Pass?> = sequence {
+    internal fun preparation(
+        state: LocalSearchState,
+        work: WorkMeter? = null,
+        initial: Boolean = false,
+    ): Sequence<Pass?> = sequence {
         val problem = state.problem
         val varCount = problem.numBoolVars + problem.numIntVars
         val eligibility = MoveSink()
         eligibility.setRestrictions(state)
         val order = IntArray(varCount)
         yield(null)
+        // Before the first move, fund one trial and rollback per incident factor. A coordinate
+        // finishes atomically even if its alternatives or dependent definitions spend the remainder.
+        var refreshes = if (initial) 0L else Long.MAX_VALUE
         for (i in order.indices) {
             order[i] = i
+            if (initial) {
+                val occurrences = if (i < problem.numBoolVars) {
+                    state.projection.boolOccurrences[i]
+                } else {
+                    state.projection.intOccurrences[i - problem.numBoolVars]
+                }
+                refreshes += 2L * occurrences.size
+            }
             work?.charge(1L)
             if ((i + 1) % INITIALIZATION_BATCH == 0) yield(null)
         }
@@ -45,7 +60,7 @@ class GreedyInit {
             work?.charge(1L)
             if (i % INITIALIZATION_BATCH == 0) yield(null)
         }
-        yield(Pass(state, order, eligibility, work))
+        yield(Pass(state, order, eligibility, work, refreshes))
     }
 
     internal inner class Pass(
@@ -53,18 +68,25 @@ class GreedyInit {
         private val order: IntArray,
         private val eligibility: MoveSink,
         private val work: WorkMeter?,
+        private var refreshes: Long,
     ) {
         private var next = 0
+        private val refreshWork = if (refreshes == Long.MAX_VALUE) work else WorkMeter { units ->
+            refreshes -= units
+            work?.charge(units)
+        }
+
+        private val finished: Boolean get() = next == order.size || refreshes <= 0L
 
         fun advance(stop: () -> Boolean): Boolean {
-            if (next == order.size) return true
-            state.repairInitialization(work) {
-                while (next < order.size && !stop()) {
+            if (finished) return true
+            state.repairInitialization(refreshWork) {
+                while (!finished && !stop()) {
                     repairCoordinate(state, order[next++], eligibility)
                     work?.charge(1L)
                 }
             }
-            return next == order.size
+            return finished
         }
     }
 
