@@ -2,6 +2,7 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.ValuePrecede
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.ir.Factor
@@ -492,6 +493,8 @@ internal object SymmetryBreaking {
             var keyCost = 0L
             for (f in problem.factors) {
                 if (f is Linear && !f.isValueAnonymous()) return null
+                // Affine operands cannot be value-remapped, so no swap can pass verification.
+                if (f is AllDifferent && f.isAffine) return null
                 keyCost += f.symmetryKeyWeight()
             }
             val cost = saturatedMul(keyCost, SYMMETRY_KEY_WORK_WEIGHT)
