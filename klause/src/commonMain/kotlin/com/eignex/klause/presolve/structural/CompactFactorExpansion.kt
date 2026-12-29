@@ -10,6 +10,7 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.presolve.COMPACT_EXPANSION_WORK_WEIGHT
 import com.eignex.klause.presolve.PresolveMatrix
@@ -106,10 +107,10 @@ internal object CompactFactorExpansion {
             val dom = matrix.columns.closedIntDomainOrNull(activeVars[idx]) ?: return BuildStatus.SKIPPED
             val span = dom.spanOrNull(maxExpandedBins.toLong()) ?: return BuildStatus.SKIPPED
             val values = LongArray(span.size)
-            for (k in 0 until span.size) {
+            var k = 0
+            span.forEachValue { b ->
                 if (!visit()) return BuildStatus.INTERRUPTED
-                val b = span.valueAt(k)
-                values[k] = b
+                values[k++] = b
                 val prevCount = binCounts.getOrDefault(b, 0)
                 if (prevCount == 0) {
                     if (candidateBins.size >= maxExpandedBins) return BuildStatus.SKIPPED
@@ -190,9 +191,10 @@ internal object CompactFactorExpansion {
             val maxSpan = (cellCap / nextVarying) / product
             val span = dom.spanOrNull(maxSpan) ?: return BuildStatus.SKIPPED
             val values = LongArray(span.size)
-            for (k in 0 until span.size) {
+            var k = 0
+            span.forEachValue { value ->
                 if (!visit()) return BuildStatus.INTERRUPTED
-                values[k] = span.valueAt(k)
+                values[k++] = value
             }
             varyingCols.add(c)
             varyingDoms.add(values)

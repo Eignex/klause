@@ -2,6 +2,7 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.randomValue
 import kotlin.random.Random
 
@@ -15,9 +16,9 @@ internal inline fun IntDomain.forEachCandidate(
 ) {
     val enumerated = spanOrNull(walkCap)
     if (enumerated != null) {
-        for (i in 0 until enumerated.size) {
+        enumerated.forEachValue { candidate ->
             onStep()
-            action(enumerated.valueAt(i))
+            action(candidate)
         }
         return
     }

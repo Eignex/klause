@@ -13,6 +13,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.intdomain.RunsDomain
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Move
 import com.eignex.klause.util.ExecutionControl
@@ -25,6 +26,22 @@ import kotlin.test.assertTrue
 
 class DomainCandidatesTest {
     private val wide = IntDomain(0L, 1_000_000_000L)
+
+    @Test
+    fun `firstCandidate should charge each sparse value before testing it and stop at the first match`() {
+        val domain = RunsDomain(-5L, Long.MAX_VALUE, longArrayOf(-5, -4, 10, 11, Long.MAX_VALUE, Long.MAX_VALUE))
+        val visits = mutableListOf<Long>()
+        var steps = 0
+
+        val pick = domain.firstCandidate(Random(0), onStep = { steps++ }) { value ->
+            visits.add(value)
+            assertEquals(visits.size, steps)
+            value >= 0
+        }
+
+        assertEquals(10L, pick)
+        assertEquals(listOf(-5L, -4L, 10L), visits)
+    }
 
     @Test
     fun `wide integer domain should sample bounded candidates instead of walking every value`() {
