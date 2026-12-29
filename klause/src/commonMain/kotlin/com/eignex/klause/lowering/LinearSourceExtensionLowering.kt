@@ -33,11 +33,29 @@ internal fun LinearSourceProblem.extensionsWithFixedZeroCounts(stop: ExecutionCo
     }
 }
 
-internal fun LinearSourceExtension.auxiliaryReals(tolerance: LinearExtensionTolerance): Int = when (this) {
+internal fun LinearSourceExtension.AbsoluteSum.signs(
+    source: LinearSourceProblem,
+    tolerance: LinearExtensionTolerance,
+    stop: ExecutionControl,
+): IntArray? {
+    if (tolerance.unrestrictedValue) return IntArray(0)
+    return IntArray(operands.size) { index ->
+        if (stop.stoppedAfter()) return null
+        val column = operands[index]
+        val band = source.variableValues[column].numericalDeclarationBand(tolerance, column in source.binaryColumns)
+        when {
+            band.lower != null && band.lower >= SemanticRational.ZERO -> 1
+            band.upper != null && band.upper <= SemanticRational.ZERO -> -1
+            else -> 0
+        }
+    }
+}
+
+internal fun LinearSourceExtension.auxiliaryReals(tolerance: LinearExtensionTolerance, choices: Int): Int = when (this) {
     is LinearSourceExtension.AbsoluteSum -> when {
         tolerance.unrestrictedValue -> 0
-        tolerance.relative.isZero -> operands.size
-        else -> operands.size + 1
+        tolerance.relative.isZero -> choices
+        else -> choices + 1
     }
 
     is LinearSourceExtension.Extremum, is LinearSourceExtension.NonzeroCount, is LinearSourceExtension.Piecewise ->
@@ -45,7 +63,10 @@ internal fun LinearSourceExtension.auxiliaryReals(tolerance: LinearExtensionTole
     else -> 0
 }
 
-internal fun LinearSourceExtension.auxiliaryBooleans(tolerance: LinearExtensionTolerance): Int = when (this) {
+internal fun LinearSourceExtension.auxiliaryBooleans(
+    tolerance: LinearExtensionTolerance,
+    choices: Int,
+): Int = when (this) {
     is LinearSourceExtension.OrderedSet -> when {
         adjacentPair && columns.size > 2 -> 2 * columns.size - 3
         !adjacentPair && columns.size > 1 -> columns.size
@@ -61,7 +82,7 @@ internal fun LinearSourceExtension.auxiliaryBooleans(tolerance: LinearExtensionT
     }
 
     is LinearSourceExtension.AbsoluteSum -> if (tolerance.unrestrictedValue) 0
-    else operands.size * 2 + tolerance.valueBandSelectors
+    else choices * 2 + tolerance.valueBandSelectors
     is LinearSourceExtension.NonzeroCount -> if (tolerance.unrestrictedValue) 0
     else operands.size * 2 + tolerance.valueBandSelectors
     is LinearSourceExtension.BooleanFold -> 0
@@ -71,6 +92,7 @@ internal fun LinearSourceExtension.auxiliaryBooleans(tolerance: LinearExtensionT
 
 internal fun LinearSourceExtension.lower(
     columns: IntArray,
+    signs: IntArray?,
     factors: MutableList<Factor>,
     nextReal: () -> Int,
     nextBoolean: () -> Int,
@@ -79,7 +101,8 @@ internal fun LinearSourceExtension.lower(
 ): Boolean = when (this) {
     is LinearSourceExtension.OrderedSet -> lowerOrderedSet(columns, factors, nextBoolean, tolerance, stop)
     is LinearSourceExtension.Extremum -> lowerSourceExtremum(columns, factors, nextBoolean, nextReal, tolerance, stop)
-    is LinearSourceExtension.AbsoluteSum -> lowerAbsoluteSum(columns, factors, nextBoolean, nextReal, tolerance, stop)
+    is LinearSourceExtension.AbsoluteSum ->
+        lowerAbsoluteSum(columns, checkNotNull(signs), factors, nextBoolean, nextReal, tolerance, stop)
     is LinearSourceExtension.NonzeroCount -> lowerNonzeroCount(columns, factors, nextReal, nextBoolean, tolerance, stop)
     is LinearSourceExtension.BooleanFold -> lowerBooleanFold(columns, factors, stop)
     is LinearSourceExtension.Piecewise -> lowerPiecewise(columns, factors, nextBoolean, nextReal, tolerance, stop)
@@ -152,7 +175,7 @@ private fun LinearSourceExtension.OrderedSet.lowerOrderedSet(
     tolerance: LinearExtensionTolerance,
     stop: ExecutionControl,
 ): Boolean {
-    if (auxiliaryBooleans(tolerance) == 0) return true
+    if (columns.size <= if (adjacentPair) 2 else 1) return true
     val windows = if (adjacentPair) columns.size - 1 else columns.size
     val chosen = IntArray(windows) {
         if (stop.stoppedAfter()) return false
@@ -307,6 +330,7 @@ private fun LinearSourceExtension.BooleanFold.lowerBooleanFold(
 
 private fun LinearSourceExtension.AbsoluteSum.lowerAbsoluteSum(
     terms: IntArray,
+    signs: IntArray,
     factors: MutableList<Factor>,
     nextBoolean: () -> Int,
     nextReal: () -> Int,
@@ -320,12 +344,16 @@ private fun LinearSourceExtension.AbsoluteSum.lowerAbsoluteSum(
     for ((index, operand) in operands.withIndex()) {
         if (stop.stoppedAfter()) return false
         val argument = terms[operand]
+        if (signs[index] != 0) {
+            coordinates[index + 1] = argument
+            continue
+        }
         val absolute = Term.ofRealVar(nextReal())
         coordinates[index + 1] = absolute
         lowerExtremum(absolute, listOf(ExtremumOperand(argument), ExtremumOperand(argument, negated = true)),
             null, max = true, factors, nextBoolean)
     }
-    tolerance.lowerSum(sourceResult, coordinates, factors, nextBoolean)
+    tolerance.lowerSum(sourceResult, coordinates, factors, nextBoolean, signs)
     return true
 }
 
@@ -335,8 +363,11 @@ private fun LinearExtensionTolerance.lowerSum(
     coordinates: IntArray,
     factors: MutableList<Factor>,
     nextBoolean: () -> Int,
+    signs: IntArray? = null,
 ) {
-    val coefficients = List(coordinates.size) { if (it == 0) BigFraction.ONE else BigFraction.MINUS_ONE }
+    val coefficients = List(coordinates.size) {
+        if (it == 0 || signs?.get(it - 1) == -1) BigFraction.ONE else BigFraction.MINUS_ONE
+    }
     val slack = if (relative.isZero) absolute else BigFraction.ZERO
     factors += if (slack.isZero) Linear.exact(coordinates, coefficients, LinearOp.EQ, BigFraction.ZERO)
     else Linear.exactInterval(coordinates, coefficients, slack.negated(), slack)

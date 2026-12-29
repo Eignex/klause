@@ -144,11 +144,17 @@ internal fun lowerLinearSource(
     val hardTolerance = hardExtensions.takeIf { it.isNotEmpty() }?.let { LinearExtensionTolerance(null) }
     fun toleranceAt(index: Int): LinearExtensionTolerance =
         checkNotNull(if (index < source.extensions.size) extensionTolerance else hardTolerance)
+    val absoluteSigns = arrayOfNulls<IntArray>(extensions.size)
     for ((index, extension) in extensions.withIndex()) {
         if (stop.stoppedAfter()) return null
         val tolerance = toleranceAt(index)
-        reals += extension.auxiliaryReals(tolerance)
-        booleans += extension.auxiliaryBooleans(tolerance)
+        val choices = if (extension is LinearSourceExtension.AbsoluteSum) {
+            val signs = extension.signs(source, tolerance, stop) ?: return null
+            absoluteSigns[index] = signs
+            signs.count { it == 0 }
+        } else 0
+        reals += extension.auxiliaryReals(tolerance, choices)
+        booleans += extension.auxiliaryBooleans(tolerance, choices)
     }
     val lower = LongArray(integers)
     val upper = LongArray(integers)
@@ -327,8 +333,8 @@ internal fun lowerLinearSource(
         }
     }
     for ((index, extension) in extensions.withIndex()) {
-        if (!extension.lower(columns, factors, { nextExtensionReal++ }, { nextExtensionBoolean++ },
-                toleranceAt(index), stop)
+        if (!extension.lower(columns, absoluteSigns[index], factors, { nextExtensionReal++ },
+                { nextExtensionBoolean++ }, toleranceAt(index), stop)
         ) return null
         if (source.semantics.relaxesFeasibility && index < source.extensions.size) exact = false
     }
