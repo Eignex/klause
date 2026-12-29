@@ -31,7 +31,10 @@ class SearchSessionTest {
         watches.set(67)
         assertIs<ComponentResult.Consistent>(session.propagate())
 
-        assertEquals(listOf(131, 131, 135).map { SearchDecision.Bool(it) }, received)
+        val expected = listOf<SearchDecision>(
+            SearchDecision.Bool(131), SearchDecision.Bool(131), SearchDecision.Bool(135),
+        )
+        assertEquals(expected, received)
     }
 
     @Test
