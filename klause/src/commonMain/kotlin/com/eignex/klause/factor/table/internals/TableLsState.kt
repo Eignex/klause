@@ -138,7 +138,8 @@ internal class TableLsState(val dist: IntArray, arity: Int, indexedAliases: Bool
     }
 
     // Only non-head rows need a predecessor. Prepending sets it on the displaced head.
-    private fun link(row: Int, distance: Int) {
+    @Suppress("NOTHING_TO_INLINE") // A committed rescan links every tuple in its inner loop.
+    private inline fun link(row: Int, distance: Int) {
         val head = heads[distance]
         next[row] = head
         if (head >= 0) previous[head] = row
