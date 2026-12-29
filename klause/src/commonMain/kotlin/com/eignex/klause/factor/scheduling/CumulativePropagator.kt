@@ -292,6 +292,19 @@ internal class CumulativePropagator(
         }
         val domain = state.intDomains[v]
         if (if (kind == CAPACITY) bound <= domain.min else bound >= domain.max) return true
+        return applyEnergyBound(state, v, i, kind, bound, lo, hi)
+    }
+
+    // Keep the suspension frame off the path where the domain already implies the bound.
+    private suspend fun SequenceScope<Boolean?>.applyEnergyBound(
+        state: PropagationState,
+        v: Int,
+        i: Int,
+        kind: Int,
+        bound: Long,
+        lo: Long,
+        hi: Long,
+    ): Boolean {
         val reason = state.deductionReason(
             payload = { packed(ENERGY, i, kind, lo, hi) },
             eager = { energyView(state, i, kind, lo, hi).literals() },
