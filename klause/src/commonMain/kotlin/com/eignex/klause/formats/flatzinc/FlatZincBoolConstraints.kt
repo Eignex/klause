@@ -139,11 +139,8 @@ internal fun FlatZincCompiler.emitArrayBoolElement(c: FznConstraint, varArray: B
     )
 }
 
-internal fun FlatZincCompiler.channelBoolsToInts(lits: IntArray): IntArray = IntArray(lits.size) { i ->
-    val ch = newInt(0L, 1L)
-    channelBoolTo01(factors, Lit.variable(lits[i]), ch, whenTrue = Lit.isPositive(lits[i]))
-    ch
-}
+internal fun FlatZincCompiler.channelBoolsToInts(lits: IntArray): IntArray =
+    IntArray(lits.size) { booleanElementView(lits[it]) }
 
 internal fun FlatZincCompiler.emitMonotoneBool(c: FznConstraint, op: MonotoneOp) {
     expectArity(c, 1)
