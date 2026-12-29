@@ -292,46 +292,18 @@ internal class ExactRowForm(
         if (!activity.isFinite() || !absSum.isFinite()) return null
         val tight = EXACT_FACTOR_FLOAT_TIGHT_MARGIN * (1.0 + absSum)
         val margin = EXACT_FACTOR_FLOAT_SEPARATION_MARGIN * (1.0 + absSum)
+
+        // Negation is exact in binary64, and a strict row is the complement of the reversed closed one.
+        fun atMost(left: Double, right: Double): Boolean? = when {
+            left <= right + tight -> true
+            left > right + margin -> false
+            else -> null
+        }
         return when (op) {
-            LinearOp.LE -> if (strict) {
-                when {
-                    activity < bound - margin -> true
-                    activity >= bound - tight -> false
-                    else -> null
-                }
-            } else {
-                when {
-                    activity <= bound + tight -> true
-                    activity > bound + margin -> false
-                    else -> null
-                }
-            }
-
-            LinearOp.GE -> if (strict) {
-                when {
-                    activity > bound + margin -> true
-                    activity <= bound + tight -> false
-                    else -> null
-                }
-            } else {
-                when {
-                    activity >= bound - tight -> true
-                    activity < bound - margin -> false
-                    else -> null
-                }
-            }
-
-            LinearOp.EQ -> when {
-                abs(activity - bound) <= tight -> true
-                abs(activity - bound) > margin -> false
-                else -> null
-            }
-
-            LinearOp.NE -> when {
-                abs(activity - bound) > margin -> true
-                abs(activity - bound) <= tight -> false
-                else -> null
-            }
+            LinearOp.LE -> if (strict) atMost(-activity, -bound)?.not() else atMost(activity, bound)
+            LinearOp.GE -> if (strict) atMost(activity, bound)?.not() else atMost(-activity, -bound)
+            LinearOp.EQ -> atMost(abs(activity - bound), 0.0)
+            LinearOp.NE -> atMost(abs(activity - bound), 0.0)?.not()
         }
     }
 }
