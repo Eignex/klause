@@ -157,8 +157,12 @@ class Sample private constructor(
     internal var numbered: NumberedBooleans? = null
         private set
 
-    internal fun inSourceOrder(layout: BooleanSourceLayout, extraTrue: IntArray): Sample = copy().also {
-        it.numbered = NumberedBooleans(layout, this, extraTrue)
+    internal fun inSourceOrder(
+        layout: BooleanSourceLayout,
+        extraTrue: IntArray,
+        randomGap: ((Int) -> Boolean)? = null,
+    ): Sample = copy().also {
+        it.numbered = NumberedBooleans(layout, this, extraTrue, randomGap)
         it.certificateSlot = null
     }
 
