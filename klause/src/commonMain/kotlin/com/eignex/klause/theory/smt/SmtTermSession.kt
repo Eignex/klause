@@ -39,6 +39,7 @@ import com.eignex.klause.theory.qflra.IncrementalLiraComponent
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.unboundStopControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -2583,7 +2584,9 @@ class SmtTermSession(
         fun boolLitOf(ccNode: Int): Int = nodeToLit.getOrDefault(ccNode, -1)
 
         override fun check(context: SearchContext): ComponentCheck {
+            val cancellation = context.executionControls.cancellation
             for (i in 0 until nodes.size) {
+                if (cancellation.pollStop()) return ComponentCheck.Indeterminate
                 val node = nodes[i]
                 if (cc.areEqual(node, ccTrue) || cc.areEqual(node, ccFalse)) continue
                 val lit = lits[i]
