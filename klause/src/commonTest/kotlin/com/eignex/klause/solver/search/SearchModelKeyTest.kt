@@ -1,10 +1,12 @@
 package com.eignex.klause.solver.search
 
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.solution.snapshotValues
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class SearchModelKeyTest {
@@ -40,6 +42,23 @@ class SearchModelKeyTest {
         val session = SearchSession(listOf(contributing { it.contribute(key, wide) }))
 
         assertEquals(wide, session.model().valueOf(key))
+    }
+
+    @Test
+    fun `a contributed Boolean should stand beside the assigned ones`() {
+        val session = SearchSession(listOf(contributing { it.contribute(SearchBoolValue(2), false) }))
+        session.push(SearchDecision.Bool(Lit.make(1, true)))
+        val model = session.model()
+
+        assertEquals(listOf(null, true, false), List(3) { model.valueOf(SearchBoolValue(it)) })
+    }
+
+    @Test
+    fun `a contribution for an assigned Boolean should be rejected`() {
+        val session = SearchSession(listOf(contributing { it.contribute(SearchBoolValue(2), false) }))
+        session.push(SearchDecision.Bool(Lit.make(2, true)))
+
+        assertFailsWith<IllegalStateException> { session.model() }
     }
 
     private fun contributing(contribute: (SearchModel) -> Unit) = object : SearchComponent {

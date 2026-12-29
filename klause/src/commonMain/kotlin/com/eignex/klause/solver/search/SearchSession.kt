@@ -762,17 +762,17 @@ class SearchSession(
         val values = LinkedHashMap<TypedSearchValueKey<*>, Any>()
         val model = object : SearchModel {
             override fun <V : Any> contribute(key: TypedSearchValueKey<V>, value: V) {
-                check(key !in values) { "duplicate model contribution for $key" }
+                val assigned = key is SearchBoolValue && trail.boolValue(key.variable) != null
+                check(!assigned && key !in values) { "duplicate model contribution for $key" }
                 values[key] = key.capture(value)
             }
         }
-        trail.contributeModel(model)
         singleComponent?.contributeModel(model, this) ?: coordinateOwners?.let { owners ->
             components.forEach { component ->
                 component.contributeModel(owners[component]?.model(model) ?: model, this)
             }
         } ?: components.forEach { it.contributeModel(model, this) }
-        return AssembledSearchModel(values)
+        return AssembledSearchModel(values, trail.boolTrail.toIntArray())
     }
 
     internal fun branchAlternatives(kind: SearchBranchKind? = null): List<SearchDecision>? {
