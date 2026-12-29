@@ -60,7 +60,7 @@ object BuiltInRelaxationProjectionProvider : RelaxationProjectionProvider {
         is DivMod, is Inverse, is ValuePrecede, is RealFunction, is ComparisonClause,
         is Xor, is LexLess, is Sort, is AllDifferentTuples, is RealFiniteDomain, is ObjectiveBoundFactor,
         is GaussianXor, is SymmetryHandling, is Reified, is BinPacking,
-        is ConflictTable, is SparseRegular -> null
+        is BoxPacking, is ConflictTable, is SparseRegular -> null
         else -> if (factor.impliedLinearRows.isNotEmpty()) sound else null
     }
 }

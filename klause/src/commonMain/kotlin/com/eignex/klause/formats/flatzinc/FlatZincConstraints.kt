@@ -158,6 +158,10 @@ internal fun FlatZincCompiler.processConstraint(c: FznConstraint) = when (c.name
 
     "diffn_nonstrict", "fzn_diffn_nonstrict", "klause_diffn_nonstrict" -> emitDiffn(c, nonStrict = true)
 
+    "klause_diffn_k" -> emitDiffnK(c, nonStrict = false)
+
+    "klause_diffn_nonstrict_k" -> emitDiffnK(c, nonStrict = true)
+
     "table_int", "fzn_table_int", "klause_table_int" -> emitTable(c)
 
     "regular", "fzn_regular", "klause_regular" -> emitRegular(c)
