@@ -95,9 +95,10 @@ internal class RealSegments(private val state: LocalSearchState, private val equ
                 val function = equations.computedBy(factorId)
                 val stated = if (function != null) {
                     val reals = function.operands + function.result
-                    addRow(reals, DoubleArray(reals.size) {
-                        if (it == reals.size - 1) 1.0 else -function.slope(state, it)
-                    }, 0.0, 0.0)
+                    val weights = DoubleArray(reals.size)
+                    function.forEachSlope(state) { k, s -> weights[k] = -s }
+                    weights[reals.size - 1] = 1.0
+                    addRow(reals, weights, 0.0, 0.0)
                 } else {
                     val row = equations.rowOf(factorId) ?: continue
                     val rise = row.room(state, factorId, rising = true)

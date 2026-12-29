@@ -40,6 +40,9 @@ internal sealed interface ArmNeed {
 
     data object ExtensionalSupports : ArmNeed
 
+    // At least one continuous column, so continuous polish and manifold moves can act.
+    data object RealColumns : ArmNeed
+
     // Some LP technique to enable at emphasis under the run's `--lp` ceiling; without one the arm is a copy
     // of the conflict-driven arm it is built on.
     data class Relaxation(val emphasis: LpEmphasis) : ArmNeed
@@ -57,6 +60,7 @@ internal class ProblemFacts(
     val weightedClauses: Boolean = false,
     val binaryEqualityObjective: Boolean = false,
     val extensionalSupports: Boolean = false,
+    val realColumns: Boolean = profile.realColumns,
     val linearObjective: Boolean = true,
     val construction: WorkerConstructionCost = WorkerConstructionCost(0, 0),
     private val observer: ((String, WorkerEligibility) -> Unit)? = null,
@@ -79,6 +83,7 @@ internal class ProblemFacts(
                 offers(ArmNeed.Relaxation(LpEmphasis.DEFAULT))))
         ArmNeed.ExtensionalSupports -> extensionalSupports && !profile.optimizing &&
             profile.problemClass == ProblemClass.FiniteCp
+        ArmNeed.RealColumns -> realColumns
         is ArmNeed.Relaxation -> relaxations.getOrPut(need.emphasis) { relaxation(need.emphasis) }
     }
 
@@ -153,6 +158,7 @@ internal class ProblemFacts(
                         factor is Table && factor.hi == null && factor.arity in 2..32 && factor.numTuples <= 65_536 &&
                             factor.xs.all { problem.rootIntDomain(it).spanOrNull(32L) != null }
                     },
+                realColumns = problem.numRealVars > 0,
                 relaxation = { emphasis ->
                     LpAutoConfig.resolve(
                         problem, LpConfig(emphasis).cappedUnder(lpCeiling), LpPlan(), linear, lpTuning,

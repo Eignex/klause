@@ -167,6 +167,8 @@ class LocalSearchState private constructor(
         RealLinearDefinitions.detect(problem, projection, factors)
 
     internal var realOperators: RealOperatorDefinitions? = null
+    internal var continuousPolishState: Any? = null
+    internal var continuousManifoldState: Any? = null
 
     // The factor whose maintained definition computes real column `r`, or -1 when the walk moves it.
     internal fun realDefiningFactor(r: Int): Int {

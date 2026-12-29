@@ -180,6 +180,54 @@ internal class FloatLinearInvariant private constructor(
         return if (residual.isFinite()) residual / c else Double.NaN
     }
 
+    // Constant contribution of Boolean and integer terms at the current discrete assignment; NaN if non-finite.
+    internal fun discreteContribution(state: LocalSearchState): Double {
+        var total = 0.0
+        for (k in boolLits.indices) {
+            val lit = boolLits[k]
+            if (Lit.evaluate(lit, state.assignment.boolValue(Lit.variable(lit)))) {
+                total += boolCoeffs[k]
+                if (!total.isFinite()) return Double.NaN
+            }
+        }
+        for (i in intVars.indices) {
+            total += intCoeffs[i] * state.assignment.intValue(intVars[i]).toDouble()
+            if (!total.isFinite()) return Double.NaN
+        }
+        return total
+    }
+
+    // Invokes [action] with the active lower/upper bounds on the row's sum at the current discrete assignment,
+    // nudging strict inequalities inward by [strictMargin]. Skips inactive implications and disequalities.
+    internal inline fun forActiveBounds(
+        state: LocalSearchState,
+        strictMargin: Double,
+        action: (lo: Double, hi: Double) -> Unit,
+    ) {
+        val active = isActive(state)
+        if (reification == Linear.Reification.IMPLIED && !active) return
+        val want = reification != Linear.Reification.EQUIVALENT || active
+        val iv = interval
+        if (iv != null) {
+            if (!want) return
+            val lo = iv.lower?.let { if (iv.lowerStrict) it + strictMargin else it } ?: Double.NEGATIVE_INFINITY
+            val hi = iv.upper?.let { if (iv.upperStrict) it - strictMargin else it } ?: Double.POSITIVE_INFINITY
+            action(lo, hi)
+            return
+        }
+        when {
+            (op == LinearOp.EQ && want) || (op == LinearOp.NE && !want) -> action(bound, bound)
+            op == LinearOp.LE && want ->
+                action(Double.NEGATIVE_INFINITY, if (strict) bound - strictMargin else bound)
+            op == LinearOp.GE && !want ->
+                action(Double.NEGATIVE_INFINITY, if (!strict) bound - strictMargin else bound)
+            op == LinearOp.GE && want ->
+                action(if (strict) bound + strictMargin else bound, Double.POSITIVE_INFINITY)
+            op == LinearOp.LE && !want ->
+                action(if (!strict) bound + strictMargin else bound, Double.POSITIVE_INFINITY)
+        }
+    }
+
     private fun intCoeff(v: Int): Double = intIndex[v].let { if (it < 0) 0.0 else intCoeffs[it] }
 
     private fun realCoeff(r: Int): Double = realIndex[r].let { if (it < 0) 0.0 else realCoeffs[it] }
