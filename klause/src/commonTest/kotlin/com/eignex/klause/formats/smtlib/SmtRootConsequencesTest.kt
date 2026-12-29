@@ -10,6 +10,10 @@ class SmtRootConsequencesTest {
     @Test
     fun `an exponent should follow the choice that a later assertion settles`() {
         assertExponentIsTwo("(ite p 2 3)", "(assert p)")
+    }
+
+    @Test
+    fun `an exponent should be the number that a later assertion gives to the chosen term`() {
         assertExponentIsTwo("(ite p n 3)", "(assert p) (assert (= n 2))")
     }
 
