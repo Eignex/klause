@@ -1,15 +1,16 @@
 package com.eignex.klause.factor.scheduling
 
-import com.eignex.klause.factor.scheduling.internals.CumulativeEff
 import com.eignex.klause.factor.scheduling.internals.CumulativeThetaTree
 import com.eignex.klause.factor.scheduling.internals.EdgeFindingOmegas
 import com.eignex.klause.factor.scheduling.internals.MandatoryProfile
-import com.eignex.klause.factor.scheduling.internals.schedulingBuffers
-import com.eignex.klause.factor.scheduling.internals.schedulingSort
+import com.eignex.klause.factor.scheduling.internals.OmegaScratch
+import com.eignex.klause.factor.scheduling.internals.SchedulingSortScratch
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.OptionalPresence
-import com.eignex.klause.propagation.PausedPass
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.Trailed
 import com.eignex.klause.propagation.deductionReason
 import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.funded
@@ -64,59 +65,186 @@ internal class CumulativePropagator(
     private fun fail(state: PropagationState, build: View.() -> Unit): Boolean =
         fail(View(state, state.undo.size, state.currentLevel).apply(build))
 
-    private fun effectiveSnapshot(state: PropagationState): CumulativeEff? {
-        val dur = if (durationVars.isEmpty()) durations else state.schedulingBuffers().durations(n)
-        val res = if (resourceVars.isEmpty()) resources else state.schedulingBuffers().demands(n)
-        for (i in 0 until n) {
-            state.checkFiniteWork()
-            if (durationVars.isNotEmpty()) {
-                val d = state.intDomains[durationVars[i]]
-                if (d.min != d.max) return null
-                dur[i] = d.min
-            }
-            if (resourceVars.isNotEmpty()) {
-                val d = state.intDomains[resourceVars[i]]
-                if (d.min != d.max) return null
-                res[i] = d.min
-            }
-        }
-        val cap = if (capacityVar < 0) {
-            capacity
-        } else {
-            val d = state.intDomains[capacityVar]
-            if (d.min != d.max) return null
-            d.min
-        }
-        return CumulativeEff(dur, res, cap)
-    }
-
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         state.finiteWork.begin()
         state.finiteWork.checkNow()
         if (n == 0) return true
-        val progress = state.refPayload[factorId] as? EnergyProgress
-            ?: EnergyProgress().also { state.refPayload[factorId] = it }
-        val steps = progress.resume(state) ?: iterator<Boolean?> {
-            yield(energeticNaivePass(state) && funded { propagateProfileAndEdges(state, factorId) })
-        }
-        return progress.advance(state, steps)
+        val progress = state.refPayload[factorId] as? Progress
+            ?: Progress().also { state.refPayload[factorId] = it }
+        return progress.advance(state, factorId)
     }
 
-    private fun propagateProfileAndEdges(state: PropagationState, factorId: Int): Boolean {
-        // Energetic reasoning, single-task demand checks, profile-height pruning, and time-tabling all operate
-        // on minimum durations/demands and maximum capacity, so they filter before waiting for fixed snapshots
-        // and catch easy profile conflicts before Θ-tree edge-finding.
-        if (!timeTableAndHeightPass(state, capMax(state))) return false
-        val eff = effectiveSnapshot(state) ?: return true
-        val effDur = eff.dur
-        val effRes = eff.res
-        val effCap = eff.cap
-        if (!edgeFindingPass(state, effDur, effRes, effCap)) return false
-        if (!edgeFindingPass(state, effDur, effRes, effCap, reverse = true)) return false
+    // Only this factor can borrow these buffers. The queue may run another scheduling factor between
+    // any two visits, including in the middle of a profile shave or an active theta window.
+    private inner class Progress : Trailed {
+        val ids = IntArrayList()
+        val est = LongArray(n)
+        val lct = LongArray(n)
+        val heap = CompletionHeap(lct)
+        val profile = MandatoryProfile()
+        val dur = if (durationVars.isEmpty()) durations else LongArray(n)
+        val res = if (resourceVars.isEmpty()) resources else LongArray(n)
+        var edges: EdgeBuffers? = null
+
+        private val startDomains = arrayOfNulls<IntDomain>(n)
+        private val durationDomains = arrayOfNulls<IntDomain>(durationVars.size)
+        private val resourceDomains = arrayOfNulls<IntDomain>(resourceVars.size)
+        private var capacityDomain: IntDomain? = null
+        private var subsets = false
+        private var settled = false
+        private var initialPropagations = 0L
+        private var initialTrail = 0
+        private var initialDirty = 0
+        var requiredWidth = -1L
+        private var commonStart = Long.MIN_VALUE
+        private var commonEnd = Long.MAX_VALUE
+        private var paused = false
+        private var steps: Iterator<Boolean?>? = null
+        private var trail = 0
+        private var propagations = 0L
+        private var level = 0
+        private var logging = false
+        private var dirtyInts = 0
+        private var dirtyBools = 0
+
+        // A pass that moved a bound cannot certify either the new inputs or the old ones
+        // restored by undo. Only a quiet pass can spare work on the next wake.
+        fun begin(state: PropagationState): Boolean {
+            ids.clear()
+            heap.reset()
+            val cap = if (capacityVar < 0) null else state.intDomains[capacityVar]
+            val changed = !settled || capacityDomain !== cap || subsets != state.cumulativeUnarySubsets
+            if (changed) requiredWidth = -1L
+            commonStart = Long.MIN_VALUE
+            commonEnd = Long.MAX_VALUE
+            initialPropagations = state.propagations
+            initialTrail = state.undo.size
+            initialDirty = state.dirtyInts.size
+            settled = false
+            capacityDomain = cap
+            subsets = state.cumulativeUnarySubsets
+            return changed
+        }
+
+        // Domains are immutable. An absent task's start cannot contribute to any pass, but its
+        // variable parameters still participate in the all-fixed test for edge-finding.
+        fun select(state: PropagationState, i: Int): Boolean {
+            val present = OptionalPresence.isDefinitelyPresent(presents, i, state)
+            val start = if (present) state.intDomains[starts[i]] else null
+            var changed = startDomains[i] !== start
+            if (changed && (startDomains[i] == null || start == null)) requiredWidth = -1L
+            startDomains[i] = start
+            if (durationVars.isNotEmpty()) {
+                val d = state.intDomains[durationVars[i]]
+                if (durationDomains[i] !== d) {
+                    requiredWidth = -1L
+                    changed = true
+                }
+                durationDomains[i] = d
+            }
+            if (resourceVars.isNotEmpty()) {
+                val r = state.intDomains[resourceVars[i]]
+                if (resourceDomains[i] !== r) {
+                    requiredWidth = -1L
+                    changed = true
+                }
+                resourceDomains[i] = r
+            }
+            if (start != null && minDuration(state, i) > 0 && minHeight(state, i) >= 0) {
+                ids.add(i)
+                if (requiredWidth >= 0L && res[i] > 0L) {
+                    commonStart = maxOf(commonStart, start.min)
+                    commonEnd = minOf(commonEnd, saturatedAdd(start.max, dur[i]))
+                }
+            }
+            return changed
+        }
+
+        // Every prefix and every candidate theta set in either direction spans the common
+        // window. If even the total energy fits there, none of those tests can tighten a bound.
+        fun fitsCommonWindow(): Boolean = requiredWidth >= 0L && commonEnd >= Long.MIN_VALUE + requiredWidth &&
+            commonStart <= commonEnd - requiredWidth
+
+        private fun stale(state: PropagationState): Boolean =
+            state.undo.size != trail || state.propagations != propagations || state.currentLevel != level ||
+                state.undoLogging != logging ||
+                subsets != state.cumulativeUnarySubsets ||
+                !state.undoLogging && (state.dirtyInts.size != dirtyInts || state.dirtyBools.size != dirtyBools)
+
+        fun advance(state: PropagationState, factorId: Int): Boolean {
+            if (paused && stale(state)) restore()
+            // At a result yield the iterator is ready for a fresh wake. Only an invalidated pause
+            // discards the continuation, leaving the allocated scratch available for the next scan.
+            val loop = steps ?: iterator<Boolean?> {
+                while (true) yield(runPasses(state, factorId, this@Progress))
+            }.also { steps = it }
+            val result = loop.next()
+            if (result != null) {
+                paused = false
+                settled = result && state.propagations == initialPropagations && state.undo.size == initialTrail &&
+                    state.dirtyInts.size == initialDirty
+                return result
+            }
+            if (!paused && state.undoLogging) state.logReversible(this)
+            paused = true
+            trail = state.undo.size
+            propagations = state.propagations
+            level = state.currentLevel
+            logging = state.undoLogging
+            dirtyInts = state.dirtyInts.size
+            dirtyBools = state.dirtyBools.size
+            throw FinitePropagationInterrupted()
+        }
+
+        override fun restore() {
+            if (paused) steps = null
+            paused = false
+        }
+    }
+
+    private suspend inline fun SequenceScope<Boolean?>.runPasses(
+        state: PropagationState,
+        factorId: Int,
+        progress: Progress,
+    ): Boolean {
+        var changed = progress.begin(state)
+        for (i in 0 until n) {
+            funded { state.checkFiniteWork() }
+            if (progress.select(state, i)) changed = true
+        }
+        if (!changed) return true
+        val slack = progress.fitsCommonWindow()
+        if (!slack && !energeticNaivePass(state, progress)) return false
+        if (!timeTableAndHeightPass(state, progress.profile, capMax(state))) return false
+        if (!slack) {
+            if (!fixedParameters(state, progress)) return true
+            val cap = capMax(state)
+            if (!edgeFindingPass(state, progress, cap, reverse = false)) return false
+            if (!edgeFindingPass(state, progress, cap, reverse = true)) return false
+        }
         val subset = unarySubset?.takeIf { state.cumulativeUnarySubsets } ?: return true
-        if (subset.propagate(state, factorId)) return true
+        if (funded { subset.propagate(state, factorId) }) return true
         subset.conflictReason(state, factorId)?.let { state.failureReason = it }
         return false
+    }
+
+    private suspend fun SequenceScope<Boolean?>.fixedParameters(state: PropagationState, progress: Progress): Boolean {
+        if (capacityVar >= 0 && !state.intDomains[capacityVar].isFixed) return false
+        if (durationVars.isEmpty() && resourceVars.isEmpty()) return true
+        for (i in 0 until n) {
+            funded { state.checkFiniteWork() }
+            if (durationVars.isNotEmpty()) {
+                val d = state.intDomains[durationVars[i]]
+                if (d.min != d.max) return false
+                progress.dur[i] = d.min
+            }
+            if (resourceVars.isNotEmpty()) {
+                val d = state.intDomains[resourceVars[i]]
+                if (d.min != d.max) return false
+                progress.res[i] = d.min
+            }
+        }
+        return true
     }
 
     private fun maxDur(state: PropagationState, i: Int): Long =
@@ -128,25 +256,6 @@ internal class CumulativePropagator(
     private fun capMax(state: PropagationState): Long =
         if (capacityVar < 0) capacity else state.intDomains[capacityVar].max
 
-    // A queued wake can narrow an already scanned task. Undo can widen it even at the same trail depth.
-    private class EnergyProgress {
-        private val pass = PausedPass()
-        private var trail = 0
-        private var propagations = 0L
-
-        fun resume(state: PropagationState): Iterator<Boolean?>? {
-            if (state.undo.size != trail || state.propagations != propagations) pass.drop()
-            return pass.steps
-        }
-
-        fun advance(state: PropagationState, steps: Iterator<Boolean?>): Boolean = try {
-            pass.advance(state, steps)
-        } finally {
-            trail = state.undo.size
-            propagations = state.propagations
-        }
-    }
-
     // Naive energetic reasoning (after P. Baptiste, C. Le Pape and W. Nuijten, "Constraint-Based
     // Scheduling", Springer 2001, https://doi.org/10.1007/978-1-4615-1479-4). For
     // the running window `[xMin, xMax]` spanned by the tasks seen so far in non-decreasing latest
@@ -154,30 +263,28 @@ internal class CumulativePropagator(
     // energies sum to at most `capacity · |window|`. That bounds the current task's resource height
     // and duration and lower-bounds the capacity, and an exceeded budget is a contradiction. Sound
     // for any task order; unlike the time-tabling pass it reasons over variable demands/durations.
-    private suspend fun SequenceScope<Boolean?>.energeticNaivePass(state: PropagationState): Boolean = try {
-        energeticPrefixPass(state)
+    private suspend inline fun SequenceScope<Boolean?>.energeticNaivePass(
+        state: PropagationState,
+        progress: Progress,
+    ): Boolean = try {
+        energeticPrefixPass(state, progress)
     } catch (_: CheckedLongOverflowException) {
         true
     }
 
     @Suppress("ReturnCount")
-    private suspend fun SequenceScope<Boolean?>.energeticPrefixPass(state: PropagationState): Boolean {
-        // Other factors can borrow the shared scheduling buffers while this pass is suspended.
-        val ids = IntArrayList()
-        for (i in 0 until n) {
-            funded { state.checkFiniteWork() }
-            if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
-            if (minDuration(state, i) > 0 && minHeight(state, i) >= 0) ids.add(i)
-        }
+    private suspend fun SequenceScope<Boolean?>.energeticPrefixPass(
+        state: PropagationState,
+        progress: Progress,
+    ): Boolean {
+        val ids = progress.ids
         val m = ids.size
-        if (m == 0) return true
-        funded { state.checkFiniteWork() }
-        val est = LongArray(m)
-        val lct = LongArray(m)
-        val heap = CompletionHeap(lct)
+        val est = progress.est
+        val lct = progress.lct
+        val heap = progress.heap
         var ordered = true
         for (k in 0 until m) {
-            if (k != 0) funded { state.checkFiniteWork() }
+            funded { state.checkFiniteWork() }
             val i = ids[k]
             val domain = state.intDomains[starts[i]]
             est[k] = domain.min
@@ -234,6 +341,10 @@ internal class CumulativePropagator(
     private class CompletionHeap(private val lct: LongArray) {
         val entries = IntArray(lct.size)
         private var resumeAt = -1
+
+        fun reset() {
+            resumeAt = -1
+        }
 
         fun sift(state: PropagationState, root: Int, size: Int) {
             // Each visit can stop before examining the level. A completed swap fixes the next level
@@ -316,12 +427,16 @@ internal class CumulativePropagator(
     // maximum capacity, applies profile-based height pruning when demands are variables, then shaves starts by
     // jumping directly past overloaded profile segments.
     @Suppress("ReturnCount")
-    private fun timeTableAndHeightPass(state: PropagationState, cap: Long): Boolean {
-        val profile = state.schedulingBuffers().profile(n)
+    private suspend fun SequenceScope<Boolean?>.timeTableAndHeightPass(
+        state: PropagationState,
+        profile: MandatoryProfile,
+        cap: Long,
+    ): Boolean {
+        profile.clear()
         var maxDemand = 0L
         var hasUnfixedStart = false
         for (i in 0 until n) {
-            state.checkFiniteWork()
+            funded { state.checkFiniteWork() }
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
             val d = minDuration(state, i)
             val r = minHeight(state, i)
@@ -346,65 +461,73 @@ internal class CumulativePropagator(
         if (resourceVars.isNotEmpty() && !pruneProfileHeights(state, profile, cap)) return false
         if (!hasUnfixedStart || profile.maxLevel <= cap - maxDemand) return true
         for (i in 0 until n) {
-            state.checkFiniteWork()
+            funded { state.checkFiniteWork() }
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
             val d = minDuration(state, i)
             val r = minHeight(state, i)
             if (d <= 0L || r <= 0L || profile.maxLevel <= cap - r) continue
-            if (!shaveAgainstProfile(state, profile, i, d, r, cap)) return false
+            val ok = funded {
+                shaveStart(state, profile, i, d, r, cap) { funded { state.checkFiniteWork() } }
+            }
+            if (!ok) return false
         }
         return true
     }
 
-    private fun pruneProfileHeights(state: PropagationState, profile: MandatoryProfile, cap: Long): Boolean {
+    private suspend fun SequenceScope<Boolean?>.pruneProfileHeights(
+        state: PropagationState,
+        profile: MandatoryProfile,
+        cap: Long,
+    ): Boolean {
         for (i in 0 until n) {
-            state.checkFiniteWork()
+            funded { state.checkFiniteWork() }
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
             val start = state.intDomains[starts[i]]
             val lst = start.max
             val ect = saturatedAdd(start.min, minDuration(state, i))
             if (lst >= ect) continue
             val newUb = cap - (profile.maxLevelOver(lst, ect) - minHeight(state, i))
-            if (!tightenMax(state, resourceVars[i], newUb) { intArrayOf(HEIGHT, i) }) return false
+            if (!funded { tightenMax(state, resourceVars[i], newUb) { intArrayOf(HEIGHT, i) } }) return false
         }
         return true
     }
 
-    // Apart from the pass, so that each compiles on its own.
-    @Suppress("LongParameterList")
-    private fun shaveAgainstProfile(
-        state: PropagationState,
-        profile: MandatoryProfile,
-        i: Int,
-        d: Long,
-        r: Long,
-        cap: Long,
-    ): Boolean = shaveStart(state, profile, i, d, r, cap) { state.checkFiniteWork() }
+    private class EdgeBuffers(m: Int, cap: Long) {
+        val ests = LongArray(m)
+        val lcts = LongArray(m)
+        val energies = LongArray(m)
+        val tree = CumulativeThetaTree(m, cap)
+        val sorting = SchedulingSortScratch(m)
+        val omega by lazy(LazyThreadSafetyMode.NONE) { OmegaScratch(m) }
+    }
 
-    private fun edgeFindingPass(
+    private suspend fun SequenceScope<Boolean?>.edgeFindingPass(
         state: PropagationState,
-        effDur: LongArray,
-        effRes: LongArray,
+        progress: Progress,
         effCap: Long,
-        reverse: Boolean = false,
+        reverse: Boolean,
     ): Boolean {
         if (n < 2 || effCap == 0L) return true
-        val taskIds = state.activeIndices(n)
+        val effDur = progress.dur
+        val effRes = progress.res
+        val taskIds = progress.ids
+        taskIds.clear()
         for (i in 0 until n) {
-            state.checkFiniteWork()
+            funded { state.checkFiniteWork() }
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
             if (effDur[i] > 0 && effRes[i] > 0) taskIds.add(i)
         }
         val m = taskIds.size
         if (m < 2) return true
 
-        val buffers = state.schedulingBuffers()
-        val ests = buffers.starts(m)
-        val lcts = buffers.completions(m)
-        val energies = buffers.energies(m)
+        val buffers = progress.edges?.takeIf { it.tree.matches(m, effCap) }
+            ?: EdgeBuffers(m, effCap).also { progress.edges = it }
+        val ests = buffers.ests
+        val lcts = buffers.lcts
+        val energies = buffers.energies
         try {
             for (i in 0 until m) {
-                state.checkFiniteWork()
+                funded { state.checkFiniteWork() }
                 val task = taskIds[i]
                 val domain = state.intDomains[starts[task]]
                 ests[i] = if (reverse) subExact(0, addExact(domain.max, effDur[task])) else domain.min
@@ -413,17 +536,20 @@ internal class CumulativePropagator(
             var totalEnergy = 0L
             for (i in 0 until m) {
                 // Charged work paces learning and inprocessing, so the forward direction leaves this loop uncharged.
-                if (reverse) state.checkFiniteWork()
+                if (reverse) funded { state.checkFiniteWork() }
                 val task = taskIds[i]
                 energies[i] = mulExact(effDur[task], effRes[task])
                 totalEnergy = addExact(totalEnergy, energies[i])
+            }
+            if (!reverse) {
+                progress.requiredWidth = totalEnergy / effCap + if (totalEnergy % effCap == 0L) 0L else 1L
             }
             if (!envelopesFit(effCap, ests, lcts, totalEnergy)) return true
         } catch (_: CheckedLongOverflowException) {
             return true
         }
 
-        return scanEdgeWindows(state, effDur, effCap, reverse, taskIds, ests, lcts, energies, effRes)
+        return scanEdgeWindows(state, progress, buffers, effCap, reverse)
     }
 
     // Whether the scan, its tree and its reasons stay in range, throwing when a product or sum below does not.
@@ -441,30 +567,30 @@ internal class CumulativePropagator(
         return mulExact(cap, first) > CumulativeThetaTree.NO_ENV
     }
 
-    @Suppress("LongParameterList")
-    private fun scanEdgeWindows(
+    private suspend fun SequenceScope<Boolean?>.scanEdgeWindows(
         state: PropagationState,
-        effDur: LongArray,
+        progress: Progress,
+        buffers: EdgeBuffers,
         effCap: Long,
         reverse: Boolean,
-        taskIds: IntArrayList,
-        ests: LongArray,
-        lcts: LongArray,
-        energies: LongArray,
-        effRes: LongArray,
     ): Boolean {
+        val taskIds = progress.ids
         val m = taskIds.size
-        val tree = state.schedulingBuffers().tree(m, effCap)
-        val sorting = state.schedulingSort(m)
+        val ests = buffers.ests
+        val lcts = buffers.lcts
+        val energies = buffers.energies
+        val tree = buffers.tree
+        tree.clear()
+        val sorting = buffers.sorting
         val lctOrder = sorting.prepareSweep(tree, ests, lcts)
         var omegas: EdgeFindingOmegas? = null
 
         var k = 0
         while (k < m) {
-            state.checkFiniteWork()
+            funded { state.checkFiniteWork() }
             val tau = lcts[lctOrder[k]]
             while (k < m && lcts[lctOrder[k]] == tau) {
-                state.checkFiniteWork()
+                funded { state.checkFiniteWork() }
                 val j = lctOrder[k]
                 tree.activate(j, ests[j], energies[j])
                 k++
@@ -472,31 +598,35 @@ internal class CumulativePropagator(
             val envTheta = tree.envOfTheta()
             if (envTheta > effCap * tau) return fail(state) { thetaOverload(reverse, tau) }
             for (ki in k until m) {
-                state.checkFiniteWork()
+                funded { state.checkFiniteWork() }
                 val i = lctOrder[ki]
                 val envWith = tree.envIfActivated(i, ests[i], energies[i])
                 if (envWith <= effCap * tau) continue
                 val windows = omegas ?: EdgeFindingOmegas(
                     lctOrder, sorting.descendingStartRanks(lctOrder, ests), ests, lcts, energies,
-                    state.schedulingBuffers().omegas(m),
+                    buffers.omega,
                 ).also { omegas = it }
                 val task = taskIds[i]
-                val newEst = windows.earliestStartAfter(k, effRes[task], effCap) ?: continue
+                val newEst = windows.earliestStartAfter(k, progress.res[task], effCap) ?: continue
                 val omegaStart = windows.windowStart
                 val omegaEnd = windows.windowEnd
                 if (reverse) {
                     val newMax = try {
-                        subExact(subExact(0, newEst), effDur[task])
+                        subExact(subExact(0, newEst), progress.dur[task])
                     } catch (_: CheckedLongOverflowException) {
                         continue
                     }
-                    val tightened = tightenMax(state, starts[task], newMax) {
-                        packed(REVERSE_EDGE, task, tau, omegaStart, omegaEnd)
+                    val tightened = funded {
+                        tightenMax(state, starts[task], newMax) {
+                            packed(REVERSE_EDGE, task, tau, omegaStart, omegaEnd)
+                        }
                     }
                     if (!tightened) return false
                 } else {
-                    val tightened = tightenMin(state, starts[task], newEst) {
-                        packed(EDGE, task, tau, omegaStart, omegaEnd)
+                    val tightened = funded {
+                        tightenMin(state, starts[task], newEst) {
+                            packed(EDGE, task, tau, omegaStart, omegaEnd)
+                        }
                     }
                     if (!tightened) return false
                 }
