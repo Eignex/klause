@@ -115,6 +115,26 @@ internal inline fun <T> definitionOutputSlots(
 
 internal fun ExecutionControl.definitionStopped(): Boolean = this() || stoppedAfter()
 
+internal fun ExecutionControl.emptyDefinitionScans(visits: Long): Boolean {
+    val source = admission?.takeIf { it.metered }
+    if (source == null && accounting == null) return this()
+    var remaining = visits
+    while (remaining > 0) {
+        if (source == null) {
+            // An opaque meter can stop on any debit.
+            if (definitionStopped()) return true
+            remaining--
+        } else {
+            if (this() || source.exhausted) return true
+            // A sibling may temporarily hold the last grant. Only settled work exhausts the quota.
+            val grant = source.reserve(minOf(remaining, Int.MAX_VALUE.toLong()).toInt()) ?: continue
+            grant.settle(grant.capacity)
+            remaining -= grant.capacity
+        }
+    }
+    return this() || source?.exhausted == true
+}
+
 // The hinted columns as flags, or null when stopped. A hint past the last column names none.
 internal fun hintedColumns(hints: IntArray, numIntVars: Int, cancellation: ExecutionControl): BooleanArray? {
     val hinted = BooleanArray(numIntVars)
