@@ -43,8 +43,8 @@ internal class TableInvariant(
             }
             dist[row] = d
         }
-        supportCache.supports {}
-        state.refPayload[factorId] = TableLsState(dist, arity)
+        val indexedAliases = supportCache.supports {} != null && multiColumnsByVar.size > 0
+        state.refPayload[factorId] = TableLsState(dist, arity, indexedAliases)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
@@ -155,24 +155,16 @@ internal class TableInvariant(
         }
         val single = singleColumnByVar[intVar]
         val columns = if (single >= 0) intArrayOf(single) else multiColumnsByVar.getValue(intVar)
-        // Only rows matching an old or new value can change distance. An aliased coordinate may
-        // visit the same row through several postings and must score its combined change once.
         s.beginProbe(columns.size, state::checkScoringWork)
-        fun row(row: Int) {
+        fun change(row: Int, delta: Int) {
             state.checkScoringWork()
-            if (columns.size > 1 && !s.visitProbeRow(row)) return
-            var delta = 0
-            for (column in columns) {
-                state.checkScoringWork()
-                val value = tuples[row * arity + column]
-                delta += (if (value == newValue) 0 else 1) - (if (value == old) 0 else 1)
-            }
-            s.scoreProbeRow(row, delta)
+            if (single >= 0) s.scoreProbeRow(row, delta) else s.addAliasChange(row, delta)
         }
         for (column in columns) {
+            state.checkScoringWork()
             val posting = index.columns[column]
-            posting.forEachRow(old, old, ::row, state::checkScoringWork)
-            posting.forEachRow(newValue, newValue, ::row, state::checkScoringWork)
+            posting.forEachRow(old, old, { change(it, 1) }, state::checkScoringWork)
+            posting.forEachRow(newValue, newValue, { change(it, -1) }, state::checkScoringWork)
         }
         return s.probeMinimum(state::checkScoringWork) - before
     }

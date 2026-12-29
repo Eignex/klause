@@ -1,16 +1,14 @@
 package com.eignex.klause.factor.table.internals
 
-import com.eignex.klause.util.GenerationMarks
-
 // Distance buckets retain the exact minimum without a row scan after every coordinate edit.
 // Restoration through indexed edits can change bucket order, so repair ties use row order.
-internal class TableLsState(val dist: IntArray, arity: Int) {
+internal class TableLsState(val dist: IntArray, arity: Int, indexedAliases: Boolean = false) {
     private val heads = IntArray(arity + 1) { -1 }
     private val next = IntArray(dist.size) { -1 }
     private val previous = IntArray(dist.size) { -1 }
     private val counts = IntArray(arity + 1)
     private val probeCounts = IntArray(arity + 1)
-    private var probeSeen: GenerationMarks? = null
+    private val aliases = if (indexedAliases) AliasChanges(dist.size) else null
     private var probeBest = arity
     private var minimum = arity
     val minDist: Int get() = minimum
@@ -71,10 +69,28 @@ internal class TableLsState(val dist: IntArray, arity: Int) {
             poll()
             probeCounts[d] = counts[d]
         }
-        if (columnCount > 1) (probeSeen ?: GenerationMarks(dist.size).also { probeSeen = it }).clear()
+        aliases?.size = 0
     }
 
-    fun visitProbeRow(row: Int): Boolean = checkNotNull(probeSeen).add(row)
+    // Only the active prefix owns positions. Dropping it also discards a partially scored probe.
+    private class AliasChanges(count: Int) {
+        val rows = IntArray(count)
+        val positions = IntArray(count)
+        val deltas = IntArray(count)
+        var size = 0
+    }
+
+    fun addAliasChange(row: Int, delta: Int) {
+        val changes = checkNotNull(aliases)
+        val position = changes.positions[row]
+        if (position < changes.size && changes.rows[position] == row) {
+            changes.deltas[position] += delta
+        } else {
+            changes.positions[row] = changes.size
+            changes.rows[changes.size] = row
+            changes.deltas[changes.size++] = delta
+        }
+    }
 
     fun scoreProbeRow(row: Int, delta: Int) {
         val old = dist[row]
@@ -83,6 +99,12 @@ internal class TableLsState(val dist: IntArray, arity: Int) {
     }
 
     fun probeMinimum(poll: () -> Unit): Int {
+        if (aliases != null) {
+            for (i in 0 until aliases.size) {
+                poll()
+                scoreProbeRow(aliases.rows[i], aliases.deltas[i])
+            }
+        }
         for (d in minDist until probeBest) {
             poll()
             if (probeCounts[d] > 0) return d
