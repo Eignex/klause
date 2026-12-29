@@ -46,7 +46,7 @@ internal class RewardSettlement(
         families.fade(phaseRetention)
     }
 
-    fun pick(eligibleArms: List<Int>, workOf: (Int) -> Double): Int {
+    fun pick(eligibleArms: List<Int>, workOf: (Int) -> Double, ladder: SliceLadder): Int {
         val free = eligibleArms.filter(roster::free)
         if (free.isEmpty()) return -1
         val present = free.mapTo(LinkedHashSet()) { policyFamily(it) }
@@ -56,6 +56,9 @@ internal class RewardSettlement(
         // Complete-search progress can remain invisible until a leaf; shared deductions do not
         // establish which search will reach the first witness.
         if (!improving && !family.observable) return candidates.minBy(workOf)
+        if (timedWalks && !improving && family == ArmFamily.LocalSearch) {
+            ladder.continuation(candidates)?.let { return it }
+        }
         return armAmong(candidates)
     }
 

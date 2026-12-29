@@ -104,7 +104,7 @@ internal class PortfolioScheduler(
             ?: revisit
             ?: priorityPick(eligible)
         val reserve = if (priority == null) continuations.reserve(eligible, ladder.resumptionWork) else null
-        val arm = priority ?: reserve?.takeIf { it.funded }?.arm ?: rewards.pick(eligible, coverage::workOf)
+        val arm = priority ?: reserve?.takeIf { it.funded }?.arm ?: rewards.pick(eligible, coverage::workOf, ladder)
         if (arm < 0 || arm !in eligible || !roster.free(arm)) return null
         val revisiting = continuations.selected(arm, canRevisit)
         val initialProbe = !dedicatedLane && !probed[arm]
