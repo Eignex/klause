@@ -242,6 +242,16 @@ internal data class ExactBox(
 
     override fun negate(): ExactBox = if (isEmpty) EMPTY else ExactBox(upper?.negated(), lower?.negated())
 
+    // The box times a nonzero [factor].
+    fun scaledBy(factor: BigFraction): ExactBox = when {
+        isEmpty -> EMPTY
+        factor.signum() > 0 -> ExactBox(lower?.times(factor), upper?.times(factor))
+        else -> ExactBox(upper?.times(factor), lower?.times(factor))
+    }
+
+    // The least box around the integers of this one.
+    fun integers(): ExactBox = if (isEmpty) EMPTY else ExactBox(lower?.ceil(), upper?.floor())
+
     override fun openAbove(): ExactBox = if (isEmpty) EMPTY else ExactBox(lower, null)
 
     override fun openBelow(): ExactBox = if (isEmpty) EMPTY else ExactBox(null, upper)
