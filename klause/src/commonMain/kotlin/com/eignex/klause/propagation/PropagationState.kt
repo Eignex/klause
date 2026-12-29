@@ -206,8 +206,9 @@ class PropagationState private constructor(
     internal fun propEnq(fid: Int) = enqueue(factorQueue, fid)
 
     private fun enqueue(queue: PropagationQueue, fid: Int, atCurrentLevel: Boolean = false) {
-        if (nativeBaseClauseAt(fid) || basePbManagedAt(fid)) return
-        if (retiredLearnedFactor(fid)) {
+        if (fid < baseFactorCount) {
+            if (nativeBaseClauseAt(fid) || basePbManagedAt(fid)) return
+        } else if (retiredLearnedFactor(fid)) {
             work++
             return
         }
@@ -1409,11 +1410,11 @@ class PropagationState private constructor(
             val schedule = queue.schedule
             val fid = queue.remove({ work += it }) { factorAt(it).propagationFamily() }
             if (fid > rootWakeThrough) rootWakeThrough = fid
-            if (retiredLearnedFactor(fid)) {
+            val f = liveFactorAt(fid)
+            if (f == null) {
                 work++
                 continue
             }
-            val f = factorAt(fid)
             // Cheap bake: defer an expensive factor's first fire (heavy state build + sweep) to the
             // first search fire. It re-enqueues if a cheap factor later wakes it, and is skipped again.
             if (skipExpensiveBake && f.expensiveBake) continue
@@ -1421,7 +1422,7 @@ class PropagationState private constructor(
             work++
             currentLevel = if (queue.lastRemovedAtCurrentLevel) levelToDecisionVar.size else effectiveLevelFor(f, fid)
             if (f is ClausePropagator && !f.allLiteralsBool(problem.numBoolVars)) deferredLevelClause = f.literals
-            noteLearnedAssertion(fid)
+            if (fid >= baseFactorCount) noteLearnedAssertion(fid)
             currentFactor = fid
             conflictLevels = null
             val propagated = try {
