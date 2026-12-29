@@ -16,8 +16,8 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.localsearch.Completion
-import com.eignex.klause.localsearch.FeasibleDescent
 import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.propagation.bake
