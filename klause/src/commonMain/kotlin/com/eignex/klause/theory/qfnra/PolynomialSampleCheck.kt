@@ -5,27 +5,8 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.util.AlgebraicReal
-import com.eignex.klause.util.awaitResult
 
 internal class PolynomialSampleCheck(val assignment: QfNraAssignment?)
-
-// The ordered roots, without repeats, of the polynomials projected onto one level.
-internal suspend fun <R : Any> SequenceScope<R?>.distinctRoots(
-    projection: PolynomialProjection,
-    level: Int,
-    variable: Int,
-    coordinates: Map<Int, AlgebraicReal>,
-    algebraic: AlgebraicArithmetic,
-    arithmetic: PolynomialArithmetic,
-): List<AlgebraicReal> {
-    val roots = mutableListOf<AlgebraicReal>()
-    for (polynomial in projection.polynomials(level)) {
-        arithmetic.step()
-        val specialized = algebraic.specialize(polynomial, variable, coordinates)
-        if (!specialized.isZero) roots.addAll(awaitResult(algebraic.prepareRoots(specialized)))
-    }
-    return sortedDistinct(roots, algebraic, arithmetic)
-}
 
 internal fun sortedDistinct(
     roots: MutableList<AlgebraicReal>,
