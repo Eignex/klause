@@ -8,7 +8,6 @@ import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SliceAllowance
-import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.ExactSearchRow
@@ -21,7 +20,6 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
-import com.eignex.klause.localsearch.LocalSearchEngine
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.localSearchSupports
@@ -630,14 +628,7 @@ internal class OpenPortfolio(
                 } else {
                     null
                 }
-                val engine = LocalSearchEngine(
-                    searchModel,
-                    strategy = recipe.strategy,
-                    optimizeStrategy = recipe.optimizeStrategy,
-                    seedImplicitOnRestart = recipe.seedImplicitOnRestart,
-                    completion = completion,
-                    tuning = tuning.localSearch,
-                )
+                val engine = recipe.engine(searchModel, completion, tuning.localSearch)
                 val declined: () -> Boolean = { theory?.declined == true }
                 val baseStop = local.cancellation or local.timeout
                 val completionStop = if (theoryMoveLimited) {

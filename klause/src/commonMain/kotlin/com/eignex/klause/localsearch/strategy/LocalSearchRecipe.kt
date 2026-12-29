@@ -1,10 +1,16 @@
 package com.eignex.klause.localsearch.strategy
 
+import com.eignex.klause.localsearch.CandidateCompletion
+import com.eignex.klause.localsearch.LocalSearchEngine
+import com.eignex.klause.localsearch.LocalSearchModel
+import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.localsearch.RestartPolicy
 import com.eignex.klause.localsearch.acceptance.AcceptanceRule
 import com.eignex.klause.localsearch.movesource.ConfiguredSource
 import com.eignex.klause.localsearch.schedule.Schedule
 import com.eignex.klause.localsearch.scoring.MoveScoring
+import com.eignex.klause.propagation.BakedProblem
 
 /**
  * A named local-search recipe: a [SourceDrivenStrategy], whose schedule carries the restart cadence, plus the
@@ -30,6 +36,33 @@ class LocalSearchRecipe(
      */
     val feasibleDescent: FeasibleDescent
         get() = (optimizeStrategy ?: strategy).feasibleDescent
+
+    // A search of this recipe over a model whose candidates `completion` decides, without the per-move invariants.
+    internal fun engine(
+        model: LocalSearchModel,
+        completion: CandidateCompletion?,
+        tuning: LocalSearchTuning,
+    ): LocalSearchEngine = LocalSearchEngine(
+        model,
+        strategy = strategy,
+        optimizeStrategy = optimizeStrategy,
+        seedImplicitOnRestart = seedImplicitOnRestart,
+        completion = completion,
+        tuning = tuning,
+    )
+
+    // The same search over a finite problem.
+    internal fun solver(
+        problem: BakedProblem,
+        completion: CandidateCompletion?,
+        tuning: LocalSearchTuning,
+    ): LocalSearchSolver = LocalSearchSolver(
+        problem,
+        strategy = strategy,
+        optimizeStrategy = optimizeStrategy,
+        seedImplicitOnRestart = seedImplicitOnRestart,
+        completion = completion,
+    ).withTuning(tuning)
 
     // One axis edit rewrites both strategies consistently.
     private inline fun mapStrategies(transform: (SourceDrivenStrategy) -> SourceDrivenStrategy): LocalSearchRecipe =

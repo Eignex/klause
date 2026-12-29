@@ -1,17 +1,12 @@
 package com.eignex.klause.solver.pipeline.transcendental
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.engine.ResumableSolve
-import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
-import com.eignex.klause.localsearch.CandidateCompletion
-import com.eignex.klause.localsearch.Completion
-import com.eignex.klause.localsearch.LocalSearchEngine
 import com.eignex.klause.meta.alns.NeighborhoodAlns
 import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.meta.alns.NeighborhoodRepair
@@ -19,14 +14,12 @@ import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.meta.alns.neighborhoodAlnsWorker
 import com.eignex.klause.meta.alns.tightestBounds
 import com.eignex.klause.portfolio.ArmFamily
-import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.family
 import com.eignex.klause.portfolio.labelPrefix
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solution.finiteIntegers
 import com.eignex.klause.solver.execution.TheoryTraversal
@@ -40,9 +33,13 @@ import com.eignex.klause.solver.open.TranscendentalAssignment
 import com.eignex.klause.solver.open.TranscendentalTheoryExecution
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.pipeline.polynomial.DeepeningSolve
-import com.eignex.klause.solver.pipeline.polynomial.UnwrapSymbolicSolve
+import com.eignex.klause.solver.pipeline.polynomial.SymbolicSatisfaction
 import com.eignex.klause.solver.pipeline.polynomial.buildTranscendentalLocalSearchModel
-import com.eignex.klause.solver.pipeline.polynomial.unwrapSymbolicWitness
+import com.eignex.klause.solver.pipeline.polynomial.runToEnd
+import com.eignex.klause.solver.pipeline.polynomial.searchEngine
+import com.eignex.klause.solver.pipeline.polynomial.searchParams
+import com.eignex.klause.solver.pipeline.polynomial.sourceCompletion
+import com.eignex.klause.solver.pipeline.polynomial.withinInstructions
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.SharedTranscendentalModel
@@ -180,15 +177,9 @@ internal class TranscendentalWorkerAdapter(
                 "${strategy.labelPrefix}+exact-transcendental",
                 strategy.arm,
                 countsInstructions = true,
-                resumable = { openLocalSearch(slot.seed) },
+                resumable = { localSearchFrom(slot.seed).open() },
             ) { global, budget ->
-                openLocalSearch(slot.seed, budget).use { handle ->
-                    var solved: SolveResult? = null
-                    while (solved == null && !handle.isDone && !global() && !stop()) {
-                        solved = handle.runSlice(SliceAllowance(global, Long.MAX_VALUE, -1L, Long.MAX_VALUE))
-                    }
-                    solved ?: SolveResult.Unknown(reason(), handle.stats)
-                }
+                localSearchFrom(slot.seed, budget).open().runToEnd(global, stop, ::reason)
             }.also { it.family = ArmFamily.LocalSearch }
             else -> neighborhoodAlnsWorker(
                 "${strategy.labelPrefix}+exact-transcendental", strategy.arm,
@@ -343,71 +334,23 @@ internal class TranscendentalWorkerAdapter(
             .openResult(::TranscendentalAssignment)
     }
 
-    private fun openLocalSearch(
-        seed: Long = params.strategy.localSearch.randomSeed ?: 0L,
-        instructionBudget: Long? = null,
-    ): InstructionSlicedSolve {
-        val (lsEngine, lsParams) = buildLocalSearch(seed, instructionBudget)
-        return UnwrapSymbolicSolve(lsEngine.resumableSolve(lsParams))
-    }
-
-    private fun buildLocalSearch(
-        seed: Long = params.strategy.localSearch.randomSeed ?: 0L,
-        instructionBudget: Long? = null,
-    ): Pair<LocalSearchEngine, com.eignex.klause.localsearch.LocalSearchParams> {
+    private fun localSearchFrom(seed: Long, instructions: Long? = null): SymbolicSatisfaction {
         val local = params.strategy.localSearch
         val built = buildTranscendentalLocalSearchModel(source, root.rational, initialCenters())
-        val recipe = LocalSearchCatalog.leadRecipe(built.model.problem, optimizing = false, preferNonlinear = true)
-        val completion = CandidateCompletion { candidate, cancellation ->
-            val bools = (0 until source.boolCount).associateWith(candidate::boolValue)
-            val lower = mutableMapOf<Int, BigFraction>()
-            val upper = mutableMapOf<Int, BigFraction>()
-            for (id in 0 until built.sourceIntCount) {
-                val coord = source.integerCoordinates[id]
-                val value = built.wideIntPins[id] ?: BigFraction.ofLong(candidate.intValue(id))
-                lower[coord] = value
-                upper[coord] = value
-            }
-            val before = service.work
-            val checked = check(NeighborhoodCondition(bools, lower, upper), cancellation)
-            val work = (service.work - before).coerceAtLeast(1L)
-            when (checked) {
-                is NeighborhoodResult.Witness -> {
-                    val witness = checked.sample
-                    val reals = DoubleArray(built.sourceRealCount) { witness.approximateRealValue(it) }
-                    val projected = candidate.copy(reals = reals).also { it.completedSourceWitness = witness }
-                    Completion.Witness(projected, work)
-                }
-                NeighborhoodResult.Refuted -> Completion.Refuted(work = work)
-                NeighborhoodResult.Undecided, NeighborhoodResult.Paused -> Completion.Undecided(work = work)
-            }
-        }
-        val lsEngine = LocalSearchEngine(
-            built.model,
-            strategy = recipe.strategy,
-            optimizeStrategy = recipe.optimizeStrategy,
-            seedImplicitOnRestart = recipe.seedImplicitOnRestart,
-            completion = completion,
-            tuning = tuning.localSearch,
+        val completion = built.sourceCompletion(
+            source.boolCount, source.integerCoordinates::get, { service.work }, ::check,
         )
-        val pins = params.strategy.assumptions(FiniteEngine.LOCAL_SEARCH)
-        val finiteAssumptions = Assumptions(pins.bools, pins.ints.filterKeys { it !in built.wideIntPins })
-        val maxInstructions = instructionBudget?.let { minOf(it, local.maxInstructions ?: it) } ?: local.maxInstructions
-        val effectiveStop = stop or local.cancellation
-        val lsParams = local.copy(
-            randomSeed = seed,
-            maxInstructions = maxInstructions,
-            assumptions = finiteAssumptions,
-            initialAssignment = built.initialAssignment,
-            cancellation = effectiveStop,
-            nodeBudget = nodeBudget,
-        ).withLifetimeCancellation(effectiveStop)
-        return lsEngine to lsParams
+        return SymbolicSatisfaction(
+            built.searchEngine(completion, tuning.localSearch),
+            built.searchParams(
+                local.copy(randomSeed = seed).withinInstructions(instructions),
+                params.strategy.assumptions(FiniteEngine.LOCAL_SEARCH), stop or local.cancellation, nodeBudget,
+            ),
+        )
     }
 
     private fun localSearch(): OpenTheoryResult {
-        val (lsEngine, lsParams) = buildLocalSearch()
-        val result = lsEngine.solve(lsParams, warm = null).unwrapSymbolicWitness()
+        val result = localSearchFrom(params.strategy.localSearch.randomSeed ?: 0L).solve()
         strategyStats = strategyStats.mergedWith(result.stats)
         return if (result is SolveResult.Sat) {
             OpenTheoryResult.Sat(TranscendentalAssignment(result.assignment), result.stats)

@@ -1,10 +1,5 @@
 package com.eignex.klause.solver.pipeline.integer
 
-import com.eignex.klause.engine.InstructionSlicedSolve
-import com.eignex.klause.engine.SliceAllowance
-import com.eignex.klause.localsearch.CandidateCompletion
-import com.eignex.klause.localsearch.Completion
-import com.eignex.klause.localsearch.LocalSearchEngine
 import com.eignex.klause.meta.alns.NeighborhoodAlns
 import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.meta.alns.NeighborhoodRepair
@@ -12,14 +7,12 @@ import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.meta.alns.neighborhoodAlnsWorker
 import com.eignex.klause.meta.alns.tightestBounds
 import com.eignex.klause.portfolio.ArmFamily
-import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.family
 import com.eignex.klause.portfolio.labelPrefix
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.openResult
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
@@ -41,10 +34,14 @@ import com.eignex.klause.solver.open.incompleteOpenExecution
 import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.open.withStats
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
-import com.eignex.klause.solver.pipeline.polynomial.UnwrapSymbolicSolve
+import com.eignex.klause.solver.pipeline.polynomial.SymbolicSatisfaction
 import com.eignex.klause.solver.pipeline.polynomial.buildNonlinearIntegerLocalSearchModel
+import com.eignex.klause.solver.pipeline.polynomial.runToEnd
+import com.eignex.klause.solver.pipeline.polynomial.searchEngine
+import com.eignex.klause.solver.pipeline.polynomial.searchParams
+import com.eignex.klause.solver.pipeline.polynomial.sourceCompletion
 import com.eignex.klause.solver.pipeline.polynomial.theoryResource
-import com.eignex.klause.solver.pipeline.polynomial.unwrapSymbolicWitness
+import com.eignex.klause.solver.pipeline.polynomial.withinInstructions
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FactorPolynomialProjection
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -217,8 +214,7 @@ internal class NonlinearIntegerInvocation(
             if (result != null || stop()) return
             NonlinearIntegerSharedState().use { shared ->
                 val seed = polynomial.strategy.localSearch.randomSeed ?: 1L
-                val (lsEngine, lsParams) = buildLocalSearch(shared, seed, maximumMoves = cap)
-                val solved = lsEngine.solve(lsParams, warm = null).unwrapSymbolicWitness()
+                val solved = localSearchOver(shared, seed, maximumMoves = cap).solve()
                 heuristicStats = heuristicStats.mergedWith(solved.stats)
                 if (solved is SolveResult.Sat) {
                     result = OpenTheoryResult.Sat(capture(solved.assignment), solved.stats)
@@ -272,21 +268,13 @@ internal class NonlinearIntegerInvocation(
         val shared = slot.own(NonlinearIntegerSharedState())
         if (strategy == ExecutionStrategy.LOCAL_SEARCH) {
             val maxFlips = minOf(params.maximumMoves, polynomial.strategy.localSearch.maxFlips)
-            val maxInstr = polynomial.strategy.localSearch.maxInstructions
             return PortfolioWorker.ofSolve(
                 "${strategy.labelPrefix}+exact-nia",
                 strategy.arm,
                 countsInstructions = true,
-                resumable = { openLocalSearch(shared, slot.seed, maxFlips, maxInstr) },
+                resumable = { localSearchOver(shared, slot.seed, maxFlips).open() },
             ) { global, budget ->
-                val cap = budget?.let { minOf(it, maxInstr ?: it) } ?: maxInstr
-                openLocalSearch(shared, slot.seed, maxFlips, cap).use { handle ->
-                    var solved: SolveResult? = null
-                    while (solved == null && !handle.isDone && !global() && !stop()) {
-                        solved = handle.runSlice(SliceAllowance(global, Long.MAX_VALUE, -1L, Long.MAX_VALUE))
-                    }
-                    solved ?: SolveResult.Unknown(incompleteReason(), handle.stats)
-                }
+                localSearchOver(shared, slot.seed, maxFlips, budget).open().runToEnd(global, stop, ::incompleteReason)
             }.also { it.family = ArmFamily.LocalSearch }.bindEvidence(identity, provesResults = false)
         }
         return neighborhoodAlnsWorker(
@@ -311,76 +299,30 @@ internal class NonlinearIntegerInvocation(
         ).bindEvidence(identity, provesResults = false)
     }
 
-    private fun openLocalSearch(
+    private fun localSearchOver(
         shared: NonlinearIntegerSharedState,
         seed: Long,
         maximumMoves: Long,
-        maximumInstructions: Long? = polynomial.strategy.localSearch.maxInstructions,
-    ): InstructionSlicedSolve {
-        val (lsEngine, lsParams) = buildLocalSearch(shared, seed, maximumMoves, maximumInstructions)
-        return UnwrapSymbolicSolve(lsEngine.resumableSolve(lsParams))
+        instructions: Long? = null,
+    ): SymbolicSatisfaction {
+        val built = buildNonlinearIntegerLocalSearchModel(source, pins, integerCenters())
+        val completion = built.sourceCompletion(source.boolCount, { it }, { neighborhoodQueries }) { condition, slice ->
+            checkCondition(condition, slice, shared)
+        }
+        val base = polynomial.strategy.localSearch
+        return SymbolicSatisfaction(
+            built.searchEngine(completion, tuning.localSearch),
+            built.searchParams(
+                base.copy(randomSeed = seed, maxFlips = maximumMoves).withinInstructions(instructions),
+                polynomial.strategy.assumptions, base.cancellation or stop, nodeBudget,
+            ),
+        )
     }
 
-    private fun buildLocalSearch(
-        shared: NonlinearIntegerSharedState,
-        seed: Long,
-        maximumMoves: Long,
-        maximumInstructions: Long? = polynomial.strategy.localSearch.maxInstructions,
-    ): Pair<LocalSearchEngine, com.eignex.klause.localsearch.LocalSearchParams> {
-        val seeds = source.integerSeeds(stop) {
-            native = native.copy(workSpent = saturatedAdd(native.workSpent, 1))
-            external.charge(1)
-        }.mapIndexed { id, value -> pins.lower[plan.integerCoordinate(id)] ?: value }
-        val built = buildNonlinearIntegerLocalSearchModel(source, pins, seeds)
-        val recipe = LocalSearchCatalog.leadRecipe(built.model.problem, optimizing = false, preferNonlinear = true)
-        val completion = CandidateCompletion { candidate, cancellation ->
-            val bools = (0 until source.boolCount).associateWith(candidate::boolValue)
-            val lower = mutableMapOf<Int, BigFraction>()
-            val upper = mutableMapOf<Int, BigFraction>()
-            for (id in 0 until built.sourceIntCount) {
-                val value = built.wideIntPins[id] ?: BigFraction.ofLong(candidate.intValue(id))
-                lower[id] = value
-                upper[id] = value
-            }
-            val before = neighborhoodQueries
-            val checked = checkCondition(NeighborhoodCondition(bools, lower, upper), cancellation, shared)
-            val work = (neighborhoodQueries - before).coerceAtLeast(1L)
-            when (checked) {
-                is NeighborhoodResult.Witness -> {
-                    val witness = checked.sample
-                    val reals = DoubleArray(built.sourceRealCount) { witness.approximateRealValue(it) }
-                    val projected = candidate.copy(reals = reals).also { it.completedSourceWitness = witness }
-                    Completion.Witness(projected, work)
-                }
-                NeighborhoodResult.Refuted -> Completion.Refuted(work = work)
-                NeighborhoodResult.Undecided, NeighborhoodResult.Paused -> Completion.Undecided(work = work)
-            }
-        }
-        val lsEngine = LocalSearchEngine(
-            built.model,
-            strategy = recipe.strategy,
-            optimizeStrategy = recipe.optimizeStrategy,
-            seedImplicitOnRestart = recipe.seedImplicitOnRestart,
-            completion = completion,
-            tuning = tuning.localSearch,
-        )
-        val base = polynomial.strategy.localSearch
-        val finiteAssumptions = Assumptions(
-            polynomial.strategy.assumptions.bools,
-            polynomial.strategy.assumptions.ints.filterKeys { it !in built.wideIntPins },
-        )
-        val effectiveStop = base.cancellation or stop
-        val lsParams = base.copy(
-            randomSeed = seed,
-            maxFlips = maximumMoves,
-            maxInstructions = maximumInstructions,
-            assumptions = finiteAssumptions,
-            initialAssignment = built.initialAssignment,
-            cancellation = effectiveStop,
-            nodeBudget = nodeBudget,
-        ).withLifetimeCancellation(effectiveStop)
-        return lsEngine to lsParams
-    }
+    private fun integerCenters(): List<BigFraction> = source.integerSeeds(stop) {
+        native = native.copy(workSpent = saturatedAdd(native.workSpent, 1))
+        external.charge(1)
+    }.mapIndexed { id, value -> pins.lower[plan.integerCoordinate(id)] ?: value }
 
     private fun openNeighborhood(
         shared: NonlinearIntegerSharedState,
@@ -388,12 +330,8 @@ internal class NonlinearIntegerInvocation(
         maximumMoves: Long,
         maximumInstructions: Long = Long.MAX_VALUE,
     ): NeighborhoodAlns {
-        val centers = source.integerSeeds(stop) {
-            native = native.copy(workSpent = saturatedAdd(native.workSpent, 1))
-            external.charge(1)
-        }.mapIndexed { id, value -> pins.lower[plan.integerCoordinate(id)] ?: value }
         return NeighborhoodAlns(
-            source.boolCount, centers,
+            source.boolCount, integerCenters(),
             { condition, cancellation -> checkCondition(condition, cancellation, shared) },
             coordinateValues = { sample ->
                 List(sample.numIntVars) { BigFraction.ofInteger(sample.exactIntValue(it)) }
