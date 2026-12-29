@@ -408,8 +408,10 @@ class IndependentOpenComponentsTest {
     private fun presolvesSecondBlock(presolve: Duration): Boolean {
         val clock = TestTimeSource()
         val stop = ExecutionControl.phaseUntil(clock.markNow() + 1.seconds) or ExecutionControl { false }
-        val request = OpenTheoryRequest(openPairAbove(2, 3),
-            presolveCancellation = PresolveBudget(1_000L).orSpent(stop).withAccounting(ExecutionControl.Never))
+        val request = OpenTheoryRequest(openPairAbove(2, 3)).withPresolve(
+            PresolveConfig.DEFAULT,
+            cancellation = PresolveBudget(1_000L).orSpent(stop).withAccounting(ExecutionControl.Never),
+        )
         val stats = SolveStats(presolve = PresolveStats(effort = PresolveConfig.DEFAULT.effortStats(null, presolve)))
         var presolves = false
 
