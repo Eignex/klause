@@ -57,6 +57,33 @@ class WorkCreditPoolTest {
     }
 
     @Test
+    fun `a counter without a local pool should settle only the work used from its parent`() {
+        val parent = ArithmeticBudget(ExecutionControl.Never, 5)
+        var recorded = 0L
+        val source = assertNotNull(parent.countingAdmitted { recorded += it }.admission)
+
+        val grant = assertNotNull(source.reserve(8))
+        grant.settle(3)
+
+        assertEquals(3L, recorded)
+        assertEquals(3L, parent.spent)
+        assertEquals(2, assertNotNull(source.reserve(8)).capacity)
+    }
+
+    @Test
+    fun `a refused worker grant should release all earlier pools`() {
+        val worker = WorkCreditPool(8)
+        val shared = WorkCreditPool(5)
+        val drained = WorkCreditPool(0)
+
+        val grant = reserveWork(8, listOf(worker, shared, drained), null) {}
+
+        assertNull(grant)
+        assertEquals(8, assertNotNull(worker.reserve(8)).capacity)
+        assertEquals(5, assertNotNull(shared.reserve(5)).capacity)
+    }
+
+    @Test
     fun `a failed containing reservation should return child credit`() {
         val child = WorkCreditPool(8)
         val containing = object : ArithmeticWorkSource {
