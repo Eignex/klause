@@ -18,6 +18,23 @@ import kotlin.test.assertNotNull
 
 class AmplNlWitnessCheckerTest {
     @Test
+    fun `numerical checking should scale a row with deeply nested negations`() {
+        val source = singleRowModel("o16 ".repeat(20_000) + "v0", "4 0", "0 -1 1")
+
+        val result = AmplNl.checkWitness(source, doubleArrayOf(0.0))
+
+        assertIs<AmplNlWitnessCheck.Accepted>(result)
+    }
+
+    @Test
+    fun `a deeply negated condition should leave the undefined branch inactive`() {
+        val condition = "o34 ".repeat(10_001) + "v0"
+        val source = singleRowModel("o35 $condition o43 n-1 v0", "4 1", "4 1")
+
+        assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(source, doubleArrayOf(1.0)))
+    }
+
+    @Test
     fun `a binary witness must respect the implicit range even with free written bounds`() {
         val source = nlHeaderRows("1 0 0 0 0", discrete = "1 0 0 0 0") + """
             b
