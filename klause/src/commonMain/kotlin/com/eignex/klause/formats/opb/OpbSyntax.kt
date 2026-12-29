@@ -216,16 +216,14 @@ private class StatementTokens {
     fun charAt(i: Int): Char = chars[i]
 
     fun add(line: String, from: Int, to: Int) {
-        if (size == starts.size) {
-            starts = starts.copyOf(size * 2)
-            ends = ends.copyOf(size * 2)
-        }
         val len = to - from
-        if (charCount + len > chars.size) {
-            var cap = chars.size * 2
-            while (cap < charCount + len) cap *= 2
-            chars = chars.copyOf(cap)
+        val charCapacity = opbStatementCapacity(chars.size, charCount, len)
+        if (size == starts.size) {
+            val capacity = opbStatementCapacity(starts.size, size, 1)
+            starts = starts.copyOf(capacity)
+            ends = ends.copyOf(capacity)
         }
+        if (charCapacity > chars.size) chars = chars.copyOf(charCapacity)
         starts[size] = charCount
         for (k in 0 until len) chars[charCount + k] = line[from + k]
         charCount += len
@@ -269,4 +267,13 @@ private class StatementTokens {
         val v = longOrNull(from, to) ?: return null
         return if (v in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) v.toInt() else null
     }
+}
+
+internal fun opbStatementCapacity(capacity: Int, size: Int, extra: Int): Int {
+    val required = size.toLong() + extra
+    if (required <= capacity) return capacity
+    opbRequire(required <= Int.MAX_VALUE) { "OPB statement requires $required buffer entries" }
+    // Leave room for later tokens even when doubling would exceed the array index range.
+    val growth = minOf(capacity, (Int.MAX_VALUE - capacity) / 2)
+    return maxOf(required.toInt(), capacity + growth)
 }
