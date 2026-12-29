@@ -342,7 +342,9 @@ internal class SearchLearning(
         val first = propagatedTrail
         val bounded = boundedPolling && meter == null
         while (propagatedTrail < boolTrail.size) {
-            if (store.trailPollDue(bounded, propagatedTrail == first) && cancelled()) return ComponentResult.Indeterminate
+            if (store.trailPollDue(bounded, propagatedTrail == first) && cancelled()) {
+                return ComponentResult.Indeterminate
+            }
             val result = store.propagate(boolTrail[propagatedTrail] xor 1, host, trail, cancelled)
             if (result !is ComponentResult.Consistent) return result
             propagatedTrail++
