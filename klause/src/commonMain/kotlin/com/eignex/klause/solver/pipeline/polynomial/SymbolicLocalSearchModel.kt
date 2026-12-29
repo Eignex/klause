@@ -38,6 +38,7 @@ internal data class SymbolicLocalSearchModel(
     val sourceIntCount: Int,
     val sourceRealCount: Int,
     val linearObjective: LinearObjective? = null,
+    val guideWork: WorkMeter? = null,
     val updateAuxReals: (Sample, DoubleArray) -> Unit = { _, _ -> },
 )
 
@@ -198,6 +199,7 @@ internal fun buildNonlinearIntegerLocalSearchModel(
         sourceIntCount = intCount,
         sourceRealCount = realCount,
         linearObjective = linearObjective,
+        guideWork = guideWork,
         updateAuxReals = { sample, reals -> for (step in auxSteps) step(sample, reals) },
     )
 }
