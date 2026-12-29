@@ -113,9 +113,12 @@ internal fun pseudoBooleanKey(sink: KeySink, constants: IntegralConstants, liter
 }
 
 // Long kernels require representable activities, signed flips and residual magnitudes.
-internal fun permitsLongPseudoBoolean(constants: IntegralConstants): Boolean {
+internal fun permitsLongPseudoBoolean(constants: IntegralConstants): Boolean = permitsLongPseudoBoolean(constants) {}
+
+internal inline fun permitsLongPseudoBoolean(constants: IntegralConstants, beforeScan: (Int) -> Unit): Boolean {
     val c = constants as? IntegerConstants ?: return false
     if (c.coefficients is UnitConsts && c.bound in 0L..c.coefficients.size.toLong()) return true
+    beforeScan(c.coefficients.size)
     return try {
         var lo = 0L
         var hi = 0L

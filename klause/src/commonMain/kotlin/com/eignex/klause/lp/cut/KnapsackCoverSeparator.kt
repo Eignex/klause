@@ -45,9 +45,8 @@ internal class KnapsackCoverSeparator : CutSeparator {
                     }
                     continue
                 }
-                if (factor !is PseudoBoolean || !permitsLongPseudoBoolean(factor.constants) ||
-                    factor.literals.size < 2
-                ) continue
+                if (factor !is PseudoBoolean || factor.literals.size < 2) continue
+                if (!permitsLongPseudoBoolean(factor.constants, work::visit)) continue
                 if (factor.op == PbOp.LE || factor.op == PbOp.EQ) {
                     separatePbKnapsack(ctx, conflict, work, factor, flip = false)?.let(cuts::add)
                 }
