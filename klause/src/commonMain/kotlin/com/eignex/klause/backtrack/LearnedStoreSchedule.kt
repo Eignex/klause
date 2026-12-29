@@ -53,8 +53,8 @@ internal class LearnedStoreSchedule(
         val admissions = session.learnedAdmissions
         var started = false
         if (admissions >= resumeAt) {
-            when {
-                session.learnedCapWindowPending -> if (!native || ownsNativeWindow) reduce(session, params, cap, 0)
+            val stopped = when {
+                session.learnedCapWindowPending -> (!native || ownsNativeWindow) && reduce(session, params, cap, 0)
 
                 conflicts >= nextReduction -> {
                     started = true
@@ -65,8 +65,11 @@ internal class LearnedStoreSchedule(
 
                 !native && session.reducibleLearnedClauseCount > cap &&
                     session.learnedAdmissionsSincePass >= capInterval(cap) -> reduce(session, params, cap, 0)
+
+                else -> false
             }
             if (native) ownsNativeWindow = session.learnedCapWindowPending && (ownsNativeWindow || started)
+            if (stopped) return
         }
         if (sweepPending) sweep(session, params)
     }
@@ -79,8 +82,9 @@ internal class LearnedStoreSchedule(
         observedPasses = passes
     }
 
-    private fun reduce(session: PropagationSession, params: BacktrackParams, cap: Int, retiredPerMille: Int) {
-        val cancelled = { params.cancellation() }
+    // A window can advance and observe a stop in the same step. Keep that observation for the entire turn.
+    private fun reduce(session: PropagationSession, params: BacktrackParams, cap: Int, retiredPerMille: Int): Boolean {
+        val cancelled = session.cleanupCancellation({ params.cancellation() }, params.cancellation.stopPolling)
         // A peer exchange offers a row to export at the first restart after its admission; until then it stays. A
         // session that withholds exports never offers one, so its rows need no such protection.
         val admittedBefore = if (params.clauseExchange == null || session.withholdsExports) Long.MAX_VALUE
@@ -91,21 +95,27 @@ internal class LearnedStoreSchedule(
             val passes = session.learnedCapPasses
             val position = session.learnedCapPosition
             forgetWindow(session, params, cap, session.work, cancelled, admittedBefore, references, retiredPerMille)
+            if (cancelled.requested) return true
             if (session.learnedCapPasses != passes) break
             if (session.learnedCapPosition == position) {
-                if (!params.cancellation()) resumeAt = session.learnedAdmissions + capInterval(cap)
-                return
+                if (params.cancellation()) return true
+                resumeAt = session.learnedAdmissions + capInterval(cap)
+                return false
             }
-            if (params.cancellation.pollStop()) return
+            if (params.cancellation.pollStop()) return true
         }
         observePasses(session)
+        return false
     }
 
     private fun sweep(session: PropagationSession, params: BacktrackParams) {
-        val cancelled = { params.cancellation() }
+        val cancelled = session.cleanupCancellation({ params.cancellation() }, params.cancellation.stopPolling)
         while (true) {
-            when (session.sweepRetiredLearned(params.learnedMemoryWork, params.learnedMemoryScratchBytes, cancelled,
-                params.cancellation.stopPolling)) {
+            val result = session.sweepRetiredLearned(
+                params.learnedMemoryWork, params.learnedMemoryScratchBytes, cancelled,
+            )
+            if (cancelled.requested) return
+            when (result) {
                 LearnedSweep.Done -> break
                 LearnedSweep.Stalled -> {
                     if (params.cancellation()) return

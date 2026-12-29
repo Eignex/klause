@@ -68,10 +68,14 @@ internal class ReclamationPreparation(
 // Cleanup polls before every bounded mutation, a few work units apart. A short window keeps every poll; a long
 // one reads its token once per interval, so the deadline clocks stay off the cost of each step and a request
 // is still observed within that many steps.
-internal class CleanupCancellation(private val polling: StopPolling? = null, private val token: () ->
-Boolean) : () -> Boolean {
+internal class CleanupCancellation(
+    val session: PropagationSession,
+    private val polling: StopPolling?,
+    private val token: () -> Boolean,
+) : () -> Boolean {
     private var polls = 0
-    private var requested = false
+    var requested = false
+        private set
 
     override fun invoke(): Boolean {
         if (requested) return true
@@ -82,7 +86,7 @@ Boolean) : () -> Boolean {
             val poll = polls++
             if (poll >= CLEANUP_CANCEL_POLL_INTERVAL && poll and (CLEANUP_CANCEL_POLL_INTERVAL - 1) != 0) return false
         }
-        requested = token()
+        requested = session.cancelRequested || token()
         return requested
     }
 }

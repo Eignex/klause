@@ -1570,10 +1570,9 @@ class PropagationSession private constructor(
         return ReclamationPreparation(maxWork, maxScratchBytes, cleanupCancellation(cancelled)) { owner.work += it }
     }
 
-    private fun cleanupCancellation(cancelled: () -> Boolean, polling: StopPolling? = null) =
-        CleanupCancellation(polling ?: cancellation.stopPolling) {
-            cancelRequested || cancelled()
-        }
+    internal fun cleanupCancellation(cancelled: () -> Boolean, polling: StopPolling? = null): CleanupCancellation =
+        if (cancelled is CleanupCancellation && cancelled.session === this) cancelled
+        else CleanupCancellation(this, polling ?: cancellation.stopPolling, cancelled)
 
     internal val nativeCapWindowPending: Boolean get() = state.nativeEngine?.capWindowPending == true
     internal val nativeCapTraversalVisits: Long get() = state.nativeEngine?.capTraversalVisits ?: 0L
