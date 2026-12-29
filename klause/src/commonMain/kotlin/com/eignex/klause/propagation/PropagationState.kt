@@ -209,6 +209,7 @@ class PropagationState private constructor(
         if (fid < baseFactorCount) {
             if (nativeBaseClauseAt(fid) || basePbManagedAt(fid)) return
         } else if (isFlatLearnedClause(fid)) {
+            generalLearnedClauses?.enqueueRecheck(fid - baseFactorCount)
             return
         } else if (retiredLearnedFactor(fid)) {
             work++
@@ -1178,7 +1179,7 @@ class PropagationState private constructor(
 
     internal val rootFixpointPending: Boolean
         get() = factorQueue.pending || pendingFiniteMutation != null || mixedRootWakesPending ||
-            generalLearnedClauses?.hasWork == true ||
+            generalLearnedClauses?.hasRootFixpointWork == true ||
             basePbRows?.hasWork == true ||
             generalPbRows?.let { it.hasPending || it.bcpHead < boolPinOrder.size } == true
 
@@ -1194,14 +1195,22 @@ class PropagationState private constructor(
         val start = monotonicNanos()
         finiteWork.cancellation = cancellation
         try {
+            if (pendingFiniteMutation != null) {
+                try {
+                    completePendingFiniteMutation()
+                } catch (_: FinitePropagationInterrupted) {
+                    return null
+                }
+                drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
+            }
             val flatClauses = generalLearnedClauses
-            if (flatClauses != null && flatClauses.hasWork && !runCancelled) {
+            if (flatClauses != null && flatClauses.hasRootFixpointWork && !runCancelled) {
                 val conflict = flatClauses.propagate(
                     cancellation, 0, cancelIsPause = true, maxSteps = PROPAGATION_PREPARATION_BATCH_SIZE,
                 )
                 if (conflict != null) return conflict
                 drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
-                if (flatClauses.hasWork) return null
+                if (flatClauses.hasRootFixpointWork) return null
             }
             val native = nativeBaseClauses
             if (native != null && mixedRootWakesPending) {
@@ -1331,6 +1340,15 @@ class PropagationState private constructor(
         val pbRows = generalPbRows
         val parities = attachedParities
         do {
+            if (pendingFiniteMutation != null && !runCancelled) {
+                try {
+                    completePendingFiniteMutation()
+                } catch (_: FinitePropagationInterrupted) {
+                    runCancelled = true
+                    return null
+                }
+                drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
+            }
             val flatClauses = generalLearnedClauses
             if (flatClauses != null && flatClauses.hasWork && !runCancelled) {
                 val conflict = flatClauses.propagate(cancellation, floor)
@@ -1375,9 +1393,11 @@ class PropagationState private constructor(
     internal fun deferUnfiredAttachments() {
         // The implicit prefix contains only base factors, which never defer learned attachments.
         factorQueue.drainExplicit { deferLearnedAttachment(it) }
+        generalLearnedClauses?.deferUnfired()
     }
 
     private fun enqueueLearnedAttachments() {
+        generalLearnedClauses?.activatePending()
         for (i in 0 until learned.pendingAttach.size) {
             val fid = learned.pendingAttach[i]
             val index = fid - baseFactorCount

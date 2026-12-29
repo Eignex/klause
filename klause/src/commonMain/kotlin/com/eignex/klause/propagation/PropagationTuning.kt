@@ -57,8 +57,11 @@ internal const val NATIVE_PAYLOAD_CACHE_SIZE: Int = 2048
 internal const val NATIVE_PAYLOAD_MIN_SLAB_CAPACITY: Int = 16
 internal const val NATIVE_PAYLOAD_SLAB_COMPACT_DIVISOR: Int = 2
 
-// Flat general-lane learned clause watch lists: start small to keep unwatched atom/Boolean footprints low, and
-// shrink a backing array after retirement cleanup when live entries drop below 1 / FLAT_WATCH_TRIM_DIVISOR.
+// Flat general-lane learned clause watch lists: the literal-indexed directory starts at
+// FLAT_WATCH_DIRECTORY_INITIAL_CAPACITY (doubling as atoms materialize), each per-literal backing array starts at
+// FLAT_WATCH_INITIAL_CAPACITY to keep unwatched atom/Boolean footprints low, and shrinks after retirement cleanup
+// when live entries drop below 1 / FLAT_WATCH_TRIM_DIVISOR.
+internal const val FLAT_WATCH_DIRECTORY_INITIAL_CAPACITY: Int = 32
 internal const val FLAT_WATCH_INITIAL_CAPACITY: Int = 4
 internal const val FLAT_WATCH_TRIM_DIVISOR: Int = 2
 

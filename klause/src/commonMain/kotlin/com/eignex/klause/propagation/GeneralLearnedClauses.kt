@@ -21,12 +21,14 @@ internal object FlatLearnedClausePropagator : LearnedPropagator {
 }
 
 // Flat two-watched-literal BCP engine for general-lane learned clauses over both Boolean literals and lazy integer
-// bound/equality atoms. Literals live in paged slabs (`NativeLearnedPayloads`), watched literals sit at slab positions
-// 0 and 1, and postings pack `(blocker, binaryFlag, learnedIndex)` into a single `Long` per watch without hash maps,
-// per-clause propagator objects, or factor-queue dispatch.
+// bound/equality atoms. Literals live in immutable paged slabs (`NativeLearnedPayloads`), watched positions live in
+// parallel `watch0`/`watch1` arrays, and postings pack `(blocker, binaryFlag, learnedIndex)` into a single `Long` per
+// watch without hash maps, per-clause propagator objects, or factor-queue dispatch.
 internal class GeneralLearnedClauses(private val state: PropagationState) {
 
     private val payloads = NativeLearnedPayloads(state, trackScan = true)
+    private var watch0: IntArray = emptyIntArray()
+    private var watch1: IntArray = emptyIntArray()
 
     // Flat watch lists indexed directly by unified literal id (`0 until 2 * numBoolVars` for Booleans,
     // `>= 2 * numBoolVars` for integer atoms). Grown on demand as atoms materialize.
@@ -34,12 +36,11 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
     private var watchSizes: IntArray = emptyIntArray()
     private var watchHasRetired: LongArray = emptyLongArray()
 
-    // Pending initial attachment (len >= 2 clauses whose watches are not installed yet).
+    // Deferred attachments (imported/unfired len >= 2 clauses waiting for the next fixpoint to evaluate them).
     private val pendingAttach = IntArrayList()
     private var pendingAttachHead = 0
 
-    // Clauses whose watches are already installed and whose forced literal was retracted while its false watch
-    // survived at a shallower level (or whose initial conflict had a shallower second watch).
+    // Clauses queued for evaluation in the current fixpoint (freshly added, activated imports, or retracted pins).
     private val rechecks = IntArrayList()
     private var recheckHead = 0
     private var mismatchedLevelPins = 0
@@ -47,12 +48,13 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
     // Unit clauses (len == 1) re-evaluated on retraction whenever any unit sits above root.
     private val learnedUnits = IntArrayList()
     private var unitsPending = false
+    private var unitsActive = false
     private var hasNonRootUnits = false
     private var unitCursor = 0
 
-    // Trail of active integer-atom pins made by flat clauses: `atomReasonPinPos[k]` packs `(pinPos shl 1) | lazyBit`
-    // and `atomReasonIndex[k]` holds `learnedIndex`. Keeps `GeneralLearnedRows.BOOL_REASONS` exact for both Boolean
-    // and atom reasons so cap-window retirement stays O(1) without scanning the trail.
+    // Trail of active integer-atom pins made by flat clauses: `atomReasonPinPos[k]` packs
+    // `(pinPos shl 2) | (rootBit shl 1) | lazyBit` and `atomReasonIndex[k]` holds `learnedIndex`. Keeps
+    // `GeneralLearnedRows.BOOL_REASONS` exact for both Boolean and atom reasons so cap-window retirement stays O(1).
     private val atomReasonPinPos = IntArrayList()
     private val atomReasonIndex = IntArrayList()
     private var liveLazyAtomReasons = 0
@@ -62,6 +64,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
     private var resumeLit: Int = Lit.NONE
     private var resumeIndex: Int = 0
     private var watchVisits: Int = 0
+    private var pollFloor: Int = PROPAGATION_CANCEL_FLOOR
     private var paused: Boolean = false
     private var cancelIsPauseMode: Boolean = false
     private var stepBudget: Int = Int.MAX_VALUE
@@ -79,22 +82,42 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         get() = pendingAttach.size - pendingAttachHead
 
     val hasPendingUnits: Boolean
-        get() = unitsPending
+        get() = unitsPending || unitsActive
 
     val referenceScanWork: Long
         get() = atomReasonIndex.size.toLong() + pendingAttachmentCount + (rechecks.size - recheckHead)
+
+    val hasRootFixpointWork: Boolean
+        get() = unitsActive ||
+            recheckHead < rechecks.size ||
+            resumeLit != Lit.NONE ||
+            bcpHead < state.boolPinOrder.size
 
     val hasPending: Boolean
         get() = pendingAttachHead < pendingAttach.size ||
             recheckHead < rechecks.size ||
             unitsPending ||
+            unitsActive ||
             resumeLit != Lit.NONE
 
     val hasWork: Boolean
         get() = hasPending || bcpHead < state.boolPinOrder.size
 
-    private fun watchPollDue(polling: StopPolling?): Boolean =
-        polling?.due(1) ?: ((watchVisits++ and NATIVE_CANCEL_POLL_MASK) == 0)
+    private fun watchPollDue(polling: StopPolling?): Boolean {
+        val visits = watchVisits++
+        if (visits < pollFloor) return false
+        return polling?.due(1) ?: ((visits and NATIVE_CANCEL_POLL_MASK) == 0)
+    }
+
+    private fun ensureWatchSlots(learnedIndex: Int) {
+        if (learnedIndex < watch0.size) return
+        val oldCap = watch0.size
+        var newCap = if (oldCap == 0) LEARNED_POLICY_INITIAL_ROWS else oldCap
+        while (newCap <= learnedIndex) newCap = if (newCap > Int.MAX_VALUE / 2) learnedIndex + 1 else newCap * 2
+        state.work += newCap * 2L
+        watch0 = watch0.copyOf(newCap)
+        watch1 = watch1.copyOf(newCap)
+    }
 
     private fun packWatch(learnedIndex: Int, blocker: Int, binary: Boolean): Long =
         (blocker.toLong() shl 32) or (learnedIndex.toLong() and 0x7FFFFFFFL) or
@@ -103,7 +126,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
     private fun ensureWatchCapacity(lit: Int) {
         if (lit < watchLists.size) return
         val oldCap = watchLists.size
-        var newCap = if (oldCap == 0) 32 else oldCap
+        var newCap = if (oldCap == 0) FLAT_WATCH_DIRECTORY_INITIAL_CAPACITY else oldCap
         while (newCap <= lit) newCap = if (newCap > Int.MAX_VALUE / 2) lit + 1 else newCap * 2
         state.work += newCap
         watchLists = watchLists.copyOf(newCap)
@@ -200,6 +223,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         val learned = state.learned
         for (i in 0 until size) {
             state.work++
+            state.finiteWork.check()
             val entry = list[i]
             val raw = entry.toInt()
             if (raw >= 0) continue
@@ -230,12 +254,12 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         val newFid = state.baseFactorCount + learnedIndex
         state.work += payloads.admissionWorkAt(learnedIndex, literals.size)
         payloads.addAt(learnedIndex, literals)
+        ensureWatchSlots(learnedIndex)
         state.checkBindingCurrent()
         val rows = state.learned.store
         state.work += rows.admissionWork + 1L
         check(state.nextLearnedAdmissionKey < Long.MAX_VALUE)
-        val stage = if (literals.size >= 2) initialStage or PENDING_ATTACH_STAGE else initialStage
-        rows.add(FlatLearnedClausePropagator, stage, lbd, permanent, origin, state.nextLearnedAdmissionKey++)
+        rows.add(FlatLearnedClausePropagator, initialStage, lbd, permanent, origin, state.nextLearnedAdmissionKey++)
         state.work += state.learned.trackCapObject(learnedIndex, permanent)
         if (literals.size == 2) state.learned.binaryClauseCount++
         if (literals.size <= 1) {
@@ -244,9 +268,45 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
             hasNonRootUnits = true
             unitCursor = 0
         } else {
-            pendingAttach.add(learnedIndex)
+            installInitialWatches(learnedIndex, literals)
         }
         return newFid
+    }
+
+    private fun installInitialWatches(learnedIndex: Int, literals: IntArray) {
+        val len = literals.size
+        val w0: Int
+        val w1: Int
+        if (len == 2) {
+            w0 = 0
+            w1 = 1
+        } else {
+            var first = -1
+            var second = -1
+            for (k in 0 until len) {
+                val lit = literals[k]
+                state.work += litWork(lit)
+                if (evalLit(lit) != LIT_FALSE) {
+                    if (first < 0) first = k
+                    else {
+                        second = k
+                        break
+                    }
+                }
+            }
+            if (first < 0) {
+                w0 = highestLevelLiteral(literals, 0, len, excluded = -1)
+                w1 = highestLevelLiteral(literals, 0, len, excluded = w0)
+            } else {
+                w0 = first
+                w1 = if (second >= 0) second else highestLevelLiteral(literals, 0, len, excluded = w0)
+            }
+        }
+        watch0[learnedIndex] = w0
+        watch1[learnedIndex] = w1
+        val binary = len == 2
+        addWatch(literals[w0], learnedIndex, literals[w1], binary)
+        addWatch(literals[w1], learnedIndex, literals[w0], binary)
     }
 
     fun deferAttachment(learnedIndex: Int) {
@@ -260,16 +320,52 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         }
         val stages = state.learned.store[learnedIndex, GeneralLearnedRows.STAGES]
         if (stages and PENDING_ATTACH_STAGE != 0) return
-        // Already attached (watches installed): schedule a recheck rather than installing duplicate watches.
-        if (stages and ASSERTED_STAGE != 0) {
-            enqueueRecheck(learnedIndex)
-            return
-        }
         state.learned.store[learnedIndex, GeneralLearnedRows.STAGES] = stages or PENDING_ATTACH_STAGE
         pendingAttach.add(learnedIndex)
     }
 
-    private fun enqueueRecheck(learnedIndex: Int) {
+    fun activatePending() {
+        val learned = state.learned
+        while (pendingAttachHead < pendingAttach.size) {
+            val learnedIndex = pendingAttach[pendingAttachHead++]
+            if (learnedIndex !in 0 until learned.size || learned.retiredOf(learnedIndex)) continue
+            val stages = learned.store[learnedIndex, GeneralLearnedRows.STAGES]
+            if (stages and PENDING_ATTACH_STAGE != 0) {
+                learned.store[learnedIndex, GeneralLearnedRows.STAGES] = stages and PENDING_ATTACH_STAGE.inv()
+            }
+            enqueueRecheck(learnedIndex)
+        }
+        pendingAttach.clear()
+        pendingAttachHead = 0
+        if (unitsPending) {
+            unitsPending = false
+            unitsActive = true
+        }
+    }
+
+    fun deferUnfired() {
+        val learned = state.learned
+        while (recheckHead < rechecks.size) {
+            val learnedIndex = rechecks[recheckHead++]
+            if (learnedIndex !in 0 until learned.size || learned.retiredOf(learnedIndex)) continue
+            clearRecheckBit(learnedIndex)
+            deferAttachment(learnedIndex)
+        }
+        rechecks.clear()
+        recheckHead = 0
+        if (unitsActive) {
+            unitsActive = false
+            unitsPending = true
+        }
+    }
+
+    fun enqueueRecheck(learnedIndex: Int) {
+        if (learnedIndex !in 0 until state.learned.size || state.learned.retiredOf(learnedIndex)) return
+        if (literalCountOf(learnedIndex) <= 1) {
+            unitsActive = true
+            unitCursor = 0
+            return
+        }
         val stages = state.learned.store[learnedIndex, GeneralLearnedRows.STAGES]
         if (stages and RECHECK_QUEUED_STAGE != 0) return
         state.learned.store[learnedIndex, GeneralLearnedRows.STAGES] = stages or RECHECK_QUEUED_STAGE
@@ -318,6 +414,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         if (bcpHead > newTrailSize) bcpHead = newTrailSize
         resumeLit = Lit.NONE
         resumeIndex = 0
+        unitsActive = false
         if (hasNonRootUnits) {
             unitsPending = true
             unitCursor = 0
@@ -325,16 +422,17 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         while (atomReasonPinPos.size > 0) {
             val last = atomReasonPinPos.size - 1
             val packed = atomReasonPinPos[last]
-            val pinPos = packed ushr 1
+            val pinPos = packed ushr 2
             if (pinPos < newTrailSize) break
             val lazy = (packed and 1) != 0
+            val isRootPin = (packed and 2) != 0
             val idx = atomReasonIndex[last]
             atomReasonPinPos.truncateTo(last)
             atomReasonIndex.truncateTo(last)
             if (lazy) liveLazyAtomReasons--
             val fid = state.baseFactorCount + idx
             state.noteLearnedBoolReason(fid, -1)
-            if (mayRetractRoot && newLevel == 0) onRootPinRetracted(fid)
+            if (mayRetractRoot && isRootPin) onRootPinRetracted(fid)
             recheckAfterUndo(fid)
         }
     }
@@ -349,11 +447,10 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         if (page != null) {
             val slot = learnedIndex and NativeLearnedPayloads.PAGE_MASK
             val len = if (slot < page.lengths.size) page.lengths[slot] else 0
-            // Only clauses whose watches were installed (not pending initial attach) own watch postings.
-            if (len >= 2 && (stages and PENDING_ATTACH_STAGE) == 0) {
+            if (len >= 2) {
                 val start = page.offsets[slot]
-                markWatchRetired(page.slab[start])
-                markWatchRetired(page.slab[start + 1])
+                markWatchRetired(page.slab[start + watch0[learnedIndex]])
+                markWatchRetired(page.slab[start + watch1[learnedIndex]])
             }
         }
         payloads.release(learnedIndex)
@@ -370,6 +467,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         learnedUnits.truncateTo(kept)
         hasNonRootUnits = learnedUnits.size > 0
         unitsPending = hasNonRootUnits
+        unitsActive = false
         unitCursor = 0
 
         var pending = 0
@@ -399,6 +497,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         paused = false
         cancelIsPauseMode = cancelIsPause
         stepBudget = maxSteps
+        pollFloor = floor
         if (pollable && floor == 0 && cancellation()) {
             paused = true
             if (!cancelIsPause) state.runCancelled = true
@@ -428,8 +527,8 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
     }
 
     private fun runPropagate(cancellation: ExecutionControl, pollable: Boolean): IntArray? {
-        val ready = (!unitsPending || propagateUnits(cancellation, pollable)) &&
-            (pendingAttachHead >= pendingAttach.size || attachPending(cancellation, pollable)) &&
+        if (!cancelIsPauseMode && (pendingAttachHead < pendingAttach.size || unitsPending)) activatePending()
+        val ready = (!unitsActive || propagateUnits(cancellation, pollable)) &&
             (recheckHead >= rechecks.size || drainRechecks(cancellation, pollable))
         if (!ready) return if (paused || state.runCancelled) null else state.conflictLevels
         if (resumeLit != Lit.NONE) {
@@ -478,13 +577,14 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
     }
 
     private fun propagateUnits(cancellation: ExecutionControl, pollable: Boolean): Boolean {
+        unitsActive = false
         unitsPending = false
         val polling = cancellation.stopPolling
         val curLevel = state.levelToDecisionVar.size
         var nonRoot = unitCursor > 0 && hasNonRootUnits
         while (unitCursor < learnedUnits.size) {
             if (shouldPause(cancellation, pollable, polling)) {
-                unitsPending = true
+                if (cancelIsPauseMode) unitsActive = true else unitsPending = true
                 hasNonRootUnits = true
                 return false
             }
@@ -529,72 +629,6 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         return true
     }
 
-    private fun attachPending(cancellation: ExecutionControl, pollable: Boolean): Boolean {
-        val polling = cancellation.stopPolling
-        while (pendingAttachHead < pendingAttach.size) {
-            if (shouldPause(cancellation, pollable, polling)) return false
-            if (stepBudget != Int.MAX_VALUE) stepBudget--
-            val learnedIndex = pendingAttach[pendingAttachHead++]
-            if (state.learned.retiredOf(learnedIndex)) continue
-            val stages = state.learned.store[learnedIndex, GeneralLearnedRows.STAGES]
-            if (stages and PENDING_ATTACH_STAGE == 0) continue
-            state.learned.store[learnedIndex, GeneralLearnedRows.STAGES] = stages and PENDING_ATTACH_STAGE.inv()
-            state.noteLearnedAssertion(state.baseFactorCount + learnedIndex)
-            if (!attachClause(learnedIndex)) return false
-        }
-        pendingAttach.clear()
-        pendingAttachHead = 0
-        return true
-    }
-
-    private fun attachClause(learnedIndex: Int): Boolean {
-        val page = payloads.pageFor(learnedIndex)
-        val pSlot = learnedIndex and NativeLearnedPayloads.PAGE_MASK
-        val slab = page.slab
-        val start = page.offsets[pSlot]
-        val len = page.lengths[pSlot]
-        if (len <= 1) return true
-        var w0 = -1
-        var w1 = -1
-        for (k in 0 until len) {
-            val lit = slab[start + k]
-            state.work += litWork(lit)
-            if (evalLit(lit) != LIT_FALSE) {
-                if (w0 < 0) w0 = k
-                else {
-                    w1 = k
-                    break
-                }
-            }
-        }
-        val binary = len == 2
-        val curLevel = state.levelToDecisionVar.size
-        if (w0 < 0) {
-            val first = highestLevelLiteral(slab, start, len, excluded = -1)
-            val second = highestLevelLiteral(slab, start, len, excluded = first)
-            placeWatchesAtFront(slab, start, first, second)
-            addWatch(slab[start], learnedIndex, slab[start + 1], binary)
-            addWatch(slab[start + 1], learnedIndex, slab[start], binary)
-            // If backtracking opens the deeper watch while the shallower stays false, recheck will assert it.
-            if (litLevel(slab[start + 1]) < curLevel) enqueueRecheck(learnedIndex)
-            recordConflict(learnedIndex)
-            return false
-        }
-        val second = if (w1 >= 0) w1 else highestLevelLiteral(slab, start, len, excluded = w0)
-        placeWatchesAtFront(slab, start, w0, second)
-        val firstLit = slab[start]
-        val secondLit = slab[start + 1]
-        addWatch(firstLit, learnedIndex, secondLit, binary)
-        addWatch(secondLit, learnedIndex, firstLit, binary)
-        if (w1 >= 0 || evalLit(firstLit) == LIT_TRUE) return true
-        val secondLevel = litLevel(secondLit)
-        return if (binary) {
-            pinUnitBinary(learnedIndex, firstLit, secondLit, secondLevel, curLevel)
-        } else {
-            pinUnitClause(learnedIndex, firstLit, secondLevel, curLevel, secondIsMax = true)
-        }
-    }
-
     private fun drainRechecks(cancellation: ExecutionControl, pollable: Boolean): Boolean {
         val polling = cancellation.stopPolling
         val curLevel = state.levelToDecisionVar.size
@@ -612,13 +646,16 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
                 recheckHead++
                 continue
             }
+            state.noteLearnedAssertion(state.baseFactorCount + learnedIndex)
             val pSlot = learnedIndex and NativeLearnedPayloads.PAGE_MASK
             val slab = page.slab
             val start = page.offsets[pSlot]
             val len = page.lengths[pSlot]
             var unitLit = Lit.NONE
+            var unitIdx = -1
             var open = 0
             var maxFalseLevel = 0
+            var secondFalseLevel = 0
             for (k in 0 until len) {
                 val lit = slab[start + k]
                 state.work += litWork(lit)
@@ -629,22 +666,35 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
                     }
                     LIT_UNDEF -> {
                         unitLit = lit
+                        unitIdx = k
                         if (++open == 2) break
                     }
                     else -> {
                         val lvl = litLevel(lit)
-                        if (lvl > maxFalseLevel) maxFalseLevel = lvl
+                        if (lvl >= maxFalseLevel) {
+                            secondFalseLevel = maxFalseLevel
+                            maxFalseLevel = lvl
+                        } else if (lvl > secondFalseLevel) {
+                            secondFalseLevel = lvl
+                        }
                     }
                 }
             }
             clearRecheckBit(learnedIndex)
             recheckHead++
             if (open == 0) {
+                if (len >= 2 && secondFalseLevel < curLevel) enqueueRecheck(learnedIndex)
                 recordConflict(learnedIndex)
                 return false
             }
-            if (open == 1 && !pinUnitClause(learnedIndex, unitLit, maxFalseLevel, curLevel, secondIsMax = true)) {
-                return false
+            if (open == 1) {
+                val ok = if (len == 2) {
+                    val otherLit = slab[start + (if (unitIdx == 0) 1 else 0)]
+                    pinUnitBinary(learnedIndex, unitLit, otherLit, maxFalseLevel, curLevel)
+                } else {
+                    pinUnitClause(learnedIndex, unitLit, -1, -1, maxFalseLevel, curLevel, secondIsMax = true)
+                }
+                if (!ok) return false
             }
         }
         rechecks.clear()
@@ -720,14 +770,12 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
             val slab = page.slab
             val start = page.offsets[pSlot]
             val len = page.lengths[pSlot]
-            var l0 = slab[start]
-            val l1 = slab[start + 1]
-            if (l0 == falseLit) {
-                slab[start] = l1
-                slab[start + 1] = l0
-                l0 = l1
-            }
-            val otherLit = l0
+            val i0 = watch0[learnedIndex]
+            val i1 = watch1[learnedIndex]
+            val slot0IsFalse = slab[start + i0] == falseLit
+            val lIdx = if (slot0IsFalse) i0 else i1
+            val otherIdx = if (slot0IsFalse) i1 else i0
+            val otherLit = slab[start + otherIdx]
             val otherTruth = if (otherLit == blocker) blockerTruth else {
                 localWork += litWork(otherLit)
                 evalLit(otherLit)
@@ -738,25 +786,26 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
                 continue
             }
             var scanPos = page.scan[pSlot]
-            if (scanPos < 2 || scanPos >= len) scanPos = 2
+            if (scanPos < 0 || scanPos >= len) scanPos = 0
             var replacement = -1
             var k = scanPos
-            var remaining = len - 2
+            var remaining = len
             while (remaining > 0) {
-                val cand = slab[start + k]
-                localWork += litWork(cand)
-                if (evalLit(cand) != LIT_FALSE) {
-                    replacement = k
-                    break
+                if (k != lIdx && k != otherIdx) {
+                    val cand = slab[start + k]
+                    localWork += litWork(cand)
+                    if (evalLit(cand) != LIT_FALSE) {
+                        replacement = k
+                        break
+                    }
                 }
-                if (++k == len) k = 2
+                if (++k == len) k = 0
                 remaining--
             }
             if (replacement >= 0) {
-                page.scan[pSlot] = if (replacement + 1 == len) 2 else replacement + 1
+                page.scan[pSlot] = if (replacement + 1 == len) 0 else replacement + 1
+                if (slot0IsFalse) watch0[learnedIndex] = replacement else watch1[learnedIndex] = replacement
                 val newLit = slab[start + replacement]
-                slab[start + 1] = newLit
-                slab[start + replacement] = falseLit
                 list[wi] = list[--size]
                 watchSizes[falseLit] = size
                 if (falseLit == watchCleanupLit) watchCleanupIndex = 0
@@ -772,7 +821,9 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
                 recordConflict(learnedIndex)
                 return false
             }
-            if (!pinUnitClause(learnedIndex, otherLit, falseLitLevel, curLevel, secondIsMax = false)) return false
+            if (!pinUnitClause(learnedIndex, otherLit, lIdx, otherIdx, falseLitLevel, curLevel, secondIsMax = false)) {
+                return false
+            }
             wi++
         }
         watchSizes[falseLit] = size
@@ -800,6 +851,8 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
     private fun pinUnitClause(
         learnedIndex: Int,
         unitLit: Int,
+        lIdx: Int,
+        otherIdx: Int,
         falseLitLevel: Int,
         curLevel: Int,
         secondIsMax: Boolean,
@@ -813,7 +866,8 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
             minOf(falseLitLevel, curLevel)
         } else {
             var max = falseLitLevel
-            for (k in 2 until len) {
+            for (k in 0 until len) {
+                if (k == lIdx || k == otherIdx) continue
                 val lvl = litLevel(slab[start + k])
                 if (lvl > max) {
                     max = lvl
@@ -884,7 +938,8 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         }
         if (state.boolPinOrder.size > pinPos) {
             val lazy = isLazyReason(antecedents)
-            atomReasonPinPos.add((pinPos shl 1) or (if (lazy) 1 else 0))
+            val isRootPin = state.currentLevel == 0
+            atomReasonPinPos.add((pinPos shl 2) or (if (lazy) 1 else 0) or (if (isRootPin) 2 else 0))
             atomReasonIndex.add(learnedIndex)
             if (lazy) liveLazyAtomReasons++
             state.noteLearnedUse(fid)
@@ -926,20 +981,6 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
             }
         }
         return best
-    }
-
-    private fun placeWatchesAtFront(slab: IntArray, start: Int, first: Int, second: Int) {
-        if (first != 0) {
-            val tmp = slab[start]
-            slab[start] = slab[start + first]
-            slab[start + first] = tmp
-        }
-        val secondPos = if (second == 0) first else second
-        if (secondPos != 1) {
-            val tmp = slab[start + 1]
-            slab[start + 1] = slab[start + secondPos]
-            slab[start + secondPos] = tmp
-        }
     }
 
     private fun litWork(lit: Int): Long = if ((lit ushr 1) < state.problem.numBoolVars) 1L else 2L
@@ -1062,7 +1103,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
     fun prepareRemap(budget: ReclamationPreparation, retained: BooleanArray) {
         payloads.prepareRemap(budget)
         payloads.prepareRetainedRemap(budget, retained)
-        budget.atomic(watchLists.size.toLong() * 2L + 8L)
+        budget.atomic(watchLists.size.toLong() * 2L + watch0.size.toLong() * 2L + 8L)
         for (lit in watchLists.indices) {
             budget.visit()
             val list = watchLists[lit] ?: continue
@@ -1093,7 +1134,19 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         }
         for (i in 0 until n) {
             val target = remap[i]
-            if (target >= 0) state.work += payloads.move(i, target)
+            if (target >= 0) {
+                if (i < watch0.size && target < watch0.size) {
+                    watch0[target] = watch0[i]
+                    watch1[target] = watch1[i]
+                }
+                state.work += payloads.move(i, target)
+            }
+        }
+        if (watch0.size > LEARNED_POLICY_INITIAL_ROWS && newCount * FLAT_WATCH_TRIM_DIVISOR < watch0.size) {
+            val targetCap = maxOf(newCount, LEARNED_POLICY_INITIAL_ROWS)
+            watch0 = watch0.copyOf(targetCap)
+            watch1 = watch1.copyOf(targetCap)
+            state.work += targetCap * 2L
         }
         state.work += payloads.trimTo(newCount)
 
@@ -1229,7 +1282,6 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
 
         private const val BINARY_FLAG = 0x80000000L
 
-        private const val ASSERTED_STAGE = 1
         private const val PENDING_ATTACH_STAGE = 4
         private const val PURE_BOOL_STAGE = 16
         internal const val MISMATCHED_LEVEL_PIN_STAGE = 64

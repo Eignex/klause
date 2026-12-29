@@ -60,10 +60,10 @@ class GeneralLearnedClausesTest {
             Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false), Lit.negate(xGe5), zGe7)),
             lbd = 4,
         )
-        // 4-literal clause conflicts once z >= 7 and y <= 4: (!b0 \/ !b1 \/ !(y <= 4) \/ z <= 6)
+        // 5-literal clause conflicts once z >= 7, x >= 5, and y <= 4: (!b0 \/ !b1 \/ !(y <= 4) \/ !(x >= 5) \/ z <= 6)
         session.addLearnedClause(
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.negate(yLe4), zLe6)),
-            lbd = 3,
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.negate(yLe4), Lit.negate(xGe5), zLe6)),
+            lbd = 4,
         )
 
         assertIs<PropagationResult.Implied>(session.pinBool(0, true))
