@@ -70,7 +70,9 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
     private var acceptedUpdates = 0L
     private var updatesSinceFactorization = 0
     private var carriedUpdates = 0
-    private var singleSolveUpdateLimit = Int.MAX_VALUE
+    private var wideSolve = false
+    private var tallSolveRows = 0
+    private var solveStartUpdates = 0L
     private var qualitySamples = 0L
     private var residualTriggers = 0L
     private var boundUpdateFtranWork = 0L
@@ -204,11 +206,9 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
     }
 
     fun startSolve(rows: Int, columns: Int) {
-        singleSolveUpdateLimit = when {
-            rows > 0 && columns - rows >= MIN_NONBASIC_COLUMNS_FOR_SHORT_REFACTOR -> SINGLE_SOLVE_REFACTOR_UPDATES
-            columns > 0 && rows - columns >= MIN_BASIC_SLACKS_FOR_SHORT_REFACTOR -> TALL_SOLVE_REFACTOR_UPDATES
-            else -> Int.MAX_VALUE
-        }
+        wideSolve = rows > 0 && columns - rows >= MIN_NONBASIC_COLUMNS_FOR_SHORT_REFACTOR
+        tallSolveRows = if (columns > 0 && rows / TALL_REFACTOR_ROWS_PER_COLUMN >= columns) rows else 0
+        solveStartUpdates = acceptedUpdates
         carriedUpdates = updatesSinceFactorization
     }
 
@@ -278,7 +278,7 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
             backendSingular -> EngineRefactorTrigger.BACKEND_SINGULAR
 
             updateCount >= config.hardUpdateCap ||
-                updatesSinceFactorization - carriedUpdates >= singleSolveUpdateLimit ->
+                (wideSolve && updatesSinceFactorization - carriedUpdates >= SINGLE_SOLVE_REFACTOR_UPDATES) ->
                 EngineRefactorTrigger.HARD_UPDATE_CAP
 
             backendRequested -> EngineRefactorTrigger.BACKEND_REQUESTED
@@ -396,7 +396,10 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
     }
 
     private fun syntheticWorkExceeded(): Boolean {
-        if (!config.syntheticWorkEnabled || !adaptiveWorkUsable) return false
+        if (!adaptiveWorkUsable) return false
+        val sustained = tallSolveRows > 0 && acceptedUpdates - solveStartUpdates >= tallSolveRows &&
+            updatesSinceFactorization - carriedUpdates >= TALL_SOLVE_REFACTOR_UPDATES
+        if (!config.syntheticWorkEnabled && !sustained) return false
         val fresh = freshBuildWork ?: return false
         return accumulatedSolveWork >= fresh
     }
