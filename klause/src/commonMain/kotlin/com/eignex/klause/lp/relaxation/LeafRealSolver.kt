@@ -152,6 +152,8 @@ private suspend fun LpSolveCursor<LeafRealResult>.toleranceResult(
         cancellation() -> LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
         result.verdict == LpVerdict.INFEASIBLE ->
             LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray(), refutesWithinTolerance = true)
+        result.verdict == LpVerdict.FEASIBLE && reals != null ->
+            LeafRealResult(LpVerdict.FEASIBLE, reals, toleranceCompletion = true)
         result.verdict != LpVerdict.TOLERANCE_OPTIMUM || reals == null ->
             LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
         widened.witnessOnly ->
@@ -1149,11 +1151,17 @@ internal fun openRetryRefusedFloatLeaf(
     pricing: LpPricingOptions,
     sink: LpStatsSink?,
 ): LpSolveCursor<LeafRealResult?> = LpSolveCursor {
+    var completedWork = 0L
     polishRefusedFloatLeaf(
         relaxation, problem, sample, target, cancellation, context, pricing, workLimit = 0L,
     ) { solver ->
         val observer = sink?.certificationObserver(LpRoute.STANDALONE)
         var reported = LpSolveMetrics()
+        var solverWork = 0L
+        fun totalWork(current: Long): Long {
+            solverWork = maxOf(solverWork, current)
+            return saturatedAdd(completedWork, solverWork)
+        }
         fun report(finished: Boolean) {
             val actual = solver.lastMetrics
             val emitted = if (finished) actual else actual.copy(warmHits = 0)
@@ -1164,13 +1172,13 @@ internal fun openRetryRefusedFloatLeaf(
         try {
             if (solver is ResumableLpSolver) {
                 solver.openSolve(null).use { numerical ->
-                    var step = numerical.advance(shouldPause = { shouldPause(solver.currentWork) })
+                    var step = numerical.advance(shouldPause = { shouldPause(totalWork(solver.currentWork)) })
                     while (step is LpSolveStep.Paused) {
                         report(finished = false)
                         if (cancellation()) return@LpSolveCursor null
-                        checkpoint(solver.currentWork)
+                        checkpoint(totalWork(solver.currentWork))
                         if (cancellation()) return@LpSolveCursor null
-                        step = numerical.advance(shouldPause = { shouldPause(solver.currentWork) })
+                        step = numerical.advance(shouldPause = { shouldPause(totalWork(solver.currentWork)) })
                     }
                     (step as LpSolveStep.Completed).value
                 }
@@ -1178,6 +1186,7 @@ internal fun openRetryRefusedFloatLeaf(
                 solver.solve()
             }
         } finally {
+            completedWork = saturatedAdd(completedWork, maxOf(solverWork, solver.lastMetrics.workOps))
             report(finished = true)
         }
     }

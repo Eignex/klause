@@ -718,8 +718,10 @@ class LeafRealSolverTest {
 
         LeafRealSolver(problem, objective, context = context).use { owner ->
             val solved = owner.solve(leaf, toleranceCheck = accept)
-            val opened = owner.openSolve(leaf, toleranceCheck = accept).use {
-                assertIs<LpSolveStep.Completed<LeafRealResult>>(it.advance()).value
+            val opened = owner.openSolve(leaf, toleranceCheck = accept).use { cursor ->
+                var step = cursor.advance(workLimit = 1L)
+                while (step is LpSolveStep.Paused) step = cursor.advance(workLimit = 1L)
+                assertIs<LpSolveStep.Completed<LeafRealResult>>(step).value
             }
 
             for (result in listOf(solved, opened)) {
