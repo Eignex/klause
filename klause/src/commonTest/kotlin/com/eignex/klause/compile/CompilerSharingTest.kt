@@ -20,9 +20,12 @@ import com.eignex.klause.model.SchemaEntry
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.plus
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.pipeline.source
 import com.eignex.skema.SchemaDef
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class CompilerSharingTest {
@@ -61,14 +64,32 @@ class CompilerSharingTest {
     fun `continuous products should share common operands across constraints`() {
         val x = ContinuousRealExpr.Affine(mapOf("x" to 1.0))
         val square = ContinuousRealExpr.Multiply(x, x)
-        val source = SchemaDef<SchemaEntry>(
+        fun compileWith(second: ContinuousRealExpr) = SchemaDef<SchemaEntry>(
             mapOf(
-                "x" to FloatSpec(),
-                "cube" to NamedConstraint(ContinuousRealEquality(ContinuousRealExpr.Multiply(square, x), x)),
-                "fourth" to NamedConstraint(ContinuousRealEquality(ContinuousRealExpr.Multiply(square, square), x)),
+                "x" to FloatSpec(2.0, 2.0),
+                "y" to FloatSpec(0.0, 20.0),
+                "z" to FloatSpec(0.0, 20.0),
+                "cube" to NamedConstraint(
+                    ContinuousRealEquality(
+                        ContinuousRealExpr.Multiply(square, x), ContinuousRealExpr.Affine(mapOf("y" to 1.0)),
+                    ),
+                ),
+                "fourth" to NamedConstraint(
+                    ContinuousRealEquality(
+                        ContinuousRealExpr.Multiply(second, second), ContinuousRealExpr.Affine(mapOf("z" to 1.0)),
+                    ),
+                ),
             ),
         ).compile().problem
 
-        assertEquals(3, source.factors.filterIsInstance<Product>().size)
+        val shared = compileWith(square)
+        val separate = compileWith(ContinuousRealExpr.Multiply(x, x))
+        assertTrue(shared.factors.count { it is Product } < separate.factors.count { it is Product })
+        for (problem in listOf(shared, separate)) {
+            val result = BacktrackSolver.source(problem).solve(BacktrackParams(randomSeed = 0L))
+            val witness = assertIs<OpenTheoryResult.Sat>(result).assignment
+            assertEquals(8.0, witness.realValue(1).toDouble())
+            assertEquals(16.0, witness.realValue(2).toDouble())
+        }
     }
 }
