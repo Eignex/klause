@@ -10,8 +10,8 @@ import com.eignex.klause.propagation.NO_BLOCKER
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.boolPinnedAt
+import com.eignex.klause.propagation.deductionReason
 import com.eignex.klause.propagation.installLitWatch
-import com.eignex.klause.propagation.lazyReason
 import com.eignex.klause.propagation.moveBoolWatcher
 import com.eignex.klause.propagation.removeBoolWatch
 import com.eignex.util.arrays.argsortBy
@@ -282,11 +282,7 @@ internal class ExactPseudoBooleanPropagator(
     }
 
     private fun reasonForPin(state: PropagationState, half: CanonicalHalf, side: Int, excludeIdx: Int): IntArray? =
-        when {
-            state.currentLevel == 0 -> null
-            state.undoLogging -> state.lazyReason(intArrayOf(side, excludeIdx))
-            else -> falsePremises(state, half, excludeIdx, atTrail = -1)
-        }
+        state.deductionReason({ intArrayOf(side, excludeIdx) }) { falsePremises(state, half, excludeIdx, atTrail = -1) }
 
     override fun explain(
         state: PropagationState,

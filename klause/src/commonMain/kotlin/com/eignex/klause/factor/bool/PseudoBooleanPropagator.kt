@@ -11,6 +11,7 @@ import com.eignex.klause.propagation.LearnedPropagator
 import com.eignex.klause.propagation.PbAccumulator
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
+import com.eignex.klause.propagation.longAt
 import com.eignex.util.arrays.emptyIntArray
 
 internal open class PseudoBooleanPropagator(
@@ -137,7 +138,7 @@ internal class WatchedPseudoBooleanPropagator(
         atLevel: Int,
     ): IntArray {
         val excludedTerm = payload[0]
-        val excess = (payload[1].toLong() and 0xFFFFFFFFL) or (payload[2].toLong() shl 32)
+        val excess = longAt(payload, 1)
         return GeneralPbRows.explainRow(state, this, excludedTerm, excess, atTrail, atLevel)
     }
 }

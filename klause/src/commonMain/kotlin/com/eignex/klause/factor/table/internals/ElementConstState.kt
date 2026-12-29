@@ -8,11 +8,14 @@ import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.RevIntArray
 import com.eignex.klause.propagation.RevRef
+import com.eignex.klause.propagation.deductionReason
 import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.excludeIntValues
 import com.eignex.klause.propagation.exclusionLiteral
 import com.eignex.klause.propagation.inDomainAt
-import com.eignex.klause.propagation.lazyReason
+import com.eignex.klause.propagation.packedLong
+import com.eignex.klause.propagation.packedLongCount
+import com.eignex.klause.propagation.packedLongs
 import com.eignex.klause.propagation.restrictIntToSurvivors
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
@@ -270,38 +273,24 @@ internal class ElementConstState(
 
     private fun indexReason(state: PropagationState, positions: LongArray): IntArray? = reason(state, INDEX, positions)
 
-    private fun boundReason(state: PropagationState, side: Int, bound: Long): IntArray? = when {
-        state.currentLevel == 0 -> null
-        state.undoLogging -> state.lazyReason(intArrayOf(side, (bound ushr 32).toInt(), bound.toInt()))
-        else -> passed(state, side == BELOW, bound, state.undo.size)
-    }
+    private fun boundReason(state: PropagationState, side: Int, bound: Long): IntArray? =
+        state.deductionReason({ packedLongs(side, 1) { bound } }) {
+            passed(state, side == BELOW, bound, state.undo.size)
+        }
 
-    private fun reason(state: PropagationState, side: Int, values: LongArray): IntArray? = when {
-        state.currentLevel == 0 -> null
-
-        state.undoLogging -> state.lazyReason(
-            IntArray(1 + 2 * values.size).also { p ->
-                p[0] = side
-                for (k in values.indices) {
-                    p[1 + 2 * k] = (values[k] ushr 32).toInt()
-                    p[2 + 2 * k] = values[k].toInt()
-                }
-            },
-        )
-
-        // Without the undo log nothing reads reasons, and the live domains stand in for the past ones.
-        else -> supports(state, side, values, state.undo.size)
-    }
+    private fun reason(state: PropagationState, side: Int, values: LongArray): IntArray? =
+        state.deductionReason({ packedLongs(side, values.size) { values[it] } }) {
+            // Without the undo log nothing reads reasons, and the live domains stand in for the past ones.
+            supports(state, side, values, state.undo.size)
+        }
 
     // Decodes a payload recorded by `reason` or `boundReason`, as of undo-log position `atTrail`.
     fun explain(state: PropagationState, payload: IntArray, atTrail: Int): IntArray? {
         if (payload[0] == BELOW || payload[0] == ABOVE) {
-            val bound = (payload[1].toLong() shl 32) or (payload[2].toLong() and 0xFFFFFFFFL)
+            val bound = packedLong(payload, 0)
             return passed(state, payload[0] == BELOW, bound, atTrail)
         }
-        val values = LongArray((payload.size - 1) / 2) { k ->
-            (payload[1 + 2 * k].toLong() shl 32) or (payload[2 + 2 * k].toLong() and 0xFFFFFFFFL)
-        }
+        val values = LongArray(packedLongCount(payload)) { packedLong(payload, it) }
         return supports(state, payload[0], values, atTrail)
     }
 

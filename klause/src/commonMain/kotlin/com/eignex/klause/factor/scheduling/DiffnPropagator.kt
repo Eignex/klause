@@ -16,8 +16,10 @@ import com.eignex.klause.propagation.boundAt
 import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.collectLevelsForVars
+import com.eignex.klause.propagation.deductionReason
 import com.eignex.klause.propagation.factorAt
-import com.eignex.klause.propagation.lazyReason
+import com.eignex.klause.propagation.longAt
+import com.eignex.klause.propagation.packed
 import com.eignex.klause.propagation.seedConflictFactor
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -133,7 +135,7 @@ internal class DiffnPropagator(
 
     override fun explain(state: PropagationState, factorId: Int, payload: IntArray, atTrail: Int, atLevel: Int) =
         Region(state, atTrail, atLevel, payload[0] and 1 == 0, payload[0] and EXPANDED != 0).apply {
-            moved(payload[1], lower = payload[2] == 1, bound = unpack(payload, 3))
+            moved(payload[1], lower = payload[2] == 1, bound = longAt(payload, 3))
         }.literals()
 
     // Rectangle origins and compulsory parts as of `atTrail` along one axis (`xAxis` primary), with the literals a
@@ -621,15 +623,15 @@ internal class DiffnPropagator(
         i: Int,
         lower: Boolean,
         bound: Long,
-    ): IntArray? {
-        if (state.currentLevel == 0) return null
-        if (!state.undoLogging) {
-            return Region(state, state.undo.size, state.currentLevel, xAxis, expanded)
+    ): IntArray? = state.deductionReason(
+        payload = {
+            packed((if (xAxis) 0 else 1) or (if (expanded) EXPANDED else 0), i, if (lower) 1 else 0, bound)
+        },
+        eager = {
+            Region(state, state.undo.size, state.currentLevel, xAxis, expanded)
                 .apply { moved(i, lower, bound) }.literals()
-        }
-        val flags = (if (xAxis) 0 else 1) or (if (expanded) EXPANDED else 0)
-        return state.lazyReason(packed(flags, i, if (lower) 1 else 0, bound))
-    }
+        },
+    )
 
     @Suppress("LongParameterList")
     private fun failMove(
