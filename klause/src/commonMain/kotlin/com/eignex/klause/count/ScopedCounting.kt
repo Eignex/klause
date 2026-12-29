@@ -54,7 +54,7 @@ internal fun SamplingConfig.withEffectiveCancellation(other: ExecutionControl): 
 }
 
 internal fun BakedProblem.scopedApproximateCount(assumptions: Assumptions, config: ApproxCountConfig): Count {
-    booleanLayout?.let { layout ->
+    sourceLayout?.let { layout ->
         val scope = NumberedBooleanScope(layout, assumptions)
         val projection = scope.projection(config.samplingSet, config.intSamplingSet)
         val mapped = config.copy(samplingSet = projection.columns)
@@ -68,7 +68,7 @@ internal fun BakedProblem.scopedApproximateCount(assumptions: Assumptions, confi
 
 internal fun BakedProblem.scopedExactCount(assumptions: Assumptions, config: ExactCountConfig): Sequence<Count> =
     sequence {
-        booleanLayout?.let { layout ->
+        sourceLayout?.let { layout ->
             val scope = NumberedBooleanScope(layout, assumptions)
             val projection = scope.projection(config.samplingSet, config.intSamplingSet)
             val mapped = config.copy(samplingSet = projection.columns)
@@ -90,7 +90,7 @@ internal fun BakedProblem.scopedExactCount(assumptions: Assumptions, config: Exa
     }
 
 internal fun BakedProblem.scopedCount(assumptions: Assumptions, config: CountConfig): Count {
-    booleanLayout?.let { layout ->
+    sourceLayout?.let { layout ->
         val scope = NumberedBooleanScope(layout, assumptions)
         val projection = scope.projection(config.samplingSet, config.intSamplingSet)
         val mapped = config.copy(samplingSet = projection.columns)
@@ -108,7 +108,7 @@ internal fun BakedProblem.scopedCount(assumptions: Assumptions, config: CountCon
 
 internal fun BakedProblem.accurateSamples(assumptions: Assumptions, config: SamplingConfig): Sequence<Sample> =
     sequence {
-        booleanLayout?.let { layout ->
+        sourceLayout?.let { layout ->
             val scope = NumberedBooleanScope(layout, assumptions)
             val projection = scope.projection(config.samplingSet, config.intSamplingSet)
             val mapped = config.copy(samplingSet = projection.columns)

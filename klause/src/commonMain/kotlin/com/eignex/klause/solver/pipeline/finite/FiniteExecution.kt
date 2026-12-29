@@ -211,7 +211,7 @@ internal fun FinitePipeline.solve(
     val scorer = request.shape.callerObjective?.let { score ->
         val mapping = preparation.sourceMapping
         check(mapping == null || mapping.guarantees.coversSource) { "presolve lost source points a score may prefer" }
-        sourceScorer(score, mapping, invocation?.request?.scoreFrame)
+        sourceScorer(score, mapping, invocation?.request?.scoreFrame, numbering?.scope)
     }
     val execution = executeIndependent(
         // A custom LP policy can depend on the order of whole-model incumbent callbacks.

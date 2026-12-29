@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.objective
 
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.NumberedBooleanProblem
 import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solution.Sample
@@ -12,7 +11,7 @@ import com.eignex.util.numbers.ExactIntSum
 
 /** Evaluate the source cost of an assignment in original Boolean coordinates. */
 fun WeightedClauseSource.evaluateCost(sample: Sample): BigFraction {
-    val layout = (problem as? NumberedBooleanProblem)?.layout
+    val layout = problem.sourceLayout
     val objective = WeightedClauseObjective(this)
     return if (layout != null && sample.numBoolVars == layout.declared) {
         objective.sourceCost { sample.boolValue(layout.sourceId(it)) }

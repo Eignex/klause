@@ -10,7 +10,6 @@ import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.NumberedBooleanProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.constsOf
@@ -289,7 +288,7 @@ internal object OpbDecoder {
             } else null
             if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
             val compact = builder.build()
-            val problem = if (layout == null) compact else NumberedBooleanProblem(compact, layout)
+            val problem = if (layout == null) compact else compact.copy(sourceLayout = layout)
             val attachment = SourceAttachment(problem, emptyIntArray(), boolFolds)
             val linearObjective = objective?.toLinearObjective()?.inBooleanLayout(layout)
             return DeferredSourceOutcome.Ready(

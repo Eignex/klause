@@ -67,6 +67,7 @@ open class Problem internal constructor(
     // Internal callers that preserve an already-validated factor array over non-shrinking coordinates
     // can bypass re-scanning every factor's variable lists on large clausal models.
     skipFactorValidation: Boolean = false,
+    internal val sourceLayout: BooleanSourceLayout? = null,
 ) : SourceSemanticsOwner {
     /**
      * Model-level bounds of the integer columns. Either side may be absent when a finite search domain
@@ -264,6 +265,7 @@ open class Problem internal constructor(
         realUpper: DoubleArray = this.realUpper,
         settings: ProblemSettings = this.settings,
         semantics: EffectiveSourceSemantics = this.semantics,
+        sourceLayout: BooleanSourceLayout? = this.sourceLayout?.takeIf { numBoolVars == this.numBoolVars },
     ): Problem = Problem(
         numBoolVars = numBoolVars,
         numIntVars = numIntVars,
@@ -276,6 +278,7 @@ open class Problem internal constructor(
         realUpper = realUpper,
         settings = settings,
         semantics = semantics,
+        sourceLayout = sourceLayout,
         skipFactorValidation = factors === this.factors &&
             numBoolVars >= this.numBoolVars && numRealVars >= this.numRealVars,
     )

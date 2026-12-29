@@ -21,6 +21,12 @@ A model never changes while it is being solved. Every rewrite produces a new mod
 explicit mapping back to the old one. Workers can therefore share a model freely, and
 anything derived from it stays valid for as long as the model exists.
 
+For example, a file can declare five Booleans and constrain only the first and fifth.
+The solver gives those two variables adjacent columns and keeps their original numbers
+for assumptions and answers. Each solution represents eight assignments to the five
+Booleans. Pinning the third Boolean leaves four. Counting multiplies by that factor,
+and enumeration supplies the missing values as each assignment is requested.
+
 ## One relation, several views
 
 Each mechanism builds its own view of a factor.

@@ -4,6 +4,7 @@ import com.eignex.klause.count.SampleQuality
 import com.eignex.klause.count.SamplingConfig
 import com.eignex.klause.count.accurateSamples
 import com.eignex.klause.count.withEffectiveCancellation
+import com.eignex.klause.engine.NumberedOptimization
 import com.eignex.klause.engine.ResumableOptimizer
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
@@ -63,14 +64,17 @@ class LocalSearchSolver(
     internal var engine: LocalSearchEngine = newEngine(LocalSearchTuning.DEFAULT)
         private set
 
-    private fun newEngine(tuning: LocalSearchTuning): LocalSearchEngine = LocalSearchEngine(
-        LocalSearchModel.of(problem, tuning.scheduleWindow),
+    private fun newEngine(
+        tuning: LocalSearchTuning,
+        model: BakedProblem = problem,
+    ): LocalSearchEngine = LocalSearchEngine(
+        LocalSearchModel.of(model.compactRoot, tuning.scheduleWindow),
         strategy = strategy,
         optimizeStrategy = optimizeStrategy,
         restartPolicy = restartPolicy,
         greedyRepairOnRestart = greedyRepairOnRestart,
-        definitionalSweep = definitionalSweep,
-        perMoveInvariants = perMoveInvariants,
+        definitionalSweep = definitionalSweep.takeIf { model === problem },
+        perMoveInvariants = perMoveInvariants && model === problem,
         seedImplicitOnRestart = seedImplicitOnRestart,
         completion = completion,
         tuning = tuning,
@@ -178,8 +182,11 @@ class LocalSearchSolver(
     }
 
     internal fun resumable(objective: Objective, params: LocalSearchParams, warm: WarmState?): ResumableSearch {
-        val scope = scope(params) ?: return engine.resumable(objective, params, warm)
-        return engine.resumable(objective, params.copy(assumptions = scope.compact), warm).inSourceOrder(scope)
+        if (problem.sourceLayout == null) return engine.resumable(objective, params, warm)
+        val query = NumberedOptimization(problem, objective, params.assumptions, params.cancellation)
+        val search = engineFor(query)
+        return search.resumable(query.score, params.forQuery(query), warm.takeIf { search === engine })
+            .inSourceOrder(query.scope)
     }
 
     internal fun samples(params: LocalSearchParams, warm: WarmState?): Sequence<Sample> {
@@ -199,9 +206,11 @@ class LocalSearchSolver(
         params: LocalSearchParams,
         warm: WarmState?,
     ): Sequence<MinimizeResult> {
-        val scope = scope(params) ?: return engine.improvements(objective, params, warm)
-        return engine.improvements(objective, params.copy(assumptions = scope.compact), warm)
-            .map { it.inSourceOrder(scope) }
+        if (problem.sourceLayout == null) return engine.improvements(objective, params, warm)
+        val query = NumberedOptimization(problem, objective, params.assumptions, params.cancellation)
+        val search = engineFor(query)
+        return search.improvements(query.score, params.forQuery(query), warm.takeIf { search === engine })
+            .map { it.inSourceOrder(query.scope) }
     }
 
     internal fun openImprovements(
@@ -209,13 +218,23 @@ class LocalSearchSolver(
         params: LocalSearchParams,
         warm: WarmState?,
     ): SearchStream<MinimizeResult> {
-        val scope = scope(params) ?: return engine.openImprovements(objective, params, warm)
-        return engine.openImprovements(objective, params.copy(assumptions = scope.compact), warm)
-            .inSourceOrder(scope)
+        if (problem.sourceLayout == null) return engine.openImprovements(objective, params, warm)
+        val query = NumberedOptimization(problem, objective, params.assumptions, params.cancellation)
+        val search = engineFor(query)
+        return search.openImprovements(query.score, params.forQuery(query), warm.takeIf { search === engine })
+            .inSourceOrder(query.scope)
     }
 
+    private fun engineFor(query: NumberedOptimization): LocalSearchEngine =
+        if (query.problem === problem.compactRoot) engine else newEngine(engine.tuning, query.problem).also {
+            it.objectiveBound = engine.objectiveBound
+        }
+
+    private fun LocalSearchParams.forQuery(query: NumberedOptimization): LocalSearchParams =
+        copy(assumptions = query.scope.compact, lsObjective = null)
+
     private fun scope(params: LocalSearchParams): NumberedBooleanScope? =
-        problem.booleanLayout?.let { NumberedBooleanScope(it, params.assumptions) }
+        problem.sourceLayout?.let { NumberedBooleanScope(it, params.assumptions) }
 
     private fun Sequence<Sample>.drawGaps(scope: NumberedBooleanScope, seed: Long?): Sequence<Sample> = sequence {
         val random = seed?.let { Random(it) } ?: Random.Default

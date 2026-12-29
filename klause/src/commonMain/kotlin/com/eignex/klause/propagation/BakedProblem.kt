@@ -65,7 +65,7 @@ class BakedProblem internal constructor(
         Array(intDomains.size) { intDomains[it].withStorage(settings.storage) }
     },
     skipFactorValidation: Boolean = false,
-    internal val booleanLayout: BooleanSourceLayout? = null,
+    booleanLayout: BooleanSourceLayout? = null,
 ) : Problem(
     settings = settings,
     semantics = semantics,
@@ -87,10 +87,11 @@ class BakedProblem internal constructor(
     realLower = realLower,
     realUpper = realUpper,
     skipFactorValidation = skipFactorValidation,
+    sourceLayout = booleanLayout,
 ) {
     // Only public calls use document ids. Nested searches, including counting cells, share the compact root.
     internal val compactRoot: BakedProblem by lazy {
-        if (booleanLayout == null) this else overSameColumns(
+        if (sourceLayout == null) this else overSameColumns(
             this, rootIntDomainsInPlace, factors,
             trustedRootDeductions = rootDeductions,
             projectionSelection = factorProjections?.let { it::projectedOnSameFactors },
