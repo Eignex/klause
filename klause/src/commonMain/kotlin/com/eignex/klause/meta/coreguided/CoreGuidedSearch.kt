@@ -191,7 +191,7 @@ internal class CoreGuidedSearch(
     private var transitionPreparation: Iterator<Unit>? = null
     private var preparationToken: ExecutionControl = ExecutionControl.Never
     private var outerToken: ExecutionControl = ExecutionControl.Never
-    private val refinementStop = cancelledWhen({ outerToken.deadline() }, { outerToken.workScheduled() }) {
+    private val queryStop = cancelledWhen({ outerToken.deadline() }, { outerToken.workScheduled() }) {
         outerToken() || allowanceExhausted
     }
     private val coreProjection = if (params.componentFactory == null && params.lpConfig == null &&
@@ -283,12 +283,10 @@ internal class CoreGuidedSearch(
             true)
     override val initialWork: Long = work
     override val canReseed: Boolean get() = false
+    // A disjoint query can be deep in its tree while earlier cores wait for relaxation.
     override val preparationPending: Boolean
-        get() = !closed && (!costsPrepared || !objectivePrepared || pendingCores.isNotEmpty() ||
-            spentTails.isNotEmpty() || flushPreparation != null || candidate != null ||
-            transitionPreparation != null ||
-            query?.preparationPending == true ||
-            ((queryPreparation != null || queryModel != null || queryPins != null) && query == null))
+        get() = !closed && candidate == null && (transitionPreparation != null || flushPreparation != null ||
+            queryPreparation != null || queryNeedsRebind || query?.preparationPending != false)
 
     override fun runSlice(
         global: ExecutionControl,
@@ -343,7 +341,6 @@ internal class CoreGuidedSearch(
         activeSlice = sliceStart
         preparationToken = preparation
         outerToken = token
-        querySegment = segment
         try {
             return advance(token, preparation, segment, start, allowance, onIncumbent)
         } finally {
@@ -351,7 +348,6 @@ internal class CoreGuidedSearch(
             activeSlice = null
             preparationToken = ExecutionControl.Never
             outerToken = ExecutionControl.Never
-            querySegment = ExecutionControl.Never
             if (offered >= 0L) workDebt = saturatedAdd(workDebt, (work - start - offered).coerceAtLeast(0L))
         }
     }
@@ -385,10 +381,7 @@ internal class CoreGuidedSearch(
                 objectivePreparation = null
             }
             transitionPreparation?.let { builder ->
-                // A probe rebinds the shared handle atomically. Pause between probes and repay any excess work.
-                querySegment = ExecutionControl.Never
                 if (advancePreparation(builder, preparation)) transitionPreparation = null
-                querySegment = segment
             }
             if (transitionPreparation != null || terminal != null) continue
             if (candidate != null) {
@@ -424,9 +417,7 @@ internal class CoreGuidedSearch(
             } catch (_: SearchInitializationCancelled) {
                 return stopIfExhausted()
             }
-            val remaining = if (allowance < 0L) -1L else (allowance - (work - start)).coerceAtLeast(0L)
-            val millis = deadline?.let { (-it.elapsedNow()).inWholeMilliseconds.coerceAtLeast(0L) }
-                ?: Long.MAX_VALUE
+            if (preparation()) continue
             val traversalToken = token or ExecutionControl { allowanceExhausted }
             if (queryRebindable && queryNeedsRebind) {
                 val rebindable = handle as ResumableSatisfaction
@@ -437,10 +428,17 @@ internal class CoreGuidedSearch(
                 }
                 queryNeedsRebind = false
                 queryCount = saturatedAdd(queryCount, 1L)
+                if (!traversalToken() && preparation()) continue
             }
+            val remaining = if (allowance < 0L) -1L else (allowance - (work - start)).coerceAtLeast(0L)
+            val millis = deadline?.let { (-it.elapsedNow()).inWholeMilliseconds.coerceAtLeast(0L) }
+                ?: Long.MAX_VALUE
             // A disjoint witness can guide the next weight stratum. In the last stratum only a root
             // conflict is worth collecting before branching with all the pending costs represented.
             val rootOnly = queryRebindable && pendingCores.isNotEmpty() && !hasLowerStratum
+            // Opening, rebinding and extending a persistent session have no resumable cursor. Only traversal
+            // sees the local clock. The containing stop stays live and later slices repay atomic overspend.
+            querySegment = segment
             val result = try {
                 handle.runSlice(traversalToken.withLifetime(lifetime), millis, if (rootOnly) 0L else remaining)
             } catch (failure: SearchInitializationCancelled) {
@@ -450,6 +448,8 @@ internal class CoreGuidedSearch(
                 resumableOpening = true
                 queryPreparation = prepareQueryConstruction()
                 return stopIfExhausted()
+            } finally {
+                querySegment = ExecutionControl.Never
             }
             if (result == null) {
                 if (rootOnly) {
@@ -602,7 +602,7 @@ internal class CoreGuidedSearch(
                         weightOf = { requireNotNull(weights[it]) },
                         baseHard = baseHardPins(),
                         workBudget = maxOf(baseBudget, funded),
-                        cancellation = refinementStop,
+                        cancellation = queryStop,
                         onProbe = { refinementProbes++ },
                         chargeOverhead = ::recordRefinement,
                         recordProbeWork = { refinementWork = saturatedAdd(refinementWork, it) },
@@ -754,11 +754,12 @@ internal class CoreGuidedSearch(
         if (extending && canExtendActiveQuery()) {
             val rebindable = query as ResumableSatisfaction
             if (hardenedCoreInstalled) rebindable.withholdClauseExports()
-            var extended = rebindable.prepareIncrementalExtension(nextBool, outerToken.withLifetime(lifetime))
+            val stop = queryStop.withLifetime(lifetime)
+            var extended = rebindable.prepareIncrementalExtension(nextBool, stop)
             if (extended) {
                 for (index in firstNewFactor until factors.size) {
                     val clause = (factors[index] as Clause).literals
-                    if (!rebindable.addIncrementalClause(clause, outerToken.withLifetime(lifetime))) {
+                    if (!rebindable.addIncrementalClause(clause, stop)) {
                         extended = false
                         break
                     }
@@ -1000,7 +1001,8 @@ internal class CoreGuidedSearch(
                 objectiveBoundSupplier = null,
                 sharedIncumbents = null,
             )
-            val solver = BacktrackSolver(baked, lpSolveContext, tuning = backtrackTuning, lpTuning = lpTuning)
+            val solver = BacktrackSolver(baked, lpSolveContext, nativeWatchProjection,
+                tuning = backtrackTuning, lpTuning = lpTuning)
             val retained = queryLearning?.clauses.orEmpty()
             val capture = queryLearning?.let { learning ->
                 { session: PropagationSession, refuted: Boolean ->
@@ -1018,7 +1020,10 @@ internal class CoreGuidedSearch(
             if (useNative) {
                 // Rebindable handles seed only permanent caller assumptions at root so soft and hardened
                 // assumptions can be rebound across cores and strata without polluting level 0.
-                val openParams = if (rebind) queryParams.copy(assumptions = params.assumptions) else queryParams
+                val openParams = if (rebind) queryParams.copy(
+                    assumptions = params.assumptions,
+                    cancellation = queryStop.withAccounting(token).withLifetime(lifetime),
+                ) else queryParams
                 ResumableSatisfaction(solver, openParams, ownsWorkDebt = false, coreProjection = coreProjection,
                     rebindable = rebind, containingSlice = querySlice, retainedRootClauses = retained,
                     onCompletedQuery = if (persistentNative) null else capture)
