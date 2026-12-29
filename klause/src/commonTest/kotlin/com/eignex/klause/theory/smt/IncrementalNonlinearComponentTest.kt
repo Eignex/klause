@@ -164,4 +164,25 @@ class IncrementalNonlinearComponentTest {
             assertFalse(vx == vy)
         }
     }
+
+    @Test
+    fun `a moved candidate keeps the comparisons that choose a word`() {
+        SmtTermSession(ExecutionControl.Never, recorder = null, eagerWordClauses = 0L).use { s ->
+            val word = SmtTermSort.BitVector(2)
+            val x = s.declareConst("x", SmtTermSort.Real)
+            val y = s.declareConst("y", SmtTermSort.Real)
+            val low = s.declareConst("low", word)
+            val high = s.declareConst("high", word)
+            val large = s.ge(y, s.realConst(1L))
+            val chosen = s.ite(large, high, low)
+            s.assertFormula(s.eq(low, s.bvConst("01")))
+            s.assertFormula(s.eq(high, s.bvConst("10")))
+            s.assertFormula(s.ge(x, s.realConst(2L)))
+            s.assertFormula(s.eq(s.mulNonlinear(x, y), s.realConst(4L)))
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(s.checkSat())
+            val isLarge = sat.model.realValue(y) >= BigFraction.ONE
+            assertEquals(sat.model.bitVectorValue(if (isLarge) high else low), sat.model.bitVectorValue(chosen))
+        }
+    }
 }

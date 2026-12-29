@@ -41,6 +41,7 @@ import com.eignex.klause.theory.LateEntry
 import com.eignex.klause.theory.retractLate
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.DynamicBits
+import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -136,6 +137,9 @@ class IncrementalLiraComponent : SearchComponent,
     private val differences = IncrementalDifferences()
     internal var watchedBooleans: DynamicBits? = null
     private val guardedByBoolVar = MutableIntObjectMap<ArrayList<GuardedRow>>()
+
+    // The atoms the leaf leaves open whose truth a peer took from the candidate since the last check.
+    private val readComparisons = IntHashSet()
     private val lateGuardedRows = ArrayList<GuardedRow>()
     private val pendingLateRecheckRows = ArrayList<GuardedRow>()
     private val equalityLiterals = HashMap<EqualityKey, Int>()
@@ -265,10 +269,13 @@ class IncrementalLiraComponent : SearchComponent,
         differences.beginQuery(context, stop, useDifferences)
 
     internal fun comparisonValue(literal: Int): Boolean {
-        val row = checkNotNull(guardedByBoolVar[literal ushr 1]).first { it.literal == literal && it.reified }
-        val relation = row.positive ?: return true
+        val relation = comparison(literal).positive ?: return true
+        readComparisons.add(literal)
         return core.relationSatisfied(relation, checkNotNull(core.candidatePoint))
     }
+
+    private fun comparison(literal: Int): GuardedRow =
+        checkNotNull(guardedByBoolVar[literal ushr 1]).first { it.literal == literal && it.reified }
 
     // The rows that keep every linear atom at its truth in the candidate point, where [truth] completes the Boolean
     // assignment of the leaf. An atom the leaf left open is kept too, because the completion reads it off the point.
@@ -279,12 +286,11 @@ class IncrementalLiraComponent : SearchComponent,
         val settled = ArrayList<NormalizedLinearRelation>()
         guardedByBoolVar.forEach { _, guarded ->
             for (row in guarded) {
-                val holds = if (row.reified) {
-                    row.positive == null || core.relationSatisfied(row.positive, point)
-                } else {
-                    truth(row.literal)
+                val kept = when {
+                    row.reified -> row.heldAt(point)
+                    truth(row.literal) -> row.positive
+                    else -> row.negative
                 }
-                val kept = if (holds) row.positive else row.negative
                 if (kept != null) settled.add(kept)
             }
         }
@@ -292,11 +298,19 @@ class IncrementalLiraComponent : SearchComponent,
         return cell
     }
 
+    // The side of a reified row that holds at [point], or null when the row holds at every point.
+    private fun GuardedRow.heldAt(point: List<BigFraction>): NormalizedLinearRelation? =
+        if (positive == null || core.relationSatisfied(positive, point)) positive else negative
+
     // Moves the candidate to a point of the leaf that also satisfies what [narrow] adds, and answers whether there is
-    // one. What another component has read off the candidate has to be kept through [narrow].
+    // one. The comparisons a peer read off the candidate keep their truth, and [narrow] has to keep the rest.
     internal fun moveCandidate(context: SearchContext, narrow: (LiraModelCell) -> Unit): Boolean {
         if (!hasLinearStructure) return false
         val cell = core.leafCell() ?: return false
+        val point = checkNotNull(core.candidatePoint)
+        val settled = ArrayList<NormalizedLinearRelation>()
+        readComparisons.forEach { literal -> comparison(literal).heldAt(point)?.let(settled::add) }
+        core.settle(cell, settled)
         narrow(cell)
         val moved = withinOperation(context) { core.pointWithin(cell, lpStop) } ?: return false
         if (!core.verifyPointAgainstAllActive(moved)) return false
@@ -535,6 +549,7 @@ class IncrementalLiraComponent : SearchComponent,
     }
 
     override fun check(context: SearchContext): ComponentCheck {
+        readComparisons.clear()
         if (!hasLinearStructure) return ComponentCheck.Feasible
         if (core.closed || core.declined || context.cancelled()) return ComponentCheck.Indeterminate
         this.context = context
