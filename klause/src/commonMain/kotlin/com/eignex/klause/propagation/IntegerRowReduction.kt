@@ -11,6 +11,7 @@ import com.eignex.util.numbers.ceilDiv
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.maxOf
 import com.eignex.util.numbers.minOf
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.mulExactOrNull
@@ -81,17 +82,23 @@ internal fun IntegerConflictRow.reduced(
     }
     budget?.scalar(remainder, quotient)
     val nextDegree = if (remainder == BIG_ZERO) degree else remainder * quotient
-    var nextBound = -nextDegree
+    val initialBound = -nextDegree
+    var nextBound = initialBound
     val nextCoefficients = Array(variables.size) { index ->
         val coefficient = coefficients[index]
         val declared = checkNotNull(state.rowDeclaredDomainOrNull(variables[index]))
-        val origin = if (coefficient > BIG_ZERO) declared.max else declared.min
+        val positive = coefficient > BIG_ZERO
         budget?.scalar(coefficient, divisor)
-        val weight = minOf(coefficient.abs(), degree)
-        val reduced = reducedWeight(weight, divisor, remainder)
-        val signed = if (coefficient > BIG_ZERO) reduced else -reduced
-        budget?.scalar(signed, bigIntOf(origin))
-        val contribution = signed * bigIntOf(origin)
+        val signed = if (remainder == BIG_ZERO) {
+            // Pure saturation clips signed coefficients directly to the two degree endpoints.
+            maxOf(initialBound, minOf(coefficient, degree))
+        } else {
+            val reduced = reducedWeight(minOf(coefficient.abs(), degree), divisor, remainder)
+            if (positive) reduced else -reduced
+        }
+        val origin = bigIntOf(if (positive) declared.max else declared.min)
+        budget?.scalar(signed, origin)
+        val contribution = signed * origin
         budget?.scalar(nextBound, contribution)
         nextBound += contribution
         signed
@@ -250,7 +257,7 @@ private fun IntegerConflictRow.dividedWords(
 
 // Scaled MIR for nonnegative integer distances from the declared box endpoint.
 private fun reducedWeight(weight: BigInt, divisor: BigInt, remainder: BigInt): BigInt = when {
-    remainder == BIG_ZERO || weight <= remainder -> weight
+    weight <= remainder -> weight
     weight <= divisor -> remainder
     weight.fitsLong() -> {
         // Both factors fit since 0 < remainder < divisor < weight. Replacing the divisor with
