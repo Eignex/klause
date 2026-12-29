@@ -77,7 +77,8 @@ internal class BestBoundFrontier(
     }
 
     fun pause() {
-        if (shared.concurrent) shared.releasePlunge(slot)
+        // A joined wave keeps its owners. Other lanes can still steal an unstarted child.
+        if (shared.concurrent && !config.preserveInitialPlunge) shared.releasePlunge(slot)
     }
 
     fun restart() {

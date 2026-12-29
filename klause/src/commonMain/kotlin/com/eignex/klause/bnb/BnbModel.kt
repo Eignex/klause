@@ -360,6 +360,7 @@ internal data class BnbConfig(
     // positive restartNodeInterval ends the current plunge after that many processed nodes.
     val plungeLimit: Int = 16,
     val preIncumbentPlungeLimit: Int = plungeLimit,
+    val preserveInitialPlunge: Boolean = false,
     val restartNodeInterval: Long = 0L,
     val inRootRestarts: Boolean = true,
     val rootCutRounds: Boolean = true,
