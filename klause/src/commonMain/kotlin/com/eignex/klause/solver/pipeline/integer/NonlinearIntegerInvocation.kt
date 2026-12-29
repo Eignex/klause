@@ -1,5 +1,7 @@
 package com.eignex.klause.solver.pipeline.integer
 
+import com.eignex.klause.engine.InstructionSlicedSolve
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.meta.alns.NeighborhoodAlns
 import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.meta.alns.NeighborhoodRepair
@@ -275,7 +277,7 @@ internal class NonlinearIntegerInvocation(
                 "${strategy.labelPrefix}+exact-nia",
                 strategy.arm,
                 countsInstructions = true,
-                resumable = { localSearchOver(shared, slot.seed, maxFlips).open() },
+                resumable = { IntegerWalk(localSearchOver(shared, slot.seed, maxFlips).open()) },
             ) { global, budget ->
                 localSearchOver(shared, slot.seed, maxFlips, budget).open().runToEnd(global, stop, ::incompleteReason)
             }.also { it.family = ArmFamily.LocalSearch }.bindEvidence(identity, provesResults = false)
@@ -300,6 +302,23 @@ internal class NonlinearIntegerInvocation(
                 )
             },
         ).bindEvidence(identity, provesResults = false)
+    }
+
+    // A slice pause can be resumed. Exhausting this worker's own arithmetic allowance is permanent even
+    // when other workers still have credit.
+    private inner class IntegerWalk(private val walk: InstructionSlicedSolve) : InstructionSlicedSolve by walk {
+        private var terminal: SolveResult? = null
+        override val isDone: Boolean get() = terminal != null || walk.isDone
+
+        override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
+            runSlice(SliceAllowance(global, sliceMillis, sliceNodes))
+
+        override fun runSlice(allowance: SliceAllowance): SolveResult? {
+            terminal?.let { return it }
+            val result = walk.runSlice(allowance)
+            terminal = result ?: if (stop()) SolveResult.Unknown(incompleteReason(), walk.stats) else null
+            return terminal
+        }
     }
 
     private fun localSearchOver(
