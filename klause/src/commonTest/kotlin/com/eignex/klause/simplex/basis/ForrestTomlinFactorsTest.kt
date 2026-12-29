@@ -74,7 +74,7 @@ class ForrestTomlinFactorsTest {
             spike.set(pivot, 1.0)
 
             assertTrue(ft.updateWithPrecomputedColumn(pivot, spike, 0.0))
-            val trimmed = assertNotNull(ft.lastUpdateWork)
+            val cleared = assertNotNull(ft.lastUpdateWork)
             for (j in 0 until n) {
                 for (i in 0 until n) {
                     val expected = if (i < j && (i == pivot || j == pivot)) 0.0 else matrix[i, j]
@@ -84,7 +84,43 @@ class ForrestTomlinFactorsTest {
             }
 
             assertTrue(ft.updateWithPrecomputedColumn(pivot, spike, 0.0))
-            assertEquals(assertNotNull(ft.lastUpdateWork).copiedEntries, trimmed.copiedEntries)
+            assertEquals(assertNotNull(ft.lastUpdateWork).copiedEntries, cleared.copiedEntries)
+        }
+    }
+
+    @Test
+    fun `a fork should solve with a private column after repeated interior removals`() {
+        val n = 8
+        val last = n - 1
+        val matrix = SparseMatrix.ofColumns(n, n, List(n) { listOf(it to 1.0) })
+        val initial = assertIs<LuBuildResult.Built>(BasisFactors(matrix).build(IntArray(n) { it })).factors
+        val ft = ForrestTomlinFactors(initial)
+        val spike = BasisWorkspace(n)
+        for (i in 0 until n) spike.set(i, i + 1.0)
+        assertTrue(ft.updateWithPrecomputedColumn(last, spike, 0.0))
+        spike.clear()
+        spike.set(4, 1.0)
+        assertTrue(ft.updateWithPrecomputedColumn(4, spike, 0.0))
+        val fork = assertNotNull(ft.fork { false })
+        spike.clear()
+        assertFalse(fork.updateWithPrecomputedColumn(last, spike, 0.0))
+        for (pivot in listOf(2, 6, 1, 5)) {
+            spike.clear()
+            spike.set(pivot, 1.0)
+            assertTrue(fork.updateWithPrecomputedColumn(pivot, spike, 0.0))
+        }
+
+        for (owner in listOf(ft, fork)) {
+            val rhs = BasisWorkspace(n)
+            rhs.set(last, n.toDouble())
+            HyperSparseSolve(owner.upper, lower = false, unitDiagonal = false, densityThreshold = 1.0).solve(rhs, 0.0)
+            assertEquals(1.0, rhs.values[last])
+            for (i in 0 until last) {
+                val retained = if (owner === ft) i != 4 else i == 0 || i == 3
+                val coefficient = if (retained) i + 1.0 else 0.0
+                assertEquals(coefficient, owner.transpose.entry(i, last))
+                assertEquals(if (retained) -coefficient else 0.0, rhs.values[i])
+            }
         }
     }
 
