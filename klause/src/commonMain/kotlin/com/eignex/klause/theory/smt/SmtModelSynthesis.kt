@@ -33,6 +33,8 @@ internal class SmtModelTerms(
     val datatypeSelectors: List<SmtDatatypeSelectorEntry>,
     // By node: the element of an array at every index without a select, where any other has the default of its sort.
     val arrayDefaults: Map<Int, SmtTerm> = emptyMap(),
+    // By representative node, for the datatypes that a recording session left without a ground value.
+    val datatypeClasses: Map<Int, SmtDatatypeValue> = emptyMap(),
 )
 
 // A satisfying assignment of the terms. The Booleans hold the words, and `linearValue` reads a numeric term.
@@ -72,6 +74,7 @@ internal class SmtModelSynthesis(
             termBitLiterals = terms.termBits,
             arrayCanonicalReps = arrayCanonicalReps,
             arrayDefaults = terms.arrayDefaults,
+            datatypeClasses = terms.datatypeClasses,
         )
     }
 

@@ -104,8 +104,9 @@ internal class ProblemRecorder(private val control: ExecutionControl) {
         return column
     }
 
-    // Moves the upper bound of a column that was asked for with two bounds within a machine word.
-    fun setUpperBound(column: Int, upper: Long) {
+    // Moves the bounds of a column that was asked for with two bounds within a machine word.
+    fun setBounds(column: Int, lower: Long, upper: Long) {
+        lowerBounds[column] = lower
         upperBounds[column] = upper
     }
 
