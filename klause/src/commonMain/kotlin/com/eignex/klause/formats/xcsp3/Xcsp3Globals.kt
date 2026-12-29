@@ -488,10 +488,29 @@ private fun orderedChain(vars: IntArray, op: LinearOp, delta: Int): Increasing? 
 private fun IntArray.reversedCopy(): IntArray = IntArray(size) { this[size - 1 - it] }
 
 internal fun Compiler.Builder.ordered(e: XmlElement) {
-    val vars = listVars(e)
-    val opText = (e.child("operator")?.textContent?.trim() ?: e.attr("operator")).ifBlank { "le" }
-    val (op, delta) = namedComparison(opText) ?: throw UnsupportedXcsp3Exception("ordered operator '$opText'")
     val lengthsEl = e.child("lengths")
+    val lists = e.children.count { it.tag == "list" }
+    val matrices = e.children.count { it.tag == "matrix" }
+    val case = e.attributes["case"]
+    if (matrices > 0 || lists > 1) {
+        require(matrices == 0 || matrices == 1 && lists == 0) { "ordered: expected lists or a single matrix" }
+        require(lengthsEl == null && case == null) { "ordered: lengths and case require a scalar list" }
+        return lex(e)
+    }
+    val operator = e.child("operator")?.textContent?.trim() ?: e.attr("operator")
+    if (case != null) {
+        require(lengthsEl == null && operator.isBlank()) { "ordered case '$case' excludes lengths and operator" }
+    }
+    val opText = when (case) {
+        null -> operator.ifBlank { "le" }
+        "increasing" -> "le"
+        "strictlyIncreasing" -> "lt"
+        "decreasing" -> "ge"
+        "strictlyDecreasing" -> "gt"
+        else -> throw UnsupportedXcsp3Exception("ordered case '$case'")
+    }
+    val vars = if (case == null) listVars(e) else refList(listText(e))
+    val (op, delta) = namedComparison(opText) ?: throw UnsupportedXcsp3Exception("ordered operator '$opText'")
     if (lengthsEl == null) {
         // The chain reasons over prefix minima and suffix maxima of the whole sequence, which pairwise rows cannot.
         orderedChain(vars, op, delta)?.let {
