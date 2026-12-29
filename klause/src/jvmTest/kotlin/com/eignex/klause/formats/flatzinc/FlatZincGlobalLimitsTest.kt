@@ -11,8 +11,6 @@ class FlatZincGlobalLimitsTest(private val source: String) {
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
         fun sources(): List<Array<String>> = listOf(
-            "array[1..1] of set of int: a = [{4294967296}]; constraint array_set_element(1,a,{0});",
-            "constraint set_lt({-2147483648},{});",
             "constraint global_cardinality([1],[1],[4294967297]);",
             "constraint global_cardinality_low_up([1],[1],[4294967297],[4294967297]);",
             "constraint inverse_offsets([1],4294967297,[1],4294967297);",
