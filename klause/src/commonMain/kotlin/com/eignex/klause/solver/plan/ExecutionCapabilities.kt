@@ -197,12 +197,14 @@ class ExecutionCapabilities internal constructor(
                 admitted.firstOrNull { it.strategy == ExecutionStrategy.COMPLETE }?.completeness
                     ?: if (admitted.isNotEmpty()) ProcedureCompleteness.WITNESS_SEARCH
                     else ProcedureCompleteness.UNAVAILABLE,
-                admitted.flatMap { it.claimAuthorities }.toSet(), admitted.flatMap { it.arms }.distinct(),
+                admitted.flatMapTo(LinkedHashSet()) { it.claimAuthorities }, admitted.flatMap { it.arms }.distinct(),
                 admissions.flatMap { it.declines })
         }
-        val completeCell = operation in setOf(ExecutionOperation.EXACT_COUNT, ExecutionOperation.APPROXIMATE_COUNT,
-            ExecutionOperation.UNIFORM_SAMPLE)
-        val executedStrategy = if (completeCell) ExecutionStrategy.COMPLETE else strategy
+        val executedStrategy = when (operation) {
+            ExecutionOperation.EXACT_COUNT, ExecutionOperation.APPROXIMATE_COUNT, ExecutionOperation.UNIFORM_SAMPLE ->
+                ExecutionStrategy.COMPLETE
+            else -> strategy
+        }
         val support = components.map { it.execution.support(executedStrategy, operation) }
         val runnable = support.all { it.runnable }
         val completeness = when {
@@ -216,22 +218,27 @@ class ExecutionCapabilities internal constructor(
                 ProcedureCompleteness.EXHAUSTIVE
             else -> ProcedureCompleteness.DECISION
         }
-        val offered = support.flatMap { it.authorities }.toSet()
-        val authority = when {
-            !runnable -> emptySet()
-            executedStrategy != ExecutionStrategy.COMPLETE -> offered.intersect(setOf(ExecutionClaimAuthority.WITNESS))
-            operation == ExecutionOperation.OPTIMIZE -> offered - setOf(
-                ExecutionClaimAuthority.PROJECTED_COUNT_BOUND, ExecutionClaimAuthority.COUNT_ESTIMATE)
-            operation == ExecutionOperation.EXACT_COUNT -> offered.intersect(
-                setOf(ExecutionClaimAuthority.PROJECTED_COUNT_BOUND))
-            operation == ExecutionOperation.APPROXIMATE_COUNT -> offered.intersect(
-                setOf(ExecutionClaimAuthority.PROJECTED_COUNT_BOUND, ExecutionClaimAuthority.COUNT_ESTIMATE))
-            operation == ExecutionOperation.UNIFORM_SAMPLE || operation == ExecutionOperation.SAMPLE ->
-                offered.intersect(setOf(ExecutionClaimAuthority.WITNESS))
-            else -> offered.intersect(setOf(ExecutionClaimAuthority.WITNESS, ExecutionClaimAuthority.REFUTATION))
+        val authority: Set<ExecutionClaimAuthority> = if (!runnable) emptySet() else buildSet {
+            for (component in support) {
+                component.authorities.filterTo(this) { it.allowedFor(executedStrategy, operation) }
+            }
         }
         return StrategyAdmission(operation, strategy, runnable, completeness, authority,
             if (runnable) listOf(executedStrategy) else emptyList(), support.flatMap { it.declines })
+    }
+}
+
+private fun ExecutionClaimAuthority.allowedFor(strategy: ExecutionStrategy, operation: ExecutionOperation): Boolean {
+    if (strategy != ExecutionStrategy.COMPLETE) return this == ExecutionClaimAuthority.WITNESS
+    return when (operation) {
+        ExecutionOperation.OPTIMIZE -> this != ExecutionClaimAuthority.PROJECTED_COUNT_BOUND &&
+            this != ExecutionClaimAuthority.COUNT_ESTIMATE
+        ExecutionOperation.EXACT_COUNT -> this == ExecutionClaimAuthority.PROJECTED_COUNT_BOUND
+        ExecutionOperation.APPROXIMATE_COUNT -> this == ExecutionClaimAuthority.PROJECTED_COUNT_BOUND ||
+            this == ExecutionClaimAuthority.COUNT_ESTIMATE
+        ExecutionOperation.UNIFORM_SAMPLE, ExecutionOperation.SAMPLE -> this == ExecutionClaimAuthority.WITNESS
+        ExecutionOperation.SATISFY, ExecutionOperation.ENUMERATE ->
+            this == ExecutionClaimAuthority.WITNESS || this == ExecutionClaimAuthority.REFUTATION
     }
 }
 
