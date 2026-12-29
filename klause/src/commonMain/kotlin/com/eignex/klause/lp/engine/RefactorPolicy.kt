@@ -206,7 +206,7 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
     fun startSolve(rows: Int, columns: Int) {
         singleSolveUpdateLimit = when {
             rows > 0 && columns - rows >= MIN_NONBASIC_COLUMNS_FOR_SHORT_REFACTOR -> SINGLE_SOLVE_REFACTOR_UPDATES
-            columns > 0 && rows / TALL_REFACTOR_ROWS_PER_COLUMN >= columns -> TALL_SOLVE_REFACTOR_UPDATES
+            columns > 0 && rows - columns >= MIN_BASIC_SLACKS_FOR_SHORT_REFACTOR -> TALL_SOLVE_REFACTOR_UPDATES
             else -> Int.MAX_VALUE
         }
         carriedUpdates = updatesSinceFactorization

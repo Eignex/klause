@@ -57,9 +57,10 @@ internal const val MIN_NONBASIC_COLUMNS_FOR_SHORT_REFACTOR: Int = 512
 // fewer pivots while short warm starts could still amortize a rebuild across nodes.
 internal const val SINGLE_SOLVE_REFACTOR_UPDATES: Int = 160
 
-// At two rows per structural column at least half the basis must be unit slacks. Rebuilding
-// such a basis can be cheaper than carrying a long update chain through each triangular solve.
-internal const val TALL_REFACTOR_ROWS_PER_COLUMN: Int = 2
+// At least m - n basis columns must be unit slacks. Rebuilding can avoid long update chains
+// on large bases. A ratio alone lost incumbents on smaller relaxations at fixed work. A floor
+// of 2048 keeps those on the full interval even when rows outnumber columns two to one.
+internal const val MIN_BASIC_SLACKS_FOR_SHORT_REFACTOR: Int = 2048
 
 // On a tall root LP, 64 updates gave higher pivot throughput than 200 at fixed work. Rebuild
 // at this interval within a solve while retaining the ordinary cap across short warm starts.
