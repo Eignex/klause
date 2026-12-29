@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.cli.BuildInfo
 import com.eignex.klause.cli.cliLogger
 import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.config.SourceOptions
 import com.eignex.klause.cli.driver.Solvable
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.driver.attachedSourceSolvable
@@ -28,6 +29,7 @@ import com.eignex.klause.formats.smtlib.SmtSessionSnapshot
 import com.eignex.klause.formats.smtlib.UnsupportedSmtException
 import com.eignex.klause.formats.smtlib.reconstructSessionModel
 import com.eignex.klause.formats.smtlib.smtLibSemantics
+import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -375,7 +377,10 @@ internal data class SmtScriptPrescan(
 internal fun canUseIncrementalSession(context: RunContext): Boolean {
     val opts = context.options
     val parallel = (opts.parallel ?: 1) > 1
-    val disallowed = opts.presolve != null ||
+    // A session reads every declaration with the meaning of the format.
+    val reinterpreted = opts.semanticOverrides != SemanticOverrides() || opts.sourceOptions != SourceOptions()
+    val disallowed = reinterpreted ||
+        opts.presolve != null ||
         opts.allSolutions ||
         opts.tuningOverrides.isNotEmpty() ||
         (parallel && (context.resolvedEngine() == FiniteEngine.FIXED || context.reproducible))
