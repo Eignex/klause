@@ -59,6 +59,11 @@ internal class BlockComposer(private val blocks: List<IndependentSourceProjectio
         return false
     }
 
+    // The first pass gives each block a fair share, so that an easy refutation comes early. The second donates what
+    // quickly solved blocks left over to the blocks that used up their share. Returns whether a turn refuted the model.
+    fun passes(halted: () -> Boolean, turn: (index: Int, remaining: Int) -> BlockTurn): Boolean =
+        pass(halted, turn = turn) || (outcomes.size == blocks.size && pass(halted, undecided, turn))
+
     // The objective bound of the whole model, or null while a block has none.
     fun bound(constant: BigFraction): BigFraction? {
         var sum = constant
