@@ -15,6 +15,7 @@ internal class BnbWorkers<A : BnbNodeAdapter>(
     private val config: BnbConfig,
     private val scope: ExecutionScope?,
     private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
+    private val warmStartNodes: Long = 0L,
     private val create: (Int, A?) -> A?,
 ) : AutoCloseable {
     private val finished = AtomicCells.newLong()
@@ -79,7 +80,9 @@ internal class BnbWorkers<A : BnbNodeAdapter>(
             val wave = paused + owned.filterNot { it.engine.hasPausedNode }.take(width - paused.size)
             wave.forEachIndexed { index, lane -> prepare(lane.adapter, index, width) }
             executor.forkJoin(width) { wave[it].engine.runSlice(laneStop, sliceNodes = 1) }
-            if (initialPlunge && !shared.hasPendingPlunge && !wave.single().engine.hasPausedNode) {
+            if (initialPlunge && wave.single().engine.stats.nodesProcessed >= warmStartNodes &&
+                !shared.hasPendingPlunge && !wave.single().engine.hasPausedNode
+            ) {
                 initialPlunge = false
             }
             shared.terminal?.let { return it }

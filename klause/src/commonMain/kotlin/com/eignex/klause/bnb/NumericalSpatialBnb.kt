@@ -120,7 +120,11 @@ internal class NumericalSpatialBnbSearch(
         if (scope == null) {
             attach(opened) { BnbEngine(opened, bnbConfig) }
         } else {
-            attach(BnbWorkers(bnbConfig, scope) { index, _ ->
+            val warmStartNodes = minOf(
+                (nodeBudget?.limit ?: 0L) / config.tuning.spatialWarmStartDivisor,
+                scope.parallelism.toLong() * bnbConfig.preIncumbentPlungeLimit,
+            )
+            attach(BnbWorkers(bnbConfig, scope, warmStartNodes = warmStartNodes) { index, _ ->
                 if (index == 0) opened else openHelper()
             })
         }

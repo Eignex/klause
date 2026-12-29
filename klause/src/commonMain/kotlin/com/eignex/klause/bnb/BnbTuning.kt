@@ -138,6 +138,9 @@ internal data class BnbTuning(
     //   `spatialMultistartPolishCadence` (8, matching `roundingHeuristicCadence`) bounds pre-incumbent midpoint
     //   and blended polish; skipped checks proceed directly to branching.
     val spatialPreIncumbentPlungeLimit: Int = 64,
+    // Split a finite mixed-integer tree budget between establishing a warm incumbent path and sharing siblings.
+    // The owner finishes its current plunge at the handoff. Large trees need at most one full plunge per lane.
+    val spatialWarmStartDivisor: Int = 2,
     val spatialPrimalCompletionCadence: Long = 4L,
     val spatialPrimalCompletionIncumbentCadence: Long = 16L,
     val spatialPrimalDiveMaxSteps: Int = 24,
@@ -250,6 +253,7 @@ internal data class BnbTuning(
         require(polishObjectiveBacktracks >= 0) { "polishObjectiveBacktracks must be >= 0" }
         require(polishObjectiveReprojRounds >= 0) { "polishObjectiveReprojRounds must be >= 0" }
         require(spatialPreIncumbentPlungeLimit >= 0) { "spatialPreIncumbentPlungeLimit must be >= 0" }
+        require(spatialWarmStartDivisor > 0) { "spatialWarmStartDivisor must be > 0" }
         require(spatialPrimalCompletionCadence > 0L) { "spatialPrimalCompletionCadence must be > 0" }
         require(spatialPrimalCompletionIncumbentCadence > 0L) {
             "spatialPrimalCompletionIncumbentCadence must be > 0"
