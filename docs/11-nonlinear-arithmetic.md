@@ -68,9 +68,10 @@ Each worker rebuilds the path in its own relaxation and propagation session.
 The workers share the open branches and the best checked point. The coordinator counts
 the work of the entire group before it starts another round.
 
-In mixed optimization, local search keeps its most recent improving worker. Once a
-local-search worker has improved the checked incumbent, a peer can give up its lane
-at a restart for each additional worker the tree has opened.
+In mixed optimization, each local-search worker that improves the checked incumbent
+keeps its lane. When the tree opens another worker and a local-search peer has improved
+the incumbent, a probe without an improvement gets one more walk. If that walk also
+fails to improve the incumbent, the probe can give up its lane at the next restart.
 
 In numerical mode, source presolve and a nonlinear expression presolve — combining outward
 range propagation with zero-rounding linear-equality substitution — run first to shrink the

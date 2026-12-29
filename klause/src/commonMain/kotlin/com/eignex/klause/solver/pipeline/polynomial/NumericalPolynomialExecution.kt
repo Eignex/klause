@@ -650,7 +650,9 @@ private class NumericalPolynomialExecution(
             }
         }
 
-        val allocation = if (bnbBuild != null && objective != null && cores > 2) SpatialProbeAllocation() else null
+        val allocation = if (scope != null && bnbBuild != null && objective != null && cores > 2) {
+            SpatialProbeAllocation()
+        } else null
         val lsArms = mutableSetOf<Int>()
 
         fun addBnbFactory() {

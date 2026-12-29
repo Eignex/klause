@@ -6,19 +6,22 @@ import com.eignex.util.concurrent.Mutex
 // give up its lane, between walks, after another probe installed an incumbent.
 internal class SpatialProbeAllocation {
     private val lock = Mutex(concurrent = true)
-    private var leader: Int? = null
+    private val contributors = mutableSetOf<Int>()
+    private val retried = mutableSetOf<Int>()
     private var helpers = 0
     private val retired = mutableSetOf<Int>()
 
     fun helperOpened() = lock.withLock { helpers += 1 }
 
     fun improved(arm: Int) = lock.withLock {
-        if (arm !in retired) leader = arm
+        contributors += arm
     }
 
     fun retireBeforeRestart(arm: Int): Boolean = lock.withLock {
         if (arm in retired) return@withLock true
-        if (leader == null || leader == arm || retired.size >= helpers) return@withLock false
+        if (contributors.isEmpty() || arm in contributors || retired.size >= helpers) return@withLock false
+        // A probe that has not contributed gets another walk with a fresh start.
+        if (retried.add(arm)) return@withLock false
         retired.add(arm)
     }
 }
