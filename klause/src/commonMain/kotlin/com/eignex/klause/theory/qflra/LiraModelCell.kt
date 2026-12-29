@@ -16,6 +16,10 @@ internal class LiraModelCell(
     private val point: List<BigFraction>,
     private val rows: MutableList<ExactRationalInequality>,
 ) : ExactColumnValues {
+    val columns: Int get() = point.size
+
+    val constraints: List<ExactRationalInequality> get() = rows
+
     override fun at(column: Int): BigFraction = point[column]
 
     fun column(variable: Int, isReal: Boolean): Int = if (isReal) variable else realColumns + variable

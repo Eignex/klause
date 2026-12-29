@@ -10,6 +10,7 @@ import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.toCheck
+import com.eignex.klause.theory.euf.EqualitySharingComponent
 import com.eignex.klause.theory.qflra.IncrementalLiraComponent
 import com.eignex.klause.theory.qflra.LiraModelCell
 import com.eignex.util.numbers.BIG_ONE
@@ -23,13 +24,14 @@ import com.eignex.util.numbers.magnitudeBitLength
  *
  * Every registered product stays relaxed to its linear abstraction until a leaf candidate model
  * satisfies EUF, linear arithmetic, arrays, datatypes, and bitvectors. At the leaf, exact `BigInt`
- * / `BigFraction` checks accept the model immediately when every active product holds, or emit
- * globally valid linear lemmas (zero/sign/unit/monotonicity, product congruence, fixed-factor
- * linearization, square secants/tangents, and four-quadrant bilinear tangent planes) that cut off
- * the spurious point.
+ * / `BigFraction` checks accept the model immediately when every active product holds, move real
+ * coordinates to another point of the leaf where they all hold, or emit globally valid linear lemmas
+ * (zero/sign/unit/monotonicity, product congruence, fixed-factor linearization, square
+ * secants/tangents, and four-quadrant bilinear tangent planes) that cut off the spurious point.
  */
 internal class IncrementalNonlinearComponent(
     private val lira: IncrementalLiraComponent,
+    private val sharer: EqualitySharingComponent,
     private val onBoolAllocated: (Int) -> Unit,
 ) : LiteralSplitComponent(SearchBranchKind.Arithmetic) {
     private val products = ArrayList<ProductEntry>()
@@ -92,18 +94,19 @@ internal class IncrementalNonlinearComponent(
 
     fun flushPendingClauses(ctx: SearchContext): ComponentResult = pendingClauses.flush(ctx)
 
-    // Fixes one factor of every product, which leaves the product linear in the other factor. A factor among the
-    // [weighed] columns of an objective stays free where it can.
-    fun linearize(cell: LiraModelCell, weighed: Set<Int>) {
+    // Fixes one factor of every product, which leaves the product linear in the other factor. A factor among the [free]
+    // columns stays free where it can. Answers the fixed columns.
+    fun linearize(cell: LiraModelCell, free: Set<Int>): Set<Int> {
         val fixed = HashSet<Int>()
         for (entry in products) {
             val a = cell.column(entry.varA, entry.isReal)
             val b = cell.column(entry.varB, entry.isReal)
             val result = cell.column(entry.resultVar, entry.isReal)
-            val factor = if (a !in fixed && (b in fixed || (a in weighed && b !in weighed))) b else a
+            val factor = if (a !in fixed && (b in fixed || (a in free && b !in free))) b else a
             if (fixed.add(factor)) cell.fix(factor)
             cell.scale(result, cell.at(factor), if (factor == a) b else a)
         }
+        return fixed
     }
 
     override fun initialize(context: SearchContext): ComponentResult {
@@ -145,6 +148,7 @@ internal class IncrementalNonlinearComponent(
             if (evaluated.vp != evaluated.expected) violated.add(evaluated)
         }
         if (violated.isEmpty()) return ComponentCheck.Feasible
+        if (violated.all { it.entry.isReal } && repairsNow() && repair(context)) return ComponentCheck.Feasible
         if (queryRefinements >= refinementLimit) {
             stalled = true
             return ComponentCheck.Indeterminate
@@ -157,6 +161,25 @@ internal class IncrementalNonlinearComponent(
 
         val target = selectViolation(violated)
         return emitRefinementLemma(context, target)
+    }
+
+    // The candidate changes little from one refinement to the next, so the repairs of a query thin out as it goes on.
+    private fun repairsNow(): Boolean =
+        (queryRefinements and (queryRefinements - 1)) == 0 || queryRefinements >= refinementLimit
+
+    // Looks for a point of the leaf at which every product holds, with one factor of each at its candidate value. The
+    // second attempt fixes the other factors.
+    private fun repair(context: SearchContext): Boolean {
+        var fixed = emptySet<Int>()
+        repeat(2) {
+            val moved = lira.moveCandidate(context) { cell ->
+                sharer.arrange(cell)
+                fixed = linearize(cell, free = fixed)
+            }
+            if (moved) return true
+            if (context.cancelled()) return false
+        }
+        return false
     }
 
     private fun evaluateProduct(entry: ProductEntry): EvaluatedProduct? {

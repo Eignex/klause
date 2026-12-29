@@ -127,4 +127,41 @@ class IncrementalNonlinearComponentTest {
             assertTrue(s.lastCheckProbeExhausted)
         }
     }
+
+    @Test
+    fun `products that share a factor are solved for the others at its candidate value`() {
+        SmtTermSession().use { s ->
+            val x = s.declareConst("x", SmtTermSort.Real)
+            val y = s.declareConst("y", SmtTermSort.Real)
+            val z = s.declareConst("z", SmtTermSort.Real)
+            s.assertFormula(s.ge(x, s.realConst(3L)))
+            s.assertFormula(s.eq(s.mulNonlinear(x, y), s.realConst(7L)))
+            s.assertFormula(s.eq(s.mulNonlinear(x, z), s.realConst(5L)))
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(
+                s.checkSatWithProbe(probe = SmtProbeLimits(maxRefinements = 1)),
+            )
+            val vx = sat.model.realValue(x)
+            assertEquals(BigFraction.of(7L, 1L), vx * sat.model.realValue(y))
+            assertEquals(BigFraction.of(5L, 1L), vx * sat.model.realValue(z))
+        }
+    }
+
+    @Test
+    fun `a moved candidate keeps the terms that congruence tells apart`() {
+        SmtTermSession().use { s ->
+            val f = s.declareFun("f", listOf(SmtTermSort.Real), SmtTermSort.Real)
+            val x = s.declareConst("x", SmtTermSort.Real)
+            val y = s.declareConst("y", SmtTermSort.Real)
+            s.assertFormula(s.ge(x, s.realConst(2L)))
+            s.assertFormula(s.eq(s.mulNonlinear(x, y), s.realConst(4L)))
+            s.assertFormula(s.distinct(listOf(s.apply(f, listOf(x)), s.apply(f, listOf(y)))))
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(s.checkSat())
+            val vx = sat.model.realValue(x)
+            val vy = sat.model.realValue(y)
+            assertEquals(BigFraction.of(4L, 1L), vx * vy)
+            assertFalse(vx == vy)
+        }
+    }
 }

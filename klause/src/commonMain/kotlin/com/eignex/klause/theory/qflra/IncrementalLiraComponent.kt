@@ -292,6 +292,19 @@ class IncrementalLiraComponent : SearchComponent,
         return cell
     }
 
+    // Moves the candidate to a point of the leaf that also satisfies what [narrow] adds, and answers whether there is
+    // one. What another component has read off the candidate has to be kept through [narrow].
+    internal fun moveCandidate(context: SearchContext, narrow: (LiraModelCell) -> Unit): Boolean {
+        if (!hasLinearStructure) return false
+        val cell = core.leafCell() ?: return false
+        narrow(cell)
+        val moved = withinOperation(context) { core.pointWithin(cell, lpStop) } ?: return false
+        if (!core.verifyPointAgainstAllActive(moved)) return false
+        core.candidatePoint = moved
+        clearVerifiedLeaf()
+        return true
+    }
+
     /** Exact integer value of [variable] in the current feasible candidate, or `null` if unavailable. */
     fun currentIntValue(variable: Int): BigInt? =
         if (coreDelegate.isInitialized()) core.currentIntValue(variable) else null
