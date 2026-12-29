@@ -43,7 +43,7 @@ internal fun smtPolynomialDeclarationBounds(
     return formulas
 }
 
-private inline fun visitSmtDeclarationBounds(
+internal inline fun visitSmtDeclarationBounds(
     semantics: EffectiveSourceSemantics,
     integers: Collection<Int>,
     reals: Collection<Int>,

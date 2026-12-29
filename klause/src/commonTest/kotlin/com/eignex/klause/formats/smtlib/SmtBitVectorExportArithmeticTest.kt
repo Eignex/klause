@@ -1,0 +1,156 @@
+package com.eignex.klause.formats.smtlib
+
+import com.eignex.klause.config.DEFAULT_UNBOUNDED_INT_HI
+import com.eignex.klause.config.DEFAULT_UNBOUNDED_INT_LO
+import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.shl
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+
+class SmtBitVectorExportArithmeticTest {
+    @Test
+    fun `a word read as an integer should agree with its bits`() {
+        val parsed = export(
+            "(declare-const w (_ BitVec 4)) (declare-const n Int) " +
+                "(assert (= (ubv_to_int w) n)) (assert (< 13 n 15))",
+        )
+
+        val values = parsed.modelValues()
+
+        assertEquals(mapOf("w" to SmtValue.BitVector("1110"), "n" to SmtValue.Integer("14")), values)
+    }
+
+    @Test
+    fun `a word should not reach an integer past its width`() {
+        val parsed = export("(declare-const w (_ BitVec 4)) (assert (> (ubv_to_int w) 15))")
+
+        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
+    }
+
+    @Test
+    fun `a negative integer should wrap into its word`() {
+        val parsed = export(
+            "(declare-const w (_ BitVec 4)) (declare-const n Int) " +
+                "(assert (= n (- 7))) (assert (= w ((_ int_to_bv 4) n)))",
+        )
+
+        assertEquals(SmtValue.BitVector("1001"), parsed.modelValues().getValue("w"))
+    }
+
+    @Test
+    fun `a word and a real should share a model`() {
+        val parsed = export(
+            "(declare-const w (_ BitVec 4)) (declare-const r Real) " +
+                "(assert (= (to_real (ubv_to_int w)) (* 2.0 r))) (assert (= r 3.0))",
+        )
+
+        val values = parsed.modelValues()
+
+        assertEquals(mapOf("w" to SmtValue.BitVector("0110"), "r" to SmtValue.Real("3.0")), values)
+    }
+
+    @Test
+    fun `a strict real comparison should exclude its bound`() {
+        val parsed = export(
+            "(declare-const w (_ BitVec 1)) (declare-const r Real) " +
+                "(assert (= w (ite (< r 1.0) #b1 #b0))) (assert (= w #b1)) (assert (>= r 1.0))",
+        )
+
+        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
+    }
+
+    @Test
+    fun `different reals should lie on one side of each other`() {
+        val parsed = export(
+            "(declare-const w (_ BitVec 1)) (declare-const r Real) " +
+                "(assert (= w (ite (= r 1.0) #b1 #b0))) (assert (= w #b0)) (assert (<= 1.0 r 1.0))",
+        )
+
+        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
+    }
+
+    @Test
+    fun `a comparison under a premise asserted later should hold`() {
+        val parsed = export(
+            "(declare-const p Bool) (declare-const w (_ BitVec 4)) (declare-const n Int) " +
+                "(assert (=> p (> n 5))) (assert p) (assert (= n (ubv_to_int w))) (assert (= w #b0101))",
+        )
+
+        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
+    }
+
+    @Test
+    fun `a comparison equal to a premise denied later should fail`() {
+        val parsed = export(
+            "(declare-const p Bool) (declare-const w (_ BitVec 4)) (declare-const n Int) " +
+                "(assert (= p (> n 5))) (assert (not p)) (assert (= n (ubv_to_int w))) (assert (= w #b0110))",
+        )
+
+        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
+    }
+
+    @Test
+    fun `a bit past machine precision should keep its weight`() {
+        val value = (BIG_ONE shl 69).toString()
+        val parsed = export(
+            "(declare-const w (_ BitVec 70)) (declare-const n Int) " +
+                "(assert (= n $value)) (assert (= (ubv_to_int w) n))",
+        )
+
+        assertEquals(SmtValue.BitVector("1" + "0".repeat(69)), parsed.modelValues().getValue("w"))
+    }
+
+    @Test
+    fun `the bounds of undeclared integers should hold for the constants of the source`() {
+        val parsed = export(
+            "(declare-const w (_ BitVec 4)) (declare-const n Int) (assert (= n (ubv_to_int w))) (assert (= n 3))",
+            unboundedIntHi = 2,
+        )
+
+        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
+    }
+
+    @Test
+    fun `a maximized integer should keep its coefficient and direction`() {
+        val parsed = export(
+            "(declare-const w (_ BitVec 4)) (declare-const n Int) (assert (= n (ubv_to_int w))) " +
+                "(maximize (+ (* 2 n) 3))",
+        )
+
+        val objective = assertNotNull(parsed.objective)
+
+        assertEquals(ObjectiveSense.MAXIMIZE, parsed.sense)
+        assertEquals(2L, objective.intCoefficients[parsed.intVarNames.getValue("n")])
+        assertEquals(3L, objective.constant)
+    }
+
+    @Test
+    fun `a division by a term that may be zero should be left to the source terms`() {
+        val declarations = "(declare-const w (_ BitVec 4)) (declare-const n Int) "
+
+        assertNull(exportOrNull("$declarations (assert (= (div n (ubv_to_int w)) 7))"))
+        assertNotNull(exportOrNull("$declarations (assert (= (div n 2) (ubv_to_int w)))"))
+    }
+
+    private fun SmtLibProblem.modelValues(): Map<String, SmtValue> =
+        reconstructModel(satisfyingAssignment()).values.associate { it.first.name to it.second }
+
+    // Fails when the script would be lowered over its source terms instead.
+    private fun export(script: String, unboundedIntHi: Long = DEFAULT_UNBOUNDED_INT_HI): SmtLibProblem =
+        assertNotNull(exportOrNull(script, unboundedIntHi))
+
+    private fun exportOrNull(script: String, unboundedIntHi: Long = DEFAULT_UNBOUNDED_INT_HI): SmtLibProblem? =
+        exportSmtBitVectors(
+            captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never),
+            ProblemSettings(),
+            ExecutionControl.Never,
+            resolveSmtLibSemantics(DEFAULT_UNBOUNDED_INT_LO, unboundedIntHi),
+        )
+}

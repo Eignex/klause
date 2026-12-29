@@ -233,7 +233,7 @@ class SmtLibBitVectorTest {
         for (source in listOf(
             "(declare-const word (_ BitVec 1000001))",
             "(assert (= (_ bv1 2147483647) (_ bv1 2147483647)))",
-            "(assert (= (ubv_to_int (_ bv1 100000)) 1))",
+            "(assert (= (ubv_to_int (_ bv1 1000000)) 1))",
         )) {
             val document = SmtLib.parse(source)
             var work = 0L

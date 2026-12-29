@@ -68,7 +68,7 @@ internal fun SmtLibProblem.boundTo(
     ).withSourceWitnessValidation()
 }
 
-private fun SmtReduction.constantNames(sort: SmtSort, cancellation: ExecutionControl): Set<String> = buildSet {
+internal fun SmtReduction.constantNames(sort: SmtSort, cancellation: ExecutionControl): Set<String> = buildSet {
     for (declaration in declarations) {
         cancellation.polynomialSourceCheckpoint()
         if (declaration.parameters.isEmpty() && declaration.result == sort) add(smtSymbol(declaration.name))
